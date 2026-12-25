@@ -9,6 +9,7 @@ A seed gives the same program on every machine and in every build.
 | Kind | What it is | What is known about it |
 |---|---|---|
 | `pure` | Types, statements, expressions and the library, in one function that the component `App` calls | Every line that it prints and how it ends, from an evaluator that was written from the specification (`src/eval`) |
+| `nested` | The same, and each has an optional of an optional, such as what `get` gives for a `Map<string, int?>`. No other kind has them, because mistakes with them would hide the rest | The same |
 | `ui` | Components, services, contexts, tasks and a script of clicks, text, time and sizes in a `test` | The same, from a model of turns after `spec/model/turns.py` (`src/machine`). About a third has layout, themes, layers, focus, gestures or lazy lists that the model doesn't cover: these are only compared between backends |
 | `mistakes` | A right program with one change that breaks one rule | The code of the diagnostic and the place where it must be reported, and that nothing else is reported |
 | `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs, expressions that read nothing as constants | That both do the same |

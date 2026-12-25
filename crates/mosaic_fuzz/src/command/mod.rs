@@ -31,6 +31,7 @@ mosaic-fuzz corpus [folder]         runs the programs that once showed a mistake
 mosaic-fuzz reduce <file> <command> makes a file small while the command, which gets a path, ends with 0
 
 Kinds: pure      a function that uses all of the language without interfaces
+       nested    the same with optionals of optionals, such as int??, which no other kind has
        ui        components, with a script of what is done with them
        mistakes  both, with one mistake
        changed   both, in two forms that mean the same
@@ -232,6 +233,14 @@ fn chosen(o: &Options) -> Result<(&str, u64), String> {
 fn case(kind: &str, seed: u64, set: Settings) -> Result<Case, String> {
     match kind {
         "pure" => Ok(make::pure(seed, set)),
+        "nested" if !set.allowed.optionals => Err("nested needs the feature optionals".to_string()),
+        "nested" => Ok(make::pure(
+            seed,
+            Settings {
+                nested: true,
+                ..set
+            },
+        )),
         "ui" => Ok(make::interface(seed, set)),
         _ => Err(format!("there are no programs of the kind {kind} here")),
     }
