@@ -16,11 +16,11 @@ const widths = [{ name: 'Full', value: '' }, { name: '768', value: '768', label:
 export class Preview {
   #pane = get('preview');
   /** There once somebody wants to see a program, because what it needs is large. @type {Stage | undefined} */ #stage;
-  /** What runs. @type {{ files: Files, isDark: boolean } | undefined} */ #now;
+  /** What was asked for last. @type {{ files: Files, isDark: boolean } | undefined} */ #wanted;
+  #isRunning = false;
   /** The component that somebody chose in place of the app. @type {string | undefined} */ #part;
   #hasApp = false;
   /** Only the answer to the last question counts. */ #asked = 0;
-  /** The lines of the console are from the program before the last change. */ #isOld = false;
   #lines = 0;
   #errors = 0;
 
@@ -72,7 +72,7 @@ export class Preview {
 
   /** Whether a program is there. */
   get isRunning() {
-    return !!this.#now;
+    return this.#isRunning;
   }
 
   /**
@@ -83,7 +83,7 @@ export class Preview {
   async run(files, isDark) {
     const stage = this.#open(), asked = ++this.#asked;
     if (!stage) return;
-    this.#isOld = true;
+    this.#wanted = { files, isDark };
     const show = () => stage.show(files, { component: this.#part, dark: isDark });
     try {
       let answer = await show();
@@ -94,10 +94,11 @@ export class Preview {
       }
       if (!answer || asked !== this.#asked) return;
       if (!answer.ok) return /** @type {import('../compiler/index.js').Problems | import('../compiler/index.js').NotYet} */ (answer);
-      this.#now = { files, isDark };
+      this.#isRunning = true;
       this.#pane.classList.remove('alone');
       this.over.remove();
-      if (this.#isOld) this.#clear();
+      // What it says from now on is new.
+      this.#clear();
       const { lost } = /** @type {Shown} */ (answer);
       this.state(lost.length ? `Began again: ${lost.map(({ name }) => name).join(', ')}` : '', lost.map(({ name, why }) => `${name}: ${why}`).join('\n'));
       this.#showParts(/** @type {Shown} */ (answer));
@@ -117,7 +118,8 @@ export class Preview {
   /** Ends the program. The next one begins anew. */
   stop() {
     this.#asked++;
-    this.#now = this.#part = undefined;
+    this.#wanted = this.#part = undefined;
+    this.#isRunning = false;
     this.#stage?.stop();
     this.parts.hidden = true;
   }
@@ -128,7 +130,17 @@ export class Preview {
    * @returns {ReturnType<Stage['compile']>}
    */
   async compile(files, options) {
-    return this.#open()?.compile(files, options) ?? { ok: false, reason: "this browser can't load the part of the compiler that makes web pages", missing: [] };
+    const not = (/** @type {string} */ reason) => ({ ok: /** @type {const} */ (false), reason, missing: [] });
+    try {
+      return await (this.#open()?.compile(files, options) ?? not("this browser can't load the part of the compiler that makes web pages"));
+    } catch (/** @type {any} */ error) {
+      if (error.kind === 'closed') return;
+      if (error.kind === 'start') {
+        this.#stage?.close();
+        this.#stage = undefined;
+      }
+      return not(`the part of the compiler that makes web pages can't be loaded, because ${error.message}`);
+    }
   }
 
   /** A few words next to the button, such as that the program shown is an older one. @param {string} text @param {string} [more] */
@@ -139,7 +151,7 @@ export class Preview {
 
   /** @param {boolean} isDark */
   setDark(isDark) {
-    if (this.#now && this.#now.isDark !== isDark) this.run(this.#now.files, isDark);
+    if (this.#wanted && this.#wanted.isDark !== isDark) this.run(this.#wanted.files, isDark);
   }
 
   #open() {
@@ -152,7 +164,7 @@ export class Preview {
 
   /** @param {number} bytes */
   #load(bytes) {
-    if (!this.#now) this.#cover(`Loading what runs programs, ${Math.min(Math.floor(bytes / allBytes * 100), 100)} %`, undefined, true);
+    if (!this.#isRunning) this.#cover(`Loading what runs programs, ${Math.min(Math.floor(bytes / allBytes * 100), 100)} %`, undefined, true);
   }
 
   /** @param {Shown} shown */
@@ -168,7 +180,7 @@ export class Preview {
   /** @param {string} part */
   #choose(part) {
     this.#part = part || undefined;
-    if (this.#now) this.run(this.#now.files, this.#now.isDark);
+    if (this.#wanted) this.run(this.#wanted.files, this.#wanted.isDark);
   }
 
   #isStuck() {
@@ -190,12 +202,12 @@ export class Preview {
       say(`The program stopped: ${message}`);
     }
     if (!lines.length) return;
-    if (this.#isOld) this.#clear();
     const { log } = this, isAtEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
     log.append(...lines);
     while (log.childElementCount > MOST_LINES) log.firstChild?.remove();
     this.#count();
-    if (stopped) this.openConsole(true);
+    // What somebody has to see, or to decide.
+    if (stopped || open) this.openConsole(true);
     else if (isAtEnd) log.scrollTop = log.scrollHeight;
   }
 
@@ -211,7 +223,6 @@ export class Preview {
     lastChild.textContent = this.#errors ? `Console, ${this.#errors === 1 ? 'an error' : `${this.#errors} errors`}` : this.#lines ? `Console, ${this.#lines}` : 'Console';
   }
   #clear() {
-    this.#isOld = false;
     this.log.replaceChildren();
     this.#lines = this.#errors = 0;
     this.#count();

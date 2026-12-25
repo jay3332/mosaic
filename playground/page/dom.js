@@ -67,7 +67,7 @@ export const setIcon = (button, name) => {
 export const segments = (name, options, now, choose) => make('div.segments', { role: 'radiogroup', 'aria-label': name }, options.map(({ name: words, value, label }) => make('label', {},
   make('input', { type: 'radio', name, value, checked: value === now, 'aria-label': label ?? words, onchange: () => choose(value) }), words)));
 
-/** Messages of the compiler have code between `` ` ``. @param {string} text @returns {Child[]} */
+/** Messages of the compiler have code between backticks. @param {string} text @returns {Child[]} */
 export const withCode = text => text.split(/`([^`]+)`/).map((part, i) => i % 2 ? make('code', {}, part) : part);
 
 /** Says something to those who listen to the page. @param {string} text */

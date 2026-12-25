@@ -66,12 +66,14 @@ const paste = async (page, text) => {
 const wait = (page, text) => page.waitForFunction(text => document.getElementById('problems-text')?.textContent === text, text);
 /** Waits until a program is shown. Nothing of it is in the page but a picture, so programs in these tests say with `print` what they do. */
 const program = page => page.waitForFunction(() => document.querySelector('.window canvas') && !document.querySelector('.over'), null, { timeout: 25_000 });
+/** Presses the large button in the corner. */
+const press = page => page.click('.window', { position: { x: 100, y: 50 } });
 /** Waits until the console has this line. */
 const printed = (page, line) => page.waitForFunction(line => [...document.querySelectorAll('#console li')].some(({ textContent }) => textContent?.trim() === line), line, { timeout: 25_000 });
-/** A button that fills the place, and counts. @param {string} [word] */
+/** A large button in the corner that counts. @param {string} [word] */
 const counter = (word = 'now') => `export component App {
   state count = 0
-  Button(on click { count += 1; print("${word} $count") }, width: .fill, height: .fill) { "Count" }
+  Button(on click { count += 1; print("${word} $count") }, width: 300px, height: 100px) { "Count" }
 }
 `;
 /** The color in the middle of the program, from 0 to 255 for red. @param {any} page */
@@ -416,35 +418,35 @@ test('programs run in the page, and say things', running, async () => {
   await program(page);
   await paste(page, counter());
   await page.waitForTimeout(900);
-  await page.click('.window');
+  await press(page);
   await printed(page, 'now 1');
   assert.match(await page.textContent('#preview .size'), /^\d+ × \d+$/);
   // What is wrong in between leaves the program as it is.
   await paste(page, 'export component App {');
   await page.waitForFunction(() => /before the errors/.test(document.querySelector('#preview .state')?.textContent ?? ''));
-  await page.click('.window');
+  await press(page);
   await printed(page, 'now 2');
   // And a changed one goes on where it was.
   await paste(page, counter('then'));
   await page.waitForFunction(() => document.querySelector('#preview .state')?.textContent === '');
   await page.waitForFunction(() => !document.querySelector('#console li'));
-  await page.click('.window');
+  await press(page);
   await printed(page, 'then 3');
   // But not when somebody wants it to begin again.
   await page.click('#run');
   await program(page);
   await page.waitForFunction(() => !document.querySelector('#console li'));
-  await page.click('.window');
+  await press(page);
   await printed(page, 'then 1');
   await page.done();
 });
 
 test('a program that stops says why and where', running, async () => {
   const page = await visit();
-  await paste(page, 'export component App {\n  state list = [1, 2]\n  Button(on click { print("${list[list.len + 5]}") }, width: .fill, height: .fill) { "Stop" }\n}\n');
+  await paste(page, 'export component App {\n  state list = [1, 2]\n  Button(on click { print("${list[7]}") }, width: 300px, height: 100px) { "Stop" }\n}\n');
   await page.waitForTimeout(900);
   await program(page);
-  await page.click('.window');
+  await press(page);
   await page.waitForSelector('#console li.error');
   assert.match(await page.textContent('#preview .console .head'), /an error/);
   assert.match(await page.textContent('#preview .state'), /Stopped/);
@@ -453,7 +455,7 @@ test('a program that stops says why and where', running, async () => {
   assert.equal((await textOf(page)).slice(0, at).split('\n').length, 3);
   await paste(page, counter());
   await page.waitForFunction(() => !document.querySelector('#console li'));
-  await page.click('.window');
+  await press(page);
   await printed(page, 'now 1');
   await page.done();
 });
@@ -513,23 +515,30 @@ test('a program reaches nothing, and where it leads is only a button', running, 
   await program(page);
   asked.length = 0;
   const address = site.address.slice(0, -1);
-  await paste(page, `async func load() -> string needs { http } {
-  match await http.get("${address}/stolen") { case ok(_) => "worked" case err(_) => "failed" }
-}
+  await paste(page, `async func load() -> string needs { http } =
+  match await http.get("${address}/stolen") { case ok(_) => "worked" case error(_) => "failed" }
 export component App {
   consume http
   async computed answer = load()
-  watch answer { if answer is ready(let text) { print("network: $text") } }
-  Link("<img src=x onerror=alert(1)>", href: "${address}/moved?with=words", width: .fill, height: .fill)
+  watch answer { if let .ready(text) = answer { print("network: $text") } }
+  Column {
+    Link("<img src=x onerror=alert(1)>", href: "${address}/moved?with=words")
+  }
 }
 `);
-  await page.waitForTimeout(1500);
-  await page.click('.window', { position: { x: 60, y: 12 } });
-  await page.waitForTimeout(500);
+  // So it runs, and this is what it got.
+  await printed(page, 'network: failed');
+  await page.click('.window', { position: { x: 30, y: 10 } });
+  await printed(page, `It wants to open ${address}/moved?with=words`);
+  await page.waitForTimeout(300);
   assert.deepEqual(asked.filter(path => /stolen|moved/.test(path)), []);
   assert.ok(page.url().startsWith(site.address));
   assert.equal(page.context().pages().length, 1);
   assert.equal(await page.locator('#console img').count(), 0);
+  // The person decides.
+  await page.click('#console button');
+  await page.waitForTimeout(500);
+  assert.deepEqual(asked.filter(path => /stolen|moved/.test(path)), ['/moved?with=words']);
   await page.done();
 });
 
@@ -543,10 +552,10 @@ test('a program that says very much stops nobody', running, async () => {
 
 test('a loop that never ends is stopped, and the page goes on', running, async () => {
   const page = await visit();
-  await paste(page, 'export component App {\n  state n = 0\n  Button(on click { while n >= 0 { n = 1 } }, width: .fill, height: .fill) { "Never" }\n}\n');
+  await paste(page, 'export component App {\n  state n = 0\n  Button(on click { while n >= 0 { n = 1 } }, width: 300px, height: 100px) { "Never" }\n}\n');
   await page.waitForTimeout(900);
   await program(page);
-  await page.click('.window');
+  await press(page);
   await page.waitForTimeout(500);
   // Somebody types while the program is stuck.
   const time = await page.evaluate(async () => {
@@ -559,7 +568,7 @@ test('a loop that never ends is stopped, and the page goes on', running, async (
   await paste(page, counter());
   await page.waitForTimeout(900);
   await program(page);
-  await page.click('.window');
+  await press(page);
   await printed(page, 'now 1');
   await page.done();
 });
@@ -571,7 +580,7 @@ test("somebody else's program waits for a press", running, async () => {
   assert.match(await page.textContent('.over'), /came with the link/);
   await page.click('.over button');
   await program(page);
-  await page.click('.window');
+  await press(page);
   await printed(page, 'now 1');
   // From then on it runs like one's own.
   await page.focus('#text');
