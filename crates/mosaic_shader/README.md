@@ -43,6 +43,7 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 | --- | --- | --- | --- |
 | NVIDIA for OpenGL, driver 580.159.04 | Turns `!(a < b)` into `a >= b`, and `if (a < b) { } else { r = 1; }` into `if (a >= b) { r = 1; }` | The wrong branch if one of them is NaN | `mo_less(a, b)`: see `mo_compared` in `library.txt` |
 | The same | Computes `!(a != b)` with 16 bits | 1000.1 is equal to 1000.2 | The same |
+| Windows' own `D3DCompile` with `-Gis`, run by its software for Direct3D 11 | In some longer functions, a comparison is true with NaN | The wrong value of a `bool` | The same |
 | NVIDIA for Vulkan, driver 580.159.04, also behind WebGPU | Turns `1.0 - f32(a < b)` into `f32(a >= b)` | 0 and not 1 if one of them is NaN | The same |
 | Mesa 26.2 for OpenGL | Turns `!(a < b)` into `a >= b`, however the negation is written, and `if (a < b) { r = 0; } else { r = 1; }` too | The wrong branch or number if one of them is NaN | The same |
 | Mesa 23.2 for OpenGL | Makes the machine's minimum of `if (b < a) { r = b; } else { r = a; }` | `b` and not NaN if `a` is NaN | The same |
@@ -78,7 +79,7 @@ number is NaN. Nothing in the text says `precise`, because the arithmetic of who
 the flag `fast`, SPIR-V gets `NoContraction` and `SignedZeroInfNanPreserve`, and `fxc` marks each instruction. Without it, `small_not_contracted` in
 `tests/cases.mos` was wrong for 26 of 400 arguments and `near_degrees` for 10, on a card of NVIDIA with Vulkan.
 
-**Comparisons with NaN** are then as everywhere: false, and `!(a < b)` is true. The exception is `a != b` with `dxc` for Vulkan, see the table above. In DXIL
+**Comparisons with NaN** should then be as everywhere: false, and `!(a < b)` is true. With `D3DCompile` they aren't always, so they are guarded as in the table above. The exception is `a != b` with `dxc` for Vulkan, see the table above. In DXIL
 it is right.
 
 **Numbers below 1.2e-38** count as 0 in Direct3D, before and after each operation and in comparisons: `1e-45 > 0.0` is false. From shader model 6.2 on,
