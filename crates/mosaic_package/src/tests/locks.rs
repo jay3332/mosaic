@@ -354,6 +354,48 @@ fn a_lock_with_a_commit_that_was_never_tagged() {
     assert_eq!(messages(&folder.check()), [&*expected.0]);
 }
 
+/// Somebody whose package is in the program can move its tags, a thousand of them. That doesn't hide the one that matters.
+#[test]
+fn many_tags_that_moved() {
+    let folder = Folder::new("many");
+    folder.release("charts", "1.0.0", "");
+    let count = 12;
+    let mut deps = String::new();
+    for major in 1..=count {
+        folder.release("loud", &format!("{major}.0.0"), &deps);
+        deps = format!(
+            "[dependencies]\nnext = {{ git = \"{}\", version = \"{major}\" }}\n",
+            folder.url("loud")
+        );
+    }
+    let (loud, charts) = (folder.url("loud"), folder.url("charts"));
+    folder.app(&format!(
+        "loud = {{ git = \"{loud}\", version = \"{count}\" }}\ncharts = {{ git = \"{charts}\", version = \"1\" }}\n"
+    ));
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    let lock = folder.lock();
+    let others: Vec<String> = (1..=count).map(|major| format!("v{major}.0.0")).collect();
+    let others: Vec<&str> = others.iter().map(|tag| &**tag).collect();
+    folder.commit("loud", &others);
+    folder.commit("charts", &["v1.0.0"]);
+    folder.forget();
+    for _ in 0..2 {
+        let found = folder.check();
+        assert!(codes(&found).iter().all(|code| *code == "package.moved"));
+        let all = messages(&found);
+        let about = |text: &str| all.iter().filter(|one| one.contains(text)).count();
+        // The first is the one that the user asks for, and the others are what it leads to.
+        let first = format!("for `loud` {count}.0.0, but");
+        assert_eq!(
+            (about(&first), about("for `next` "), about("for `charts` ")),
+            (1, 4, 1)
+        );
+        let more = "`mosaic.lock` has other commits than the tags for 7 more versions that this dependency leads to";
+        assert_eq!((about(more), all.len()), (1, 7), "{all:?}");
+    }
+    assert_eq!(folder.lock(), lock);
+}
+
 /// Who has a newer `mosaic` shares the file with who has an older one, and that must not lose what the newer one wrote.
 #[test]
 fn a_lock_from_a_newer_mosaic() {

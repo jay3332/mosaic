@@ -1,7 +1,7 @@
 //! From the package that is built to all packages of the program.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::{env, fs, io};
 
@@ -37,6 +37,9 @@ const MOST_DEPENDENCIES: usize = 50_000;
 const TOO_MANY: &str = "the program has too many dependencies";
 /// How many repositories can fail before no other one is asked. A server that says nothing takes two minutes.
 const MOST_FAILED: usize = 40;
+/// How many tags that aren't where the lock says are reported for each dependency of the user, and what it leads to. The
+/// owner of one could move a thousand, and nobody would find the one that matters among them.
+const MOST_MOVED: usize = 5;
 
 /// Finds the packages of a program.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -126,6 +129,7 @@ impl Resolver {
             old_versions: None,
             dependencies: 0,
             failed: Cell::new(0),
+            moved: BTreeMap::new(),
         };
         finding.all(folder);
         finding
@@ -214,6 +218,8 @@ pub(crate) struct Finding<'a> {
     dependencies: usize,
     /// How many repositories had a version that can't be used.
     failed: Cell<usize>,
+    /// How many tags aren't where the lock says, for each dependency of the user.
+    moved: BTreeMap<Span, usize>,
 }
 
 impl Finding<'_> {
@@ -229,6 +235,7 @@ impl Finding<'_> {
         self.local(folder);
         self.read_lock();
         let choice = self.choose_versions();
+        self.count_moved();
         // Whatever is wrong can hide a dependency. If its entry were lost, the next build would take the commit that the tag
         // names by then, so the lock stays as it is until all is well.
         let is_complete = !self.out.diagnostics.iter().any(Diagnostic::is_error);
@@ -567,8 +574,12 @@ impl Finding<'_> {
             }
         };
         if let (Some(locked), Some(moved)) = (locked, &files.moved) {
-            let warning = describe_move(moved, asked, locked);
-            self.out.diagnostics.push(warning);
+            let count = self.moved.entry(span).or_default();
+            *count += 1;
+            if *count <= MOST_MOVED {
+                let warning = describe_move(moved, asked, locked);
+                self.out.diagnostics.push(warning);
+            }
         }
         let name = format!("{} {}", asked.name, wanted.1);
         let is_far = !asked.url.starts_with("file://");
@@ -627,6 +638,21 @@ impl Finding<'_> {
             }
         }
         wants
+    }
+
+    /// Says how many tags that aren't where the lock says were left out.
+    fn count_moved(&mut self) {
+        for (span, count) in &self.moved {
+            let Some(more @ 1..) = count.checked_sub(MOST_MOVED) else {
+                continue;
+            };
+            let versions = if more == 1 { "version" } else { "versions" };
+            let message = format!(
+                "`mosaic.lock` has other commits than the tags for {more} more {versions} that this dependency leads to"
+            );
+            let warning = Diagnostic::warning(MOVED, *span, message);
+            self.out.diagnostics.push(warning);
+        }
     }
 
     fn remote_error(&mut self, code: &'static str, span: Span, name: &str, message: &str) {
