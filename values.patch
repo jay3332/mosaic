@@ -273,7 +273,7 @@ index 22fb8019..56d13acc 100644
  }
  
 diff --git a/std/core/input.mos b/std/core/input.mos
-index d08c1a97..a55cd8e7 100644
+index d08c1a97..fe6b2f6e 100644
 --- a/std/core/input.mos
 +++ b/std/core/input.mos
 @@ -1,14 +1,31 @@
@@ -380,9 +380,9 @@ index d08c1a97..a55cd8e7 100644
    case up
 +  /// The arrow down.
    case down
-+  /// The arrow to the left. Where one writes from right to left, it goes forward.
++  /// The arrow to the left. In a horizontal `focus_group` it goes back, or forward where one writes from right to left.
    case left
-+  /// The arrow to the right. Where one writes from right to left, it goes back.
++  /// The arrow to the right. In a horizontal `focus_group` it goes forward, or back where one writes from right to left.
    case right
 +  /// To the start of a line or a list.
    case home
