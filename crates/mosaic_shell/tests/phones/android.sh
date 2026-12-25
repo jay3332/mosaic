@@ -56,6 +56,7 @@ cat > "$work/probe/AndroidManifest.xml" <<'XML'
       <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="mosaic" /></intent-filter>
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity>
+    <provider android:name="dev.mosaic.Clipboard" android:authorities="org.mosaic.probe.clipboard" android:exported="false" android:grantUriPermissions="true" />
   </application>
 </manifest>
 XML
@@ -63,7 +64,10 @@ XML
 cat > "$work/tests/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.mosaic.probe.test" android:versionCode="1" android:versionName="1.0">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="24" />
-  <application android:label="Tests" android:debuggable="true" />
+  <application android:label="Tests" android:debuggable="true">
+    <activity android:name=".Other" android:exported="true" android:theme="@android:style/Theme.DeviceDefault" />
+    <provider android:name=".Things" android:authorities="org.mosaic.probe.test.things" android:exported="false" android:grantUriPermissions="true" />
+  </application>
   <instrumentation android:name=".Tests" android:targetPackage="org.mosaic.probe.test" />
 </manifest>
 XML

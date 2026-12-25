@@ -3,11 +3,10 @@
 //! From the first use on, a thread has the clipboard, for text as well: a program that has copied something may take long until it gives it, and the
 //! windows go on meanwhile. Only what this program promised is made on the main thread, because the system asks for it there.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use objc2::rc::{Retained, autoreleasepool};
@@ -16,19 +15,18 @@ use objc2::{ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_i
 use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardItemDataProvider};
 use objc2_foundation::{NSArray, NSData, NSDictionary, NSObject, NSString, NSURL};
 
-use super::super::run_loop::{on_main, wait};
+use super::super::run_loop::{on_main, on_main_after, wait};
 use super::super::types::{TIFF, form_of, forms, from_data, to_data, type_of};
 use super::{State, view};
-use crate::clipboard::{Content, Form, MAX_BYTES, Offer, Order, Source};
-use crate::event::Notice;
+use crate::clipboard::{Content, Form, MAX_BYTES, Offer, Order, Source, forms_of};
+use crate::event::{Notice, RequestId};
 use crate::reactor::{self, Item};
 
+/// How long another program may take until it gives something, in seconds. The system waits longer than anybody wants to.
+const PATIENCE: u32 = 20;
 /// How long the end of the program waits for the thread, and how long when something still has to be made for those who paste it later.
 const LAST: Duration = Duration::from_secs(1);
 const LAST_MAKING: Duration = Duration::from_secs(10);
-
-/// Whether something on the clipboard may still have to be made.
-static OWES: AtomicBool = AtomicBool::new(false);
 
 /// Tells the thread, which starts now if this is the first time.
 pub(super) fn order(state: &State, order: Order) {
@@ -36,52 +34,129 @@ pub(super) fn order(state: &State, order: Order) {
         .board
         .borrow_mut()
         .get_or_insert_with(|| {
-            let thread = Thread::start();
-            Rc::new(move |order| thread.order(order))
+            let work = Work::start();
+            Rc::new(move |order| work.order(order))
         })
         .clone();
     board(order);
 }
 
 /// The thread, as the program sees it.
-struct Thread {
-    orders: Option<Sender<Order>>,
-    /// Closed when the thread ends.
-    ended: Receiver<()>,
+struct Work(Arc<Shared>);
+
+/// What is to be done, for the thread that does it.
+struct Shared {
+    state: Mutex<Todo>,
+    changed: Condvar,
 }
 
-impl Thread {
-    fn start() -> Self {
-        let (orders, receiver) = channel();
-        let (at_end, ended) = channel();
-        std::thread::spawn(move || {
-            work(&receiver);
-            drop(at_end);
-        });
-        Self {
-            orders: Some(orders),
-            ended,
+#[derive(Default)]
+struct Todo {
+    orders: VecDeque<Order>,
+    /// Questions that have no answer yet.
+    open: Vec<RequestId>,
+    /// What we have there.
+    own: Option<Arc<Offered>>,
+    /// The number of the thread that is at work. One that another program holds up is replaced, and goes away when it can.
+    thread: u32,
+    /// Whether something may still have to be made when the program ends.
+    owes: bool,
+    is_over: bool,
+    has_ended: bool,
+}
+
+impl Shared {
+    fn todo(&self) -> MutexGuard<'_, Todo> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Lets a new thread do what is to be done from now on.
+    fn replace_thread(self: &Arc<Self>) {
+        let mut todo = self.todo();
+        todo.thread += 1;
+        let (shared, number) = (self.clone(), todo.thread);
+        std::thread::spawn(move || work(&shared, number));
+    }
+
+    /// Answers a question, unless it has been answered already.
+    fn answer(&self, request: RequestId, notice: Notice) -> bool {
+        let mut todo = self.todo();
+        let Some(i) = todo.open.iter().position(|open| *open == request) else {
+            return false;
+        };
+        todo.open.swap_remove(i);
+        on_main(move || reactor::post(Item::Notice(notice)));
+        true
+    }
+
+    /// Waits for the next thing to do. None for a thread that isn't needed any more.
+    fn next(&self, number: u32) -> Option<Order> {
+        let mut todo = self.todo();
+        while todo.thread == number && !todo.is_over && todo.orders.is_empty() {
+            todo = self
+                .changed
+                .wait(todo)
+                .unwrap_or_else(PoisonError::into_inner);
         }
+        (todo.thread == number)
+            .then(|| todo.orders.pop_front())
+            .flatten()
+    }
+
+    /// What we have there, unless somebody else has copied something since.
+    fn own(&self) -> Option<Arc<Offered>> {
+        let mut todo = self.todo();
+        todo.own.take_if(|own| !own.is_there());
+        todo.own.clone()
+    }
+}
+
+impl Work {
+    fn start() -> Self {
+        let shared = Arc::new(Shared {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+        });
+        shared.replace_thread();
+        Self(shared)
     }
 
     fn order(&self, order: Order) {
-        if matches!(order, Order::Offer(_)) {
-            OWES.store(true, Ordering::Release);
+        // What the program hears when it takes too long.
+        let question = match &order {
+            Order::Offer(_) => None,
+            Order::Text(request) => Some((*request, Notice::Clipboard(*request, None))),
+            Order::Forms(request) => Some((*request, Notice::ClipboardForms(*request, Vec::new()))),
+            Order::Read(request, _) => Some((*request, Notice::ClipboardContent(*request, None))),
+        };
+        let mut todo = self.0.todo();
+        todo.owes |= question.is_none();
+        todo.orders.push_back(order);
+        if let Some((request, notice)) = question {
+            todo.open.push(request);
+            let shared = Arc::downgrade(&self.0);
+            on_main_after(PATIENCE, move || {
+                if let Some(shared) = shared.upgrade()
+                    && shared.answer(request, notice)
+                {
+                    shared.replace_thread();
+                }
+            });
         }
-        if let Some(orders) = &self.orders {
-            let _ = orders.send(order);
-        }
+        drop(todo);
+        self.0.changed.notify_all();
     }
 }
 
-impl Drop for Thread {
+impl Drop for Work {
     fn drop(&mut self) {
-        self.orders = None;
-        let is_making = OWES.load(Ordering::Acquire);
-        let end = Instant::now() + if is_making { LAST_MAKING } else { LAST };
-        while Instant::now() < end
-            && self.ended.recv_timeout(Duration::ZERO) == Err(RecvTimeoutError::Timeout)
-        {
+        let mut todo = self.0.todo();
+        todo.is_over = true;
+        let last = if todo.owes { LAST_MAKING } else { LAST };
+        drop(todo);
+        self.0.changed.notify_all();
+        let end = Instant::now() + last;
+        while Instant::now() < end && !self.0.todo().has_ended {
             // Another program may be asking for something right now.
             wait(0.005);
         }
@@ -105,39 +180,41 @@ impl Offered {
 }
 
 /// What the thread does.
-fn work(orders: &Receiver<Order>) {
-    let mut own: Option<Offered> = None;
-    let tell = |notice| on_main(move || reactor::post(Item::Notice(notice)));
-    for order in orders {
-        autoreleasepool(|_| {
-            own.take_if(|own| !own.is_there());
-            match order {
-                Order::Offer(offers) => {
-                    let new = offer(offers, false);
-                    OWES.store(new.is_promised, Ordering::Release);
-                    own = Some(new);
-                }
-                Order::Text(request) => {
-                    let text = match read(own.as_ref(), &Form::Text) {
-                        Some(Content::Text(text)) => Some(text),
-                        _ => None,
-                    };
-                    tell(Notice::Clipboard(request, text));
-                }
-                Order::Forms(request) => {
-                    let forms = own.as_ref().map_or_else(there, all);
-                    tell(Notice::ClipboardForms(request, forms));
-                }
-                Order::Read(request, form) => {
-                    tell(Notice::ClipboardContent(request, read(own.as_ref(), &form)));
-                }
+fn work(shared: &Arc<Shared>, number: u32) {
+    while let Some(order) = shared.next(number) {
+        autoreleasepool(|_| match order {
+            Order::Offer(offers) => {
+                let new = offer(offers, false);
+                let mut todo = shared.todo();
+                todo.owes = new.is_promised || !todo.orders.is_empty();
+                todo.own = Some(Arc::new(new));
+            }
+            Order::Text(request) => {
+                let text = match read(shared.own().as_deref(), &Form::Text) {
+                    Some(Content::Text(text)) => Some(text),
+                    _ => None,
+                };
+                shared.answer(request, Notice::Clipboard(request, text));
+            }
+            Order::Forms(request) => {
+                let own = shared.own();
+                let forms = own.map_or_else(there, |own| forms_of(&own.offers));
+                shared.answer(request, Notice::ClipboardForms(request, forms));
+            }
+            Order::Read(request, form) => {
+                let content = read(shared.own().as_deref(), &form);
+                shared.answer(request, Notice::ClipboardContent(request, content));
             }
         });
     }
-    // Soon nobody can ask this program any more, so all that was promised is made now.
-    if let Some(own) = own.filter(|own| own.is_promised && own.is_there()) {
-        autoreleasepool(|_| offer(own.offers, true));
+    if shared.todo().thread != number {
+        return;
     }
+    // Soon nobody can ask this program any more, so all that was promised is made now.
+    if let Some(own) = shared.own().filter(|own| own.is_promised) {
+        autoreleasepool(|_| offer(own.offers.clone(), true));
+    }
+    shared.todo().has_ended = true;
 }
 
 /// Puts these on the clipboard. Whatever may be large is promised, unless all of it has to be there now.
@@ -246,17 +323,6 @@ impl Provider {
         // SAFETY: the initializer of `NSObject`.
         unsafe { msg_send_id![super(this), init] }
     }
-}
-
-/// The forms of what we have there.
-fn all(own: &Offered) -> Vec<Form> {
-    let mut forms = Vec::new();
-    for offer in &own.offers {
-        if !forms.contains(&offer.form) {
-            forms.push(offer.form.clone());
-        }
-    }
-    forms
 }
 
 fn items() -> Vec<Retained<NSPasteboardItem>> {

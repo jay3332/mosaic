@@ -525,6 +525,11 @@ public class MosaicActivity extends Activity
         clipboard(request, text);
     }
 
+    /** The clipboard for more than text. */
+    Class<?> board() {
+        return Clipboard.class;
+    }
+
     boolean open(String address) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address)));

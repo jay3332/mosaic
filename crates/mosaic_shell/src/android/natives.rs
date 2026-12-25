@@ -96,7 +96,7 @@ fn window(env: &Env, activity: &JObject) -> Option<(Rc<State>, Rc<Window>)> {
     Some((state, window))
 }
 
-fn string(env: &Env, text: &JString) -> Result<Option<String>> {
+pub(super) fn string(env: &Env, text: &JString) -> Result<Option<String>> {
     if text.is_null() {
         Ok(None)
     } else {
@@ -104,7 +104,7 @@ fn string(env: &Env, text: &JString) -> Result<Option<String>> {
     }
 }
 
-fn paths(env: &mut Env, list: &JObjectArray<JString>) -> Result<Vec<PathBuf>> {
+pub(super) fn paths(env: &mut Env, list: &JObjectArray<JString>) -> Result<Vec<PathBuf>> {
     if list.is_null() {
         return Ok(Vec::new());
     }

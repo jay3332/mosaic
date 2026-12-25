@@ -4,14 +4,23 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.ClipData;
+import android.content.ClipDescription;
+import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Point;
 import android.graphics.Rect;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
+import android.provider.OpenableColumns;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.Display;
@@ -24,10 +33,12 @@ import android.view.WindowManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.ByteArrayOutputStream;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -40,7 +51,7 @@ import java.util.regex.Pattern;
 public final class Tests extends Instrumentation {
     private static final String[] TESTS = {
         "pictures", "waiting", "animation", "fingers", "pen", "mouse", "keys", "keyboard", "turning", "sizes", "appearance", "textSize", "background",
-        "goingBack", "killed", "addresses", "accessibility", "exploring", "dialogs", "notifications",
+        "goingBack", "killed", "addresses", "accessibility", "exploring", "dialogs", "notifications", "clipboard",
     };
     private static final String PROBE = "org.mosaic.probe";
     private static final String ACTIVITY = PROBE + "/dev.mosaic.MosaicActivity";
@@ -1026,5 +1037,138 @@ public final class Tests extends Instrumentation {
         check(anywhere("Gone") == null, "the one that was withdrawn is there");
         check(find(500, "notice Notification") == null, "nothing more comes for it");
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+    }
+
+    // The clipboard in several forms.
+
+    private interface Use<T> {
+        T with(ClipboardManager board) throws Exception;
+    }
+
+    /** Does something in another program in front of the probe, and goes back to the probe. */
+    private <T> T elsewhere(final Use<T> use) throws Exception {
+        Intent start = new Intent(getContext(), Other.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        final Other other = (Other) startActivitySync(start);
+        until("the other program is in front", () -> other.isFocused);
+        try {
+            return use.with((ClipboardManager) other.getSystemService(Context.CLIPBOARD_SERVICE));
+        } finally {
+            forget();
+            other.finish();
+            waitFor("Focus(true)");
+        }
+    }
+
+    private static byte[] all(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buffer = new byte[1 << 16];
+        for (int n = in.read(buffer); n > 0; n = in.read(buffer)) {
+            out.write(buffer, 0, n);
+        }
+        in.close();
+        return out.toByteArray();
+    }
+
+    /** What the probe says about these bytes. */
+    private static String sum(byte[] bytes) {
+        return "content " + bytes.length + " bytes, sum " + Integer.toUnsignedString(Arrays.hashCode(bytes));
+    }
+
+    private void clipboard() throws Exception {
+        final ContentResolver resolver = getContext().getContentResolver();
+        probe("");
+        tell("offer+html=%3Cb%3Ebold%3C/b%3E%7Clater:500:png=64x48%7Ctext=plain%7Cfiles=/system/etc/hosts%7Capplication/x-own=one");
+        waitFor("notice Open");
+        final byte[] png = elsewhere(board -> {
+            until("it is there", () -> board.hasPrimaryClip() && board.getPrimaryClipDescription().hasMimeType("application/x-own"));
+            ClipDescription description = board.getPrimaryClipDescription();
+            for (String type : new String[] {"text/html", "text/plain", "image/png", "text/uri-list"}) {
+                check(description.hasMimeType(type), type + " in " + description);
+            }
+            ClipData data = board.getPrimaryClip();
+            ClipData.Item first = data.getItemAt(0);
+            check(first.getHtmlText().equals("<b>bold</b>") && first.getText().toString().equals("plain"), "text in " + data);
+            check(last("makes").isEmpty(), "nobody has asked for the picture yet");
+            check(Arrays.asList(resolver.getStreamTypes(first.getUri(), "image/*")).toString().equals("[image/png]"), "types");
+            byte[] own = all(resolver.openTypedAssetFileDescriptor(first.getUri(), "application/x-own", null).createInputStream());
+            check(new String(own).equals("one"), "the type of its own: " + new String(own));
+            byte[] made = all(resolver.openTypedAssetFileDescriptor(first.getUri(), "image/*", null).createInputStream());
+            Bitmap picture = BitmapFactory.decodeByteArray(made, 0, made.length);
+            check(picture.getWidth() == 64 && picture.getHeight() == 48, "the picture");
+            // As programs do that know nothing about types.
+            check(Arrays.equals(all(resolver.openInputStream(first.getUri())), made), "the same without a type");
+            Uri file = data.getItemAt(1).getUri();
+            check(new String(all(resolver.openInputStream(file))).contains("localhost"), "the file");
+            try (Cursor names = resolver.query(file, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                check(names.moveToFirst() && names.getString(0).equals("hosts"), "the name of the file");
+            }
+            try {
+                resolver.openOutputStream(file);
+                check(false, "it can be written");
+            } catch (FileNotFoundException | SecurityException e) {
+                // As it should be.
+            }
+            return made;
+        });
+        check(last("makes").contains("makes png on another thread"), "it is made on a thread");
+        // What it has copied itself.
+        tell("forms");
+        waitFor("ClipboardForms", "[Html, Png, Text, Files, Other(\"application/x-own\")]");
+        tell("read+png");
+        waitFor(sum(png));
+        tell("read+files");
+        waitFor("ClipboardContent", "Files([\"/system/etc/hosts\"])");
+
+        // What others have copied.
+        elsewhere(board -> {
+            board.setPrimaryClip(ClipData.newHtmlText("", "small", "<i>small</i>"));
+            return null;
+        });
+        tell("forms");
+        waitFor("ClipboardForms", "[Html, Text]");
+        tell("read+html");
+        waitFor("ClipboardContent", "Html(\"<i>small</i>\")");
+        tell("read+text");
+        waitFor("ClipboardContent", "Text(\"small\")");
+        tell("read+png");
+        waitFor("ClipboardContent", "None");
+        Things.png = png;
+        String[][] things = {
+            {"a.png", "forms", "[Png, Files]"},
+            {"a.png", "read+png", sum(png)},
+            {"a.png", "read+files", "/a.png\"])"},
+            {"own", "read+application/x-own", sum(new byte[] {7, 0, 9})},
+            {"own", "read+image/jpeg", "None"},
+            // Not what its name says, without an end, and never there.
+            {"nonsense.png", "read+png", "None"},
+            {"endless.png", "read+png", "None"},
+            {"silent.png", "read+png", "None"},
+        };
+        String there = "";
+        for (String[] thing : things) {
+            if (!there.equals(thing[0])) {
+                elsewhere(board -> {
+                    board.setPrimaryClip(ClipData.newUri(resolver, "", Things.address(thing[0])));
+                    return null;
+                });
+                there = thing[0];
+            }
+            tell(thing[1]);
+            String content = thing[2].startsWith("content") ? "content " : "notice Clipboard";
+            check(find(60_000, content, thing[2]) != null, thing[0] + ": " + thing[1]);
+        }
+        // Somebody wants to have a file of the probe itself.
+        elsewhere(board -> {
+            board.setPrimaryClip(ClipData.newRawUri("", Uri.parse("content://0@" + PROBE + ".clipboard/1/0/hosts")));
+            return null;
+        });
+        tell("read+files");
+        waitFor("ClipboardContent", "None");
+        tell("copy+alone");
+        waitFor("notice Open");
+        elsewhere(board -> {
+            check(board.getPrimaryClip().getItemAt(0).getText().toString().equals("alone"), "text alone");
+            return null;
+        });
     }
 }

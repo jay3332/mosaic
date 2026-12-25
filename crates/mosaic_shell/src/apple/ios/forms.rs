@@ -20,7 +20,7 @@ use objc2_ui_kit::UIPasteboard;
 use super::super::run_loop::{on_main, on_main_after};
 use super::super::types::{FILE, form_of, forms, from_data, to_data, type_of};
 use super::drop::load_file;
-use crate::clipboard::{Content, Form, Offer};
+use crate::clipboard::{Content, Form, Offer, forms_of};
 use crate::event::{Notice, RequestId};
 use crate::reactor::{self, Item};
 
@@ -115,21 +115,16 @@ fn promise(item: &NSItemProvider, name: &NSString, offers: Arc<Vec<Offer>>, inde
 
 /// The forms of what is there. For this the user isn't told anything.
 pub(super) fn list(request: RequestId) {
-    let mut all = Vec::new();
-    if let Some(offers) = own() {
-        for offer in offers.iter() {
-            if !all.contains(&offer.form) {
-                all.push(offer.form.clone());
-            }
-        }
+    let forms = if let Some(offers) = own() {
+        forms_of(&offers)
     } else {
         // SAFETY: a plain query. Without a set it is about all items.
         let types = unsafe { board().pasteboardTypesForItemSet(None) };
         let types = types.map(|items| items.iter().flat_map(NSArray::to_vec_retained).collect());
         let types: Vec<Retained<NSString>> = types.unwrap_or_default();
-        all = forms(types.iter().map(|name| &**name));
-    }
-    reactor::queue(Item::Notice(Notice::ClipboardForms(request, all)));
+        forms(types.iter().map(|name| &**name))
+    };
+    reactor::queue(Item::Notice(Notice::ClipboardForms(request, forms)));
 }
 
 pub(super) fn read(request: RequestId, form: Form) {

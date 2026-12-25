@@ -80,9 +80,7 @@ unsafe extern "C" {
         context: *mut c_void,
         work: extern "C-unwind" fn(*mut c_void),
     );
-    #[cfg(target_os = "ios")]
     fn dispatch_time(when: u64, nanoseconds: i64) -> u64;
-    #[cfg(target_os = "ios")]
     fn dispatch_after_f(
         when: u64,
         queue: *const c_void,
@@ -107,7 +105,6 @@ pub(super) fn on_main(work: impl FnOnce() + Send + 'static) {
 }
 
 /// The same, after so many seconds.
-#[cfg(target_os = "ios")]
 pub(super) fn on_main_after(seconds: u32, work: impl FnOnce() + Send + 'static) {
     let work: Box<Work> = Box::new(Box::new(work));
     // SAFETY: as above.

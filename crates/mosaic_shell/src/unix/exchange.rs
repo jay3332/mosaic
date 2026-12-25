@@ -48,7 +48,7 @@ pub(crate) trait Copied {
 pub(super) struct Plain(Arc<Piece>);
 
 impl Plain {
-    pub(super) fn new(text: &str) -> Rc<dyn Copied> {
+    pub(super) fn copied(text: &str) -> Rc<dyn Copied> {
         Rc::new(Self(Arc::new(Some(text.as_bytes().to_vec()).into())))
     }
 }

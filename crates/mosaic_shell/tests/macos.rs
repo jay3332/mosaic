@@ -231,7 +231,7 @@ fn many_forms_go_both_ways() {
             .ends_with("utf-8\"><b>Größe</b> 语")
     );
     assert_eq!(other.paste("public.utf8-plain-text"), "Größe 语".as_bytes());
-    let files = "ObjC.deepUnwrap(board.pasteboardItems.js.map(i => i.stringForType('public.file-url'))).join(' ')";
+    let files = "ObjC.deepUnwrap(board.pasteboardItems).map(i => i.stringForType('public.file-url').js).join(' ')";
     assert_eq!(
         output(&mut other.run(files)).trim(),
         "file:///tmp/a%20b file:///c"
@@ -332,17 +332,15 @@ fn nobody_can_hold_the_program_up() {
     probe.tell("title still there");
     probe.wait_for(&["done title"]);
     assert!(start.elapsed() < Duration::from_secs(3));
-    let answer = |probe: &Probe| probe.lines().iter().any(|l| l.contains("ClipboardContent"));
-    while !answer(&probe) && start.elapsed() < Duration::from_secs(90) {
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    println!(
-        "the answer has come after {:?}: {}",
-        start.elapsed(),
-        answer(&probe)
-    );
+    // The system would wait longer.
+    let answer = probe.wait(&["ClipboardContent", "None"], Duration::from_secs(30));
+    assert!(answer.is_some());
+    println!("the answer has come after {:?}", start.elapsed());
+    probe.tell("copy after all");
+    until("it can still copy", || {
+        other.paste("public.utf8-plain-text") == b"after all"
+    });
     drop(owner);
-    probe.wait_for(&["ClipboardContent", "None"]);
 }
 
 /// The probe in the usual place, with the focus. None when nobody may type and click.

@@ -159,7 +159,7 @@ impl Offered {
             }
         }
         Self {
-            given: RefCell::new(vec![Weak::new(); types.len()]),
+            given: RefCell::new(types.iter().map(|_| Weak::new()).collect()),
             offers,
             types,
             wake,

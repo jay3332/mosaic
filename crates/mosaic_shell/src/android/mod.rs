@@ -6,6 +6,7 @@
 //! start another one.
 
 mod activity;
+mod forms;
 pub(crate) mod input;
 mod looper;
 mod natives;
@@ -26,6 +27,7 @@ use surface::{Picture, Surface};
 use window::Window;
 
 use crate::app::App;
+use crate::clipboard::{Form, Offer};
 use crate::event::{Appearance, Event, Notice, NotificationEvent, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
@@ -161,6 +163,7 @@ impl State {
         if timer || woken {
             reactor::queue(Item::Wake);
         }
+        self.wake.work_off();
         reactor::drain();
         let window = self.any_window();
         if self.quit.get() || (window.is_none() && !self.options.keep_running) {
@@ -215,6 +218,24 @@ pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: No
 pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
     if let Some(state) = state() {
         state.activity.withdraw_notification(request.0 as i32);
+    }
+}
+
+pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
+    if let Some(state) = state() {
+        forms::offer(&state, offers);
+    }
+}
+
+pub(crate) fn clipboard_forms(_: &mut dyn Backend, request: RequestId) {
+    if let Some(state) = state() {
+        forms::list(&state, request);
+    }
+}
+
+pub(crate) fn read_clipboard_as(_: &mut dyn Backend, request: RequestId, form: Form) {
+    if let Some(state) = state() {
+        forms::read(&state, request, form);
     }
 }
 
@@ -345,6 +366,7 @@ impl Backend for Native {
     }
 
     fn write_clipboard(&mut self, text: &str) {
+        forms::forget();
         self.0.activity.copy(text);
     }
 

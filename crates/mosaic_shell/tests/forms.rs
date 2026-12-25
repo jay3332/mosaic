@@ -19,8 +19,10 @@ struct Other<'a> {
     /// The names of all types, a line each.
     types: Box<dyn Fn() -> Command + 'a>,
     /// Copies a file in this type.
-    copy: Box<dyn Fn(&str, &Path) -> Command + 'a>,
+    copy: Box<Copy<'a>>,
 }
+
+type Copy<'a> = dyn Fn(&str, &Path) -> Command + 'a;
 
 impl Other<'_> {
     fn paste(&self, kind: &str) -> Vec<u8> {

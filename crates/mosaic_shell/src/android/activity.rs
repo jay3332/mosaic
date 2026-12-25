@@ -1,7 +1,7 @@
 //! What Rust asks of the activity, which is written in Java.
 
 use jni::errors::Result;
-use jni::objects::{JObject, JObjectArray, JString};
+use jni::objects::{JClass, JObject, JObjectArray, JString};
 use jni::refs::Global;
 use jni::strings::JNIStr;
 use jni::{Env, JavaVM, jni_sig, jni_str};
@@ -163,6 +163,16 @@ impl Activity {
         .is_some()
     }
 
+    /// The class for more than text on the clipboard, and what it needs.
+    pub(super) fn board(&self) -> Option<(Global<JClass<'static>>, Global<JObject<'static>>)> {
+        self.with(|env, this| {
+            let signature = jni_sig!(() -> java.lang.Class);
+            let class = env.call_method(this, jni_str!("board"), signature, &[])?;
+            let class = env.cast_local::<JClass>(class.l()?)?;
+            Ok((env.new_global_ref(&class)?, env.new_global_ref(this)?))
+        })
+    }
+
     pub(super) fn open(&self, address: &str) -> bool {
         let opened = self.with(|env, this| {
             let address = env.new_string(address)?;
@@ -239,7 +249,7 @@ impl Activity {
     }
 }
 
-fn strings<'local>(
+pub(super) fn strings<'local>(
     env: &mut Env<'local>,
     from: &[String],
 ) -> Result<JObjectArray<'local, JString<'local>>> {

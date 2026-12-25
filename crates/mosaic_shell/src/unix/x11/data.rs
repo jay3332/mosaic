@@ -212,7 +212,7 @@ impl Data {
             a.TEXT,
             XA_STRING,
         ];
-        self.copy(c, place, Plain::new(text), types.to_vec(), time);
+        self.copy(c, place, Plain::copied(text), types.to_vec(), time);
     }
 
     /// Puts something of ours there. `types` are the numbers of its types.

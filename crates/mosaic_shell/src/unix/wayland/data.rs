@@ -312,7 +312,7 @@ impl Wayland {
     }
 
     pub(super) fn write_text(&mut self, place: Place, text: &str) {
-        self.write(place, Plain::new(text));
+        self.write(place, Plain::copied(text));
     }
 
     pub(super) fn read_text(&mut self, place: Place, request: RequestId) {
@@ -552,7 +552,7 @@ mod tests {
     }
 
     fn piece(text: &str) -> Arc<Piece> {
-        Plain::new(text).give(0)
+        Plain::copied(text).give(0)
     }
 
     #[test]

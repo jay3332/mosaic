@@ -118,6 +118,18 @@ impl Offer {
     }
 }
 
+/// The forms of these, each once.
+#[cfg(any(target_vendor = "apple", target_os = "android"))]
+pub(crate) fn forms_of(offers: &[Offer]) -> Vec<Form> {
+    let mut forms = Vec::new();
+    for offer in offers {
+        if !forms.contains(&offer.form) {
+            forms.push(offer.form.clone());
+        }
+    }
+    forms
+}
+
 impl From<Content> for Offer {
     fn from(content: Content) -> Self {
         Self {
@@ -150,8 +162,12 @@ pub(crate) enum Order {
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) type Board = std::rc::Rc<dyn Fn(Order)>;
 
-/// More than anybody means to paste. Whoever offers more is broken, or means harm.
-pub(crate) const MAX_BYTES: usize = 256 << 20;
+/// More than anybody means to paste. Whoever offers more is broken, or means harm. Phones have less memory, and end programs that take too much of it.
+pub(crate) const MAX_BYTES: usize = if cfg!(any(target_os = "android", target_os = "ios")) {
+    64 << 20
+} else {
+    256 << 20
+};
 
 /// Goes before HTML, because many programs take it for Latin-1 otherwise. Chromium writes the same.
 #[cfg(not(any(windows, target_os = "android")))]
