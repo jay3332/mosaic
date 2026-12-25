@@ -81,7 +81,17 @@ component A {
   Text("$space", color: color.accnt, on click { space.md = 3; space.halves(); color = color.text })
 }
 component B { Text("Hi", color: color) }
->> 
+>> type.unknown_member 2:33 `accnt`: `Color` has no member `accnt`
+>>   fix (likely): use the token `color.accent`: 2:33 `accnt` -> `accent`
+>> type.unknown_member 4:31 `accnt`: `Color` has no member `accnt`
+>>   fix (likely): use the token `color.accent`: 4:31 `accnt` -> `accent`
+>> assign.target 4:49 `space.md`: `space.md` gets its value from the theme, and nothing else can change it
+>>   note: another theme can have another value, `theme Mine { space { md = … } }`, and `theme: Mine` shows a view with it
+>> type.unknown_member 4:69 `halves`: `int` has no member `halves`
+>> component.assign_property 4:79 `color`: `color` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(color: Color)`, or keep a value of your own in a `state`
+>> name.not_a_value 6:33 `color`: `color` is a group of tokens, not a value
+>>   note: a token is written as `color.accent`
 
 ## duplicate members
 component A {

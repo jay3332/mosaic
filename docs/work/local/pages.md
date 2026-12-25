@@ -1,10 +1,10 @@
 # The first steps of web sites made of files
 
 Status: working
-Updated: 2026-12-25 10:33 UTC
-Paths: `std/core/services.mos` for the router; `std/ui/{markdown*,code}.mos`; `page(…)` in `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `editors/`; what steps 1 and 6 of [the design](../../design/websites.md#21-in-which-order) name
+Updated: 2026-12-25 11:25 UTC
+Paths: `std/core/services.mos` for the router; `std/ui/{markdown*,code}.mos`; `page(…)` in `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `editors/`
 
-On [the sixth machine](machine-6.md).
+On [the sixth machine](machine-6.md). These are steps 3, 4 and 7 of [the design](../../design/websites.md#21-in-which-order). Steps 1 and 6 come on a branch of their own.
 
 ## Done
 
@@ -12,6 +12,8 @@ On [the sixth machine](machine-6.md).
 - **Step 3, `page(…)`**: a component says what is true of the page that it is shown on: `page(title: book?.title ?? "Library")`, with `description`, `picture`, `listed`, `about` and `also`. In the grammar, the checker, the interpreter, the formatter, the language server, all editors, chapter 8, the guide and the skill. The interpreter gives the title to the window: of several components that say one, the last in the order of the tree counts, so an inner one goes before the one around it. When none is left, the window gets its own title back. The rest is only kept, for the step *Pages*.
 - **Step 7, `markdown`**: `import markdown.{Markdown}`. CommonMark with GitHub's tables, boxes, notes and addresses, `::name{…}` for components in a text, `parse`, `parts`, `summary`, `with_links`, and a reader for the head of a file.
 - **Step 7, `code`**: `Code(text, block: true, language: "swift")` has colors in 17 languages, out of a group `code` in the theme. `import code` gives the parts of a program, for whoever shows them in another way.
+- **The contrast of code**: a theme that changes a color of the group `code` is checked like one that changes a color of `text`.
+- **Members named like groups of tokens**: `code.word` is the token, and `code.count` a member of the property `code`. For `color.accnt`, the checker suggests `color.accent`, also where there is a member `color`.
 - **Modules of the library that need an import** are in one table now, `crates/mosaic_check/src/library.rs`: `code` and `markdown`. A module whose name begins like theirs, such as `ui.markdown_blocks`, can't be imported at all.
 
 **The parser of `glow` is fast enough**, which step 1 wanted to know: 3 MB of Markdown in 19 files take 1.6 s, and as one file 3.1 s. The new module needs 2.1 s and 1.7 s. The limit was 10 s, so the parser stays in Mosaic.
@@ -20,11 +22,11 @@ On [the sixth machine](machine-6.md).
 
 | Step | What | How far |
 | --- | --- | --- |
-| 1 | `asset.bytes`, `asset.value<T>` out of JSON and TOML, pictures in such files, `[assets]` | Being built on `local/pages-contents`, on top of `local/library-2-asset` |
-| 1 | Computed paths, `for` around them, constants without a limit | Being built on `local/pages-paths` |
+| 1 | `asset.bytes`, `asset.value<T>` out of JSON and TOML, pictures in such files, `[assets]` | Built and being tested on `local/pages-contents`, which stands on this branch and on `local/library-2-asset` |
+| 1 | Computed paths, `for` around them, constants without a limit | Built and being tested on `local/pages-paths`, which stands on this branch |
 | 3 | `window.set_title` goes | After the generators know `page` |
 | 6 | The library without `layout` | Waits for `min_width: .hug` ([`language-3`](../board.md#language-3)) and for `pad` below 0 |
-| 7 | `markdown.files<T>` | After step 1. `url` comes with `local/library-2-core`. `feed` and `facts` wait, because only steps 2 and 8 use them |
+| 7 | `markdown.files<T>` | After step 1. `url` comes with [`library-4`](library-4.md). `feed` and `facts` wait, because only steps 2 and 8 use them |
 
 ## How it was tested
 
@@ -61,6 +63,7 @@ None that are open. These were answered on the board:
 - **`mosaic_interp`**: a test with many `render`s gets slow: 500 small views take 9 s, 1,000 take 81 s.
 - **`mosaic_interp`**: a `while` that goes on with `continue` forever couldn't be stopped, neither by the limit of steps nor by whoever runs the program: the way back counted no step. It does now, in `crates/mosaic_interp/src/compile.rs`, in a commit of its own, with a case in `endless_loops_can_be_stopped`. A loop that ends pays one tick for each `continue`.
 - **`mosaic_interp`, its tests**: `tests/library.rs` ran all tests of a file in one runtime, though `run_test` needs a new one for each. Now each has its own, as in `mosaic test`.
+- **`mosaic_check`, its tests**: files with translations were never found by `apply` in `tests/common/mod.rs`, so no fix in one could be tried. That made `nothing_makes_it_fail` stop at its round 469. It finds them now.
 - **`mosaic_check`**: `Format and lint` fails on the shared branch, at two functions in `crates/mosaic_check/src/names.rs` that give `Result<Diagnostic, Diagnostic>` (`with_import` and `with_import_of_used`): the lint `result_large_err` finds the error too large. I left it.
 - **Whoever adds a word to the language** adds it to `std/ui/code.mos`, too.
 
