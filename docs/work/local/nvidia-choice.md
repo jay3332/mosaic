@@ -1,12 +1,12 @@
 # Where a kernel runs, and what a wrong choice costs
 Status: in progress
-Updated: 2026-12-25 15:25 UTC
+Updated: 2026-12-25 15:45 UTC
 Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 
 These are findings 4, 5, 6, 10 and 13 of the review of the numbers of `local/nvidia`.
 
 ## Done
-**The cause.** `Compute` believed one measurement, and measured only the place that it used. While the cost on the processor was unknown, only a piece of more than 0.3 ms counted. A cheap kernel has none, except when something else interrupted it. Then the cost was up to 850 times too high, every list that was long enough went to the card, nothing measured the processor again, and `memory` kept the cost for the next start. And nobody counted what it costs to ask a card for the first time: finding it and preparing a kernel take up to 30 ms.
+**The cause.** `Compute` believed one measurement, and measured only the place that it used. While the cost on the processor was unknown, only a piece of more than 0.3 ms counted. A cheap kernel has none, except when something else interrupted it. Then the cost was up to 850 times too high, every list that was long enough went to the card, nothing measured the processor again, and `memory` kept the cost for the next start. And nobody counted what it costs to ask a card for the first time: preparing a kernel takes 2 to 31 ms.
 
 1. **Nothing is known after one measurement.** The least of the last two counts, for the processor, for the card and for what its smallest piece takes. Something else can make one of them too long, but hardly two in a row. What `remember` was given counts like one measurement.
 2. **Short lists are measured, too.** Items and time are added up over pieces and lists until they are 0.15 ms. So a kernel whose lists take 0.5 ms on one thread gets all threads.
@@ -15,12 +15,25 @@ These are findings 4, 5, 6, 10 and 13 of the review of the numbers of `local/nvi
 5. **A driver that computes on the processor** (llvmpipe, SwiftShader and others, the same names as in `mosaic_gpu`) is only used if `only(Some(Place::Card))` asks for it, so that tests still can.
 6. `speed` compares the choice for a list that is only on the card with the processor after the same rest, and shows that as its own column.
 
+## Numbers
+**In a model of both rules** (a port of `job.rs`, `pace.rs` and `costs.rs` to JavaScript with made-up times, not in the repository):
+
+| | Old rule | New rule |
+| --- | ---: | ---: |
+| 21,312 programs: they lost more with the card than it could have saved | 9,612 | 0 (0.73 of it at most) |
+| One pause of 5 ms, at each of some 16,000 moments: cost besides the pause, at most | 13.7 s | 33 ms |
+| Pauses of 0.1 to 5 ms with a chance of 5 % at each step, 300 lists: more than the best place, in the middle | 134 ms | 12 ms |
+| The same, at most | 13.4 s | 173 ms |
+
+The programs were combinations of four costs on the processor, cards of 64 to 100,000 lanes that are 5 to 50 times slower than a core, 2 to 30 ms for preparing, 100 to 5 million items, 1 to 300 lists, 1 and 12 threads, and lists here and on the card.
+
 ## How it was tested
-In the tests with the pretended card, the processor takes made-up time now, too, finding the card and preparing a kernel take time, and something else can keep the computer busy for 5 ms at any moment.
+- In the tests with the pretended card, the processor takes made-up time now, too, finding the card and preparing a kernel take time, and something else can keep the computer busy for 5 ms at any moment. `a_try_never_costs_more_than_it_could_have_won` and `a_pause_never_decides_for_long` test the two properties, and `short_lists_get_measured`, `a_card_made_of_software_is_only_for_tests` and `the_faster_place_is_found_and_remembered` the rest. Every list is compared with what the processor gives.
 
 ## What isn't done
-- A cost that depends on a number for all items, or on the length of a whole list (`Arg::Whole`), is still one number for each kernel. It is measured again and again, so it follows, but slowly.
-- Another program that needs the card at the same time only shows as longer measurements.
+- A cost that depends on a number for all items, or on the length of a whole list (`Arg::Whole`), is still one number for each kernel. It is measured again and again, so it follows, but by at most an eighth at each measurement.
+- `memory` doesn't keep how long preparing took. So the first kernel of a program waits until the card could have saved 30 ms, although it often takes 2 to 3 if the driver has kept it. That costs 30 ms once at most.
+- Browsers: not measured.
 
 ## For others
 - `local/vulkan` adds a price for connecting to job.rs and lib.rs (`price`, `missed`, `PRICE`). With this branch, it can set `Compute::preparing` to that price instead: `Cost::choose` waits until the card could have saved it.
