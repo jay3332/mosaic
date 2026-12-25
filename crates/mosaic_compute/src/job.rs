@@ -54,8 +54,9 @@ struct Flight {
     card: u64,
     /// Room for the result, until that becomes a list.
     out: Option<Buffer>,
-    /// The first item that isn't on its way.
+    /// The first item that isn't on its way, and how many there are.
     next: usize,
+    items: usize,
     /// What is on its way: how many items each has, and when it was started.
     pieces: VecDeque<(Ticket, usize, f64)>,
     looks: Looks,
@@ -70,7 +71,11 @@ struct Flight {
 impl Flight {
     /// The card took a time between these two for so many items. It can't do fewer than `step`.
     fn learn(&mut self, cost: &mut Cost, items: usize, step: usize, least: f64, most: f64) {
-        self.pace.learn(items, items <= step, least, most);
+        if self.next == self.items && self.pieces.is_empty() {
+            self.pace.learn_last(items, items <= step, least, most);
+        } else {
+            self.pace.learn(items, items <= step, least, most);
+        }
         // The next items may be more expensive, so pieces get longer in steps.
         self.wish = (most * 8.0).clamp(GLANCE, PIECE);
         if items <= step {
@@ -317,6 +322,7 @@ impl Job {
                     card,
                     out: Some(out),
                     next: 0,
+                    items: self.items,
                     pieces: VecDeque::new(),
                     looks: Looks::default(),
                     pace,

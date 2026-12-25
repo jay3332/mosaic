@@ -85,6 +85,16 @@ impl Pace {
         self.items = items;
     }
 
+    /// The same for what was left at the end of a list. If that didn't take longer than a larger piece before, its items aren't more expensive: the card
+    /// does so many at once. Otherwise the next list would begin with pieces that are too small, and end like this one.
+    pub fn learn_last(&mut self, items: usize, is_smallest: bool, least: f64, most: f64) {
+        let before = (self.items, self.least, self.most);
+        self.learn(items, is_smallest, least, most);
+        if items < before.0 && most <= before.2 * before.0 as f64 {
+            (self.items, self.least, self.most) = before;
+        }
+    }
+
     /// How many items take as long as `wish`. None if nothing is known.
     pub fn items(&self, wish: f64) -> usize {
         // Fewer items don't help if each takes longer than that. More may cost nothing.
@@ -232,6 +242,20 @@ mod tests {
         looks.not_done(5000.0);
         // The second piece may have begun right after the look that saw the first one at work.
         assert_eq!(looks.done(6000.0, 0.0), (1500.0, 3000.0));
+    }
+
+    /// The short end of a list takes as long as a larger piece, if the card does both at once.
+    #[test]
+    fn the_end_of_a_list_says_little() {
+        let mut pace = Pace::default();
+        pace.learn_last(100, false, 4e5, 4e5);
+        assert_eq!(pace.items(PIECE), 1500);
+        pace.learn(400, false, 4e5, 4e5);
+        pace.learn_last(100, false, 4e5, 4e5);
+        assert_eq!(pace.items(PIECE), 6000);
+        // These items do take longer.
+        pace.learn_last(100, false, 8e5, 8e5);
+        assert_eq!(pace.items(PIECE), 750);
     }
 
     /// Looks that are far from each other say little, but nothing that was known is lost.

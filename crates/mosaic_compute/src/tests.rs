@@ -817,17 +817,22 @@ fn a_try_never_costs_more_than_it_could_have_won() {
     end();
 }
 
-/// Something else keeps the computer busy for 5 ms, at any moment. Afterwards a program goes on as if nothing had happened: a few lists more are in the
-/// slower place at most, and it costs little more than the pause.
+/// Something else keeps the computer busy for 5 ms, at any moment. At worst a try is for nothing because of that. The next one comes when the other place
+/// could have saved twice what a try costs, which is 12 ms. So that is all that a pause costs besides itself, and only as many lists more are in the slower
+/// place as that takes. Then a program goes on as if nothing had happened.
 #[test]
 fn a_pause_never_decides_for_long() {
-    let mut worst = [(0, String::new()), (0, String::new())];
+    const MOST: f64 = 25e6;
+    let mut worst = [(0.0_f64, String::new()), (0.0, String::new())];
+    let mut wrong_at_the_end = 0;
     for (one, many, lanes, slow) in [
         (1.5, None, 512, 20.0),
         (1.5, Some(8.0), 64, 50.0),
         (6.0, None, 64, 20.0),
         (6.0, Some(8.0), 64, 50.0),
         (6.0, Some(8.0), 512, 20.0),
+        // Here it matters how a list is cut into pieces.
+        (20.0, Some(8.0), 512, 20.0),
     ] {
         for is_silent in [false, true] {
             let case = Case {
@@ -838,39 +843,45 @@ fn a_pause_never_decides_for_long() {
                 is_silent,
                 preparing: 10.0,
             };
-            let is_better = case.steady(Place::Card) < case.steady(Place::Processor);
+            let more = case.steady(Place::Card) - case.steady(Place::Processor);
+            let is_better = more < 0.0;
             let run = |at: Option<u32>| {
                 let (fate, mut compute, kernel) = case.start(None);
                 PAUSE.set(at.or(Some(u32::MAX)));
                 let all = lists(&fate, &mut compute, &kernel, 100);
                 let moments = u32::MAX - PAUSE.get().unwrap_or(0);
                 PAUSE.set(None);
-                let wrong = all.iter().filter(|(_, there)| *there != is_better).count();
-                (all[99].0, wrong, moments)
+                let wrong = |all: &[(f64, bool)]| {
+                    let wrong = all.iter().filter(|(_, there)| *there != is_better);
+                    wrong.count()
+                };
+                (all[99].0, wrong(&all), wrong(&all[90..]), moments)
             };
-            let (calm, calm_wrong, moments) = run(None);
+            let (calm, calm_wrong, _, moments) = run(None);
             for at in (0..moments).step_by((moments as usize / 80).max(1)) {
-                let (busy, wrong, _) = run(Some(at));
-                let more = wrong.saturating_sub(calm_wrong);
-                let lost = ((busy - calm - 5e6) / 1e5) as i64;
+                let (busy, wrong, last, _) = run(Some(at));
+                let lists = wrong.saturating_sub(calm_wrong);
                 let how = format!(
-                    "after a pause at {at} of {moments}: {case:?}, {calm_wrong} wrong before"
+                    "{lists} lists more in the slower place after a pause at {at} of {moments}, {calm_wrong} without: {case:?}"
                 );
-                if more as i64 > worst[0].0 {
-                    worst[0] = (more as i64, how.clone());
+                for (worst, time) in worst
+                    .iter_mut()
+                    .zip([lists as f64 * more.abs(), busy - calm - 5e6])
+                {
+                    if time > worst.0 {
+                        *worst = (time, how.clone());
+                    }
                 }
-                if lost > worst[1].0 {
-                    worst[1] = (lost, how);
-                }
+                // Now and then the slower place gets a try.
+                wrong_at_the_end = wrong_at_the_end.max(last);
             }
         }
     }
-    eprintln!(
-        "{} lists more in the wrong place, {}",
-        worst[0].0, worst[0].1
-    );
-    eprintln!("{} ms more, {}", worst[1].0 as f64 / 10.0, worst[1].1);
-    assert!(worst[0].0 <= 12 && worst[1].0 <= 250);
+    for ((time, how), what) in worst.iter().zip(["for these lists", "in all"]) {
+        eprintln!("{:.1} ms more {what}: {how}", time / 1e6);
+    }
+    assert!(worst.iter().all(|(time, _)| *time < MOST));
+    assert!(wrong_at_the_end <= 1, "{wrong_at_the_end} of the last 10");
     end();
 }
 
