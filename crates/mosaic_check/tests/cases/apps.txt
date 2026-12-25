@@ -462,11 +462,11 @@ app Small {
 >> component.root 4:28 `Router()`: `Router` has no root view of its own, and a component has one
 >>   fix (likely): put it all into a `Column`: 4:28 `Router()` -> `Column { Router() }`
 
-## a line of a terminal is high enough
+## a line of a terminal is high enough where there is nothing else
 app Lines {
   id = "com.example.lines"
   title = "Lines"
-  targets { terminal, linux }
+  targets { terminal }
   window Main() { Page() }
 }
 component Page {
@@ -474,11 +474,35 @@ component Page {
     Button("a", height: 16px, on click => print("a"))
     Button("b", height: 10px, on click => print("b"))
     Box(width: 16px, height: 16px, label: "c", on click => print("c"))
+    Box(height: 20px, label: "d", on click => print("d")) { "d" }
+    Button("e", height: control.target, on click => print("e"))
+    Button("f", height: 10px, max_width: 20px, on click => print("f"))
   }
 }
->> access.small_target 10:25 `10px`: `Button` is only 10px high, and controls need at least 16px
->>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
->>   fix (likely): make it large enough: 10:25 `10px` -> `16px`
->> warning access.small_view 11:16 `16px`: this is only 16px wide, and controls need at least 24px
->>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
->>   fix (likely): make it large enough: 11:16 `16px` -> `24px`
+
+## a line of a terminal is too low elsewhere
+app Lines {
+  id = "com.example.lines"
+  title = "Lines"
+  targets { terminal, linux, web }
+  window Main() { Page() }
+}
+component Page {
+  Column {
+    Button("a", height: 16px, on click => print("a"))
+    Button("b", height: 10px, on click => print("b"))
+    Box(width: 16px, height: 16px, label: "c", on click => print("c"))
+    Box(height: 20px, label: "d", on click => print("d")) { "d" }
+    Button("e", height: control.target, on click => print("e"))
+    Button("f", height: 10px, max_width: 20px, on click => print("f"))
+  }
+}
+
+## a theme for terminals, and no targets
+app Lines {
+  id = "com.example.lines"
+  title = "Lines"
+  terminal_theme = TerminalTheme
+  window Main() { Page() }
+}
+component Page { Button("a", height: 16px, on click => print("a")) }

@@ -261,7 +261,7 @@ Independent of specs, and cheap because it asks the same model:
 |---|---|
 | Labels, required events, exhaustive matches | By the checker, no solver |
 | Contrast of theme pairs | By the checker, exact |
-| Target size of library controls | `access.small_target`: a call that sets a constant size below 24 px. No solver, since the size is in the IR |
+| Target size of controls | By the checker, no solver, since the size is in the IR: `access.small_target` for a call of the library with a constant size below 24 px, `access.small_view` for other views that can be pressed, and `access.line_height` for what is only high enough in a terminal |
 | Lines that overflow | `layout.overflow`, a warning: a child of a `Row`, `Column` or `Flow` sticks out, for widths 320 px to 7680 px and with words of usual length. Only what has an example is reported, never *unknown*. After the first finding the same is asked without the line that it is about, up to four times |
 | `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for widths 320 px to 7680 px and any text. *refuted* and *unknown* are errors |
 
