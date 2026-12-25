@@ -519,14 +519,9 @@ impl<'a> Body<'_, 'a> {
             );
         }
         match dim {
-            Dim::Px | Dim::Fr | Dim::Deg => {
+            Dim::Deg => as_angle(diagnostic, span, text),
+            Dim::Px | Dim::Fr => {
                 let name = self.show(target);
-                let diagnostic = match dim {
-                    Dim::Deg => diagnostic.note(format!(
-                        "if it counts radians, write `{object} * 180deg / float.pi`"
-                    )),
-                    _ => diagnostic,
-                };
                 diagnostic.fix(
                     FixStatus::Likely,
                     format!("make it a `{name}`"),
@@ -539,6 +534,32 @@ impl<'a> Body<'_, 'a> {
             )),
         }
     }
+}
+
+/// A number at `span` where an angle is wanted: it counts radians or degrees, and with `pi` in it nobody means degrees.
+pub(super) fn as_angle(diagnostic: Diagnostic, span: Span, text: &str) -> Diagnostic {
+    let radians = format!("deg.radians({text})");
+    if text.contains(".pi") {
+        return diagnostic.fix(
+            FixStatus::Likely,
+            "make an angle of the radians",
+            span,
+            radians,
+        );
+    }
+    diagnostic
+        .fix(
+            FixStatus::Likely,
+            "make an angle of the degrees",
+            span,
+            format!("deg({text})"),
+        )
+        .fix(
+            FixStatus::Likely,
+            "make an angle of the radians",
+            span,
+            radians,
+        )
 }
 
 /// Says how to get the radians of an angle where a number is wanted.
