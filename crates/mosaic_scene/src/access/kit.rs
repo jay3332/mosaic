@@ -77,6 +77,7 @@ fn role(item: &AccessNode) -> KitRole {
         Role::TabPanel => KitRole::TabPanel,
         Role::Menu => KitRole::Menu,
         Role::MenuBar => KitRole::MenuBar,
+        Role::MenuItem if item.checked != Tristate::Unset => KitRole::MenuItemCheckBox,
         Role::MenuItem => KitRole::MenuItem,
         Role::Dialog => KitRole::Dialog,
         Role::AlertDialog => KitRole::AlertDialog,
@@ -150,6 +151,9 @@ fn add(scene: &Scene, item: &AccessNode, out: &mut Vec<(KitId, Node)>) {
     match item.expanded {
         Tristate::Unset => {}
         state => node.set_expanded(state != Tristate::Off),
+    }
+    if item.several {
+        node.set_multiselectable();
     }
     if item.selected || is_chosen(item.role) {
         node.set_selected(item.selected);

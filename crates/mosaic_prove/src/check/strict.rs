@@ -10,12 +10,8 @@ use mosaic_ir::{
 
 use crate::spec::{IN_LINE, IS_AT};
 
-/// The widths that a component has to work with if nobody says otherwise, in px.
-pub(super) const WIDTHS: [f64; 2] = [320.0, 7680.0];
-
 /// What is asked of a component.
 pub(super) struct Asked {
-    pub givens: Vec<Code>,
     /// Nothing sticks out of its container.
     pub inside: Code,
     /// The same only for the children of a `Row`, `Column` or `Flow`.
@@ -46,10 +42,6 @@ impl Maker {
     fn compared(&self, op: BinaryOp, a: Expr, b: Expr) -> Expr {
         let kind = ExprKind::Binary(op, Box::new(a), Box::new(b));
         self.expr(kind, TypeTable::BOOL)
-    }
-
-    fn px(&self, value: f64) -> Expr {
-        self.expr(ExprKind::Const(Const::Float(value)), self.px)
     }
 
     /// `forall v in self.what { … }`
@@ -95,8 +87,6 @@ impl Asked {
             overflow: find(&overflow).map_or(TypeTable::ERROR, |(id, _)| id),
             span: this.span,
         };
-        let width = || make.attr(make.itself(), "width", make.px);
-        let [least, most] = WIDTHS;
         let inside = |relation: &str| {
             make.forall("descendants", |make, view| {
                 let parent = make.attr(view.clone(), "parent", TypeTable::VIEW_REF);
@@ -106,10 +96,6 @@ impl Asked {
             })
         };
         Some(Self {
-            givens: vec![
-                Code::constant(make.compared(BinaryOp::Ge, width(), make.px(least))),
-                Code::constant(make.compared(BinaryOp::Le, width(), make.px(most))),
-            ],
             inside: inside("inside"),
             in_line: inside(IN_LINE),
             whole: make.forall("texts", |make, view| {

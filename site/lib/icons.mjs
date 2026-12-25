@@ -4,7 +4,7 @@ import { attribute } from './highlight.mjs';
 
 /** Name, words and path of each icon. */
 export function icons(source) {
-  const list = [...source.matchAll(/(?:^ {2}\/\/\/ (.*)\n)?^ {2}const (\w+): IconData = IconData\("[\w-]+", path: "([^"]*)"\)$/gm)].map(([, words = '', name, path]) => ({ name, words, path }));
+  const list = [...source.matchAll(/(?:^ {2}\/\/\/ (.*)\n)?^ {2}const (\w+): IconData = IconData\("[\w-]+", path: "([^"]*)"(?:, mirrors: true)?\)$/gm)].map(([, words = '', name, path]) => ({ name, words, path }));
   const count = source.match(/^ {2}const /gm).length;
   if (list.length !== count) throw new Error(`std/icons has ${count} icons, and ${count - list.length} of them are written in a way that site/lib/icons.mjs doesn't know`);
   return list;

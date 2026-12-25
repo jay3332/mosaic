@@ -399,6 +399,9 @@ export intrinsic component Image {
   /// How the picture fills its place: `.cover`, the default, cuts what is too much, `.contain` shows all of it,
   /// `.fill` stretches it, and `.natural` leaves it at its own size.
   property fit: Fit = .cover
+  /// Which part stays when it is cut, and where it stands when there is room left: `.top` for a screenshot whose title should be
+  /// seen, `.start` for a logo at the edge. It moves the picture inside of the view. Where the view itself stands, `align_self` says.
+  property align: Align = .center
 }
 
 /// A vector icon in the text color. Decorative unless it has a `label`.

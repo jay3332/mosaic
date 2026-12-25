@@ -315,7 +315,11 @@ impl<'a> Body<'_, 'a> {
         };
         let literal = self.c.text(literal.span);
         let value = self.c.text(value.span);
-        if value.contains(['"', '\n']) || literal.starts_with("\"\"\"") {
+        // `n += "a"` assigns, so a text in its place would be lost.
+        let sign = self
+            .c
+            .text(Span::new(a.span.file, a.span.end, b.span.start));
+        if value.contains(['"', '\n']) || literal.starts_with("\"\"\"") || sign.contains('=') {
             return None;
         }
         let inner = literal.strip_prefix('"')?.strip_suffix('"')?;

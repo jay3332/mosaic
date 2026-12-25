@@ -236,6 +236,7 @@ fn value(random: &mut Random, prop: PropId, kind: NodeKind) -> Value {
             path: pick(r, &["M4 12l5 5L20 6", "M3 3h18v18h-18zM8 8h8v8h-8z"]).into(),
             stroke: [2.0, 0.0][r.below(2) as usize],
             fill_rule: [crate::FillRule::NonZero, crate::FillRule::EvenOdd][r.below(2) as usize],
+            mirrors: r.below(2) == 0,
         })),
         _ => Value::Unset,
     }
