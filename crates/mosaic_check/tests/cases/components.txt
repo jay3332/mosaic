@@ -843,3 +843,25 @@ component Third {
   func part() -> View = Text("a")
   func other() -> View = part()
 }
+
+## a type with the name of a component
+struct Grid { width: int = 1 }
+enum Row { case small case large }
+export component Page {
+  property grid: Grid = Grid(width: 2)
+  Column {
+    Grid(columns: 2) { "${grid.width}" }
+    Row(gap: 3px) { "a" }
+    Row.small
+  }
+}
+
+## views for a property
+component Frame { property navigation: View; property children: View; Column { navigation; children } }
+export component Page {
+  property n: int? = none
+  Column {
+    Frame(navigation: if let i = n { Text("$i") }) { "c" }
+    Frame(navigation: if n == 3 { "a" } else { if n == 4 { "b" } }) { "c" }
+  }
+}

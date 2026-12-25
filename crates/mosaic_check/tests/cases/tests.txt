@@ -282,3 +282,15 @@ func text(s: string) -> string? = Short.from(s)
 func shifted(x: int) -> float = float(3 << x)
 func part(x: int) -> float = float(1 << x >> 2) * 0.5
 func large(x: int) -> int64 = 1 << x
+
+## what is read from a rendered component, without parentheses
+component Counter { state n = 1; Button("$n", on click => n += 1) }
+struct Pages { func first() -> View = Counter() }
+test "a" { expect render Counter().text == "1" }
+test "b" {
+  let button = render Counter().find(.button)
+  button.click()
+  let all = render Counter().texts[0] at (20px, 20px)
+  let page = render Pages().first()
+  expect page.text == all
+}

@@ -1,18 +1,73 @@
 //! Mistakes that everybody makes in the same way, where one message can say what is meant.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Dim, IntTy, Ty, TyId, TypeTable};
-use mosaic_syntax::ast::{self, ExprKind as Kind, Ident, ItemKind, TypeMember};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
+use mosaic_ir::{Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
+use mosaic_syntax::ast::{self, BinaryOp as Op, ExprKind as Kind, Ident, ItemKind, TypeMember};
 
 use super::infer::{Arg, Given};
-use super::{Body, Part};
-use crate::decl::{Def, MemberKind, OtherId, Sig, TypeDef};
+use super::ops::is_test;
+use super::{Body, Part, Want};
+use crate::decl::{Def, Entry, MemberKind, OtherId, Sig, TypeDef};
 use crate::text::is_inside;
 
 /// The type of the icons.
 pub(super) const ICON: &str = "IconData";
 
 impl<'a> Body<'_, 'a> {
+    /// `a ?? b`. In `c < a ?? b`, the comparison is worked out first, and `c < (a ?? b)` is meant.
+    pub(super) fn coalesce(
+        &mut self,
+        a: &'a ast::Expr,
+        b: &'a ast::Expr,
+        span: Span,
+        want: Want,
+    ) -> Expr {
+        let marks = self.c.diagnostics.len();
+        let found = self.or_else(a, b, span, want);
+        let mut test = a;
+        while let Kind::Binary(Op::And | Op::Or, _, last) = &test.kind {
+            test = last;
+        }
+        let Kind::Binary(op, _, last) = &test.kind else {
+            return found;
+        };
+        let new = &self.c.diagnostics[marks..];
+        let has = |code: &str, at: Span| new.iter().any(|d| d.code == code && d.span == at);
+        if !is_test(*op) || !has("type.not_optional", a.span) {
+            return found;
+        }
+        let is_certain = has("type.not_comparable", test.span);
+        let mut others = self.c.diagnostics.split_off(marks);
+        others.retain(|d| {
+            (d.code != "type.not_optional" || d.span != a.span)
+                && (d.code != "type.not_comparable" || d.span != test.span)
+        });
+        self.c.diagnostics.append(&mut others);
+        let edits = vec![
+            Edit {
+                span: last.span.at_start(),
+                text: "(".into(),
+            },
+            Edit {
+                span: b.span.at_end(),
+                text: ")".into(),
+            },
+        ];
+        let status = match is_certain {
+            true => FixStatus::Certain,
+            false => FixStatus::Likely,
+        };
+        self.report(
+            Diagnostic::error(
+                "type.not_optional",
+                a.span,
+                "`??` takes all of this as the value that may be `none`, and it is a `bool`",
+            )
+            .fix_edits(status, "replace `none` first", edits),
+        );
+        Expr::new(ExprKind::Error, TypeTable::BOOL, span)
+    }
+
     /// `text.chars.all(…)` for `text.chars().all(…)`. Says whether that is what is wrong with a member.
     pub(super) fn lacks_call(&mut self, ty: TyId, object: Span, name: Ident) -> bool {
         let Ty::Func { params, ret, .. } = self.c.kind(ty) else {
@@ -287,6 +342,44 @@ impl<'a> Body<'_, 'a> {
                 ),
             );
         }
+        true
+    }
+
+    /// Whether a call that should show something makes a value of a type of the program, whose name a component of the
+    /// library has too. That is all there is to say then, and not what `marks` and later messages say.
+    pub(super) fn hides_component(&mut self, call: &ast::Call, ty: TyId, marks: usize) -> bool {
+        let Kind::Name(name) = call.callee.kind else {
+            return false;
+        };
+        let is_component = |entry: &Entry| match entry.def {
+            Def::Other(id) => self.c.others[id].is_view(),
+            _ => false,
+        };
+        if matches!(self.c.kind(ty), Ty::View | Ty::Str)
+            || !self.c.prelude.get(&name).is_some_and(is_component)
+        {
+            return false;
+        }
+        let own = self.c.modules[self.env.module].names.get(&name);
+        let Some(own) = own.filter(|entry| matches!(entry.def, Def::Type(_))) else {
+            return false;
+        };
+        let at = own.span;
+        self.c.diagnostics.truncate(marks);
+        self.report(
+            Diagnostic::error(
+                "view.type",
+                call.callee.span,
+                format!(
+                    "this is the type `{name}` of the program, and not the component of the library"
+                ),
+            )
+            .label(
+                at,
+                format!("this hides the component `{name}` of the library"),
+            )
+            .note("give the type another name to use both"),
+        );
         true
     }
 

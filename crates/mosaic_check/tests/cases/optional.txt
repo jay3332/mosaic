@@ -317,3 +317,9 @@ func tests(mode: Mode, count: int?, text: string) -> bool {
   let e = !(mode is .dark) && (count ?? 0) > 3 && !a == b
   return a && b && c && d && e
 }
+
+## `??` after a comparison
+func below(target: float?, warm: float) -> bool = warm < target ?? 0.0
+func both(target: float?, warm: float) -> bool = target != none && warm < target ?? 0.0
+func same(name: string?) -> bool = "Ana" == name ?? ""
+func wrong(warm: float) -> bool = warm < 1.0 ?? 0.0

@@ -502,7 +502,30 @@ impl Parser<'_> {
             },
             _ => None,
         });
+        let shows = |stmt: &Stmt| match &stmt.kind {
+            StmtKind::Expr(e) => match &e.kind {
+                ExprKind::Call(_) => self.slice(e.span).starts_with(char::is_uppercase),
+                ExprKind::Str(_) => !is_alone,
+                ExprKind::If(_) => self.slice(e.span).contains(char::is_uppercase),
+                _ => false,
+            },
+            _ => false,
+        };
+        let shows_views = before.is_empty()
+            && (!is_alone || value.is_none())
+            && !block.stmts.is_empty()
+            && block.stmts.iter().all(shows);
         let diagnostic = match value {
+            _ if shows_views => diagnostic
+                .note("One view belongs here. `Column { … }` puts several into one, and a function shows them next to those around it.")
+                .fix_edits(
+                    FixStatus::Likely,
+                    "show them with a function",
+                    vec![
+                        self.edit(span.start, span.start, "run(() => "),
+                        self.edit(span.end, span.end, ")"),
+                    ],
+                ),
             Some((e, false)) if is_alone => {
                 let new = format!("{before}{}", self.slice(e.span));
                 diagnostic.fix(

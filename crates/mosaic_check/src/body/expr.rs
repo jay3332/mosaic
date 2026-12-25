@@ -1,6 +1,6 @@
 //! Expressions, except for those with a file of their own.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
 
@@ -17,7 +17,32 @@ impl<'a> Body<'_, 'a> {
         let outer = std::mem::replace(&mut self.task_ok, false);
         let value = self.expr(e, want);
         self.task_ok = outer;
-        self.as_value(value, e)
+        let marks = self.c.diagnostics.len();
+        let value = self.as_value(value, e);
+        if want == Some(TypeTable::VIEW)
+            && let Some(last) = self.c.diagnostics[marks..].last_mut()
+            && last.code == "type.missing_else"
+            && last.span == e.span
+        {
+            // A function that gives views needs no `else`.
+            last.notes = vec!["a function that shows views needs no `else`".into()];
+            let edits = vec![
+                Edit {
+                    span: e.span.at_start(),
+                    text: "run(() => { ".into(),
+                },
+                Edit {
+                    span: e.span.at_end(),
+                    text: " })".into(),
+                },
+            ];
+            last.fixes = vec![Fix {
+                title: "show nothing then".into(),
+                edits,
+                status: FixStatus::Likely,
+            }];
+        }
+        value
     }
 
     /// Reports an `if` without `else` whose value is needed.
