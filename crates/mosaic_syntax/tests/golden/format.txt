@@ -402,6 +402,12 @@ component C {
     case _{raw -(1px+x)}})
 }
 ---
+component C {
+  Box(
+    pad: if a { raw 7px } else { space.sm },
+    gap: match b { case none => raw 3px  case _ { raw -(1px + x) } },
+  )
+}
 
 === if
 func f() {
@@ -1027,3 +1033,4 @@ service s {
 enum Block { case heading(words:string,number:string="",int=2)
   case line(int  =  3,) }
 ---
+enum Block { case heading(words: string, number: string = "", int = 2)  case line(int = 3) }

@@ -1121,6 +1121,18 @@ component C {
   raw = 2
 }
 ---
+(module
+  (component
+    C
+    (view
+      (call
+        Box
+        (()
+          (: pad (if a (block (raw 1px)) (else (block (raw (neg 2px))))))
+          (:
+            gap
+            (match b (case=> c (block (raw .d))) (case _ (block (raw (paren (+ e f))))))))))
+    (view (= raw 2))))
 
 === contextual words where they mean nothing
 func f() {
@@ -1374,3 +1386,12 @@ service s {
 === defaults of what a case holds
 enum Block { case heading(words: string, number: string = "", int = 2,)  case line }
 ---
+(module
+  (enum
+    Block
+    (case
+      heading
+      (param words string)
+      (param number string (= ""))
+      (param int (= 2)))
+    (case line)))
