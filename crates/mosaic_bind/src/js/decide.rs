@@ -2503,6 +2503,11 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
     }
 
     fn is_allowed(&self, ty: &Type, place: Place) -> bool {
+        // A function that is given becomes a handle at the end.
+        let (ty, place) = match super::held::given(ty) {
+            Some(ty) if place == Place::Result => (ty, Place::Param),
+            _ => (ty, place),
+        };
         rules::crosses(crate::model::Lang::Js, ty, place, &|name| {
             Some(match &self.cross.things[Crossing::number(name)?] {
                 Thing::Handle(_) => Named::Handle,
@@ -3234,6 +3239,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 items,
             })
             .collect();
+        super::held::hold(&mut library, &mut names);
         library.left_out = self
             .left_out
             .into_iter()

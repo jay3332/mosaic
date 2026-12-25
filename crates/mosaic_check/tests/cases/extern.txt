@@ -94,6 +94,7 @@ extern js "marked" version "18" {
   func split(text: string) -> (string, string)
   async func load(address: string) -> Result<string, string>
   func maybe(text: string?) -> List<int>?
+  func watch(editor: Editor, seen: ((string) -> void)? = none)
 }
 
 func title() -> string = "marked $VERSION" + parse("*a*")
@@ -390,6 +391,7 @@ extern js "x" version "1" {
   func f() -> () -> void
   func g(all: List<(int, View)>)
   func h(run: (int) -> Shape)
+  func i() -> (() -> void)?
 }
 
 extern rust "x" version "1" {

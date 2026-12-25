@@ -96,8 +96,8 @@ fn is_js(ty: &Type, place: Place, named: &dyn Fn(&str) -> Option<Named>) -> bool
         // JavaScript has nothing like `T??`.
         Type::Optional(of) => !matches!(**of, Type::Optional(_)) && is_js(of, place, named),
         Type::Func(params, result) => {
-            place != Place::Field
-                && place != Place::Const
+            // Chapter 18 only names parameters, and so does the checker.
+            place == Place::Param
                 && params.iter().all(part)
                 && (**result == Type::Void || part(result))
         }
@@ -358,8 +358,8 @@ mod tests {
             (named_ty("S").optional(), "", "prfc"),
             (named_ty("E"), "", "prfc"),
             (named_ty("X"), "", ""),
-            (callback.clone(), "", "pr"),
-            (callback.clone().optional(), "", "pr"),
+            (callback.clone(), "", "p"),
+            (callback.clone().optional(), "", "p"),
             (callback.list(), "", ""),
         ] {
             for (lang, wanted) in [(Lang::C, c), (Lang::Js, js)] {

@@ -103,6 +103,10 @@ impl Checker<'_> {
                         _ => refused("in C, only a handle and a `string` can be missing".into()),
                     },
                     Lang::Wasm => refused("WebAssembly has no value for `none`".into()),
+                    // `(() -> void)?` is a function too.
+                    Lang::Js if matches!(self.kind(self.underlying(inner)), Ty::Func { .. }) => {
+                        self.crosses_inside(lang, inner, at, known, seen)
+                    }
                     _ => inside(inner),
                 }
             }
