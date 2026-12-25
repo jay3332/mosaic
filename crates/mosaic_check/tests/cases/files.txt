@@ -211,3 +211,78 @@ export const five = 5
 >> import.unknown_item 4:16 `five`: the module `tracks` has no item `five`
 >>   note: the modules `least` and `more` export something with this name
 >>   fix (likely): import it from `least`: 4:8 `tracks` -> `least`
+
+## what a program doesn't use
+// file: main.mos
+import parts.{Part, Tree, twice}
+import looks.{Look}
+
+app Demo {
+  theme = Look
+  window Main {
+    Column {
+      Part()
+      Tree()
+      Text("${twice(2)}")
+    }
+  }
+}
+// file: parts.mos
+export component Part {
+  property side: px = 80px
+  property text: string = "part"
+  Box(size: side) { text }
+}
+
+export component Tree {
+  property depth: int = 0
+  if depth < 3 { Tree(depth: depth + 1) }
+}
+
+/// Says three.
+/// Always.
+export func unasked() -> int = 3
+
+export func twice(n: int) -> int = if n == 0 { 0 } else { 2 + twice(n - 1) }
+func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }
+
+struct Pair { a: int; b: int }
+
+export component Never {
+  property a: int = 0
+  Text("$a")
+}
+
+test "part" {
+  let view = render Part(text: "a")
+  expect view.text == "a"
+}
+// file: looks.mos
+export theme Look: Base {
+  color {
+    accent = #336699
+    extra: Color = #aabbcc
+    other: Color = #aabbcc
+    third: Color = color.other
+  }
+}
+>> warning name.unused parts.mos:2:12 `side`: nothing in this program gives the property `side` of `Part`, so it always has its default
+>> warning name.unused parts.mos:14:13 `unasked`: nothing in this program uses the function `unasked`
+>>   fix (likely): remove it: parts.mos:12:1 `/// Says three.…` -> ``
+>> warning name.unused parts.mos:17:6 `again`: nothing in this program uses the function `again`
+>>   fix (likely): remove it: parts.mos:17:1 `func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }…` -> ``
+>> warning name.unused parts.mos:19:8 `Pair`: nothing in this program uses the type `Pair`
+>>   fix (likely): remove it: parts.mos:19:1 `struct Pair { a: int; b: int }…` -> ``
+>> warning name.unused parts.mos:21:18 `Never`: nothing in this program uses the component `Never`
+>>   fix (likely): remove it: parts.mos:21:1 `export component Never {…` -> ``
+>> warning name.unused looks.mos:4:5 `extra`: nothing in this program uses the token `color.extra`
+>> warning name.unused looks.mos:6:5 `third`: nothing in this program uses the token `color.third`
+
+## what a library doesn't use
+// file: main.mos
+export component Part {
+  property side: px = 80px
+  Box(size: side) { "part" }
+}
+
+export func unasked() -> int = 3

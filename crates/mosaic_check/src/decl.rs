@@ -164,7 +164,10 @@ impl Other<'_> {
 
     /// Whether everything in it is checked, so that names which nothing uses are known.
     pub fn is_checked(&self) -> bool {
-        self.is_view() || self.is_service() || matches!(self.item.kind, ast::ItemKind::App(_))
+        !matches!(
+            self.item.kind,
+            ast::ItemKind::Gesture(_) | ast::ItemKind::Extern(_)
+        )
     }
 
     /// Whether it is an implementation of a service.

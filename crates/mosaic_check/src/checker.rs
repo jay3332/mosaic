@@ -334,6 +334,9 @@ impl<'a> Checker<'a> {
             self.languages();
         }
         self.index.finish();
+        if self.look.files.is_none() {
+            self.unused_declarations();
+        }
         self.finish_diagnostics();
         let checked = Checked {
             program: self.program,
