@@ -32,6 +32,9 @@ pub fn shaders() -> Vec<Shader> {
     kernels.collect()
 }
 
+/// Why a card may refuse a kernel.
+const REFUSALS: [&str; 2] = ["too many numbers for WebGL", "may round in another way"];
+
 /// The item and the reason, if a report says that only the card stopped.
 fn only_there(report: &str) -> Option<(usize, u32)> {
     let rest = report.strip_prefix("only the card stopped: item ")?;
@@ -119,14 +122,14 @@ impl<'a> Tasks<'a> {
         }
     }
 
-    /// Compares what became of the orders. Cards that have room for less may refuse some.
-    pub fn compare(&self, judge: &mut Judge, outcomes: &[Outcome]) {
+    /// Compares what became of the orders. Cards that have room for less, or promise less about rounding, may refuse some: how many that were.
+    pub fn compare(&self, judge: &mut Judge, outcomes: &[Outcome]) -> usize {
         assert_eq!(outcomes.len(), self.orders.len());
         let mut refused = 0;
         for ((task, order), outcome) in self.tasks.iter().zip(&self.orders).zip(outcomes) {
             let name = &task.case.name;
             let (at, stop) = match outcome {
-                Outcome::Trouble(why) if why.contains("too many numbers for WebGL") => {
+                Outcome::Trouble(why) if REFUSALS.iter().any(|one| why.contains(one)) => {
                     refused += 1;
                     continue;
                 }
@@ -160,18 +163,19 @@ impl<'a> Tasks<'a> {
             }
         }
         if refused > 0 {
-            println!("{refused} of {} kernels are too big", self.orders.len());
+            println!("{refused} of {} kernels can't run there", self.orders.len());
         }
+        refused
     }
 }
 
-/// Runs every function as a kernel on a card, and compares results and stops with those of the interpreter.
+/// Runs every function as a kernel on a card, and compares results and stops with those of the interpreter. Returns how many kernels the card refused.
 pub fn compare<'a>(
     compute: &mut Compute,
     judge: &mut Judge,
     program: &Program,
     cases: impl IntoIterator<Item = &'a Case>,
-) {
+) -> usize {
     let tasks = Tasks::new(program, cases);
     let mut outcomes = Vec::new();
     super::block_on(async {
@@ -179,7 +183,7 @@ pub fn compare<'a>(
             outcomes.push(super::run(compute, order).await);
         }
     });
-    tasks.compare(judge, &outcomes);
+    tasks.compare(judge, &outcomes)
 }
 
 /// A way to a graphics card.
@@ -192,6 +196,8 @@ pub struct Way {
     pub near: bool,
     /// Whether it ends the loops of several items after 65,535 rounds together, and says nothing. Mesa's software did that before version 25.
     pub ends_loops: bool,
+    /// Whether it promises how sums and products are rounded. If not, exact kernels with them stay on the processor.
+    pub rounds: bool,
     pub compute: Compute,
 }
 
@@ -203,6 +209,7 @@ impl Way {
             strict,
             near,
             ends_loops: false,
+            rounds: true,
             compute,
         }
     }
@@ -238,6 +245,7 @@ impl Way {
             .and_then(|(_, it)| it.split_once('.'));
         let is_old = mesa.is_some_and(|(it, _)| it.parse::<u32>().is_ok_and(|it| it < 25));
         self.ends_loops = is_old && card.contains("llvmpipe");
+        self.rounds = !card.contains("SwiftShader");
         true
     }
 }

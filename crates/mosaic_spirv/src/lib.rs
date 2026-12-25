@@ -4,9 +4,9 @@
 //!
 //! Sums, differences and products are those of the processor, bit for bit, which other shaders don't promise. The one exception are numbers below
 //! 2^-126: a card may take them for zero. Drivers would also join a product and a sum into one operation with a single rounding, so each of them is
-//! marked. In kernels, NaN, infinities and the sign of zero stay, and results are rounded to the nearest. The last one is only asked for if everything
-//! in a kernel is exact: quotients, roots, sines and the like never are on cards, and drivers of NVIDIA (580.159.04) end the program if they have to
-//! divide so, as they also do for a tangent.
+//! marked. In kernels, NaN, infinities and the sign of zero stay, and results are rounded to the nearest. Not every card promises the last one, so it is
+//! only asked for if something is rounded and everything in a kernel is exact: quotients, roots, sines and the like never are on cards, and drivers of
+//! NVIDIA (580.159.04) end the program if they have to divide so, as they also do for a tangent.
 
 use naga::back::spv;
 use naga::front::{glsl, wgsl};
@@ -28,6 +28,8 @@ const MEMBER_DECORATE: u16 = 72;
 /// Sums, differences and products of numbers and vectors, also in larger pieces.
 const EXACT: [u16; 8] = [129, 131, 133, 142, 143, 144, 145, 146];
 const DOT: u16 = 148;
+/// Integers that become numbers with a point.
+const CONVERSIONS: [u16; 2] = [111, 112];
 /// The least of a number in memory and another one, which all items change together. No kernel has other operations of this kind.
 const ATOMIC_LEAST: u16 = 237;
 /// Quotients and remainders of numbers with a point.
@@ -63,7 +65,9 @@ pub fn kernel(text: &str) -> Result<Vec<u32>, String> {
     let mut abilities = Vec::new();
     if instructions(&words).any(|(op, _)| op == TYPE_FLOAT) {
         abilities.push(KEEPS_ZERO_AND_NAN);
-        if instructions(&words).all(|(op, instruction)| is_exact(op, instruction)) {
+        let mut all = instructions(&words);
+        let some_round = all.any(|(op, instruction)| is_rounded(op, instruction));
+        if some_round && instructions(&words).all(|(op, instruction)| is_exact(op, instruction)) {
             abilities.push(ROUNDS_TO_NEAREST);
         }
     }
@@ -121,6 +125,15 @@ fn is_exact(operation: u16, instruction: &[u32]) -> bool {
         // The others are roots, powers, angles and lengths, and what mixes values.
         EXTENDED => matches!(instruction[4], 1..=10 | 37..=45 | 48 | 54..=65 | 73..=81),
         _ => !DIVISIONS.contains(&operation),
+    }
+}
+
+/// Whether the way to round matters for what [`is_exact`].
+fn is_rounded(operation: u16, instruction: &[u32]) -> bool {
+    match operation {
+        // What is behind the point, and what packs numbers.
+        EXTENDED => matches!(instruction[4], 10 | 54..=65),
+        _ => EXACT.contains(&operation) || operation == DOT || CONVERSIONS.contains(&operation),
     }
 }
 

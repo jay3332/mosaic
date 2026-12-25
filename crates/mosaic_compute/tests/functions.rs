@@ -14,7 +14,8 @@ fn functions_do_the_same_as_in_the_interpreter() {
     for mut way in cards() {
         let mut judge = way.judge();
         let cases: Vec<_> = cases.iter().filter(|case| way.can_run(case)).collect();
-        compare(&mut way.compute, &mut judge, &program, cases);
+        let refused = compare(&mut way.compute, &mut judge, &program, cases);
+        assert!(refused == 0 || !way.rounds, "it refuses {refused} kernels");
         let (runs, stops) = (judge.runs, judge.stops);
         let is_all = ["MOSAIC_ONLY", "MOSAIC_SOURCE"]
             .iter()
@@ -33,7 +34,8 @@ fn random_functions_do_the_same() {
             // Without arithmetic of floating-point numbers where a language leaves open how it rounds.
             let (program, cases) = random_cases(seed, 60, way.strict);
             let mut judge = way.judge();
-            compare(&mut way.compute, &mut judge, &program, &cases);
+            let refused = compare(&mut way.compute, &mut judge, &program, &cases);
+            assert!(refused == 0 || !way.rounds, "it refuses {refused} kernels");
             judge.finish();
         }
     }

@@ -167,7 +167,7 @@ fn shaders_for_pictures_are_right() {
     assert!(all >= 10 && effects >= 5 && reads >= 1);
 }
 
-/// Only what is exact anyway asks for a way to round.
+/// Only what is exact anyway asks for a way to round, and only if something is rounded.
 #[test]
 fn what_modules_ask_for() {
     let kernel = |function: &str| {
@@ -185,8 +185,11 @@ fn what_modules_ask_for() {
         (false, false)
     );
     // A remainder is computed with integers.
-    for exact in ["x * 2 + 1", "x.abs()", "max(x, 3)", "x % 3"] {
+    for exact in ["x * 2 + 1", "x - 1", "x.abs() * x"] {
         assert_eq!(float(exact), (true, true), "{exact}");
+    }
+    for chosen in ["x", "x.abs()", "max(x, 3)", "x % 3"] {
+        assert_eq!(float(chosen), (true, false), "{chosen}");
     }
     assert_eq!(
         abilities(&kernel("export func f(x: float) -> int = x.round()")),
