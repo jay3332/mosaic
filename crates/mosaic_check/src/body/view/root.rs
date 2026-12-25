@@ -1,10 +1,11 @@
 //! The root view of a component, which takes the size, the look and the events that are given to the component.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, TypeTable, View,
+    BlockId, CellKind, Code, CompId, CompUse, Const, Expr, ExprKind, FuncBody, FuncId, TypeTable,
+    View,
 };
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident, StmtKind};
 
@@ -69,7 +70,7 @@ impl<'a> Checker<'a> {
             body.c.comps[comp].is_broken = true;
         } else {
             let mut calls = Vec::new();
-            let found = body.mark_block(BlockId(0), &Rc::new(meaning), &mut calls);
+            let found = body.mark_block(BlockId(0), &Arc::new(meaning), &mut calls);
             if !(found && is_right) {
                 body.c.comps[comp].is_broken = true;
             }
@@ -88,7 +89,7 @@ impl<'a> Checker<'a> {
         let mut body = self.comp_body(comp, module);
         let reported = body.c.diagnostics.len();
         let count = body.c.program.comps[comp].blocks[BlockId(0)].views.len();
-        let found = count == 1 && body.mark_block(BlockId(0), &Rc::default(), &mut Vec::new());
+        let found = count == 1 && body.mark_block(BlockId(0), &Arc::default(), &mut Vec::new());
         // The place that needs one says so.
         self.diagnostics.truncate(reported);
         self.comps[comp].has_root = Some(found);
@@ -146,6 +147,7 @@ impl<'a> Body<'_, 'a> {
                 let (comp, _) = self.here();
                 let of = &self.c.program.comps[comp];
                 let (name, span) = (of.name, of.span);
+                let works = !of.watches.is_empty() || !of.mounts.is_empty();
                 // `func render() -> View`, as elsewhere
                 let mut funcs = of.funcs.iter();
                 let render = funcs.find(|(name, func)| {
@@ -154,6 +156,10 @@ impl<'a> Body<'_, 'a> {
                         && func.params == 0
                         && !self.c.comps[comp].used.contains(name)
                 });
+                if render.is_none() && works {
+                    self.show_nothing(span);
+                    return true;
+                }
                 let note = match render {
                     Some((render, _)) => format!(
                         "nothing calls `{render}`: write its view directly among the members"
@@ -179,6 +185,20 @@ impl<'a> Body<'_, 'a> {
                 false
             }
         }
+    }
+
+    /// The root of a component that only works in the background: a branch without a view that is never taken.
+    fn show_nothing(&mut self, span: Span) {
+        let (comp, block) = self.here();
+        let never = ExprKind::Const(Const::Bool(false));
+        let nothing = View::If {
+            cond: Code::constant(Expr::new(never, TypeTable::BOOL, span)),
+            then: self.inner_block(),
+            or_else: None,
+            span,
+        };
+        let views = &mut self.c.program.comps[comp].blocks[block].views;
+        views.push(nothing);
     }
 
     /// Whether a statement starts with a name that was reported as unknown.
@@ -290,7 +310,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Marks the root of a block, and gives it what the component says about its meaning. Whether there is one is only
     /// known for functions now.
-    fn mark_block(&mut self, id: BlockId, meaning: &Rc<Sheet>, calls: &mut Vec<FuncId>) -> bool {
+    fn mark_block(&mut self, id: BlockId, meaning: &Arc<Sheet>, calls: &mut Vec<FuncId>) -> bool {
         let (comp, _) = self.here();
         let views = std::mem::take(&mut self.c.program.comps[comp].blocks[id].views);
         let mut out = Vec::with_capacity(views.len());
@@ -306,7 +326,7 @@ impl<'a> Body<'_, 'a> {
         &mut self,
         id: BlockId,
         mut view: View,
-        meaning: &Rc<Sheet>,
+        meaning: &Arc<Sheet>,
         calls: &mut Vec<FuncId>,
         out: &mut Vec<View>,
     ) -> bool {
@@ -413,7 +433,7 @@ impl<'a> Body<'_, 'a> {
         func: FuncId,
         value: &Code,
         values: &[Expr],
-        meaning: &Rc<Sheet>,
+        meaning: &Arc<Sheet>,
         calls: &mut Vec<FuncId>,
         out: &mut Vec<View>,
     ) -> bool {

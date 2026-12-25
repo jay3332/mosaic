@@ -225,7 +225,8 @@ component App {
     shown.rt.set_look(Look {
         dark: true,
         reduced_motion: false,
-        rtl: false,
+        rtl: None,
+        ..Look::default()
     });
     shown.frame(16.0);
     assert_eq!(
@@ -235,7 +236,8 @@ component App {
     shown.rt.set_look(Look {
         dark: true,
         reduced_motion: true,
-        rtl: false,
+        rtl: None,
+        ..Look::default()
     });
     shown.frame(16.0);
     assert_eq!(shown.printed(), "");
@@ -268,7 +270,8 @@ component App { Text(if dark { "night" } else { "day" }) }
         shown.rt.set_look(Look {
             dark: true,
             reduced_motion: false,
-            rtl: false,
+            rtl: None,
+            ..Look::default()
         });
         shown.frame(16.0);
         assert_eq!(shown.rt.window_scene(0).backdrop(), Some(dark), "{name}");

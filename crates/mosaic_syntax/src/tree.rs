@@ -232,6 +232,7 @@ impl From<&Func> for Tree {
             .at(func.span)
             .flag(func.is_async, "async")
             .flag(func.is_static, "static")
+            .flag(func.is_const, "const")
             .flag(func.is_mutating, "mutating")
             .flag(func.is_private, "private")
             .flag(func.is_pure, "pure")
@@ -660,6 +661,7 @@ impl From<&App> for Tree {
                     .group("args", &w.args)
                     .with(&w.body)
             }))
+            .all(&item.handlers)
     }
 }
 
@@ -673,9 +675,13 @@ impl From<&Type> for Tree {
             TypeKind::Func {
                 is_async,
                 params,
+                names,
                 ret,
             } => Tree::new(if *is_async { "async->" } else { "->" })
-                .all(params)
+                .all(params.iter().enumerate().map(|(i, ty)| match names.get(i) {
+                    Some(Some(name)) => Tree::new("name").with(name).with(ty),
+                    _ => ty.into(),
+                }))
                 .with(&**ret),
             TypeKind::Error => Tree::new("<error>"),
         }

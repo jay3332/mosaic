@@ -57,6 +57,31 @@ component Mark {
 "#,
     ),
     warning(
+        "access.line_height",
+        "The control is high enough in a terminal, but not elsewhere",
+        "A line of a terminal is 16px high, and so is a button in it. In a window or a browser, controls need at least 24px. A token of the theme can be both: `control.target` is 16px in `TerminalTheme` and 24px in `Base`, and a theme may have tokens of its own for each. An app whose only target is `terminal` can write `16px`.",
+        r#"
+app Notes {
+  targets { terminal, linux }
+  window Main() { Page() }
+}
+
+component Page {
+  Button(height: 16px, on click => print("saved")) { "Save" }
+}
+"#,
+        r#"
+app Notes {
+  targets { terminal, linux }
+  window Main() { Page() }
+}
+
+component Page {
+  Button(height: control.target, on click => print("saved")) { "Save" }
+}
+"#,
+    ),
+    warning(
         "access.in_picture",
         "The control is inside of a picture",
         "People who only hear the program are told what a picture shows, and nothing about what is inside. Give the role `.image` only to the part that shows something, and put the controls next to it.",
@@ -568,6 +593,25 @@ draw Bar(part: Ratio, tint: Color) {
 draw Bar(part: Ratio, tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
+  }
+}
+"#,
+    ),
+    error(
+        "layout.no_component",
+        "Only a component knows its own size",
+        "`self.width` and `self.height` are the size of a component. A `draw` gets its size as a parameter of `paint` and `pixel`, a `layout` gets the limits and says how large it is, and the handlers of a `gesture` find the size of the view in `view_size` of the pointer.",
+        r#"
+draw Dot(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_circle(size.center, self.width / 4, tint)
+  }
+}
+"#,
+        r#"
+draw Dot(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_circle(size.center, size.width / 4, tint)
   }
 }
 "#,

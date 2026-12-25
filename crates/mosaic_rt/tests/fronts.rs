@@ -346,6 +346,7 @@ fn a_terminal() {
     let (mut terminal, mut running) = Terminal::new(&mut command);
     // The first field has the focus from the beginning.
     terminal.until("What needs doing?");
+    // The field has the focus from the start.
     terminal.press("Feed the cat");
     terminal.until("cat");
     terminal.press("\r");
@@ -359,6 +360,73 @@ fn a_terminal() {
     });
     assert_eq!(ended.and_then(|status| status.code()), Some(0));
     terminal.until("\x1b[?1049l");
+}
+
+/// The program and its scene each want to be woken at some time, and the first one counts: a hint comes while the program waits.
+#[test]
+fn a_hint_while_the_program_waits() {
+    let source = Path::new(common::CRATE).join("tests/c/hint.c");
+    let Some(program) = common::program(&source) else {
+        return;
+    };
+    let mut command = command(&program);
+    command
+        .env("TERM", "xterm-256color")
+        .env("MOSAIC_RUN", "terminal");
+    let (mut terminal, _running) = Terminal::new(&mut command);
+    terminal.until("rest here");
+    // The pointer moves there.
+    terminal.press("\x1b[<35;3;1M");
+    terminal.until("the hint");
+}
+
+/// Whoever starts a program can name a place in it, and the system does so with an address of the program's own. Links to places go the same way,
+/// and others to the system.
+#[test]
+fn places_from_outside() {
+    let source = Path::new(common::CRATE).join("tests/c/places.c");
+    let Some(program) = common::program(&source) else {
+        return;
+    };
+    let script = |text: &str| {
+        let script = common::folder().join("places.txt");
+        std::fs::write(&script, text).expect("the folder of the build can be written");
+        let mut command = command(&program);
+        let started = command.arg("/notes/1").env("MOSAIC_SCRIPT", &script);
+        started.output().expect("it starts")
+    };
+    let done = script("click #inside\nclick #outside\nopen /notes?tag=a b\ndone\n");
+    let found = common::output("places", &done);
+    assert_eq!(
+        found,
+        "place: /notes/1\n> click #inside\nplace: /notes/7\n> click #outside\n> open /notes?tag=a b\nplace: /notes?tag=a b\n> done\n  \
+         opens https://example.org/\n"
+    );
+    // This is another site.
+    let refused = script("open //example.org/x\n");
+    assert!(!refused.status.success());
+    assert!(!String::from_utf8_lossy(&refused.stdout).contains("place: //"));
+
+    let mut inside = command(&program);
+    inside
+        .arg("places://notes/2")
+        .env("TERM", "xterm-256color")
+        .env("MOSAIC_RUN", "terminal");
+    let (terminal, _running) = Terminal::new(&mut inside);
+    terminal.until("place: /notes/2");
+
+    let Some((_server, display)) = display() else {
+        return;
+    };
+    let mut window = command(&program);
+    window
+        .args(["places:/notes/3", "/notes/4"])
+        .env("DISPLAY", &display)
+        .env("MOSAIC_RUN", "window")
+        .env("MOSAIC_ONCE", "1");
+    let done = window.output().expect("it starts");
+    let found = common::output("places", &done);
+    assert_eq!(found, "place: /notes/3\nplace: /notes/4\n");
 }
 
 #[test]

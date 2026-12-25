@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::rc::{Rc, Weak};
 
 use mosaic_base::{Idx, Span, Symbol};
-use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind};
+use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, TyId};
 use mosaic_scene::{EventData, NodeId};
 
 use super::Runtime;
@@ -58,8 +58,10 @@ pub struct Seen {
 /// An event that a component sent.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sent {
-    /// The component.
+    /// The instance.
     pub path: String,
+    /// Its component.
+    pub comp: CompId,
     /// The event with its values, as it is written: `change(2)`.
     pub event: String,
     /// Somebody has a handler for it.
@@ -71,9 +73,15 @@ pub struct Sent {
 pub struct Change {
     /// The instance.
     pub path: String,
+    /// Its component.
+    pub comp: CompId,
     /// The state.
     pub cell: Symbol,
-    /// Its value before, as it would be written in the program.
+    /// Its type.
+    pub ty: TyId,
+    /// Its value before and its value now.
+    pub values: (Value, Value),
+    /// The value before, as it would be written in the program.
     pub from: String,
     /// Its value now.
     pub to: String,
@@ -284,9 +292,12 @@ impl Runtime {
         let show = |value: &Value| crate::value::show(&self.program, cell.ty, value);
         Some(Change {
             path: self.path_of(scope),
+            comp: scope.plan.comp,
             cell: cell.name,
+            ty: cell.ty,
             from: show(&old),
             to: show(&new),
+            values: (old, new),
             by,
         })
     }
@@ -331,9 +342,11 @@ impl Runtime {
         let inst = instance.inst();
         let is_heard = !inst.handlers.is_empty() || inst.heard.is_some();
         let path = self.path_of(instance);
+        let comp = instance.plan.comp;
         self.note(|notes| {
             notes.sent.push(Sent {
                 path,
+                comp,
                 event: text,
                 is_heard,
             });
@@ -485,7 +498,8 @@ impl Runtime {
                 CellKind::Context(_)
                 | CellKind::Environment(_)
                 | CellKind::SelfWidth
-                | CellKind::SelfHeight => {
+                | CellKind::SelfHeight
+                | CellKind::SelfIs(_) => {
                     if self.cell_since(scope, id, seen) {
                         found.push(cell.name.to_string());
                     }
@@ -513,6 +527,9 @@ impl Runtime {
                     found.push("theme".to_owned())
                 }
                 Dep::Size if self.any_since(scope, &[*dep], seen) => found.push("size".to_owned()),
+                Dep::State if self.any_since(scope, &[*dep], seen) => {
+                    found.push("interaction".to_owned());
+                }
                 _ => {}
             }
         }

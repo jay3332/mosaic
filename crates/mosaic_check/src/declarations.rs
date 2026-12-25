@@ -1,12 +1,16 @@
 //! What must hold between declarations: implementations are complete and don't overlap, members have different names,
 //! types are finite, and exported declarations only name exported types.
 
+use std::sync::Arc;
+
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncId, Impl, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, TypeMember};
 
 use crate::checker::Checker;
-use crate::decl::{ExtendId, Head, Member, MemberId, MemberKind, ModuleId, Structural, Visibility};
+use crate::decl::{
+    ExtendId, Head, Member, MemberId, MemberKind, ModuleId, Sig, Structural, Visibility,
+};
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
 use crate::members::Env;
@@ -341,6 +345,13 @@ impl<'a> Checker<'a> {
                     written.unwrap_or(place),
                     format!("the result of `{}` must be `{shown}`", want.name),
                 ));
+                // Its code gives what the trait asks for more often than what is written.
+                self.program.funcs[given].ret = TypeTable::ERROR;
+                let sig = Sig {
+                    ret: TypeTable::ERROR,
+                    ..Sig::clone(&have)
+                };
+                self.funcs[given].sig = Some(Arc::new(sig));
             }
         }
         let Some((span, message)) = problem else {

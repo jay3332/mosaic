@@ -347,7 +347,7 @@ fn input_methods_compose_delete_and_commit() {
     let mut probe = sway.probe(&[("PROBE_TEXT", "1")]);
     user.wait_for_field();
     user.compose(Some(("ni", 0, 2)), (0, 0), None);
-    probe.wait_for(&["Preedit { text: \"ni\", cursor: Some(0..2) }"]);
+    probe.wait_for(&["Preedit { text: \"ni\", cursor: Some(0..2), replace: None }"]);
     user.compose(None, (0, 0), Some("你好"));
     probe.wait_for(&["Commit { text: \"你好\", replace: None }"]);
     probe.wait_for(&["text \"你好\""]);
@@ -365,9 +365,9 @@ fn input_methods_compose_delete_and_commit() {
     probe.wait_for(&["text \"你们\""]);
     sees(&mut user, "你们");
     user.compose(Some(("x", -1, -1)), (0, 0), None);
-    probe.wait_for(&["Preedit { text: \"x\", cursor: None }"]);
+    probe.wait_for(&["Preedit { text: \"x\", cursor: None, replace: None }"]);
     user.compose(None, (0, 0), None);
-    probe.wait_for(&["Preedit { text: \"\", cursor: None }"]);
+    probe.wait_for(&["Preedit { text: \"\", cursor: None, replace: None }"]);
     // Without a field there is nothing to compose in.
     user.chord(CONTROL, 23);
     until("the field is left", || {

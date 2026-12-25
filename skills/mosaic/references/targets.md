@@ -4,7 +4,7 @@ Prefer `self.width` to asking for the platform. Where only a terminal needs some
 
 ## Terminal
 
-A cell is 8 by 16 px, colors stay, borders become lines, shadows and small radii go away. Keep heights in steps of 16px, and show the keys. `mosaic new timer --template terminal` makes a program to begin with.
+A cell is 8 by 16 px, colors stay, borders become lines, shadows and small radii go away. Keep heights in steps of 16px, and show the keys. A program that also runs elsewhere needs two heights for what can be pressed: `height: control.target` is 16px in a terminal and 24px in windows and browsers. `mosaic new timer --template terminal` makes a program to begin with.
 
 ## Speed
 

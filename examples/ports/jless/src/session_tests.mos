@@ -279,7 +279,9 @@ test "searching" {
   let red = searching(session, "e")
   expect red.focused_row == 1 && red.tracker == "  [1/10]" && red.shown_search == "/e"
   expect searching(session, "E").message == Message("Pattern not found: E", .warning)
-  expect searching(session, "(").message == Message("regex parse error: unclosed group", .error)
+  let broken = searching(session, "(").message
+  expect broken?.tone == .error
+    && (broken?.text ?? "").starts_with("regex parse error: This “(” is never closed.")
   expect searching(session, "r", times: 3).focused_row == 4
   expect searching(session, "r", .backward).tracker == "W [5/5]"
   // The same again, in the other direction.

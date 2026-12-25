@@ -501,15 +501,33 @@ pub(crate) fn font_files(directories: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-fn walk(dir: &Path, depth: u32, seen: &mut Vec<PathBuf>, out: &mut Vec<PathBuf>) {
+/// Which directory it is, whatever way leads to it.
+#[cfg(unix)]
+type Place = (u64, u64);
+#[cfg(not(unix))]
+type Place = PathBuf;
+
+/// With one question to the system. `canonicalize` asks about every part of the path, and each start of a program comes through here.
+#[cfg(unix)]
+fn place(dir: &Path) -> Option<Place> {
+    use std::os::unix::fs::MetadataExt;
+    dir.metadata().ok().map(|found| (found.dev(), found.ino()))
+}
+
+#[cfg(not(unix))]
+fn place(dir: &Path) -> Option<Place> {
+    dir.canonicalize().ok()
+}
+
+fn walk(dir: &Path, depth: u32, seen: &mut Vec<Place>, out: &mut Vec<PathBuf>) {
     // Links lead back to where they are, and `.fonts` is often one to the other directory of the user.
-    let Ok(real) = dir.canonicalize() else {
+    let Some(place) = place(dir) else {
         return;
     };
-    if depth > 8 || seen.contains(&real) {
+    if depth > 8 || seen.contains(&place) {
         return;
     }
-    seen.push(real);
+    seen.push(place);
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -599,10 +617,14 @@ pub(crate) const DISPLAY: u16 = 40;
 
 /// Reduces a family or file name to lower-case letters and digits.
 pub(crate) fn squash(name: &str) -> String {
+    squashed(name).collect()
+}
+
+/// The same without a string of its own, for comparing the names of all files with one.
+fn squashed(name: &str) -> impl Iterator<Item = char> {
     name.chars()
-        .filter(|c| c.is_ascii_alphanumeric())
+        .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_lowercase())
-        .collect()
 }
 
 /// True when a file name looks like it holds the family: `DejaVuSans-Bold.ttf` for `dejavusans`, but
@@ -610,13 +632,18 @@ pub(crate) fn squash(name: &str) -> String {
 pub(crate) fn file_matches(path: &Path, family: &str) -> bool {
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     let base = stem.split(['-', '[', '_']).next().unwrap_or("");
-    !family.is_empty() && (squash(base) == family || squash(stem) == family)
+    !family.is_empty()
+        && [base, stem]
+            .iter()
+            .any(|name| squashed(name).eq(family.chars()))
 }
 
 /// True when a file name starts with one of a candidate's prefixes.
 pub(crate) fn file_starts(path: &Path, prefixes: &[&str]) -> bool {
-    let stem = squash(path.file_stem().and_then(|s| s.to_str()).unwrap_or(""));
-    prefixes.iter().any(|p| stem.starts_with(p))
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    prefixes
+        .iter()
+        .any(|p| squashed(stem).take(p.len()).eq(p.chars()))
 }
 
 #[cfg(test)]
@@ -651,5 +678,10 @@ mod tests {
             "notosans"
         ));
         assert!(file_starts(Path::new("segoeuib.ttf"), &["segoeui"]));
+        assert!(file_starts(
+            Path::new("Segoe UI.ttf"),
+            &["seguivar", "segoeui"]
+        ));
+        assert!(!file_starts(Path::new("Segoe.ttf"), &["segoeui"]));
     }
 }

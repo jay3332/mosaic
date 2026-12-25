@@ -1,0 +1,81 @@
+//! What a component does with the size that it is given, in all ways at once, while the window, the program and the order of its views change.
+
+/// What a card has to know. Several of them read it deep inside of a `for`.
+context unit: string = "px"
+
+/// As wide as it is told. It reads its width in texts, in choices, in `for`, in a watch, in rules of style and in what it computes.
+component Meter {
+  property name: string
+  property tall: px = 40px
+  state seen = 0
+  computed share: int = clamp((self.width / 100px).floor(), 0, 6)
+  watch share { seen += 1 }
+  consume unit
+  Column(
+    width: .fill,
+    min_width: 0px,
+    pad: space.sm,
+    gap: space.xs,
+    background: color.surface_raised,
+    border: color.line,
+    when self.width < 300px { set pad = space.xs; set background = color.surface_sunken },
+    when self.width >= 200px && self.width < 420px && !dark { set border = color.accent },
+    when hovered || self.width > 500px { set radius = radius.lg },
+    when window.width < 640px && !(self.width < 100px) { set border_start = Border(color.accent, 4px) },
+  ) {
+    Text("$name ${(self.width / 1px).round()}$unit, seen $seen", when self.width < 250px { set color = color.text_muted; set max_lines = 1; set overflow = .ellipsis })
+    Row(gap: space.xs) {
+      for i in 0..<share key i {
+        Box(width: 10px + i * 4px, height: tall / 4, background: color.accent, when self.width > 350px { set radius = radius.full })
+      }
+    }
+    if self.width > 380px {
+      Text("wide, by ${(self.width - 380px) / 1px >= 100.0}")
+    } else if self.width > 180px {
+      Text("in between")
+    }
+  }
+}
+
+/// Reads its height, and leaves the width to `Meter`.
+component Tower {
+  property tall: px
+  Column(height: tall, width: 90px, background: color.surface_sunken, when self.height > 120px { set background = color.accent }) {
+    Text("${(self.height / 1px).round()} high", color: if self.height > 120px { color.on_accent } else { color.text })
+  }
+}
+
+component Halves {
+  state names = ["one", "two", "three"]
+  Row(gap: space.sm, width: .fill) {
+    for name in names key name {
+      Meter(name: name, when self.width < 500px { set tall = 20px })
+    }
+  }
+}
+
+component App {
+  state wide = 260px
+  state tall = 100px
+  state both = true
+  state short = false
+  Column(pad: space.md, gap: space.md) {
+    Row(gap: space.sm) {
+      Button(on click => wide += 70px) { "Wider" }
+      Button(on click => wide = max(wide - 130px, 60px)) { "Less" }
+      Button(on click => tall = if tall > 150px { 60px } else { tall + 30px }) { "Taller" }
+      Button(on click => both = !both) { "Both" }
+      Button(on click => short = !short) { "Short" }
+    }
+    Row(gap: space.sm, align: .start) {
+      Box(width: wide) { Meter(name: "set") }
+      Tower(tall: tall)
+    }
+    provide unit = (if short { "p" } else { "px" }) { if both { Halves() } }
+    Meter(name: "all")
+  }
+}
+
+app Sizes {
+  window Main(title: "Sizes", width: 800px) { App() }
+}

@@ -23,8 +23,11 @@ pub enum Op {
     Eq,
     /// Is the same key: like `==`, but NaN is the same as NaN.
     SameKey,
-    /// Is exactly the same, as cells are compared: the order in maps and the sign of zero count too.
+    /// Is exactly the same, as cells are compared: the order in maps and the sign of zero count too. A function is another one each time,
+    /// because what it reads can be different now.
     Same,
+    /// The same for what an `async computed` depends on, for which a function never counts as changed.
+    Unchanged,
     /// The hash of a key.
     Hash,
     /// Comes before or after: -1, 0, 1, or 2 when neither is true.
@@ -60,6 +63,7 @@ impl Op {
             Self::Eq => "eq",
             Self::SameKey => "same_key",
             Self::Same => "same",
+            Self::Unchanged => "unchanged",
             Self::Hash => "hash",
             Self::Order => "order",
             Self::Write => "write",

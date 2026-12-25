@@ -12,6 +12,7 @@ use super::call::after;
 use super::ops::is_test;
 use super::proof::has_errors;
 use super::{Body, Ret, Want};
+use crate::text::is_inside;
 
 const VALUE_OF: &str = "use the value, which is `none` after an error";
 
@@ -50,7 +51,6 @@ impl<'a> Body<'_, 'a> {
         let task_ok = self.task_ok;
         let link = self.optional_link(first);
         let is_error = self.c.has_error(link.value.ty);
-        let is_never = link.value.ty == TypeTable::NEVER;
         let (rest, held) = self.behind_link(link, |this| {
             this.chain(e, if is_error { None } else { want })
         });
@@ -58,11 +58,7 @@ impl<'a> Body<'_, 'a> {
             return self.error(e.span);
         }
         let Some((local, held)) = held else {
-            // Whoever writes `?.` expects an optional, so what is done with the value would only repeat the mistake.
-            return match is_never || rest.ty == TypeTable::VOID {
-                true => rest,
-                false => self.error(e.span),
-            };
+            return rest;
         };
         if self.skipping.0 != e.span {
             self.skipping = (e.span, Vec::new());
@@ -391,6 +387,22 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// For `a?.b ?? c` where `a` is never `none`: what was reported for the `?.` says it all, if its fix removes the `??` too.
+    fn without_other_value(&mut self, chain: Span, whole: Span) -> bool {
+        let last = self.c.diagnostics.iter_mut().rev().find(|d| {
+            d.code == "type.not_optional" && d.span.start == chain.start && is_inside(d.span, chain)
+        });
+        let Some(fix) = last.and_then(|d| d.fixes.first_mut()) else {
+            return false;
+        };
+        fix.title.push_str(" and no `??`");
+        fix.edits.push(Edit {
+            span: Span::new(whole.file, chain.end, whole.end),
+            text: String::new(),
+        });
+        true
+    }
+
     /// The first `?.` in a chain whose left side wasn't evaluated yet, with that side and the name after it.
     pub(super) fn first_optional(&self, e: &'a ast::Expr) -> Option<First<'a>> {
         let mut found = None;
@@ -494,7 +506,7 @@ impl<'a> Body<'_, 'a> {
                 self.none_while_loading(a.span, &shown);
                 return self.error(span);
             }
-            if !is_never {
+            if !is_never && !self.without_other_value(a.span, span) {
                 let text = self.c.text(a.span).to_string();
                 let message = format!(
                     "this is a `{shown}`, which is never `none`, so `??` has nothing to replace"

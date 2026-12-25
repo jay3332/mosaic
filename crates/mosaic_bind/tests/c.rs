@@ -42,7 +42,10 @@ fn headers() {
         let bound = args
             .bind()
             .unwrap_or_else(|problem| panic!("{name}: {problem}"));
-        golden(&format!("c/{name}.mos"), &bound.text);
+        // Where `uint64_t` is a `long long`, places for a `size_t` are left out.
+        if cfg!(target_os = "linux") {
+            golden(&format!("c/{name}.mos"), &bound.text);
+        }
         sound(&bound);
         compiles(&bound);
         assert_eq!(
@@ -83,8 +86,8 @@ fn zlib() {
         Err(problem) => panic!("{problem}"),
     };
     assert!(bound.warnings.is_empty(), "{:?}", bound.warnings);
-    // `long` has another size on Windows.
-    if cfg!(not(windows)) {
+    // `long` has another size on Windows, and the header of macOS has no names for parameters.
+    if cfg!(target_os = "linux") {
         golden("c/zlib.mos", &bound.text);
     }
     sound(&bound);

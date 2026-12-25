@@ -1,6 +1,7 @@
 Every kind of certain fix that a program in `cases` gets, by the code of its message. What `mosaic fix` does with it, it does
 without anybody looking. `certain.rs` says what to ask before a line is added.
 
+app.setting: put it in quotes
 assign.mutating: make `…` a `…`
 assign.target: make `…` a `…`
 async.no_wait: remove `…`
@@ -42,7 +43,9 @@ name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`
 needs.missing: let `…` use `…`
 needs.unused: remove `…`
+shortcut.text: write `…`
 statement.key: remove it
+style.condition: leave out `…`
 style.condition: write `…`
 syntax.argument: move it into the parentheses
 syntax.expected: add `…`
@@ -50,6 +53,7 @@ syntax.expected: write `…`
 syntax.handler: remove `…`
 syntax.handler: write `…`
 syntax.keyword: write `…`
+syntax.local_function: make it a value
 syntax.misplaced: move it there
 syntax.modifier: remove `…`
 syntax.none: write `…`
@@ -58,24 +62,27 @@ syntax.parameter: write `…`
 syntax.parens: remove them
 syntax.pattern: remove `…`
 syntax.separator: put one inside the other
+syntax.type: remove the name
 syntax.unexpected: write `…`
 template.property: use `…`
+template.unknown: import it from `…`
 try.type: remove the `…`
 try.type: use `…`
 type.arguments: write `…`
 type.mismatch: add one item with `…`
 type.mismatch: leave out the type
-type.mismatch: put it in quotes
 type.mismatch: put it into a text
 type.mismatch: put them in this order
 type.mismatch: remove the entry
 type.mismatch: replace `…` first
 type.mismatch: use `…`
+type.mismatch: write `…`
 type.mismatch: write it without a fraction
 type.mismatch: write it without quotes
 type.not_optional: replace `…` first
 type.not_optional: use `…`
 type.not_optional: use `…` alone
+type.not_optional: use `…` alone and no `…`
 type.not_optional: write `…`
 type.operator: put the test into parentheses
 type.operator: start with `…`, which makes it a `…`
@@ -83,10 +90,12 @@ type.operator: take the part with `…`
 type.operator: use `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
+type.unknown_implied: use `…`
 type.unknown_member: call it: `…`
 type.unknown_member: call the function `…`
 type.unknown_member: leave out `…`
 type.unknown_member: use `…`
+type.unknown_member: use `…` alone
 type.unknown_member: write `…`
 view.type: call it
 view.type: put it into a text

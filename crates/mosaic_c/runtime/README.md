@@ -48,7 +48,7 @@ Everything counted is a pointer to a block that starts with `uint32_t owners`. L
 
 1. **Arguments are borrowed.** The caller keeps an owner until the call returns. A function that stores an argument adds an owner: `T_keep`.
 2. **Results are owned.** The caller must store, give away or drop them.
-3. **`given` in a name means that the callee takes the owner over.** `T_push(&xs, given)`, `mos_set_str(node, slot, given)`, `T_concat(given, other)`.
+3. **`given` in a name means that the callee takes the owner over.** `T_push(&xs, given)`, `mos_set_str(node, slot, given)`, `T_concat(given, other)`. Pictures, fonts and paints are only lent: a node keeps an owner of its own for each picture that it shows or that its `draw` has painted, until it shows another one or goes.
 4. **A variable's last use gives it away** instead of keeping and dropping. This is what makes changes happen in place: with a second owner left over, the first change copies everything.
 5. **`T_drop` ends an owner**, at the end of the scope, last variable first. `T_set(&slot, value)` stores a value that is given and drops the old one afterwards, so that the new one may come from the old one.
 6. **What is assigned to can change meanwhile**, so the order of the language is kept: indexes and keys of the place first, into temporaries; with an operator, the old value next, kept; then the value on the right; and only then the way down to the place, as it is by then. `xs[i()] += f()` becomes `int32_t t1 = i(), t2 = *Ints_at(xs, t1, at), t3 = f(); *Ints_change(&xs, t1, at) = mos_add_i32(t2, t3, at);`. When the right side can't change the variable, `s += part` is one call. Arguments of `push`, `insert` and the like are evaluated before the variable is touched in the same way.
@@ -83,6 +83,8 @@ MOS_LIST(List_Todo, Todo, Todo_type) // List_Todo, a pointer
 **Numbers.** `mos_add_i32(a, b, at)` and so on for `add sub mul neg div rem shl shr` and `i8 i16 i32 i64 u8 u16 u32 u64`. Leave the check out where the ranges prove it, and write C's operator then. `float` uses C's operators; `%` is `mos_fmod`. `round`, `floor`, `ceil` and `truncate` give an `int`: `mos_round`, `mos_floor_i32`, `mos_ceil` and `mos_truncate`, which stop when it is out of range. `floored` is `mos_floor`, `to_float32` a cast. `int.from(x)` is `mos_i32_from`.
 
 **Two kinds of equality.** `==` is `T_eq`: NaN differs from itself, and maps ignore order. Whether a cell *changed* compares exactly: `mos_same_f64`, maps with order (`MOS_MAP_SAME`). For types without `float`, maps and sets inside they are the same function. A list or map with `float` in it uses `MOS_LIST_EQ_FLOAT` and `MOS_MAP_EQ_FLOAT` for `==`, because `xs == xs` is false when there is NaN in it.
+
+Functions and views have no `==`, and a cell that contains one always counts as changed: what a function does can be another thing although it is the same code. So a type with a function in it has a `T_same` of its own, made with `MOS_NEVER_SAME`, and a cell that is only a function needs no comparison at all. What an `async computed` depends on compares the other way: functions never count as changed there (`MOS_ALWAYS_SAME`, `MOS_MAP_SAME_WITH`).
 
 **A third one for keys.** NaN is the same key as NaN, and `0.0` as `-0.0`: `mos_same_key_f64`. A type with `float` in it that is a key needs such a function beside `T_eq`, made of the same macros (`MOS_LIST_COMPARE`, `MOS_MAP_COMPARE`), for `SAME` of the map.
 
@@ -220,12 +222,15 @@ A frame with always one outermost node stores it in `root`. Others leave `root` 
 mos_walk(f, 1);
 uint8_t branch = self->draft ? 1 : 2;
 if (branch != self->if_9) {
+  Row_if_9_leave(self);                     // only if something in it has an `exit` to compute: see below
   Row_if_9_remove(self, true);              // contents last to first; sets if_9 to 0; `nodes` says whether to remove nodes too
   mos_node before = mos_node_after(f, 1);
   if (branch == 1) { … } else { … }         // makes the contents, filled in
   self->if_9 = branch;
 } else { … }                                // updates what depends on `dirty`
 ```
+
+**The `exit` of what leaves** is computed once more right before it goes, because what a handler has just changed may say how. `X_leave(f)`, the member `leave` of the `mos_kind`, sets every slot with an `exit` in the frame again, whether something has changed or not, in the order of the tree: `Row_if_9_leave(self)` for a branch, `mos_each_leave` for a `for`, `mos_frame_leave` for the instance of a component and for what a slot shows. The code above calls it, and `mos_each_update`, `mos_lazy_update` and `mos_slot_change` do so for all that go, before the first of them is removed. A `let` has the value of its function there, not its field, which is as old as the last update. A program that computes no `exit` has none of this.
 
 A value bound by `if let` or a pattern is a cell of its own, because handlers in the branch read it. `on disappear` of nodes in a branch runs in its remove function, after its contents are gone, and only `if (mos_appeared(&self->wait_12))`: a node that never had a layout gets neither `appear` nor `disappear`. `mos_appear` fills that cell when the node is made.
 
@@ -254,7 +259,7 @@ Events are a table of functions: `static const Row_events App_66_on = {App_66_to
 
 ### View values
 
-`View` is a kind and what it is about. A string is `mos_view_text(given)`; a block in braces is a frame kind that starts with `mos_shown`, and `(mos_view){&App_55_view, mos_frame_keep(f)}`. Show it with a `mos_slot`: `mos_slot_change(&slot, view, f, pos, parent)` borrows the view and does nothing when it is the same. The frame where blocks are written has one `mos_shows`, and calls `mos_shows_changed(&self->shows, dirty)` *first* in `update`.
+`View` is a kind and what it is about. A string is `mos_view_text(given)`; a block in braces is a frame kind that starts with `mos_shown`, and `(mos_view){&App_55_view, mos_frame_keep(f)}`. Show it with a `mos_slot`: `mos_slot_change(&slot, view, f, pos, parent)` borrows the view and does nothing when it is the same. The frame where blocks are written has one `mos_shows`, and calls `mos_shows_changed(&self->shows, dirty)` *first* in `update`. A name that a pattern gives gets its new value later than that, so those are told again where it is set.
 
 ### Services, contexts, the window
 
@@ -307,7 +312,7 @@ static mos_task *load(mos_str url, mos_str *out) {
 - `clock.sleep(ms)` is `mos_sleep`. Platform services: `mos_task *op = mos_op_new(&kind); mos_files_read(op, path);` with `MOS_OP_KIND(mos_file_text, drop)`.
 - `xs.map_async(change, at_once: n)` is `mos_map_async`.
 
-**`watch`** is one function for all of a component, `watch(inst)`. For each, in source order, it compares with the value seen last (exactly, section 3), stores the new one, calls `mos_due(at)`, which stops a program that never settles, and runs the block; true when one ran. Blocks that wait have a `mos_run`: `mos_run_stop` before, `mos_run_go` after the call. The new value is stored before `mos_run_stop`, because `defer`s of the block that is cancelled can change cells. **`async computed`** is the same in `fetch`, with a `told` that stores the result, and also clears the cell for `reload()` before anything else. **`mount`** starts in `mounted`, in source order; with `defer`s in its outermost block it ends with `return mos_rest(task, state);`, and they run in `cancel`. **`on appear`** is `mos_appear`, when the node is made. **`self.width`** needs `mos_node_watch_size(root, self, width, height)`, which says what of the two the component uses, and `resized`; until then the size is unknown, and what depends on it doesn't exist.
+**`watch`** is one function for all of a component, `watch(inst)`. For each, in source order, it compares with the value seen last (exactly, section 3), stores the new one, calls `mos_due(at)`, which stops a program that never settles, and runs the block; true when one ran. Blocks that wait have a `mos_run`: `mos_run_stop` before, `mos_run_go` after the call. The new value is stored before `mos_run_stop`, because `defer`s of the block that is cancelled can change cells. **`async computed`** is the same in `fetch`, with `mos_due_load(at)` and a `told` that stores the result, and also clears the cell for `reload()` before anything else. **`mount`** starts in `mounted`, in source order; with `defer`s in its outermost block it ends with `return mos_rest(task, state);`, and they run in `cancel`. **`on appear`** is `mos_appear`, when the node is made. **`self.width`** needs `mos_node_watch_size(root, self, width, height)`, which says what of the two the component uses, and `resized`; until then the size is unknown, and what depends on it doesn't exist.
 
 ## 10. JSON
 
@@ -334,6 +339,8 @@ Handlers are tables: `static const mos_handler Row_12_on[] = {{MOS_ON_CLICK, Row
 Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. `color_token`, `font_token` and `focus_token` name `color.text`, `font.body` and `color.focus`, for everything in a window that says nothing else. All of them are the number of the token plus 1, so that 0 is none.
 
 `draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. It finds only views that belong to this instance, so in a program with it, `mos_node_named(node, self)` follows after making a node that may have an `id`, and after the use of a component whose root view may have one. Both do nothing after removing.
+
+`pixel` of a `draw` becomes a constant `mos_shader`: the texts for graphics cards, and the same function in C, whose text comes from `mosaic_shader` too. The `paint` of such a drawing gathers what the function reads as `float`s, whole numbers and colors as two halves, and calls `mos_canvas_pixels`. The function only gets these numbers and a `mos_sight`, never the instance, because the library calls it after `paint` and on several threads. It doesn't call `mos_stop_…` but says where it stopped.
 
 Code that reads a token, not a style, depends on the theme: it needs the cell `MOS_AROUND_THEME` of `mos_around_of`.
 

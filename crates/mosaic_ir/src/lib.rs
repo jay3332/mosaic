@@ -37,6 +37,7 @@ pub mod opt;
 pub mod outside;
 pub mod print;
 pub mod proofs;
+pub mod stacks;
 pub mod style;
 pub mod text;
 pub mod types;
@@ -421,6 +422,8 @@ pub enum DimensionKind {
     Direction,
     /// Whether less motion is preferred.
     ReducedMotion,
+    /// Whether the main pointer can hover.
+    CanHover,
     /// A property.
     Property(CellId),
 }
@@ -460,6 +463,8 @@ pub struct App {
     pub routes: Vec<(String, CompId)>,
     /// Service implementations for the whole app, as calls that make instances.
     pub provides: Vec<(ServiceId, Provided)>,
+    /// `on stop(problem) { … }`: a function that gets a `Problem`, and runs once when the program has stopped.
+    pub on_stop: Option<FuncId>,
     /// Where it is.
     pub span: Span,
 }

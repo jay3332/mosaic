@@ -188,10 +188,9 @@ pub struct Around {
     pub wake: Wake,
 }
 
-/// The folder for the files and the storage of a program that is being developed. It isn't the one of the finished program, so that trying
+/// The folder for the files and the storage of the program with this name, while it is being developed. It isn't the one of the finished program, so that trying
 /// something never harms what somebody has in there. `MOSAIC_DATA` names another one.
-pub fn folder_for(program: &Program) -> PathBuf {
-    let id = program.app.as_ref().map_or("", |app| app.id.as_str());
+pub fn folder_for(id: &str) -> PathBuf {
     let var = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty());
     if let Some(folder) = var("MOSAIC_DATA") {
         return folder.into();

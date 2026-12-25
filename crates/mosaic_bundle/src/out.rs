@@ -17,14 +17,15 @@ fn remove(path: &Path) {
         true => std::fs::remove_dir_all(path),
         false => std::fs::remove_file(path),
     };
-    // On Windows, a scanner for viruses has new files open for a moment, and then they can't be removed.
-    for _ in 0..50 {
-        match once() {
-            Err(e) if cfg!(windows) && e.kind() != ErrorKind::NotFound => {
-                std::thread::sleep(Duration::from_millis(10));
-            }
-            _ => return,
+    for _ in 0..100 {
+        _ = once();
+        // On Windows, a scanner for viruses has new files open for a moment, and then they can't be removed. Those that can stay in their folder
+        // until the last one closes them, so what was said about them doesn't say whether the folder is gone.
+        let is_gone = matches!(path.symlink_metadata(), Err(e) if e.kind() == ErrorKind::NotFound);
+        if is_gone || !cfg!(windows) {
+            return;
         }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

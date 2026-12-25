@@ -12,6 +12,7 @@ use crate::token::TokenKind as T;
 pub(super) struct Modifiers {
     pub(super) is_async: bool,
     pub(super) is_static: bool,
+    pub(super) is_const: bool,
     pub(super) is_mutating: bool,
     pub(super) is_pure: bool,
     pub(super) is_intrinsic: bool,
@@ -48,6 +49,7 @@ impl Parser<'_> {
             let flag = match self.tok.kind {
                 T::Async => &mut found.is_async,
                 T::Static => &mut found.is_static,
+                T::Const if self.at_const_func() => &mut found.is_const,
                 T::Mutating => &mut found.is_mutating,
                 T::Pure => &mut found.is_pure,
                 T::Intrinsic => &mut found.is_intrinsic,
@@ -66,6 +68,25 @@ impl Parser<'_> {
                 self.bump();
             }
         }
+    }
+
+    /// At a `const` that belongs to a function, as in `const func f()`, and doesn't begin a constant.
+    pub(super) fn at_const_func(&self) -> bool {
+        // Other modifiers can stand between the two.
+        let is_modifier = |kind| {
+            matches!(
+                kind,
+                T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic
+            )
+        };
+        let func = (0..8).find(|n| !is_modifier(self.nth(*n)));
+        self.at(T::Const)
+            && func.is_some_and(|n| {
+                // A constant can be called `def`.
+                (self.nth(n) == T::Func || self.func_word_at(n))
+                    && self.nth(n + 1).is_name()
+                    && (1..=n + 1).all(|n| !self.nth_token(n).newline_before)
+            })
     }
 
     /// Reports modifiers in front of something that isn't a function, where at most `intrinsic` can stand.
@@ -182,10 +203,11 @@ impl Parser<'_> {
         if self.at(T::Colon) && self.same_line() && !self.at_python_body() {
             self.colon_result();
         }
+        let arrow = self.tok.span;
         let ret = if self.eat(T::Arrow) {
             let ty = self.beside(|p| p.ty_after("`->`"));
             if let Some(needs) = needs_span {
-                self.needs_before_result(needs);
+                self.needs_before_result(needs, arrow);
             }
             Some(ty)
         } else {
@@ -235,6 +257,7 @@ impl Parser<'_> {
             span: self.span_from(start),
             is_async: modifiers.is_async,
             is_static: modifiers.is_static,
+            is_const: modifiers.is_const,
             is_mutating: modifiers.is_mutating,
             is_pure: modifiers.is_pure,
             is_intrinsic: modifiers.is_intrinsic,

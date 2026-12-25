@@ -70,16 +70,17 @@ struct Draft {
 impl Tree {
     /// What the window of a stage shows now.
     pub(super) fn of(session: &Session, play: &Play) -> Self {
-        let looked_at = match &play.subject {
-            Subject::Component { file, .. } => Some(file.as_str()),
-            Subject::App(_) => None,
-        };
-        let is_own = |span: Span| {
-            let path = &play.sources.file(span.file).path;
-            !path.starts_with("std/") || Some(path.as_str()) == looked_at
-        };
+        Self {
+            lines: fold(Self::with_all(session, play).lines),
+        }
+    }
+
+    /// The same, with a line for each of several views in a row that are the same.
+    pub(super) fn with_all(session: &Session, play: &Play) -> Self {
+        let is_own = |span: Span| play.is_own(span);
         // Its name is above the tree already.
-        let shown = session.component().filter(|_| looked_at.is_some());
+        let is_component = matches!(play.subject, Subject::Component { .. });
+        let shown = session.component().filter(|_| is_component);
         let program = session.program();
         let all = session.lines(&mut |comps| {
             let comps = comps.iter().filter(|comp| Some(**comp) != shown);
@@ -146,7 +147,7 @@ impl Tree {
                 .is_none_or(|next| next.view.depth <= lines[at].view.depth);
             shorten(&mut lines[at].view, is_last);
         }
-        Self { lines: fold(lines) }
+        Self { lines }
     }
 
     /// As text, with where each view is in the source at the end of its line.
@@ -433,6 +434,18 @@ fn is_plain_text(view: &Line) -> bool {
         && (view.place == Place::Inline || &*view.name == NodeKind::Text.name())
 }
 
+/// Whether a view is only a container of the language that puts others in their places.
+fn is_only_place(view: &Line) -> bool {
+    use NodeKind::{Box, Column, Custom, Flow, Grid, Row, Scroll};
+    let kinds = [Row, Column, Box, Grid, Flow, Scroll, Custom];
+    let words = [&view.label, &view.text, &view.value, &view.hint];
+    view.role == Role::None
+        && kinds.iter().any(|kind| *view.name == *kind.name())
+        && view.id.is_empty()
+        && view.events.is_empty()
+        && words.into_iter().all(String::is_empty)
+}
+
 /// Whether a line has the words of a text already.
 fn says(line: &Line, text: &str) -> bool {
     let all = [&line.label, &line.value, &line.hint, &line.placeholder];
@@ -568,6 +581,40 @@ fn number(value: f32) -> Json {
 }
 
 impl Tree {
+    /// One view with what is inside, by itself. Containers of the language that only put other views in their places are left out, and
+    /// so is what nobody sees.
+    pub(super) fn part(lines: &[TreeLine]) -> Self {
+        let mut part: Vec<TreeLine> = Vec::new();
+        // How deep the views around the next one are, before and now.
+        let mut around: Vec<(usize, usize)> = Vec::new();
+        let mut hidden = None;
+        for (at, line) in lines.iter().enumerate() {
+            let depth = line.view.depth;
+            if hidden.is_some_and(|hidden| depth > hidden) {
+                continue;
+            }
+            hidden = line.view.states.contains(&"hidden").then_some(depth);
+            if hidden.is_some() {
+                continue;
+            }
+            while around.last().is_some_and(|(before, _)| *before >= depth) {
+                around.pop();
+            }
+            let now = around.last().map_or(0, |(_, now)| now + 1);
+            let has_more = lines
+                .get(at + 1)
+                .is_some_and(|next| next.view.depth > depth);
+            if has_more && is_only_place(&line.view) {
+                continue;
+            }
+            around.push((depth, now));
+            let mut line = line.clone();
+            line.view.depth = now;
+            part.push(line);
+        }
+        Self { lines: fold(part) }
+    }
+
     /// For programs: a list of views, each with those `inside` it.
     pub fn json(&self, sources: &SourceMap) -> Json {
         fn level(lines: &[TreeLine], sources: &SourceMap) -> Json {

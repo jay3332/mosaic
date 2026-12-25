@@ -4,6 +4,7 @@
 // The text field is as large as the text and scrolls together with the copy, so one can't lag behind the other. The copy only has the lines that can be seen and
 // some around them: with all of 2000 lines a key takes four times as long.
 import { colorAgain, colorLines } from './colors.js';
+import { keyOf } from './dom.js';
 import { History } from './history.js';
 import * as edits from './text.js';
 
@@ -237,14 +238,14 @@ export class Editor {
 
   /** @param {KeyboardEvent} event */
   #key(event) {
-    const { shiftKey, altKey, isComposing } = event, key = event.key.length === 1 ? event.key.toLowerCase() : event.key, command = (event.ctrlKey || event.metaKey) && !altKey;
+    const { shiftKey, altKey, isComposing } = event, key = keyOf(event), command = (event.ctrlKey || event.metaKey) && !altKey;
     if (isComposing) return;
     const isLeaving = this.#isLeaving;
     if (key !== 'Shift') this.#isLeaving = key === 'Escape';
     const { start, end } = this.selection, text = this.#text;
     if (command && (key === 'z' || key === 'y' && !event.metaKey)) this.#edit(key === 'y' || shiftKey ? this.#history.redo() : this.#history.undo(), 'undo');
     else if (key === 'Tab' && !command && !altKey && !isLeaving) this.#edit((shiftKey ? edits.outdent : edits.indent)(text, start, end));
-    else if (command && (key === '/' || event.code === 'Slash')) this.#edit(edits.comment(text, start, end));
+    else if (command && key === '/') this.#edit(edits.comment(text, start, end));
     else if (altKey && !event.ctrlKey && !event.metaKey && !shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) this.#edit(edits.move(text, start, end, key === 'ArrowUp' ? -1 : 1));
     else return;
     event.preventDefault();
@@ -363,7 +364,10 @@ export class Editor {
       if (cut > at) add(at, at = cut);
       for (const { from, to, kind } of marks) if (from === to && from - start === cut) nodes.push(span('', `empty ${kind}`));
     }
-    row.replaceChildren(...nodes);
+    // There can be more of them than a function takes arguments.
+    const all = document.createDocumentFragment();
+    for (const node of nodes) all.append(node);
+    row.replaceChildren(all);
     row.classList.toggle('now', i === this.#line);
     row.dataset.marks = marks.length ? nameOf(marks, start) : '';
   }

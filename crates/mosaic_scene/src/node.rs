@@ -106,6 +106,8 @@ impl Flags {
     pub const LIST_CHANGED: Self = Self(1 << 24);
     /// In `Scene::layers` and the other lists of special nodes.
     pub const LISTED: Self = Self(1 << 25);
+    /// The program wants to know whether the pointer, a press or the focus is on it.
+    pub const ASKED: Self = Self(1 << 26);
     /// Not new anymore, so its `autofocus` does nothing.
     pub const MET: Self = Self(1 << 27);
     /// Something about it moves, or did a moment ago: in the list of `motion`.
@@ -455,6 +457,11 @@ impl Node {
 
     pub fn stuck(&self) -> Point {
         self.own.as_ref().map_or(Point::default(), |own| own.stuck)
+    }
+
+    /// Whether it is an icon that is painted the other way round.
+    pub fn is_mirrored(&self) -> bool {
+        matches!(&self.content, Content::Icon(icon) if icon.mirrored)
     }
 
     /// Whether `inert` is set on the node itself.

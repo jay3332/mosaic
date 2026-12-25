@@ -105,12 +105,15 @@ export component Code {
   }
 }
 
-/// A key to press, as in `Keys("⌘K")`.
+/// A key to press, or several: `Keys(shortcut: Shortcut("k"))` is ⌘K or Ctrl+K, as the system writes it, and `Keys("Esc")` what stands there.
 export component Keys {
-  /// What is written on the key, or on several.
-  property text: Words
+  /// What is written on the key.
+  property text: Words = ""
+  /// A shortcut, which is written in the way of the system.
+  property shortcut: Shortcut? = none
+  consume system
   Text(
-    text,
+    if let keys = shortcut { keys.label() } else { text },
     width: .hug,
     height: .hug,
     // A single letter gets a square key.
@@ -125,6 +128,34 @@ export component Keys {
     pad_x: raw 5px,
     pad_y: raw 2px,
   )
+}
+
+service OtherSystem for system {
+  property name: string
+  func platform() -> string = name
+  func language() -> string = "en-US"
+}
+
+test "a shortcut is written as the system writes it" {
+  let redo = Shortcut("z", shift: true)
+  let all = Shortcut.key(.page_down, command: true, shift: true, alt: true)
+  let written = [
+    ("macos", redo, "⇧⌘Z"),
+    ("ios", redo, "⇧⌘Z"),
+    ("windows", redo, "Ctrl+Shift+Z"),
+    ("terminal", redo, "Ctrl+Shift+Z"),
+    ("macos", all, "⌥⇧⌘⇟"),
+    ("linux", all, "Ctrl+Alt+Shift+Page Down"),
+    ("macos", Shortcut.types("?"), "?"),
+    ("linux", Shortcut.types("n"), "N"),
+    ("macos", Shortcut.key(.f5), "F5"),
+    ("linux", Shortcut.key(.escape), "Esc"),
+  ]
+  for (name, keys, text) in written {
+    let system = OtherSystem(name)
+    let view = render Keys(shortcut: keys) with { system }
+    expect view.text == text
+  }
 }
 
 /// What something means, which decides its colors.
@@ -259,7 +290,7 @@ export component Avatar {
         Text(
           letters,
           hidden: true,
-          overflow: .clip,
+          overflow: .ellipsis,
           font: font.label.with(
             size: diameter * if diameter < 24px { 0.5 } else { 0.38 },
             line: diameter * 0.5,

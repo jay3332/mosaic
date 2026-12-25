@@ -118,7 +118,7 @@ pub(crate) fn plan<'p>(
         names,
         frames,
         frame_of,
-        problems,
+        mut problems,
         spots,
         spot_of,
         ..
@@ -157,6 +157,11 @@ pub(crate) fn plan<'p>(
             cells[cell].set = names.unique(format!("{name}_set_{field}"));
         }
     }
+    let asks = |cell: &&mosaic_ir::Cell| matches!(cell.kind, CellKind::SelfIs(_));
+    problems.extend(comp.cells.iter().find(asks).map(|cell| Problem {
+        span: cell.span,
+        text: "`self.hovered`, `self.pressed` and `self.focused` don't work in native programs yet".into(),
+    }));
     let mut plan = Plan {
         id,
         comp,
@@ -222,6 +227,7 @@ const PARTS: &[&str] = &[
     "on",
     "open",
     "paint",
+    "pixel",
     "props",
     "provided",
     "read",
@@ -232,6 +238,7 @@ const PARTS: &[&str] = &[
     "same",
     "seen",
     "set",
+    "shader",
     "show",
     "spread",
     "start",
@@ -255,6 +262,9 @@ const PARTS: &[&str] = &[
     "watch",
 ];
 
+/// How many things around an instance it can follow, with the theme at 5.
+pub(super) const AROUND: usize = 7;
+
 /// Where a fact about the window is.
 fn around(name: &str) -> How {
     match name {
@@ -262,6 +272,7 @@ fn around(name: &str) -> How {
         "window.height" => How::Around("window_height", 1),
         "dark" => How::Around("dark", 2),
         "reduced_motion" => How::Around("reduced_motion", 3),
+        "can_hover" => How::Around("can_hover", 6),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }

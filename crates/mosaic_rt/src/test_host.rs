@@ -14,7 +14,7 @@ use crate::core::{mos_settle, mos_wake, mos_wake_at};
 use crate::events::offer;
 use crate::host::{Program, events_of, turn_is_over};
 use crate::nodes::Number;
-use crate::ops::{self, Answer};
+use crate::ops::{self, Answer, FrameWait};
 use crate::runtime::{self, Main, Runtime, Window, at_work, with};
 use crate::services;
 use crate::services::clock::Fake;
@@ -48,6 +48,9 @@ static mut fake_moved: u64 = 0;
 #[unsafe(no_mangle)]
 static mut fake_removed: u64 = 0;
 
+/// Lazy columns, and the ranges of their items.
+type Items = Vec<(Number, Vec<Range<u32>>)>;
+
 /// A test of the core runs, and not a program with `mos_main`.
 static IS_TEST: Main<Cell<bool>> = Main::new(Cell::new(false));
 /// Blocks that windows need for themselves. A test that counts those of the program doesn't see them.
@@ -57,7 +60,7 @@ static SHEET: Main<RefCell<Option<Sheet>>> = Main::new(RefCell::new(None));
 /// The last value of each slot.
 static VALUES: Main<RefCell<Vec<(Number, u32, Value)>>> = Main::new(RefCell::new(Vec::new()));
 /// Items that the next layout wants of a lazy column.
-static WANTED: Main<RefCell<Vec<(Number, Vec<Range<u32>>)>>> = Main::new(RefCell::new(Vec::new()));
+static WANTED: Main<RefCell<Items>> = Main::new(RefCell::new(Vec::new()));
 /// How many items lazy columns have.
 static TOTALS: Main<RefCell<Vec<(Number, u32)>>> = Main::new(RefCell::new(Vec::new()));
 
@@ -145,6 +148,12 @@ pub(crate) fn begin(state: &mut Option<Runtime>) {
 
 fn windows() -> usize {
     with(|rt| rt.windows.len())
+}
+
+/// How many pictures the library has.
+#[unsafe(no_mangle)]
+extern "C" fn fake_pictures() -> u32 {
+    with(|rt| rt.images.count() as u32)
 }
 
 /// A root node for a window.
@@ -379,6 +388,9 @@ unsafe extern "C" fn fake_send_all(node: Number, event: u32, data: *const c_void
     }
 }
 
+/// From one frame to the next, as in `fake_scene.c`.
+const FRAME_TIME: f64 = 16.0;
+
 /// Lets time pass.
 #[unsafe(no_mangle)]
 extern "C" fn fake_wait(ms: f64) {
@@ -394,12 +406,31 @@ extern "C" fn fake_wait(ms: f64) {
             services::refuse(&wish);
         }
         turns::arrivals();
-        let frames = with(|rt| std::mem::take(&mut rt.ops.frames));
+        // SAFETY: only one thread.
+        let now = unsafe { fake_time };
+        let frames = with(|rt| {
+            let (due, rest) = std::mem::take(&mut rt.ops.frames)
+                .into_iter()
+                .partition(|wait| wait.since + FRAME_TIME <= now);
+            rt.ops.frames = rest;
+            let due: Vec<FrameWait> = due;
+            due
+        });
+        let some_came = !frames.is_empty();
         for wait in frames {
-            ops::finish(wait.ticket, &Answer::Frame(16.0));
+            ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
         }
+        if some_came {
+            fake_layout();
+            continue;
+        }
+        let frame = with(|rt| {
+            let waits = rt.ops.frames.iter();
+            waits.map(|wait| wait.since + FRAME_TIME).reduce(f64::min)
+        });
         // SAFETY: only looks.
         let next = unsafe { mos_wake_at() };
+        let next = frame.map_or(next, |frame| frame.min(next));
         if next > until || next.is_nan() {
             break;
         }

@@ -503,6 +503,7 @@ impl<'a> Walker<'a> {
         let mut routes = item.routes.iter();
         let mut provides = item.provides.iter();
         let mut windows = item.windows.iter();
+        let mut handlers = item.handlers.iter();
         self.body(|w| {
             w.parts(|w| {
                 let start = w.next_start();
@@ -552,6 +553,12 @@ impl<'a> Walker<'a> {
                         }
                         w.space();
                         w.block(&window.body);
+                    }
+                    T::On => {
+                        let Some(handler) = handlers.next() else {
+                            return false;
+                        };
+                        w.handler(handler);
                     }
                     _ => return false,
                 }

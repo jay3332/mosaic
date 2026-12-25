@@ -17,7 +17,7 @@ use crate::context::Outside;
 use crate::instance::{GIVEN, Inst, Level, Scope};
 use crate::platform::Memory;
 use crate::value::{Handle, Image};
-use crate::{Code, Trap, Value};
+use crate::{Code, Look, Trap, Value};
 
 /// What nobody takes for a part of a picture: the color of a pixel whose function stopped.
 const STOPPED: Color = Color::rgb(255, 0, 255);
@@ -149,11 +149,16 @@ impl Runtime {
 
     fn painter(&mut self) -> Rc<RefCell<Painter>> {
         let make = || {
+            // All of them, because the usual ones would put all fonts into programs that don't need them.
             let options = Options {
+                fonts: self.fonts.clone(),
+                step_limit: None,
                 cancel: self.cancel.clone(),
                 most_calls: self.most_calls,
                 stack_limit: self.stack_limit,
-                ..Options::default()
+                look: Look::default(),
+                shaders: None,
+                places: None,
             };
             let platform = Box::new(Memory::default());
             let mut runtime = Self::new(self.program.clone(), platform, options);

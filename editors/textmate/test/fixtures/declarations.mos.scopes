@@ -1105,6 +1105,17 @@ struct Token {
     int  support.type.primitive
     =  keyword.operator.assignment
     1  constant.numeric.decimal
+  static const func of() -> int = 1
+    static  storage.modifier
+    const  storage.modifier
+    func  storage.type.function
+    of  entity.name.function
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    1  constant.numeric.decimal
   private: bool
     private  variable.other.property
     :  punctuation.separator.type

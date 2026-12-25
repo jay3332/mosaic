@@ -26,15 +26,19 @@ const WANTED: &str = r#"bad_call: extern.failed: the foreign function `fail` fai
 bad_change: int.overflow
 bad_closed: extern.closed
 bad_fraction: extern.result: the foreign function `echo` gave 1.5, which isn't a `int`
+bad_given: extern.failed: the foreign function `a function value` failed: twice
 bad_mode: extern.result
 bad_percent: extern.result
 bad_range: extern.result
 ok_arguments: 1 2 3
+ok_asks: 20
 ok_constants: 41 now 0
 ok_counter: 7
 ok_each: 11 12 13
 ok_error: "x" has no digits
 ok_fields: a1 b1 a3!
+once
+ok_given: 2.5 abab none empty
 ok_percent: 100
 ok_result: 12
 ok_text: a"b|bigint|9007199254740994|slow|ff880080|👩

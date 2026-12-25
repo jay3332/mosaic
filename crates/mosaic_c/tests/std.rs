@@ -31,6 +31,8 @@ fn is_left_out(name: &str) -> bool {
         "string.repeated",
         "Reader.this",
         "other_cases",
+        // The two stand-ins for a system are in different time zones.
+        "zone_offset",
     ];
     left_out.iter().any(|start| name.starts_with(start))
 }

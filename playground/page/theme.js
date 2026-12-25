@@ -27,4 +27,6 @@
   };
   theme.set(read());
   Object.assign(window, { theme });
+  // Without these two the menu lies over everything, and nothing has a color. The page has a sentence for this.
+  if (!('popover' in HTMLElement.prototype) || !CSS.supports('color', 'light-dark(red, red)')) root.classList.add('old');
 }

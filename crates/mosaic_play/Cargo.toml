@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 # The generator for the web. Without it, `compile` says that it isn't there.
-web = ["dep:mosaic_js", "dep:mosaic_ir"]
+web = ["dep:mosaic_check", "dep:mosaic_js", "dep:mosaic_ir"]
 # The interpreter and the engine: programs run and are painted here, with `show`, `input` and `frame`.
 show = ["dep:mosaic_interp", "dep:mosaic_ir", "dep:mosaic_paint", "dep:mosaic_scene", "dep:mosaic_text"]
 
@@ -20,6 +20,7 @@ show = ["dep:mosaic_interp", "dep:mosaic_ir", "dep:mosaic_paint", "dep:mosaic_sc
 mosaic_base.workspace = true
 mosaic_syntax.workspace = true
 mosaic_tools.workspace = true
+mosaic_check = { workspace = true, optional = true }
 mosaic_ir = { workspace = true, optional = true }
 mosaic_js = { path = "../mosaic_js", optional = true }
 mosaic_interp = { path = "../mosaic_interp", optional = true }

@@ -63,7 +63,7 @@ fn where_things_come_from() {
         is(around, "height", K::Cell, "height: px", "main.mos:7");
     }
     is("wave.deep", "deep", K::Cell, "deep: Color", "main.mos:8");
-    is("hue = 220.0", "hue", K::Cell, "hue: float", "theme.mos");
+    is("hue = 220.0", "hue", K::Cell, "hue: Hue", "theme.mos");
     is(
         "color.accent",
         "accent",

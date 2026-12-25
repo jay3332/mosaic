@@ -15,12 +15,13 @@ use mosaic_interp::tools::{Lost, Session, Setup};
 use mosaic_interp::{Look, Options, Trap};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{CompId, CompKind, Program};
+use mosaic_ir::{App, Program};
 use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_scene::{Ask, Input, Size};
 use mosaic_text::{FontData, FontDb, Generic, assets};
 use mosaic_tools::{Failure, Report, View};
 
+use crate::components::{NOTHING, called};
 use crate::play::{Play, Result, optional, place, problems};
 use outside::Outside;
 
@@ -84,7 +85,8 @@ impl<'a> Wanted<'a> {
             look: Look {
                 dark: flag("dark")?,
                 reduced_motion: flag("reduced_motion")?,
-                rtl: flag("rtl")?,
+                rtl: optional(request, "rtl", Json::as_bool, "true or false")?,
+                can_hover: !flag("touch")?,
             },
             language: optional(request, "language", Json::as_str, "a string")?.unwrap_or("en"),
             seed: number("seed", 1.0)?.to_bits(),
@@ -113,23 +115,24 @@ impl Play {
             .shown
             .as_ref()
             .and_then(|shown| shown.component.as_deref());
-        let find = |name: &str| {
-            let is_it = |path: &&String| *path == name || path.rsplit('.').next() == Some(name);
-            all.iter().rfind(is_it)
-        };
+        let find = |name: &str| called(&all, name);
         let component = match wanted.component {
-            Some(name) => {
-                Some(find(name).ok_or_else(|| {
-                    Failure::usage(format!("the program has no component `{name}`"))
-                })?)
-            }
+            Some(name) => match find(name) {
+                Some(component) => Some(component),
+                // Somebody has given it another name, which is no mistake of the page.
+                None => {
+                    let reason = format!("the program has no component `{name}`");
+                    return Ok(
+                        obj! { "ok" => false, "reason" => reason, "missing" => Json::Arr(Vec::new()) },
+                    );
+                }
+            },
             None if self.workspace.checked().program.app.is_some() => None,
             None => match before.and_then(find).or(all.last()) {
                 Some(component) => Some(component),
                 None => {
-                    let reason = "there is nothing to see, because the program has no component";
                     return Ok(
-                        obj! { "ok" => false, "reason" => reason, "missing" => Json::Arr(Vec::new()) },
+                        obj! { "ok" => false, "reason" => NOTHING, "missing" => Json::Arr(Vec::new()) },
                     );
                 }
             },
@@ -194,45 +197,15 @@ impl Play {
             .map_or(&[], |shown| shown.picture.bytes())
     }
 
-    /// The components of the program itself that can be shown alone, by their paths. The last one is what the file is for, if there is
-    /// such a thing: one that others can use, and that comes after what it is made of.
-    fn components(&self) -> Vec<String> {
-        let own: Vec<_> = self.workspace.files().collect();
-        let program = &self.workspace.checked().program;
-        // The first window is what the app shows, and with it its routes. Other windows can only be seen by their names.
-        let of_app: Vec<CompId> = program
-            .app
-            .iter()
-            .flat_map(|app| {
-                let window = app.windows.first().map(|window| window.comp);
-                window
-                    .into_iter()
-                    .chain(app.routes.iter().map(|(_, comp)| *comp))
-            })
-            .collect();
-        let mut all: Vec<_> = program
-            .comps
-            .iter_enumerated()
-            .filter(|(id, _)| !of_app.contains(id))
-            .map(|(_, comp)| comp)
-            .filter(|comp| own.contains(&comp.span.file) && comp.generics.is_empty())
-            .filter(|comp| {
-                matches!(
-                    comp.kind,
-                    CompKind::View | CompKind::Layout(_) | CompKind::Draw(_)
-                )
-            })
-            .collect();
-        all.sort_by_key(|comp| comp.exported);
-        all.iter().map(|comp| comp.path.to_string()).collect()
-    }
-
     /// The code of the app, and of a component, with all that they need.
     fn runnable(
         &self,
         component: Option<&str>,
     ) -> std::result::Result<Rc<Program>, Box<Diagnostic>> {
-        let program = self.workspace.checked().program.clone();
+        let mut program = self.workspace.checked().program.clone();
+        if program.app.is_none() {
+            program.app = themes_of_an_app(&program);
+        }
         let keep = MonoOptions {
             roots: component.map(Symbol::new).into_iter().collect(),
             ..MonoOptions::app()
@@ -242,6 +215,36 @@ impl Play {
             &OptOptions::default(),
         )))
     }
+}
+
+/// An app that has nothing but the usual themes, for a component that is shown alone. Without an app, `opt` writes the values of the light theme into the
+/// program, and it is never dark.
+fn themes_of_an_app(program: &Program) -> Option<App> {
+    let called = |name: &str| {
+        let mut themes = program.themes.iter_enumerated();
+        themes.find(|(_, t)| t.name == name).map(|(id, _)| id)
+    };
+    let theme = called("Base")?;
+    let terminal_theme = called("TerminalTheme").unwrap_or(theme);
+    Some(App {
+        name: Symbol::new(""),
+        id: String::new(),
+        title: String::new(),
+        titles: Vec::new(),
+        version: String::new(),
+        icon: None,
+        targets: Vec::new(),
+        theme,
+        dark_theme: called("BaseDark").unwrap_or(theme),
+        terminal_theme,
+        terminal_dark_theme: called("TerminalThemeDark").unwrap_or(terminal_theme),
+        fidelity: Default::default(),
+        optimize: Default::default(),
+        provides: Vec::new(),
+        windows: Vec::new(),
+        routes: Vec::new(),
+        span: Default::default(),
+    })
 }
 
 fn nothing_shown() -> Failure {
@@ -264,6 +267,7 @@ impl Shown {
             ..Setup::default()
         };
         // All of them are written here, because the usual ones would bring all fonts with them.
+        let places = sources.clone();
         let options = Options {
             fonts: Rc::new(fonts),
             step_limit: None,
@@ -273,6 +277,7 @@ impl Shown {
             look: wanted.look,
             // `pixel` of a drawing runs in the interpreter.
             shaders: None,
+            places: Some(Rc::new(move |span| places.locate(span))),
         };
         let outside = Box::new(Outside::new(wanted));
         let session = Session::start(program, outside, setup, options)

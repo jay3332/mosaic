@@ -321,6 +321,56 @@ impl Path {
         }
     }
 
+    /// The upright rectangle that this fills, apart from its corners, which may take up to `corner` of its sides. A painter
+    /// that can't show such corners paints the rectangle.
+    pub fn as_rect(&self, corner: f32) -> Option<Rect> {
+        let all = self.bounds();
+        // Which corner a point is at, in the order of going around.
+        let place = |p: &Point| {
+            let side = |v: f32, from: f32, to: f32| {
+                let (before, after) = (v - from, to - v);
+                (before.min(after) <= corner).then_some(after < before)
+            };
+            match (
+                side(p.x, all.left, all.right)?,
+                side(p.y, all.top, all.bottom)?,
+            ) {
+                (false, false) => Some(0u8),
+                (true, false) => Some(1),
+                (true, true) => Some(2),
+                (false, true) => Some(3),
+            }
+        };
+        let [Verb::Move, verbs @ ..] = &self.verbs[..] else {
+            return None;
+        };
+        let verbs = verbs.strip_suffix(&[Verb::Close]).unwrap_or(verbs);
+        let start = place(self.points.first()?)?;
+        let (mut at, mut rest) = (start, &self.points[1..]);
+        let mut turns = [0; 4];
+        for verb in verbs {
+            let count = match verb {
+                Verb::Line => 1,
+                Verb::Quad => 2,
+                Verb::Cubic => 3,
+                Verb::Move | Verb::Close => return None,
+            };
+            let (points, more) = rest.split_at_checked(count)?;
+            rest = more;
+            for point in points {
+                let next = place(point)?;
+                // From corner to corner it is straight.
+                if next != at && count > 1 {
+                    return None;
+                }
+                turns[usize::from((next + 4 - at) % 4)] += 1;
+                at = next;
+            }
+        }
+        turns[usize::from((start + 4 - at) % 4)] += 1;
+        matches!(turns, [_, 4, 0, 0] | [_, 0, 0, 4]).then_some(all)
+    }
+
     /// Turns every outline into points joined by lines.
     ///
     /// Curves stay within the tolerance of their true shape, measured after the transform `m`. The points themselves are
@@ -911,5 +961,69 @@ mod tests {
         assert_eq!(out.outlines[0][0], Pos::new(10.0, 0.0));
         assert!((path.current() - Point::new(0.0, 10.0)).length() < 1e-5);
         assert!(off_circle(&out.outlines[0], Pos::default(), 10.0) < 0.02);
+    }
+
+    #[test]
+    fn rectangles_are_known() {
+        let p = Point::new;
+        let all = Rect {
+            left: 10.0,
+            top: 20.0,
+            right: 30.0,
+            bottom: 90.0,
+        };
+        let mut plain = Path::new();
+        plain.rect(all);
+        assert_eq!(plain.as_rect(0.0), Some(all));
+        let mut round = Path::new();
+        round.rrect(&RRect::new(all, [4.0; 4]));
+        assert_eq!(round.as_rect(4.0), Some(all));
+        assert_eq!(round.as_rect(3.0), None);
+        // A bar of a chart, round at its end only, in both directions and without an end of the outline.
+        for turn in [false, true] {
+            let x = |x: f32| if turn { 40.0 - x } else { x };
+            let mut bar = Path::new();
+            bar.move_to(p(x(10.0), 90.0));
+            bar.line_to(p(x(10.0), 24.0));
+            bar.quad_to(p(x(10.0), 20.0), p(x(14.0), 20.0));
+            bar.line_to(p(x(26.0), 20.0));
+            bar.quad_to(p(x(30.0), 20.0), p(x(30.0), 24.0));
+            bar.line_to(p(x(30.0), 90.0));
+            assert_eq!(bar.as_rect(4.0), Some(all));
+            bar.close();
+            assert_eq!(bar.as_rect(4.0), Some(all));
+            // Two of them are more than one rectangle.
+            let two = bar.clone();
+            bar.verbs.extend(two.verbs);
+            bar.points.extend(two.points);
+            assert_eq!(bar.as_rect(4.0), None);
+        }
+        let shape = |points: &[(f32, f32)]| {
+            let mut path = Path::new();
+            path.move_to(p(points[0].0, points[0].1));
+            points[1..].iter().for_each(|&(x, y)| path.line_to(p(x, y)));
+            path.close();
+            path
+        };
+        let not = [
+            shape(&[(0.0, 0.0), (50.0, 0.0), (50.0, 50.0)]),
+            shape(&[(0.0, 0.0), (50.0, 50.0), (50.0, 0.0), (0.0, 50.0)]),
+            shape(&[(0.0, 0.0), (25.0, 0.0), (50.0, 50.0), (0.0, 50.0)]),
+            shape(&[(0.0, 0.0), (50.0, 0.0)]),
+            shape(&[(0.0, 0.0), (f32::NAN, 0.0), (50.0, 50.0), (0.0, 50.0)]),
+            Path::new(),
+        ];
+        for path in not {
+            assert_eq!(path.as_rect(4.0), None, "{path:?}");
+        }
+        // Its points are at the corners, but it is a leaf.
+        let mut leaf = Path::new();
+        leaf.move_to(p(0.0, 0.0));
+        leaf.quad_to(p(50.0, 0.0), p(50.0, 50.0));
+        leaf.quad_to(p(0.0, 50.0), p(0.0, 0.0));
+        assert_eq!(leaf.as_rect(4.0), None);
+        let mut circle = Path::new();
+        circle.circle(p(50.0, 50.0), 20.0);
+        assert_eq!(circle.as_rect(4.0), None);
     }
 }

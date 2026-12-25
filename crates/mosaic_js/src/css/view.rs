@@ -10,7 +10,7 @@ use mosaic_ir::{CompId, Expr, ExprKind, Program, Ty};
 
 use super::slot::{Test, each_result, tests, underlying};
 use super::state::{Reader, Val, matters};
-use super::value::{case, goes_outward, parts};
+use super::value::{self, case, goes_outward, parts, token_in};
 use super::when::{Fact, Marker, Switch, What, When};
 
 define_index! {
@@ -87,6 +87,8 @@ pub(crate) struct Own {
     pub leaves: HashMap<u8, Vec<Option<Expr>>>,
     /// Slots that can have `none`.
     pub optional: HashSet<u8>,
+    /// For a slot with the same expression as an earlier one, that one: `border` is written once and sets four colors.
+    pub same: HashMap<u8, u8>,
 }
 
 impl Own {
@@ -105,6 +107,7 @@ impl Own {
             comp,
             leaves: HashMap::new(),
             optional: HashSet::new(),
+            same: HashMap::new(),
         };
         let entries = style
             .rules
@@ -117,7 +120,19 @@ impl Own {
                 _ => None,
             })
             .collect();
-        for slot in slots {
+        for (i, slot) in slots.iter().enumerate() {
+            let earlier = slots[..i].iter().find(|earlier| {
+                let (Source::Code { expr: a, .. }, Source::Code { expr: b, .. }) =
+                    (&earlier.source, &slot.source)
+                else {
+                    return false;
+                };
+                (earlier.kind, earlier.some.is_some()) == (slot.kind, slot.some.is_some())
+                    && value::repeats(a, b)
+            });
+            if let Some(earlier) = earlier {
+                own.same.insert(slot.index, earlier.index);
+            }
             if let Some(some) = slot.some {
                 own.some.insert(some, slot.index);
             }
@@ -129,7 +144,8 @@ impl Own {
                     let mut leaves = Vec::new();
                     each_result(expr, &mut |e| {
                         let is_known = matches!(e.kind, ExprKind::Token(_) | ExprKind::None)
-                            || Constant::new(e).is_some();
+                            || Constant::new(e).is_some()
+                            || token_in(e).is_some();
                         leaves.push(is_known.then(|| e.clone()));
                     });
                     own.leaves.insert(slot.index, leaves);
@@ -382,6 +398,7 @@ impl Blocks<'_, '_> {
             Cond::Interaction(what) => When::fact(Fact::State(*what)),
             Cond::Dark => self.read.themes.dark(),
             Cond::ReducedMotion => When::fact(Fact::ReducedMotion),
+            Cond::CanHover => When::fact(Fact::CanHover),
             Cond::WindowWidth(range) => When::fact(Fact::Window(*range)),
             Cond::SelfWidth(range) => {
                 let query = own.comp.and_then(|comp| Some((comp, (self.query)(comp)?)));

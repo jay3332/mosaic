@@ -453,16 +453,15 @@ kernel sel4(a: bool, b: bool) -> bool {
   impl simd = a && !b
   verify exhaustive
 }
->> type.unknown_member 2:17 `wrapping_add`: `uint8` has no member `wrapping_add`
 >> type.operator 3:15 `a + b`: `+` doesn't work on a `Lanes<uint8>`
 >>   note: lanes have functions, and no operators, because each says what happens at the end of a type: `a.wrapping_add(b)`
 >>   fix (likely): use `wrapping_add`: 3:15 `a + b` -> `a.wrapping_add(b)`
 >> type.operator 8:15 `a * b`: `*` doesn't work on a `Lanes<float32>`
 >>   note: lanes have functions, and no operators
 >>   fix (likely): use `mul`: 8:15 `a * b` -> `a.mul(b)`
->> type.operator 13:18 `a < b`: `<` doesn't work on a `Lanes<int>`
->>   note: lanes have functions, and no operators
->>   fix (likely): write `a.is_less(b)`: 13:18 `a < b` -> `a.is_less(b)`
+>> type.mismatch 13:18 `a < b`: a condition is a `bool`, and this is a `Lanes<bool>`
+>>   note: `c.select(a, b)` has the value of `a` in each lane where `c` holds, and that of `b` in the others
+>>   fix (likely): use `select`: 13:15 `if a < b { a } else { b }` -> `a.is_less(b).select(a, b)`
 >> generic.bound 18:15 `min`: `min` needs a type with the trait `Comparable` for `T`, and `Lanes<int>` doesn't have it
 >>   note: lanes have functions of their own, which the functions for single values can't use: `a.min(b)`
 >> type.operator 23:15 `a == b`: `==` doesn't work on a `Lanes<int>`
@@ -470,7 +469,7 @@ kernel sel4(a: bool, b: bool) -> bool {
 >>   fix (likely): write `a.equals(b)`: 23:15 `a == b` -> `a.equals(b)`
 >> type.operator 28:15 `a && !b`: `&&` doesn't work on a `Lanes<bool>`
 >>   note: lanes have functions, and no operators
->>   fix (likely): write `a.and(!b)`: 28:15 `a && !b` -> `a.and(!b)`
+>>   fix (likely): write `a.and(b.not())`: 28:15 `a && !b` -> `a.and(b.not())`
 
 ## operators, conversions and conditions of lanes
 kernel a1(a: float32, b: float32) -> float32 { reference = if a <= b && a >= 0.5 { a } else { -b }; impl simd = if a <= b && a >= 0.5 { a } else { -b }; verify sampled(100) }
@@ -482,9 +481,9 @@ kernel a6(a: uint8) -> int { reference = int(a) + 1; impl simd { var sum = a.to_
 kernel a7(a: uint8) -> int { reference = int(a) + 1; impl simd { for i in 0..<3 { print("$a $i") }; return a.to_int().wrapping_add(.all(1)) }; verify exhaustive }
 kernel a8(a: int) -> int { reference = a >> 2; impl simd = a >> 2; verify solver }
 kernel a9(a: int) -> int { reference = a & 2; impl simd = a & 2; verify solver }
->> type.operator 1:116 `a <= b && a >= 0.5`: `&&` doesn't work on a `Lanes<bool>`
->>   note: lanes have functions, and no operators
->>   fix (likely): write `(a <= b).and(a >= 0.5)`: 1:116 `a <= b && a >= 0.5` -> `(a <= b).and(a >= 0.5)`
+>> type.mismatch 1:116 `a <= b && a >= 0.5`: a condition is a `bool`, and this is a `Lanes<bool>`
+>>   note: `c.select(a, b)` has the value of `a` in each lane where `c` holds, and that of `b` in the others
+>>   fix (likely): use `select`: 1:113 `if a <= b && a >= 0.5 { a } else { -b }` -> `a.is_less(b).or(a.equals(b)).and(Lanes.all(float32(0.5)).is_less(a).or(a.equals(.all(0.5)))).select(a, -b)`
 >> type.operator 1:148 `-b`: `-` doesn't work on a `Lanes<float32>`
 >>   note: lanes have functions, and no operators
 >>   fix (likely): write `b.mul(.all(-1.0))`: 1:148 `-b` -> `b.mul(.all(-1.0))`
@@ -499,8 +498,6 @@ kernel a9(a: int) -> int { reference = a & 2; impl simd = a & 2; verify solver }
 >> type.conversion 5:66 `int16(a)`: a `Lanes<uint8>` isn't one number, so it can't become an `int16`
 >>   fix (likely): convert all lanes by `to_int16`: 5:66 `int16(a)` -> `a.to_int16()`
 >> type.operator 6:88 `sum += 1`: `+` doesn't work between a `Lanes<int>` and a number
->>   note: lanes have functions, and no operators, because each says what happens at the end of a type: `a.wrapping_add(b)`
->>   fix (likely): use `wrapping_add`: 6:88 `sum += 1` -> `sum = sum.wrapping_add(.all(1))`
 >> type.not_describable 7:91 `a`: a `Lanes<uint8>` has no text
 >> type.operator 8:60 `a >> 2`: `>>` doesn't work between a `Lanes<int>` and a number
 >>   note: lanes have functions, and no operators
@@ -547,12 +544,12 @@ kernel three4(a: uint8) -> int {
 ## over with something else than lists
 kernel twice(a: int, b: int = 2) -> int { reference = a * b }
 func f(n: int, xs: List<int>) -> int {
-  print("${twice.over(n)}")
+  let one = twice.over(n)
   let found = twice.over(xs, "a")
   return twice.over(xs.map(x => x), n).count + found.count
 }
->> kernel.over 3:18 `over`: `over` runs `twice` for every item of a list, and none is given
+>> kernel.over 3:19 `over`: `over` runs `twice` for every item of a list, and none is given
 >>   note: for one set of values, call `twice(…)` itself
->>   fix (likely): make it a list: 3:23 `n` -> `[n]`
+>>   fix (likely): remove `over`: 3:18 `.over` -> ``
 >> type.mismatch 4:30 `"a"`: `b` must be a `List<int>`, or an `int` for all of them, and this is a `string`
 >>   1:22 `b`: declared here

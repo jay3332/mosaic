@@ -417,6 +417,15 @@ func a() -> int = await load()
 func b() -> int needs { random } = await load() + random.int(1, 2)
 async func c() { load() }
 func d() { let n = spawn load() }
+>> async.no_wait 5:19 `await`: `await` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): make the function `async`: 5:1 `` -> `async `, 5:16 `` -> ` needs { clock }`
+>> async.no_wait 6:36 `await`: `await` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): make the function `async`: 6:1 `` -> `async `, 6:31 `` -> `, clock`
+>> async.forgotten 7:18 `load()`: `load` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait until it has ended: 7:18 `` -> `await `, 7:15 `` -> ` needs { clock }`
+>>   fix (likely): let it run on its own: 7:18 `` -> `spawn `, 7:15 `` -> ` needs { clock }`
+>> async.no_wait 8:20 `spawn`: `spawn` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): make the function `async`: 8:1 `` -> `async `, 8:9 `` -> ` needs { clock }`
 
 ## waiting in a computed value
 async func load(n: int) -> int needs { clock } {
@@ -432,6 +441,12 @@ component Page {
   computed d: int = await load(3)
   Text("a")
 }
+>> async.no_wait 8:16 `await`: `await` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): load it with `async computed`: 8:3 `` -> `async `, 8:16 `await ` -> ``
+>> async.no_wait 9:16 `await`: `await` can only stand in code that can wait, such as an `async` function
+>> async.no_wait 10:16 `spawn`: `spawn` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): load it with `async computed`: 10:3 `` -> `async `, 10:16 `spawn ` -> ``
+>> async.no_wait 11:21 `await`: `await` can only stand in code that can wait, such as an `async` function
 
 ## a computed value that calls something with needs
 struct Die {
@@ -439,6 +454,8 @@ struct Die {
   computed roll: int = throw_it()
   func throw_it() -> int needs { random } = random.int(1, sides)
 }
+>> needs.missing 3:24 `throw_it`: `Die.throw_it` needs `random`, and `Die.roll` doesn't have it
+>>   note: a `computed` value has no `needs`; a `func` can say that it needs something
 
 ## spawn in code that can't wait
 async func tick() { }

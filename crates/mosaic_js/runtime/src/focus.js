@@ -36,11 +36,16 @@ export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ?
 );
 /** Where Tab stops in some elements, which may be inside of each other. */
 export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }));
-/** To an element, or the first one in it that takes it. Asking whether one can be seen would lay out the page once more. */
-export const giveFocus = el => focusables([el]).some(el => {
-  el.focus();
-  return document.activeElement === el && (focusing._asked = el);
-});
+/** To an element, or the first one in it that takes it: in a focus group in there, the one that Tab goes to. Asking whether one can be seen would lay out the page once more. */
+export const giveFocus = el => {
+  const list = focusables([el]);
+  const group = list[0] && groupOf(list[0]);                                                                        //?GROUP
+  if (group && el.contains(group)) list.unshift(...stopOf(group));                                                  //?GROUP
+  return list.some(el => {
+    el.focus();
+    return document.activeElement === el && (focusing._asked = el);
+  });
+};
 /** The component `o` uses another one, which has `n` as its root. */
 export const rootOf = (n, o) => { (n._of ||= []).push(o) };
 /** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`, and roots of components that it uses have it in `_of`. */
@@ -98,7 +103,8 @@ export const defaultKey = (e, nodes) => {
   if (key === 2) prepareTab();                                                                                      //?GROUP
   if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP
-  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 ? el._more : el._less), true;   //?STEPS
+  // More is up, and where the line goes on.
+  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored() ? el._more : el._less), true;   //?STEPS
   return false;
 };
 
@@ -115,11 +121,15 @@ export const moveInGroup = (el, key) => {
   giveFocus(items.at(to % items.length));
   return true;
 };
-/** Before Tab moves the focus: only one view of each group can get it, the one that had it, is chosen, or is the first. */
+/** The one that Tab goes to, in a list, and then all of the group: the one that has the focus, is chosen, had it, or is the first. */
+export const stopOf = group => {
+  const items = itemsOf(group), chosen = items.find(el => el.matches(':checked,[aria-checked=true],[aria-selected=true]'));
+  return [...[document.activeElement, chosen, group._stop].filter(el => items.includes(el)), ...items];
+};
+/** Before Tab moves the focus: only one view of each group can get it. */
 export const prepareTab = () => new Set(Array.from(document.querySelectorAll(FOCUSABLE), groupOf)).forEach(group => {
   if (!group) return;
-  const items = itemsOf(group), has = el => items.includes(el),
-    stop = [document.activeElement, items.find(el => el.matches(':checked,[aria-checked=true],[aria-selected=true]')), group._stop].find(has) || items[0];
-  if (has(document.activeElement)) group._stop = stop;
+  const items = stopOf(group), [stop] = items;
+  if (stop === document.activeElement) group._stop = stop;
   items.forEach(el => el.tabIndex = el === stop ? el._tab : -1);
 });

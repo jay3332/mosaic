@@ -166,7 +166,9 @@ impl<'p> Fun<'_, 'p> {
                             address(&place),
                             index.text
                         )),
-                        (false, true) => format!("{}->at[{}]", arrow_base(&place), index.text),
+                        (false, true) => {
+                            part_of_list(&arrow_base(&place), &format!("at[{}]", index.text))
+                        }
                         (false, false) => {
                             pointee(&format!("{name}_at({place}, {}, {at})", index.text))
                         }
@@ -229,6 +231,21 @@ impl<'p> Fun<'_, 'p> {
     /// Whether a slot of a local is alive. A local that was given away gets a new value without ending the old one.
     pub(crate) fn is_live(&self, slot: usize) -> bool {
         self.slots[slot].is_live
+    }
+}
+
+/// `head.count` or `at[index]` of a list. One that is written in the source has a type of its own in C, so it is read by its name: through the
+/// pointer that others get, C's rules about types don't allow it.
+pub(super) fn part_of_list(list: &str, part: &str) -> String {
+    let name = list
+        .strip_prefix("MOS_LIST_OF(")
+        .and_then(|rest| rest.strip_suffix(')'))
+        .and_then(|rest| rest.split_once(", "))
+        .map(|(_, name)| name)
+        .filter(|name| name.bytes().all(|b| b == b'_' || b.is_ascii_alphanumeric()));
+    match name {
+        Some(name) => format!("{name}.{part}"),
+        None => format!("{list}->{part}"),
     }
 }
 

@@ -26,10 +26,11 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
 
     let shown = &d.fixes[..d.fixes.len().min(FIXES)];
     let change = shown.first().map(|fix| change::Change::new(sources, fix));
+    let line = sources.file(d.span.file).line_index(d.span.start);
     let places = [d.span].into_iter().chain(d.labels.iter().map(|l| l.span));
     let last = places
         .map(|span| line_col(sources.file(span.file), span.end).line)
-        .chain(change.iter().map(change::Change::last_line))
+        .chain(change.iter().map(|change| change.last_line(line)))
         .max();
     let frame = Frame {
         style,
@@ -44,6 +45,7 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
         }
     }
     let mut seen = Vec::new();
+    let last_file = files.last().copied();
     for id in files {
         let file = sources.file(id);
         let mut marks: Vec<Mark> = Vec::new();
@@ -75,7 +77,7 @@ pub fn text(sources: &SourceMap, d: &Diagnostic, style: Style) -> String {
         let _ = writeln!(out, "{}{text}", frame.gutter("", "="));
     }
     if let Some(change) = change {
-        change.text(&mut out, sources, &frame, &shown[0], &seen);
+        change.text(&mut out, sources, &frame, &shown[0], &seen, last_file);
     }
     for fix in shown.iter().skip(1) {
         let _ = writeln!(out, "{}", title(style, fix, true));

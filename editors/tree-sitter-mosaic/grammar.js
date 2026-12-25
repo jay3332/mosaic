@@ -91,6 +91,8 @@ export default grammar({
   conflicts: $ => [
     // `(a, b)` is a tuple, or the parameters of a lambda when `=>` follows.
     [$._plain_expression, $.lambda_parameter],
+    // `(int, string)` is a tuple, or what a function takes when `->` follows.
+    [$.tuple_type, $._function_type_parameters],
   ],
 
   rules: {
@@ -165,6 +167,7 @@ export default grammar({
 
     function_declaration: $ => seq(
       optional($.modifiers),
+      optional('const'),
       'func',
       field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
       optional(field('type_parameters', $.type_parameters)),
@@ -500,7 +503,7 @@ export default grammar({
       field('name', $.type_identifier),
       '{',
       repeat(seq(
-        choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window),
+        choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window, $.event_handler),
         optional($._end),
       )),
       '}',
@@ -551,7 +554,9 @@ export default grammar({
       '->',
       field('return_type', $.type),
     )),
-    _function_type_parameters: $ => seq('(', commaSep($.type), ')'),
+    _function_type_parameters: $ => seq('(', commaSep(choice($.type, $.named_type)), ')'),
+    // `(at: int) -> string`
+    named_type: $ => seq(field('name', $._name), ':', field('type', $.type)),
 
     // Statements
 

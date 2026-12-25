@@ -182,7 +182,7 @@ fn only_what_is_used() {
     let written = |part: &&String| part.starts_with(".data.") && !part.starts_with(".data.rel.ro.");
     let written: Vec<&String> = parts.iter().filter(written).collect();
     let is_style = |name: &str| {
-        let kinds = ["_column_", "_row_", "_text_", "_icon_", "_outer_"];
+        let kinds = ["_box_", "_column_", "_row_", "_text_", "_icon_", "_outer_"];
         kinds.iter().any(|kind| name.contains(kind))
     };
     let of_core = ["chunk_size", "maybe_most", "mos_turn", "nowhere", "ready"];

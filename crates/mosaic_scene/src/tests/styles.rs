@@ -265,6 +265,16 @@ fn reduced_motion() {
 }
 
 #[test]
+fn a_pointer_that_can_hover() {
+    let spec = block(10.0, 10.0, RED).when(Cond::CanHover, &[(PropId::Background, color(GREEN))]);
+    let (mut world, _) = world(spec);
+    assert_eq!(pixel(&world, 5, 5), 0x00ff00);
+    world.scene.set_can_hover(false);
+    world.check();
+    assert_eq!(pixel(&world, 5, 5), 0xff0000);
+}
+
+#[test]
 fn only_layout_properties_lay_out() {
     let custom = view(NodeKind::Custom).with([block(20.0, 20.0, RED)
         .slot(PropId::Background, 0)
@@ -394,25 +404,44 @@ fn values_that_make_no_sense() {
     assert_eq!(world.scene.window_size(), Size::default());
 }
 
-/// The window's direction decides only for text without letters.
+/// Every text begins at the side where the window does. Its letters decide in which direction it goes from there, or its style.
 #[test]
 fn text_has_its_own_direction() {
-    let mut world = World::new(200.0, 100.0);
-    world.scene.set_rtl(true);
-    let words = ["Ab.", "\u{5d0}\u{5d1}.", "1."].map(|words| text(words).wide());
-    let node = world.add(column().wide().with(words));
-    world.check();
-    let ink = |world: &World, node| {
-        let [_, y, _, h] = world.at(node);
-        let mut columns = (0..200).filter(|&x| {
-            (y as i32..(y + h) as i32).any(|y| world.pixels.get(x, y) != world.pixels.get(100, 99))
-        });
-        columns.next().expect("nothing is painted")
+    let mut world = World::new(200.0, 200.0);
+    let words = |words: &str| text(words).wide();
+    let given = words("1.").p(PropId::TextDirection, Value::Enum(1));
+    let node = world.add(column().wide().with([
+        words("Hb."),
+        words("\u{5d0}\u{5d1}."),
+        words("1."),
+        given,
+        words("Hb.").p(PropId::TextAlign, Value::Enum(2)),
+    ]));
+    // The first and last column of pixels with something in it, and whether that is a full stop.
+    let ink = |world: &World, n| {
+        let [_, y, _, h] = world.at(world.child(node, n));
+        let is_inked = |x: &i32| {
+            let mut rows = y as i32..(y + h) as i32;
+            rows.any(|y| world.pixels.get(*x, y) != world.pixels.get(100, 199))
+        };
+        let all: Vec<i32> = (0..200).filter(is_inked).collect();
+        // The stop is as low as the baseline, and nothing of it is above the middle of the line.
+        let is_stop = |x: i32| {
+            let mut rows = y as i32..(y + h / 2.0) as i32;
+            rows.all(|y| world.pixels.get(x, y) == world.pixels.get(100, 199))
+        };
+        [all[0], all[all.len() - 1]].map(|x| (x, is_stop(x)))
     };
-    let [latin, hebrew, digits] = [0, 1, 2].map(|n| world.child(node, n));
-    assert!(ink(&world, latin) < 5);
-    assert!(ink(&world, hebrew) > 150);
-    assert!(ink(&world, digits) > 180);
+    for rtl in [false, true] {
+        world.scene.set_rtl(rtl);
+        world.check();
+        for (n, stop_first) in [(0, false), (1, true), (2, false), (3, true), (4, false)] {
+            let [first, last] = ink(&world, n);
+            let at_right = rtl != (n == 4);
+            assert_eq!([first.0 > 100, last.0 > 100], [at_right; 2], "{n} {rtl}");
+            assert_eq!([first.1, last.1], [stop_first, !stop_first], "{n} {rtl}");
+        }
+    }
 }
 
 /// A part of the window with another theme has its tokens, its `dark`, and starts again with the window's values.

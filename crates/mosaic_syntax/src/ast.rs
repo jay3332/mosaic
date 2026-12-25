@@ -145,6 +145,8 @@ pub struct Func {
     pub is_async: bool,
     /// `static func`
     pub is_static: bool,
+    /// `const func`: a call whose arguments are constant is computed when the program is checked.
+    pub is_const: bool,
     /// `mutating func`: may assign to `self`, which must be a `var` or `state` at the call.
     pub is_mutating: bool,
     /// `pure func`, in extern blocks.
@@ -739,6 +741,8 @@ pub struct App {
     pub provides: Vec<(Path, Expr)>,
     /// `window Main(…) { … }`
     pub windows: Vec<Window>,
+    /// `on stop(problem) { … }`
+    pub handlers: Vec<Handler>,
 }
 
 /// `window Main(title: …) { … }`
@@ -770,12 +774,14 @@ pub enum TypeKind {
     Optional(Box<Type>),
     /// `(A, B)`
     Tuple(Vec<Type>),
-    /// `(A) -> B`, `async (A) -> B`
+    /// `(A) -> B`, `async (A) -> B`, `(a: A) -> B`
     Func {
         /// Has `async`.
         is_async: bool,
         /// Parameter types.
         params: Vec<Type>,
+        /// Names of the parameters, for those who read the type. They mean nothing else. As many as there are parameters, or none.
+        names: Vec<Option<Ident>>,
         /// Result type.
         ret: Box<Type>,
     },

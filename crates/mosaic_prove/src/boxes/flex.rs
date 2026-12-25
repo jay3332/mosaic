@@ -18,6 +18,7 @@
 
 use std::rc::Rc;
 
+use mosaic_abi::NodeKind;
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::{
@@ -143,8 +144,9 @@ impl Geometry {
         let inset = self.frame_x(id);
         let picture = self.is_image(id) || self.is_icon(id);
         let mut max = style.max_width.clone();
-        if self.is_image(id) && !scrolls {
-            // Matters where a flow breaks its lines.
+        let is_text = self.node(id).kind == NodeKind::Text;
+        if (self.is_image(id) || is_text) && !scrolls {
+            // It matters where a flow breaks its lines, and a `Text` breaks a word that is longer than its line.
             let space = self.room_x(parent);
             let flexible = wants.x.is(|x| !matches!(x, Ext::Px(_) | Ext::Part(_)));
             let set = max.set.clone() | &flexible;

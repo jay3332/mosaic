@@ -114,3 +114,70 @@ component Counted {
     assert self.texts[0].width >= self.texts[0].natural_width  // refuted
   }
 }
+
+/// Zeros in front of a number don't make it longer than it has to be, and break no line.
+component Clock {
+  property seconds: int
+  Row(width: 100px) { Text("${seconds / 60}:${(seconds % 60).padded(2)}") }
+  spec {
+    given seconds in 0..3599
+    assert self.height == 24px  // proved
+    assert self.texts[0].width >= self.texts[0].natural_width  // proved
+  }
+  spec {
+    given seconds in 0..999999
+    assert self.height == 24px  // refuted
+  }
+}
+
+/// A word that is longer than its row breaks, so nothing sticks out.
+component LongWord {
+  property word: string
+  property mark: IconData
+  Row { Text(word)  Icon(mark) }
+  spec {
+    given self.width in 100px..1000px
+    assert self.texts[0].width <= self.width  // proved
+    assert self.texts[0].width >= self.texts[0].natural_width  // refuted
+  }
+}
+
+/// Without line breaks a text is as wide as it is, and has one line.
+component Held {
+  property name: string
+  Column(align: .start) {
+    Text("Wait for me", wrap: .off)
+    Text("Wait for me", max_lines: 1, overflow: .ellipsis, wrap: .off)
+    Text { "Wait for "  Span("the last one", wrap: .off) }
+    Text { "Wait for "  Span("me", font: font.small) }
+    Text(wrap: .off) { "Wait for "  Span("me", font: font.small) }
+  }
+  spec {
+    given self.width in 60px..1000px
+    assert self.children[0].height == 24px  // proved
+    assert self.children[0].width == self.children[0].natural_width  // refuted
+    assert self.children[1].height == 24px  // proved
+    // It can break before the span, and a font with lower lines doesn't make them higher.
+    assert self.children[3].height == 24px  // refuted
+    assert self.children[4].height == 24px  // proved
+  }
+}
+
+/// An icon is as high as a line of the text around it, and a field keeps its line in the middle.
+component Marks {
+  property name: string
+  property mark: IconData
+  Row(align: .baseline) {
+    Text("Name")
+    TextInput(value: name, label: "Name", height: 40px, width: 100px)
+    Icon(mark)
+    Icon(mark, font: font.small)
+    Icon(mark, size: 40px)
+  }
+  spec {
+    assert self.children[2].height == 24px && self.children[2].width == 24px  // proved
+    assert self.children[3].height == 20px  // proved
+    assert self.children[4].height == 40px  // proved
+    assert self.children[0].top == self.children[1].top + 8px  // proved
+  }
+}

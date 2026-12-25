@@ -80,7 +80,14 @@ impl Platform for World {
             self.offline.push(id);
             return Ok(());
         }
-        if let Some(answer) = Self::on_disk(&request) {
+        let answer = match request {
+            // Whoever is asked agrees.
+            Request::SaveAs(..) | Request::Notify { .. } | Request::Share { .. } => {
+                Some(Answer::Agreed(true))
+            }
+            _ => Self::on_disk(&request),
+        };
+        if let Some(answer) = answer {
             self.files.push_back((id, answer));
             return Ok(());
         }
@@ -137,11 +144,7 @@ pub struct Person {
 impl Person {
     /// Opens the program.
     pub fn new(program: &Rc<Program>, size: Size) -> Self {
-        let look = Look {
-            dark: false,
-            reduced_motion: false,
-            rtl: false,
-        };
+        let look = Look::default();
         let options = Options {
             look,
             step_limit: Some(100_000_000),

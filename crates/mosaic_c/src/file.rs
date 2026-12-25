@@ -559,6 +559,9 @@ fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
     if text.contains("mos_lanes16_") {
         out.push_str("#include \"mosaic/lanes.h\"\n");
     }
+    if text.contains("static const mos_shader ") {
+        out.push_str("#include <math.h>\n");
+    }
     out.push('\n');
     if !cx.options.develop {
         out.push_str(text);

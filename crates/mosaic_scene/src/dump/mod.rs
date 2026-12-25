@@ -23,7 +23,7 @@ use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Role, Tristate};
 
 pub use problems::{Checks, Problem, ProblemKind};
 
-use crate::access::is_named_by_texts;
+use crate::access::{front, is_in_front, is_named_by_texts};
 use crate::geometry::When;
 use crate::node::{Content, Flags};
 use crate::{AccessTree, NodeId, Point, Scene, Size, Str};
@@ -84,12 +84,17 @@ impl Scene {
         let Some(from) = self.nodes.find(node) else {
             return lines;
         };
-        let tree = self.access_tree();
+        let tree = self.access_tree_of_all();
+        let modal = front(self);
         let mut work = vec![(from, 0)];
         while let Some((ix, depth)) = work.pop() {
             let called = name(self.nodes.id(ix));
             let closed = called.as_ref().is_some_and(|called| called.closed);
-            lines.push(self.dump_line(ix, depth, called, &tree));
+            let mut line = self.dump_line(ix, depth, called, &tree);
+            if modal.is_some_and(|modal| self.begins_behind(ix, modal)) {
+                line.states.push("behind");
+            }
+            lines.push(line);
             if closed || !self.geometry().is_shown(ix, When::Now) {
                 continue;
             }
@@ -161,6 +166,15 @@ impl Scene {
                 let events = events.filter(|&event| node.listens(event));
                 events.filter(|event| !QUIET.contains(event)).collect()
             },
+        }
+    }
+
+    /// Whether a view is behind a modal layer, and the outermost one there. The window itself is behind and in front.
+    fn begins_behind(&self, ix: u32, modal: u32) -> bool {
+        let node = &self.nodes[ix];
+        match node.is_layer() {
+            true => node.layer().is_some_and(|layer| layer.open) && !is_in_front(self, ix, modal),
+            false => node.parent == self.root,
         }
     }
 
@@ -241,7 +255,7 @@ pub struct Line {
     pub pad: [f32; 4],
     /// Space between what is inside.
     pub gap: f32,
-    /// Words such as `checked`, `disabled` and `clip`.
+    /// Words such as `checked`, `disabled` and `clip`. `behind` is the outermost view that a modal layer keeps from being used.
     pub states: Vec<&'static str>,
     /// 1 for all that isn't see-through.
     pub opacity: f32,

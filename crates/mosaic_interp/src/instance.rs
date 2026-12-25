@@ -100,6 +100,9 @@ pub(crate) struct Inst {
     /// They are known.
     pub is_sized: Cell<bool>,
     pub size_changed: Cell<u64>,
+    /// Whether the pointer, a press or the focus is somewhere in it: a bit for each [`mosaic_abi::Interaction`].
+    pub state: Cell<u8>,
+    pub state_changed: Cell<u64>,
     /// The number of the frame in which it heard of another size than its first last. See [`crate::Runtime`]'s `frame_count`.
     pub resized_in: Cell<u64>,
     /// When the code that draws or places ran last.
@@ -130,6 +133,8 @@ impl Inst {
             size: Cell::default(),
             is_sized: Cell::default(),
             size_changed: Cell::default(),
+            state: Cell::default(),
+            state_changed: Cell::default(),
             resized_in: Cell::default(),
             looked: Cell::default(),
             dirty: RefCell::default(),
@@ -214,6 +219,8 @@ pub(crate) struct Load {
 pub(crate) struct ThemeAt {
     /// Without one, that around it.
     pub theme: Cell<Option<crate::value::Theme>>,
+    /// The next one around it.
+    pub around: Option<Rc<ThemeAt>>,
 }
 
 /// What has to be looked at.
@@ -609,7 +616,7 @@ impl Level {
     pub(crate) fn theme_here(&self) -> Option<Rc<ThemeAt>> {
         let mut at = Some(self);
         while let Some(level) = at {
-            if let Some(theme) = level.theme.as_ref().filter(|at| at.theme.get().is_some()) {
+            if let Some(theme) = &level.theme {
                 return Some(theme.clone());
             }
             at = level.around.as_deref();

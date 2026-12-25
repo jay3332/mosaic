@@ -65,6 +65,9 @@ a { color: var(--text-accent); text-underline-offset: .2em; }
 svg { flex: none; width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 code { font: var(--code); font-size: .93em; line-height: inherit; }
 kbd { padding: 0 .3em; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-sunken); font: var(--caption); white-space: nowrap; }
+.too-old { display: none; padding: 2rem; }
+.old .too-old { display: block; }
+.old body > :not(.too-old) { display: none !important; }
 .away { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Buttons */
@@ -230,11 +233,13 @@ progress::-moz-progress-bar { background: var(--accent); }
 .alone > .head, .alone > .console { display: none; }
 .pane.framed.alone { grid-template-rows: minmax(0, 1fr); }
 .stage { position: relative; display: grid; place-items: center; min-height: 0; overflow: auto; background: var(--surface-sunken); }
-.stage iframe { width: var(--wide, 100%); max-width: 100%; height: 100%; border: 0; background: var(--surface); }
-.stage.narrowed iframe { border: solid var(--line); border-width: 0 1px; }
+.window { position: relative; width: var(--wide, 100%); max-width: 100%; height: 100%; overflow: hidden; background: var(--surface); }
+.stage.narrowed .window { border: solid var(--line); border-width: 0 1px; }
+.pane select { max-width: 12rem; border: 1px solid var(--line); background: var(--surface-raised); color: var(--text); font: var(--label); font-size: .8125rem; }
+.pane .state { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .over { position: absolute; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: .75rem; padding: 1rem; background: var(--surface); text-align: center; }
 .over p { max-width: 26rem; color: var(--text-muted); }
-.size { margin-right: .5rem; font: var(--caption); }
+.size { margin-right: .5rem; font: var(--caption); white-space: nowrap; }
 .segments { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--surface-sunken); }
 .segments label { position: relative; padding: 0 .625rem; border-radius: 6px; font: var(--caption); font-weight: 500; line-height: 1.5rem; cursor: pointer; }
 .segments input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
@@ -249,7 +254,8 @@ progress::-moz-progress-bar { background: var(--accent); }
 .console li + li { border-top: 1px solid var(--line); }
 .console li.error { color: var(--text-danger); }
 .console li.warning { color: var(--text-warning); }
-.console li button { justify-self: start; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text-accent); font: inherit; text-decoration: underline; }
+/* All of an address has to be seen, so it goes on in the next line. */
+.console li button { display: inline; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--text-accent); font: inherit; text-align: start; text-decoration: underline; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 /* The programs to begin with */
 .programs { position: fixed; inset: calc(var(--bar) + .25rem) auto auto .75rem; width: min(46rem, 100vw - 1.5rem); max-height: calc(var(--seen) - var(--bar) - 1rem); margin: 0; padding: .75rem; overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-raised); box-shadow: var(--shadow-lg); color: var(--text); overscroll-behavior: contain; }
@@ -285,6 +291,8 @@ progress::-moz-progress-bar { background: var(--accent); }
   .along, main:not([data-pane=program]) > .program, main[data-pane=program] > .result { display: none; }
   .programs .columns { grid-template-columns: minmax(0, 1fr); }
 }
+/* A phone is narrow already. */
+@media (max-width: 34em) { #preview > .head .tools { display: none; } }
 @media (max-width: 34em), (min-width: 60em) and (max-width: 72em) { .roomy { display: none; } #share { width: 2.25rem; padding: 0; color: var(--text-muted); } .bar #share { padding: 0; } }
 /* Safari enlarges the page when a field has letters smaller than this. */
 @media (pointer: coarse) { :root { --code: 1rem/1.5rem var(--mono); } .change, .listing, .declared button, .explained pre, .console ol { font-size: .8125rem; line-height: 1.25rem; } }
@@ -297,4 +305,5 @@ progress::-moz-progress-bar { background: var(--accent); }
   .editor textarea { color: CanvasText; }
   .sign, .severity, .tabs [aria-selected=true]::before { forced-color-adjust: none; background: CanvasText; }
   .split { background: CanvasText; }
+  .segments label:has(:checked), .programs li > button[aria-current=true] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

@@ -577,7 +577,7 @@ app Needle {
 
 **`Media`** has `address: string`, `title`, `by`, `album`, `cover: image?`, `length: Duration?`, `size: Size?`, and `Media.url("https://…")`. Two with the same address are the same recording, whatever their titles are.
 
-**`sounds`** is for short sounds that may overlap: `sounds.play(asset("coin.wav"), volume: 60%, speed: 1.1, side: -0.5)` and `set_volume`. No result and no `stop`. If the data isn't there within 200ms, the sound is left out, because a late click is worse than none. At most 32 at once; the oldest ends. `side` goes from -1, only the left ear, to 1, only the right one, and makes the other ear softer: at 0.5 the left one has half, and the right one what the sound has. So nothing gets louder, and a sound in the middle is as loud as without `side`. While no window is visible, nothing sounds: on a phone the program doesn't run then, and it should be the same everywhere. For a timer that rings in the pocket, `notifications.show(…, at: when)` is needed ([below](#what-is-still-missing)).
+**`sounds`** is for short sounds that may overlap: `sounds.play(asset("coin.wav"), volume: 60%, speed: 1.1, side: -0.5)` and `set_volume`. It gives a `Playing`, and `playing.stop(fade: 20ms)` ends the sound, also before it has begun. With `at:` it begins at that moment, which is when the device gets it; a program with a picture to the beat will be told later how long it takes from there to the ear. One that would begin more than 200ms late is left out, and those that wait don't count among the 32. If the data isn't there within 200ms, the sound is left out, because a late click is worse than none. At most 32 at once; the oldest ends. `side` goes from -1, only the left ear, to 1, only the right one, and makes the other ear softer: at 0.5 the left one has half, and the right one what the sound has. So nothing gets louder, and a sound in the middle is as loud as without `side`. While no window is visible, nothing sounds: on a phone the program doesn't run then, and it should be the same everywhere. For a timer that rings in the pocket, `notifications.show(…, at: when)` is needed ([below](#what-is-still-missing)).
 
 **`player`** is `service player`, and `Player` its implementation.
 
@@ -746,7 +746,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 | Size of an `Icon` (L 17) | Without a `size`, it is as high as a line of the text around it: 24px as today, 20px beside a label | An icon in a small button was much too large in nearly every program |
 | Links in a text (15, L 15) | A `Span` with an `href` has `color.text_accent` and a line below it, unless it says something else | |
 | Signs and numbers (L 2) | A text without any letter runs from left to right, wherever it stands: "+12%" and "-10°" stay as they are. `.start` always follows the direction of the layout. `text_direction` says it for a text by hand | HTML does the same with `dir="auto"` |
-| Icons that point sideways (L 2) | Icons called `arrow_…`, `chevron_…` and a short list of others are mirrored where the layout runs from right to left. `mirror: false` turns it off | |
+| Icons that point sideways (L 2) | `.arrow_back`, `.arrow_forward`, `.chevron_back`, `.chevron_forward` and a list of others, such as `.send` and `.undo`, are mirrored where the layout runs from right to left. `mirror: false` turns it off. What has `left` or `right` in its name shows that side everywhere | |
 | Lines (40, 43, 46) | A line can break before a point that begins a word. Spaces count for the natural width unless a line is broken after them. A `Span` whose line isn't higher than that of its `Text` doesn't make the line higher | As in browsers, where that is good |
 | A high `TextInput` (41) | Its line is in the middle | |
 | `null` for a number (10) | `json.decode` gives an error with its place when a `null` or a word stands where a `float` is asked for. `json.encode` still writes `null` for a number that isn't one | The mistake has to show where it is made |
@@ -777,7 +777,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 - `Grid`: `align` takes the nine places; `rows: [.fit, 1fr, .fit]`; `columns: .fill(min: 200px)` stretches a few cards over the whole line where `.fit` leaves room for more; `column_span: .all` (16).
 - `asset.text(path)` and `asset.names(folder)` for files of one's own package, checked when the program is (25). `Image(align:)` (26). `http.get(url, query: ["name": name])` and `url.encode(text)` (24). `notifications.ask()` (27).
 - `Duration`, `px` and `deg` have `floor`, `ceil` and `rounded(to:)` (28). `std/icons/all` for those who show all icons (29).
-- `Text(wrap: .balance)` for titles, and `wrap: .none` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
+- `Text(wrap: .balance)` for titles, and `wrap: .off` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
 - `PointerKind.keyboard` and `.assistive` for clicks that aren't presses (45).
 - A menu entry with `checked` is one that can be checked, for screen readers too (9, L 26).
 - The colors of charts are chosen by a program that also sees them as people with the common kinds of color blindness do, and a test keeps it so (21).
@@ -830,7 +830,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 **The library**, each with a test:
 
 - `font.measure(text, width: 200px)` gives a `TextSize` with `width`, `height` and `lines`, in the same way as a `Text` breaks it (165). It is pure, so it can stand in a `computed`, and is worked out again when a font arrives. `Font` says in its description that widths don't grow evenly with the size.
-- `sounds.play(…, at: clock.now() + 37ms)` begins at that moment, by the clock of the sound device. It gives a `Playing` with `stop(fade: 20ms)` (166). `background_sound = true` in the `app` lets sounds go on while no window is visible, as `background: true` does for a player: that was open in [15](#15-sound). MIDI is for a package.
+- A row of beats begins half a second ahead, because the device may have to be opened first: `sounds.play(tick, at: clock.now() + 500ms)`, and each one after it at its own moment, by the clock of the sound device. It gives a `Playing` with `stop(fade: 20ms)` (166). `background_sound = true` in the `app` lets sounds go on while no window is visible, as `background: true` does for a player: that was open in [15](#15-sound). MIDI is for a package.
 - JSON: a field `rest: Map<string, Json>` with `json.decode(text, rest: "rest")` keeps what the struct doesn't know, and `json.encode` writes it back in its old order (167). `json.decode` also takes a `Json`.
 - `storage.problem` says `.full` or `.refused` until a write works again, and the runtime writes a line about it in every build. `clipboard.write_text` is `async` and says whether it worked (168).
 - `Set`: `minus`, `filter`, `any`, `all`, `map` (173). `List.find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back, `Cursor.resize_diagonal_up` and `_down`, `Stroke(dash_offset:)` (177).
@@ -838,7 +838,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 - `Url`: `parse`, its parts, `with`, and `text()` (177). `http` takes one wherever it takes a text. `Method.options`, `Request(redirects:)` and `Response.url` (176).
 - `SplitPane(keep: .first)`, `.second` or `.share`: what stays when the window changes (175). A `Menu` is as high as its entries if there is room, and `max_height` counts.
 - `canvas.clip` takes a `Path`, and both `clip` and `fill_path` take a `fill_rule` (172). A hole is a path with a second outline and `.even_odd`.
-- An optional's `map` with a function that gives an optional gives no optional of an optional: `words.get(1).map(parsed)` is an `int?` (15). There is no type `int??` that it could be.
+- An optional's `map` with a function that gives an optional gives no optional of an optional: `words.get(1).map(parsed)` is an `int?` (15). `T??` stays a type of its own, as chapter 4 has it: `get` of a `Map<string, int?>` gives one.
 - `mosaic docs` says for `Map` that the order doesn't count for `==`, and for `fill_rect` that edges between pixels are blended, so tiles are rounded to whole pixels (177, 180).
 
 **Speed** (178, 179). Whether something has *changed* is first answered by a look at the memory: a list, struct or text that is the same block is unchanged. `==` may do this too, but not for types with a `float` in them, since `nan == nan` is false. Sorting by a tuple compares its parts without making the tuples. `float32` has its own `pow`, `sin` and `exp`, which are worked out with one `float` and rounded, so they are right for all but a few numbers in a billion, and equal everywhere.
@@ -851,10 +851,10 @@ Numbers are in compiled programs: append, never reorder. Whoever builds first ap
 
 | Kind | New |
 | --- | --- |
-| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning), `DragAxis` (Enum, Meaning), `TextDirection` (Enum, Layout), `Wrap` (Enum, Layout), `Raise` (F32, Layout), `Hit` (Enum, Meaning), `DragButtons` (Enum, Meaning), and percentages for the four limits |
+| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning), `DragAxis` (Enum, Meaning), `TextDirection` (Enum, Layout), `Wrap` (Enum, Layout), `Raise` (F32, Layout), `Hit` (Enum, Meaning), `DragButtons` (Enum, Meaning), and `MinWidthSize`, `MaxWidthSize`, `MinHeightSize`, `MaxHeightSize` (Extent, Layout) for limits that aren't lengths. These four are there |
 | `ValueKind` | `Position` |
 | `EventId` | `KeyUp`. `Scroll` stays, although it is called `change` in a program |
-| `Interaction` | `Carried`, `Targeted`, `SelfHovered`, `SelfPressed`, `SelfFocused` |
+| `Interaction` | `Carried`, `Targeted`. `self.hovered` needs none: it is a value of the component (`CellKind::SelfIs`), which the scene reports with `Host::state_changed` |
 | `PointerKind` | `Keyboard`, `Assistive` |
 | `AssistAction` | `Move` |
 | `Host` and scene | `item`, `names`, `may_drop`; the list of types beside `listen(node, Drop)` |

@@ -61,6 +61,7 @@ pub(super) struct Start {
     mark: Mark,
     facts: Facts,
     locals: usize,
+    captures: usize,
     closures: usize,
     effects: usize,
     uses: usize,
@@ -114,6 +115,7 @@ impl<'a> Body<'_, 'a> {
             mark,
             facts,
             locals: frame.locals.len(),
+            captures: frame.captures.len(),
             closures: frame.closures.len(),
             effects: frame.effects.len(),
             uses: frame.uses.len(),
@@ -132,6 +134,7 @@ impl<'a> Body<'_, 'a> {
         frame.effects.truncate(start.effects);
         frame.uses.truncate(start.uses);
         // Nothing refers to them any more, and their types may be wrong.
+        frame.captures.truncate(start.captures);
         for local in &mut frame.locals.raw[start.locals..] {
             local.ty = TypeTable::VOID;
         }

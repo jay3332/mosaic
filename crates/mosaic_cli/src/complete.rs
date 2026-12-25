@@ -153,6 +153,7 @@ fn values(value: &Value) -> Vec<(String, String)> {
             found
         }
         Value::Maybe(word) => vec![((*word).into(), String::new())],
+        Value::Each(_) => Vec::new(),
     }
 }
 

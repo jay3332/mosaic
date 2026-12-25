@@ -69,14 +69,14 @@ export extend Client {
     clear_selection()
     move(x, y)
     orca.write_block(cursor.left, cursor.top, block)
-    history.record(orca.cells)
+    record()
   }
 
   /// Types a letter. While inserting, only a letter that changes something moves the cursor.
   mutating func type_glyph(glyph: char) {
     if !is_allowed(glyph) { return }
     if orca.write(cursor.x, cursor.y, glyph) && cursor.inserts { move(1, 0) }
-    history.record(orca.cells)
+    record()
   }
 
   mutating func clear_selection() {
@@ -87,7 +87,7 @@ export extend Client {
 
   mutating func erase() {
     clear_selection()
-    history.record(orca.cells)
+    record()
   }
 
   mutating func cut() {
@@ -117,7 +117,7 @@ export extend Client {
 
   mutating func replace_selection(text: string) {
     orca.write_block(cursor.left, cursor.top, text)
-    history.record(orca.cells)
+    record()
   }
 
   /// Writes text at the cursor and selects it. While inserting, `.` leaves what is there.
@@ -125,17 +125,28 @@ export extend Client {
     let block = text.trim()
     if block == "" { return }
     orca.write_block(cursor.left, cursor.top, block, overlap: cursor.inserts)
-    history.record(orca.cells)
+    record()
     let lines = block.lines()
     select(cursor.left, cursor.top, lines[0].count - 1, lines.count - 1)
   }
 
+  /// Keeps the grid after a change by hand.
+  mutating func record() {
+    if history.value == orca.cells { return }
+    history.step()
+    history.value = orca.cells
+  }
+
   mutating func undo() {
-    if let cells = history.undo() { orca.cells = cells }
+    if !history.can_undo { return }
+    history.undo()
+    orca.cells = history.value
   }
 
   mutating func redo() {
-    if let cells = history.redo() { orca.cells = cells }
+    if !history.can_redo { return }
+    history.redo()
+    orca.cells = history.value
   }
 }
 
@@ -224,6 +235,18 @@ test "pasting" {
   client.select(0, 0, 0, 0)
   client.paste(".Z")
   expect client.orca.text == "aZcd\neX.h\ni.Yl"
+}
+
+test "what changes nothing is no step, and a change after undo forgets what was undone" {
+  var client = opened("a")
+  client.type_glyph('b')
+  client.type_glyph('b')
+  expect client.history.past.count == 1
+  client.undo()
+  client.type_glyph('c')
+  expect !client.history.can_redo
+  client.undo()
+  expect client.orca.text == "a"
 }
 
 test "the first change can be undone" {

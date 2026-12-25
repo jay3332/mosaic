@@ -1,0 +1,183 @@
+//! What lies over a program until its mistakes are corrected. `shown.rs` shows it, and hears what is printed here.
+
+/// A line of code, or of marks below one.
+struct Line {
+  /// The number of the line.
+  gutter: string
+  text: string
+  mark: bool
+}
+
+/// One mistake.
+struct Problem {
+  /// What is wrong, as a sentence.
+  text: string
+  /// `src/main.mos:12:9`, or nothing.
+  place: string
+  /// The lines around it.
+  code: List<Line>
+  notes: List<string>
+  /// How to correct it, and what the lines are then. Or nothing.
+  fix: string
+  fixed: List<Line>
+}
+
+component Problems {
+  property problems: List<Problem>
+  /// How many there are that `problems` hasn't.
+  property others: int = 0
+  /// The program has stopped, in place of not being made at all.
+  property stopped: bool = false
+  /// There is a program behind this.
+  property behind: bool = true
+  /// How many can be fixed at once.
+  property fixable: int = 0
+  /// In a terminal, where a sign is as large as eight px.
+  property cells: bool = false
+
+  computed count = problems.count + others
+  computed title = if stopped {
+    "The program has stopped"
+  } else if count == 1 {
+    "There is a mistake"
+  } else {
+    "There are $count mistakes"
+  }
+  computed next = if stopped {
+    if cells {
+      "It starts again when you save a change, or press `r`."
+    } else {
+      "It starts again when you save a change."
+    }
+  } else if behind {
+    "The last version that worked is behind this. It goes on when you save the corrected file."
+  } else {
+    "The program starts when you save the corrected file."
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    justify: if behind { .end } else { .center },
+    align: .center,
+    pad: if cells { 0px } else { space.lg },
+    background: if !behind { color.surface } else if cells { .clear } else { color.scrim },
+    on key(key) {
+      if key.is(.escape) && behind {
+        print("hide")
+        return true
+      }
+      if stopped && key.text == "r" {
+        print("again")
+        return true
+      }
+      return false
+    },
+  ) {
+    Column(
+      role: .alert_dialog,
+      label: title,
+      width: .fill,
+      max_width: 760px,
+      max_height: window.height - (if cells { 0px } else { 2 * space.lg }),
+      background: color.surface_raised,
+      border: color.line,
+      radius: radius.lg,
+      shadow: shadow.lg,
+    ) {
+      Row(pad_x: space.lg, pad_y: if cells { 0px } else { space.md }, gap: space.md, align: .center) {
+        Text(title, font: font.heading, color: color.text_danger, fill: true)
+        if behind {
+          IconButton(icon: .x, label: "Hide", on click => print("hide"))
+        }
+      }
+      Scroll(border_top: color.line, border_bottom: color.line) {
+        Column(pad: space.lg, gap: space.xl) {
+          for (at, problem) in problems.enumerated() key at { Mistake(problem: problem, cells: cells) }
+          if others > 0 {
+            Text("and $others more, which `mosaic check` shows", color: color.text_muted)
+          }
+        }
+      }
+      Flow(pad_x: space.lg, pad_y: if cells { 0px } else { space.md }, gap: space.md, align: .center) {
+        Text(next, color: color.text_muted, font: font.small, fill: true, min_width: 240px)
+        if stopped {
+          Button(icon: .rotate_ccw, on click => print("again")) { "Start again" }
+        }
+        if fixable > 0 {
+          Button(use Primary, icon: .wand, on click => print("fix")) {
+            if count == 1 {
+              "Fix it"
+            } else if fixable == 1 {
+              "Fix one"
+            } else {
+              "Fix $fixable"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+component Mistake {
+  property problem: Problem
+  property cells: bool
+
+  Column(gap: space.sm) {
+    Column {
+      Words(text: problem.text, cells: cells, strong: true)
+      if problem.place != "" {
+        Text(problem.place, color: color.text_muted, font: font.small, selectable: true)
+      }
+    }
+    if problem.code.count > 0 { Lines(lines: problem.code, cells: cells) }
+    for (at, note) in problem.notes.enumerated() key at { Words(text: note, cells: cells) }
+    if problem.fix != "" { Words(text: problem.fix, cells: cells) }
+    if problem.fixed.count > 0 { Lines(lines: problem.fixed, cells: cells, fixed: true) }
+  }
+}
+
+/// A text with code in it. In a terminal all letters are alike, so the marks around code stay there.
+component Words {
+  property text: string
+  property cells: bool
+  property strong: bool = false
+
+  if cells {
+    Text(text, font: if strong { font.body.bold } else { font.body }, selectable: true)
+  } else {
+    Text(font: if strong { font.body.bold } else { font.small }, selectable: true) {
+      for (at, part) in text.split("`").enumerated() key at {
+        if at % 2 == 1 {
+          Span(part, font: if strong { font.code.bold } else { font.code })
+        } else {
+          Span(part)
+        }
+      }
+    }
+  }
+}
+
+/// Lines of code as they are in the file, which scroll sideways.
+component Lines {
+  property lines: List<Line>
+  property cells: bool
+  /// This is how they would be right.
+  property fixed: bool = false
+
+  Scroll(
+    axis: .horizontal,
+    background: if fixed { color.success_soft } else { color.fill },
+    radius: radius.md,
+    pad_x: space.lg,
+    pad_y: if cells { 0px } else { space.md },
+  ) {
+    Text(font: font.code, selectable: true, overflow: .clip, max_lines: 0) {
+      for (at, line) in lines.enumerated() key at {
+        Span("${if at > 0 { "\n" } else { "" }}${line.gutter}", color: color.text_muted)
+        Span(line.text, color: if line.mark { color.text_danger } else { color.text })
+      }
+    }
+  }
+}

@@ -146,7 +146,7 @@ fn compositions() {
         })
         .collect();
     let preedit = texts.iter().find_map(|i| match i {
-        Ime::Preedit { text, cursor } => Some((text.as_str(), cursor.clone())),
+        Ime::Preedit { text, cursor, .. } => Some((text.as_str(), cursor.clone())),
         _ => None,
     });
     let (text, cursor) = preedit.expect("no composition");

@@ -112,7 +112,7 @@ func path(of: string) -> bool = match of { case #"C:\"# => true case #"C:\"# => 
 >>   5:15 `Text(#"C:\new"#)`: the first one is here
 >>   fix (likely): put it all into a `Column`: 5:15 `Text(#"C:\new"#); Text(on: #"a"#)` -> `Column { Text(#"C:\new"#); Text(on: #"a"#) }`
 >> component.unknown_argument 5:38 `on`: `Text` has no property `on`
->>   note: it has `text`, `children`, `overflow`, `max_lines`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
 >> warning name.unused 5:54 `a`: nothing uses the name `a`
 >>   fix (likely): use `_` where a value isn't needed: 5:54 `a` -> `_`
 >> warning match.unreachable 6:70 `#"C:\"#`: no value gets here, because the arms before match all of them

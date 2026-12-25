@@ -1,0 +1,55 @@
+warning[layout.overflow]: `Text` sticks out of its `Row` by 68px when `self.width` is 320px and `first_name` is 186px wide
+ --> app.mos:7:71
+7 |   Row(gap: 8px) { "$first_name"  Text(middle_name, font: font.label)  Text(last_name) }
+  |                                                                       ^^^^^^^^^^^^^^^ 
+ --> app.mos:7:3
+7 |   Row(gap: 8px) { "$first_name"  Text(middle_name, font: font.label)  Text(last_name) }
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 320px
+  note: in this example, `first_name` is "Wolfeschlegelsteinhausen" and `last_name` is "Wolfeschlegelsteinhausen"
+  note: the views in the `Row` are 186px wide each with 8px between them, and there is room for 320px
+  note: a line can't break inside of "Wolfeschlegelsteinhausen" here; `min_width: 0px` on the `Text` allows it, and `overflow: .ellipsis` cuts the text
+  fix (proved): continue on the next line: `Flow` instead of `Row`
+  fix (proved): let the `Row` scroll sideways
+
+warning[layout.overflow]: `Box` sticks out of its `Column` by 104px when `self.width` is 320px
+  --> app.mos:12:23
+12 |   Column(pad: 12px) { Box(width: 400px, height: 20px) }
+   |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:12:3
+12 |   Column(pad: 12px) { Box(width: 400px, height: 20px) }
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 308px
+  note: it is 400px wide and ends at 412px
+  fix (proved): let the `Box` be narrower than 400px: `width: .fill, max_width: 400px`
+  fix (proved): let the `Column` scroll sideways
+
+warning[layout.overflow]: `Box` sticks out of its `Row` by 12px when `self.width` is 320px
+  --> app.mos:19:5
+19 |     Box(width: 80px, height: 20px)
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:16:3
+16 |   Row(gap: space.xl, pad: space.md) {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 308px
+  note: the views in the `Row` are 90px, 90px and 80px wide with 24px between them, and there is room for 296px
+  fix (proved): let the `Box` be narrower than 80px: `width: .fill, max_width: 80px`
+  fix (proved): use a smaller `gap` for the `Row`: `space.lg`
+
+warning[layout.overflow]: `Text` number 7 sticks out of its `Row` by 8px when `self.width` is 320px and `names` has 7 items
+  --> app.mos:26:25
+26 |     for name in names { Text(name, overflow: .ellipsis, min_width: 40px) }
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:25:3
+25 |   Row(gap: 8px) {
+   |   ^^^^^^^^^^^^^^^ the room inside of this ends at 320px
+  note: the views in the `Row` are 40px wide each with 8px between them, and there is room for 320px
+  fix (proved): continue on the next line: `Flow` instead of `Row`
+  fix (proved): let the `Row` scroll sideways
+
+warning[layout.overflow]: `Text` number 10 sticks out of its `Column` by 12px at the bottom when `self.width` is 320px and `names` has 10 items
+  --> app.mos:33:25
+33 |     for name in names { Text(name, overflow: .ellipsis) }
+   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+  --> app.mos:32:3
+32 |   Column(height: 300px, gap: 8px) {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 300px
+  note: it is 24px high and ends at 312px
+  fix (proved): let the `Column` grow: `min_height: 300px`

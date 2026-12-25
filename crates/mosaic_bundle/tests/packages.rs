@@ -166,6 +166,7 @@ fn options(folder: &Folder) -> Options {
         windows_metadata: None,
         windows_timestamp: None,
         appimage_runtimes: folder.0.clone(),
+        offline: false,
         android_dex: Some(folder.file("classes.dex", b"dex\n035\0")),
         ..Options::default()
     }

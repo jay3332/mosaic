@@ -112,6 +112,7 @@ func describe(step: Step, track: Track) -> string = match step {
 - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
 - `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
 - `private` keeps a field or function to its file. A struct with a private field that has no default needs a `static func new(…)`.
+- `const func` asks for calls with constant arguments to be computed while the program is checked, so that a mistake such as `Regex.of("a(b")` is found there and the work is done once.
 - `type Percent = int where self >= 0 && self <= 100` is checked when compiling. `Percent.from(x)` gives `Percent?`.
 
 ## Files

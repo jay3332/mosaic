@@ -1,0 +1,205 @@
+theme Furrow {
+  look {
+    hue = 110.0
+    accent_hue = 150.0
+    tint = 1.6
+    roundness = 1.3
+  }
+}
+
+app Site {
+  theme = Furrow
+  window Main(title: "Furrow") { Home() }
+}
+
+struct Plan { name: string, text: string, price: int, points: List<string>, usual: bool = false }
+
+const plans = [
+  Plan("Free", "For one garden at home.", 0, ["Up to 20 plants", "Reminders by email"]),
+  Plan(
+    "Grower",
+    "For people who sell what they grow.",
+    9,
+    ["As many plants as you like", "Beds and rows on a map", "A diary with pictures"],
+    usual: true,
+  ),
+  Plan(
+    "Nursery",
+    "For teams with greenhouses.",
+    49,
+    ["Everything in Grower", "Tasks for each person", "Sensors for water and heat"],
+  ),
+]
+
+const answers = [
+  (
+    "Which plants does it know?",
+    "About 12,000, with what grows well in your region. What is missing you can write yourself.",
+  ),
+  (
+    "Does it work without a network?",
+    "Yes. The greenhouse is often the place without one, so everything is on your phone.",
+  ),
+  ("How do I leave?", "With one button in the settings. Your diary comes along as a file."),
+]
+
+const page_width = 1080px
+
+/// A part of the page: as wide as the window, with what is in it no wider than `max_width`.
+component Part {
+  property max_width: px = page_width
+  property children: View
+  Column(width: .fill, align: .center) {
+    Column(
+      width: .fill,
+      max_width: max_width,
+      gap: space.xl,
+      pad_x: if self.width < 600px { space.lg } else { space.xl },
+      pad_y: space.group,
+    ) { children }
+  }
+}
+
+/// The product itself, and not a picture of a person who smiles at it.
+component Today {
+  state done: Set<int> = [0]
+  Card(shadow: shadow.lg) {
+    Row {
+      Heading("Today in the garden", level: 3, fill: true)
+      Badge("${3 - done.count} left")
+    }
+    Column(gap: space.md) {
+      for (i, task) in [
+        "Water the tomatoes, bed 2",
+        "Tie up the beans",
+        "Bring the basil in, 4° tonight",
+      ].enumerated() key i {
+        Checkbox(
+          label: task,
+          value: done.contains(i),
+          on change(v) {
+            if v { done.insert(i) } else { done.remove(i) }
+          },
+        )
+      }
+    }
+  }
+}
+
+component Home {
+  computed wide = self.width >= 800px
+
+  Scroll(width: .fill, height: 100%) {
+    Bar(title: "Furrow", lead: Icon(.sprout, size: 20px, color: color.accent), max_width: page_width) {
+      if wide {
+        Button(use Quiet, href: "/prices") { "Prices" }
+      }
+      Button(use Quiet, href: "/login") { "Sign in" }
+    }
+    Part {
+      Grid(columns: if wide { 2 } else { 1 }, gap: space.group, align: .center) {
+        Column(gap: space.lg) {
+          Heading(
+            "Never wonder what the garden needs",
+            level: 1,
+            font: if wide { font.display } else { font.title },
+          )
+          Text(
+            "Furrow knows your plants, your soil and the weather, and tells you each morning what to do.",
+            font: font.lead,
+            color: color.text_muted,
+          )
+          Flow(gap: space.md) {
+            Button(use Primary, href: "/start") { "Start with 20 plants" }
+            Text("Free, without a card", font: font.small, color: color.text_muted)
+          }
+        }
+        Today()
+      }
+    }
+    Part {
+      Grid(columns: .fit(min: 260px), gap: space.xl) {
+        for (title, text) in [
+          (
+            "It looks at the sky",
+            "Rain in the forecast takes the watering off your list. Frost puts the covers on it.",
+          ),
+          ("It remembers last year", "When you sowed, what grew where, and what the slugs left of it."),
+          ("It asks for little", "Two taps a day. The diary writes itself from what you tick off."),
+        ] key title {
+          Column(gap: space.xs) {
+            Heading(title, level: 2, font: font.heading)
+            Text(text, color: color.text_muted)
+          }
+        }
+      }
+    }
+    Column(width: .fill, background: color.surface_sunken) {
+      Part(max_width: 760px) {
+        Column(gap: space.lg) {
+          Text(
+            "“We lose a third fewer seedlings than two years ago, and I sleep when it freezes.”",
+            font: font.title,
+          )
+          Row(gap: space.md) {
+            Avatar(name: "Ilse Vermeer")
+            Column {
+              Text("Ilse Vermeer", font: font.label)
+              Text("Nursery De Linde, 14 greenhouses", font: font.small, color: color.text_muted)
+            }
+          }
+        }
+      }
+    }
+    Part {
+      Heading("Prices", level: 2, font: font.title)
+      Grid(columns: .fit(min: 260px), gap: space.lg) {
+        for plan in plans key plan.name {
+          Card {
+            Row {
+              Heading(plan.name, level: 3, fill: true)
+              if plan.usual { Badge("Most people", tone: .accent) }
+            }
+            Text(plan.text, color: color.text_muted)
+            Row(gap: space.xs, align: .baseline) {
+              Text(plan.price.money("EUR", digits: 0), font: font.title.numeric)
+              Text("a month", font: font.small, color: color.text_muted)
+            }
+            Column(gap: space.sm, fill: true) {
+              for point in plan.points key point {
+                Row(gap: space.sm, align: .start) {
+                  Icon(.check, size: 20px, color: color.accent)
+                  Text(point, font: font.small, fill: true)
+                }
+              }
+            }
+            if plan.usual {
+              Button(use Primary, href: "/start") { "Choose ${plan.name}" }
+            } else {
+              Button(href: "/start") { "Choose ${plan.name}" }
+            }
+          }
+        }
+      }
+    }
+    Part(max_width: 760px) {
+      Heading("Questions", level: 2, font: font.title)
+      RowGroup {
+        for (question, answer) in answers key question {
+          Disclosure(question) { Text(answer, color: color.text_muted) }
+        }
+      }
+    }
+    Row(width: .fill, pad: space.lg, gap: space.lg, justify: .center, border_top: color.line) {
+      for name in ["Imprint", "Privacy", "Help"] key name {
+        Link(name, href: "/${name.lower()}", font: font.small, color: color.text_muted)
+      }
+    }
+  }
+}
+
+test "holds on a phone" {
+  let view = render Home() at (390px, 800px)
+  view.find(.checkbox, "Tie up the beans").click()
+  expect view.text.contains("1 left")
+}

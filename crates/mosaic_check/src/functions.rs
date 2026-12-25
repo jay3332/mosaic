@@ -1,6 +1,6 @@
 //! The heads of functions: type parameters, parameters, result, `needs` and the words before `func`.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncBody, FuncId, GenericParam, Local, TyId, TypeTable};
@@ -101,7 +101,7 @@ impl<'a> Checker<'a> {
         }
         let info = &mut self.funcs[id];
         info.names = names;
-        info.sig = Some(Rc::new(Sig {
+        info.sig = Some(Arc::new(Sig {
             name: ast.name.name,
             generics,
             params,
@@ -279,6 +279,28 @@ impl<'a> Checker<'a> {
                     needs,
                     "a `mutating` function only changes its value, so it can't have `needs`".into(),
                 ));
+            }
+        }
+        if ast.is_const {
+            let why = match info.owner {
+                Owner::Trait(_) => Some("each type decides itself what a function of a trait does"),
+                Owner::Service(_) | Owner::Component(_) => {
+                    Some("a `const` function is computed before there is an instance")
+                }
+                Owner::Extern(_) => Some("a library is only there when the program runs"),
+                _ if ast.is_async => Some("nothing can wait while the program is checked"),
+                _ if ast.is_mutating => Some("a constant has no variable that could change"),
+                _ => None,
+            };
+            if let Some(why) = why {
+                let of = match info.owner {
+                    Owner::Trait(_) => "a function of a trait",
+                    _ if of_type && ast.is_async => "an `async` function",
+                    _ if ast.is_mutating && of_type => "a `mutating` function",
+                    Owner::Module | Owner::Theme(_) => "an `async` function",
+                    _ => place,
+                };
+                wrong.push((word("const"), format!("{of} can't be `const`: {why}")));
             }
         }
         if ast.is_pure && !matches!(info.owner, Owner::Extern(_)) {

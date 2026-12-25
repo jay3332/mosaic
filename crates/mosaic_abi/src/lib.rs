@@ -379,6 +379,23 @@ props! {
     /// The number of a theme of the program, from which the view and everything inside take their tokens. It isn't a part of styles: programs
     /// give it to the scene by itself.
     Theme = "theme": Enum, Layout, inherited;
+    /// Which way the lines of this text are read, whatever is in them. A [`TextDirection`]; unset, its letters decide.
+    TextDirection = "text_direction": Enum, Layout;
+    /// Where the lines of a text, or of a part of it, can break. A [`TextWrap`].
+    Wrap = "wrap": Enum, Layout;
+    /// How far a part of a text stands above its line, without making the line higher. In px, negative for below.
+    Raise = "raise": F32, Layout;
+    /// Whether an icon that points sideways is shown the other way round where the layout runs from right to left. It is unless
+    /// this is false.
+    Mirror = "mirror": Bool, Paint;
+    /// A least width that isn't a length: a part of the parent, or as wide as the content. It counts where `MinWidth` is NaN.
+    MinWidthSize = "min_width_size": Extent, Layout;
+    /// A greatest width that isn't a length. It counts where `MaxWidth` is NaN.
+    MaxWidthSize = "max_width_size": Extent, Layout;
+    /// A least height that isn't a length. It counts where `MinHeight` is NaN.
+    MinHeightSize = "min_height_size": Extent, Layout;
+    /// A greatest height that isn't a length. It counts where `MaxHeight` is NaN.
+    MaxHeightSize = "max_height_size": Extent, Layout;
 }
 
 named_enum! {
@@ -518,6 +535,28 @@ named_enum! {
         Ellipsis = "ellipsis",
         /// Cut at the edge, on one line.
         Clip = "clip",
+    }
+}
+
+named_enum! {
+    /// Where the lines of a text can break.
+    pub enum TextWrap {
+        /// Wherever its language allows it, once a line is full.
+        Auto = "auto",
+        /// The same, but so that a few lines are about equally long, as in a title.
+        Balance = "balance",
+        /// Only where the text has a line break.
+        Off = "off",
+    }
+}
+
+named_enum! {
+    /// Which way lines of text are read.
+    pub enum TextDirection {
+        /// As in English.
+        LeftToRight = "left_to_right",
+        /// As in Arabic.
+        RightToLeft = "right_to_left",
     }
 }
 

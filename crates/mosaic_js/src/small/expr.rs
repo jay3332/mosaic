@@ -1,6 +1,7 @@
 //! Shorter ways to write an expression.
 
-use crate::js::tree::{Binary, Expr, Unary};
+use super::known::{is_tag, tag_of};
+use crate::js::tree::{Binary, Expr, Prop, Unary};
 
 /// Simplifies an expression whose parts are simple already.
 pub fn simplify(e: &mut Expr) {
@@ -50,6 +51,33 @@ pub fn simplify(e: &mut Expr) {
                 *e = std::mem::replace(&mut sides.0, Expr::Undefined);
             }
         }
+        Expr::Binary(op @ (Binary::Eq | Binary::Ne), sides) => {
+            if let (Expr::Num(a), Expr::Num(b)) = &**sides {
+                *e = Expr::Bool((a == b) == (*op == Binary::Eq));
+            }
+        }
+        // `{_tag: 3, _0: a.b}?._tag` is `3`.
+        Expr::Member(of, name, _) if is_tag(*name) && only_reads(of) => {
+            if let Some(tag) = tag_of(of) {
+                *e = Expr::Num(tag);
+            }
+        }
+        // A number is there.
+        Expr::Binary(Binary::Else, sides) if is_number(&sides.0) => {
+            *e = std::mem::replace(&mut sides.0, Expr::Undefined);
+        }
+        // `["a", "b"][c ? 0 : 1]` is `c ? "a" : "b"`.
+        Expr::Index(parts, _) => {
+            if let (Expr::Array(items), Expr::Cond(chosen)) = &mut **parts
+                && items.iter().all(only_reads)
+                && let [Some(then), Some(or_else)] =
+                    [&chosen.1, &chosen.2].map(|i| items.get(place(i)?).cloned())
+            {
+                let test = std::mem::replace(&mut chosen.0, Expr::Undefined);
+                *e = Expr::cond(test, then, or_else);
+                simplify(e);
+            }
+        }
         Expr::Unary(Unary::Not, of) => {
             if let Expr::Bool(value) = **of {
                 *e = Expr::Bool(!value);
@@ -81,6 +109,37 @@ pub fn simplify(e: &mut Expr) {
             }
         }
         _ => {}
+    }
+}
+
+/// Whether this is a number, whichever way it goes.
+fn is_number(e: &Expr) -> bool {
+    match e {
+        Expr::Num(_) => true,
+        Expr::Cond(parts) => is_number(&parts.1) && is_number(&parts.2),
+        _ => false,
+    }
+}
+
+/// The place in a list that a constant stands for.
+fn place(e: &Expr) -> Option<usize> {
+    match e {
+        Expr::Num(n) if *n >= 0.0 && n.fract() == 0.0 => Some(*n as usize),
+        _ => None,
+    }
+}
+
+/// Whether nobody notices when this isn't calculated.
+fn only_reads(e: &Expr) -> bool {
+    match e {
+        Expr::Num(_) | Expr::Str(_) | Expr::Bool(_) => true,
+        Expr::Null | Expr::Undefined | Expr::Var(_) => true,
+        Expr::Member(of, ..) => only_reads(of),
+        Expr::Array(parts) => parts.iter().all(only_reads),
+        Expr::Object(props) => {
+            (props.iter()).all(|prop| matches!(prop, Prop::Named(_, value) if only_reads(value)))
+        }
+        _ => false,
     }
 }
 

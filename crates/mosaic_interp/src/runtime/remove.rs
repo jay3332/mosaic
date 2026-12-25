@@ -175,6 +175,7 @@ impl Runtime {
             let node = self.going.1[at].clone();
             self.forget_node(window, &node);
             node.sized.take();
+            node.asking.take();
         }
         Ok(())
     }
@@ -198,6 +199,7 @@ impl Runtime {
         args: &mut [Value],
     ) -> Result<(), Trap> {
         for (func, scope) in node.handlers(event) {
+            self.begin_handler(func);
             let mut args = args.to_vec();
             self.call_func(func, scope.as_ref(), &mut args)?;
         }

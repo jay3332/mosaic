@@ -5,7 +5,7 @@ use mosaic_scene::Size;
 
 use super::{Notes, Play, Refusal, Stage, Subject, Surroundings, Tree};
 use crate::answer::{Answer, Exit};
-use crate::style::Style;
+use crate::style::{Style, printable};
 use crate::workspace::Workspace;
 
 /// What somebody would see, once for each of the surroundings and each window.
@@ -71,6 +71,11 @@ impl Seen {
             with_places: false,
         })
     }
+
+    /// For each the properties that are different from those of the others.
+    fn props(&self) -> Vec<String> {
+        Surroundings::different_props(self.sights.iter().map(|sight| &sight.around))
+    }
 }
 
 impl Sight {
@@ -100,16 +105,17 @@ impl Sight {
         }
     }
 
-    /// `InviteRow 390x64, dark`
-    fn heading(&self) -> String {
+    /// `InviteRow 390x64, dark`. `props` are those that are different from the others.
+    fn heading(&self, props: &str) -> String {
         let around = Surroundings {
             size: None,
             ..self.around.clone()
         };
         let mut out = format!("{} {}x{}", self.name, self.size.width, self.size.height);
-        let around = around.describe();
-        if !around.is_empty() {
-            out.push_str(&format!(", {around}"));
+        for more in [&around.describe(), props] {
+            if !more.is_empty() {
+                out.push_str(&format!(", {}", printable(more)));
+            }
         }
         out
     }
@@ -128,19 +134,19 @@ impl Answer for Seen {
             .iter()
             .map(|sight| sight.notes.rest_text(style))
             .collect();
+        let props = self.props();
+        let heading = |at: usize| self.sights[at].heading(&props[at]);
         let is_same_rest = rests.windows(2).all(|two| two[0] == two[1]);
         for (at, sight) in self.sights.iter().enumerate() {
             if at > 0 {
                 out.push('\n');
             }
-            out.push_str(&style.bold(&sight.heading()));
+            out.push_str(&style.bold(&heading(at)));
             let same = trees[..at]
                 .iter()
                 .position(|tree| *tree == trees[at] && !tree.is_empty());
             match same {
-                Some(same) => {
-                    out.push_str(&format!(": the same as {}\n", self.sights[same].heading()))
-                }
+                Some(same) => out.push_str(&format!(": the same as {}\n", heading(same))),
                 None => {
                     out.push('\n');
                     out.push_str(&trees[at]);
@@ -161,10 +167,12 @@ impl Answer for Seen {
     }
 
     fn json(&self) -> Json {
-        let sights = self.sights.iter().map(|sight| {
+        let sights = self.sights.iter().zip(self.props()).map(|(sight, props)| {
+            let around = [sight.around.describe(), props];
+            let around: Vec<_> = around.into_iter().filter(|text| !text.is_empty()).collect();
             let mut fields = vec![
                 ("name".into(), sight.name.as_str().into()),
-                ("around".into(), sight.around.describe().into()),
+                ("around".into(), around.join(", ").into()),
                 ("width".into(), f64::from(sight.size.width).into()),
                 ("height".into(), f64::from(sight.size.height).into()),
                 ("tree".into(), sight.tree.json(&sight.notes.sources)),

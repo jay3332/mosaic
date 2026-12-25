@@ -1,5 +1,7 @@
 const a = - 5 % 3 + b%c
 ---
+type A = (a: int, (b: string) -> bool) -> int
+---
 const a = b<c && d > e
 ---
 const a = f(b < c, d > e)
@@ -192,7 +194,96 @@ test #"a "b""# { }
 ---
 struct A { private a: int, private: int; private const b = 1 private private: int private static async func c() {} }
 ---
+const func f() {} const static = 1 const fn = 2 const pure: int = 3 export const func g() -> int = 1 const h = 1
+---
+struct A { static const func a() {} const mutating func b() {} const mutating = 1 private const static func c() {} const d = 1 }
+---
 enum E { case a private computed b: int = 1 } extend E { private mutating func private() {} }
 ---
 service s { private property a: int private state private = 1; private state b: int private async computed c = 1
 private computed d: int private func e() consume private }
+---
+func f(fn: (int) -> bool, xs: List<int>) {
+  if fn(1) { a() }
+  while !fn(2) && fn(3) { b() }
+  if let x = xs.first, fn(x) { c() }
+  for x in fn(3) { d() }
+  match fn(1) { case y if fn(y) => e() case _ => g() }
+}
+---
+component A {
+  watch lambda(b) { c() }
+  if function(1) { D() } else if def(2) { E() }
+  for x in fun(3) { F() }
+}
+---
+func f(range: (int) -> List<int>) { for x in range(3) { a(x) } }
+---
+func f() {
+  let enumerate = (b: int) => [b]
+  for x in enumerate(3) { a(x) }
+}
+---
+import a.{range, nil as b, c as null}
+func f() -> int {
+  for x in range(3) { d(x) }
+  return null + 1
+}
+---
+func f(nil: int, undefined: int) -> int = nil + undefined
+---
+struct Some { a: int } func f() -> Some = Some(1)
+---
+component None { A() } component True { A() } component B { C { None
+True } }
+---
+component A {
+  state new: List<B> = []
+  state switch = 1
+  for b in new key b.c { D(b) }
+  if switch < 3 { B() }
+}
+---
+func f(try: int, move: bool, a: bool) -> bool = try is b || move || a
+---
+func f() -> int {
+  var raise = 3
+  raise = 4
+  var guard = [raise]
+  guard[0] = 2
+  guard.push(4)
+  let foreach = 5
+  throw(-1)
+  return foreach
+}
+func throw(a: int) { }
+---
+func guard(a: int) { } func raise() { } func foreach(a: int) { } func f() {
+  guard(1)
+  raise()
+  foreach(2)
+}
+---
+component A {
+  state elif = 5
+  mount {
+    elif = 7
+  }
+}
+---
+func f(raise: string) -> int = if a { raise
+    .count } else { 0 }
+---
+func assert(a: bool) { } test "a" {
+  assert(b == c)
+}
+---
+func not(a: bool) -> bool = a const b = not (c) && not(d)
+---
+enum Gate { case and case not } func f(g: Gate) -> bool = g is and || g is not
+---
+enum Turn { case a(try: int) case b } func f(t: Turn) -> int = match t { case a(try) => try case _ => 0 }
+---
+func f(a: List<int>) -> List<int> = a.map(switch => switch + 1).map((guard, b) => guard[0])
+---
+func g(use: int?) -> int? { return h(use?, use.a, use) }

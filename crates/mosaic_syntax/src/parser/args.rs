@@ -442,32 +442,49 @@ impl Parser<'_> {
         let mut fix = Vec::new();
         let mut params = Vec::new();
         let (body, arrow) = if self.at(T::LBrace) {
-            fix.push(self.edit(start, value_start, format!("on {event} ")));
-            (self.beside(Self::block), false)
-        } else if self.starts_operand() {
-            let value = self.expr();
-            let diagnostic = foreign_handler(word, self.slice(word), &event, &value);
-            self.report(diagnostic);
-            match value.kind {
-                ExprKind::Lambda(lambda) => {
-                    params = lambda.params.iter().map(|p| p.name).collect();
-                    match lambda.body.kind {
-                        ExprKind::Block(block) => (block, false),
-                        _ => (one_expr(lambda.body), true),
+            let mut block = self.beside(Self::block);
+            match only_function(&mut block) {
+                // `onClick={() => save()}`: these braces are around a value, and not around statements.
+                Some(value) => {
+                    let end = self.prev.span.end;
+                    let mut diagnostic = foreign_handler(word, self.slice(word), &event, &value);
+                    for fix in &mut diagnostic.fixes {
+                        match fix.edits.last_mut() {
+                            Some(last) if last.span.end == value.span.end => last.span.end = end,
+                            _ => fix.edits.push(self.edit(value.span.end, end, "")),
+                        }
                     }
+                    self.report(diagnostic);
+                    let (body, arrow, names) = handler_of(value);
+                    params = names;
+                    (body, arrow)
                 }
-                ExprKind::Name(_) | ExprKind::Member { .. } => {
-                    let call = ExprKind::Call(Box::new(Call {
-                        callee: value,
-                        type_args: Vec::new(),
-                        args: Some(Vec::new()),
-                        args_span: None,
-                        children: None,
-                    }));
-                    let span = self.span_from(value_start);
-                    (one_expr(Expr { span, kind: call }), true)
+                None => {
+                    fix.push(self.edit(start, value_start, format!("on {event} ")));
+                    (block, false)
                 }
-                _ => (one_expr(value), true),
+            }
+        } else if self.starts_operand() {
+            let (mut block, arrow) = self.arrow_body();
+            let is_value =
+                matches!(block.stmts.as_slice(), [stmt] if matches!(stmt.kind, StmtKind::Expr(_)));
+            match block.stmts.pop() {
+                Some(Stmt {
+                    kind: StmtKind::Expr(value),
+                    ..
+                }) if is_value => {
+                    let diagnostic = foreign_handler(word, self.slice(word), &event, &value);
+                    self.report(diagnostic);
+                    let (body, arrow, names) = handler_of(value);
+                    params = names;
+                    (body, arrow)
+                }
+                // `onClick: count = count + 1`
+                stmt => {
+                    block.stmts.extend(stmt);
+                    fix.push(self.edit(start, value_start, format!("on {event} => ")));
+                    (block, arrow)
+                }
             }
         } else {
             self.expected("what to do");
@@ -518,6 +535,52 @@ fn name_list(names: &[Ident]) -> String {
     format!("({})", names.join(", "))
 }
 
+/// The function in `{() => save()}` or `{save}`, if there is nothing else in the braces. This takes it out of the block.
+fn only_function(block: &mut Block) -> Option<Expr> {
+    let [stmt] = block.stmts.as_slice() else {
+        return None;
+    };
+    let StmtKind::Expr(value) = &stmt.kind else {
+        return None;
+    };
+    let is_function = matches!(
+        value.kind,
+        ExprKind::Lambda(_) | ExprKind::Name(_) | ExprKind::Member { .. }
+    );
+    match block.stmts.pop_if(|_| is_function)?.kind {
+        StmtKind::Expr(value) => Some(value),
+        _ => None,
+    }
+}
+
+/// What a handler does that was written as a value: its body, whether that comes after `=>`, and its parameters.
+fn handler_of(value: Expr) -> (Block, bool, Vec<Ident>) {
+    let span = value.span;
+    match value.kind {
+        ExprKind::Lambda(lambda) => {
+            let params = lambda.params.iter().map(|p| p.name).collect();
+            match lambda.body.kind {
+                ExprKind::Block(block) => {
+                    let is_bare = block.is_bare();
+                    (block, is_bare, params)
+                }
+                _ => (one_expr(lambda.body), true, params),
+            }
+        }
+        ExprKind::Name(_) | ExprKind::Member { .. } => {
+            let call = ExprKind::Call(Box::new(Call {
+                callee: value,
+                type_args: Vec::new(),
+                args: Some(Vec::new()),
+                args_span: None,
+                children: None,
+            }));
+            (one_expr(Expr { span, kind: call }), true, Vec::new())
+        }
+        _ => (one_expr(value), true, Vec::new()),
+    }
+}
+
 /// A block holding only `expr`.
 fn one_expr(expr: Expr) -> Block {
     Block {
@@ -556,9 +619,8 @@ fn foreign_handler(name: Span, written: &str, event: &str, value: &Expr) -> Diag
     match &value.kind {
         ExprKind::Lambda(lambda) => {
             let params: Vec<Ident> = lambda.params.iter().map(|p| p.name).collect();
-            // `() => x = 1` has a block without braces.
             let sign = match &lambda.body.kind {
-                ExprKind::Block(b) if b.stmts.first().is_none_or(|s| s.span != b.span) => " ",
+                ExprKind::Block(block) if !block.is_bare() => " ",
                 _ => " => ",
             };
             let text = format!("on {event}{}{sign}", name_list(&params));

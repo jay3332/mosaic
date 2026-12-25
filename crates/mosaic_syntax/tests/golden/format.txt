@@ -2,11 +2,9 @@
 
 ---
 
-
 === nothing but space
 ⏎⏎  ⏎
 ---
-
 
 === spaces between tokens
 const a:int=1+2 *3
@@ -184,13 +182,23 @@ struct S {
   async static func a() { }
   mutating pure func b() { }
   pure static async func c() { }
+  const   static func d() { }
+  const e = 1
+  const pure = 2
+  const pure func f() { }
 }
+const func g() { }
 ---
 struct S {
   async static func a() {}
   mutating pure func b() {}
   async static pure func c() {}
+  static const func d() {}
+  const e = 1
+  const pure = 2
+  const pure func f() {}
 }
+const func g() {}
 
 === structs
 struct Empty { }
@@ -1052,3 +1060,10 @@ enum Block { case heading(words:string,number:string="",int=2)
   case line(int  =  3,) }
 ---
 enum Block { case heading(words: string, number: string = "", int = 2)  case line(int = 3) }
+
+=== names in a function type
+type G=async(a:int,(string),rest:List<int>,)->void
+struct A { cell:((left:int , right  :  int)->int)? }
+---
+type G = async (a: int, (string), rest: List<int>) -> void
+struct A { cell: ((left: int, right: int) -> int)? }

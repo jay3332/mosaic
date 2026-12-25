@@ -2,10 +2,10 @@
 
 func main() {
   let map = json.decode<Map<string, int?>>("{\"a\": null, \"b\": 1}").or([:])
-  print("${map.count} ${map.contains("a")}")
+  print("${map.count} ${json.encode(map.keys)}")
   print(json.encode(map))
 }
 
-// prints "2 true"
+// prints "2 [\"a\",\"b\"]"
 // prints "{\"a\":null,\"b\":1}"
 // ends

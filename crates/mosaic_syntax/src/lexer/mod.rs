@@ -15,7 +15,7 @@ use crate::parser::recover::MAX_DIAGNOSTICS;
 use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 pub(crate) use numbers::unit;
-pub use numbers::{color_value, number_value};
+pub use numbers::{color_value, number_value, whole_bytes};
 pub(crate) use raw::Marks;
 pub(crate) use text::{dedent, line_breaks, unescape};
 
@@ -73,6 +73,8 @@ pub fn lex(file: FileId, text: &str) -> Lexed {
         strings: Vec::new(),
         unclosed_at: None,
         no_raw_end_before: 0,
+        raw_ends: Default::default(),
+        no_single_triple: false,
         lone_returns: None,
     };
     lexer.run()
@@ -92,12 +94,24 @@ struct Lexer<'a> {
     unclosed_at: Option<usize>,
     /// Up to here no `r"\"` from another language ends. See [`Lexer::end_after_prefix`].
     no_raw_end_before: usize,
+    /// Where `#"` may end: on one line, `#"""` on one line, and `#"""` in the whole file.
+    raw_ends: [raw::Ends; 3],
+    /// No `'''` is left that could close another one.
+    no_single_triple: bool,
     /// The diagnostic about carriage returns that end lines on their own.
     lone_returns: Option<usize>,
 }
 
 /// The text of a file, or what is wrong with its encoding.
 pub fn decode(file: FileId, bytes: &[u8]) -> Result<&str, Box<Diagnostic>> {
+    // Windows writes files like this, for example when the output of a command goes into one.
+    if bytes.starts_with(b"\xff\xfe") || bytes.starts_with(b"\xfe\xff") {
+        let start = Span::new(file, 0, 0);
+        let message = "this file is saved as UTF-16, and has to be UTF-8";
+        let mistake = Diagnostic::error("syntax.encoding", start, message)
+            .note("Save it again with the encoding UTF-8.");
+        return Err(Box::new(mistake));
+    }
     std::str::from_utf8(bytes).map_err(|error| {
         let at = u32::try_from(error.valid_up_to()).unwrap_or(u32::MAX);
         Box::new(Diagnostic::error(
@@ -638,4 +652,29 @@ fn memchr_newline(bytes: &[u8], from: usize) -> usize {
         .iter()
         .position(|b| *b == b'\n')
         .map_or(bytes.len(), |i| from + i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_not_utf_8_says_what_it_is() {
+        let message = |bytes: &[u8]| match decode(FileId::default(), bytes) {
+            Ok(text) => text.to_owned(),
+            Err(mistake) => format!("{}: {}", mistake.span.start, mistake.message),
+        };
+        assert_eq!(message("const é = 1".as_bytes()), "const é = 1");
+        assert_eq!(
+            message(b"a \xff"),
+            "2: this is not UTF-8 text: byte 2 can't be read"
+        );
+        // Both orders of the two bytes of a character.
+        for bytes in [&b"\xff\xfea\0"[..], b"\xfe\xff\0a"] {
+            assert_eq!(
+                message(bytes),
+                "0: this file is saved as UTF-16, and has to be UTF-8"
+            );
+        }
+    }
 }

@@ -1,0 +1,4 @@
+name = "from_the_right"
+version = "0.1.0"
+# So its layout runs from right to left. Its words are in English, because the letters of others come from the fonts of the computer.
+language = "ar"

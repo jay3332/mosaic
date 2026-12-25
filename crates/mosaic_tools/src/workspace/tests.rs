@@ -167,6 +167,9 @@ fn a_package_in_memory() {
     workspace.set_modules(&[row, ("main.mos", "import cards.row.{size}\n")]);
     assert_eq!(checked, workspace.checked() as *const Checked);
 
+    // Checking everything looks at the whole library, and what it says about that isn't for the user.
+    assert_eq!(codes(&workspace), ["import.unused"]);
+
     let fixes = crate::fix::fix_in_memory(&mut workspace, false);
     assert_eq!(fixes.changed.len(), 1);
     assert_eq!(

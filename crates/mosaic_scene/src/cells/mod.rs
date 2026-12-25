@@ -20,7 +20,7 @@ use crate::fill::{Filler, on_screen};
 use crate::geometry::{Geometry, When, grown};
 use crate::glyphs::QuickMap;
 use crate::look::{Fill, Look};
-use crate::node::{Content, Flags, Node};
+use crate::node::{Content, Flags, NIL, Node};
 use crate::place::{Grid, Place, overlap};
 use crate::sheet::Group;
 use crate::text::{Block, TextNode};
@@ -399,8 +399,7 @@ impl<'a> CellWalk<'a> {
         let has_line = look.border_colors.iter().any(|color| color & 0xff != 0);
         let has_look = has_ring || !look.background.is_clear() || has_line;
         if has_look && !edges.is_empty() {
-            let meant = self.scene.cells.meant.get(&ix).copied();
-            let meant = meant.unwrap_or_default();
+            let meant = self.meant(ix, node);
             let lines = self.lines(node, &meant);
             let (left, top) = (
                 (place.x as f32 + place.rest_x) / f32::from(geometry.grid.x),
@@ -436,6 +435,28 @@ impl<'a> CellWalk<'a> {
             self.content(ix, node, place, edges);
         }
         self.children(ix, node, place, end);
+    }
+
+    /// What the sizes and the border of a node mean. What fills something thin is as thin, such as the part of a bar that is
+    /// done.
+    fn meant(&self, ix: u32, node: &Node) -> Meant {
+        let of = |ix: u32| {
+            let known = self.scene.cells.meant.get(&ix).copied();
+            known.unwrap_or_default()
+        };
+        let mut meant = of(ix);
+        if node.parent != NIL {
+            let around = of(node.parent).size;
+            let sizes = [node.layout.width, node.layout.height];
+            for ((size, around), own) in meant.size.iter_mut().zip(around).zip(sizes) {
+                match own {
+                    Extent::Ratio(part) if *size == 0.0 => *size = around * part.clamp(0.0, 1.0),
+                    Extent::Fill(_) if *size == 0.0 => *size = around,
+                    _ => {}
+                }
+            }
+        }
+        meant
     }
 
     fn corners(&self, look: &Look) -> [f32; 4] {
@@ -487,6 +508,7 @@ impl<'a> CellWalk<'a> {
                 let start = at.x as f32 + at.rest_x;
                 self.out.icon(&CellsIcon {
                     name: &icon.icon.name,
+                    mirrored: icon.mirrored,
                     area,
                     exact: [start, start + width].map(|x| x / f32::from(self.geometry.grid.x)),
                     clip: self.cells(self.clip),

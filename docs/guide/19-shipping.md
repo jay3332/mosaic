@@ -2,7 +2,7 @@
 
 `mosaic run` is for you. `mosaic build` makes something for others.
 
-`mosaic build` is being written, and so are `mosaic prove`, `mosaic bench`, `why` and `diff`. `mosaic check` reads the settings of the `app`.
+`mosaic build` makes pages for the web, apps for the system that you are on, for phones and, with the right tools, for other systems, and programs for terminals. All of it is being tested. `mosaic bench`, `why` and `diff` are being written.
 
 ## Describe the program
 
@@ -32,8 +32,12 @@ component Home {
 | Command | Makes |
 |---|---|
 | `mosaic build --target web` | A folder `dist` with HTML, CSS and a little JavaScript. Any web server can deliver it |
-| `mosaic build` | A program for the system that you are on: one file, nothing else needed |
-| `mosaic build --target windows-x64` | One for another system: `macos-arm64`, `linux-x64`, `ios`, `android` and others |
+| `mosaic build --target macos` | An app and a disk image to give away. On a Mac |
+| `mosaic build --target windows`, or `linux` | A program for that system. On another one it needs a compiler for it: `brew install mingw-w64` or `zig` on a Mac |
+| `mosaic build --target ios` | A project for Xcode with the finished program in it, for the simulator, your phone and the App Store. On a Mac |
+| `mosaic build --target android` | An `.apk` to try and an `.aab` for Google Play. Needs the NDK of Android Studio |
+| `mosaic build --target terminal` | One file that runs in a terminal, with nothing else needed |
+| `mosaic build` | All targets of the `app` that can be built on this computer |
 
 If something is missing on your computer for a system, you read what it is and how to get it. `mosaic doctor` says it for all of them at once.
 

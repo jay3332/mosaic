@@ -86,6 +86,30 @@ fn every_function_is_there() {
     }
 }
 
+/// What claims a press is told that the press is over for all others, and that isn't for the one that has claimed it.
+#[test]
+fn a_gesture_that_is_alone_keeps_its_press() {
+    let source = Path::new(common::CRATE).join("tests/c/gesture.c");
+    let Some(program) = common::program(&source) else {
+        return;
+    };
+    let script = common::folder().join("gesture.txt");
+    let steps =
+        "press 20,50\nhover 60,50\nhover 90,50\nrelease 90,50\npress 30,50\nrelease 30,50\n";
+    std::fs::write(&script, steps).expect("the folder of the build can be written");
+    let mut command = command(&program);
+    let done = command.env("MOSAIC_SCRIPT", &script).output();
+    let found = common::output("gesture", &done.expect("it starts"));
+    let heard: Vec<&str> = found
+        .lines()
+        .filter(|line| !line.starts_with('>'))
+        .collect();
+    assert_eq!(
+        heard,
+        ["down 20", "move 60", "move 90", "up 90", "down 30", "up 30"]
+    );
+}
+
 /// The first picture as a file: what `mosaic` tools and tests of programs use where there is no display.
 #[test]
 fn a_picture_without_a_display() {

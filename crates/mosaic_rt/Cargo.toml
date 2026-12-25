@@ -32,7 +32,7 @@ wayland = ["mosaic_shell?/wayland"]
 # For screen readers.
 accessibility = ["mosaic_shell?/accessibility", "mosaic_scene?/accesskit"]
 # Painting with the graphics processor.
-gpu = ["mosaic_shell?/gpu"]
+gpu = ["mosaic_shell?/gpu", "dep:mosaic_gpu"]
 # Running in a terminal.
 terminal = ["runtime", "dep:mosaic_tui"]
 # Arabic, Hindi and others, ligatures, and text from right to left.
@@ -68,6 +68,8 @@ mosaic_text = { path = "../mosaic_text", default-features = false, optional = tr
 mosaic_scene = { path = "../mosaic_scene", default-features = false, optional = true }
 mosaic_shell = { path = "../mosaic_shell", default-features = false, optional = true }
 mosaic_tui = { path = "../mosaic_tui", optional = true }
+# Only for what runs shaders of programs.
+mosaic_gpu = { path = "../mosaic_gpu", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -76,6 +78,7 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Networking_WinHttp",
+    "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Memory",
     "Win32_System_Threading",

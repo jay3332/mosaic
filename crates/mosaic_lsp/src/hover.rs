@@ -8,8 +8,10 @@ use mosaic_check::{DefinitionId, DefinitionKind};
 use mosaic_ir::{Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{Expr, ExprKind, ItemKind, ThemeEntry, TypeMember};
 use mosaic_syntax::token::TokenKind;
+use mosaic_tools::docs::{Entry, entry_of};
 
 use crate::analysis::Analysis;
+use crate::completion::words;
 use crate::declared::{docs, item_at, short, signature};
 use crate::facts;
 use crate::pictures;
@@ -39,7 +41,65 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
             "range" => range(question.source(), token.span),
         });
     }
+    if let Some((span, text)) = word_at(question, offset) {
+        return Ok(obj! {
+            "contents" => markdown(text),
+            "range" => range(question.source(), span),
+        });
+    }
     Ok(Json::Null)
+}
+
+/// What a word of the language means, or a setting of an app.
+fn word_at(question: &Question, offset: u32) -> Option<(Span, String)> {
+    let parsed = question.parsed();
+    let first = parsed.tokens.partition_point(|t| t.span.end < offset);
+    let mut near = parsed.tokens[first..].iter().enumerate().take(2);
+    let (i, token) = near.find(|(_, t)| t.kind.is_word() && t.span.touches(offset))?;
+    let text = |span: Span| &question.text()[span.start as usize..span.end as usize];
+    let name = text(token.span);
+    if let Some(path) = path_to(&parsed.module, token.span) {
+        return Some((token.span, name_in(&path, name)?));
+    }
+    // `async computed` is something else than `async`.
+    let at = first + i;
+    let pairs = [(at, at + 1), (at.wrapping_sub(1), at)];
+    let together = pairs.into_iter().find_map(|(first, second)| {
+        let first = parsed.tokens.get(first)?.span;
+        let second = parsed.tokens.get(second)?.span;
+        let entry = entry_of(&format!("{} {}", text(first), text(second)))?;
+        Some((first.to(second), entry))
+    });
+    let (span, entry) = match together {
+        Some(together) => together,
+        None => (token.span, entry_of(name)?),
+    };
+    Some((span, explained(text(span), entry)))
+}
+
+/// What a name means that no program has declared: a setting of an app, or a type of the language.
+fn name_in(path: &[Node], name: &str) -> Option<String> {
+    let is_app = matches!(path, [Node::Item(item), ..] if matches!(item.kind, ItemKind::App(_)));
+    let is_window = match path {
+        [_, Node::Setting(..), Node::Ident(_)] if is_app => false,
+        [_, Node::Arg(_), Node::Ident(_)] if is_app => true,
+        _ => {
+            let is_type = path.iter().any(|node| matches!(node, Node::Type(_)));
+            let entry = entry_of(name).filter(|entry| is_type && entry.kind == "type")?;
+            return Some(explained(name, entry));
+        }
+    };
+    let about = words::about_setting(name, is_window)?;
+    let ty = words::type_of_setting(name, is_window)?;
+    Some(format!("```mosaic\n{name}: {ty}\n```\n\n{about}"))
+}
+
+fn explained(name: &str, entry: &Entry) -> String {
+    let mut out = format!("```mosaic\n{name}\n```\n\n{}", entry.docs);
+    if let Some(example) = entry.example {
+        out.push_str(&format!("\n\n```mosaic\n{example}\n```"));
+    }
+    out
 }
 
 /// About a name that nothing declares: its type, and what it says if it is a fact.
@@ -269,7 +329,6 @@ pub fn is_obvious(value: &Expr) -> bool {
         | ExprKind::Bool(_)
         | ExprKind::Char(_)
         | ExprKind::Str(_)
-        | ExprKind::Raw(_)
         | ExprKind::Color(_) => true,
         ExprKind::Paren(value) | ExprKind::Unary(_, value) => is_obvious(value),
         // `Letter(…)` makes a `Letter`.

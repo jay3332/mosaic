@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// Whether an expression in `comp` names the size of its instance: a cell of the kind [`CellKind::SelfWidth`] or [`CellKind::SelfHeight`]. Names in
-/// computed values, defaults and functions that it names count, those in lambdas and handlers don't.
+/// computed values, defaults and functions that it names count, also if a function isn't called but given away. Those in lambdas and handlers don't.
 pub(crate) fn needs_size(program: &Program, comp: CompId, expr: &Expr) -> bool {
     let mut names = Names::new(program, comp, false);
     names.expr(expr);
@@ -151,19 +151,19 @@ impl VisitorMut for Note {
 struct Names<'p> {
     program: &'p Program,
     comp: CompId,
-    /// Whether lambdas count.
-    lambdas: bool,
+    /// Whether the inputs of a call are wanted. Then lambdas count, and defaults of properties don't.
+    for_inputs: bool,
     cells: BitSet,
     funcs: HashSet<FuncId>,
     size: bool,
 }
 
 impl<'p> Names<'p> {
-    fn new(program: &'p Program, comp: CompId, lambdas: bool) -> Self {
+    fn new(program: &'p Program, comp: CompId, for_inputs: bool) -> Self {
         Self {
             program,
             comp,
-            lambdas,
+            for_inputs,
             cells: BitSet::new(),
             funcs: HashSet::new(),
             size: false,
@@ -178,7 +178,8 @@ impl<'p> Names<'p> {
         match &comp.cells[id].kind {
             CellKind::SelfWidth | CellKind::SelfHeight => self.size = true,
             CellKind::Computed(code) | CellKind::Let(code) => self.expr(&code.expr),
-            CellKind::Prop => {
+            // The property is an input itself, which changes when its default does.
+            CellKind::Prop if !self.for_inputs => {
                 let prop = comp.props.iter().find(|prop| prop.cell == id);
                 if let Some(code) = prop.and_then(|prop| prop.default.as_ref()) {
                     self.expr(&code.expr);
@@ -186,6 +187,12 @@ impl<'p> Names<'p> {
             }
             _ => {}
         }
+    }
+
+    /// Whether the component declares this function. If not, it is a lambda where it is a value.
+    fn is_declared(&self, id: FuncId) -> bool {
+        let mut funcs = self.program.comps[self.comp].funcs.iter();
+        funcs.any(|(_, func)| *func == id)
     }
 
     fn called(&mut self, id: FuncId) {
@@ -208,7 +215,9 @@ impl Visitor for Names<'_> {
             ExprKind::Call(func, _, args)
                 if args.len() > self.program.funcs[*func].params as usize => {}
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => self.called(*func),
-            ExprKind::Closure(func, _) if self.lambdas => self.called(*func),
+            ExprKind::Closure(func, _) if self.for_inputs || self.is_declared(*func) => {
+                self.called(*func);
+            }
             ExprKind::CheckRefined(id, _) => self.called(self.program.refined[*id].condition),
             _ => {}
         }

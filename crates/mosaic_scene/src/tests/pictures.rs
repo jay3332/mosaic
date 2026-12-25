@@ -63,6 +63,7 @@ fn icon(path: &str, side: f32, color: u32) -> Spec {
         path: path.into(),
         stroke: 2.0,
         fill_rule: FillRule::NonZero,
+        mirrored: false,
     };
     view(NodeKind::Icon)
         .size(side, side)
@@ -648,6 +649,56 @@ fn a_dialog_over_the_application() {
     world.save("dialog-insets");
 }
 
+/// What points to the end and is turned to point down does so in both directions, as the arrow of an open folder.
+#[test]
+fn turned_icons_are_mirrored_then() {
+    // A triangle whose point is on the right.
+    let arrow = |mirrored: bool| {
+        Value::Icon(Rc::new(Icon {
+            name: "test".into(),
+            size: 24.0,
+            path: "M2 2L22 12L2 22z".into(),
+            stroke: 0.0,
+            fill_rule: FillRule::NonZero,
+            mirrored,
+        }))
+    };
+    let turned = |turn: f32| {
+        view(NodeKind::Icon)
+            .size(24.0, 24.0)
+            .f(PropId::Rotate, turn)
+            .slot(PropId::Data, 0)
+            .color(0x0000_00ff)
+    };
+    let mut world = World::new(200.0, 60.0);
+    let icons = [(true, 0.0), (true, 90.0), (false, 90.0), (true, 30.0)];
+    let row = world.add(row().fill(WHITE).with(icons.map(|(_, turn)| turned(turn))));
+    for (n, (mirrored, _)) in icons.into_iter().enumerate() {
+        world.set(world.child(row, n), 0, arrow(mirrored));
+    }
+    // Which of the corners at the top left, the top right and the bottom left are in it.
+    let corners = |world: &World, n: usize| {
+        let [x, y, w, h] = world.at(world.child(row, n));
+        let (left, right, top, bottom) = (x + 4.0, x + w - 5.0, y + 5.0, y + h - 6.0);
+        [(left, top), (right, top), (left, bottom)]
+            .map(|(x, y)| pixel(world, x as i32, y as i32) == 0)
+    };
+    let (right, left, down) = (
+        [true, false, true],
+        [false, true, false],
+        [true, true, false],
+    );
+    world.check();
+    assert_eq!([0, 1, 2].map(|n| corners(&world, n)), [right, down, down]);
+    world.scene.set_rtl(true);
+    world.check();
+    assert_eq!([0, 1, 2].map(|n| corners(&world, n)), [left, down, down]);
+    // It turns when it shows an icon that isn't mirrored, and `check` finds what stays behind.
+    let last = world.child(row, 3);
+    world.set(last, 0, arrow(false));
+    world.check();
+}
+
 /// A square in a square that is drawn the same way round: small ones are kept as masks, large and turned ones are painted.
 #[test]
 fn holes_of_icons() {
@@ -660,6 +711,7 @@ fn holes_of_icons() {
             path: path.clone(),
             stroke: 0.0,
             fill_rule,
+            mirrored: false,
         };
         view(NodeKind::Icon)
             .size(side, side)

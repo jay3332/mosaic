@@ -2,8 +2,8 @@
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
-use mosaic_locale::Locale;
 
+use super::Steps;
 use crate::answer::Failure;
 
 /// What is around a program on a [`Stage`](super::Stage).
@@ -34,18 +34,22 @@ pub struct Surroundings {
     pub theme: Option<String>,
     /// The language of the person, as a tag such as `de-AT`.
     pub language: String,
-    /// Whether text goes from right to left. Without it, the language decides.
+    /// Whether the layout runs from right to left. Without it, the language of the program decides that is shown.
     pub rtl: Option<bool>,
     /// How much larger the person wants text.
     pub text_scale: f32,
     /// Less motion is preferred.
     pub reduced_motion: bool,
-    /// People use fingers, so controls have to be larger.
+    /// People use fingers, so controls have to be larger, and nothing can hover.
     pub touch: bool,
+    /// The program is in a terminal, and has its themes for that. Whoever shows it there also gives it the fonts of `mosaic_tui`.
+    pub terminal: bool,
     /// Services by name, each with the implementation that takes its place.
     pub services: Vec<(String, String)>,
     /// What the clocks show at the start.
     pub time: Time,
+    /// What is done before anybody looks, as [`Steps`] read it: `hover button "Save"`. Empty for nothing.
+    pub after: String,
 }
 
 /// The size of a window in px.
@@ -102,8 +106,10 @@ impl Default for Surroundings {
             text_scale: 1.0,
             reduced_motion: false,
             touch: false,
+            terminal: false,
             services: Vec::new(),
             time: Time::default(),
+            after: String::new(),
         }
     }
 }
@@ -128,7 +134,7 @@ impl Setting {
     pub const PROPS: Self = setting(
         "props",
         Some("json"),
-        "Values for properties: '{\"count\": 3}'. The others get samples",
+        "Values for properties: '{\"count\": 3}', or a list of them for one of each. The others get samples",
     );
     /// One size or several.
     pub const SIZE: Self = setting(
@@ -143,28 +149,40 @@ impl Setting {
         "With dark colors. `both` is once with light ones and once with dark ones",
     );
     /// Another theme.
-    pub const THEME: Self = setting("theme", Some("name"), "A theme in place of that of the app");
+    pub const THEME: Self = setting(
+        "theme",
+        Some("name"),
+        "A theme in place of that of the app, several with commas",
+    );
     /// More pixels.
     pub const SCALE: Self = setting("scale", Some("number"), "Pixels for each px, such as 2");
     /// The language.
     pub const LOCALE: Self = setting(
         "locale",
         Some("language"),
-        "The language of the person: `de`, `pt-BR`",
+        "The language of the person: `de`, `pt-BR`, several with commas",
     );
     /// The direction.
     pub const RTL: Self = setting(
         "rtl",
         None,
-        "From right to left, as it is with the language `ar` too",
+        "From right to left, also in a program that has no such language",
     );
     /// The size of text.
-    pub const TEXT_SCALE: Self = setting("text-scale", Some("number"), "Larger text, such as 1.5");
+    pub const TEXT_SCALE: Self = setting(
+        "text-scale",
+        Some("number"),
+        "Larger text: `1.5`, or `1,1.5` for both",
+    );
     /// Less motion.
     pub const REDUCED_MOTION: Self =
         setting("reduced-motion", None, "As for people who want less motion");
     /// Fingers.
-    pub const TOUCH: Self = setting("touch", None, "For fingers, which need larger controls");
+    pub const TOUCH: Self = setting(
+        "touch",
+        None,
+        "For fingers, which need larger controls and can't hover",
+    );
     /// Stand-ins for services.
     pub const WITH: Self = setting(
         "with",
@@ -178,8 +196,15 @@ impl Setting {
         "What the clocks show: `2026-05-15T10:30`",
     );
 
+    /// States that something can be in.
+    pub const AFTER: Self = setting(
+        "after",
+        Some("actions"),
+        "What to do first, as in `mosaic try`: `hover button \"Save\"`. Several times for one of each, and `''` for nothing",
+    );
+
     /// All of them, in the order of the help.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::PROPS,
         Self::SIZE,
         Self::DARK,
@@ -192,27 +217,26 @@ impl Setting {
         Self::TOUCH,
         Self::WITH,
         Self::TIME,
+        Self::AFTER,
     ];
 }
 
 impl Surroundings {
-    /// Reads [`Setting`]s with their values, which are empty for those that take none. Several sizes, or `both` for `dark`, give
-    /// several surroundings: first every size in light colors, then in dark ones.
+    /// Reads [`Setting`]s with their values, which are empty for those that take none. Where there are several of something, such as
+    /// `390,1280` for the size, `both` for `dark` or `[{…}, {…}]` for properties, there is one for each combination. Sizes change with
+    /// each, and light and dark only after everything else. `after` has commas of its own, and is given several times instead.
     pub fn read<'a>(
         given: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<Vec<Self>, Failure> {
         let mut one = Self::default();
-        let mut sizes = Vec::new();
-        let mut darks = vec![false];
+        let (mut sizes, mut texts, mut languages) = (vec![None], vec![1.0], Vec::new());
+        let (mut themes, mut props, mut darks) = (vec![None], vec![Vec::new()], vec![false]);
+        let mut afters = Vec::new();
         for (name, value) in given {
+            let several = || value.split(',').map(str::trim);
             match name {
-                "props" => one.props = props(value)?,
-                "size" => {
-                    sizes = value
-                        .split(',')
-                        .map(|size| extent(size.trim()))
-                        .collect::<Result<_, _>>()?;
-                }
+                "props" => props = read_props(value)?,
+                "size" => sizes = each(several(), |size| extent(size).map(Some))?,
                 "dark" => {
                     darks = match value {
                         "" | "true" => vec![true],
@@ -220,15 +244,16 @@ impl Surroundings {
                         _ => return Err(wrong(name, value, "It takes nothing, or `both`.")),
                     }
                 }
-                "theme" => one.theme = Some(value.to_owned()),
+                "theme" => themes = several().map(|theme| Some(theme.to_owned())).collect(),
                 "scale" => one.scale = number(name, value, 0.25, 8.0)?,
-                "locale" => one.language = language(value)?,
+                "locale" => languages = each(several(), language)?,
                 "rtl" => one.rtl = Some(true),
-                "text-scale" => one.text_scale = number(name, value, 0.5, 4.0)?,
+                "text-scale" => texts = each(several(), |text| number(name, text, 0.5, 4.0))?,
                 "reduced-motion" => one.reduced_motion = true,
                 "touch" => one.touch = true,
                 "with" => one.services = services(value)?,
                 "time" => one.time = time(value)?,
+                "after" => afters.push(Steps::read(value)?.to_string()),
                 _ => {
                     let known = Setting::ALL.map(|setting| setting.name);
                     let mut failure =
@@ -240,10 +265,12 @@ impl Surroundings {
                 }
             }
         }
-        let sizes: Vec<Option<Extent>> = match sizes.is_empty() {
-            true => vec![None],
-            false => sizes.into_iter().map(Some).collect(),
-        };
+        if languages.is_empty() {
+            languages.push(one.language.clone());
+        }
+        if afters.is_empty() {
+            afters.push(String::new());
+        }
         for size in sizes.iter().flatten() {
             let longest = size.width.max(size.height.unwrap_or(0.0));
             if longest * one.scale > super::MOST {
@@ -252,23 +279,57 @@ impl Surroundings {
                 return Err(Failure::usage(text).hint(hint));
             }
         }
-        let mut all = Vec::new();
-        for dark in darks {
-            for size in &sizes {
-                all.push(Self {
-                    size: *size,
-                    dark,
-                    ..one.clone()
-                });
-            }
+        let count = [
+            sizes.len(),
+            texts.len(),
+            languages.len(),
+            themes.len(),
+            props.len(),
+            darks.len(),
+            afters.len(),
+        ];
+        let count = count
+            .iter()
+            .fold(1, |all: usize, one| all.saturating_mul(*one));
+        if count > MANY {
+            let failure = Failure::usage(format!("{count} combinations are too many"));
+            return Err(failure.hint(format!("There can be {MANY} at once.")));
         }
+        let mut all = vec![one];
+        multiply(&mut all, &darks, |one, dark| one.dark = *dark);
+        multiply(&mut all, &props, |one, props| one.props.clone_from(props));
+        multiply(&mut all, &themes, |one, theme| one.theme.clone_from(theme));
+        multiply(&mut all, &languages, |one, language| {
+            one.language.clone_from(language);
+        });
+        multiply(&mut all, &texts, |one, scale| one.text_scale = *scale);
+        multiply(&mut all, &afters, |one, after| one.after.clone_from(after));
+        multiply(&mut all, &sizes, |one, size| one.size = *size);
         Ok(all)
     }
 
-    /// Whether text goes from right to left.
-    pub fn is_rtl(&self) -> bool {
-        self.rtl
-            .unwrap_or_else(|| Locale::new("", &self.language).is_right_to_left())
+    /// The properties of each that aren't the same for all of these, for a label: `count: 3, name: "Ana"`.
+    pub(crate) fn different_props<'a>(all: impl Iterator<Item = &'a Self> + Clone) -> Vec<String> {
+        let get = |one: &'a Self, name: &str| {
+            let found = one.props.iter().find(|(known, _)| known == name);
+            found.map(|(_, value)| value)
+        };
+        let mut names: Vec<&str> = Vec::new();
+        for (name, _) in all.clone().flat_map(|one| &one.props) {
+            let mut values = all.clone().map(|one| get(one, name));
+            let first = values.next().flatten();
+            if !names.contains(&name.as_str()) && values.any(|value| value != first) {
+                names.push(name);
+            }
+        }
+        let label = |one: &'a Self| {
+            let fields = names.iter().filter_map(|name| {
+                let value = shortened(&get(one, name)?.to_string());
+                Some(format!("{name}: {value}"))
+            });
+            fields.collect::<Vec<_>>().join(", ")
+        };
+        all.map(label).collect()
     }
 
     /// What is different from [`Surroundings::default`], in a few words, for a label: `390x844, dark, de`. Empty if nothing is.
@@ -292,7 +353,14 @@ impl Surroundings {
                 .iter()
                 .map(|(service, by)| format!("{service}={by}")),
         );
+        parts.extend(self.described_after());
         parts.join(", ")
+    }
+
+    /// `after hover button "Save"`, if there is something to do first.
+    pub(crate) fn described_after(&self) -> Option<String> {
+        let is_there = !self.after.is_empty();
+        is_there.then(|| format!("after {}", shortened(&self.after)))
     }
 }
 
@@ -306,17 +374,62 @@ impl std::fmt::Display for Extent {
     }
 }
 
+/// A value for a label, which has little room.
+fn shortened(value: &str) -> String {
+    const MOST: usize = 60;
+    match value.char_indices().nth(MOST) {
+        Some((end, _)) => format!("{}…", &value[..end]),
+        None => value.to_owned(),
+    }
+}
+
 fn wrong(name: &str, value: &str, hint: &str) -> Failure {
     Failure::usage(format!("`{name}` can't be `{value}`")).hint(hint)
 }
 
-fn props(value: &str) -> Result<Vec<(String, Json)>, Failure> {
-    let hint = "Write a JSON object with the names of properties: '{\"count\": 3}'.";
-    match Json::parse(value) {
-        Ok(Json::Obj(fields)) => Ok(fields),
-        Ok(_) => Err(wrong("props", value, hint)),
-        Err(error) => Err(Failure::usage(format!("`props` isn't JSON: {error}")).hint(hint)),
-    }
+/// The most combinations at once.
+const MANY: usize = 200;
+
+/// Makes several of each: one for each of the values.
+fn multiply<T>(all: &mut Vec<Surroundings>, values: &[T], set: impl Fn(&mut Surroundings, &T)) {
+    let with = |one: &Surroundings, value: &T| {
+        let mut one = one.clone();
+        set(&mut one, value);
+        one
+    };
+    let more = all
+        .iter()
+        .flat_map(|one| values.iter().map(|value| with(one, value)));
+    *all = more.collect();
+}
+
+fn each<'a, T>(
+    texts: impl Iterator<Item = &'a str>,
+    read: impl Fn(&str) -> Result<T, Failure>,
+) -> Result<Vec<T>, Failure> {
+    texts.map(read).collect()
+}
+
+/// An object, or a list of them. Commands put a comma between objects if the option is there several times.
+fn read_props(value: &str) -> Result<Vec<Vec<(String, Json)>>, Failure> {
+    let hint =
+        "Write a JSON object with the names of properties: '{\"count\": 3}', or a list of them.";
+    let json = Json::parse(value).or_else(|error| {
+        let list = format!("[{value}]");
+        let failure = |_| Failure::usage(format!("`props` isn't JSON: {error}")).hint(hint);
+        Json::parse(&list).map_err(failure)
+    })?;
+    let all = match json {
+        Json::Arr(all) => all,
+        one => vec![one],
+    };
+    let fields = all.into_iter().map(|one| match one {
+        Json::Obj(fields) => Some(fields),
+        _ => None,
+    });
+    let all: Option<Vec<_>> = fields.collect();
+    all.filter(|all| !all.is_empty())
+        .ok_or_else(|| wrong("props", value, hint))
 }
 
 fn extent(value: &str) -> Result<Extent, Failure> {
@@ -339,7 +452,10 @@ fn extent(value: &str) -> Result<Extent, Failure> {
         wrong(
             "size",
             value,
-            "Write the width and the height in px, such as `390x844`, or only the width.",
+            &format!(
+                "Write the width and the height in px, such as `390x844`, or only the width. Each is from 1 to {}.",
+                super::MOST
+            ),
         )
     })
 }
@@ -517,10 +633,33 @@ mod tests {
     }
 
     #[test]
-    fn languages_have_a_direction() {
-        assert!(read("locale", "ar").unwrap().is_rtl());
-        assert!(!read("locale", "de_AT").unwrap().is_rtl());
-        assert!(read("rtl", "").unwrap().is_rtl());
+    fn every_combination_of_several() {
+        let given = [
+            ("props", "{\"count\": 1},{\"count\": 2}"),
+            ("theme", "Sea, Wood"),
+            ("locale", "de,ar"),
+            ("text-scale", "1,1.5"),
+            ("size", "390"),
+        ];
+        let all = Surroundings::read(given).unwrap();
+        assert_eq!(all.len(), 16);
+        let texts: Vec<_> = all.iter().map(Surroundings::describe).collect();
+        assert_eq!(texts[1], "390, Sea, de, text 1.5x");
+        assert_eq!(texts[2], "390, Sea, ar");
+        assert_eq!(texts[4], "390, Wood, de");
+        let props = Surroundings::different_props(all.iter());
+        assert_eq!([&props[7][..], &props[8]], ["count: 1", "count: 2"]);
+        let list = read("props", "[{\"count\": 1}]").unwrap();
+        assert_eq!(list.props, all[0].props);
+        let many = "1,".repeat(300) + "1";
+        assert!(read("text-scale", &many).is_err());
+    }
+
+    #[test]
+    fn languages_and_directions() {
+        // A program has one if it has the language.
+        assert_eq!(read("locale", "ar").unwrap().rtl, None);
+        assert_eq!(read("rtl", "").unwrap().rtl, Some(true));
         assert!(read("locale", "german").is_err());
     }
 
@@ -545,6 +684,7 @@ mod tests {
             "{failure:?}"
         );
         assert!(read("props", "[1]").is_err());
+        assert!(read("props", "[]").is_err());
         assert!(read("scale", "0").is_err());
         assert!(read("text-scale", "2").is_ok());
         let large = [("size", "9000x100"), ("scale", "2")];

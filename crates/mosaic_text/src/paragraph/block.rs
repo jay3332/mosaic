@@ -27,6 +27,7 @@ impl Char {
     const SPACE: u32 = 1 << 23;
     const JOINED: u32 = 1 << 24;
     const IDEOGRAPH: u32 = 1 << 25;
+    const KEPT: u32 = 1 << 26;
 
     pub const fn new(c: char) -> Self {
         Self(c as u32)
@@ -50,6 +51,10 @@ impl Char {
     /// A line may start here.
     pub const fn may_start_line(self) -> bool {
         self.0 & Self::BREAK != 0
+    }
+    /// No line may start here, even where a word is too long.
+    pub const fn is_kept(self) -> bool {
+        self.0 & Self::KEPT != 0
     }
     /// Hangs past the end of a line.
     pub const fn is_space(self) -> bool {
@@ -148,8 +153,10 @@ pub(crate) struct Segment {
 /// Measures of a block that is a single run from the left with a glyph for each character, all on one line.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Whole {
-    /// Adding up the segments.
+    /// Adding up the segments, without the spaces at the end.
     pub natural: f32,
+    /// Width of the spaces at the end.
+    pub space: f32,
     /// Width of the widest segment, unless one is shaped differently on a line of its own.
     pub least: Option<f32>,
     /// Adding up the glyphs, with the spaces at the end and without.
@@ -345,6 +352,24 @@ impl Block {
             .unwrap_or(0) as u32
     }
 
+    /// Start of the next character that a line can start with if a word is too long.
+    pub fn next_cut(&self, mut at: u32) -> u32 {
+        loop {
+            at = self.next_cluster(at);
+            if self.chars.get(at as usize).is_none_or(|c| !c.is_kept()) {
+                return at;
+            }
+        }
+    }
+
+    /// The last such place up to one.
+    pub fn cut_before(&self, mut at: u32) -> u32 {
+        while at > 0 && self.chars.get(at as usize).is_some_and(|c| c.is_kept()) {
+            at = self.prev_cluster(at);
+        }
+        at
+    }
+
     /// Where the spaces that end at a place start.
     pub fn trim(&self, from: u32, to: u32) -> u32 {
         let mut ink = to;
@@ -384,6 +409,8 @@ impl Block {
         // A line can start after every space, but nowhere else.
         let mut words = false;
         let mut signs = false;
+        // Text that is kept together is rare, and goes the slow way.
+        let kept = wrap && looks.iter().any(|l| l.text.kept);
         if !self.analyze_ascii(db, looks, direction, wrap, &mut words, &mut shaped) {
             let mut scratch = std::mem::take(&mut db.scratch);
             self.analyze(&mut scratch, wrap);
@@ -392,6 +419,9 @@ impl Block {
             self.itemize(db, looks, &scratch, &mut shaped);
             signs = scratch.signs;
             db.scratch = scratch;
+        }
+        if kept {
+            self.keep(looks, &mut words);
         }
 
         let (mut simple, mut tabs) = (true, false);
@@ -464,7 +494,6 @@ impl Block {
         }
         let from_left = match direction {
             Direction::Auto | Direction::LeftToRight => true,
-            Direction::AutoElseRight => letters,
             Direction::RightToLeft => false,
         };
         // Few fonts lack any of them. San Francisco leaves some signs to others in a few languages.
@@ -554,6 +583,28 @@ impl Block {
                     chars[at].set(Char::BREAK);
                 }
             });
+    }
+
+    /// Takes the places away where a line may start inside of parts that are kept together. With `words`, they are only
+    /// known to be after spaces, and are marked here.
+    fn keep(&mut self, looks: &[Look], words: &mut bool) {
+        if std::mem::take(words) {
+            for n in 1..self.chars.len() {
+                if self.chars[n - 1].is_space() && !self.chars[n].is_space() {
+                    self.chars[n].set(Char::BREAK);
+                }
+            }
+        }
+        let mut start = 0;
+        for part in &*self.parts {
+            let end = part.end as usize;
+            if looks[part.style as usize].text.kept {
+                for c in self.chars.iter_mut().take(end).skip(start + 1) {
+                    c.0 = c.0 & !Char::BREAK | Char::KEPT;
+                }
+            }
+            start = end;
+        }
     }
 
     /// Splits the text wherever font, style, script or direction change.
@@ -686,6 +737,7 @@ impl Block {
         }
         Whole {
             natural: before + segment.width,
+            space: segment.space,
             least: (!joined).then_some(least.max(segment.width)),
             full,
             width: line,

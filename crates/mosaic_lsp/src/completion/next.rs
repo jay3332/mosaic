@@ -184,7 +184,14 @@ impl Probe {
                 _ => {}
             }
             if depth == 0 && token.newline_before {
-                return None;
+                // `forall x in all {`, with this on the next line.
+                let is_said = match &before[..i] {
+                    [above @ .., brace] => {
+                        brace.kind == TokenKind::LBrace && is_of_quantifier(above)
+                    }
+                    [] => false,
+                };
+                return (is_named && is_said).then_some(Next::Is);
             }
         }
         None

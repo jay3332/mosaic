@@ -716,6 +716,28 @@ component A { Button(on_click: { save() }) }
 ---
 component A { Button(on click { save() }) }
 
+=== onClick with a function in braces
+component A { Button(onClick={() => count += 1}, onChange={(v) => { a(v); b() }}, onFocus={save}) }
+---
+1:22 error syntax.handler at `onClick`: a handler is written `on click => …`
+    fix (Certain): write `on click`
+1:50 error syntax.handler at `onChange`: a handler is written `on change => …`
+    fix (Certain): write `on change`
+1:83 error syntax.handler at `onFocus`: a handler is written `on focus => …`
+    fix (Likely): write `on focus`
+---
+component A { Button(on click => count += 1, on change(v) { a(v); b() }, on focus => save()) }
+
+=== onClick with an assignment
+component A { Button(onclick: count = count + 1, onHover: () => is_open = true) }
+---
+1:22 error syntax.handler at `onclick`: a handler is written `on click => …`
+    fix (Certain): write `on click`
+1:50 error syntax.handler at `onHover`: a handler is written `on hover => …`
+    fix (Certain): write `on hover`
+---
+component A { Button(on click => count = count + 1, on hover => is_open = true) }
+
 === on click with a colon
 component A { Button(on click: save()) }
 ---
@@ -2178,6 +2200,23 @@ static func f() {}
 ---
 func f() {}
 
+=== const in front of a function
+const const func f() {}
+const fn g() {}
+const func() {}
+const struct S { a: int }
+---
+1:7 error syntax.modifier at `const`: `const` is written twice
+    fix (Certain): remove `const`
+2:7 error syntax.keyword at `fn`: `fn` is written `func`
+    fix (Certain): write `func`
+3:7 error syntax.reserved at `func`: `func` is a keyword and can't be a name
+    fix (Likely): write `func_`
+3:11 error syntax.missing_value at `(`: `const` needs a value: `func = …`
+4:7 error syntax.reserved at `struct`: `struct` is a keyword and can't be a name
+    fix (Likely): write `struct_`
+4:14 error syntax.missing_value at `S`: `const` needs a value: `struct = …`
+
 === twice
 static static func f() {}
 ---
@@ -2911,12 +2950,7 @@ func h() = 1
 === names in a function type
 type G = (a: int, b: int) -> void
 ---
-1:11 error syntax.type at `a:`: parts of a tuple or function type have no names, so `a:` can't be here
-    fix (Certain): remove the name
-1:19 error syntax.type at `b:`: parts of a tuple or function type have no names, so `b:` can't be here
-    fix (Certain): remove the name
----
-type G = (int, int) -> void
+fine
 
 === type of nothing
 type H = ()
@@ -2986,6 +3020,49 @@ func f() { let a = 1, b: int = 2, c = a + b
 ---
 func f() { let a = 1; let b: int = 2; let c = a + b
   g(c) }
+
+=== several in one let, each on its line
+func f() {
+  let a = 1,
+      b: int = 2,
+      c = a + b
+  var d = 1,
+  g(c)
+  let e = 2,
+  c = e
+}
+---
+2:12 error syntax.declaration at `,`: each `let` declares one name
+    fix (Certain): write `let` before each
+5:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Certain): remove the comma
+7:12 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Certain): remove the comma
+---
+func f() {
+  let a = 1
+      let b: int = 2
+      let c = a + b
+  var d = 1
+  g(c)
+  let e = 2
+  c = e
+}
+
+=== a parenthesis too many in the value of a let
+func f() {
+  let trip = Trip(
+    start: g(1)),
+    end: h(2),
+  )
+  return trip
+}
+---
+3:17 error syntax.separator at `,`: statements are separated by line breaks, not commas
+    fix (Likely): remove the comma
+4:5 error syntax.argument at `end`: `end: …` is an argument, which belongs in the parentheses of a view or call
+5:3 error syntax.unexpected at `)`: `)` doesn't belong here
+    fix (Likely): remove it
 
 === a pair without parentheses
 func f() { let a, b = c; var d, _, e = f() }
@@ -3939,3 +4016,24 @@ extern c "a.h" { private func f() -> int }
 ---
 theme T { color { accent = #00aaff } use Plain for Card }
 extern c "a.h" { func f() -> int }
+
+=== names in a tuple type
+type A = (a: int, b: int)
+type B = (a: int)
+type C = (in: int) -> void
+---
+1:11 error syntax.type at `a:`: parts of a tuple have no names, so `a:` can't be here
+    note: a `struct` has names for its fields
+    fix (Certain): remove the name
+1:19 error syntax.type at `b:`: parts of a tuple have no names, so `b:` can't be here
+    note: a `struct` has names for its fields
+    fix (Certain): remove the name
+2:11 error syntax.type at `a:`: parts of a tuple have no names, so `a:` can't be here
+    note: a `struct` has names for its fields
+    fix (Certain): remove the name
+3:11 error syntax.reserved at `in`: `in` is a keyword and can't be a name
+    fix (Likely): write `in_`
+---
+type A = (int, int)
+type B = (int)
+type C = (in_: int) -> void

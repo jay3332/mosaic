@@ -9,6 +9,7 @@ reset.css     rules for the browser's own elements
 build.mjs     builds examples: does what the generator will do, with the bundler that bench/web has
 examples/     hello, counter, rows, todo: .mos, app.js, app.css, index.html, parts.json (parts that are used), bench.json (selectors for bench/web)
 tests/        node tests/run.mjs [part of a file name] [part of a test name]
+dom/          a small DOM for test blocks in Node: see the README of the crate
 ```
 
 Five modules have no section below, only comments: `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
@@ -341,7 +342,7 @@ serve(top, { bank: App$bank });                    // `app`, and `with` in tests
 - One that is only called, not read, needs `service(…)` without `follow`.
 - It is made when it is first asked for.
 
-`follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`. Prefer CSS.
+`follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16, `can_hover` 32. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`, `_hovers`. Prefer CSS.
 
 *Themes.* `theme: Night` on a view is `setTheme(n1, Night)`, for its styles; the rules are in CSS.md. The value of a `Theme` is an object that the program has once for each, with the name of its rule and what code reads of it: `const Night = { _name: 'night', _dark: true, _accent: 0x5b8cffff }`. `none` is `undefined`. Only a program whose code reads values of the theme (`dark` as a cell, tokens in `draw`) needs the rest, and has the part `THEME`:
 
@@ -365,7 +366,7 @@ const w0 = watch(o, () => known ? width : unknown, …);       // `remember` tak
 load(o, 2, false, () => known ? columns() : unknown, …);     // starts when the size is known
 ```
 
-The last argument of `watchSize` tells which sides the component uses: 1 is the width, 2 the height, 3 both, with `(w, h) => …`. A change of the other side alone is no new size: nothing runs, and there is no turn. So two components with the same root node each have a call of their own.
+The last argument of `watchSize` tells which sides the component uses: 1 is the width, 2 the height, 3 both, with `(w, h) => …`. A change of the other side alone is no new size: nothing runs, and there is no turn. So two components with the same root node each have a call of their own. If the root can be replaced, all of its roots share one function, `const told = w => { … }`: another root with the same size is nothing new.
 
 If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, …)` for its own root. The next root can be as large as the one before, and that is no new size either: `w => { if (!known || w !== width) { … } }`.
 `resize` hears of both sides, after all cells have their values: `watchSize(o, n, (w, h) => …)`.
@@ -464,6 +465,7 @@ n0._motion = settle;                               // animate
 - `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are held: by a press, a gesture, or as the place where a drag began. A scroll that brings or takes blocks plays no `enter` or `exit`; the program adding or removing an item does. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
 - `layout`: `const again = arranging(n0, fixed, (children, limits) => size)`. `fixed` is 1 if nothing around it asks how wide it wants to be (the width is given, or everything up to something with a given width stretches or fills), 2 if the height is given, 3 for both. Without 1, `arrange` runs once more with all the room there is. A child has `$measure(width)`, `$place(x, y, width, height)`, `$width`, `$height`, `$natural_width`. Call `again()` in `_u` when something that it reads has changed. Changes in the children are noticed. The CSS is in CSS.md.
 - `draw`: `const again = drawing(n0, (c, size) => { fillRect(c, …) })`, and `again()` the same way. Functions of the canvas have their names in `canvas.js`, with `c` first.
+- `draw` with `pixel`: `const again = shading(n0, pixel, () => [[picture, …], [number, …]], shader)`, and `effect` in the place of `shading` if `pixel` has `behind`. `shader` is the fragment shader of `mosaic_shader` without what all of them begin with, and the numbers and pictures are those that it wants, in its order; `...halves(n)` gives two for an integer, a color or a case. `pixel` itself is for browsers without WebGL 2. A development build has a fifth argument, `[[place, message], …]` by the numbers with which the shader says that it has stopped.
 
 ## 14. Links and the router
 
@@ -487,7 +489,8 @@ n0._motion = settle;                               // animate
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
-| `image.pixels` | `pixelsOf(bytes, width)`, an object and not an address. Only in a program that uses this, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image`. In CSS, `url()` gets `pictureAddress(picture)` |
+| `image.pixels`, `image.values` | `pixelsOf(bytes, width)`, `valuesOf(numbers, width)`: an object, which as a text is an address of its own. Only in a program that uses these, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image` in the same frame |
+| `image.at`, `image.value`, `layer.at` | `pictureAt pictureValue layerAt`, only inside of `pixel` |
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
 
@@ -532,6 +535,8 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 | links and router | 350 |
 | `layout` | 580 |
 | canvas | 1,240 |
+| `draw` with `pixel` | 1,600 more than the canvas, with a small shader |
+| effects | 3,900 more than that |
 | platform services | 1,340 |
 | numbers | 870 |
 | colors | 1,590 |
@@ -541,7 +546,7 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 | calls of foreign functions | 660 |
 | tests | 380 |
 
-What several modules use counts for none of them. Everything together is 23.9 kB. Without the canvas, foreign functions, tests, and the functions of numbers, colors, styles, JSON, text and values it is 15.9 kB.
+What several modules use counts for none of them. Everything together is 23.9 kB, without shaders and effects. Without the canvas, foreign functions, tests, and the functions of numbers, colors, styles, JSON, text and values it is 15.9 kB.
 `hello` has no JavaScript, `counter` 550 bytes of it with the program itself, `rows` 2,360, `todo` 10,470.
 
 - The fastest update is one that finds nothing to do. `each` and `eachKeyed` compare every item by identity, which for 1,000 rows takes 2 µs, but 50 the first time, before the browser has compiled it.
@@ -566,6 +571,7 @@ What several modules use counts for none of them. Everything together is 23.9 kB
 
 Remove a line when it is done.
 
+- The shorter forms of components in section 2: one that is used once is written into its user, and one without state, effects and blocks has no instance.
 - Tokens inside of values that come from outside of a part with another theme have to be set by the program.
 - There is no helper for classes of a parent that follow from children that change (`fx`, `fy`, `s`): see *Classes that change* in [`CSS.md`](CSS.md).
 - A `Text` that is the only child of a `Box` needs no element of its own.

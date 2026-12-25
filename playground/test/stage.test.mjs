@@ -181,6 +181,22 @@ test('a loop that never ends is ended, and the page goes on', options, async () 
   assert.equal(await page.evaluate(() => document.querySelectorAll('canvas').length), 1);
 });
 
+test('a page that was busy or asleep ends nothing', options, async () => {
+  await show(COUNTER);
+  await page.evaluate(() => {
+    const end = performance.now() + 6000;
+    while (performance.now() < end);
+  });
+  const session = await page.context().newCDPSession(page);
+  await session.send('Page.setWebLifecycleState', { state: 'frozen' });
+  await new Promise(done => setTimeout(done, 6000));
+  await session.send('Page.setWebLifecycleState', { state: 'active' });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.evaluate(() => said.some(({ stuck }) => stuck)), false);
+  await page.mouse.click(200, 50);
+  await printed('now 1');
+});
+
 test('Tab moves in the program, and after Escape it leaves', options, async () => {
   await show(COUNTER);
   await page.waitForTimeout(200);
@@ -238,6 +254,47 @@ test('the same module makes pages, while a program is shown', options, async () 
   assert.match(made.js, /made/);
   assert.match(made.page, /^<!doctype html>/);
   assert.equal((await make('func main() { print(a) }\n')).diagnostics[0].code, 'name.unknown');
+  await page.mouse.click(200, 50);
+  await printed('now 1');
+});
+
+test('a page with views works by itself in a frame, under its rules', options, async () => {
+  await show(COUNTER);
+  // Scripts and styles in the HTML, and nothing from the network.
+  const rules = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; worker-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">`;
+  const open = (text, dev) => page.evaluate(async ([text, dev, rules]) => {
+    const made = await stage.compile({ 'main.mos': text }, { dev });
+    if (!made.ok) return JSON.stringify(made);
+    document.querySelector('iframe')?.remove();
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-scripts');
+    Object.assign(frame.style, { position: 'fixed', inset: '0', width: '400px', height: '300px', border: '0', zIndex: 1 });
+    // After the doctype: without that the page would be another one.
+    frame.srcdoc = made.page.replace(/^<!doctype html>/, `$&${rules}`);
+    document.body.append(frame);
+    return made.html;
+  }, [text, dev, rules]);
+  const inside = page.frameLocator('iframe');
+  for (const dev of [true, false]) {
+    assert.match(await open(COUNTER, dev), /^<!doctype html>.*(app\.css|<style>).*app\.js/s);
+    await inside.getByRole('button', { name: '0' }).click();
+    await inside.getByRole('button', { name: '1' }).waitFor();
+  }
+  const places = `app Two {
+  route "/" => Home()
+  route "/there/:name" => There(name: route.name)
+}
+component Home { Link("Go", href: "/there/ana") }
+component There {
+  property name: string
+  Text("Hello $name")
+}
+`;
+  await open(places, false);
+  await inside.getByRole('link', { name: 'Go' }).click();
+  await inside.getByText('Hello ana').waitFor();
+  // The program that was shown before is still there.
+  await page.evaluate(() => document.querySelector('iframe').remove());
   await page.mouse.click(200, 50);
   await printed('now 1');
 });

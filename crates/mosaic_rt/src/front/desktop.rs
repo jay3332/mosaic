@@ -76,7 +76,8 @@ fn appearance_of(cx: &Shell) -> Appearance {
     Appearance {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
-        right_to_left: turns::is_rtl(&now.language),
+        right_to_left: turns::is_rtl(),
+        can_hover: now.can_hover,
     }
 }
 
@@ -149,6 +150,7 @@ impl Program {
             view.place = Some(place);
             cx.request_frame(view.window);
         }
+        super::places::show();
     }
 
     /// Opens a window, which has no content yet.
@@ -450,7 +452,8 @@ impl Program {
         #[cfg(feature = "gpu")]
         if target.pixels.is_empty() {
             self.views[at].was_painted = false;
-            return at_work(place, |scene| {
+            self.graphics.watch(crate::pixels::can_stop());
+            let changed = at_work(place, |scene| {
                 self.graphics
                     .paint(cx, window, target, &changed, &mut |canvas| {
                         use mosaic_paint::Painter;
@@ -458,6 +461,8 @@ impl Program {
                         scene.paint(canvas, area);
                     })
             });
+            crate::pixels::stopped(&self.graphics.stops(window));
+            return changed;
         }
         let follows = std::mem::replace(&mut self.views[at].was_painted, true);
         let mut areas = &frame.damage[..];
@@ -563,9 +568,8 @@ impl App for Program {
                 let field = self
                     .view(window)
                     .map_or(String::new(), |view| view.field.clone());
-                for input in keys::ime(&event, &field) {
-                    self.input(cx, window, place, input);
-                }
+                let input = keys::ime(&event, &field);
+                self.input(cx, window, place, input);
             }
             Event::Drop(drop) => {
                 let point = |p: mosaic_shell::Point| Point::new(p.x, p.y);
@@ -642,6 +646,9 @@ impl App for Program {
     }
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        if let Notice::Open(addresses) = &notice {
+            super::places::arrived(addresses);
+        }
         if !self.is_open {
             return;
         }
@@ -656,7 +663,8 @@ impl App for Program {
                 #[cfg(feature = "gpu")]
                 self.graphics.trim();
             }
-            Notice::Open(_) | Notice::Resumed => {}
+            Notice::Open(_) => super::places::show(),
+            Notice::Resumed => {}
         }
         self.views
             .iter()

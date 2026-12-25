@@ -114,6 +114,14 @@ static const struct {
     {"border_bottom_style", KIND_ENUM},
     {"border_start_style", KIND_ENUM},
     {"theme", KIND_ENUM},
+    {"text_direction", KIND_ENUM},
+    {"wrap", KIND_ENUM},
+    {"raise", KIND_F32},
+    {"mirror", KIND_BOOL},
+    {"min_width_size", KIND_EXTENT},
+    {"max_width_size", KIND_EXTENT},
+    {"min_height_size", KIND_EXTENT},
+    {"max_height_size", KIND_EXTENT},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};
 static const char *const on_names[] = {"click", "double_click", "long_press", "context_menu", "hover", "pointer_down", "pointer_move", "pointer_up", "pointer_cancel", "drag", "wheel", "key", "focus", "blur", "appear", "disappear", "resize", "scroll", "drop", "change", "submit", "dismiss", "increment", "decrement", 0};
@@ -122,6 +130,8 @@ static const char *const justify_names[] = {"start", "center", "end", "between",
 static const char *const axis_names[] = {"vertical", "horizontal", "both", 0};
 static const char *const sticky_names[] = {"off", "top", "bottom", "start", "end", 0};
 static const char *const overflow_names[] = {"wrap", "ellipsis", "clip", 0};
+static const char *const wrap_names[] = {"auto", "balance", "off", 0};
+static const char *const text_names[] = {"left_to_right", "right_to_left", 0};
 static const char *const text_align_names[] = {"start", "center", "end", "justify", 0};
 static const char *const repeat_names[] = {"once", "forever", "back_and_forth", 0};
 static const char *const line_names[] = {"solid", "dashed", "dotted", 0};

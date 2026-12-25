@@ -26,7 +26,7 @@ impl<'a> Body<'_, 'a> {
     /// Renders a component. `with` and `at` are evaluated after its arguments.
     pub(in crate::body) fn render(&mut self, render: &'a ast::Render, span: Span) -> Expr {
         let word = Span::new(span.file, span.start, span.start + "render".len() as u32);
-        if self.test.is_none() {
+        if self.test.is_none() || self.is_last_moment {
             self.outside_test("render", word);
         } else {
             self.effect(crate::effects::EffectKind::Action, word);
@@ -96,11 +96,11 @@ impl<'a> Body<'_, 'a> {
         let Some(part) = part else {
             return false;
         };
-        let marks = self.c.diagnostics.len();
+        let mark = self.mark();
         let target = self.target_of(&call.callee);
         let is_view = matches!(target, Some(Target::Other(id)) if self.c.others[id].is_view());
         if !is_view {
-            self.c.diagnostics.truncate(marks);
+            self.undo(mark, call.callee.span, &[]);
             return false;
         }
         let shown = self.shorten(call.callee.span);

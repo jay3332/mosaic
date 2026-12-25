@@ -514,19 +514,23 @@ impl Item {
     }
 
     fn hit_at(&self, world: &Matrix, ray: &Ray, farthest: f32) -> Option<Hit> {
-        // In the space of the mesh, where the direction may have another length, so that distances stay the same.
-        let back = world.inverse()?;
-        let own = Ray {
+        // In the space of the mesh, where the direction may have another length, so that distances stay the same. Nothing goes
+        // back there from things without any thickness.
+        let back = world.inverse();
+        let own = back.map_or(*ray, |back| Ray {
             from: back.point(ray.from),
             to: back.vector(ray.to),
-        };
+        });
         let one_side = !self.material.both_sides;
         let prepared = Prepared::new(&own, one_side);
-        let meeting = if self.pose.is_some() {
+        let meeting = if self.pose.is_some() || back.is_none() {
             let mut best = None;
             let mut farthest = farthest;
             for triangle in 0..self.mesh.triangles() as u32 {
-                let corners = self.corners(triangle);
+                let mut corners = self.corners(triangle);
+                if back.is_none() {
+                    corners = corners.map(|c| world.point(c));
+                }
                 if let Some((distance, shares)) = prepared.triangle(corners, farthest) {
                     farthest = distance;
                     best = Some((distance, triangle, shares));
@@ -544,7 +548,7 @@ impl Item {
             std::array::from_fn(|k| &vertices[self.mesh.indices()[i + k] as usize]);
         let shares = [1.0 - b - c, b, c];
         let normal = v[0].normal * shares[0] + v[1].normal * b + v[2].normal * c;
-        let sign = world.determinant().signum();
+        let sign = if world.determinant() < 0.0 { -1.0 } else { 1.0 };
         let normal = (world.normals().vector(normal) * sign).normalized_or(-ray.to);
         Some(Hit {
             object: self.object,
@@ -739,5 +743,30 @@ mod tests {
         both.both_sides = true;
         scene.set_thing(id, Thing::Mesh(Arc::new(Mesh::sphere(1.0)), Arc::new(both)));
         assert!(scene.hit(&inside).unwrap().normal.y < 0.0);
+    }
+
+    /// Also those without any thickness, one of them mirrored.
+    #[test]
+    fn flat_things_are_met() {
+        for x in [1.0, -1.0] {
+            let mut scene = Scene::new();
+            let place = Place {
+                scale: vec3(x, 1.0, 0.0),
+                turn: Turn::y(40.0) * Turn::x(20.0),
+                ..Place::ORIGIN
+            };
+            let id = scene.add(ball(), place);
+            let at = |p| place.turn.apply(p);
+            for z in [5.0, -5.0] {
+                let ray = Ray {
+                    from: at(vec3(0.3, 0.2, z)),
+                    to: at(vec3(0.0, 0.0, -z)),
+                };
+                let hit = scene.hit(&ray).unwrap();
+                assert_eq!(hit.object, id);
+                assert!((hit.distance - 5.0).abs() < 1e-3, "{hit:?}");
+                assert!(hit.normal.dot(ray.from) > 4.9, "{hit:?}");
+            }
+        }
     }
 }

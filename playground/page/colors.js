@@ -96,6 +96,9 @@ const inside = (text, { kind, inside }, offset, around, pieces) => {
   else pieces.push({ kind: kind || around, from: offset, to: offset + text.length });
 };
 
+/** Longer lines have no colors. Nobody writes them, the rules need long for them, and each color is an element. */
+const LONGEST = 2000;
+
 /** What can reach from one line into others: comments between `/*` and its end, and strings between `"""`. */
 const reaches = /\/\*|\*\/|"""/;
 
@@ -111,7 +114,7 @@ export const isPlain = text => !reaches.test(text);
 export const colorLines = lines => {
   const text = lines.join('\n');
   // The line break is part of what the rules see before a line.
-  if (isPlain(text)) return lines.map(line => color(`\n${line}`).map(({ kind, from, to }) => ({ kind, from: Math.max(from - 1, 0), to: to - 1 })));
+  if (isPlain(text) || lines.some(line => line.length > LONGEST)) return lines.map(line => line.length > LONGEST ? [] : color(`\n${line}`).map(({ kind, from, to }) => ({ kind, from: Math.max(from - 1, 0), to: to - 1 })));
   /** @type {Line[]} */
   const all = lines.map(() => []), whole = /** @type {{ from: number, to: number }[]} */ ([]), pieces = color(text, grammar, 0, '', [], whole);
   /** Goes through places line by line. @param {{ from: number, to: number }[]} places @param {(i: number, line: number, from: number, to: number) => void} each */
@@ -145,7 +148,9 @@ export const colorLines = lines => {
  */
 export const colorAgain = (lines, pieces, first, count, old, oldText) => {
   const now = lines.slice(first, first + count), isInside = old.some(line => line.inside) || pieces[first + old.length]?.inside;
-  pieces.splice(first, old.length, ...now.map(() => []));
+  // There can be more lines than a function takes arguments.
+  const after = pieces.splice(first).slice(old.length);
+  for (const line of [...now.map(() => []), ...after]) pieces.push(line);
   let from = first, to = first + count;
   const both = `${oldText}\n${now.join('\n')}`;
   // Something may begin or end here that reaches into other lines. A string between `"""` is only one if all that is open in it is closed too.

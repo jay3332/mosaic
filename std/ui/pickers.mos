@@ -637,22 +637,6 @@ export component Combobox<T: Equatable> {
   }
 }
 
-/// Something a `CommandPalette` can do.
-export struct Command {
-  /// What it does, beginning with a verb.
-  title: Words
-  /// Commands with the same group are shown together.
-  group: Words = ""
-  /// Before the words.
-  icon: IconData? = none
-  /// Its shortcut, such as "⌘K".
-  keys: string = ""
-  /// More words to find it by.
-  words: Words = ""
-  /// Does it. The palette gets `close` before.
-  run: () -> void
-}
-
 /// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
 export component CommandPalette {
   /// All that can be found.
@@ -682,6 +666,7 @@ export component CommandPalette {
     control.line * i
     + control.entry * (0..i).count_where(at => begins_group(at) && !(at == 0 && found[0].group == ""))
   func start(command: Command) {
+    if command.disabled { return }
     close()
     command.run()
   }
@@ -776,9 +761,11 @@ export component CommandPalette {
                 role: .option,
                 label: command.title,
                 selected: i == at,
+                disabled: command.disabled,
                 height: control.line,
                 pad_x: space.md,
                 gap: space.md,
+                when disabled { set opacity = 50%  set cursor = .not_allowed },
                 tab_index: -1,
                 // The list can't be scrolled from here, so the marked one stays at its edge.
                 sticky: if i != at { .off } else if top_of(i) < scrolled { .top } else { .bottom },
@@ -797,8 +784,8 @@ export component CommandPalette {
                     color: color.text_muted,
                   )
                 }
-                if command.keys != "" {
-                  Keys(command.keys, color: if i == at { color.text } else { color.text_muted })
+                if let keys = command.keys {
+                  Keys(shortcut: keys, color: if i == at { color.text } else { color.text_muted })
                 }
               }
             }

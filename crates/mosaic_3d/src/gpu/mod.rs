@@ -95,9 +95,9 @@ enum Kind {
     Solid { holes: bool },
     /// Surfaces that things can be seen through.
     Clear,
-    /// Those with [`Cover::Glass`]: first a `Tint`, and then what is `Clear`.
+    /// Colored glass: first a `Tint`, and then what is `Clear`. Without a color, glass is `Clear` too.
     Glass,
-    /// How much is left of what is behind glass.
+    /// The color that glass gives to what is behind it.
     Tint,
     /// What casts shadows, and whether it has holes.
     Caster { holes: bool },
@@ -299,6 +299,13 @@ impl Draw<'_> {
     fn is_mirrored(&self) -> bool {
         self.world.determinant() < 0.0
     }
+
+    /// Whether light that goes through it keeps its color.
+    fn is_gray(&self) -> bool {
+        let m = self.material;
+        let [r, g, b] = [0, 1, 2].map(|i| m.color[i] * self.color[i]);
+        r == g && g == b && m.textures.color.is_none() && !self.mesh.is_colored()
+    }
 }
 
 impl<'a> Group<'a> {
@@ -331,9 +338,9 @@ impl<'a> Group<'a> {
 
     /// Whether something can be painted together with it.
     fn takes(&self, draw: &Draw, how: (Kind, Sides), with_textures: bool) -> bool {
-        // Glass is painted twice, and both have to be done before something is in front of it.
+        // All passes for one thing have to be done before something is in front of it.
         self.how == how
-            && how.0 != Kind::Glass
+            && self.passes(1).count() == 1
             && self.first.mesh.id() == draw.mesh.id()
             && self.first.pose.map(|p| p.id) == draw.pose.map(|p| p.id)
             && (!with_textures || same_textures(self.first.material, draw.material))
@@ -479,13 +486,14 @@ impl GpuPainter {
         let surface = |clear: bool| {
             move |d: &Draw| {
                 let kind = match d.material.cover {
-                    Cover::Glass => Kind::Glass,
+                    Cover::Glass if !d.is_gray() => Kind::Glass,
                     _ if clear => Kind::Clear,
                     cover => Kind::Solid {
                         holes: matches!(cover, Cover::Cut(_)),
                     },
                 };
-                let sides = match (d.material.both_sides, clear, d.is_mirrored()) {
+                let through = d.is_seen_through_itself();
+                let sides = match (d.material.both_sides, through, d.is_mirrored()) {
                     (false, _, false) => Sides::Front,
                     (false, _, true) => Sides::Back,
                     (true, false, _) => Sides::Both,

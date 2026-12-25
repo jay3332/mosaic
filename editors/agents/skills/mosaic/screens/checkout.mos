@@ -1,0 +1,176 @@
+struct Item { name: string, text: string, count: int, price: float }
+
+const items = [
+  Item("Beeswax candle, tall", "Burns for 40 hours", 2, 14.0),
+  Item("Candle holder, brass", "8 cm wide", 1, 32.0),
+]
+
+enum Way {
+  case post
+  case express
+  case shop
+  computed title: string = match self {
+    case post => "By post"
+    case express => "Tomorrow"
+    case shop => "I’ll fetch it"
+  }
+  computed text: string = match self {
+    case post => "Three to four days"
+    case express => "Until 6 PM, if you order before 2 PM"
+    case shop => "Mill Lane 4, from Thursday on"
+  }
+  computed price: float = match self {
+    case post => 4.9
+    case express => 12.5
+    case shop => 0.0
+  }
+}
+
+func euro(price: float) -> string = if price == 0.0 { "Free" } else { price.money("EUR") }
+
+export component Checkout {
+  consume clock, focus
+  state email = ""
+  state street = ""
+  state city = ""
+  state way = Way.post
+  /// The fields whose mistakes are shown: those that somebody has left, and all after a try to send.
+  state seen: Set<string> = []
+  state paying = false
+  state paid = false
+
+  computed goods: float = items.map(i => i.price * float(i.count)).sum()
+  computed total: float = goods + way.price
+  /// What is wrong: the `id` of the field and what to say there, in the order of the page.
+  computed mistakes: List<(string, string)> = [
+    ("email", "Write an address such as ana@example.com", !email.contains("@")),
+    ("street", "Write the street and the number", way != .shop && street.trim() == ""),
+    ("city", "Write the city", way != .shop && city.trim() == ""),
+  ]
+    .filter(m => m.2)
+    .map(m => (m.0, m.1))
+
+  func mistake(id: string) -> string =
+    if seen.contains(id) { mistakes.find(m => m.0 == id)?.1 ?? "" } else { "" }
+
+  async func pay() {
+    seen = ["email", "street", "city"]
+    if let first = mistakes.first {
+      focus.to(first.0)
+      return
+    }
+    paying = true
+    await clock.sleep(1s)
+    paying = false
+    paid = true
+  }
+
+  Scroll(width: .fill, height: 100%) {
+    if paid {
+      Page(title: "Thank you", subtitle: "We have sent the bill to $email.", max_width: 720px) {
+        Row {
+          Button(href: "/") { "Back to the shop" }
+        }
+      }
+    } else {
+      Page(title: "Checkout", back: () => {}, max_width: 1040px) { parts() }
+    }
+  }
+
+  func parts() -> View = Parts(order: order(), sum: euro(total)) {
+    Section("Where can we reach you?") {
+      TextField(
+        id: "email",
+        label: "Email",
+        input: .email,
+        value: bind email,
+        error: mistake("email"),
+        on blur => seen.insert("email"),
+      )
+    }
+    Section("How should it get to you?") {
+      RadioGroup(
+        label: "How should it get to you?",
+        hide_label: true,
+        options: Way.cases,
+        name: w => w.title,
+        value: bind way,
+        row: w => Row(gap: space.md, align: .start) {
+          Column(fill: true, min_width: 0px) {
+            Text(w.title, font: font.label)
+            Text(w.text, color: color.text_muted)
+          }
+          Text(euro(w.price), font: font.small.numeric)
+        },
+      )
+    }
+    // What isn't needed isn't asked.
+    if way != .shop {
+      Section("Address") {
+        TextField(
+          id: "street",
+          label: "Street and number",
+          value: bind street,
+          error: mistake("street"),
+          on blur => seen.insert("street"),
+        )
+        TextField(
+          id: "city",
+          label: "City",
+          value: bind city,
+          error: mistake("city"),
+          on blur => seen.insert("city"),
+        )
+      }
+    }
+    // The button says what it costs.
+    Button(use Primary, use Large, busy: paying, on click => pay()) { "Pay ${euro(total)}" }
+  }
+
+  func order() -> View {
+    for item in items key item.name {
+      ListRow(title: "${item.count} × ${item.name}", text: item.text) { euro(item.price * float(item.count)) }
+    }
+    ListRow(title: way.title) { euro(way.price) }
+    ListRow(title: "Total") {
+      Text(euro(total), font: font.label.semibold.numeric, color: color.text)
+    }
+  }
+}
+
+/// A form, and beside it what is bought, which stays in sight. On a phone that comes first, closed, with the sum in its line.
+component Parts {
+  property order: View
+  property sum: string
+  property children: View
+  if self.width >= 760px {
+    Row(width: .fill, gap: space.group, align: .start) {
+      Column(fill: true, gap: space.xl) { children }
+      // `.hug`, or it is as high as the form and has nowhere to stay.
+      Column(width: 340px, height: .hug, sticky: .top, pad_top: space.lg) {
+        RowGroup { order }
+      }
+    }
+  } else {
+    Column(width: .fill, gap: space.xl) {
+      RowGroup {
+        Disclosure("Your order", end: sum) {
+          RowGroup { order }
+        }
+      }
+      children
+    }
+  }
+}
+
+test "an address is only asked for where something is sent" {
+  let clock = TestClock()
+  let view = render Checkout() with { clock } at (390px, 844px)
+  view.find(.text_field, "Email").type("ana@example.com")
+  view.find(.button, "Pay €64.90").click()
+  expect view.find(.text_field, "Street and number").focused
+  view.find(.radio, "I’ll fetch it").click()
+  view.find(.button, "Pay €60.00").click()
+  clock.advance(1s)
+  expect view.text.contains("We have sent the bill to ana@example.com.")
+}

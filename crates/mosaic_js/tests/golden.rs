@@ -11,17 +11,18 @@ use mosaic_js::code::{Facts, Gen};
 use mosaic_js::js::write::{PROGRAM, Style, write};
 use mosaic_js::{Entry, Options};
 
-/// Compiles the functions of a file that begin with `main`, and gives the script without the runtime.
+/// Compiles the app of a file, or its functions that begin with `main`, and gives the script without the runtime.
 fn compile(name: &str, source: &str, is_dev: bool) -> String {
     let project = Project::single(name, source);
-    let checked = mosaic_check::check(&project);
+    let mut checked = mosaic_check::check(&project);
     for found in &checked.diagnostics {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         assert!(checked.is_ok(), "{shown}");
     }
+    let is_app = mosaic_check::start(&project, &mut checked).is_ok();
     let keep = MonoOptions {
-        keep_all: true,
-        ..Default::default()
+        keep_all: !is_app,
+        ..MonoOptions::app()
     };
     let program = mono_with(checked.program, &keep).expect("a program that ends");
     let passes = OptOptions {
@@ -30,18 +31,22 @@ fn compile(name: &str, source: &str, is_dev: bool) -> String {
         } else {
             OptLevel::Release
         },
-        keep_unused: true,
+        keep_unused: !is_app,
         ..Default::default()
     };
     let program = opt(program, &passes);
+    let entry = if is_app { Entry::App } else { Entry::default() };
     let options = if is_dev {
-        Options::dev(Entry::default())
+        Options::dev(entry)
     } else {
-        Options::release(Entry::default())
+        Options::release(entry)
     };
     let facts = Facts::of(&program, &options);
     let mut g = Gen::new(&facts, &options);
-    let file = project.find(name);
+    if is_app {
+        g.app();
+    }
+    let file = project.find(name).filter(|_| !is_app);
     for (id, f) in program.funcs.iter_enumerated() {
         let name = f.name.as_str();
         if Some(f.span.file) == file && name.starts_with("main") && !name.contains('.') {
@@ -98,4 +103,27 @@ fn golden() {
         "these would be different, `UPDATE=1` writes them:\n{}",
         wrong.join("\n")
     );
+}
+
+/// Two calls of a component never fill the slot of the same instance, and only one branch is there. So no rule for one of them looks for another one.
+#[test]
+fn contents_of_a_slot_dont_look_for_each_other() {
+    let app = common::app::build(
+        "crates/mosaic_js/tests/programs/apart.mos",
+        &Entry::App,
+        true,
+    );
+    let css = std::fs::read_to_string(app.folder.join("app.css")).expect("a style sheet");
+    let mut found = 0;
+    for rule in css.split('}').filter(|rule| !rule.contains(".app:")) {
+        let names = [".first", ".second", ".third"];
+        let selectors = rule.split('{').next().unwrap_or_default();
+        for selector in selectors.split(", ") {
+            let named = names.iter().filter(|name| selector.contains(**name));
+            let named = named.count();
+            assert!(named < 2, "{selector}");
+            found += named;
+        }
+    }
+    assert!(found > 0);
 }

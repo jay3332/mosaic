@@ -1,0 +1,8 @@
+{
+  "name": "mosaic",
+  "description": "Guides for writing user interfaces in Mosaic, and problems after each edit of a .mos file",
+  "version": "0.1.0",
+  "author": { "name": "jay3332" },
+  "homepage": "https://github.com/jay3332/mosaic",
+  "repository": "https://github.com/jay3332/mosaic"
+}

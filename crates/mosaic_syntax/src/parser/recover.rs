@@ -7,11 +7,12 @@
 
 use std::cell::OnceCell;
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span};
 
 use super::Parser;
 use super::pools::Pooled;
-use crate::token::{Token, TokenKind as T};
+use crate::lexer::lex;
+use crate::token::{Comment, CommentKind, Token, TokenKind as T};
 
 /// No matching bracket.
 const NO_PAIR: u32 = u32::MAX;
@@ -23,7 +24,8 @@ pub(crate) const MAX_DIAGNOSTICS: usize = 10_000;
 /// The longest message or title, in bytes. Some repeat what is in the source, which can be anything.
 const MAX_MESSAGE: usize = 400;
 
-/// Instead of the code of a diagnostic that nobody gets to see.
+/// Instead of the code of a diagnostic that nobody gets to see. It is taken out at the end, so that nothing has to move
+/// for each of many.
 const DROPPED: &str = "";
 
 /// What error recovery remembers.
@@ -69,6 +71,8 @@ pub(super) struct State {
     pub(super) comma: Option<usize>,
     /// The last `e ?? return`.
     pub(super) leaving: Option<super::foreign::Leaving>,
+    /// The second `|` of the last `|x: T| e`, which doesn't go on with the type.
+    pub(super) closing_bar: Option<usize>,
     /// The token after the last block that stood on its own.
     pub(super) bare_block: Option<usize>,
     /// What to change in the `[T]` or `T[]` being read, for one diagnostic about all that are in it.
@@ -77,8 +81,8 @@ pub(super) struct State {
     pub(super) view_end: Option<usize>,
     /// How many tags could not be converted to views.
     pub(super) broken_tags: u32,
-    /// Whether the file has a function called `range` or `enumerate`, once somebody asked.
-    pub(super) python_names: Option<[bool; 2]>,
+    /// Words of other languages that the file declares or imports, once somebody asked.
+    pub(super) own_words: OnceCell<Vec<&'static str>>,
     /// `>=` tokens whose `>` closed type arguments, with the original token.
     splits: Vec<(usize, Token)>,
 }
@@ -164,14 +168,18 @@ impl Parser<'_> {
             last = last.max(*end);
             *end = last;
         }
-        for diagnostic in &mut self.diagnostics {
-            let at = diagnostic.span.start;
+        let within = |at: u32| {
             let before = regions.partition_point(|(start, _)| *start <= at);
-            if before > 0 && at < regions[before - 1].1 {
-                for fix in &mut diagnostic.fixes {
-                    if fix.status == FixStatus::Certain {
-                        fix.status = FixStatus::Likely;
-                    }
+            before > 0 && at < regions[before - 1].1
+        };
+        for diagnostic in &mut self.diagnostics {
+            let reported_within = within(diagnostic.span.start);
+            for fix in &mut diagnostic.fixes {
+                // What moves up to the line of the bracket is reported below it.
+                if fix.status == FixStatus::Certain
+                    && (reported_within || fix.edits.iter().any(|e| within(e.span.start)))
+                {
+                    fix.status = FixStatus::Likely;
                 }
             }
         }
@@ -181,6 +189,12 @@ impl Parser<'_> {
     pub(super) fn sort_diagnostics(&mut self) {
         let diagnostics = &mut self.diagnostics;
         diagnostics.retain(|d| d.code != DROPPED);
+        for fix in diagnostics.iter_mut().flat_map(|d| &mut d.fixes) {
+            keep_apart(fix, self.text, &self.tokens);
+            if fix.status == FixStatus::Certain && loses_comment(fix, &self.comments) {
+                fix.status = FixStatus::Likely;
+            }
+        }
         diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
         if diagnostics.len() > MAX_DIAGNOSTICS
             && let Some(last) = diagnostics.last_mut()
@@ -414,7 +428,7 @@ impl Parser<'_> {
             && !self.nth_token(1).newline_before
             && matches!(
                 self.nth(1),
-                T::Func | T::Async | T::Mutating | T::Static | T::Pure | T::Intrinsic
+                T::Func | T::Async | T::Mutating | T::Static | T::Const | T::Pure | T::Intrinsic
             )
     }
 
@@ -811,6 +825,10 @@ impl Parser<'_> {
             .rev()
             .take(16)
             .find(|(g, code, _)| *g == group && *code == diagnostic.code)
+            // It may have been dropped, and needs another one then.
+            .filter(|(_, code, index)| {
+                (self.diagnostics.get(*index)).is_some_and(|d| d.code == *code)
+            })
             .map(|(_, _, index)| *index);
         match known {
             Some(index) => {
@@ -828,29 +846,32 @@ impl Parser<'_> {
         }
     }
 
-    /// The first diagnostic with a code that [`Self::grouped`] has for a group.
-    pub(super) fn first_of(&mut self, group: usize, code: &str) -> Option<&mut Diagnostic> {
-        let mut groups = self.recovery.groups.iter();
-        let (_, _, index) = groups.find(|(g, c, _)| *g == group && *c == code)?;
-        self.diagnostics.get_mut(*index)
-    }
-
     /// Puts what the lexer reported in the order of the source, to find it there.
     pub(super) fn expect_lexed(&mut self) {
         self.diagnostics.sort_by_key(|d| d.span.start);
         self.recovery.lexed = self.diagnostics.len();
     }
 
-    /// Forgets what the lexer reported between `start` and `end`, which turned out to be in another notation. The
-    /// parser hasn't been there yet.
+    /// Forgets what the lexer reported between `start` and `end`, which turned out to be in another notation: all with
+    /// this code, if there is one.
     #[cold]
-    pub(super) fn drop_diagnostics(&mut self, start: u32, end: u32) {
+    pub(super) fn drop_lexed(&mut self, start: u32, end: u32, code: Option<&str>) {
         let count = self.recovery.lexed.min(self.diagnostics.len());
         let lexed = &mut self.diagnostics[..count];
         let first = lexed.partition_point(|d| d.span.start < start);
         for diagnostic in lexed[first..].iter_mut().take_while(|d| d.span.start < end) {
-            if diagnostic.span.end <= end {
-                // Taken out at the end, so that nothing has to move for each of many tags.
+            if diagnostic.span.end <= end && code.is_none_or(|code| diagnostic.code == code) {
+                diagnostic.code = DROPPED;
+            }
+        }
+    }
+
+    /// Forgets the diagnostics after the first `known` that `which` says. All others keep their places, because groups
+    /// know them by those.
+    #[cold]
+    pub(super) fn drop_since(&mut self, known: usize, which: impl Fn(&Diagnostic) -> bool) {
+        for diagnostic in &mut self.diagnostics[known..] {
+            if which(diagnostic) {
                 diagnostic.code = DROPPED;
             }
         }
@@ -863,6 +884,7 @@ impl Parser<'_> {
         // They are in the order of their diagnostics.
         let groups = &mut self.recovery.groups;
         while groups.pop_if(|(_, _, index)| *index >= count).is_some() {}
+        self.naming.reserved.retain(|(_, index)| *index < count);
     }
 
     // Depth.
@@ -961,6 +983,74 @@ fn shorten(message: &mut String) {
     if message.matches('`').count() % 2 == 1 {
         message.push('`');
     }
+}
+
+/// Puts a space where a fix would make one word of two, because there was a sign between them and no space:
+/// `return!a?b:c` starts with `return if` then, and not with `returnif`.
+fn keep_apart(fix: &mut Fix, text: &str, tokens: &[Token]) {
+    let is_word = |c: Option<char>| c.is_some_and(|c| c == '_' || c.is_alphanumeric());
+    let before = |at: u32| text[..at as usize].chars().next_back();
+    let after = |at: u32| text[at as usize..].chars().next();
+    // In a word or in the text of a string, where nobody wants another space.
+    let is_inside = |at: u32| {
+        let token = tokens.get(tokens.partition_point(|t| t.span.end <= at));
+        is_word(before(at)) && is_word(after(at))
+            || token.is_some_and(|t| t.span.start < at && matches!(t.kind, T::Str | T::StrText))
+    };
+    fix.edits.sort_by_key(|e| (e.span.start, e.span.end));
+    // The end of what is written so far, and where that ends in the source.
+    let (mut last, mut end) = (None, 0);
+    for at in 0..fix.edits.len() {
+        let next = fix.edits.get(at + 1).map(|e| e.span.start);
+        let Edit { span, text: new } = &mut fix.edits[at];
+        if span.start > end {
+            last = before(span.start);
+        }
+        // `my-name` becomes `my_name`.
+        if is_word(last) && is_word(new.chars().next()) && new != "_" && !is_inside(span.start) {
+            new.insert(0, ' ');
+        }
+        last = new.chars().next_back().or(last);
+        end = span.end;
+        // To take away a space or something that nobody sees is meant to join.
+        let old = &text[span.start as usize..end as usize];
+        let joins = new == "_" || new.is_empty() && !old.contains(|c: char| c.is_ascii_graphic());
+        let is_one = is_word(last) && is_word(after(end)) && !is_inside(end);
+        // `f()?` and `??` after it.
+        let is_sign = new.ends_with('?') && after(end) == Some('?');
+        if next != Some(end) && !joins && (is_one || is_sign) {
+            new.push(' ');
+            last = Some(' ');
+        }
+    }
+}
+
+/// Whether a fix takes a comment away, or puts something behind one that goes up to the end of its line. Such a fix
+/// can be right all the same, but nobody should have to look for what they have written.
+fn loses_comment(fix: &Fix, comments: &[Comment]) -> bool {
+    // How many there are, and how long they are together: one that is as long as before has swallowed nothing.
+    let size = |comments: &[Comment]| (comments.len(), comments.iter().map(|c| c.span.len()).sum());
+    let add = |a: (usize, u32), b: (usize, u32)| (a.0 + b.0, a.1 + b.1);
+    let mut covered = (0, 0);
+    for Edit { span, text } in &fix.edits {
+        let first = comments.partition_point(|c| c.span.start < span.start);
+        let end = comments.partition_point(|c| c.span.end <= span.end);
+        covered = add(covered, size(&comments[first..end.max(first)]));
+        let before = first.checked_sub(1).map(|at| comments[at]);
+        if before.is_some_and(|c| c.kind != CommentKind::Block && c.span.end == span.start)
+            && !(span.is_empty() && text.is_empty() || text.starts_with(['\n', '\r']))
+        {
+            return true;
+        }
+    }
+    if covered.0 == 0 {
+        return false;
+    }
+    let written = fix
+        .edits
+        .iter()
+        .map(|e| size(&lex(e.span.file, &e.text).comments));
+    written.fold((0, 0), add) != covered
 }
 
 /// Matches brackets, tolerating errors: `}` closes the nearest `{` and abandons what is open inside it, other

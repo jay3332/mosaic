@@ -8,8 +8,11 @@ use mosaic_syntax::ast;
 use super::Body;
 use super::ops::is_test;
 use crate::decl::TypeDef;
+use crate::text::is_inside;
 
 const CHOOSE: &str = "`c.select(a, b)` has the value of `a` in each lane where `c` holds, and that of `b` in the others";
+
+const NO_OPERATORS: &str = "lanes have functions, and no operators";
 
 impl Body<'_, '_> {
     /// Whether this is a `Lanes<T>`.
@@ -44,7 +47,7 @@ impl Body<'_, '_> {
             ast::BinaryOp::BitXor => ["bit_xor", ""],
             ast::BinaryOp::Shl => ["shift_left", ""],
             ast::BinaryOp::Shr => ["shift_right", ""],
-            _ => return Some(diagnostic.note("lanes have functions, and no operators")),
+            _ => return Some(diagnostic.note(NO_OPERATORS)),
         };
         let name = names.into_iter().find(|name| {
             let name = Symbol::new(name);
@@ -54,7 +57,7 @@ impl Body<'_, '_> {
             Some(name) if name.starts_with("wrapping") => diagnostic.note(format!(
                 "lanes have functions, and no operators, because each says what happens at the end of a type: `a.{name}(b)`"
             )),
-            _ => diagnostic.note("lanes have functions, and no operators"),
+            _ => diagnostic.note(NO_OPERATORS),
         };
         let Some(name) = name else {
             return Some(diagnostic);
@@ -93,36 +96,10 @@ impl Body<'_, '_> {
         {
             return None;
         }
-        let left = self.type_at(a.span).unwrap_or(TypeTable::ERROR);
-        let right = self.type_at(b.span).unwrap_or(TypeTable::ERROR);
-        let lanes = [left, right].into_iter().find(|ty| self.is_lanes(*ty))?;
+        let types = [a, b].map(|side| self.type_at(side.span));
+        let lanes = types.into_iter().flatten().find(|ty| self.is_lanes(*ty))?;
         let of = self.show(lanes);
-        let object = |this: &mut Self, side: &ast::Expr, ty| match this.is_lanes(ty) {
-            true => this.as_object(side.span),
-            false => format!("Lanes.all({})", this.c.text(side.span)),
-        };
-        let value = |this: &mut Self, side: &ast::Expr, ty| match this.is_lanes(ty) {
-            true => this.c.text(side.span).to_owned(),
-            false => format!(".all({})", this.c.text(side.span)),
-        };
-        let (x, y) = (object(self, a, left), value(self, b, right));
-        // `b < a`, for the operators that ask for the other order.
-        let (y_first, x_after) = (object(self, b, right), value(self, a, left));
-        let new = match op {
-            Op::Eq => format!("{x}.equals({y})"),
-            Op::Ne => format!("{x}.equals({y}).not()"),
-            Op::Lt => format!("{x}.is_less({y})"),
-            Op::Gt => format!("{y_first}.is_less({x_after})"),
-            // Of two numbers without an order, neither is less.
-            Op::Le if of.contains("float") => format!("{x}.is_less({y}).or({x}.equals({y}))"),
-            Op::Ge if of.contains("float") => {
-                format!("{y_first}.is_less({x_after}).or({x}.equals({y}))")
-            }
-            Op::Le => format!("{y_first}.is_less({x_after}).not()"),
-            Op::Ge => format!("{x}.is_less({y}).not()"),
-            Op::And => format!("{x}.and({y})"),
-            _ => format!("{x}.or({y})"),
-        };
+        let new = self.test_of_lanes(op, a, b);
         let found = self.c.diagnostics.split_off(reported);
         let is_about_it = |d: &Diagnostic| {
             [span, a.span, b.span].contains(&d.span)
@@ -139,6 +116,54 @@ impl Body<'_, '_> {
             .extend(found.into_iter().filter(|d| !is_about_it(d)));
         self.no_operator(op.text(), &of, new, span);
         Some(self.tested_lanes(span))
+    }
+
+    /// `a.is_less(b)` for `a < b`, and the same for all that stands in it.
+    fn test_of_lanes(&mut self, op: ast::BinaryOp, a: &ast::Expr, b: &ast::Expr) -> String {
+        use ast::BinaryOp as Op;
+        let types = [a, b].map(|side| self.type_at(side.span));
+        let lanes = types.into_iter().flatten().find(|ty| self.is_lanes(*ty));
+        let of = lanes.map_or(String::new(), |ty| self.show(ty));
+        let is_float = of.contains("float");
+        let ([x, x_after], [y_first, y]) = (self.side_of_lanes(a, &of), self.side_of_lanes(b, &of));
+        match op {
+            Op::Eq => format!("{x}.equals({y})"),
+            Op::Ne => format!("{x}.equals({y}).not()"),
+            Op::Lt => format!("{x}.is_less({y})"),
+            Op::Gt => format!("{y_first}.is_less({x_after})"),
+            // Of two numbers without an order, neither is less.
+            Op::Le if is_float => format!("{x}.is_less({y}).or({x}.equals({y}))"),
+            Op::Ge if is_float => format!("{y_first}.is_less({x_after}).or({x}.equals({y}))"),
+            Op::Le => format!("{y_first}.is_less({x_after}).not()"),
+            Op::Ge => format!("{x}.is_less({y}).not()"),
+            Op::And => format!("{x}.and({y})"),
+            _ => format!("{x}.or({y})"),
+        }
+    }
+
+    /// A side of a test, in front of a `.` and as an argument.
+    fn side_of_lanes(&mut self, side: &ast::Expr, of: &str) -> [String; 2] {
+        let text = self.c.text(side.span).to_owned();
+        if !self.type_at(side.span).is_some_and(|ty| self.is_lanes(ty)) {
+            return [all_of(&text, of), format!(".all({text})")];
+        }
+        let mut inner = side;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        let written = match &inner.kind {
+            ast::ExprKind::Binary(op, a, b)
+                if is_test(*op) || matches!(op, ast::BinaryOp::And | ast::BinaryOp::Or) =>
+            {
+                self.test_of_lanes(*op, a, b)
+            }
+            ast::ExprKind::Unary(ast::UnaryOp::Not, e) => {
+                let [first, _] = self.side_of_lanes(e, of);
+                format!("{first}.not()")
+            }
+            _ => return [self.as_object(side.span), text],
+        };
+        [written.clone(), written]
     }
 
     /// `!c` for lanes. `false` if this isn't about them.
@@ -164,7 +189,11 @@ impl Body<'_, '_> {
         let of = self.show(ty);
         let new = match of.contains("float") {
             true => format!("{}.mul(.all(-1.0))", self.as_object(operand)),
-            false => format!("Lanes.all(0).wrapping_sub({})", self.c.text(operand)),
+            false => format!(
+                "{}.wrapping_sub({})",
+                all_of("0", &of),
+                self.c.text(operand)
+            ),
         };
         self.no_operator("-", &of, new, span);
         Some(Expr::new(ExprKind::Error, ty, span))
@@ -174,7 +203,7 @@ impl Body<'_, '_> {
         let message = format!("`{sign}` doesn't work on a `{of}`");
         self.report(
             Diagnostic::error("type.operator", span, message)
-                .note("lanes have functions, and no operators")
+                .note(NO_OPERATORS)
                 .fix(FixStatus::Likely, format!("write `{new}`"), span, new),
         );
     }
@@ -190,17 +219,60 @@ impl Body<'_, '_> {
         Expr::new(ExprKind::Error, ty, span)
     }
 
-    /// Reports lanes in place of a condition, once. `false` if this isn't about them.
+    /// Reports lanes in place of a condition, in one error for all that is wrong with it. `false` if this isn't about them.
     pub(super) fn lanes_as_condition(&mut self, value: &Expr, span: Span) -> bool {
         if !self.is_lanes(value.ty) {
             return false;
         }
-        if !matches!(value.kind, ExprKind::Error) {
-            let shown = self.show(value.ty);
-            let message = format!("a condition is a `bool`, and this is a `{shown}`");
-            self.report(Diagnostic::error("type.mismatch", span, message).note(CHOOSE));
-        }
+        // The operators in it have no place there either.
+        self.c.diagnostics.retain(|d| {
+            d.code != "type.operator"
+                || !is_inside(d.span, span)
+                || !d.notes.iter().any(|n| n == NO_OPERATORS)
+        });
+        let shown = self.show(value.ty);
+        let message = format!("a condition is a `bool`, and this is a `{shown}`");
+        self.report(Diagnostic::error("type.mismatch", span, message).note(CHOOSE));
         true
+    }
+
+    /// Writes an `if` with lanes as its condition as `c.select(a, b)`.
+    pub(super) fn lanes_chosen(
+        &mut self,
+        i: &ast::If,
+        or_else: &ast::Block,
+        span: Span,
+        reported: usize,
+    ) {
+        let [ast::ConditionPart::Expr(condition)] = &i.cond.parts[..] else {
+            return;
+        };
+        if !self
+            .type_at(condition.span)
+            .is_some_and(|ty| self.is_lanes(ty))
+        {
+            return;
+        }
+        let values = [&i.then, or_else].map(|block| match &block.stmts[..] {
+            [
+                ast::Stmt {
+                    kind: ast::StmtKind::Expr(e),
+                    ..
+                },
+            ] => Some(self.c.text(e.span).to_owned()),
+            _ => None,
+        });
+        let [Some(then), Some(other)] = values else {
+            return;
+        };
+        let [first, _] = self.side_of_lanes(condition, "");
+        let is_it = |d: &&mut Diagnostic| d.span == condition.span && d.code == "type.mismatch";
+        if let Some(diagnostic) = self.c.diagnostics[reported..].iter_mut().find(is_it) {
+            let new = format!("{first}.select({then}, {other})");
+            *diagnostic = diagnostic
+                .clone()
+                .fix(FixStatus::Likely, "use `select`", span, new);
+        }
     }
 
     /// Reports `int(a)` for lanes, with the function that converts them.
@@ -240,5 +312,14 @@ impl Body<'_, '_> {
             None => TypeTable::ERROR,
         };
         Some(Expr::new(ExprKind::Error, ty, call))
+    }
+}
+
+/// `Lanes.all(3)`, with the type of the number if it needs one to become a `Lanes<uint8>`.
+fn all_of(number: &str, lanes: &str) -> String {
+    let of = lanes.trim_start_matches("Lanes<").trim_end_matches('>');
+    match of {
+        "uint8" | "int16" | "float32" => format!("Lanes.all({of}({number}))"),
+        _ => format!("Lanes.all({number})"),
     }
 }

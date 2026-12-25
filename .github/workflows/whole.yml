@@ -30,7 +30,9 @@ jobs:
           - { name: Interpreter and scene, crates: -p mosaic_interp -p mosaic_scene --features mosaic_interp/check }
           - { name: Web, crates: -p mosaic_js, texts: -p mosaic_js --test golden }
           - { name: Native, crates: -p mosaic_c }
-          - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check }
+          - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check, but: --skip everything_in_the_library_fits --skip examples_do_what_they_say }
+          # They can take more memory than there is, which ends the whole job, and nobody hears of the tests after them.
+          - { name: Prover on the library and the examples, crates: -p mosaic_prove --features mosaic_prove/check --test library }
           - { name: Editor server, crates: -p mosaic_lsp -p mosaic_mcp }
           - { name: Tools, crates: -p mosaic_tools }
           - { name: Command, crates: -p mosaic_cli }
@@ -54,7 +56,7 @@ jobs:
         working-directory: bench/web
       - shell: bash
         run: |
-          cargo test ${{ matrix.crates }} --no-fail-fast 2>&1 | tee said.txt
+          cargo test ${{ matrix.crates }} --no-fail-fast -- ${{ matrix.but }} 2>&1 | tee said.txt
           code=${PIPESTATUS[0]}
           {
             grep -E '^test result' said.txt | awk '{ good += $4; bad += $6 } END { print good + 0 " passed, " bad + 0 " failed" }'

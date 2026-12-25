@@ -1,7 +1,7 @@
 //! What the checker knows of components without a body around it: conditions of rules that a platform can test itself, and
 //! defaults that callers can compute.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{IndexVec, Symbol};
 use mosaic_ir::{
@@ -20,13 +20,13 @@ use crate::members::Env;
 
 impl Checker<'_> {
     /// What every view takes.
-    pub(crate) fn every_view(&self) -> Rc<ViewSig> {
+    pub(crate) fn every_view(&self) -> Arc<ViewSig> {
         let found = self.lang.every_view.and_then(|id| self.view_sig(id));
         found.unwrap_or_else(nothing)
     }
 
     /// What something takes besides what it declares: for a gesture, that is nothing.
-    pub(super) fn every_of(&self, sig: &ViewSig) -> Rc<ViewSig> {
+    pub(super) fn every_of(&self, sig: &ViewSig) -> Arc<ViewSig> {
         match sig.target {
             ViewTarget::Gesture(_) => nothing(),
             _ => self.every_view(),
@@ -72,9 +72,9 @@ impl Checker<'_> {
 }
 
 /// A signature without anything.
-fn nothing() -> Rc<ViewSig> {
-    Rc::new(ViewSig {
-        sig: Rc::new(Sig {
+fn nothing() -> Arc<ViewSig> {
+    Arc::new(ViewSig {
+        sig: Arc::new(Sig {
             name: Symbol::new("View"),
             generics: Vec::new(),
             params: Vec::new(),
@@ -155,6 +155,7 @@ fn native(comp: &Component, e: &Expr) -> Option<StyleCond> {
             CellKind::Environment(name) if name == "reduced_motion" => {
                 Some(StyleCond::ReducedMotion)
             }
+            CellKind::Environment(name) if name == "can_hover" => Some(StyleCond::CanHover),
             _ => None,
         },
         ExprKind::Unary(UnaryOp::Not, e) => Some(StyleCond::Not(Box::new(native(comp, e)?))),

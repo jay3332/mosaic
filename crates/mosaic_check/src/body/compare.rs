@@ -5,8 +5,10 @@ use mosaic_ir::{BinaryOp, Expr, ExprKind, Pattern, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::Body;
-use super::flexible::is_float_literal;
+use super::flexible::{is_float_literal, is_written};
+use super::operands::PERCENT;
 use super::ops::not;
+use crate::checker::Checker;
 use crate::decl::Structural;
 
 impl<'a> Body<'_, 'a> {
@@ -35,6 +37,18 @@ impl<'a> Body<'_, 'a> {
                 }
                 let right = values.pop()?;
                 return Some((values.pop()?, right));
+            }
+            // `(x, y) == point` and `["a"] == names`
+            (false, false) if is_written(a) && !is_written(b) => {
+                let right = self.value(b, None);
+                let want = self.c.shape_of(a, right.ty).then_some(right.ty);
+                (self.value(a, want), right)
+            }
+            (false, false) if is_written(b) => {
+                let left = self.value(a, None);
+                let want = self.c.shape_of(b, left.ty).then_some(left.ty);
+                let right = self.value(b, want);
+                (left, right)
             }
             (false, false) => {
                 let left = self.value(a, None);
@@ -114,6 +128,17 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
             return;
         }
+        // `system.platform == "web"`
+        for (value, other, e) in [(left, right, a), (right, left, b)] {
+            if let Ty::Func { params, ret, .. } = self.c.kind(value.ty)
+                && params.is_empty()
+                && *ret == other.ty
+            {
+                let fixed = diagnostic.fix(FixStatus::Likely, "call it", e.span.at_end(), "()");
+                self.report(fixed);
+                return;
+            }
+        }
         // One side converts to the other.
         for (value, ty, e, name) in [(left, right.ty, a, &y), (right, left.ty, b, &x)] {
             let is_number = matches!(
@@ -128,6 +153,10 @@ impl<'a> Body<'_, 'a> {
                     e.span,
                     format!("{name}({text})"),
                 );
+                break;
+            }
+            if value.ty == TypeTable::RATIO {
+                diagnostic = diagnostic.note(PERCENT);
                 break;
             }
             if let ast::ExprKind::Number(_) = e.kind
@@ -340,5 +369,20 @@ fn is_none(e: &ast::Expr) -> bool {
         ast::ExprKind::None => true,
         ast::ExprKind::Paren(inner) => is_none(inner),
         _ => false,
+    }
+}
+
+impl Checker<'_> {
+    /// Whether a list, a map or a tuple that is written out can be of this type, whatever its parts are. Only then the type is asked of it, since
+    /// otherwise the message is about the two sides and not about their parts.
+    fn shape_of(&self, e: &ast::Expr, ty: TyId) -> bool {
+        let ty = self.underlying(self.below_optionals(ty));
+        match (&e.kind, self.kind(ty)) {
+            (ast::ExprKind::Paren(e), _) => self.shape_of(e, ty),
+            (ast::ExprKind::List(_), Ty::List(_) | Ty::Set(_)) => true,
+            (ast::ExprKind::Map(_), Ty::Map(..)) => true,
+            (ast::ExprKind::Tuple(parts), Ty::Tuple(types)) => parts.len() == types.len(),
+            _ => false,
+        }
     }
 }

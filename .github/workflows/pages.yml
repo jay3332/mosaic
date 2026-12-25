@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, "claude/**", local/site, local/join]
     # What the site is made of.
-    paths: [site/**, docs/guide/**, docs/design/language.md, spec/**, std/**, examples/**, skills/**, editors/prism/**, crates/mosaic_cli/**, README.md, .github/workflows/pages.yml]
+    paths: [site/**, docs/guide/**, docs/design/language.md, spec/**, std/**, examples/**, skills/**, editors/prism/**, crates/mosaic_cli/**, crates/mosaic_play/**, playground/**, README.md, .github/workflows/pages.yml]
   pull_request:
     paths: [site/**, .github/workflows/pages.yml]
   workflow_dispatch:
@@ -56,6 +56,15 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium firefox webkit
           npm test
+      # After the tests of the site, which look at every file that it has.
+      - name: Make the playground
+        run: |
+          rustup target add wasm32-unknown-unknown
+          node playground/build.mjs --show
+          node playground/build.mjs
+          node playground/page.mjs --out site/dist/play
+      - name: Test the playground
+        run: NODE_PATH="$PWD/site/node_modules" node --test playground/test/*.test.mjs
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:

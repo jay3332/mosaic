@@ -11,8 +11,10 @@ test "h" { let v = render Counter(); expect(v.find(.button)).to_be_visible(); ex
 >>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
 >> type.unknown_member 3:53 `toBe`: `string` has no member `toBe`
 >>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
->> name.unknown 4:38 `assert`: there is no name `assert` here
->>   note: `panic("…")` stops the program with a message, and in a `test`, `expect` checks a condition.
+>> syntax.keyword 4:38 `assert`: `assert` is written `expect`
+>>   fix (certain): write `expect`: 4:38 `assert` -> `expect`
+>> warning syntax.parens 4:44 `(`: the value of `expect` needs no parentheses
+>>   fix (certain): remove them: 4:44 `(` -> ` `, 4:58 `)` -> ``
 >> name.unknown 5:38 `assert_eq`: there is no name `assert_eq` here
 >>   note: `expect` takes a condition: `expect view.text == "3"`, `expect items.contains(x)`.
 >> type.mismatch 6:44 `(v.text, "0")`: `expect` takes one condition, and these are two values
@@ -78,7 +80,7 @@ test "d" { let clock = FakeClock(); let v = render Page() with { clock }; await 
 >> name.unknown 5:24 `FakeClock`: there is no name `FakeClock` here
 >>   note: Time stands still in a test, unless a clock of its own is advanced: `let clock = TestClock()`, then `render Page() with { clock }` and `clock.advance(1s)`.
 >> warning name.unused 5:41 `v`: nothing uses the name `v`
->>   fix (certain): use `_` where a value isn't needed: 5:41 `v` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 5:41 `v` -> `_`
 >> name.unknown 5:98 `sleep`: there is no name `sleep` here
 >>   note: `await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick()  await clock.sleep(1s) }`.
 
@@ -96,9 +98,9 @@ test "j" { expect render Card2(title: "a").text == "a" }
 >> view.type 3:27 `Card2`: `render` shows a component, as in `render Counter()`
 >>   note: `Card2(…)` with what it needs makes one
 >> warning name.unused 4:16 `v`: nothing uses the name `v`
->>   fix (certain): use `_` where a value isn't needed: 4:16 `v` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 4:16 `v` -> `_`
 >> warning name.unused 5:16 `v`: nothing uses the name `v`
->>   fix (certain): use `_` where a value isn't needed: 5:16 `v` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 5:16 `v` -> `_`
 >> event.unhandled 6:20 `Card2`: nothing here handles the event `close` of `Card2`
 >>   1:49 `close`: declared here
 >>   fix (likely): handle it: 6:36 `` -> `, on close { }`
@@ -110,8 +112,5 @@ test "j" { expect render Card2(title: "a").text == "a" }
 >>   note: In a `test`, `let view = render Counter(start: 3)` shows a component where nobody sees it, without parentheses around it.
 >> name.unknown 9:46 `screen`: there is no name `screen` here
 >>   note: In a `test`, `let view = render Counter(start: 3)` shows a component where nobody sees it, without parentheses around it.
->> event.unhandled 10:26 `Card2`: nothing here handles the event `close` of `Card2`
->>   1:49 `close`: declared here
->>   fix (likely): handle it: 10:42 `` -> `, on close { }`
->> type.unknown_member 10:44 `text`: `View` has no member `text`
->>   note: a view is only shown; in a `test`, `render` makes one that can be looked at
+>> view.type 10:44 `text`: `text` is read from `Card2(…)` here, and not from what `render` gives
+>>   fix (certain): render it first, in parentheses: 10:19 `` -> `(`, 10:43 `` -> `)`

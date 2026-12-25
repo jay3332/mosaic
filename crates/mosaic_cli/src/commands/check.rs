@@ -2,7 +2,9 @@
 
 use std::path::Path;
 use std::time::Duration;
+use std::{env, io};
 
+use mosaic_tools::files::describe;
 use mosaic_tools::fix::{FixReport, fix as fix_all};
 use mosaic_tools::watch::Watcher;
 use mosaic_tools::{Exit, Failure, View, Workspace};
@@ -14,6 +16,9 @@ use crate::output::Output;
 const CLEAR: &str = "\x1b[H\x1b[2J\x1b[3J";
 
 pub fn check(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    if call.has("edited") {
+        return edited(output);
+    }
     let limit = limit(call)?;
     let path = call.path();
     let mut workspace = Workspace::open(&path)?;
@@ -48,6 +53,7 @@ pub fn again(
                 "{} again when a file changes. Ctrl+C stops it.",
                 match call.command {
                     Some(command) if command.name == "test" => "Tests",
+                    Some(command) if command.name == "prove" => "Proves",
                     _ => "Checks",
                 }
             ));
@@ -61,6 +67,20 @@ pub fn again(
             output.write(CLEAR)?;
         }
     }
+}
+
+/// Answers a program for agents, which has changed a file. Problems are no failure of its hook.
+fn edited(output: &mut Output) -> Result<Exit, Failure> {
+    let failed = |error| {
+        Failure::tool(format!(
+            "standard input can't be read: {}",
+            describe(&error)
+        ))
+    };
+    let event = io::read_to_string(io::stdin()).map_err(failed)?;
+    let folder = env::current_dir().map_err(failed)?;
+    output.write(&mosaic_mcp::edited(&event, &folder)?)?;
+    Ok(Exit::Fine)
 }
 
 /// Waits for a change, and gives whether something is different now.
@@ -89,11 +109,12 @@ fn wait(
 }
 
 pub fn fix(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let limit = limit(call)?;
     let path = call.path();
     let mut workspace = Workspace::open(&path)?;
     let fixes = fix_all(&mut workspace, call.has("all"))?;
-    let rest = workspace.report(view(&workspace, &path, View::default().limit));
-    output.answer(&FixReport { fixes, rest })
+    let rest = workspace.report(view(&workspace, &path, limit));
+    output.answer(&FixReport { fixes, rest, limit })
 }
 
 /// What was asked for comes first.

@@ -30,6 +30,8 @@ pub enum Format {
     Whole,
     /// An angle in degrees.
     Degrees,
+    /// Degrees of an icon that may be mirrored: it is turned the other way then.
+    IconDegrees,
     /// A color.
     Color,
     /// The word with the number of an enum's case.
@@ -50,6 +52,8 @@ pub enum Format {
     Columns,
     /// The number of columns.
     ColumnCount,
+    /// How much wider an icon is drawn, for a `bool` that says whether it can be mirrored.
+    Flip,
     /// Time, easing and delay.
     Motion,
 }
@@ -73,12 +77,14 @@ pub enum Part {
     Whole,
     /// What the case of an enum holds.
     Payload,
-    /// `size` of an `IconData`.
-    IconSize,
     /// `stroke` of an `IconData`.
     IconStroke,
     /// `fill_rule` of an `IconData`.
     IconRule,
+    /// `mirrored` of an `IconData`.
+    IconMirrored,
+    /// `line` of a `Font`.
+    FontLine,
 }
 
 /// A part of a value as text.
@@ -95,9 +101,10 @@ impl Part {
         match self {
             Self::Whole => "",
             Self::Payload => "._0",
-            Self::IconSize => ".$size",
             Self::IconStroke => ".$stroke",
             Self::IconRule => ".$fill_rule",
+            Self::IconMirrored => ".$mirrored",
+            Self::FontLine => ".$line",
         }
     }
 
@@ -107,9 +114,10 @@ impl Part {
         let part = match self {
             Self::Whole => None,
             Self::Payload => case(e).and_then(|(_, parts)| parts.first()),
-            Self::IconSize => value::parts(e).get(1),
             Self::IconStroke => value::parts(e).get(3),
             Self::IconRule => value::parts(e).get(4),
+            Self::IconMirrored => value::parts(e).get(5),
+            Self::FontLine => value::parts(e).get(2),
         };
         part.map_or(e, bare)
     }
@@ -144,6 +152,10 @@ impl Reading {
                 "0" => "0deg".into(),
                 n => format!("{n}deg"),
             },
+            Format::IconDegrees => match number(float(e)).as_str() {
+                "0" => "0deg".into(),
+                n => icon_degrees(n),
+            },
             Format::Color => color(value::rgba(e)),
             Format::Word(words) => {
                 let case = case(e).map_or(0, |(case, _)| case as usize);
@@ -157,6 +169,7 @@ impl Reading {
             Format::Ligatures => ligatures(value::ligatures(e)).into(),
             Format::Columns => value::columns(e).0,
             Format::ColumnCount => value::columns(e).1.unwrap_or(1).to_string(),
+            Format::Flip => if value::boolean(e) { FLIPPED } else { "1" }.into(),
             Format::Motion => Motion::new(e).text(),
         })
     }
@@ -178,6 +191,7 @@ impl Reading {
             Format::SignedNumber | Format::Whole => v,
             Format::Count => format!("Math.min(Math.max({v},1),1e3)"),
             Format::Degrees => format!("{v}+'deg'"),
+            Format::IconDegrees => format!("'{}'", icon_degrees(&format!("'+{v}+'"))),
             Format::Color => call("hex", ""),
             Format::Word(words) => {
                 let apart = if words.iter().any(|w| w.contains(' ')) {
@@ -199,10 +213,19 @@ impl Reading {
             Format::Ligatures => format!("{v}.$ligatures?'normal':'none'"),
             Format::Columns => call("columnsText", ""),
             Format::ColumnCount => call("columnCount", ""),
+            Format::Flip => format!("{v}?'{FLIPPED}':1"),
             Format::Motion => call("motionText", ""),
         }
     }
 }
+
+/// An icon is turned first and mirrored then. A browser does it the other way round, so there it is turned the other way.
+pub(crate) fn icon_degrees(degrees: &str) -> String {
+    format!("calc(var(--flip,1)*{degrees}deg)")
+}
+
+/// -1 where the page runs from right to left.
+const FLIPPED: &str = "var(--dir,1)";
 
 const fn figures(tabular: bool) -> &'static str {
     if tabular { "tabular-nums" } else { "normal" }
@@ -276,6 +299,9 @@ impl Test {
         let e = bare(e);
         if matches!(e.kind, ExprKind::None) {
             return Some(self == Self::None);
+        }
+        if let (Some((case, _)), Self::Tag(tag)) = (value::token_in(e), self) {
+            return Some(case == u32::from(tag));
         }
         mosaic_ir::style::Constant::new(e)?;
         let stroke = || float(Part::IconStroke.of(e)) > 0.0;
@@ -357,6 +383,8 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
         | P::Sticky
         | P::Overflow
         | P::Axis
+        | P::Wrap
+        | P::TextDirection
         | P::Anchor
         | P::BorderTopStyle
         | P::BorderEndStyle
@@ -367,6 +395,7 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
         | P::Strikethrough
         | P::Selectable
         | P::HoverOnly
+        | P::Mirror
         | P::Multiline
         | P::Lazy => Kinds::Bool,
         P::Fill | P::Aspect | P::MaxLines => Kinds::Positive,
@@ -385,6 +414,7 @@ fn cases(prop: PropId) -> u8 {
         PropId::AlignSelf | PropId::Align => 11,
         PropId::Sticky => 5,
         PropId::Anchor => 15,
+        PropId::TextDirection => 2,
         _ => 3,
     }
 }

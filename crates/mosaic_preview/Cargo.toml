@@ -1,15 +1,11 @@
 [package]
 name = "mosaic_preview"
-description = "Shows a Mosaic program in a window while somebody writes it"
+description = "Runs a Mosaic program in a window or a terminal while somebody writes it: `mosaic run`"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-
-[[bin]]
-name = "mosaic-preview"
-path = "src/main.rs"
 
 [dependencies]
 mosaic_abi.workspace = true
@@ -20,8 +16,10 @@ mosaic_ir.workspace = true
 mosaic_paint = { workspace = true, features = ["png"] }
 mosaic_scene = { workspace = true, features = ["fonts"] }
 mosaic_shell = { path = "../mosaic_shell", default-features = false, features = ["wayland", "x11"] }
+mosaic_syntax.workspace = true
 mosaic_text = { workspace = true, features = ["fonts"] }
 mosaic_tools.workspace = true
+mosaic_tui = { path = "../mosaic_tui" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

@@ -227,6 +227,21 @@ component Foot {
 "##,
     ),
     error(
+        "shortcut.text",
+        "This is no text of a shortcut",
+        "A `Shortcut` has one small letter, digit or sign, and says everything else beside it: `shift: true`, `alt: true`. Without that it is Command and the letter on Apple's systems, and Control and the letter elsewhere. `Shortcut.types(\"n\")` is a letter alone, and `Shortcut.key(.f5)` a key that has a name.",
+        r#"
+component Bar {
+  Keys(shortcut: Shortcut("Ctrl+Shift+Z"))
+}
+"#,
+        r#"
+component Bar {
+  Keys(shortcut: Shortcut("z", shift: true))
+}
+"#,
+    ),
+    error(
         "route.none",
         "There is nothing to show in the `Router`",
         "`Router()` shows the view of the current route, and the app has none. Add routes, or put the view where the `Router` stands.",

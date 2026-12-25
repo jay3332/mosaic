@@ -1489,6 +1489,10 @@
           }
         },
         {
+          "match": "(?<![\\w.$])const(?=[ \\t]+func\\b)",
+          "name": "storage.modifier.mosaic"
+        },
+        {
           "match": "(?<![\\w.$])(const)[ \\t]+([\\p{L}_]\\w*)",
           "captures": {
             "1": {

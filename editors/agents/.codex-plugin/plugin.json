@@ -1,0 +1,9 @@
+{
+  "name": "mosaic",
+  "version": "0.1.0",
+  "description": "Writes, checks and shows user interfaces in Mosaic: skills, tools, and problems after each edit of a .mos file",
+  "homepage": "https://github.com/jay3332/mosaic",
+  "repository": "https://github.com/jay3332/mosaic",
+  "license": "MIT",
+  "hooks": "./hooks/codex.json"
+}

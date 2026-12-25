@@ -192,6 +192,7 @@ fn typing_goes_on_in_a_field_that_moves() {
     // It ends when the focus goes, like in a field that didn't move.
     let compose = |text: &str| Input::Compose {
         text: text.into(),
+        over: None,
         selection: None,
     };
     world.input(compose("x"));
@@ -218,6 +219,7 @@ fn a_field_loses_the_focus_in_another_window() {
     world.scene.focus(Some(node), false);
     let composed = Input::Compose {
         text: "x".into(),
+        over: None,
         selection: None,
     };
     assert!(!world.scene.input(composed, &mut world.host));

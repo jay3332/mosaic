@@ -403,6 +403,128 @@ func unknown(text: string) {
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> name.unknown 23:24 `nothing`: there is no name `nothing` here
 
+## `none` for a view that has no such state
+component Line {
+  property is_open: bool?
+  property title: string
+  Row(role: .button, label: title, expanded: is_open) { Text(title) }
+}
+func state(of: Map<string, bool>) -> Tristate = of["a"]
+func number(n: int?) -> Tristate = n
+func twice(b: bool??) -> Tristate = b
+>> type.mismatch 7:36 `n`: this is an `int?`, and a `Tristate` is expected
+>> type.optional 8:37 `b`: this is a `bool??`, which can be `none`, and a `Tristate` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
+## written lists beside `==`
+struct P { average: float?; tags: Set<string>; at: (float, int?) }
+func f(points: List<P>) -> bool = points.map(p => p.average) == [0.5, 1.5]
+func g(points: List<P>) -> bool = [0.5, none] == points.map(p => p.average)
+func h(p: P) -> bool = p.tags == ["a", "b"] && ["a"] != p.tags
+func i(p: P) -> bool = p.at == (1.5, 2) && (1, none) == p.at
+func j(all: Map<string, float?>, x: int) -> bool = all == ["a": 0.5, "b": none] && all == ["a": x]
+func k(all: List<List<float32>>?) -> bool = all == [[0.5], []]
+func l(a: string, b: string?) -> bool = (a, b) == ("a", "b") && [a, "b"] == ["c", a]
+
+## what isn't alike beside `==`
+struct Q { tags: Set<string>; at: (float, int) }
+func f(q: Q) -> bool = q.tags == [1, 2]
+func g(q: Q) -> bool = q.at == (1.5, 2, 3)
+func h(name: string) -> bool = name == ["a"]
+func i(q: Q) -> bool = q.tags == ["a": "b"]
+func j(q: Q, x: float) -> bool = q.at == (x, x)
+>> type.mismatch 2:35 `1`: this is an `int`, and a `string` is expected
+>>   2:38 `2`: here too
+>>   fix (likely): write it as a text: 2:35 `1` -> `"1"`, 2:38 `2` -> `"2"`
+>> type.operator 3:24 `q.at == (1.5, 2, 3)`: `==` can't compare a `(float, int)` with a `(float, int, int)`
+>> type.operator 4:32 `name == ["a"]`: `==` can't compare a `string` with a `List<string>`
+>> type.operator 5:24 `q.tags == ["a": "b"]`: `==` can't compare a `Set<string>` with a `Map<string, string>`
+>> type.mismatch 6:46 `x`: this is a `float`, and an `int` is expected
+>>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
+>>   fix (likely): round to the nearest whole number: 6:46 `x` -> `x.round()`
+
+## a name behind the arm for `none`
+enum Value {
+  case text(string)
+  case number(float)
+  func words() -> string = "…"
+}
+func title(value: Value?) -> string = match value {
+  case none => "nothing"
+  case text(t) => t + value.words()
+  case _ => value.words()
+}
+func guarded(value: string?) -> int = match value {
+  case none => 0
+  case _ if value.is_empty => 1
+  case value if value == "a" => 2
+  case _ => value.len
+}
+func several(value: int?) -> int {
+  let one = value
+  return match one { case none | 0 => 0  case _ => one + 1 }
+}
+component Shown {
+  property value: Value?
+  computed longer: string? = value?.words()
+  Column {
+    match value { case none => "-"  case _ => Text(value.words()) }
+    match longer { case none => "-"  case _ => Button(on click { print(longer.upper()) }) { longer } }
+  }
+}
+>> type.unknown_member 15:19 `len`: `string` has no member `len`
+>>   note: `count` is written without parentheses.
+
+## where a name can still be none
+func after(value: string?) -> int = match value {
+  case "" => value.len
+  case none => 0
+  case _ => value.len
+}
+func with_guard(value: string?, is_open: bool) -> int = match value {
+  case none if is_open => 0
+  case _ => value.len
+}
+func changed(first: string?) -> int {
+  var value = first
+  return match value { case none => 0  case _ => value.len }
+}
+component Shown {
+  state value: string? = none
+  Column {
+    match value { case none => Button(on click => value = "a") { "a" }  case _ => Text(value.upper()) }
+  }
+}
+>> type.unknown_member 2:20 `len`: `string?` has no member `len`
+>> type.unknown_member 4:19 `len`: `string` has no member `len`
+>>   note: `count` is written without parentheses.
+>> type.unknown_member 8:19 `len`: `string?` has no member `len`
+>> type.unknown_member 12:56 `len`: `string?` has no member `len`
+>> type.optional 17:94 `upper`: this is a `string?`, which can be `none` and then has no `upper`
+>>   note: `?.upper` gives `none` in that case; `?.upper ?? …` gives another value, and `if let` can do something else
+
+## variables from outside of a lambda, in code that is checked in several ways
+func made<T>(n: int) -> T? = none
+func filled(xs: List<int>, other: int) -> List<int> = xs.map(x => made(other) ?? x + other)
+
+## views in a lambda, on the right of `??`
+component Noted {
+  property note: ((int) -> View)? = none
+  property n: int?
+  let shown: ((int) -> View)? = note ?? if n == none { none } else { x => {
+    let t = "a$x"
+    Text(t, when hovered { set color = color.danger })
+  } }
+  let second = n ?? 4
+  Column {
+    if let shown = shown { shown(second) }
+    (note ?? if n == none { x => Text("none $x $second") } else { x => {
+      let t = "b$x $second"
+      Text(t)
+    } })(2)
+  }
+}
+
 ## a mistake on the right side of `??` says nothing about the left side
 func a(n: int?, on: bool) -> int = n ?? (if on { 1 })
 func b(n: int?, on: bool) -> int = n ?? (if on {} else {})
@@ -436,6 +558,34 @@ func a(p: Page2) -> int = p?.count ?? 0
 func b(p: Page2) { if let n = p?.count { print("$n") } }
 func c(p: Page2) -> int? = p?.count
 func d(p: Page2) -> string = p?.title?.upper() ?? "none"
+>> type.not_optional 2:27 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone and no `??`: 2:28 `?` -> ``, 2:35 ` ?? 0` -> ``
+>> match.always 3:27 `n`: this matches every `int`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+>> type.not_optional 3:31 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 3:32 `?` -> ``
+>> type.not_optional 4:28 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 4:29 `?` -> ``
+>> type.not_optional 5:30 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 5:31 `?` -> ``
+
+## another value for something that loads
+async func load(id: int) -> string needs { clock } { await clock.sleep(1s); return "$id" }
+component Card {
+  property id: int
+  async computed title = load(id)
+  computed first = title ?? "…"
+  computed length = (title ?? "").count
+  Text(first + " $length")
+}
+>> needs.missing 4:26 `load`: `load` needs `clock`, and the component `Card` doesn't have it
+>>   fix (certain): let `Card` use `clock`: 3:3 `` -> `consume clock\n  `
+>> type.not_optional 5:20 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
+>>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
+>>   fix (likely): take what was loaded last, or `none`: 5:25 `` -> `.value`
+>> type.not_optional 6:22 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
+>>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
+>>   fix (likely): take what was loaded last, or `none`: 6:27 `` -> `.value`
 
 ## `??` after a comparison
 func below(target: float?, warm: float) -> bool = warm < target ?? 0.0
@@ -447,3 +597,15 @@ func same(name: string?) -> bool = "Ana" == name ?? ""
 >>   fix (certain): replace `none` first: 2:75 `` -> `(`, 2:88 `` -> `)`
 >> type.not_optional 3:36 `"Ana" == name`: `??` takes all of this as the value that may be `none`, and it is a `bool`
 >>   fix (likely): replace `none` first: 3:45 `` -> `(`, 3:55 `` -> `)`
+
+## the largest item of a list that may be empty
+struct Line2 { id: int  price: float }
+func next(lines: List<Line2>) -> int = (lines.map(l => l.id).max() ?? 0) + 1
+func cheapest(prices: List<float>) -> float = prices.min() ?? 0.0
+func right(prices: List<float>) -> float = prices.min_by(p => p) ?? prices.max()
+>> type.not_optional 2:41 `lines.map(l => l.id).max()`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   note: `max()` stops the program if the list is empty, and `max_by(x => x)` is `none` then
+>>   fix (certain): use `.max_by(x => x)`: 2:61 `.max()` -> `.max_by(x => x)`
+>> type.not_optional 3:47 `prices.min()`: this is a `float`, which is never `none`, so `??` has nothing to replace
+>>   note: `min()` stops the program if the list is empty, and `min_by(x => x)` is `none` then
+>>   fix (certain): use `.min_by(x => x)`: 3:53 `.min()` -> `.min_by(x => x)`

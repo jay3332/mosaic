@@ -26,6 +26,7 @@ std::process::exit(report.exit().code().into());
 | `watch` | Waiting for changes |
 | `stage` | `Stage`: a component or a whole app that runs without a window, for everything that shows or uses a program |
 | `test` | Running the `test` blocks of a package, and saying what a failed one has seen |
+| `prove` | What `spec` blocks and kernels say, and whether that is so |
 | `fix` | Making the fixes that are certain, until none is left |
 | `format` | Formatting files and texts |
 | `declarations` | What a file declares, with signatures and doc comments |
@@ -34,8 +35,8 @@ std::process::exit(report.exit().code().into());
 | `icons` | Finding icons by meaning |
 | `explain` | What codes of messages mean |
 | `doctor` | What is installed, and how to get what is missing |
-| `new` | Making packages, from `templates/` |
-| `run` | Running a program with the interpreter and following its files. `run/terminal.rs` is the host in a terminal, `run/system/` the services of the system for a program that isn't compiled, `run/sheet.rs` the message over a program that has problems, `run/watchdog.rs` stops one that never ends |
+| `new` | Making packages, from `templates/`. Names for imports and components come from the name of the folder, and never collide with a name that the template uses |
+| `run` | What a program has while somebody writes it; the command itself is [`mosaic_preview`](../mosaic_preview). `run/system/` has the services of the system for a program that isn't compiled, `run/page/` shows one in a browser, and `run/watchdog.rs` stops one that never ends: after so much time of its own, where the system says how long it has computed, so that a busy machine isn't taken for an endless program |
 
 ## How it works
 
@@ -44,7 +45,7 @@ program and are parsed when they are needed; files that didn't change aren't par
 
 **Fixing** happens in rounds: errors first, and warnings only in files without errors, because what looks unused may be needed by a line that
 isn't right yet. Fixes that overlap wait for the next round. A fix is taken back when a file could be parsed before and can't be after it.
-Files of packages from repositories are never changed.
+Files of packages from repositories are never changed. `FixReport::limit` says how many are listed; the rest is counted.
 
 **Watching** compares times and sizes of files a few times per second. That works on every system, in containers and on network folders. A
 change counts when nothing else has changed for a moment, so saving many files at once gives one answer.
@@ -55,7 +56,8 @@ is, under a sheet with the first problem, which Escape closes. What a program pr
 is in a folder of its own, or in that of `MOSAIC_DATA`.
 
 **Docs.** Examples come from the programs in `examples/`, then from the package that is open, then from the library itself. Components have
-theirs in `src/docs/gallery.mos`, which a test checks. Add one there for each new component: another test fails without it.
+theirs in `src/docs/gallery.mos`, which a test checks. Add one there for each new component: another test fails without it. An example shows the thing itself: a method is looked for as `.name(`, and a field
+as an argument of its own type or after a value, because a word alone also stands for other things.
 
 **Showing.** `stage::open` finds what is meant, `Surroundings` say what is around it, and a `Stage` runs it. Only the part of the library is
 checked that the program uses. The workspace keeps the checked program, so another component, size or theme takes only what it takes to start.

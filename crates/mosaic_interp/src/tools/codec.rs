@@ -89,18 +89,21 @@ fn read_size(json: &Json) -> Option<Size> {
 }
 
 fn look(look: Look) -> Json {
-    list([look.dark, look.reduced_motion, look.rtl].map(Json::from))
+    let rtl = look.rtl.map_or(Json::Null, Json::from);
+    let (dark, reduced_motion) = (look.dark.into(), look.reduced_motion.into());
+    list([dark, reduced_motion, rtl, look.can_hover.into()])
 }
 
 fn read_look(json: &Json) -> Option<Look> {
-    match all(json, Json::as_bool)?[..] {
-        [dark, reduced_motion, rtl] => Some(Look {
-            dark,
-            reduced_motion,
-            rtl,
-        }),
-        _ => None,
-    }
+    let [dark, reduced_motion, rtl, can_hover] = json.as_arr()? else {
+        return None;
+    };
+    Some(Look {
+        dark: dark.as_bool()?,
+        reduced_motion: reduced_motion.as_bool()?,
+        rtl: rtl.as_bool(),
+        can_hover: can_hover.as_bool()?,
+    })
 }
 
 fn given(given: &Given) -> Json {
@@ -220,6 +223,7 @@ fn action(action: &Action) -> Json {
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Wait(ms) => list(["wait".into(), num(*ms)]),
         Action::Resize(size) => list(["resize".into(), self::size(*size)]),
+        Action::Back => list(["back".into()]),
         Action::Set(name, value) => list(["set".into(), name.as_str().into(), given(value)]),
     }
 }
@@ -243,6 +247,7 @@ fn read_action(json: &Json) -> Option<Action> {
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("wait", [ms]) => Action::Wait(read_num(ms)?),
         ("resize", [size]) => Action::Resize(read_size(size)?),
+        ("back", []) => Action::Back,
         ("set", [name, value]) => Action::Set(string(name)?, read_given(value)?),
         _ => return None,
     })

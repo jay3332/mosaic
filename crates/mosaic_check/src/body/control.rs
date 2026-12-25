@@ -2,7 +2,8 @@
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, BlockId, Code, Conversion, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable,
+    Arm, BlockId, CellKind, Code, Conversion, Expr, ExprKind, Pattern, PatternVar, Stmt, StmtKind,
+    Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -11,8 +12,10 @@ use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
 use super::proof::is_constant;
 use super::{Body, LocalName, Part, VarKind, Want};
+use crate::index::DefinitionId;
 use crate::patterns;
 use crate::refine::Facts;
+use crate::text::has_word;
 
 /// A block that runs only sometimes, with what is known when it does.
 pub(super) struct Branch<'a> {
@@ -29,6 +32,25 @@ pub(super) struct Head<'a> {
     pub guard: Option<Code>,
     pub branch: Branch<'a>,
     span: Span,
+}
+
+/// A name for an optional, with the type of what it holds.
+#[derive(Clone, Copy)]
+struct Opened {
+    name: Symbol,
+    /// Where the `match` says it.
+    span: Span,
+    ty: TyId,
+    def: DefinitionId,
+}
+
+/// Whether a pattern matches `none`, and with it all that an optional is without a value.
+fn takes_none(pattern: &Pattern) -> bool {
+    match pattern {
+        Pattern::None => true,
+        Pattern::Or(all) => all.iter().any(takes_none),
+        _ => false,
+    }
 }
 
 /// The end of a branch: what is known there, unless it can't be reached.
@@ -525,6 +547,7 @@ impl<'a> Body<'_, 'a> {
         };
         let (values, ty) = self.branch_values(&[then, otherwise], before, want);
         self.after_test(i, reported);
+        self.lanes_chosen(i, or_else, span, reported);
         if ty == TypeTable::ERROR {
             return self.error(span);
         }
@@ -613,9 +636,9 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         bodies: impl FnOnce(&mut Self, &[Branch<'a>], Facts) -> (Vec<Expr>, TyId),
     ) -> Expr {
-        let value = self.value(&m.value, None);
+        let mut value = self.value(&m.value, None);
         let before = self.flow.fork();
-        let (heads, is_complete) = self.heads(m, &value, span, None);
+        let (heads, is_complete) = self.heads(m, &mut value, span, None);
         let (patterns, branches): (Vec<_>, Vec<_>) = heads
             .into_iter()
             .map(|h| ((h.pattern, h.guard, h.span), h.branch))
@@ -646,11 +669,11 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Patterns and guards of all arms, and whether every value has an arm. In views, each arm has a block, and its names are
-    /// cells there.
+    /// cells there. The patterns are for `value` as it is afterwards.
     pub(super) fn heads(
         &mut self,
         m: &'a ast::Match,
-        value: &Expr,
+        value: &mut Expr,
         span: Span,
         blocks: Option<&[BlockId]>,
     ) -> (Vec<Head<'a>>, bool) {
@@ -658,6 +681,9 @@ impl<'a> Body<'_, 'a> {
         let mut heads = Vec::with_capacity(m.arms.len());
         let mut arms = Vec::with_capacity(m.arms.len());
         let mut all_right = true;
+        let opened = self.opened_name(&m.value, value);
+        let mut is_some = false;
+        let mut present = Vec::new();
         for (i, arm) in m.arms.iter().enumerate() {
             // What the arms before don't match.
             let rest = self.flow.fork();
@@ -666,9 +692,17 @@ impl<'a> Body<'_, 'a> {
             let reported = self.c.diagnostics.len();
             self.binding = blocks.map(|b| b[i]);
             let Lowered { ir, pat, .. } = self.pattern(&arm.pattern, ty, true, Role::Arm);
-            self.binding = None;
             all_right &= self.c.diagnostics.len() == reported;
             self.matched(value, &ir, true);
+            if is_some
+                && let Some(opened) = opened
+                && let Some(var) = self.name_in_arm(opened, arm, from)
+            {
+                let whole = Pattern::Some(Box::new(Pattern::Bind(var)));
+                self.matched(value, &whole, false);
+                present.push((i, whole));
+            }
+            self.binding = None;
             let guard = arm.guard.as_ref().map(|guard| match blocks {
                 Some(blocks) => self.guard_of_view(guard, blocks[i]),
                 None => {
@@ -682,6 +716,7 @@ impl<'a> Body<'_, 'a> {
             let facts = self.flow.back(rest);
             if guard.is_none() {
                 self.not_matched(value, &ir);
+                is_some |= takes_none(&ir);
             }
             arms.push(patterns::Arm {
                 pattern: pat,
@@ -698,6 +733,7 @@ impl<'a> Body<'_, 'a> {
                 span: arm.span,
             });
         }
+        self.bind_present(value, &mut heads, present);
         // A wrong pattern could match anything, so nothing can be said about the others.
         if !all_right || self.c.has_error(ty) || ty == TypeTable::NEVER {
             return (heads, all_right);
@@ -717,6 +753,82 @@ impl<'a> Body<'_, 'a> {
         }
         self.missing_arms(m, &coverage, ty, span, blocks.is_some());
         (heads, false)
+    }
+
+    /// The name that a `match` is about, if it is for an optional that can't change: behind the arm for `none` it has a value.
+    fn opened_name(&mut self, written: &ast::Expr, value: &Expr) -> Option<Opened> {
+        let ast::ExprKind::Name(name) = written.kind else {
+            return None;
+        };
+        let Ty::Optional(ty) = *self.c.kind(value.ty) else {
+            return None;
+        };
+        let var = self.names.iter().rev().find(|(n, _)| *n == name);
+        let is_fixed = match (&value.kind, var) {
+            (_, Some((_, LocalName::Var(var)))) => !self.vars[*var].kind.is_mutable(),
+            (ExprKind::Cell(cell), None) => {
+                let comp = self.comp()?;
+                match self.c.program.comps[comp].cells[*cell].kind {
+                    // Behind `bind`, a property is what the parent gave, with its type.
+                    CellKind::Prop => {
+                        self.inside.is_none() || self.event_of_property(*cell).is_none()
+                    }
+                    CellKind::Computed(_) | CellKind::LastValue(_) => true,
+                    _ => false,
+                }
+            }
+            _ => false,
+        };
+        let refers = self.c.index.references.iter().rev();
+        let def = refers.copied().find(|(span, _)| *span == written.span)?.1;
+        is_fixed.then_some(Opened {
+            name,
+            span: written.span,
+            ty,
+            def,
+        })
+    }
+
+    /// Gives an arm behind the one for `none` the value under the same name, unless the arm has no use for it or a name of
+    /// its own that is the same.
+    fn name_in_arm(&mut self, opened: Opened, arm: &ast::Arm, from: usize) -> Option<PatternVar> {
+        let is_taken = self.names[from..].iter().any(|(n, _)| *n == opened.name);
+        if is_taken || !has_word(self.c.text(arm.span), opened.name.as_str()) {
+            return None;
+        }
+        Some(self.bind_again(opened.name, opened.span, opened.ty, opened.def))
+    }
+
+    /// Lets arms set the names that stand for the value itself. An arm that takes everything does it with its own pattern. For
+    /// the others, the value is there twice.
+    fn bind_present(
+        &mut self,
+        value: &mut Expr,
+        heads: &mut [Head<'a>],
+        present: Vec<(usize, Pattern)>,
+    ) {
+        if present.is_empty() {
+            return;
+        }
+        if present
+            .iter()
+            .all(|(i, _)| matches!(heads[*i].pattern, Pattern::Any))
+        {
+            for (i, whole) in present {
+                heads[i].pattern = whole;
+            }
+            return;
+        }
+        let ty = self.c.ty(Ty::Tuple(vec![value.ty, value.ty]));
+        let both = ExprKind::Tuple(vec![value.clone(), value.clone()]);
+        *value = Expr::new(both, ty, value.span);
+        let mut present = present.into_iter().peekable();
+        for (i, head) in heads.iter_mut().enumerate() {
+            let whole = present.next_if(|(at, _)| *at == i);
+            let whole = whole.map_or(Pattern::Any, |(_, whole)| whole);
+            let own = std::mem::replace(&mut head.pattern, Pattern::Any);
+            head.pattern = Pattern::Tuple(vec![own, whole]);
+        }
     }
 
     /// An arm or alternative that nothing gets to. If the arms before it are as they are meant, it can go.

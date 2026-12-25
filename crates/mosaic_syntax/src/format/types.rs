@@ -41,13 +41,22 @@ impl<'a> Walker<'a> {
             TypeKind::Func {
                 is_async,
                 params,
+                names,
                 ret,
             } => {
                 if *is_async {
                     self.tok(T::Async);
                     self.space();
                 }
-                self.list(T::LParen, T::RParen, params, Self::ty);
+                let mut names = names.iter();
+                self.list(T::LParen, T::RParen, params, |w, ty| {
+                    if let Some(Some(_)) = names.next() {
+                        w.any();
+                        w.tok(T::Colon);
+                        w.space();
+                    }
+                    w.ty(ty);
+                });
                 self.space();
                 self.tok(T::Arrow);
                 self.space();
@@ -223,7 +232,14 @@ impl<'a> Walker<'a> {
 
     /// The words before `func` or `computed`, in the order of the fields of [`Func`].
     pub fn modifiers(&mut self) {
-        const ORDER: [T; 5] = [T::Async, T::Static, T::Mutating, T::Pure, T::Intrinsic];
+        const ORDER: [T; 6] = [
+            T::Async,
+            T::Static,
+            T::Const,
+            T::Mutating,
+            T::Pure,
+            T::Intrinsic,
+        ];
         let rank = |kind: T| ORDER.iter().position(|k| *k == kind);
         let mut count = 0;
         let mut sorted = true;

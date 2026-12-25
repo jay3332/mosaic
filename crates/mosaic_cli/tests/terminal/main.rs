@@ -15,6 +15,7 @@ mod play;
 #[path = "../../../mosaic_tui/tests/terminal/random.rs"]
 mod random;
 mod running;
+mod runs;
 #[path = "../../../mosaic_tui/tests/terminal/session.rs"]
 mod session;
 mod stage;

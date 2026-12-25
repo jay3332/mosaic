@@ -13,6 +13,11 @@ impl Views<'_, '_> {
     /// The value of a token for code that has `around` around it.
     pub(super) fn token(&self, fun: &mut Fun<'_, '_>, token: TokenId, around: &str) -> Val {
         fun.need(Item::Token(token));
+        self.token_value(token, around)
+    }
+
+    /// The same for somebody who needs the token already.
+    pub(super) fn token_value(&self, token: TokenId, around: &str) -> Val {
         let own = if self
             .cx
             .layouts

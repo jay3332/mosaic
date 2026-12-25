@@ -4,7 +4,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_base::Symbol;
-use mosaic_ir::{CellId, CellKind, ThemeId, TyId};
+use mosaic_ir::stacks::{PileId, Window};
+use mosaic_ir::{CellId, CellKind, TyId};
 use mosaic_solver::{Formula, Term};
 
 use super::{Cells, Leaf, Machine, Origin};
@@ -95,6 +96,10 @@ impl Machine<'_> {
             }
             CellKind::SelfWidth => Value::Num(self.instance_size(&instance, true)),
             CellKind::SelfHeight => Value::Num(self.instance_size(&instance, false)),
+            CellKind::SelfIs(_) => {
+                self.changing.push((home.clone(), id));
+                self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
+            }
             CellKind::Environment(name) => self.environment_cell(*name, cell.ty),
             CellKind::Service(service, index) => self.service_cell(*service, *index),
             CellKind::State(_) | CellKind::Async { .. } | CellKind::LastValue(_) => {
@@ -148,32 +153,34 @@ impl Machine<'_> {
         value
     }
 
-    /// The themes that may be in use.
-    pub fn themes(&mut self) -> Rc<Vec<(Formula, ThemeId)>> {
+    /// The themes that a window may have.
+    pub fn themes(&mut self) -> Rc<Vec<(Formula, PileId)>> {
         if self.environment.themes.is_empty() {
-            let mut all: Vec<ThemeId> = match &self.program.app {
-                Some(app) => vec![app.theme, app.dark_theme],
+            let window = |is_dark| self.stacks.window(Window::new(false, is_dark));
+            let mut all: Vec<PileId> = match &self.program.app {
+                Some(_) => vec![window(false), window(true)],
                 None => {
                     // Their sizes are cells of a terminal, so only an app for terminals has them.
                     let all = self.program.themes.iter_enumerated();
                     let all = all.filter(|(_, theme)| {
                         theme.name != "TerminalTheme" && theme.name != "TerminalThemeDark"
                     });
-                    all.map(|(id, _)| id).collect()
+                    let pile = |id| self.stacks.on(window(false), id, None);
+                    all.map(|(id, _)| pile(id)).collect()
                 }
             };
             all.dedup();
             let mut left = Formula::TRUE;
             let mut themes = Vec::new();
-            for theme in all.iter().skip(1) {
-                let name = self.program.themes[*theme].name;
+            for pile in all.iter().skip(1) {
+                let name = self.stacks.name(self.program, *pile);
                 let bool = mosaic_ir::TypeTable::BOOL;
                 let value = self.outside_value(&format!("theme {name}"), bool);
                 let this = self.truth(&value);
-                themes.push((left.clone() & &this, *theme));
+                themes.push((left.clone() & &this, *pile));
                 left = left & !this;
             }
-            themes.extend(all.first().map(|theme| (left, *theme)));
+            themes.extend(all.first().map(|pile| (left, *pile)));
             self.environment.themes = Rc::new(themes);
         }
         self.environment.themes.clone()

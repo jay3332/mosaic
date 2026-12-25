@@ -1,6 +1,6 @@
 //! Calls of everything that can be called.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
@@ -76,6 +76,7 @@ impl<'a> Body<'_, 'a> {
             Target::Error => {
                 let marks = self.c.diagnostics.len();
                 self.quietly(given);
+                self.called_on_first(given);
                 let goes_on = self.frames.last().and_then(|f| f.goes_on);
                 if goes_on.is_some_and(|name| is_inside(name, given.span)) {
                     // Names of the line above aren't known in itself.
@@ -192,7 +193,7 @@ impl<'a> Body<'_, 'a> {
                 self.no_arguments("reload", given);
                 self.reload(cell, given.span)
             }
-            Target::Over(kernel, value) => self.call_over(kernel, *value, given),
+            Target::Over(kernel, value) => self.call_over(kernel, *value, given, want),
             Target::Relation(value, name) => self.call_relation(*value, name, given),
             Target::NotAValue(crate::decl::Def::Service(id))
                 if self.c.services[id].made.is_some() =>
@@ -269,7 +270,7 @@ impl<'a> Body<'_, 'a> {
             is_async: false,
         };
         let callee = Callee {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -344,6 +345,9 @@ impl<'a> Body<'_, 'a> {
             return Expr::new(ExprKind::Error, called.ret, given.span);
         }
         self.called(func, given);
+        if callee.sig.name == "types" {
+            self.shortcut_given(called.ret, given);
+        }
         self.finish_call(func, this, called, &callee.sig, given)
     }
 
@@ -572,7 +576,7 @@ impl<'a> Body<'_, 'a> {
             is_async,
         };
         let callee = Callee {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -653,6 +657,7 @@ impl<'a> Body<'_, 'a> {
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);
+        self.shortcut_given(called.ret, given);
         let expr = Expr::new(ExprKind::Struct(called.values), called.ret, given.span);
         after(called.before, expr)
     }
@@ -686,7 +691,7 @@ impl<'a> Body<'_, 'a> {
                     });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
-                    sig = Rc::new(Sig {
+                    sig = Arc::new(Sig {
                         name: sig.name,
                         generics: sig.generics.clone(),
                         params: params.map(|(p, _)| p.clone()).collect(),
@@ -778,7 +783,7 @@ impl<'a> Body<'_, 'a> {
             })
             .collect();
         let callee = Callee {
-            sig: Rc::new(Sig {
+            sig: Arc::new(Sig {
                 name: sym().with,
                 generics: Vec::new(),
                 params,

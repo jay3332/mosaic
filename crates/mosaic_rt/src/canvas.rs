@@ -22,7 +22,7 @@ pub(crate) fn with<R>(canvas: &mut scene::Canvas<'_>, f: impl FnOnce(*mut Canvas
 
 /// # Safety
 /// `c` was given to the `draw` that runs.
-unsafe fn on<'a>(c: *mut Canvas) -> &'a mut scene::Canvas<'static> {
+pub(crate) unsafe fn on<'a>(c: *mut Canvas) -> &'a mut scene::Canvas<'static> {
     // SAFETY: the caller promises it.
     unsafe { &mut *(*c).0 }
 }

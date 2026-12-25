@@ -7,6 +7,7 @@ use mosaic_ir::FuncId;
 
 use super::Runtime;
 use super::time::Timer;
+use super::turns::Begun;
 use crate::code::Chunk;
 use crate::context::{Cx, Outside};
 use crate::instance::Scope;
@@ -301,6 +302,10 @@ impl Runtime {
                 state.known = value;
                 state.run.take()
             };
+            self.begun = Some(Begun {
+                what: "this `watch` starts again and again, because what it changes leads back to what it watches",
+                at: watch.span,
+            });
             self.work()?;
             started = true;
             self.now.begin_code();
@@ -343,6 +348,10 @@ impl Runtime {
         let mut started = false;
         for at in 0..scope.plan.loads.len() {
             if self.load_is_due(scope, at)? {
+                self.begun = Some(Begun {
+                    what: "this `async computed` starts again and again, because what it leads to changes what it uses",
+                    at: scope.plan.loads[at].span,
+                });
                 self.work()?;
                 started = true;
                 self.now.begin_code();

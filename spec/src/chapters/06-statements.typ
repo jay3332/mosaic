@@ -76,7 +76,7 @@ Every name gets a value where it is declared, so there is no variable without on
 
 *`let p = e else { … }`* allows a pattern that doesn't match every value. An optional is opened, as in `if let`: after `let user = session.user else { return }`, `user` is the value inside. If the pattern doesn't match, the block runs, and it must always leave. The names of `p` can't be used in it.
 
-#error-rule("name.unused", severity: "warning")[Nothing uses a name that is given by `let`, `var`, a pattern or a parameter of a lambda, a state, computed value or function of a component, or a function of a `layout` or `draw`. `_` takes the place of a value that isn't needed. In a package that has an `app` and that no other package depends on, this also counts for each declaration, for a property with a default that no call gives, and for a token of a theme that is only given a value. In others, it counts for each declaration without `export` in a module that exports something. Both are only reported when the program has no errors.]
+#error-rule("name.unused", severity: "warning")[Nothing uses a name that is given by `let`, `var`, a pattern or a parameter of a lambda, a state, computed value or function of a component, or a function of a `layout` or `draw`. `_` takes the place of a value that isn't needed. An arm `case x` for the value in an optional can only have it behind an arm for `none`, because `_` matches `none`, too. In a package that has an `app` and that no other package depends on, this also counts for each declaration, for a property with a default that no call gives, and for a token of a theme that is only given a value. In others, it counts for each declaration without `export` in a module that exports something. Both are only reported when the program has no errors.]
 #error-rule("statement.else_continues")[The end of the block after `else` of a `let` can be reached.]
 
 == Assignment <statements-assignment>
@@ -253,10 +253,13 @@ A body with `=` is one expression, which must fit the result type. If the result
   table.header[Modifier][Allowed for functions of][Not together with],
   [`async`], [modules, types, traits, components, services], [`mutating`],
   [`static`], [types, `extend`s, traits], [`mutating`],
-  [`mutating`], [types, `extend`s, traits], [`async`, `static`, and `needs`],
+  [`const`], [modules, themes, types, `extend`s], [`async`, `mutating`, and `needs`],
+  [`mutating`], [types, `extend`s, traits], [`async`, `static`, `const`, and `needs`],
   [`pure`], [`extern` blocks], [`async` and `needs`],
   [`intrinsic`], [the standard library], [a body],
 )
+
+#Sec("expressions-const-calls") says what `const` does.
 
 A function has a body, except in a trait, a service or an `extern` block, and with `intrinsic`. A function without a body in a service must be given by every implementation (#sec("async-services")).
 
@@ -294,6 +297,7 @@ Code is _pure_ if it has no effects. Its value then depends only on the names in
 
 - A function of a module or of a type must be pure, unless it declares `needs`. `needs { a, b }` allows it to use the services and contexts `a` and `b`, and to have effects. `needs { }` allows effects without a service.
 - A function of a component or a service may have effects.
+- A function of a service without a body has effects if it gives no value, is `async`, or declares `needs`. Otherwise it has none, and may stand in pure code.
 - Whether a function that may have effects has any is found by following its calls. All calls in its text count, also those that would never run.
 - A function of a trait without a body, called on a type parameter, counts as having all effects if it has `needs`, and as pure otherwise. An implementation has the same `needs`.
 - A function that implements one of a service may have effects only if the one of the service has.
@@ -313,11 +317,13 @@ A service that is used without any declaration is the error #code-ref("context.n
 Whoever calls a function value doesn't know which function it is. So the type says whether it can have effects: calling an #t("action")[action] always counts as an effect, and calling any other function value never does. For this to be true, a value of any other function type must be pure:
 
 - A lambda or a named function with effects fits only a type of actions. If the type is that of a parameter or field, its form in the declaration counts, before type arguments are put in: `() -> T` isn't a type of actions, also if `T` is `void` in a call. If a type argument makes a type of functions with a `Canvas` out of a type of actions in the result of a call, as `Canvas` does with `() -> (T) -> void`, the call is wrong.
-- There is one exception. A lambda with effects may be written directly as an argument for a parameter with any function type, if the function that is called is pure, and its result type, with the type arguments put in, contains neither a function type nor `View`. Such a call has the effects of the lambda.
+- There are two exceptions, for a lambda that is written directly as an argument for a parameter with any function type, if the result type of the function that is called, with the type arguments put in, contains neither a function type nor `View`:
+  - If that function is pure, the lambda may have effects. Such a call has the effects of the lambda.
+  - If that function is foreign and not pure, the lambda may call foreign functions without `needs`, also through other functions, and have no other effects. This is how it reads what a library passes to it: `sum_by(rows, row => size(row))`.
 
-The exception is safe because a pure function can use the lambda only while it runs.
+The first is safe because a pure function can use the lambda only while it runs. The second is, because the call is an effect itself, and foreign code that calls the lambda later is stopped (#sec("interop-functions")).
 
-#error-rule("effect.hidden")[A function with effects is used where neither of the two rules allows it.]
+#error-rule("effect.hidden")[A function with effects is used where none of these rules allows it.]
 
 Making an action in pure code is allowed. This is how a view says what happens later: `Command(title: "Reply", run: () => reply(letter))`.
 

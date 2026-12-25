@@ -33,7 +33,8 @@ notification: 1
 share: 0
 chosen: 0
 > wait 40
-frame: 1
+frame: 16
+frame after it: 16
 get: 200
   header: yes, no
   body: Grüße

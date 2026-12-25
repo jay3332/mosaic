@@ -15,8 +15,8 @@ Constants are evaluated while compiling, also those that nothing uses, with two 
 - A constant that needs a foreign function is evaluated at its first use while the program runs, and only once.
 - An implementation may give up on an evaluation after 10 million calls and rounds of loops. The constant is then evaluated at its first use too.
 
-#error-rule("const.stops")[A constant expression that is evaluated while compiling stops, for example by an overflow or by `panic`.]
-#error-rule("const.not_pure")[A constant expression has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
+#error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
+#error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
 #error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
 
 ```mosaic-part
@@ -27,6 +27,28 @@ const b: int = a - 1
 ```
 
 #limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
+
+=== Calls that are computed while compiling <expressions-const-calls>
+
+A function with the modifier `const` asks for its calls to be constant expressions wherever they can. This holds for a call that names it directly, outside of a constant, if
+
+- every argument, also the value in front of the dot, is made only of literals, constants, operators, lambdas and calls without effects, and none of them needs something from around the call: a variable, a parameter, a property, a state, a context, a service, a token, or `await`, `?` or `return`;
+- no type in it depends on a type parameter of the code around it.
+
+Such a call is evaluated while compiling and only once, as if a constant with it stood in its place. If it stops, that is an error where the call stands, also in code that would never run. A call that isn't like this runs when the program gets there, and so does one that takes more work than a constant may, or whose value is too large to be written into the program.
+The value is the same in all cases.
+
+A `const` function must have a body that a constant expression could use: without effects, `needs`, `print` and tokens. It is a function of a module, a theme or a type, and neither `async` nor `mutating`.
+
+```mosaic-part
+const func share(of: int) -> int = 100 / of
+
+func a() -> int = share(3)         // 33 is in the program
+func b() -> int = share(0)         // error const.stops: divides by zero
+func c(n: int) -> int = share(n)   // runs, and stops for 0
+```
+
+#choice[How large a value may be to be written into the program.]
 
 == Order of evaluation <expressions-order>
 
@@ -292,7 +314,7 @@ No other struct has operators, and none can be declared.
   $Gamma tack a code("==") b => code("bool")$,
 )
 
-In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first.
+In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first. A list, a map or a tuple that is written out takes on the type of the other side in the same way, if that is a list or a set, a map, or a tuple with as many parts, or an optional one of these. If both sides are written out and not flexible, this is the type of the left one.
 
 #table(
   columns: (auto, 1fr),
@@ -507,6 +529,7 @@ The names of the pattern can be used in the guard and the body. The type of a `m
 After `=>`, an expression is the value. A block gives the value of its last expression, not that of a `return`.
 
 If the type of `e` is an optional $T#code("?")$, the match _opens_ it: `none` matches `none`, `_` matches everything, and every other pattern is for the value inside, with the type $T$. This is only so for the pattern of the arm as a whole and the alternatives in it, not for patterns inside of it.
+If `e` is just a name, and nothing can be assigned to it, then behind an arm for `none` without a guard the same name stands for the value inside, with the type $T$, in guards and bodies. This holds for parameters, names of `let` and of patterns, a `computed`, and a property that has no event for its changes, but not for a `var` or `state`.
 
 #example[
 ```mosaic
@@ -516,6 +539,11 @@ func label(count: int?) -> string = match count {
   case 1..9 => "A few"
   case n if n < 0 => "Impossible"
   case n => "$n"
+}
+func title(name: string?) -> string = match name {
+  case none => "No name"
+  case "" => "Empty"
+  case _ => name.upper()                // `name` is a `string` here
 }
 ```
 `n` is an `int`.]

@@ -7,6 +7,7 @@ use mosaic_syntax::token::TokenKind;
 
 use crate::protocol::{Reply, text_edit};
 use crate::question::Question;
+use crate::walk::{Node, around};
 
 /// Texts that differ in more lines than this are replaced as a whole, which takes less time than looking for the
 /// shortest way.
@@ -47,10 +48,10 @@ pub fn on_type(question: &Question) -> Reply {
             let line = question.source().line_index(closing.start);
             let last =
                 question.source().line_start(line) + question.source().line_text(line).len() as u32;
-            let open = opening(question, closing.start).unwrap_or(closing.start);
+            let begin = beginning(question, closing);
             let first = question
                 .source()
-                .line_start(question.source().line_index(open));
+                .line_start(question.source().line_index(begin));
             let all = one(question, Some(edit));
             let keep = |json: &Json| {
                 let span = json
@@ -67,22 +68,12 @@ pub fn on_type(question: &Question) -> Reply {
     }
 }
 
-/// Where the brace is that one at a position closes.
-fn opening(question: &Question, closing: u32) -> Option<u32> {
-    let tokens = question.parsed().tokens.iter();
-    let before: Vec<_> = tokens
-        .take_while(|token| token.span.start < closing)
-        .collect();
-    let mut depth = 0;
-    for token in before.iter().rev() {
-        match token.kind {
-            TokenKind::RBrace => depth += 1,
-            TokenKind::LBrace if depth == 0 => return Some(token.span.start),
-            TokenKind::LBrace => depth -= 1,
-            _ => {}
-        }
-    }
-    None
+/// Where something begins that ends with a brace: a view, a loop, or an `if` with all that is before its last `else`.
+fn beginning(question: &Question, closing: Span) -> u32 {
+    let path = around(&question.parsed().module, closing);
+    let ending = path.iter().filter_map(Node::span);
+    let ending = ending.filter(|span| span.end == closing.end);
+    ending.map(|span| span.start).min().unwrap_or(closing.start)
 }
 
 fn one(question: &Question, edit: Option<mosaic_base::Edit>) -> Json {

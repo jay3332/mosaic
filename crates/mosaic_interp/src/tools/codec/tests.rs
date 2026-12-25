@@ -71,11 +71,18 @@ fn input_can_be_read_again() {
         Input::Text(name.clone()),
         Input::Compose {
             text: name.clone(),
+            over: Some((0, 5)),
             selection: Some((1, 2)),
         },
         Input::Compose {
             text: Str::new(""),
+            over: None,
             selection: None,
+        },
+        Input::Replace {
+            from: 1,
+            to: 2,
+            text: name.clone(),
         },
         Input::Select(3, 4),
         Input::WindowFocus(false),

@@ -64,6 +64,9 @@ pub struct Scene {
     inside: Vec<CompId>,
 }
 
+/// The call of a component, the scope around it and the locals there.
+pub type Made = (Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>);
+
 /// An instance of a component in the view.
 #[derive(Clone, Debug)]
 pub struct Shown {
@@ -71,8 +74,8 @@ pub struct Shown {
     pub scope: Scope,
     /// When it is there.
     pub there: Formula,
-    /// How it was made: the call, the scope around it and the locals there. `None` for the component that is looked at.
-    pub made: Option<(Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>)>,
+    /// How it was made. `None` for the component that is looked at.
+    pub made: Option<Made>,
     /// How many nodes there were before it.
     pub nodes_before: usize,
 }
@@ -847,9 +850,13 @@ impl Machine<'_> {
                 holds
             }
             StyleCond::Dark => self.on_screen(at, |m| m.dark_at(None)),
-            StyleCond::ReducedMotion => {
+            StyleCond::ReducedMotion | StyleCond::CanHover => {
+                let name = match cond {
+                    StyleCond::CanHover => "can_hover",
+                    _ => "reduced_motion",
+                };
                 let ty = mosaic_ir::TypeTable::BOOL;
-                let value = self.environment_cell(mosaic_base::Symbol::new("reduced_motion"), ty);
+                let value = self.environment_cell(mosaic_base::Symbol::new(name), ty);
                 self.truth(&value)
             }
             StyleCond::SelfWidth(from, below) => {

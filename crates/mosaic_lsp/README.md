@@ -22,10 +22,10 @@ large stack, because syntax trees can be deep.
 | `analysis` | What checking has found out, and the thread that checks whole packages |
 | `diagnostics` | Problems, and only those that the editor doesn't know yet |
 | `completion` | `place`: what can stand at the cursor, from the tokens around it. `next`: what a line that has begun goes on with. `values`: names that the checker knows. `words`: words of the language. `imports`: other modules. `entry`: one line of the list |
-| `hover`, `signature`, `hints`, `tokens` | What helps with reading |
+| `hover`, `signature`, `hints`, `tokens` | What helps with reading. Words of the language are explained with the entries of `mosaic_tools::docs` |
 | `declared`, `facts`, `pictures`, `theme` | Signatures and documentation, what `spec` can ask about, squares of colors and pictures of icons, the colors of tokens |
 | `definition`, `references`, `highlight`, `rename`, `symbols`, `fuzzy` | From names to places |
-| `actions` | Fixes, imports, types, containers around views |
+| `actions` | Fixes, imports, types, containers around one or several views |
 | `folding`, `selection`, `formatting`, `colors` | What only needs the syntax |
 | `walk` | Every node of a syntax tree |
 
@@ -46,7 +46,8 @@ nobody else has in the place of the cursor, checks the document with it, and the
 expected type, all names, and the call around it.
 
 **Order of completion.** Every entry has a rank: members, then variables, the component or type around, the module, the library, other
-modules. What has the expected type comes much earlier. Arguments that a call needs come before those that it can do without. Entries that
+modules. What has the expected type comes much earlier. Arguments that a call needs come before those that it can do without. What has a name in the place but is
+hardly ever wanted there, such as a type where a view begins, comes last. Entries that
 start with the typed letters come first, then those that start with them in the other case (`t` for `Text`), then those that only contain
 them. `rank` in `completion/values.rs` has the numbers, and the tests in `tests/session/completion.rs` say what has to be first.
 
@@ -58,7 +59,8 @@ their documentation; a test asks for it for every fact that the checker knows.
 `mosaic-std:`. For the others it is written into the cache folder, as files that can only be read.
 
 **One thread answers** all requests in the order in which they came. Another one reads, so that a request can be canceled while it is worked
-on. Positions count UTF-16, as every client knows them.
+on. Positions count UTF-16, as every client knows them. What isn't a message gets an error with the `id` that it had, or `null`. When messages can't
+be told apart any more, `run` ends with an error that says why, and `mosaic lsp` prints it.
 
 ## What isn't there yet
 

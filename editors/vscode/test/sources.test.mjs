@@ -11,7 +11,10 @@ import { findProgram } from '../src/program.ts';
 let root;
 before(() => {
   root = mkdtempSync(join(tmpdir(), 'mosaic-vscode-'));
-  for (const path of ['bin/mosaic', 'home/tools/mosaic', 'home/.cargo/bin/mosaic', 'folder/target/mosaic', 'win/mosaic.exe']) {
+  for (const path of [
+    'bin/mosaic', 'home/tools/mosaic', 'home/.cargo/bin/mosaic', 'folder/target/mosaic', 'win/mosaic.exe',
+    'new/.local/bin/mosaic', 'new/.cargo/bin/mosaic', 'new/AppData/Local/Programs/mosaic/mosaic.exe',
+  ]) {
     mkdirSync(join(root, path, '..'), { recursive: true });
     writeFileSync(join(root, path), '');
     chmodSync(join(root, path), 0o755);
@@ -22,20 +25,22 @@ before(() => {
 });
 after(() => rmSync(root, { recursive: true }));
 
-const find = (setting, { path = [], windows = false } = {}) => {
+const find = (setting, { path = [], windows = false, home = 'home' } = {}) => {
   const found = findProgram(setting, {
     folder: join(root, 'folder'),
-    home: join(root, 'home'),
+    home: join(root, home),
     path: path.map(p => join(root, p)).join(delimiter),
     windows,
   });
   return found?.slice(root.length + 1).replaceAll('\\', '/');
 };
 
-test('a name is looked up in PATH, then where Cargo installs', () => {
+test('a name is looked up in PATH, then where the scripts and Cargo install', () => {
   assert.equal(find('mosaic', { path: ['bin'] }), 'bin/mosaic');
   assert.equal(find('  ', { path: ['bin'] }), 'bin/mosaic');
   assert.equal(find('mosaic'), 'home/.cargo/bin/mosaic');
+  assert.equal(find('mosaic', { home: 'new' }), 'new/.local/bin/mosaic');
+  assert.equal(find('mosaic', { home: 'new', windows: true }), 'new/AppData/Local/Programs/mosaic/mosaic.exe');
   assert.equal(find('other', { path: ['bin'] }), undefined);
 });
 

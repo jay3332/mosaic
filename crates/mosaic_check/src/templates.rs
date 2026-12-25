@@ -4,7 +4,7 @@
 //! of the template and the properties of the component that it is for. What it says is a [`Styling`] in terms of these. Each
 //! use puts values in their place, in `body::view::template`. The shapes themselves are emptied in the end.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
@@ -47,14 +47,14 @@ pub(crate) struct TemplateInfo<'a> {
     /// The component that it is for, or `View`. `None` after a mistake in its name.
     pub target: Option<OtherId>,
     /// Its parameters.
-    pub sig: Rc<Sig>,
+    pub sig: Arc<Sig>,
     pub shape: CompId,
     /// The cells of its parameters in the shape.
     pub params: Vec<CellId>,
     /// The cells of the properties of the component in the shape.
     pub props: Vec<CellId>,
     /// What it says, once it has been checked. `None` inside if that isn't known because of a mistake.
-    pub says: Option<Option<Rc<Styling>>>,
+    pub says: Option<Option<Arc<Styling>>>,
 }
 
 /// What the name after `use` stands for.
@@ -145,7 +145,7 @@ impl<'a> Checker<'a> {
             params.push(cell);
             sigs.push(sig);
         }
-        self.comps[shape].members = Rc::new(members);
+        self.comps[shape].members = Arc::new(members);
         let sig = Sig {
             name: ast.name.name,
             generics: Vec::new(),
@@ -161,7 +161,7 @@ impl<'a> Checker<'a> {
             module,
             exported,
             target,
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             shape,
             params,
             props,
@@ -384,7 +384,7 @@ impl<'a> Checker<'a> {
         if all.is_nothing() {
             diagnostic = match self.with_import_of_used(diagnostic, name.name, module) {
                 Ok(done) => return self.report(done),
-                Err(diagnostic) => diagnostic,
+                Err(diagnostic) => *diagnostic,
             };
         }
         let infos = &self.templates.infos;

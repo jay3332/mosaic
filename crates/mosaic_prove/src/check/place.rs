@@ -67,10 +67,10 @@ impl<'p> Places<'p> {
         }
     }
 
-    /// Whether the code of a view is in the component, and not in another one that it uses.
+    /// Whether the code of a view is in the component, and not in another one that it uses. The place of a component itself is only its
+    /// name.
     pub(crate) fn is_own(&self, view: &ViewBox) -> bool {
-        let (own, at) = (self.comp.span, view.span);
-        own.file == at.file && own.start <= at.start && at.end <= own.end
+        self.spans.values().any(|own| *own == view.span)
     }
 
     /// Where the component has the code for a view: for a view of another component, where that is used.

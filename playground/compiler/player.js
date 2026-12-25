@@ -4,6 +4,17 @@
 // Out: the same as from `worker.js`, and { said }, what the program wants from the page, and { here }, the answer to { ask }.
 import { Stopped, compile, open } from './module.js';
 
+/** A program that needs more is ended: phones would close the page. An instance needs about 40 MB. */
+const MOST_MEMORY = 512 << 20;
+/** The page would wait for a longer text, so it doesn't get one. */
+const MOST_TEXT = 2000;
+/** More than this in a field isn't shown to the browser, which only has it for the keyboard. */
+const MOST_FIELD = 50_000;
+/** And more than this can't be copied. */
+const MOST_COPIED = 1_000_000;
+/** Of what it prints between two pictures, the last lines are enough. */
+const MOST_LINES = 200;
+
 /** @type {WebAssembly.Module | undefined} */
 let module;
 /** @type {ReturnType<typeof open> | undefined} */
@@ -23,6 +34,22 @@ const plan = () => {
   if (isShown) picture ||= nextPicture(paint);
 };
 
+/** @param {string} text */
+const short = text => text.length > MOST_TEXT ? `${text.slice(0, MOST_TEXT)}…` : text;
+/** What a program says can be as long as it likes. The page gets only as much of it as it can use. @param {any} said */
+const shorten = said => {
+  const { printed, stopped, open, title, copy, field } = said;
+  if (!printed?.length) delete said.printed;
+  else said.printed = [...printed.length > MOST_LINES ? [`… ${printed.length - MOST_LINES} lines before these`] : [], ...printed.slice(-MOST_LINES).map(short)];
+  if (stopped) stopped.message = short(stopped.message);
+  if (title) said.title = short(title);
+  // Half of an address is another address.
+  if (open?.length > MOST_TEXT) delete said.open;
+  if (copy?.length > MOST_COPIED) delete said.copy;
+  if (field?.text.length > MOST_FIELD) said.field = { ...field, text: '', selection: [0, 0] };
+  return said;
+};
+
 const paint = () => {
   picture = 0;
   if (!player || !isShown) return;
@@ -36,13 +63,13 @@ const paint = () => {
       const image = new ImageData(player.picture(width * height * 4), width, height);
       for (const [left, top, right, bottom] of areas) context.putImageData(image, 0, 0, left, top, right - left, bottom - top);
     }
-    if (!said.printed?.length) delete said.printed;
-    if (Object.keys(said).length) self.postMessage({ said });
+    if (player.memory > MOST_MEMORY) said.stopped = { message: 'it needs too much memory' }, player = undefined;
+    if (Object.keys(shorten(said)).length) self.postMessage({ said });
     if (said.stopped) isShown = false;
     else if (next !== null) next <= now + 16 ? plan() : clock = setTimeout(plan, Math.min(next - now, 2 ** 31 - 1));
   } catch (error) {
     if (!(error instanceof Stopped)) throw error;
-    self.postMessage({ said: { stopped: { message: error.message } } });
+    self.postMessage({ said: { stopped: { message: short(error.message) } } });
     [player, isShown] = [undefined, false];
   }
 };

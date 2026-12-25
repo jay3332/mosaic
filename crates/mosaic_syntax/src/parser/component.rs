@@ -174,8 +174,8 @@ impl Parser<'_> {
         }
     }
 
-    /// `property x: T = e` in a `draw` or `layout`, which is read as a parameter. Gives its place, and whether it is
-    /// described, which a parameter can't be.
+    /// `property x: T = e` in a `draw` or `layout`, which is read as a parameter. Gives its place, and whether it must
+    /// stay there: it has no name, or is described, which a parameter can't be.
     #[cold]
     fn property_as_param(&mut self, has_docs: bool, params: &mut Vec<Param>) -> (Span, Span, bool) {
         let word = self.tok.span;
@@ -183,6 +183,9 @@ impl Parser<'_> {
         let start = self.tok.span;
         let name = self.name("`property`", Case::Snake, "property");
         params.push(self.param_rest(false, name));
+        if name.name.is_empty() {
+            return (word, word.at_end(), true);
+        }
         (word, start.to(self.prev.span), has_docs)
     }
 
@@ -195,12 +198,14 @@ impl Parser<'_> {
         place: Option<(u32, &str)>,
         properties: &[(Span, Span, bool)],
     ) {
-        let written: Vec<&str> = properties.iter().map(|p| self.slice(p.1)).collect();
+        let written = properties.iter().map(|p| self.slice(p.1));
+        let written: Vec<&str> = written.filter(|p| !p.is_empty()).collect();
         let written = written.join(", ");
         let (at, before) = place.unwrap_or((name.span.end, "("));
         // With what is there already.
         let there = &self.text[name.span.end as usize..at as usize];
-        let shown = match written.contains('\n') || there.contains('\n') {
+        let long = written.contains('\n') || there.contains('\n');
+        let shown = match long || written.is_empty() {
             true => "(…)".into(),
             false => format!("{there}{before}{written})"),
         };
@@ -530,7 +535,7 @@ impl Parser<'_> {
                 let kind = MemberKind::Spec(spec);
                 out.push(self.finish_member(start, &mut docs, kind));
             }
-            T::Func | T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
+            T::Func | T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic
                 if self.at_func() =>
             {
                 let modifiers = self.modifiers(Modifiers {
@@ -641,12 +646,15 @@ impl Parser<'_> {
 
     /// At `func` or modifiers in front of it.
     pub(super) fn at_func(&self) -> bool {
-        // There are five modifiers; a long row of them is something else.
+        // There are six modifiers; a long row of them is something else.
+        if self.at(T::Const) {
+            return self.at_const_func();
+        }
         let mut n = 0;
         while n < 8
             && matches!(
                 self.nth(n),
-                T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
+                T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic
             )
             && self.nth(n + 1).is_word()
             && !self.nth_token(n + 1).newline_before
@@ -686,7 +694,9 @@ impl Parser<'_> {
             T::Semantics => self.nth(1) == T::LParen && !self.nth_token(1).newline_before,
             T::Spec => self.nth(1) == T::LBrace,
             T::Async if self.nth(1) == T::Computed => true,
-            T::Func | T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic => self.at_func(),
+            T::Func | T::Async | T::Static | T::Const | T::Mutating | T::Pure | T::Intrinsic => {
+                self.at_func()
+            }
             _ => false,
         }
     }

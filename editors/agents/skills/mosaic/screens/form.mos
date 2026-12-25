@@ -1,0 +1,124 @@
+enum Size {
+  case small
+  case medium
+  case large
+  computed title: string = match self {
+    case small => "Up to 4 people"
+    case medium => "5 to 10 people"
+    case large => "11 to 24 people"
+  }
+}
+
+/// Everything that is asked for. What has no answer yet is empty or `none`.
+struct Answers {
+  name: string = ""
+  email: string = ""
+  day: Date? = none
+  size: Size? = none
+  wishes: string = ""
+  agreed: bool = false
+
+  /// What is wrong: the `id` of the field and what to say there, in the order of the page.
+  computed mistakes: List<(string, string)> = [
+    ("name", "Write your name", name.trim() == ""),
+    ("email", "Write an address such as ana@example.com", !email.contains("@")),
+    ("day", "Choose a day", day == none),
+    ("size", "Choose one", size == none),
+    ("agreed", "Without this we can’t keep your booking", !agreed),
+  ]
+    .filter(m => m.2)
+    .map(m => (m.0, m.1))
+}
+
+export component BookingForm {
+  consume clock, focus, toasts
+  state answers = Answers()
+  /// The fields whose mistakes are shown: those that somebody has left, and all after a try to send.
+  state seen: Set<string> = []
+  state sending = false
+  state today: Date = Date.at(clock.now(), offset: clock.utc_offset(clock.now()))
+
+  func mistake(id: string) -> string =
+    if seen.contains(id) { answers.mistakes.find(m => m.0 == id)?.1 ?? "" } else { "" }
+
+  async func send() {
+    seen = ["name", "email", "day", "size", "agreed"]
+    if let first = answers.mistakes.first {
+      focus.to(first.0)
+      return
+    }
+    sending = true
+    await clock.sleep(1s)
+    sending = false
+    toasts.show("Your table is booked", tone: .success)
+  }
+
+  Column(width: .fill, height: 100%) {
+    Scroll(fill: true) {
+      Page(title: "Book a table", subtitle: "We answer within a day.", max_width: 640px) {
+        Section("You") {
+          TextField(
+            id: "name",
+            label: "Name",
+            autofocus: true,
+            value: bind answers.name,
+            error: mistake("name"),
+            on blur => seen.insert("name"),
+          )
+          TextField(
+            id: "email",
+            label: "Email",
+            input: .email,
+            value: bind answers.email,
+            error: mistake("email"),
+            on blur => seen.insert("email"),
+          )
+        }
+        Section("The evening") {
+          DateField(
+            id: "day",
+            label: "Day",
+            value: answers.day,
+            earliest: today,
+            error: mistake("day"),
+            on change(day) => answers.day = day,
+          )
+          RadioGroup(
+            id: "size",
+            label: "How many are you?",
+            options: Size.cases,
+            name: s => s.title,
+            value: bind answers.size,
+            error: mistake("size"),
+          )
+          TextArea(
+            label: "Anything we should know?",
+            hint: "Allergies, a birthday, a wheelchair",
+            value: bind answers.wishes,
+          )
+        }
+        Checkbox(
+          id: "agreed",
+          label: "Keep my name and address until the evening is over",
+          value: bind answers.agreed,
+          error: mistake("agreed"),
+        )
+        Row(gap: space.md) {
+          Button(use Primary, busy: sending, on click => send()) { "Book the table" }
+          if seen.count == 5 && !answers.mistakes.is_empty {
+            Text("Still missing: ${answers.mistakes.count}", font: font.small, color: color.text_muted)
+          }
+        }
+      }
+    }
+    Toasts()
+  }
+}
+
+test "goes to the first mistake" {
+  let view = render BookingForm()
+  view.find(.text_field, "Name").type("Ana")
+  view.find(.button, "Book the table").click()
+  expect view.find(.text_field, "Email").focused
+  expect view.text.contains("Still missing: 4")
+}

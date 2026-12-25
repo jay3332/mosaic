@@ -132,22 +132,22 @@ impl Layer {
     /// What it reflects from a direction, not times the cosine to it. The light has a size of its own if `a` is larger
     /// than that of the layer.
     fn facets(&self, view: Vec3, light: Vec3, nl: f32, a: f32) -> Vec3 {
-        let half = (view + light).normalized();
-        let nh = self.normal.dot(half).clamp(0.0, 1.0);
-        let vh = view.dot(half).clamp(0.0, 1.0);
+        // What lies between both directions isn't divided by its length, which is 0 for light from right behind.
+        let half = view + light;
+        let square = half.dot(half);
         let a2 = self.a * self.a;
         let d = {
             // With the cross product, which is exact where the cosine is nearly 1.
             let c = self.normal.cross(half);
-            let k = nh * self.a;
-            let k = self.a / (c.dot(c) + k * k);
+            let k = self.normal.dot(half).max(0.0) * self.a;
+            let k = self.a * square / (c.dot(c) + k * k).max(1e-20);
             // A light with a size has a wider and lower reflection.
             let less = self.a / a;
             k * k * FRAC_1_PI * less * less
         };
         let lambda = |c: f32| ((c - a2 * c) * c + a2).sqrt();
         let v = 0.5 / (nl * lambda(self.nv) + self.nv * lambda(nl)).max(1e-7);
-        let edge = 1.0 - vh;
+        let edge = 1.0 - square.sqrt() * 0.5;
         let edge = edge * edge * edge * edge * edge;
         let f90 = (self.f0.largest() * 50.0).min(1.0);
         (self.f0 + (Vec3::splat(f90) - self.f0) * edge) * self.more * (d * v)
@@ -581,6 +581,28 @@ mod tests {
         }
         println!("rectangles are off by {worst:?} at most");
         assert!(worst.0 < 0.02 && worst.1 < 0.08, "{worst:?}");
+    }
+
+    /// Where a surface is seen from the side, its normals may already point to a light that is right behind it.
+    #[test]
+    fn light_from_right_behind() {
+        for up in [-0.3, -1e-3, 0.0, 1e-3, 0.3] {
+            for roughness in [0.0, 0.5, 1.0] {
+                let s = surface(Vec3::ONE, roughness, 0.5, vec3(1.0, 0.2, up));
+                let light = Shader::new(s).lamp(&Lamp {
+                    kind: [SUN, -1.0, 0.0, 0.0],
+                    at: (-s.view).with(0.0),
+                    light: [1.0; 4],
+                    ..Lamp::default()
+                });
+                let all = light.diffuse + light.mirrored;
+                assert!(
+                    all.array().iter().all(|v| (0.0..100.0).contains(v)),
+                    "{up} {roughness} {light:?}"
+                );
+                assert_eq!(all.largest() > 0.0, up < 0.0);
+            }
+        }
     }
 
     #[test]

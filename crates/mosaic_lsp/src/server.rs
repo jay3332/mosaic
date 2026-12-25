@@ -37,7 +37,8 @@ pub(crate) enum Event {
     Checked(Done),
     /// Packages from repositories are there now.
     Fetched(u64),
-    Closed,
+    /// Nothing more can be heard, because the client is gone or for this reason.
+    Closed(Option<String>),
 }
 
 /// Which requests wait for an answer, and which of them nobody wants any more.
@@ -69,7 +70,8 @@ impl Waiting {
     }
 }
 
-/// Runs a server until the client ends it. Gives whether it ended as it should, after a `shutdown`.
+/// Runs a server until the client ends it. Gives whether it ended as it should, after a `shutdown`. It is an error if messages can't
+/// be told apart any more, or nobody hears the answers.
 pub fn serve(input: impl BufRead + Send + 'static, output: impl Write + Send) -> io::Result<bool> {
     // It checks code, which needs a large stack.
     thread::scope(|scope| {
@@ -132,9 +134,13 @@ fn listen(mut input: impl BufRead, events: &Sender<Event>, waiting: &Waiting) {
             Err(error) if error.kind() == io::ErrorKind::InvalidData => {
                 Event::Broken(error.to_string())
             }
-            Ok(None) | Err(_) => Event::Closed,
+            Ok(None) => Event::Closed(None),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                Event::Closed(Some("a message ends before it is complete".into()))
+            }
+            Err(error) => Event::Closed(Some(error.to_string())),
         };
-        let is_end = matches!(event, Event::Closed);
+        let is_end = matches!(event, Event::Closed(_));
         if events.send(event).is_err() || is_end {
             return;
         }
@@ -198,7 +204,10 @@ impl<W: Write> Server<W> {
                 }
             };
             match event {
-                Event::Closed => return Ok(self.state == State::Ending),
+                Event::Closed(Some(problem)) if self.state != State::Ending => {
+                    return Err(io::Error::other(problem));
+                }
+                Event::Closed(_) => return Ok(self.state == State::Ending),
                 Event::Broken(problem) => {
                     let error = obj! { "code" => -32700, "message" => problem };
                     self.send(obj! { "jsonrpc" => "2.0", "id" => Json::Null, "error" => error })?;
@@ -224,7 +233,18 @@ impl<W: Write> Server<W> {
                             }
                         }
                         // Answers to what the server has asked say nothing that it needs.
-                        (None, _) => {}
+                        (None, Some(_))
+                            if message.get("result").or(message.get("error")).is_some() => {}
+                        // Whoever has sent this can wait for an answer.
+                        (None, id) => {
+                            let problem = match message {
+                                Json::Arr(_) => "messages come one by one, and not in a list",
+                                _ => "a message needs a `method`",
+                            };
+                            let id = id.cloned().unwrap_or(Json::Null);
+                            let problem = Problem::Misplaced(problem.into());
+                            self.answer(&id, "error", problem.json())?;
+                        }
                     }
                 }
             }
@@ -378,13 +398,7 @@ impl<W: Write> Server<W> {
                     self.colored.forget(&document.uri);
                     let others: Vec<&Document> = self.documents.values().collect();
                     let gone = self.packages.close(&document, &others);
-                    for package in gone {
-                        if let Some((_, stop)) = &package.running {
-                            stop.store(true, Ordering::Relaxed);
-                        }
-                        let messages = self.published.forget(package.number);
-                        self.publish(messages)?;
-                    }
+                    self.forget(gone)?;
                 }
             }
             "textDocument/didSave" => self.files_changed(&[uri_of(params).unwrap_or_default()]),
@@ -395,15 +409,35 @@ impl<W: Write> Server<W> {
                 self.files_changed(&changes);
             }
             "workspace/didChangeWorkspaceFolders" => {
-                let added = params.at("event.added").and_then(Json::as_arr);
-                for folder in added.unwrap_or_default() {
-                    let folder = folder.get("uri").and_then(Json::as_str);
-                    if let Some(folder) = folder.and_then(uri::to_path) {
-                        self.packages.open_folder(&folder);
-                    }
+                let folders = |which: &str| -> Vec<_> {
+                    let folders = params.at(which).and_then(Json::as_arr);
+                    let folders = folders.unwrap_or_default().iter();
+                    folders
+                        .filter_map(|folder| uri::to_path(folder.get("uri")?.as_str()?))
+                        .collect()
+                };
+                for folder in folders("event.added") {
+                    self.packages.open_folder(&folder);
+                }
+                for folder in folders("event.removed") {
+                    let open: Vec<&Document> = self.documents.values().collect();
+                    let gone = self.packages.close_folder(&folder, &open);
+                    self.forget(gone)?;
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Ends what is going on for packages that are closed, and takes their problems off the screen.
+    fn forget(&mut self, gone: Vec<Package>) -> io::Result<()> {
+        for package in gone {
+            if let Some((_, stop)) = &package.running {
+                stop.store(true, Ordering::Relaxed);
+            }
+            let messages = self.published.forget(package.number);
+            self.publish(messages)?;
         }
         Ok(())
     }

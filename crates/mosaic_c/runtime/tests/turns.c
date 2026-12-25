@@ -10,7 +10,7 @@ static mos_node box_new(mos_node parent, mos_node before) { return mos_node_new(
 static mos_frame *(*opens)(mos_node parent);
 static mos_frame *open_app(mos_node parent) { return opens(parent); }
 static mos_frame *open_window(void) {
-  static const mos_surroundings around = {800, 600, false, false, false, 0};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true};
   mos_frame *main = mos_window_open(0, fake_window(), &around);
   mos_settle();
   fake_layout();
@@ -426,7 +426,7 @@ typedef struct Reader {
 } Reader;
 enum { READER_LEVEL = 1, READER_WIDTH = 2, READER_SUM = 4, READER_TWICE = 8 };
 static const mos_follow Reader_level_cells[] = {{0, READER_SUM}};
-static const mos_follow Reader_window_cells[] = {{0, READER_SUM}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+static const mos_follow Reader_window_cells[] = {{0, READER_SUM}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
 static int32_t Reader_sum(Reader *self) {
   if (self->inst.frame.stale & READER_SUM) {
     self->inst.frame.stale &= ~(uint32_t)READER_SUM;
@@ -490,7 +490,7 @@ static mos_frame *Provider_open(mos_node parent) {
   return &self->inst.frame;
 }
 static void after_removing(void) {
-  static mos_surroundings around = {500, 600, false, false, false, 0};
+  static mos_surroundings around = {500, 600, false, false, false, 0, true};
   begin("what still works after a component is gone", Provider_open);
   open_window();
   Provider *app = (Provider *)open_window();
@@ -514,6 +514,19 @@ static void after_removing(void) {
   reader->level->count = 3, mos_changed(&reader->level->inst, 1, 0); // a function of App that somebody has
   Reader_say(reader);
   mos_frame_drop(&reader->inst.frame);
+  finish();
+}
+
+// A handler reads `sum` before anybody was told that `level` has changed: that notes the bit of `sum`, and Reader still has to be updated, now and
+// with every later change.
+static void read_early(void) {
+  begin("a value that is read before others hear of its change", Provider_open);
+  static const mos_follow level_cells[] = {{READER_SUM, READER_SUM}};
+  Provider *app = (Provider *)open_window();
+  app->reader->link_level.map = level_cells;
+  app->count = 1, mos_changed(&app->inst, 1, 0);
+  say("reads", Reader_sum(app->reader)), mos_settle();
+  app->count = 2, mos_changed(&app->inst, 1, 0), mos_settle();
   finish();
 }
 
@@ -610,6 +623,48 @@ static void behind_the_pass(void) {
   finish();
 }
 
+// A change of something that is still being made ---------------------------------------------------------------------
+//
+//   component App { state shown = false  Column { if shown { Quick() } } }
+//   component Quick { async computed answer = known()  Column { for part in answer?.parts ?? [] { Text(part) }  Loud(3) } }
+//
+// `answer` is there at once, which changes Quick before it has its views. The list asks for all that comes before it in the tree, and Quick itself
+// must not be updated then: it has only half of its views. It is updated in the next pass.
+
+typedef struct Quick { mos_inst inst; Loud *loud; } Quick;
+typedef struct Shows { mos_inst inst; Quick *quick; bool shown; } Shows;
+static void Quick_update(mos_frame *f, uint32_t dirty) { say(((Quick *)f)->loud ? "update, complete" : "update of a half", (int32_t)dirty); }
+static void Quick_remove(mos_frame *f) { mos_frame_remove(&((Quick *)f)->loud->inst.frame, false); }
+static const mos_kind Quick_kind = {.size = sizeof(Quick), .update = Quick_update, .remove = Quick_remove};
+static Quick *Quick_new(mos_frame *up, uint32_t pos, mos_node parent) {
+  Quick *self = mos_frame_new(&Quick_kind, MOS_FRAME_INST, up, pos, parent);
+  mos_frame *f = &self->inst.frame;
+  mos_changed(&self->inst, 1, 0);
+  f->root = box_new(parent, 0);
+  mos_walk(f, 1);
+  self->loud = Loud_new(f, 3, f->root, 0, 3);
+  return self;
+}
+static void Shows_update(mos_frame *f, uint32_t dirty) {
+  Shows *self = (Shows *)f;
+  MOS_UNUSED(dirty);
+  mos_walk(f, 1);
+  if (self->shown && !self->quick) self->quick = Quick_new(f, 2, f->root);
+}
+static void Shows_remove(mos_frame *f) { mos_frame_remove(&((Shows *)f)->quick->inst.frame, false); }
+static const mos_kind Shows_kind = {.size = sizeof(Shows), .update = Shows_update, .remove = Shows_remove};
+static mos_frame *Shows_open(mos_node parent) {
+  Shows *self = mos_frame_new(&Shows_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->inst.frame.root = box_new(parent, 0);
+  return &self->inst.frame;
+}
+static void changed_while_it_is_made(void) {
+  begin("a change of something that is still being made", Shows_open);
+  Shows *app = (Shows *)open_window();
+  app->shown = true, mos_changed(&app->inst, 1, 0), mos_settle(), fake_layout();
+  finish();
+}
+
 int main(int argc, char **argv) {
   MOS_UNUSED(argc), MOS_UNUSED(argv);
   removed_before_the_first_layout();
@@ -619,6 +674,8 @@ int main(int argc, char **argv) {
   rounds(100, false); // what comes after is in stops.c
   removing_oneself();
   after_removing();
+  read_early();
   behind_the_pass();
+  changed_while_it_is_made();
   return 0;
 }

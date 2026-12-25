@@ -41,6 +41,7 @@ mod job;
 mod metal;
 #[cfg(not(target_arch = "wasm32"))]
 mod opengl;
+mod pace;
 mod processor;
 #[cfg(test)]
 mod tests;
@@ -56,6 +57,7 @@ use std::rc::Rc;
 use card::{Buffer, Card, Program, Trouble};
 use costs::Costs;
 use data::{Node, State, Trash, Waste};
+use pace::Pace;
 
 pub use data::Data;
 pub use job::Job;
@@ -242,8 +244,8 @@ pub struct Compute {
     tries: u32,
     /// Number of the card, and of the next one after it was lost.
     generation: u64,
-    /// Kernels on the card, and those that it doesn't take.
-    programs: Vec<(u64, Result<Program, Trouble>)>,
+    /// Kernels on the card and how fast it is with them, and those that it doesn't take.
+    programs: Vec<(u64, Result<Program, Trouble>, Pace)>,
     costs: Costs,
     /// Costs that were remembered, and for which card.
     remembered: Option<(String, Costs)>,
@@ -539,14 +541,22 @@ impl Compute {
 
     /// The kernel on the card, which prepares it if that hasn't been done.
     fn program(&mut self, kernel: &Kernel) -> Result<Program, Trouble> {
-        if let Some((_, known)) = self.programs.iter().find(|(key, _)| *key == kernel.key) {
+        let mut programs = self.programs.iter();
+        if let Some((_, known, _)) = programs.find(|(key, ..)| *key == kernel.key) {
             return known.clone();
         }
         let made = self.card()?.program(&kernel.shader);
         if !matches!(made, Err(Trouble::Lost(_))) {
-            self.programs.push((kernel.key, made.clone()));
+            let pace = Pace::default();
+            self.programs.push((kernel.key, made.clone(), pace));
         }
         made
+    }
+
+    /// How fast the card is with a kernel that it has.
+    fn pace(&mut self, key: u64) -> Option<&mut Pace> {
+        let found = self.programs.iter_mut().find(|(k, ..)| *k == key);
+        found.map(|(.., pace)| pace)
     }
 
     /// Memory on the card.
@@ -566,7 +576,11 @@ impl Compute {
         }
         let here = here.ok_or_else(|| Trouble::Refused("a list was nowhere".into()))?;
         let there = self.room(node.items, node.words)?;
-        self.card()?.write(there.1, &here);
+        let card = self.card()?;
+        if let Err(trouble) = card.write(there.1, &here) {
+            card.free(there.1);
+            return Err(trouble);
+        }
         node.state.borrow_mut().there = Some(there);
         Ok(there.1)
     }
@@ -641,7 +655,7 @@ impl Compute {
             match answer {
                 Ok(Some(answer)) => {
                     node.state.borrow_mut().reading = None;
-                    node.arrive(answer.words.into());
+                    node.arrive(answer.words);
                 }
                 Ok(None) => {
                     if !wait {
@@ -666,6 +680,10 @@ impl Compute {
 fn clock() -> f64 {
     use std::sync::OnceLock;
     use std::time::Instant;
+    #[cfg(test)]
+    if let Some(now) = tests::NOW.get() {
+        return now;
+    }
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_nanos() as f64
 }

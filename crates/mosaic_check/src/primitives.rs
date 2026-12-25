@@ -312,6 +312,7 @@ impl<'a> Checker<'a> {
 
     /// Functions that neither the layout or drawing itself nor its other functions use.
     fn unused_helpers(&mut self, comp: CompId, ast: &'a ast::Primitive, wanted: &Wanted) {
+        // Nothing of a drawing of the library that waits is checked, so it uses nothing yet.
         if self.is_known_right(self.comps[comp].module) {
             return;
         }

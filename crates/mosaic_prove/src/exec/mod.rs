@@ -30,8 +30,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
+use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{
-    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, ThemeId, Ty, TyId,
+    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 
@@ -40,11 +41,12 @@ pub(crate) use tasks::Cut;
 pub use tasks::{Moment, Started, Waits};
 pub(crate) use theme::InForce;
 pub use theme::PartTheme;
+pub(crate) use theme::WorkedOut;
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
 use crate::boxes::Geometry;
-use crate::math::{is_false, is_larger_than};
+use crate::math::{MOST_FACTS, is_false, is_larger_than};
 use crate::scene::Scene;
 use crate::scope::Scope;
 use crate::spec::{Judging, MoreFacts};
@@ -205,14 +207,18 @@ pub struct Environment {
     pub cells: HashMap<Symbol, Value>,
     /// Tokens, where they were looked at.
     pub tokens: HashMap<u32, Value>,
-    /// Themes that may be in use, each with when it is: the two of the app, or any one of a program without an app.
-    pub themes: Rc<Vec<(Formula, ThemeId)>>,
+    /// Themes that a window may have, each with when it has it: the two of the app, or any one of a program without an app.
+    pub themes: Rc<Vec<(Formula, PileId)>>,
 }
 
 /// Runs code.
 pub struct Machine<'p> {
     /// The program.
     pub program: &'p Program,
+    /// Which themes are in force where, and what tokens are there.
+    pub(crate) stacks: Rc<Stacks>,
+    /// Tokens that are constant in a theme.
+    pub(crate) worked_out: Rc<WorkedOut>,
     /// Constraints on everything, and the boxes.
     pub g: Geometry,
     /// Strings.
@@ -295,6 +301,8 @@ impl<'p> Machine<'p> {
     pub fn new(program: &'p Program, g: Geometry) -> Self {
         Self {
             program,
+            stacks: Rc::new(Stacks::of(program)),
+            worked_out: Rc::default(),
             g,
             texts: Texts::default(),
             scene: Scene::default(),
@@ -662,10 +670,13 @@ impl<'p> Machine<'p> {
         }
         let token = &self.program.tokens[id];
         let in_window = |m: &mut Self| {
+            let themes = m.themes();
+            if let Some(value) = m.known_token(&themes, id) {
+                return value;
+            }
             if let Some(derived) = &token.derived {
                 return m.expr(derived, &mut Frame::default());
             }
-            let themes = m.themes();
             if themes.is_empty() {
                 return m.outside_value(token.name.as_str(), token.ty);
             }
@@ -684,6 +695,10 @@ impl<'p> Machine<'p> {
         self.facts = facts;
         let cost = STEPS_OF_A_FACT * (1 + facts as u64 / MANY_FACTS);
         self.steps += 1 + cost * new as u64;
+        if facts >= MOST_FACTS {
+            // Whoever counts from the start again must not go on either.
+            self.steps = self.steps.max(self.limits.steps);
+        }
         if is_larger_than(&self.path, LARGEST_PATH) {
             // Every condition from here on would repeat it.
             self.path = self.g.cx.name(&self.path);

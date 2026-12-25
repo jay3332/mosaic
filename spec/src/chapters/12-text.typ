@@ -55,7 +55,8 @@ In words: the line is `line` high, and the font sits in the middle of it. Text c
 A text is a sequence of characters, each with a `Font`. It is divided into #term[hard line]s after each line feed, vertical tab, form feed, carriage return, next line (U+0085), line separator (U+2028) and paragraph separator (U+2029). A carriage return followed by a line feed is one break.
 A text without characters has one hard line. A break at the very end of a text starts no new line, except in a `TextInput`.
 
-Where a line may end inside a hard line follows from the Unicode line breaking algorithm (UAX 14), with its default rules and no dictionary. A #term[segment] is what is between two such places.
+Where a line may end inside a hard line follows from the Unicode line breaking algorithm (UAX 14), with its default rules, no dictionary, and one addition. A #term[segment] is what is between two such places.
+The addition is about signs that begin a word: points, commas, slashes, exclamation marks and the others of the classes IS, SY and EX. If a letter, a digit, a picture or a syllable of Hangul follows them, and a space or nothing on the hard line is before them, then a line can end before them, and none can end between them and the word. So `.app`, `/usr` and `!important` can begin a line, as in every browser. A sign that stands alone still belongs to what is before it.
 A tab is a break opportunity as UAX 14 says, and is as wide as it takes to get to the next multiple of 8 spaces of the text's own font, counted from the start of the line. If that is less than half a space, it goes to the one after.
 
 #algorithm("Break a hard line", takes: [a hard line and a width $w$], gives: [lines])[
@@ -67,9 +68,17 @@ A tab is a break opportunity as UAX 14 says, and is as wide as it takes to get t
 
 A segment that is wider than $w$ starts on a line of its own, because the sequence before it ends where it begins.
 The width that counts is that of the text as it is shown, shaped with nothing before and after it on the line. Where Chinese and Japanese punctuation is half as wide (#sec("text-punctuation")), that counts too.
-Spaces at the end of a line _hang_: they belong to the line, but don't count for its width, and can stick out. A soft hyphen in the middle of a line isn't shown.
+Spaces at the end of a line _hang_: they belong to the line, but don't count for its width, and can stick out. Those at the end of a hard line are different, because nobody put them there to divide two words: they count for the width of the line as far as they fit. So in a `Row`, the text `"Total: "` keeps its distance from a number after it. A soft hyphen in the middle of a line isn't shown.
 
-*Direction.* Each hard line is a paragraph for the Unicode bidirectional algorithm (UAX 9). Its direction is that of its first strong character. If it has none, it is that of the window. In a `Text`, `Span`s don't isolate their text. Lines are broken first and ordered afterwards, as UAX 9 says.
+`wrap` of a `Text` changes where lines end:
+
+- `.off`: only where a hard line does, however wide it is.
+- `.balance`: if a hard line has two to six lines, it is broken again with a smaller $w$, so that they are about equally long. That $w$ is the least whole number of px that gives as many lines as before, and isn't less than the width of any segment. If `max_lines` hides a part of the hard line, or it has more lines, nothing changes.
+
+`wrap: .off` of a `Span` keeps its text together, such as a name or a command: no line ends inside of it, even if it is wider than $w$. Before and after it a line can end where it could in the joined text. The other two cases have no effect on a `Span`.
+
+*Direction.* Each hard line is a paragraph for the Unicode bidirectional algorithm (UAX 9). Its direction is that of its first strong character, whatever the direction of the window is. Without one it runs from left to right, because all languages write "+12%" and "-10°" that way. `text_direction` of a `Text` or `TextInput` sets the direction of all its hard lines instead. That is for a text that begins with a word of another language.
+An empty `TextInput` without it has the direction of the window, so that the caret is where most people will begin to write. In a `Text`, `Span`s don't isolate their text. Lines are broken first and ordered afterwards, as UAX 9 says.
 
 == Chinese and Japanese punctuation <text-punctuation>
 
@@ -117,21 +126,23 @@ In a terminal, these signs keep their two cells.
 
 == Measuring <text-measuring>
 
-A line is as high as the largest "above" and the largest "below" of the fonts on it, that of the text itself included, so an empty line has a height too.
-Its baseline is at "above" from its top. Lines follow each other without a gap.
+A line has the "above" and "below" of the font of the text itself, so an empty line has a height too. The font of a `Span` on it only counts if its `line` is larger than that of the text. Then the line has the largest "above" and the largest "below" of all that count. So a word in a font for code, whose baseline is somewhere else, doesn't push two lines apart.
+The baseline of a line is at "above" from its top. Lines follow each other without a gap.
+
+`raise` of a `Span` moves its glyphs, and the lines under and through them, up by so many px, or down if it is negative: `Span("2", font: font.small, raise: 6px)` for the 2 in "m²". Nothing else changes. The line stays as high as it was.
 
 #table(
   columns: (auto, 1fr),
   table.header[Asked by layout][Answer],
-  [width without wrapping], [the width of the widest hard line that is shown, without spaces at its end],
-  [widest part that can't be broken], [the width of the widest segment, without spaces at its end, but with the hyphen that is shown if it ends in a soft one. At most the width without wrapping],
+  [width without wrapping], [the width of the widest hard line that is shown, with the spaces at its end],
+  [widest part that can't be broken], [the width of the widest segment, without spaces at its end, but with the hyphen that is shown if it ends in a soft one. At most the width without wrapping, and with `wrap: .off` exactly that],
   [height at a width $w$], [the sum of the heights of the lines that are shown],
   [baseline], [that of the first line],
 )
 
-A `TextInput` with one line is as high as one line. With `multiline` it is as high as its lines, and higher by one after a line break at the end. It is also measured with its `placeholder` when it is empty. Its natural and least width don't depend on the text (#sec("layout-intrinsic")).
+A `TextInput` with one line is as high as one line. If its content box is higher or lower than that, the line stays in the middle, and its baseline with it. With `multiline`, its first line is at the top of the content box, as that of a `Text` is. It is as high as its lines, and higher by one after a line break at the end. It is also measured with its `placeholder` when it is empty. Its natural and least width don't depend on the text (#sec("layout-intrinsic")).
 
-*Alignment.* `text_align` places each line in the width of the content box. `.start` and `.end` are those of the direction of the line's paragraph, not of the window. `.center` is in the middle. A line that is wider than the box starts at its start.
+*Alignment.* `text_align` places each line in the width of the content box. `.start` and `.end` are the sides of the window's direction, whatever the text is: a name in Hebrew stands at the left of a list in English, below all the others. `.center` is in the middle. A line that is wider than the box starts where its paragraph does, at the left or at the right, so that its beginning is seen.
 `.justify` is like `.start`, but the space that is left in a line is divided equally among its spaces (U+0020 and U+00A0), and in Chinese and Japanese text also between characters. The last line of each hard line isn't stretched.
 
 #example[In a font in which every character is 8px wide and `line` is 20px, `"one two three"` has a natural width of 104px and a least width of 40px. At 60px it has the lines "one two " and "three". The first is 56px wide, because its space hangs. The height is 40px.]
@@ -144,7 +155,7 @@ A `TextInput` with one line is as high as one line. With `multiline` it is as hi
   columns: (auto, 1fr, 1fr),
   table.header[`overflow`][Lines][Least width],
   [`.wrap`], [broken as above; with `max_lines` above 0, lines after that many aren't shown], [widest part that can't be broken],
-  [`.ellipsis`], [with `max_lines` of 1, or without it, one line that isn't broken; otherwise as `.wrap`. If something isn't shown, the last line ends in "…"], [0],
+  [`.ellipsis`], [with `max_lines` of 1, or without it, one line that isn't broken; otherwise as `.wrap`. If something isn't shown, the last line ends in "…". With `wrap: .off`, every line that is too wide does], [0],
   [`.clip`], [only hard lines; with `max_lines` above 0, at most that many], [0],
 )
 
@@ -152,7 +163,7 @@ A `TextInput` with one line is as high as one line. With `multiline` it is as hi
 It is there if the last line that may be shown doesn't fit, or if anything comes after it. Then as many grapheme clusters of this line as fit together with the ellipsis are shown. Spaces just before it are left out: "word…" and not "word …". If nothing fits, only the ellipsis is shown, even if that is too wide.
 If a hard line follows the last line that is shown, the ellipsis counts for the natural width.
 
-With `.clip`, what is wider than the content box is cut at its edge. With `.wrap` a line can only be too wide if one grapheme cluster is. It isn't cut.
+With `.clip`, what is wider than the content box is cut at its edge. With `.wrap` a line can only be too wide if one grapheme cluster is, or with `wrap: .off`. It isn't cut.
 
 What isn't shown is still there for assistive technology. `selectable` lets the user select what is shown, and copy it.
 
@@ -161,7 +172,7 @@ What isn't shown is still there for assistive technology. `selectable` lets the 
 A `Text` shows either its `text` or its children. The children block of a `Text` can contain only strings, `Span` views and `let`, and `if`, `match` and `for` with these. A string is a `Span` with that `text`.
 All of them are joined to a single text, in order and with nothing in between. So a line can only break between two spans where it could in the joined text.
 
-A `Span` can set `color`, `font`, `underline`, `strikethrough`, `href`, and `on click`. What it leaves out is that of the `Text`. `line` of its font counts for the lines that it is on.
+A `Span` can set `color`, `font`, `underline`, `strikethrough`, `wrap`, `raise`, `href`, and `on click`. What it leaves out is that of the `Text`. A larger `line` of its font makes the lines higher that it is on (#sec("text-measuring")).
 Other universal arguments have no effect on a `Span` and are the error below. A `Span` has no box: it is hit where its glyphs are, from the top to the bottom of the line. A `Span` with `href` or `on click` is a control (#sec("input-controls")).
 
 #error-rule("text.children")[Something other than strings, `Span`s and `let` is in the children block of a `Text`, or a `Text` has both `text` and children, or a `Span` is outside a `Text`, or it has an argument that has no effect.]
@@ -191,6 +202,7 @@ The caret is then as far from the end of the text as it was in $t$, but not befo
 `value` can be changed at any time, also to more than `max_length`. This runs no `change`.
 
 *Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends.
+An input method can also compose a word again that is in the text already. The word stays until something else is composed in its place, and if nothing is, nothing has changed. Undo brings back the word as it was.
 Keys that the input method uses reach no handler.
 
 *Caret and selection.* Positions are between grapheme clusters, and a caret moves over a whole cluster. At a place where a line is broken there are two positions on the screen for one in the text. The end of the line is shown after moving to it with End or by a press there, otherwise the start of the next line.

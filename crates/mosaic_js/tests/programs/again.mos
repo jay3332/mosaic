@@ -1,0 +1,22 @@
+//! A function that gives views, in two places. Each has views of its own, also when the function is written out in both.
+
+component App {
+  state is_on = false
+
+  func buttons() -> View {
+    Row(gap: space.sm) {
+      Button(on click => is_on = !is_on) {
+        if is_on { "Stop" } else { "Go on" }
+      }
+    }
+  }
+
+  Column(gap: space.md) {
+    if is_on {
+      buttons()
+    } else {
+      Column { buttons() }
+    }
+    buttons()
+  }
+}

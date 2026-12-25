@@ -5,7 +5,7 @@
 //! right whatever the rules of the layout style sheet are, and nothing is written twice.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_abi::{NodeKind, PropId};
@@ -18,7 +18,7 @@ use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
 use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
-use super::when::{Together, When, together};
+use super::when::{Set, When, can_meet, sets};
 
 type C = Classes;
 
@@ -214,6 +214,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         if let (NodeKind::Image, [_, image]) = (kind, looks.as_mut_slice()) {
             look::add_to_image(image, &state);
         }
+        if let (NodeKind::TextInput, [view, field]) = (kind, looks.as_mut_slice()) {
+            // The field in the view has the focus, and the ring.
+            let is_ring = |(name, _): &mut (&str, String)| *name == "outline-color";
+            field.values.extend(view.values.extract_if(.., is_ring));
+        }
         looks
     }
 
@@ -254,6 +259,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         };
         let web = self.web;
         let is_layer = matches!(web.kind(node), NodeKind::Layer | NodeKind::Span);
+        let mut places = HashSet::new();
         for view in &web.group[&node] {
             for parent in web
                 .parents
@@ -282,7 +288,10 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     continue;
                 }
                 for parent in all.iter().filter(|view| !some_used || is_used(view)) {
-                    add(self.context_in(*parent, web.has_theme(node)));
+                    // Several calls can be in the same place.
+                    if places.insert(*parent) {
+                        add(self.context_in(*parent, node));
+                    }
                 }
             }
             if web.window.contains(view) && !is_layer {
@@ -308,8 +317,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         contexts
     }
 
-    /// The context that children of a view have. `has_theme` says that such a child can have another theme.
-    fn context_in(&self, parent: ViewId, has_theme: bool) -> Context {
+    /// The context that a node has in a view.
+    fn context_in(&self, parent: ViewId, node: ViewId) -> Context {
         /// What a block says to children.
         #[derive(Clone, Copy, PartialEq)]
         enum Says {
@@ -340,7 +349,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             let does = place(&|other| std::ptr::eq(other, block));
             // It can go to an earlier one if nothing between them can apply together with it.
             let earlier = same.iter().rposition(|other| {
-                (&other.1, other.2) == (&says, does) || !other.3.clone().and(&when).is_never()
+                (&other.1, other.2) == (&says, does) || can_meet([&other.3, &when])
             });
             match earlier {
                 Some(at) if (&same[at].1, same[at].2) == (&says, does) => {
@@ -351,13 +360,14 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
         }
         let whens: Vec<When> = same.iter().map(|(.., when)| when.clone()).collect();
-        let mut rows = together(&whens, &|_, _| true);
+        let mut rows = sets(&whens, &|_, _| true);
         // Later ones win, so more conditions come after fewer.
-        rows.sort_by_key(|(on, _)| on.len());
+        rows.sort_by_key(|set| set.on.len());
         let usual = place(&|_| false);
+        let (beside, has_theme) = (self.web.beside(parent, node), self.web.has_theme(node));
         let mut kept: Vec<(Vec<usize>, Place)> = vec![(Vec::new(), usual)];
         let mut changes = Vec::new();
-        for (on, when) in rows {
+        for Set { on, from } in rows {
             let is_on = |block: &Block| on.iter().any(|i| std::ptr::eq(block, &blocks[same[*i].0]));
             let place = place(&is_on);
             let wins = |(some, _): &&(Vec<usize>, Place)| some.iter().all(|i| on.contains(i));
@@ -368,7 +378,14 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             {
                 continue;
             }
-            changes.push((when.seen_inside(parent.marker(), has_theme), place));
+            let from = from.iter();
+            let when = from.fold(When::always(), |when, i| when.and(&whens[*i]));
+            let when = self.web.possible(parent, &when);
+            let seen = when.seen_inside(parent.marker(), &beside, has_theme);
+            if seen.is_never() {
+                continue;
+            }
+            changes.push((seen, place));
             kept.push((on, place));
         }
         Context {
@@ -399,7 +416,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let inherited = rules.len();
         let mut blocking = C::NONE;
 
-        for (on, when) in self.combinations(view, &blocks) {
+        for Set { on, from } in self.combinations(view, &blocks) {
             let mut own_contexts = on.iter().filter_map(|i| of_context.get(i));
             let own_context = own_contexts.next();
             if own_contexts.any(|other| Some(other) != own_context) {
@@ -463,6 +480,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     };
                 }
             }
+            let mut when = None;
             for (element, found) in found.into_iter().enumerate() {
                 let is_same = found.windows(2).all(|pair| pair[0].1 == pair[1].1);
                 let everywhere =
@@ -474,8 +492,15 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                         None => groups.push((vec![number], values)),
                     }
                 }
-                for (numbers, values) in groups {
-                    if !values.is_empty() {
+                groups.retain(|(_, values)| !values.is_empty());
+                if !groups.is_empty() {
+                    // Most sets change nothing, and to write down when they hold can take long.
+                    let when = when.get_or_insert_with(|| {
+                        let from = from.iter().map(|i| blocks[*i].when());
+                        let when = from.fold(When::always(), |all, when| all.and(&when));
+                        web.possible(view, &when)
+                    });
+                    for (numbers, values) in groups {
                         rules.push(Rule {
                             blocks: on.clone(),
                             when: when.clone(),
@@ -491,19 +516,24 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
     }
 
     /// Sets of blocks that can apply together and depend on each other, and when that is, in the order in which their rules have to be written.
-    fn combinations(&self, view: ViewId, blocks: &[Block]) -> Vec<Together> {
+    fn combinations(&self, view: ViewId, blocks: &[Block]) -> Vec<Set> {
         let joint = joint(self.web.kind(view), self.web.form(view), blocks);
         let some: Vec<usize> = (0..blocks.len())
             .filter(|i| !blocks[*i].is_always())
             .collect();
         let whens: Vec<When> = some.iter().map(|i| blocks[*i].when()).collect();
-        let mut all = together(&whens, &|on, i| {
+        let mut all = sets(&whens, &|on, i| {
             on.iter().any(|j| joint[some[i]] & joint[some[*j]] != 0)
         });
-        for (on, _) in &mut all {
-            on.iter_mut().for_each(|i| *i = some[*i]);
+        for i in all
+            .iter_mut()
+            .flat_map(|set| set.on.iter_mut().chain(&mut set.from))
+        {
+            *i = some[*i];
         }
-        all.sort_by(|(a, _), (b, _)| (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b)));
+        all.sort_by(|Set { on: a, .. }, Set { on: b, .. }| {
+            (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b))
+        });
         all
     }
 }
@@ -542,7 +572,6 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     ];
     if has(P::Aspect) || has(P::Multiline) || kind == NodeKind::Icon {
         size.extend(edges);
-        size.push(P::Data);
     }
     match kind {
         NodeKind::Layer => size.extend([P::Anchor, P::Gap]),
@@ -561,7 +590,7 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     if cuts(Change::CutStretched) {
         size.push(P::Align);
     }
-    let mut lines = vec![P::Overflow, P::MaxLines, P::Clip];
+    let mut lines = vec![P::Overflow, P::MaxLines, P::Clip, P::Wrap, P::TextDirection];
     if form == Form::One && has(P::MaxLines) {
         lines.extend(edges);
     }
@@ -574,7 +603,7 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
         lines,
         vec![P::Underline, P::Strikethrough],
         vec![P::OffsetX, P::OffsetY],
-        vec![P::Data, P::StrokeWidth],
+        vec![P::Data, P::StrokeWidth, P::Mirror],
         if has(P::Background) {
             paint
         } else {
@@ -789,7 +818,11 @@ fn initial(name: &str) -> &'static str {
         | "~animation"
         | "contain-intrinsic-size"
         | "container" => "none",
-        "opacity" | "flex-shrink" => "1",
+        "opacity" | "flex-shrink" | "--flip" => "1",
+        "text-wrap" => "wrap",
+        "text-align-last" => "auto",
+        "unicode-bidi" => "plaintext",
+        "text-overflow" => "clip",
         "display" => "block",
         "position" => "static",
         "overflow-x" | "overflow-y" => "visible",
@@ -805,6 +838,8 @@ fn initial(name: &str) -> &'static str {
         | "color"
         | "font"
         | "text-align"
+        | "line-height"
+        | "direction"
         | "letter-spacing"
         | "font-variant-numeric"
         | "font-variant-ligatures"

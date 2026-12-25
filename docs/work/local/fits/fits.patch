@@ -1,0 +1,543 @@
+diff --git a/std/ui/basics.mos b/std/ui/basics.mos
+index 0bc95fc11..264ad708c 100644
+--- a/std/ui/basics.mos
++++ b/std/ui/basics.mos
+@@ -91,4 +91,5 @@ export component Keys {
+     pad_x: raw 5px,
+     pad_y: raw 1px,
++    overflow: .ellipsis,
+   )
+ }
+@@ -232,4 +233,5 @@ export component Progress {
+   /// From 0% to 100%.
+   property value: Ratio
++  computed shown = value.clamp(0%, 100%)
+   Box(
+     height: 6px,
+@@ -239,12 +241,12 @@ export component Progress {
+     role: .progress,
+     label: label,
+-    value_now: value * 100.0,
++    value_now: shown * 100.0,
+     value_min: 0.0,
+     value_max: 100.0,
+-    value_text: value.text(digits: 0),
++    value_text: shown.text(digits: 0),
+   ) {
+     Box(
+       align_self: .start,
+-      width: value,
++      width: shown,
+       height: 6px,
+       radius: radius.full,
+@@ -343,5 +345,5 @@ export component Callout {
+       offset_y: 1px,
+     )
+-    Column(fill: true, gap: space.xs) {
++    Column(fill: true, min_width: 0px, gap: space.xs) {
+       if title != "" { Text(title, font: font.label.semibold) }
+       Text(text)
+@@ -373,8 +375,8 @@ export component Stat {
+   property change: string = ""
+   property tone: Tone = .neutral
+-  Column(gap: space.xs, align: .start) {
++  Column(gap: space.xs) {
+     Text(label, font: font.small, color: color.text_muted)
+     Row(gap: space.sm, align: .baseline) {
+-      Text(value, font: font.title.numeric)
++      Text(value, font: font.title.numeric, min_width: 0px)
+       if change != "" { Badge(change, tone: tone) }
+     }
+diff --git a/std/ui/charts.mos b/std/ui/charts.mos
+index a4e81df1b..81e8b1857 100644
+--- a/std/ui/charts.mos
++++ b/std/ui/charts.mos
+@@ -155,4 +155,6 @@ export component Chart {
+   computed scale = ChartScale.covering(series.flat_map(s => s.values), from_zero: kind is .bars)
+   computed every = max((names.count + 7) / 8, 1)
++  /// There is room for at least two words beside it.
++  computed tall = max(plot_height, 40px)
+ 
+   func index_at(x: Ratio) -> int? {
+@@ -169,27 +171,29 @@ export component Chart {
+       Flow(gap: space.lg, font: font.caption, color: color.text_muted, hidden: true) {
+         for (i, one) in series.enumerated() {
+-          Row(gap: space.xs) {
++          Row(gap: space.xs, min_width: 0px) {
+             Box(size: 8px, radius: raw 2px, background: series_color(i, colors))
+-            one.name
++            Text(one.name, min_width: 0px)
+           }
+         }
+       }
+     }
++    // Half of a word above the plot and half of one below it. In a terminal words are lines, so they stay beside it.
++    let over = if control.height < 20px { 0px } else { 8px }
+     Row(gap: space.sm, align: .stretch, hidden: true) {
+-      Box(height: plot_height, font: font.caption.numeric, color: color.text_muted) {
++      Box(max_width: 96px, height: tall + over * 2, font: font.caption.numeric, color: color.text_muted) {
+         for mark in scale.marks {
+-          // In the middle of its line. In a terminal it is the line, so it stays beside the chart.
+-          let y = plot_height * (1.0 - scale.part(mark)) - 8px
++          // In the middle of its line.
++          let y = tall * (1.0 - scale.part(mark)) - 8px + over
+           Text(
+             format(mark),
+-            overflow: .clip,
++            overflow: .ellipsis,
+             align_self: .top_end,
+-            offset_y: if control.height < 20px { y.clamp(0px, plot_height - 16px) } else { y },
++            offset_y: max(min(y, tall + over * 2 - 16px), 0px),
+           )
+         }
+       }
+-      Column(fill: true, gap: space.sm) {
++      Column(fill: true, min_width: 0px, gap: space.sm, pad_top: over) {
+         Box(
+-          height: plot_height,
++          height: tall,
+           on pointer_move(p) =>
+             marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0)),
+@@ -209,8 +213,8 @@ export component Chart {
+           }
+           if let i = marked {
+-            Column(
++            Scroll(
+               align_self: if i * 2 < names.count { .top_end } else { .top_start },
+-              pad: space.sm,
+-              gap: space.xxs,
++              max_height: tall,
++              min_width: 0px,
+               background: color.surface_raised,
+               border: color.line,
+@@ -219,11 +223,15 @@ export component Chart {
+               font: font.caption,
+             ) {
+-              Text(names[i], font: font.caption.semibold)
+-              for (index, one) in series.enumerated() {
+-                if let v = one.values.get(i) {
+-                  Row(gap: space.xs) {
+-                    Box(size: 8px, radius: raw 2px, background: series_color(index, colors))
+-                    if series.count > 1 { Text(one.name, color: color.text_muted) }
+-                    Text(format(v), font: font.caption.numeric)
++              Column(pad: space.sm, gap: space.xxs) {
++                Text(names[i], overflow: .ellipsis, font: font.caption.semibold)
++                for (index, one) in series.enumerated() {
++                  if let v = one.values.get(i) {
++                    Row(gap: space.xs, min_width: 0px) {
++                      Box(size: 8px, radius: raw 2px, background: series_color(index, colors))
++                      if series.count > 1 {
++                        Text(one.name, overflow: .ellipsis, color: color.text_muted)
++                      }
++                      Text(format(v), font: font.caption.numeric, overflow: .ellipsis)
++                    }
+                   }
+                 }
+@@ -238,5 +246,5 @@ export component Chart {
+         ) {
+           for (i, name) in names.enumerated() {
+-            if i % every == 0 { Text(name, overflow: .clip) }
++            if i % every == 0 { Text(name, overflow: .ellipsis) }
+           }
+         }
+@@ -300,6 +308,6 @@ export component Donut {
+         Row(gap: space.sm, font: font.small) {
+           Box(size: 10px, radius: raw 3px, background: series_color(i, colors))
+-          Text(part.0, fill: true)
+-          Text(format(part.1), font: font.small.numeric, color: color.text_muted)
++          Text(part.0, fill: true, min_width: 0px)
++          Text(format(part.1), font: font.small.numeric, color: color.text_muted, overflow: .ellipsis)
+         }
+       }
+diff --git a/std/ui/dates.mos b/std/ui/dates.mos
+index f2d09ad2c..c5a381d43 100644
+--- a/std/ui/dates.mos
++++ b/std/ui/dates.mos
+@@ -59,5 +59,12 @@ export component Calendar {
+   ) {
+     Row(gap: space.xs) {
+-      Text(month.text(.month), font: font.label.semibold, fill: true, pad_start: space.sm, live: .polite)
++      Text(
++        month.text(.month),
++        font: font.label.semibold,
++        fill: true,
++        overflow: .ellipsis,
++        pad_start: space.sm,
++        live: .polite,
++      )
+       IconButton(icon: .chevron_left, label: "Previous month", on click => turn(-1))
+       IconButton(icon: .chevron_right, label: "Next month", on click => turn(1))
+@@ -131,5 +138,5 @@ component DayCell {
+     on click => choose(),
+   ) {
+-    Text("${day.day}")
++    Text("${day.day}", overflow: .ellipsis)
+     if marked {
+       Box(
+@@ -175,4 +182,5 @@ export component DateField {
+         value.map(d => d.text()) ?? "Choose a date",
+         fill: true,
++        overflow: .ellipsis,
+         font: font.small,
+         color: if value == none { color.text_muted } else { color.text },
+@@ -236,4 +244,5 @@ export component TimeField {
+         value.map(t => t.text()) ?? "Choose a time",
+         fill: true,
++        overflow: .ellipsis,
+         font: font.small,
+         color: if value == none { color.text_muted } else { color.text },
+@@ -300,5 +309,5 @@ component TimeCell {
+     when disabled { set opacity = 35%  set cursor = .not_allowed },
+     on click => choose(),
+-  ) { text }
++  ) { Text(text, overflow: .ellipsis) }
+ }
+ 
+diff --git a/std/ui/fields.mos b/std/ui/fields.mos
+index 49808b50a..5813d5e99 100644
+--- a/std/ui/fields.mos
++++ b/std/ui/fields.mos
+@@ -14,5 +14,5 @@ export component Field {
+       Row(gap: space.xs, color: color.text_danger, live: .polite, enter: .expand) {
+         Icon(.circle_exclamation_point, size: 14px)
+-        Text(error, font: font.caption, fill: true)
++        Text(error, font: font.caption, fill: true, min_width: 0px)
+       }
+     } else if hint != "" {
+@@ -95,4 +95,6 @@ export component TextArea {
+   Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
+     Box(
++      // The outline stays around these lines where there is too little room for all of them.
++      min_height: 20px * rows + space.sm * 2 + 2px,
+       pad_x: space.md,
+       pad_y: space.sm,
+@@ -111,5 +113,4 @@ export component TextArea {
+         placeholder: placeholder,
+         multiline: true,
+-        min_height: 20px * rows,
+         font: font.small,
+         placeholder_color: color.text_muted,
+@@ -195,5 +196,5 @@ export component Checkbox {
+       }
+     }
+-    Column(fill: true) {
++    Column(fill: true, min_width: 0px) {
+       Text(label, font: font.small)
+       if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
+@@ -219,5 +220,5 @@ export component Switch {
+     on click => change(!value),
+   ) {
+-    Column(fill: true) {
++    Column(fill: true, min_width: 0px) {
+       Text(label, font: font.small)
+       if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
+@@ -277,5 +278,5 @@ export component RadioGroup<T: Equatable> {
+           ),
+         )
+-        Text(name(option), font: font.small)
++        Text(name(option), font: font.small, min_width: 0px)
+       }
+     }
+@@ -292,5 +293,5 @@ export component Segments<T: Equatable> {
+   event change(value: T)
+ 
+-  Row(
++  Flow(
+     role: .radio_group,
+     label: label,
+@@ -444,6 +445,6 @@ export component Slider {
+   Column(gap: raw 6px) {
+     Row(hidden: true) {
+-      Text(label, font: font.label, fill: true)
+-      Text(name(value), font: font.small.numeric, color: color.text_muted)
++      Text(label, font: font.label, fill: true, min_width: 0px)
++      Text(name(value), font: font.small.numeric, color: color.text_muted, overflow: .ellipsis)
+     }
+     Row(
+@@ -530,5 +531,12 @@ export component NumberField {
+     ) {
+       StepButton(icon: .minus, label: "Less", disabled: value <= low, on click => change(max(value - 1, low)))
+-      Text(value.text(), font: font.small.numeric, fill: true, min_width: 40px, text_align: .center)
++      Text(
++        value.text(),
++        font: font.small.numeric,
++        fill: true,
++        min_width: 40px,
++        text_align: .center,
++        overflow: .ellipsis,
++      )
+       StepButton(
+         icon: .plus,
+diff --git a/std/ui/lists.mos b/std/ui/lists.mos
+index 070d6cb21..787eb5464 100644
+--- a/std/ui/lists.mos
++++ b/std/ui/lists.mos
+@@ -31,5 +31,5 @@ export component ListRow {
+   Row(pad_x: space.lg, pad_y: space.row, gap: space.md) {
+     if let start = lead { start }
+-    Column(fill: true, gap: space.xxs) {
++    Column(fill: true, min_width: 0px, gap: space.xxs) {
+       Text(title, font: font.label, overflow: .ellipsis)
+       if text != "" {
+@@ -61,5 +61,5 @@ export component Table<T> {
+   property key: (T) -> string
+   property columns: List<TableColumn<T>>
+-  /// Least width before it scrolls sideways.
++  /// Least width before it scrolls sideways. With many columns it is more, so that there is room for something in each.
+   property least_width: px = 560px
+   /// Makes rows pressable.
+@@ -81,5 +81,11 @@ export component Table<T> {
+ 
+   Scroll(axis: .horizontal, background: color.surface_raised, border: color.line, radius: radius.lg) {
+-    Column(role: .table, label: label, min_width: least_width, width: .fill, font: font.small) {
++    Column(
++      role: .table,
++      label: label,
++      min_width: max(least_width, columns.count * least_column),
++      width: .fill,
++      font: font.small,
++    ) {
+       Row(
+         role: .table_row,
+@@ -127,4 +133,7 @@ export component Table<T> {
+ }
+ 
++/// The least room for each column of a table, with the gap beside it.
++const least_column = 48px
++
+ component TableLine<T> {
+   property item: T
+@@ -136,4 +145,5 @@ component TableLine<T> {
+     role: .table_row,
+     focusable: pressable,
++    min_width: columns.count * least_column,
+     min_height: control.line + 4px,
+     pad_x: space.lg,
+@@ -145,5 +155,5 @@ component TableLine<T> {
+   ) {
+     for column in columns key column.title {
+-      Box(role: .cell, width: column.width) {
++      Box(role: .cell, width: column.width, min_width: 0px) {
+         if let view = column.view {
+           view(item)
+diff --git a/std/ui/navigation.mos b/std/ui/navigation.mos
+index 61f8dd645..ec701ba25 100644
+--- a/std/ui/navigation.mos
++++ b/std/ui/navigation.mos
+@@ -109,5 +109,5 @@ export component SidebarLayout {
+         if let end = footer { end }
+       }
+-      Scroll(fill: true, role: .main) { children }
++      Scroll(fill: true, min_width: 0px, role: .main) { children }
+     }
+   } else {
+@@ -138,7 +138,7 @@ export component Breadcrumbs {
+       if i > 0 { Icon(.chevron_right, size: 14px) }
+       if i == items.count - 1 {
+-        Text(item.0, color: color.text)
++        Text(item.0, min_width: 0px, color: color.text)
+       } else {
+-        Link(item.0, to: item.1, color: color.text_muted)
++        Link(item.0, to: item.1, min_width: 0px, color: color.text_muted)
+       }
+     }
+@@ -164,5 +164,5 @@ export component Page {
+     ) {
+       Flow(gap: space.lg, justify: .between, align: .end) {
+-        Column(gap: space.xs) {
++        Column(gap: space.xs, min_width: 0px) {
+           Heading(title, level: 1)
+           if subtitle != "" { Text(subtitle, color: color.text_muted) }
+@@ -203,5 +203,5 @@ export component Disclosure {
+       label: title,
+       expanded: open,
+-      height: control.large,
++      min_height: control.large,
+       gap: space.sm,
+       cursor: .pointer,
+@@ -216,5 +216,5 @@ export component Disclosure {
+         animate: motion.settle,
+       )
+-      Text(title, font: font.label, fill: true)
++      Text(title, font: font.label, fill: true, min_width: 0px)
+     }
+     if open {
+diff --git a/std/ui/overlays.mos b/std/ui/overlays.mos
+index dc4fad330..d2c5153b7 100644
+--- a/std/ui/overlays.mos
++++ b/std/ui/overlays.mos
+@@ -28,6 +28,8 @@ export component Tooltip {
+       shadow: shadow.md,
+     ) {
+-      Text(text)
+-      if keys != "" { Text(keys, color: color.surface.faded(70%)) }
++      Text(text, max_lines: 8, overflow: .ellipsis)
++      if keys != "" {
++        Text(keys, overflow: .ellipsis, color: color.surface.faded(70%))
++      }
+     }
+   }
+@@ -39,13 +41,7 @@ export component Popover {
+   event close()
+   Layer(anchor: .below, gap: space.sm, role: .dialog, on dismiss => close(), enter: .grow, exit: .fade) {
+-    Column(
+-      pad: space.lg,
+-      gap: space.md,
+-      background: color.surface_raised,
+-      border: color.line,
+-      radius: radius.lg,
+-      shadow: shadow.lg,
+-      min_width: 200px,
+-    ) { children }
++    Scroll(background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.lg) {
++      Column(pad: space.lg, gap: space.md, min_width: 200px) { children }
++    }
+   }
+ }
+@@ -115,5 +111,5 @@ export component MenuItem {
+     if checked { Icon(.check, size: control.icon) }
+     if keys != "" {
+-      Text(keys, font: font.caption, color: color.text_muted, hidden: true)
++      Text(keys, font: font.caption, color: color.text_muted, overflow: .ellipsis, hidden: true)
+     }
+   }
+@@ -132,5 +128,5 @@ export component MenuButton {
+   state open = false
+   Button(icon: icon, expanded: open, on click => open = !open) {
+-    label
++    Text(label, overflow: .ellipsis)
+     Icon(.chevron_down, size: control.icon, color: color.text_muted)
+     if open {
+@@ -177,5 +173,13 @@ export component Dialog {
+       clip: true,
+     ) {
+-      Heading(title, level: 2, pad_x: space.xl, pad_top: space.xl, pad_bottom: space.sm)
++      Heading(
++        title,
++        level: 2,
++        max_lines: 3,
++        overflow: .ellipsis,
++        pad_x: space.xl,
++        pad_top: space.xl,
++        pad_bottom: space.sm,
++      )
+       Scroll(pad_x: space.xl, pad_bottom: space.xl) {
+         Column(gap: space.lg, font: font.small, color: color.text_muted) { children }
+@@ -183,5 +187,5 @@ export component Dialog {
+       if let buttons = actions {
+         Flow(pad_x: space.xl, pad_bottom: space.xl, gap: space.sm, justify: .end) {
+-          Button(on click => close()) { cancel }
++          Button(on click => close()) { Text(cancel, overflow: .ellipsis) }
+           buttons
+         }
+@@ -227,5 +231,5 @@ export component Sheet {
+     ) {
+       Row(pad_x: space.xl, pad_y: space.lg, gap: space.md) {
+-        Heading(title, level: 2, fill: true)
++        Heading(title, level: 2, max_lines: 2, overflow: .ellipsis, fill: true)
+         IconButton(icon: .x, label: "Close", on click => close())
+       }
+@@ -280,5 +284,6 @@ export component Toasts {
+     Layer(anchor: .window_bottom, gap: space.lg, z: 1) {
+       Column(gap: space.sm, align: .center, live: .polite) {
+-        for toast in toasts.shown key toast.id {
++        // The newest ones, as many as a small window has room for.
++        for toast in toasts.shown.drop(toasts.shown.count - 4) key toast.id {
+           Row(
+             role: .status,
+@@ -317,5 +322,5 @@ export component Toasts {
+                   toast.run()
+                 },
+-              ) { Text(toast.action) }
++              ) { Text(toast.action, overflow: .ellipsis) }
+             }
+           }
+diff --git a/std/ui/panes.mos b/std/ui/panes.mos
+index dfb81ae7c..7ab25bc82 100644
+--- a/std/ui/panes.mos
++++ b/std/ui/panes.mos
+@@ -1,4 +1,7 @@
+ //! Dividing space, going through things, and taking files.
+ 
++/// How much room the line between two parts takes.
++const pane_line = 9px
++
+ /// Two parts with a line between them that can be dragged.
+ export component SplitPane {
+@@ -16,4 +19,7 @@ export component SplitPane {
+   state before = size
+   computed across = axis is .horizontal
++  /// The second part keeps the least size too, as long as there is room for it.
++  computed shown =
++    min(now, max((if across { self.width } else { self.height }) - pane_line - max(least, 0px), 0px))
+ 
+   func resize(to: px) { now = to.clamp(least, greatest) }
+@@ -21,13 +27,13 @@ export component SplitPane {
+   if across {
+     Row(width: .fill, height: .fill, align: .stretch) {
+-      Box(width: now) { first }
++      Box(width: shown) { first }
+       PaneLine(
+         axis: axis,
+-        value: now,
++        value: shown,
+         least: least,
+         greatest: greatest,
+-        on start => before = now,
++        on start => before = shown,
+         on move(by) => resize(before + by),
+-        on step(by) => resize(now + by),
++        on step(by) => resize(shown + by),
+         on done => change(now),
+       )
+@@ -36,13 +42,13 @@ export component SplitPane {
+   } else {
+     Column(width: .fill, height: .fill) {
+-      Box(height: now) { first }
++      Box(height: shown) { first }
+       PaneLine(
+         axis: axis,
+-        value: now,
++        value: shown,
+         least: least,
+         greatest: greatest,
+-        on start => before = now,
++        on start => before = shown,
+         on move(by) => resize(before + by),
+-        on step(by) => resize(now + by),
++        on step(by) => resize(shown + by),
+         on done => change(now),
+       )
+@@ -70,6 +76,6 @@ component PaneLine {
+     value_min: least / 1px,
+     value_max: greatest / 1px,
+-    width: if across { 9px } else { .fill },
+-    height: if across { .fill } else { 9px },
++    width: if across { pane_line } else { .fill },
++    height: if across { .fill } else { pane_line },
+     cursor: if across { .resize_horizontal } else { .resize_vertical },
+     on drag(d) => match d.phase {
+@@ -212,5 +218,5 @@ export component Pagination {
+   })
+ 
+-  Row(role: .navigation, label: "Pages", gap: space.xxs) {
++  Flow(role: .navigation, label: "Pages", gap: space.xxs) {
+     IconButton(icon: .chevron_left, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
+     for n in shown {
+@@ -250,7 +256,7 @@ export component Steps {
+   /// The step being done, from 0. The ones before it are finished.
+   property current: int
+-  Row(role: .list, label: "Steps", gap: space.sm, align: .start) {
++  Flow(role: .list, label: "Steps", gap: space.sm, align: .start) {
+     for (i, title) in titles.enumerated() {
+-      Column(role: .list_item, label: "Step ${i + 1}: $title", fill: true, gap: space.sm) {
++      Column(role: .list_item, label: "Step ${i + 1}: $title", fill: true, min_width: 40px, gap: space.sm) {
+         Box(
+           height: 4px,
+@@ -277,5 +283,5 @@ export component Rating {
+   property read_only: bool = false
+   event change?(value: int)
+-  Row(role: .radio_group, label: "$label: $value of $high", gap: space.xxs, focus_group: .horizontal) {
++  Flow(role: .radio_group, label: "$label: $value of $high", gap: space.xxs, focus_group: .horizontal) {
+     for n in 1..high {
+       let filled = n <= value

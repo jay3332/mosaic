@@ -14,18 +14,8 @@ use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
 use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
-/// Without the feature in which there are often mistakes that aren't corrected yet. They are in
-/// `corpus/open`.
-fn settings() -> Settings {
-    let mut set = Settings::default();
-    for name in ["nested_none", "none_entries", "refined_blocks"] {
-        assert!(set.allowed.set(name, false));
-    }
-    set
-}
-
-/// What the programs of `corpus/open` still show, except for what any mistake of a backend shows. A
-/// random program can come upon it too.
+/// What the programs of `corpus/open` still show, except for what any mistake of a backend shows.
+/// Random programs and the tables of mistakes can come upon it too.
 fn known() -> Vec<String> {
     let open = programs(&folder().join("open")).expect("the files can be read");
     let mut parts = Parts::default();
@@ -33,7 +23,11 @@ fn known() -> Vec<String> {
         .iter()
         .flat_map(|(_, entry)| entry.findings(&mut parts))
         .map(|finding| finding.kind)
-        .filter(|kind| kind.starts_with("check: ") || kind.contains("invalid IR"))
+        .filter(|kind| {
+            kind.starts_with("check: ")
+                || kind.starts_with("mistake ")
+                || kind.contains("invalid IR")
+        })
         .collect();
     kinds.sort();
     kinds.dedup();
@@ -89,12 +83,12 @@ fn right_programs_are_parsed_and_formatted() {
 
 #[test]
 fn programs_do_what_is_known_about_them() {
-    on_large_stack(|| compare(128, |seed| pure(seed, settings())));
+    on_large_stack(|| compare(128, |seed| pure(seed, Settings::default())));
 }
 
 #[test]
 fn interfaces_do_what_is_known_about_them() {
-    on_large_stack(|| compare(96, |seed| interface(seed, settings())));
+    on_large_stack(|| compare(96, |seed| interface(seed, Settings::default())));
 }
 
 #[test]
@@ -103,7 +97,7 @@ fn both_forms_of_a_program_do_the_same() {
         let known = known();
         let mut parts = Parts::default();
         let pair = |seed| {
-            let old = any(seed, settings());
+            let old = any(seed, Settings::default());
             let (new, way) = changed(&old, seed)?;
             Some((seed, Pair::new(old, new, way)))
         };
@@ -128,8 +122,10 @@ fn every_mistake_of_the_tables_is_found() {
             .filter(|rule| rule.finder == Finder::Checker && !rule.is_open)
             .collect();
         let all: Vec<Mistake> = kept.iter().map(Rule::alone).collect();
+        let known = known();
         let found: Vec<String> = (all.chunks(TOGETHER).flat_map(mistakes))
             .flatten()
+            .filter(|finding| !known.contains(&finding.kind))
             .map(|finding| format!("{}\n{}", finding.kind, finding.detail))
             .collect();
         assert!(found.is_empty(), "{}", found.join("\n\n"));
@@ -159,7 +155,7 @@ fn a_mistake_of_a_backend_is_found_and_made_small() {
     on_large_stack(|| {
         be_quiet();
         let mut parts = Parts::new(vec!["check".into(), "wrong".into()]).with(Wrong::default());
-        let cases: Vec<Case> = (0..8).map(|seed| pure(seed, settings())).collect();
+        let cases: Vec<Case> = (0..8).map(|seed| pure(seed, Settings::default())).collect();
         let found = parts.compare(&cases);
         let (i, finding) = (found.iter().enumerate())
             .find_map(|(i, found)| {
@@ -196,7 +192,7 @@ fn a_backend_that_fails_is_found() {
     }
     on_large_stack(|| {
         let mut parts = Parts::new(vec!["nothing".into()]).with(Nothing);
-        let found = parts.compare(&[pure(0, settings())]).remove(0);
+        let found = parts.compare(&[pure(0, Settings::default())]).remove(0);
         let kinds: Vec<&str> = found.iter().map(|f| f.kind.as_str()).collect();
         assert_eq!(kinds, ["nothing: broken: it can't do `…` 0 times"]);
     });
@@ -210,7 +206,9 @@ fn generated<B: Backend + 'static>(make: impl FnOnce() -> B + Send + 'static) {
         let backend = make();
         let only = ["check", "interp", backend.name()].map(str::to_owned);
         let mut parts = Parts::new(only.into()).with(backend);
-        let cases: Vec<Case> = (0..32).map(|seed| pure(seed, settings())).collect();
+        let cases: Vec<Case> = (0..32)
+            .map(|seed| pure(seed, Settings::default()))
+            .collect();
         let mut wrong = String::new();
         for (seed, found) in parts.compare(&cases).iter().enumerate() {
             for finding in found {

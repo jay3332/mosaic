@@ -185,7 +185,7 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
       background: color.surface,
       border_bottom: color.line,
     ) {
-      IconButton(icon: .arrow_left, label: "All games", on click => leave())
+      IconButton(icon: .arrow_back, label: "All games", on click => leave())
       Heading(about.name, level: 1, font: font.heading)
       Sizes<P>(params: game.params, on pick(params) => start(params), on custom => show(.custom))
       Spacer()

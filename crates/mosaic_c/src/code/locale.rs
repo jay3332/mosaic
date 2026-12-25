@@ -105,6 +105,12 @@ impl<'p> Fun<'_, 'p> {
 }
 
 impl Cx<'_> {
+    /// The tables of the languages, for a call of the function of this name in [`FUNCTIONS`] that a component or a window makes.
+    pub(crate) fn languages_for(&self, name: &'static str) -> String {
+        self.language_calls.lock().expect("no panics").insert(name);
+        format!("MOS_STR({NAME})")
+    }
+
     /// `mos_here()`, the fact `locale` of the surroundings, a [`mosaic_ir::CellKind::Environment`]: what somebody has set in the system, as a
     /// `Locale` of the library. It stays the same as long as the program runs.
     pub(crate) fn define_locale_here(&self, out: &mut crate::file::Pieces, ty: TyId) {

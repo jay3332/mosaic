@@ -68,6 +68,9 @@ component Alpha { state a: int? = none; Button(if a is none { "a" } else { "b" }
 component Alpha { "alpha"; spec { assert self.«‹texts¦words›».count == 1 } }
 === access.small_target view
 Button("alpha", «‹min_width¦width›: 20px», on click => {})
+=== access.line_height warning
+component Alpha { Button("alpha", height: «‹control.target¦16px›», on click => {}) }
+app Bravo { targets { terminal, web }; window Main() { Alpha() } }
 === access.small_view warning view
 Box(label: "alpha", role: .button, height: 30px, «‹min_width¦width›: 20px», on click => {})
 === access.in_picture warning view
@@ -86,6 +89,8 @@ component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
 component Alpha { "alpha"; spec { budget self.update_time <= 10ms on .‹mid_android¦no_such_device› } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.‹update_time¦texts.count› <= ‹10ms¦2› } }
+=== kernel.itself
+kernel alpha(n: int) -> int { reference = if n > 0 { ‹n¦alpha(n - 1)› } else { 0 } }
 === kernel.type
 kernel alpha(n: ‹int¦() -> int›) -> int { reference = ‹n¦n()› }
 === kernel.nothing_to_verify warning

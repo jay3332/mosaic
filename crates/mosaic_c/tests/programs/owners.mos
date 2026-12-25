@@ -1,0 +1,89 @@
+//! Who is told that a size has changed, and whom a task belongs to, in turns that somebody can see.
+
+/// Uses only its width. Its root is a box, which is also the root of `Tall` and `Both`.
+component Flat {
+  property tall: px
+  watch self.width { print("flat: ${(self.width / 1px).round()} wide") }
+  Box(height: tall, width: .fill, on resize(size) { print("resize: ${(size.width / 1px).round()} x ${(size.height / 1px).round()}") })
+}
+
+component Tall {
+  property tall: px
+  watch self.height { print("tall: ${(self.height / 1px).round()} high") }
+  Flat(tall: tall)
+}
+
+component Both {
+  property tall: px
+  watch self.width { print("both: ${(self.width / 1px).round()} wide") }
+  watch self.height { print("both: ${(self.height / 1px).round()} high") }
+  Tall(tall: tall)
+}
+
+component Sides {
+  state tall = 20px
+  state wide = 200px
+  Column(width: wide) {
+    Both(tall: tall)
+    Button(on click => tall += 10px) { "Taller" }
+    Button(on click => wide += 50px) { "Wider" }
+    Button(on click => { tall -= 10px; wide -= 50px }) { "Smaller" }
+  }
+}
+
+test "each component hears of the direction that it uses" {
+  let view = render Sides()
+  for name in ["Taller", "Wider", "Smaller", "Taller"] {
+    print(name)
+    view.find(.button, name).click()
+  }
+}
+
+/// Keeps nothing but its tasks.
+service errands {
+  consume clock
+  func later(text: string) { run(text) }
+  async func run(text: string) {
+    await clock.sleep(1s)
+    print(text)
+  }
+}
+
+component Starts {
+  property name: string
+  consume errands
+  consume clock
+  async func own() {
+    await clock.sleep(1s)
+    print("$name: own")
+  }
+  async func waits() {
+    await errands.run("$name: awaited")
+    print("$name: after it")
+  }
+  mount {
+    own()
+    waits()
+    errands.run("$name: started")
+    errands.later("$name: later")
+    let run = errands.run
+    run("$name: a value")
+  }
+  Text(name)
+}
+
+component Shows {
+  state first = true
+  Column {
+    if first { Starts("one") } else { Text("none") }
+    Starts("two")
+    Button(on click => first = !first) { "Turn" }
+  }
+}
+
+test "a task belongs to whoever has the function" {
+  let clock = TestClock()
+  let view = render Shows() with { clock: clock }
+  view.find(.button, "Turn").click()
+  clock.advance(2s)
+}

@@ -625,6 +625,7 @@ export struct Track<T: Codable> {
   computed minutes: float = length / 1min
   mutating func rename(to: string) { title = to }
   mutating static async func odd() { }
+  static const func fixed() { }
   /// Docs.
   func describe() -> string = title
 }
@@ -645,6 +646,7 @@ export struct Track<T: Codable> {
     (computed minutes float (= (/ length 1min)))
     (func mutating rename (params (param to (: string))) (block (= title to)))
     (func async static mutating odd block)
+    (func static const fixed block)
     (func describe (docs "Docs.") (-> string) (= title))))
 
 === enums
@@ -1410,6 +1412,24 @@ service s {
     (async-computed c (call d ()) private)
     (func private e)))
 
+=== defaults of what a case holds
+enum Block { case heading(words: string, number: string = "", int = 2,)  case line }
+---
+(module
+  (enum
+    Block
+    (case
+      heading
+      (param words string)
+      (param number string (= ""))
+      (param int (= 2)))
+    (case line)))
+
+=== names in a function type
+type G = (a: int, string) -> (b: int) -> void
+---
+(module (type G (-> (name a int) string (-> (name b int) void))))
+
 === a try at the end of a key
 func f() {
   let a = [b?: 1, c.d()?: 2]
@@ -1424,16 +1444,3 @@ func f() {
     (block
       (let a (map [:] (: (try b) 1) (: (try (call (. c d) ())) 2)))
       (let e (map [:] (: (?? g (try h)) 3))))))
-
-=== defaults of what a case holds
-enum Block { case heading(words: string, number: string = "", int = 2,)  case line }
----
-(module
-  (enum
-    Block
-    (case
-      heading
-      (param words string)
-      (param number string (= ""))
-      (param int (= 2)))
-    (case line)))

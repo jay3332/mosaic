@@ -40,10 +40,10 @@ component Page {
     Divider()
   }
 }
->> warning name.unused 34:11 `Page`: nothing in this module uses the component `Page`
->>   note: without `export`, others can't use it either
->>   fix (likely): remove it: 34:1 `component Page {…` -> ``
->>   fix (likely): export it: 34:1 `` -> `export `
+>> export.private_type 5:24 `Item`: this is exported, but the type `Item` in it isn't, so others couldn't name it
+>>   1:8 `Item`: `Item` is declared here
+>>   10:21 `Item`: the same here
+>>   fix (likely): export `Item` too: 1:1 `` -> `export `
 
 ## unknown members and names
 component A {
@@ -775,7 +775,7 @@ component Page {
 >> component.unknown_argument 7:23 `40%`: only the first property of `Progress` can be given without its name
 >>   fix (likely): name it `value`: 7:23 `` -> `value: `
 >> component.unknown_argument 8:15 `value`: `Text` has no property `value`
->>   note: it has `text`, `children`, `overflow`, `max_lines`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
 
 ## what a component of the library has
 component People {
@@ -929,6 +929,35 @@ component Page { Card(title: "a") { Text("b") } }
 >> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
 >>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
 
+## components that only work in the background
+component Background {
+  consume clock
+  mount { while true { await clock.sleep(1s) } }
+}
+component Watching {
+  property count: int
+  computed twice = count * 2
+  watch twice { print("$twice") }
+}
+component App { Column { Background()  Watching(count: 1, padding: space.md)  "a" } }
+>> component.unknown_argument 10:59 `padding`: `Watching` has no property `padding`
+>>   fix (certain): use `pad`: 10:59 `padding` -> `pad`
+
+## a component that works and shows none of its views
+component Other {
+  state count = 0
+  mount { count = 1 }
+  func render() -> View = Text("$count")
+}
+component Two { mount { print("a") }  "a"  "b" }
+>> component.root 1:11 `Other`: `Other` shows nothing
+>>   note: nothing calls `render`: write its view directly among the members
+>> warning name.unused 4:8 `render`: nothing in `Other` uses the function `render`
+>>   fix (likely): remove it: 4:3 `func render() -> View = Text("$count")…` -> ``
+>> component.root 6:44 `"b"`: a component has one root view, and this is another one
+>>   6:39 `"a"`: the first one is here
+>>   fix (likely): put it all into a `Column`: 6:39 `"a"  "b"` -> `Column { "a"  "b" }`
+
 ## several views with something between them
 component A {
   "a"
@@ -969,8 +998,23 @@ export layout Rows(kind: Kind) {
   func arrange(children: Children, limits: Limits) -> Size = if kind == .a { Size(limits.width, 1px) } else { Size(1px, 1px) }
 }
 export draw Dot(kind: Kind) {
-  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), if kind == .a { .black } else { .white }) }
+  func paint(canvas: Canvas, size: Size) {
+    if kind == .a { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.accent) }
+  }
 }
+>> export.private_type 4:27 `Named`: this is exported, but the trait `Named` in it isn't, so others couldn't name it
+>>   3:7 `Named`: `Named` is declared here
+>>   fix (likely): export `Named` too: 3:1 `` -> `export `
+>> export.private_type 5:23 `Row2`: this is exported, but the type `Row2` in it isn't, so others couldn't name it
+>>   1:8 `Row2`: `Row2` is declared here
+>>   8:23 `Row2`: the same here
+>>   9:19 `Row2`: the same here
+>>   fix (likely): export `Row2` too: 1:1 `` -> `export `
+>> export.private_type 6:18 `Kind`: this is exported, but the type `Kind` in it isn't, so others couldn't name it
+>>   2:6 `Kind`: `Kind` is declared here
+>>   16:26 `Kind`: the same here
+>>   19:23 `Kind`: the same here
+>>   fix (likely): export `Kind` too: 2:1 `` -> `export `
 
 ## a type with the name of a component
 struct Grid { width: int = 1 }
@@ -983,6 +1027,9 @@ export component Page {
     Row.small
   }
 }
+>> export.private_type 4:18 `Grid`: this is exported, but the type `Grid` in it isn't, so others couldn't name it
+>>   1:8 `Grid`: `Grid` is declared here
+>>   fix (likely): export `Grid` too: 1:1 `` -> `export `
 >> view.type 6:5 `Grid`: this is the type `Grid` of the program, and not the component of the library
 >>   1:8 `Grid`: this hides the component `Grid` of the library
 >>   note: give the type another name to use both

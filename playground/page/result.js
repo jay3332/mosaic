@@ -81,22 +81,27 @@ const newLines = ({ text, changes }) => {
 /** What a browser gets. */
 const languages = /** @type {const} */ ([{ value: 'html', name: 'HTML' }, { value: 'css', name: 'CSS' }, { value: 'js', name: 'JavaScript' }]);
 
-/** What the generator made. @param {Element} pane @param {import('../compiler/index.js').Page} page */
-export const showOutput = async (pane, page) => {
-  const kept = getItem('output'), { value, name } = languages.find(({ value }) => value === kept) ?? languages[2], text = page[value], bytes = page.sizes[value];
-  const words = make('span.state', {}, text ? size(bytes) : `The program needs no ${name}`);
+/**
+ * What the generator made.
+ * @param {Element} pane @param {import('../compiler/index.js').Page} page For people to read.
+ * @param {import('../compiler/index.js').Page} [small] For browsers, as soon as it is known.
+ */
+export const showOutput = async (pane, page, small) => {
+  const kept = getItem('output'), { value, name } = languages.find(({ value }) => value === kept) ?? languages[2], text = page[value];
+  const words = make('span.state', {}, text ? 'With names and lines for people' : `The program needs no ${name}`);
   const isFocused = !!pane.querySelector('input:focus'), isSame = pane.querySelector('input:checked')?.getAttribute('value') === value, at = isSame ? pane.querySelector('.scroll')?.scrollTop ?? 0 : 0;
   pane.className = 'pane framed';
   pane.replaceChildren(
     make('div.head', {}, words, make('div.tools', {}, segments('Language', [...languages], value, to => {
       setItem('output', to);
-      showOutput(pane, page);
+      showOutput(pane, page, small);
     }))),
     make('div.scroll', { tabIndex: 0, role: 'group', 'aria-label': name }, text ? listing(text, undefined, true) : undefined));
   /** @type {Element} */ (pane.querySelector('.scroll')).scrollTop = at;
   if (isFocused) /** @type {HTMLElement} */ (pane.querySelector('input:checked')).focus();
-  if (text && globalThis.CompressionStream) {
-    const packed = await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
-    words.textContent = `${size(bytes)}, ${size(packed.byteLength)} with gzip`;
-  }
+  if (!text || !small) return;
+  words.textContent = `${size(small.sizes[value])} for browsers`;
+  if (!globalThis.CompressionStream) return;
+  const packed = await new Response(new Blob([small[value]]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+  words.textContent = `${size(small.sizes[value])} for browsers, ${size(packed.byteLength)} with gzip`;
 };

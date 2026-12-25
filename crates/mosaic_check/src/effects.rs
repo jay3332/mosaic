@@ -49,6 +49,8 @@ pub(crate) enum EffectKind {
     Token(TokenId),
     /// Changes a variable of the function itself.
     Local,
+    /// Waits where nothing can wait, which was reported. Other effects would only repeat it.
+    Refused,
 }
 
 impl EffectKind {
@@ -199,7 +201,7 @@ impl<'a> Checker<'a> {
         let needs = info.needs.is_some();
         match info.owner {
             Owner::Service(_) => Does {
-                effects: !has_code && !self.is_platform(id),
+                effects: !has_code && self.may_do_more(id) && !self.is_platform(id),
                 prints: false,
                 reads: true,
             },
@@ -237,6 +239,17 @@ impl<'a> Checker<'a> {
                 reads: needs,
             },
         }
+    }
+
+    /// Whether a function of a service that has no body there may do more than give a value: then an implementation can have effects. Those of the
+    /// library that have no body at all are part of the platform, and are taken as they are.
+    fn may_do_more(&self, id: FuncId) -> bool {
+        let info = &self.funcs[id];
+        let func = &self.program.funcs[id];
+        func.ret == TypeTable::VOID
+            || func.is_async
+            || info.needs.is_some()
+            || info.source.func().is_some_and(|ast| ast.is_intrinsic)
     }
 
     /// Whether this is `system.platform`. It asks nothing, since it is fixed when the program is built.
@@ -285,6 +298,15 @@ impl<'a> Checker<'a> {
             );
             match passed.directly_to {
                 Some(to) if !does[to.0 as usize].effects => continue,
+                // It runs during a call that is an effect itself, and foreign objects can only be read with foreign functions.
+                Some(to) if self.is_foreign(to) && self.only_asks_foreign(passed.func, does) => {
+                    continue;
+                }
+                Some(to) if self.is_foreign(to) => {
+                    diagnostic = diagnostic.note(
+                        "a lambda for foreign code can call foreign functions without `needs`, and do nothing else",
+                    );
+                }
                 Some(to) => {
                     diagnostic = diagnostic.note(format!(
                         "`{}` has effects itself, so nobody could tell when those of the lambda happen",
@@ -302,6 +324,41 @@ impl<'a> Checker<'a> {
             }
             self.report(diagnostic);
         }
+    }
+
+    fn is_foreign(&self, func: FuncId) -> bool {
+        matches!(self.funcs[func].owner, Owner::Extern(_))
+    }
+
+    /// Whether calls of foreign functions are the only effects of a function. Those with `needs` reach something outside of the program.
+    fn only_asks_foreign(&self, func: FuncId, does: &[Does]) -> bool {
+        let mut seen = vec![func];
+        let mut at = 0;
+        while let Some(&func) = seen.get(at) {
+            at += 1;
+            for effect in &self.funcs[func].effects {
+                if !self.is_effect(effect, does) {
+                    continue;
+                }
+                let Some(called) = effect.kind.calls() else {
+                    return false;
+                };
+                let info = &self.funcs[called];
+                match info.owner {
+                    Owner::Extern(_) if info.needs.is_none() => {}
+                    Owner::Module | Owner::Extend(_) | Owner::Component(_) | Owner::Made
+                        if !info.effects.is_empty() =>
+                    {
+                        if !seen.contains(&called) {
+                            seen.push(called);
+                        }
+                    }
+                    // Services change what is outside of the lambda, and nobody knows what stands behind a trait.
+                    _ => return false,
+                }
+            }
+        }
+        true
     }
 
     /// The chain of calls that leads from a function to an effect: `` `save` calls `store`, which waits ``.
@@ -492,10 +549,12 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for need in self.funcs[*func].needs.clone().unwrap_or_default() {
+                let own = self.funcs[id].needs.as_mut();
                 if need.what == Needed::Error {
+                    // It may be any of them.
+                    own.into_iter().flatten().for_each(|own| own.used = true);
                     continue;
                 }
-                let own = self.funcs[id].needs.as_mut();
                 let own = own.and_then(|n| n.iter_mut().find(|o| o.what == need.what));
                 if let Some(own) = own {
                     own.used = true;
@@ -679,5 +738,6 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
         EffectKind::Token(_) => "uses a token",
         EffectKind::Call(_) | EffectKind::Closure(_) => "calls a function",
         EffectKind::Local => "changes a variable",
+        EffectKind::Refused => "waits where nothing can wait",
     }
 }

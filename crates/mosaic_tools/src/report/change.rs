@@ -54,16 +54,16 @@ impl Change {
         Self { hunks }
     }
 
-    /// The largest line number that is shown.
-    pub fn last_line(&self) -> u32 {
-        let last = self
-            .hunks
-            .iter()
-            .map(|hunk| hunk.line + hunk.old.len().max(hunk.new.len()).min(LINES));
+    /// The largest line number that can be shown for a problem in this line, from 0.
+    pub fn last_line(&self, problem: usize) -> u32 {
+        let last = self.hunks.iter().map(|hunk| {
+            let end = hunk.line + hunk.old.len().max(hunk.new.len());
+            end.min(hunk.line.max(problem) + LINES)
+        });
         last.max().unwrap_or(1) as u32
     }
 
-    /// Shows the title and the lines. Those in `seen` are on the screen already.
+    /// Shows the title and the lines. Those in `seen` are on the screen already, and `file` is the one of the lines above.
     pub fn text(
         &self,
         out: &mut String,
@@ -71,12 +71,13 @@ impl Change {
         frame: &Frame,
         fix: &Fix,
         seen: &[(FileId, usize)],
+        file: Option<FileId>,
     ) {
         let style = frame.style;
         let _ = writeln!(out, "{}", title(style, fix, false));
         let mut left = LINES;
         let mut hidden = 0;
-        let mut last_file = seen.first().map(|(file, _)| *file);
+        let mut last_file = file;
         for hunk in &self.hunks {
             if last_file != Some(hunk.file) && left > 0 {
                 let file = sources.file(hunk.file);
@@ -84,16 +85,17 @@ impl Change {
                 frame.place(out, file, file.line_start(line));
                 last_file = Some(hunk.file);
             }
-            let is_seen = (0..hunk.old.len()).all(|i| seen.contains(&(hunk.file, hunk.line + i)));
+            let shown = hunk.shown(seen, left);
+            hidden += hunk.old.len() + hunk.new.len();
+            if hunk.is_seen(seen) {
+                hidden -= hunk.old.len();
+            }
             let changed = hunk.changed_parts();
-            let old = hunk.old.iter().map(|line| ("-", line)).enumerate();
-            let new = hunk.new.iter().map(|line| ("+", line)).enumerate();
-            for (i, (sign, line)) in old.filter(|_| !is_seen).chain(new) {
-                if left == 0 {
-                    hidden += 1;
-                    continue;
-                }
+            let old = shown.old.map(|i| (i, "-", &hunk.old[i]));
+            let new = shown.new.map(|i| (i, "+", &hunk.new[i]));
+            for (i, sign, line) in old.chain(new) {
                 left -= 1;
+                hidden -= 1;
                 let is_new = sign == "+";
                 let paint = |text: &str| {
                     if is_new {
@@ -149,7 +151,44 @@ fn apply(text: &str, part: Range<u32>, edits: &[&Edit]) -> String {
     out
 }
 
+/// The lines of a [`Hunk`] that are shown.
+struct Shown {
+    old: Range<usize>,
+    new: Range<usize>,
+}
+
 impl Hunk {
+    /// Whether all lines that go are on the screen.
+    fn is_seen(&self, seen: &[(FileId, usize)]) -> bool {
+        (0..self.old.len()).all(|i| seen.contains(&(self.file, self.line + i)))
+    }
+
+    /// Which lines are shown if there is only room for some: always what goes together with what comes instead, and those of
+    /// the problem rather than the first ones.
+    fn shown(&self, seen: &[(FileId, usize)], room: usize) -> Shown {
+        let (old, new) = match self.is_seen(seen) {
+            true => (0, self.new.len()),
+            false => (self.old.len(), self.new.len()),
+        };
+        // Half for each, and for one what the other doesn't need.
+        let some_old = old.min((room / 2).max(room.saturating_sub(new)));
+        let some_new = new.min(room - some_old);
+        let start = match self.old.len() == self.new.len() && some_new < new {
+            true => {
+                let own = seen.iter().filter(|(file, _)| *file == self.file);
+                let line = own.filter_map(|(_, line)| line.checked_sub(self.line));
+                let at = line.min().unwrap_or(0);
+                at.min(new - some_new)
+            }
+            false => 0,
+        };
+        let old_start = start.min(old - some_old);
+        Shown {
+            old: old_start..old_start + some_old,
+            new: start..start + some_new,
+        }
+    }
+
     /// The lines in which two texts differ, if they do.
     fn between(file: FileId, line: usize, old: &str, new: &str) -> Option<Self> {
         let lines = |text: &str| -> Vec<String> {
@@ -244,6 +283,35 @@ mod tests {
         // At the very end.
         assert_eq!(hunks(text, &[(19, 19, "five\n")]), [of(4, "", "five")]);
         assert_eq!(hunks("", &[(0, 0, "a\n")]), [of(0, "", "a")]);
+    }
+
+    #[test]
+    fn little_room_shows_what_belongs_together() {
+        let mut sources = SourceMap::new();
+        let file = sources.add("a.mos", "");
+        let hunk = |old: usize, new: usize| Hunk {
+            file,
+            line: 10,
+            old: vec![String::new(); old],
+            new: vec![String::new(); new],
+        };
+        let shown = |hunk: Hunk, seen: &[usize], room: usize| {
+            let seen: Vec<_> = seen.iter().map(|line| (file, *line)).collect();
+            let Shown { old, new } = hunk.shown(&seen, room);
+            (old, new)
+        };
+        assert_eq!(shown(hunk(3, 3), &[], 8), (0..3, 0..3));
+        // What goes is on the screen already.
+        assert_eq!(shown(hunk(1, 6), &[10], 8), (0..0, 0..6));
+        assert_eq!(shown(hunk(0, 30), &[], 8), (0..0, 0..8));
+        assert_eq!(shown(hunk(30, 0), &[], 8), (0..8, 0..0));
+        assert_eq!(shown(hunk(30, 2), &[], 8), (0..6, 0..2));
+        assert_eq!(shown(hunk(30, 30), &[], 8), (0..4, 0..4));
+        // The line with the problem, and the end of the change.
+        assert_eq!(shown(hunk(30, 30), &[25], 8), (15..19, 15..19));
+        assert_eq!(shown(hunk(30, 30), &[39], 8), (26..30, 26..30));
+        assert_eq!(shown(hunk(30, 30), &[99], 8), (26..30, 26..30));
+        assert_eq!(shown(hunk(3, 3), &[], 0), (0..0, 0..0));
     }
 
     #[test]

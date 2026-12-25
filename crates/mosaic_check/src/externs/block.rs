@@ -1,6 +1,6 @@
 //! The declarations in an `extern` block.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -9,7 +9,7 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast::{self, ExternItem, Ident, Item};
 
-use super::border::At;
+use super::border::{At, Refused};
 use super::{Declared, ExternInfo, Lang, word_at};
 use crate::checker::Checker;
 use crate::decl::{Def, FuncInfo, ModuleId, OpaqueDecl, OpaqueDeclId, Owner, Place, Sig, TypeDef};
@@ -83,7 +83,7 @@ impl<'a> Checker<'a> {
                     let of = FuncInfo {
                         def: Some(def),
                         exported: item.exported,
-                        ..FuncInfo::made(module, Owner::Extern(id), Rc::from([]))
+                        ..FuncInfo::made(module, Owner::Extern(id), Arc::from([]))
                     };
                     let func = self.new_func(name.name, name.span, of);
                     info.funcs.push((func, Declared::Const(*name, ty)));
@@ -187,7 +187,10 @@ impl<'a> Checker<'a> {
             Some(ty) => {
                 let ret = self.written(ty, &scope);
                 if !is_generic {
-                    self.border(library, ret, At::Result, ty.span);
+                    match self.given_function(library, ret) {
+                        Some(given) => self.border_of_given(library, ret, given, ast, ty.span),
+                        None => self.border(library, ret, At::Result, ty.span),
+                    }
                 }
                 ret
             }
@@ -211,7 +214,7 @@ impl<'a> Checker<'a> {
         func.is_async = ast.is_async;
         let info = &mut self.funcs[id];
         info.needs = needs;
-        info.sig = Some(Rc::new(Sig {
+        info.sig = Some(Arc::new(Sig {
             name: ast.name.name,
             generics: Vec::new(),
             params,
@@ -246,7 +249,7 @@ impl<'a> Checker<'a> {
         if let Some(def) = self.funcs[id].def {
             self.index.definitions[def].meaning = Meaning::Type(ty);
         }
-        self.funcs[id].sig = Some(Rc::new(Sig {
+        self.funcs[id].sig = Some(Arc::new(Sig {
             name: name.name,
             generics: Vec::new(),
             params: Vec::new(),
@@ -293,9 +296,12 @@ impl<'a> Checker<'a> {
         let Some(lang) = info.lang else {
             return;
         };
-        let Err(refused) = self.crosses(lang, ty, at, Some(&info.structs)) else {
-            return;
-        };
+        if let Err(refused) = self.crosses(lang, ty, at, Some(&info.structs)) {
+            self.refuse(lang, ty, at, span, refused);
+        }
+    }
+
+    fn refuse(&mut self, lang: Lang, ty: TyId, at: At, span: Span, refused: Refused) {
         let shown = self.show(ty);
         let name = lang.name();
         let mut message = match at {
@@ -308,6 +314,62 @@ impl<'a> Checker<'a> {
             message = format!("{message}, because of the `{part}` in it");
         }
         self.report(Diagnostic::error("extern.type", span, message).note(refused.why));
+    }
+
+    /// The type of functions that a function of JavaScript gives, also one that can be missing or fail.
+    fn given_function(&self, library: ExternId, ret: TyId) -> Option<TyId> {
+        if self.externs[library].lang != Some(Lang::Js) {
+            return None;
+        }
+        let inner = match self.kind(self.underlying(ret)) {
+            Ty::Enum(id, args) if self.lang.result == Some(*id) => match args[..] {
+                [ok, error] if *self.kind(self.underlying(error)) == Ty::Str => ok,
+                _ => ret,
+            },
+            _ => ret,
+        };
+        let inner = self.below_optionals(inner);
+        matches!(self.kind(inner), Ty::Func { .. }).then_some(inner)
+    }
+
+    /// A function from JavaScript is a value like others: its garbage collector looks after it. But whoever calls a function value with a
+    /// result counts on it having no effects, so somebody has to promise this.
+    fn border_of_given(
+        &mut self,
+        library: ExternId,
+        ret: TyId,
+        given: TyId,
+        ast: &'a ast::Func,
+        span: Span,
+    ) {
+        let lang = Lang::Js;
+        let structs = Some(&self.externs[library].structs[..]);
+        // What it gets and gives crosses as it does for a function that is an argument.
+        if let Err(refused) = self.crosses(lang, given, At::Argument, structs) {
+            return self.refuse(lang, ret, At::Result, span, refused);
+        }
+        let Ty::Func { is_async, .. } = *self.kind(given) else {
+            return;
+        };
+        if !is_async && (ast.is_pure || self.is_action(given)) {
+            return;
+        }
+        let shown = self.show(given);
+        let (message, note) = if is_async {
+            (
+                format!("JavaScript can't give an `{shown}` to a program"),
+                "make the function a handle, and declare an `async func` that calls it".to_string(),
+            )
+        } else {
+            (
+                format!("nothing promises that this `{shown}` has no effects"),
+                format!(
+                    "calling a function value with a result never counts as an effect. If `{0}` and what it gives do nothing else, write `pure func {0}`. If not, make the function a handle, and declare another one that calls it",
+                    ast.name.name
+                ),
+            )
+        };
+        self.report(Diagnostic::error("extern.type", span, message).note(note));
     }
 
     /// `out db: Database?`

@@ -3,13 +3,14 @@
 use mosaic_paint::{IRect, Pixmap};
 
 use super::Screen;
+use super::palette::{self, Numbered};
 use crate::caps::Graphics;
 use crate::color::OWN;
 use crate::grid::{Cell, text};
 use crate::input::encode;
 
 /// The most that Kitty takes in one part.
-const PART: usize = 4096;
+pub(crate) const PART: usize = 4096;
 
 /// Stands for a part of a picture in a cell.
 const PLACE: char = '\u{10EEEE}';
@@ -200,7 +201,7 @@ impl Screen {
                 encode(&png, &mut self.out.bytes);
                 self.out.text("\x07");
             } else {
-                encode_sixel(&pixels, size, &mut self.out.bytes);
+                encode_sixel(&pixels, size, false, &mut self.out.bytes);
             }
             self.out.at = None;
         }
@@ -218,7 +219,12 @@ fn straight(pixel: u32) -> [u8; 4] {
 }
 
 /// A part of a picture in front of a color, as R, G, B.
-fn part_of(pixels: &Pixmap, at: (i32, i32), size: (i32, i32), behind: u32) -> Vec<[u8; 3]> {
+pub(crate) fn part_of(
+    pixels: &Pixmap,
+    at: (i32, i32),
+    size: (i32, i32),
+    behind: u32,
+) -> Vec<[u8; 3]> {
     let [r, g, b, _] = behind.to_be_bytes();
     let mut out = Vec::with_capacity((size.0 * size.1) as usize);
     for y in 0..size.1 {
@@ -282,38 +288,19 @@ fn crc(sum: u32, byte: &u8) -> u32 {
     })
 }
 
-/// Steps of red, green and blue: 252 colors in all.
-const STEPS: [i32; 3] = [6, 7, 6];
-
-/// Sixel: 252 colors, the rest is made of patterns. Six rows at a time, each color on its own.
-fn encode_sixel(pixels: &[[u8; 3]], (width, height): (i32, i32), out: &mut Vec<u8>) {
+/// Sixel. Six rows at a time, each color on its own. A picture that stands alone can have colors of its own, while the parts of a screen
+/// share theirs, because some terminals have only one set.
+pub(crate) fn encode_sixel(
+    pixels: &[[u8; 3]],
+    (width, height): (i32, i32),
+    is_alone: bool,
+    out: &mut Vec<u8>,
+) {
     let (width, height) = (width as usize, height as usize);
-    let mut numbers = vec![0_u8; width * height];
-    // What was rounded away goes to the neighbors that come later, in this row and the next one.
-    let mut errors = vec![[0_i32; 3]; (width + 2) * 2];
+    let own = is_alone.then(|| palette::own(pixels)).flatten();
+    let Numbered { numbers, colors } = own.unwrap_or_else(|| palette::common(pixels, width));
     let mut used = [false; 256];
-    for y in 0..height {
-        let (now, next) = errors.split_at_mut(width + 2);
-        now.copy_from_slice(next);
-        next.fill([0; 3]);
-        for x in 0..width {
-            let mut number = 0;
-            for channel in 0..3 {
-                let steps = STEPS[channel] - 1;
-                let wanted = (i32::from(pixels[y * width + x][channel]) + now[x + 1][channel] / 16)
-                    .clamp(0, 255);
-                let step = (wanted * steps + 127) / 255;
-                let rest = wanted - step * 255 / steps;
-                now[x + 2][channel] += rest * 7;
-                next[x][channel] += rest * 3;
-                next[x + 1][channel] += rest * 5;
-                next[x + 2][channel] += rest;
-                number = number * STEPS[channel] + step;
-            }
-            numbers[y * width + x] = number as u8;
-            used[number as usize] = true;
-        }
-    }
+    numbers.iter().for_each(|n| used[usize::from(*n)] = true);
     let push = |out: &mut Vec<u8>, n: usize| out.extend_from_slice(n.to_string().as_bytes());
     // Pixels are square, and what isn't painted stays.
     out.extend_from_slice(b"\x1bP0;1q\"1;1;");
@@ -324,10 +311,9 @@ fn encode_sixel(pixels: &[[u8; 3]], (width, height): (i32, i32), out: &mut Vec<u
         out.push(b'#');
         push(out, n);
         out.extend_from_slice(b";2");
-        let parts = [n / 42, n / 6 % 7, n % 6];
-        for (part, steps) in parts.into_iter().zip(STEPS) {
+        for part in colors[n] {
             out.push(b';');
-            push(out, part * 100 / (steps as usize - 1));
+            push(out, part.into());
         }
     }
     for band in numbers.chunks(width * 6) {
@@ -403,7 +389,7 @@ mod tests {
         // Seven rows of white, but the second is black.
         let rows = [white, black, white, white, white, white, white];
         let pixels: Vec<_> = rows.iter().flat_map(|c| [*c; 5]).collect();
-        encode_sixel(&pixels, (5, 7), &mut out);
+        encode_sixel(&pixels, (5, 7), false, &mut out);
         let text = String::from_utf8(out).unwrap();
         assert_eq!(
             text,

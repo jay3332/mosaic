@@ -74,9 +74,14 @@ impl Play {
     /// With what it has left there before.
     pub fn with_data(program: &Path, kind: Kind, size: (u16, u16), data: Folder) -> Self {
         let program = program.to_str().expect("the path is text");
+        Self::with_words(&["run", program, "--target", "terminal"], kind, size, data)
+    }
+
+    /// The same with all words of the command.
+    pub fn with_words(words: &[&str], kind: Kind, size: (u16, u16), data: Folder) -> Self {
         // Another one is good for looking at things while this one is changed.
         let mosaic = std::env::var("MOSAIC").unwrap_or(MOSAIC.to_owned());
-        Self::start(&mosaic, &["run", program], kind, size, data)
+        Self::start(&mosaic, words, kind, size, data)
     }
 
     /// Any program for a terminal, such as a compiled one.
@@ -266,14 +271,12 @@ impl Play {
         let status = self.session.end();
         let text = self.screen().text();
         assert!(status.success(), "{status:?}\n{text}");
-        let after = text.strip_prefix(PROMPT);
-        // A smaller terminal cuts it off.
-        let is_there = after.is_some() || self.screen().is_changing;
-        assert!(is_there, "what was there before is gone:\n{text}");
-        let after = after.unwrap_or_default();
+        // What the program has told can have moved it away, and a smaller terminal cuts it off.
+        let after = text.strip_prefix(PROMPT).unwrap_or(&text);
         self.session.has_system_modes();
         let screen = self.screen();
-        assert!(!screen.is_on_other_page() && screen.title == "sh");
+        assert!(!screen.is_on_other_page(), "{text}");
+        assert_eq!(screen.title, "sh", "{text}");
         (after.trim_start_matches('\n').to_owned(), self.data)
     }
 }

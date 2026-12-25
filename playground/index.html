@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Only what is in this folder, and nothing goes anywhere else. Programs run in frames of `page/stage.html`, which has rules of its own. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'">
+<!-- Only what is on this site, and nothing goes anywhere else. It is for the page: the threads take such rules from the headers of their own files. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Mosaic playground</title>
 <meta name="description" content="Try Mosaic, a programming language for user interfaces, in the browser. Nothing is installed, and nothing is sent anywhere.">
@@ -28,6 +28,7 @@
 <link rel="modulepreload" href="page/split.js">
 <link rel="modulepreload" href="page/text.js">
 <link rel="modulepreload" href="compiler/index.js">
+<link rel="modulepreload" href="compiler/stage.js">
 <link rel="modulepreload" href="made/about.js">
 <link rel="modulepreload" href="made/grammar.js">
 <link rel="modulepreload" href="made/icons.js">
@@ -115,6 +116,7 @@
 
 <p id="keys-short" hidden>Tab indents. To leave, press Escape and then Tab. F8 goes to the next problem.</p>
 <p id="said" class="away" role="status"></p>
+<p class="too-old">This browser is too old for the playground. It works from Safari 17.5, Firefox 125 and Chrome 123 on.</p>
 <noscript><p class="notice">The playground needs JavaScript, because the compiler runs in your browser.</p></noscript>
 </body>
 </html>

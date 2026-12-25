@@ -57,6 +57,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        self.const_funcs();
         self.circles();
         self.evaluate();
         self.count_samples();
@@ -79,14 +80,19 @@ impl<'a> Checker<'a> {
             EffectKind::Call(func) | EffectKind::Closure(func) => {
                 self.does[func.0 as usize].effects
             }
-            EffectKind::Print | EffectKind::Read(_) | EffectKind::Token(_) | EffectKind::Local => {
-                false
-            }
+            EffectKind::Print
+            | EffectKind::Read(_)
+            | EffectKind::Token(_)
+            | EffectKind::Local
+            | EffectKind::Refused => false,
             _ => true,
         }
     }
 
     pub fn constant_effects(&mut self, effects: &[Effect], of: &str) {
+        if effects.iter().any(|e| e.kind == EffectKind::Refused) {
+            return;
+        }
         let bad = effects
             .iter()
             .find(|e| self.has_effect(e) || self.prints_or_reads(e));
@@ -205,7 +211,7 @@ impl<'a> Checker<'a> {
         ));
     }
 
-    fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
+    pub fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
         /// A generic type that contains itself with ever larger types never ends. That is reported elsewhere.
         const MOST: usize = 1000;
         if bad.is_some() || seen.contains(&ty) || seen.len() >= MOST {
@@ -392,6 +398,17 @@ impl<'a> Checker<'a> {
 
     /// A constant that can't be computed. `places` lead from where it stops to the constant.
     pub fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
+        self.cannot_compute(&format!("the constant `{name}`"), value, places, why)
+    }
+
+    /// The same for anything that is computed while the program is checked: `what` is its name in the message.
+    pub fn cannot_compute(
+        &self,
+        what: &str,
+        value: Span,
+        places: &[Span],
+        why: &Why,
+    ) -> Diagnostic {
         let inside =
             |s: &&Span| s.file == value.file && value.start <= s.start && s.end <= value.end;
         let at = places.iter().find(inside).copied().unwrap_or(value);
@@ -405,7 +422,7 @@ impl<'a> Checker<'a> {
         let mut diagnostic = Diagnostic::error(
             "const.stops",
             at,
-            format!("the constant `{name}` can't be computed, because {why}"),
+            format!("{what} can't be computed, because {why}"),
         );
         let outside = places.iter().find(|s| !self.project.is_std(s.file));
         if let Some(outside) = outside.filter(|s| !inside(s)) {

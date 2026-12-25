@@ -154,7 +154,7 @@ Statements and views can't stand at the top level.
 ```grammar
 Func        = Modifier* "func" <same-line> word Generics? <same-line> Params
                 Result? Needs? Body?
-Modifier    = ("async" | "static" | "mutating" | "pure" | "intrinsic")
+Modifier    = ("async" | "static" | "const" | "mutating" | "pure" | "intrinsic")
                 <same-line> &word
 Private     = "private" <same-line> &word
 Generics    = <same-line> "<" Generic ("," Generic)* ">"
@@ -169,7 +169,7 @@ Body        = "=" Expr | Block
 After `func` every word is a name, also a hard keyword.
 Such a function can only be called after a `.`, as in `key.is(.enter)`.
 
-Modifiers may have any order. #Sec("statements-functions") says which of them go together, and which functions must have a body.
+Modifiers may have any order. `const` is one only if `func` and a name follow, with nothing but other modifiers in front of it; otherwise it begins a constant. #Sec("statements-functions") says which of them go together, and which functions must have a body.
 
 #nt("Private") stands in front of all modifiers and everything else that belongs to a member. #Sec("declarations-exports") says what it does.
 
@@ -210,17 +210,19 @@ Fields, cases and members need nothing between them. A `,` can follow a field, b
 
 ```grammar
 Type        = (FuncType | TupleType | NamedType) (<same-line> ("?" | "??"))*
-FuncType    = "async"? "(" (Type ("," Type)* ","?)? ")" "->" <joined> Type
+FuncType    = "async"? "(" (FuncPart ("," FuncPart)* ","?)? ")" "->" <joined> Type
+FuncPart    = (name ":")? Type
 TupleType   = "(" Type (("," Type)+ ","?)? ")"
 NamedType   = Path TypeArgs?
 TypeArgs    = <same-line> "<" Type ("," Type)* ">"
 ```
 
+The names in a function type, as in `(row: int, column: int) -> string`, say what the values are for. They have no other meaning: a function with other names for its parameters has the same type.
 `(T)` is the type `T`; parentheses only group. `()` is not a type.
 A function type takes everything to its right, so `(int) -> int?` returns an optional, and `((int) -> int)?` is an optional function.
 `T??` is an optional of an optional, though it is written with the token `??`.
 
-#error-rule("syntax.type")[A type is needed, and what is there isn't one: `[int]`, `int | none`, `()`, or a function type with named parameters.]
+#error-rule("syntax.type")[A type is needed, and what is there isn't one: `[int]`, `int | none`, `()`, or a tuple type with names for its parts.]
 
 == Components and services <grammar-components>
 
@@ -333,7 +335,7 @@ Vary        = ("vary" | "across") Range "in" Expr
 Judge       = "judge" Expr
 
 App         = "app" <same-line> name "{"
-                (";" | Setting | Targets | Route | AppProvide | Window)* "}"
+                (";" | Setting | Targets | Route | AppProvide | Window | Handler)* "}"
 Setting     = name "=" Expr
 Targets     = "targets" "{" (name ("," name)* ","?)? "}"
 Route       = "route" string "=>" Expr

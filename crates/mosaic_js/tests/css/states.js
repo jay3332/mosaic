@@ -219,6 +219,9 @@ async function compare(browser, folder, files) {
       view.styles.forEach((styles, j) => styles.forEach((v, n) => {
         const name = PROPERTIES[n], old = got[i].styles[j]?.[n];
         if (v === old || mayDiffer(name, j, old)) return;
+        // It moves nothing, and lets a view cover those before it in a Box. `seams.js` looks at who covers whom.
+        const position = styles => styles?.[PROPERTIES.indexOf('position')];
+        if (HOLDER.includes(name) && position(styles) === 'static' && position(got[i].styles[j]) === 'relative' && ['relative', '0px'].includes(old)) return;
         say(`${name} of element ${j}`, old, v);
       }));
       if (view.picture !== got[i].picture) say('the picture', got[i].picture, view.picture);

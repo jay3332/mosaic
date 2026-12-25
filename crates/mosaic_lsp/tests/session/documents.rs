@@ -240,6 +240,20 @@ fn packages_are_apart() {
     );
     let third = three.uri("src/main.mos");
     client.until("the third", |client| !shown(client, &third).is_empty());
+    // It is closed again, and what was wrong with it isn't on the screen any more. The second one has a document that is open.
+    let folder = |folder: &Folder| obj! { "uri" => folder.uri(""), "name" => "x" };
+    let removed = Json::Arr(vec![folder(&three), folder(&two)]);
+    let event = obj! { "added" => Json::Arr(Vec::new()), "removed" => removed };
+    client.notify(
+        "workspace/didChangeWorkspaceFolders",
+        obj! { "event" => event },
+    );
+    client.until("the end of the third", |client| {
+        shown(client, &third).is_empty()
+    });
+    client.replace(&second, "func f() -> int = 1.5");
+    assert_eq!(client.codes(&second), ["type.mismatch"]);
+    assert_eq!(shown(&client, &first), ["type.mismatch"]);
 }
 
 #[test]

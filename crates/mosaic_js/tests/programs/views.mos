@@ -73,3 +73,148 @@ test "views that depend on locals are shown with their last values" {
   view.find(.button, "More").click()
   expect view.text.contains("4 times")
 }
+
+/// A style that depends on which case a value is.
+component Sizes {
+  state is_wide = false
+  state wide = 150px
+
+  Column(width: 200px) {
+    Box(width: if is_wide { wide } else { .hug }, role: .list_item) { Text("in it") }
+    Grid(columns: if is_wide { [.fill, .fill] } else { [40px, 40px] }, role: .list) {
+      Text("a")
+      Text("b", role: .status)
+    }
+    Button("Wide", on click => is_wide = !is_wide)
+    Button("Wider", on click => wide += 10px)
+  }
+}
+
+test "cases of a size are told apart after a change too" {
+  let view = render Sizes()
+  let item = view.find(.list_item)
+  expect item.bounds.width < 100px
+  expect view.find(.status).bounds.x == 40px
+  view.find(.button, "Wide").click()
+  expect item.bounds.width == 150px
+  expect view.find(.status).bounds.x == 100px
+  view.find(.button, "Wider").click()
+  expect item.bounds.width == 160px
+  view.find(.button, "Wide").click()
+  expect item.bounds.width < 100px
+  expect view.find(.status).bounds.x == 40px
+}
+
+struct Hand { word: string, size: int }
+struct Card { hand: Hand, count: int }
+
+component Shown {
+  property card: Card
+  property extra: int
+  let hand = card.hand
+  if hand.size > 0 { Text("${hand.word} ${card.count + extra}") }
+}
+
+/// The view is a value, whose properties are made of locals.
+func shown(count: int) -> View {
+  let hand = Hand(word: "card", size: 1)
+  Shown(card: Card(hand, count), extra: 1)
+}
+
+component Cards {
+  state count = 1
+
+  Column {
+    shown(count)
+    Button("More", on click => count += 1)
+  }
+}
+
+test "a view that is a value has its properties from the start" {
+  let view = render Cards()
+  expect view.text.contains("card 2")
+  view.find(.button, "More").click()
+  expect view.text.contains("card 3")
+}
+
+theme Day: Base { color { text = #101010 } }
+theme Night: Base { color { text = #202020 } }
+
+component Ink {
+  property given: Color
+  computed own = color.text
+  let both = (given, own)
+  Text("${given.red} ${own.red} ${both.0.red + both.1.red}")
+}
+
+component Page {
+  state night = false
+  Column {
+    Column(theme: if night { Night } else { Day }) { Ink(given: color.text) }
+    Button("Night", on click => night = !night)
+  }
+}
+
+test "what is made of a token is another one in another theme" {
+  let view = render Page()
+  expect view.text.contains("16 16 32")
+  view.find(.button, "Night").click()
+  expect view.text.contains("32 32 64")
+}
+
+service words {
+  state said: List<string> = []
+  func say(word: string) -> int {
+    said.push(word)
+    return said.count
+  }
+}
+
+service Loud for words {
+  state said: List<string> = []
+  func say(word: string) -> int {
+    said.push("$word!")
+    return said.count
+  }
+}
+
+component Speaker {
+  consume words
+
+  func tell(word: string) -> List<int> = ["a", "b"].map(end => words.say(word + end))
+
+  Button("Tell", on click { let _ = tell("t") })
+}
+
+component Heard {
+  consume words
+  Column {
+    Speaker()
+    Text(words.said.join(" "))
+  }
+}
+
+test "a function inside of a function finds the services of its component" {
+  let view = render Heard() with { words: Loud() }
+  view.find(.button, "Tell").click()
+  expect view.text.contains("ta! tb!")
+}
+
+component Line {
+  property children: View
+  property off: bool
+  Box(width: .fill, disabled: off) { children }
+}
+
+component Lines {
+  state off = false
+  Column(role: .list) { Line(role: .list_item, off: off) { Button("Off", on click => off = true) } }
+}
+
+test "a list item takes what is in it along when it is disabled" {
+  let view = render Lines()
+  expect !view.find(.list_item).disabled
+  view.find(.button, "Off").click()
+  expect view.find(.list_item).disabled
+  expect view.find(.button, "Off").disabled
+}

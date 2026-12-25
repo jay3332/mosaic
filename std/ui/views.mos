@@ -12,16 +12,16 @@ export intrinsic component View {
   property height: Extent = .auto
   /// Sets `width` and `height`. In the same call, those two win over it.
   property size: Extent = .auto
-  /// Least width. It wins over `max_width`. Once it is set, a text in a `Row` can also get narrower than its longest
-  /// word.
-  property min_width: px = 0px
-  /// Greatest width. There is none unless it is set. `width: .fill, max_width: 640px, align_self: .center` keeps a
+  /// Least width: a length, `50%` of the parent, or `.hug` for never narrower than its content. It wins over
+  /// `max_width`. Once it is a length, a text in a `Row` can also get narrower than its longest word.
+  property min_width: Extent = .auto
+  /// Greatest width, as for `min_width`. There is none unless it is set, or with `.auto`. `width: .fill, max_width: 640px, align_self: .center` keeps a
   /// page readable in a wide window.
-  property max_width: px = 0px
-  /// Least height. It wins over `max_height`.
-  property min_height: px = 0px
-  /// Greatest height. There is none unless it is set. Content that is higher sticks out, except in a `Scroll`.
-  property max_height: px = 0px
+  property max_width: Extent = .auto
+  /// Least height, as for `min_width`. It wins over `max_height`.
+  property min_height: Extent = .auto
+  /// Greatest height, as for `max_width`. Content that is higher sticks out, except in a `Scroll`.
+  property max_height: Extent = .auto
   /// `true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the
   /// width in a `Row` and the height in a `Column`. In a `Box` or `Grid` it fills both ways. A `Column` that is only
   /// as high as its content has no free space.
@@ -344,6 +344,13 @@ export intrinsic component Text {
   /// Most lines that are shown. Without it, that is one with `.ellipsis`, and any number otherwise. 0 is always any
   /// number. With `.wrap`, nothing shows that lines are missing.
   property max_lines: int? = none
+  /// Where its lines can break. `.balance` makes the few lines of a title about equally long, and `.off` keeps a text
+  /// on one line even where that sticks out. With `overflow: .ellipsis`, each line that is too long then ends with "…".
+  property wrap: TextWrap = .auto
+  /// Which way it is read. Its first letter says that by itself, and numbers and signs without any letter run from left
+  /// to right. So this is only for a text that begins with a word of another language. `text_align` isn't affected:
+  /// `.start` is where the layout starts.
+  property text_direction: TextDirection? = none
   /// Draws a line under the text.
   property underline: bool = false
   /// Draws a line through the text.
@@ -356,6 +363,12 @@ export intrinsic component Text {
 export intrinsic component Span {
   /// What this part says.
   property text: Words
+  /// `.off` keeps the words of this part together on one line, such as a name or a command. The other two cases are
+  /// only for a whole `Text`.
+  property wrap: TextWrap = .auto
+  /// How far it stands above the others, or below them if it is negative: `raise: 6px` with a smaller `font` for the
+  /// 2 in "m²". The lines stay as high as they are.
+  property raise: px = 0px
   /// Draws a line under this part.
   property underline: bool = false
   /// Draws a line through this part.
@@ -373,6 +386,8 @@ export intrinsic component TextInput {
   property multiline: bool = false
   /// Shows dots instead of characters, and doesn't let anybody copy them.
   property secure: bool = false
+  /// Which way its text is read. The first letter says that by itself, and an empty field is like the layout.
+  property text_direction: TextDirection? = none
   /// What kind of text is expected, such as `.email`: for the keyboard of a phone, and for what the system offers to
   /// fill in. It never rejects anything.
   property input: InputKind = .text
@@ -405,12 +420,17 @@ export intrinsic component Image {
   property fit: Fit = .cover
 }
 
-/// A vector icon in the text color. Decorative unless it has a `label`.
+/// A vector icon in the text color. Decorative unless it has a `label`. Without a `size` it is as high as a line of the
+/// text around it.
 export intrinsic component Icon {
   /// Which icon, such as `.plus`. `mosaic icons` finds them by what they mean.
   property data: IconData
   /// Thickness of its lines; the icon's own unless set. It grows and shrinks with the icon.
   property stroke_width: float = 0.0
+  /// Icons that point along a line, such as `.arrow_forward`, `.send` and `.undo`, are shown the other way round where the
+  /// layout runs from right to left. `false` keeps this one as it is. What is called left or right, such as
+  /// `.arrow_right`, always shows that side.
+  property mirror: bool = true
 }
 
 /// Content above everything else, next to the view it is written in. Shown while it exists, so put it in an `if`.

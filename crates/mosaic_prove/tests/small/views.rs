@@ -405,6 +405,7 @@ impl Small {
                     None => match kind.expect("a name") {
                         NodeKind::Text => "text".into(),
                         NodeKind::Image => "source".into(),
+                        NodeKind::Span => "text".into(),
                         NodeKind::Icon => "data".into(),
                         kind => panic!("what is this for {kind:?}?"),
                     },
@@ -471,6 +472,7 @@ impl Small {
                 match name.as_str() {
                     "dark" => return StyleCond::Dark,
                     "reduced_motion" => return StyleCond::ReducedMotion,
+                    "can_hover" => return StyleCond::CanHover,
                     _ => {}
                 }
             }
@@ -591,6 +593,8 @@ impl Small {
                 PropId::Sticky => "Sticky",
                 PropId::Overflow => "Overflow",
                 PropId::TextAlign => "TextAlign",
+                PropId::Wrap => "TextWrap",
+                PropId::TextDirection => "TextDirection",
                 PropId::BorderTopStyle
                 | PropId::BorderEndStyle
                 | PropId::BorderBottomStyle

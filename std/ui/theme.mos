@@ -8,24 +8,31 @@
 //!
 //! Any hue gives readable text in light and dark. Single tokens can still be replaced, and whatever is made from them follows.
 
+/// A direction in the circle of colors, in degrees.
+export type Hue = float where self >= 0.0 && self <= 360.0
+/// How much of something there is, where 1 is usual.
+export type Strength = float where self >= 0.0 && self <= 4.0
+/// How much room there is around things, where 1 is usual.
+export type Density = float where self >= 0.5 && self <= 2.0
+
 /// The standard theme. Every other theme begins with it, and replaces only what it names.
 export theme Base {
   /// What everything else is made from.
   look {
     /// Direction of the whole palette, 0 to 360: 25 red, 80 amber, 150 green, 200 teal, 260 blue, 300 violet, 350 pink.
-    hue: float = 260.0
-    /// Direction of buttons, links and highlights.
-    accent_hue: float = look.hue
+    hue: Hue = 260.0
+    /// Direction of `color.accent`. Links and highlights take theirs from this color.
+    accent_hue: Hue = look.hue
     /// How colorful the accent is. 0 is gray and 1 is lively.
-    vividness: float = 1.0
+    vividness: Strength = 1.0
     /// How much of the hue is in backgrounds and grays. 0 is neutral.
-    tint: float = 1.0
+    tint: Strength = 1.0
     /// Corner size. 0 is square, 1 is soft and 2 is very round.
-    roundness: float = 1.0
+    roundness: Strength = 1.0
     /// Room around things. 0.8 is compact and 1.2 is airy.
-    density: float = 1.0
+    density: Density = 1.0
     /// Depth of shadows. 0 is flat.
-    depth: float = 1.0
+    depth: Strength = 1.0
     /// Font of the interface.
     font: string = "system"
     /// Font of titles.
@@ -50,7 +57,11 @@ export theme Base {
     /// Less important text.
     text_muted: Color = if look.dark { neutral(0.735, 0.015) } else { neutral(0.485, 0.018) }
     /// Links and highlighted text.
-    text_accent: Color = if look.dark { tone(plain(0.77, 0.93), 0.13) } else { tone(plain(0.49, 0.25), 0.19) }
+    text_accent: Color =
+      like_accent(
+        if look.dark { plain(0.77, 0.93) } else { plain(0.49, 0.25) },
+        if look.dark { 0.13 } else { 0.19 },
+      ).readable_on([color.surface, color.surface_raised, color.surface_sunken])
     /// Hairlines between things.
     line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
     /// Outlines that show where a control is.
@@ -64,14 +75,14 @@ export theme Base {
     accent: Color = if look.dark { tone(plain(0.55, 0.93), 0.18) } else { tone(plain(0.545, 0.25), 0.19) }
     /// Text and icons on `accent`.
     on_accent: Color = color.accent.readable()
-    /// `accent` under the pointer. Darker in both forms, so that the text on it stays as it is.
-    accent_strong: Color = color.accent.darker(0.05)
+    /// `accent` under the pointer, a little further away from the text on it, which stays as it is.
+    accent_strong: Color = away(color.accent, from: color.on_accent)
     /// Text and icons on `accent_strong`.
-    on_accent_strong: Color = color.accent_strong.readable()
+    on_accent_strong: Color = color.on_accent.readable_on([color.accent_strong])
     /// A quiet background in the accent's hue.
-    accent_soft: Color = soft(look.accent_hue, vividness: look.vividness)
+    accent_soft: Color = soft(color.accent.hue, vividness: strength())
     /// Text and icons on `accent_soft`.
-    on_accent_soft: Color = on_soft(look.accent_hue, vividness: look.vividness)
+    on_accent_soft: Color = on_soft(color.accent.hue, vividness: strength()).readable_on([color.accent_soft])
 
     /// The chosen one of a few things next to each other, in a well of `fill`.
     chosen: Color = if look.dark { neutral(0.38, 0.014) } else { color.surface_raised }
@@ -83,9 +94,9 @@ export theme Base {
     /// Text and icons on `danger`.
     on_danger: Color = color.danger.readable()
     /// `danger` under the pointer.
-    danger_strong: Color = color.danger.darker(0.05)
+    danger_strong: Color = away(color.danger, from: color.on_danger)
     /// Text and icons on `danger_strong`.
-    on_danger_strong: Color = color.danger_strong.readable()
+    on_danger_strong: Color = color.on_danger.readable_on([color.danger_strong])
     /// A quiet background for what is wrong.
     danger_soft: Color = soft(27.0)
     /// Text and icons on `danger_soft`.
@@ -116,7 +127,11 @@ export theme Base {
     text_warning: Color = if look.dark { oklch(0.82, 0.13, 80.0) } else { oklch(0.48, 0.11, 70.0) }
 
     /// The ring around what has the keyboard focus.
-    focus: Color = if look.dark { tone(0.72, 0.15) } else { tone(0.58, 0.19) }
+    focus: Color =
+      like_accent(if look.dark { 0.72 } else { 0.58 }, if look.dark { 0.15 } else { 0.19 }).readable_on(
+        [color.surface, color.surface_raised, color.surface_sunken],
+        least: 3.0,
+      )
     /// The ring of what touches an edge that would cut it off. None, because `shadow.focus` draws it inside.
     focus_edge: Color = .clear
     /// Behind selected text.
@@ -129,7 +144,7 @@ export theme Base {
     scrim: Color = neutral(0.12, 0.02).faded(if look.dark { 65% } else { 40% })
 
     /// Colors for kinds of data. The first is the accent. Neighbors differ for people who are color-blind too, whatever the accent is.
-    data_1: Color = if look.dark { tone(0.68, 0.15) } else { tone(0.60, 0.17) }
+    data_1: Color = if look.dark { like_accent(0.68, 0.15) } else { like_accent(0.60, 0.17) }
     /// The second kind of data. A chart takes them in this order.
     data_2: Color = data(1)
     /// The third.
@@ -260,6 +275,14 @@ export theme Base {
   func neutral(lightness: float, chroma: float) -> Color = oklch(lightness, chroma * look.tint, look.hue)
   func tone(lightness: float, chroma: float) -> Color =
     oklch(lightness, chroma * look.vividness, look.accent_hue)
+  /// How colorful things in the hue of the accent are. A gray accent has gray links.
+  func strength() -> float = look.vividness * (color.accent.chroma / 0.04).clamp(0.0, 1.0)
+  /// A color of the same hue as the accent.
+  func like_accent(lightness: float, chroma: float) -> Color =
+    oklch(lightness, chroma * strength(), color.accent.hue)
+  /// `back` a little further away from the text that stands on it.
+  func away(back: Color, from: Color) -> Color =
+    if from.lightness > back.lightness { back.darker(0.05) } else { back.lighter(0.05) }
   func soft(hue: float, vividness: float = 1.0) -> Color =
     if look.dark { oklch(0.285, 0.05 * vividness, hue) } else { oklch(0.95, 0.035 * vividness, hue) }
   func on_soft(hue: float, vividness: float = 1.0) -> Color =
@@ -271,9 +294,12 @@ export theme Base {
   /// the others follow in this order. A search found them: each two neighbors stay apart with every kind of color blindness.
   func data(index: int) -> Color {
     let hues = [41.0, 280.0, 128.0, 300.0, 84.0, 208.0]
+    // Gray has no hue of its own, and a color says its hue only nearly.
+    let is_other = color.accent.chroma >= 0.02 && turn(color.accent.hue, look.accent_hue) > 4.0
+    let accent = if is_other { color.accent.hue } else { look.accent_hue }
     var closest = 0
     for i in 1..5 {
-      if turn(hues[i], look.accent_hue) < turn(hues[closest], look.accent_hue) { closest = i }
+      if turn(hues[i], accent) < turn(hues[closest], accent) { closest = i }
     }
     let at = (closest + index) % 6
     if look.dark {

@@ -1,10 +1,21 @@
 //! Everything around a card, with one that is only made up: it computes at once, and can be told to be lost or to refuse at any call.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 use crate::card::{Answer, Buffer, Card, Program, Run, Slots, Ticket, Trouble};
 use crate::{Arg, Column, Compute, Data, Error, Kernel, Place, Shader, System};
+
+thread_local! {
+    /// What the clock says in this thread, if the time is made up, too. It only goes on when somebody says so.
+    pub(crate) static NOW: Cell<Option<f64>> = const { Cell::new(None) };
+}
+
+/// Lets some nanoseconds of the made-up time pass.
+fn pass(time: f64) {
+    NOW.set(NOW.get().map(|now| now + time));
+}
 
 /// What happens to the card, from outside.
 #[derive(Default)]
@@ -25,13 +36,54 @@ struct Fate {
     unfit: Cell<Option<(u32, u32)>>,
     written: Cell<usize>,
     read: Cell<usize>,
+    /// How long an item takes in the made-up time, in nanoseconds, and in which part of a list it takes how many times as long. So many items are done
+    /// at the same time, and fewer take as long as these.
+    each: Cell<f64>,
+    dear: RefCell<(Range<usize>, f64)>,
+    width: Cell<usize>,
+    /// Whether the card doesn't say how long it worked.
+    is_silent: Cell<bool>,
+    /// When the card is done with everything that it has.
+    busy: Cell<f64>,
+    /// How many items each piece had, and how long it took.
+    pieces: RefCell<Vec<(usize, f64)>>,
+}
+
+impl Fate {
+    /// The card gets some items: how long it works on them, and when they are done.
+    fn piece(&self, items: Range<usize>) -> (f64, f64) {
+        let Some(now) = NOW.get() else {
+            return (items.len() as f64, 0.0);
+        };
+        let (dear, times) = &*self.dear.borrow();
+        let more = items
+            .end
+            .min(dear.end)
+            .saturating_sub(items.start.max(dear.start));
+        let all = items.len() as f64 + more as f64 * (times - 1.0);
+        // Also what every piece needs to start.
+        let time = 3000.0 + self.each.get() * all.max(self.width.get() as f64);
+        self.busy.set(self.busy.get().max(now) + time);
+        self.pieces.borrow_mut().push((items.len(), time));
+        (time, self.busy.get())
+    }
+
+    /// The longest piece of the last list, in milliseconds.
+    fn longest(&self) -> f64 {
+        let pieces = self.pieces.borrow();
+        pieces
+            .iter()
+            .map(|(_, time)| time / 1e6)
+            .fold(0.0, f64::max)
+    }
 }
 
 struct Fake {
     fate: Rc<Fate>,
     lost: bool,
     buffers: Slots<Vec<u32>>,
-    work: Slots<(u32, Work)>,
+    /// How often it isn't ready, and until when.
+    work: Slots<(u32, f64, Work)>,
 }
 
 enum Work {
@@ -53,9 +105,10 @@ impl Fake {
         Ok(())
     }
 
-    fn start(&mut self, work: Work) -> Ticket {
+    fn start(&mut self, work: Work, end: f64) -> Ticket {
         self.fate.work.set(self.fate.work.get() + 1);
-        Ticket(self.work.add((self.fate.slow.get(), work)))
+        pass(5000.0);
+        Ticket(self.work.add((self.fate.slow.get(), end, work)))
     }
 }
 
@@ -86,9 +139,11 @@ impl Card for Fake {
         self.fate.buffers.set(self.fate.buffers.get() + 1);
         Ok(Buffer(self.buffers.add(vec![0xdead_beef; words * items])))
     }
-    fn write(&mut self, buffer: Buffer, words: &[u32]) {
+    fn write(&mut self, buffer: Buffer, words: &[u32]) -> Result<(), Trouble> {
+        self.call()?;
         self.fate.written.set(self.fate.written.get() + words.len());
         self.buffers.get(buffer.0).unwrap().copy_from_slice(words);
+        Ok(())
     }
     fn free(&mut self, buffer: Buffer) {
         self.fate.buffers.set(self.fate.buffers.get() - 1);
@@ -100,48 +155,59 @@ impl Card for Fake {
         assert_eq!(run.numbers.len() % 4, 0);
         let first = run.numbers[0] as usize;
         assert_eq!(first % 64, 0);
-        let x = self.buffers.get(run.lists[0].0).unwrap().clone();
+        let items = first..first + run.count();
+        let x = self.buffers.get(run.lists[0].0).unwrap()[items.clone()].to_vec();
         let out = self.buffers.get(run.out.0).unwrap();
+        let (time, end) = self.fate.piece(items.clone());
         let mut answer = Answer {
-            time: Some(run.count() as f64),
+            time: (!self.fate.is_silent.get()).then_some(time),
             ..Answer::default()
         };
-        for i in first..first + run.count() {
-            if let Some((_, why)) = self.fate.unfit.get().filter(|(value, _)| *value == x[i]) {
+        for (i, x) in items.zip(x) {
+            if let Some((_, why)) = self.fate.unfit.get().filter(|(value, _)| *value == x) {
                 answer.stopped = Some(i);
-                answer.words = vec![why];
+                answer.words = Rc::new([why]);
                 break;
             }
-            match step(x[i], run.numbers[4]) {
+            match step(x, run.numbers[4]) {
                 Some(y) => out[i] = y,
                 None => {
                     answer.stopped = Some(i);
-                    answer.words = vec![99];
+                    answer.words = Rc::new([99]);
                     break;
                 }
             }
         }
-        Ok(self.start(Work::Done(answer)))
+        Ok(self.start(Work::Done(answer), end))
     }
     fn read(&mut self, buffer: Buffer) -> Result<Ticket, Trouble> {
         self.call()?;
-        Ok(self.start(Work::Read(buffer)))
+        let end = self.fate.busy.get();
+        Ok(self.start(Work::Read(buffer), end))
     }
     fn answer(&mut self, ticket: Ticket, wait: bool) -> Result<Option<Answer>, Trouble> {
         self.call()?;
-        let (slow, _) = self.work.get(ticket.0).unwrap();
+        let (slow, end, _) = self.work.get(ticket.0).unwrap();
         if *slow > 0 && !wait {
             *slow -= 1;
             return Ok(None);
         }
+        // Asking takes a moment, and waiting a millisecond at most.
+        pass(2000.0);
+        if let Some(now) = NOW.get().filter(|now| *now < *end) {
+            pass(if wait { (*end - now).min(1e6) } else { 0.0 });
+            if !wait || now + 1e6 < *end {
+                return Ok(None);
+            }
+        }
         self.fate.work.set(self.fate.work.get() - 1);
-        Ok(Some(match self.work.take(ticket.0).unwrap().1 {
+        Ok(Some(match self.work.take(ticket.0).unwrap().2 {
             Work::Done(answer) => answer,
             Work::Read(buffer) => {
                 let words = self.buffers.get(buffer.0).unwrap().clone();
                 self.fate.read.set(self.fate.read.get() + words.len());
                 Answer {
-                    words,
+                    words: words.into(),
                     ..Answer::default()
                 }
             }
@@ -498,4 +564,284 @@ fn the_faster_place_is_found_and_remembered() {
     third.remember(&memory.replace("made up", "another"));
     assert_eq!(third.card_name().as_deref(), Some("made up"));
     assert_eq!(third.costs, crate::costs::Costs::default());
+}
+
+/// How many items the lists have that take half a second of a made-up time on the card.
+const MANY: usize = 200_000;
+const EACH: f64 = 2400.0;
+
+/// Runs the kernel for a long list, for a program that asks again after so many nanoseconds, or that waits if that is nothing. How long the longest
+/// piece took, and all of it, in milliseconds.
+fn long_list(fate: &Fate, compute: &mut Compute, kernel: &Rc<Kernel>, rest: f64) -> (f64, f64) {
+    long_list_with(fate, compute, kernel, rest, NEVER)
+}
+
+/// The same with another number for all items.
+fn long_list_with(
+    fate: &Fate,
+    compute: &mut Compute,
+    kernel: &Rc<Kernel>,
+    rest: f64,
+    same: u32,
+) -> (f64, f64) {
+    NOW.set(Some(1e9));
+    fate.busy.set(0.0);
+    fate.pieces.borrow_mut().clear();
+    let list = compute.list(1, vec![5; MANY]);
+    let args = vec![Arg::Each(list), Arg::Same(Rc::new([same]))];
+    let mut job = compute.over(kernel, args).unwrap();
+    if rest == 0.0 {
+        compute.wait(job).unwrap();
+    } else {
+        while compute.poll(&mut job).unwrap().is_none() {
+            pass(rest);
+        }
+    }
+    let all = NOW.replace(None).unwrap() - 1e9;
+    (fate.longest(), all / 1e6)
+}
+
+/// How often programs ask, in nanoseconds: they wait, do nothing else, paint 144, 60 or 30 pictures in a second, or are slow.
+const RESTS: [f64; 7] = [0.0, 2e4, 1e6, 7e6, 16.7e6, 33.3e6, 100e6];
+
+/// A card that says how long it works gets pieces of 6 ms, however often it is asked.
+#[test]
+fn a_card_is_never_busy_for_long() {
+    for rest in RESTS {
+        let fate = Rc::new(Fate::default());
+        fate.each.set(EACH);
+        let (mut compute, kernel) = (compute(&fate), kernel());
+        compute.only(Some(Place::Card));
+        for _ in 0..2 {
+            let (longest, all) = long_list(&fate, &mut compute, &kernel, rest);
+            assert!(longest < 6.2, "{longest} ms, asked every {rest} ns");
+            // Two pieces for each look.
+            let least = (480.0 * rest / 12e6).max(480.0);
+            assert!(all < least * 1.2, "{all} ms, asked every {rest} ns");
+        }
+        // Another list, with items that take four times as long.
+        fate.each.set(EACH * 4.0);
+        let (longest, _) = long_list(&fate, &mut compute, &kernel, rest);
+        assert!(longest < 6.2, "{longest} ms, asked every {rest} ns");
+    }
+}
+
+/// If a card doesn't say how long it works, its pieces are longer, but never much, and a program that asks 30 times in a second gets the result
+/// about as soon.
+#[test]
+fn a_card_without_a_clock_is_never_busy_for_long() {
+    for rest in RESTS {
+        let fate = Rc::new(Fate::default());
+        fate.each.set(EACH);
+        fate.is_silent.set(true);
+        let (mut compute, kernel) = (compute(&fate), kernel());
+        compute.only(Some(Place::Card));
+        for _ in 0..2 {
+            let (longest, all) = long_list(&fate, &mut compute, &kernel, rest);
+            assert!(longest < 24.2, "{longest} ms, asked every {rest} ns");
+            let least = (480.0 * rest / 12e6).max(480.0);
+            assert!(
+                all < least * 1.4 || rest > 50e6,
+                "{all} ms, asked every {rest} ns"
+            );
+        }
+        // Whoever asks more rarely never finds out, and is better off without such a card.
+        if rest > 50e6 {
+            compute.only(None);
+            let one = EACH * 10.0;
+            compute.costs.set(
+                kernel.key,
+                crate::costs::Cost {
+                    one,
+                    many: one / 8.0,
+                    card: 0.0,
+                },
+            );
+            fate.runs.set(0);
+            let _ = long_list(&fate, &mut compute, &kernel, rest);
+            assert!(fate.runs.get() < 5, "{}", fate.runs.get());
+        }
+    }
+}
+
+/// Whatever was remembered, a card gets a small piece first, and larger ones only after that shows how long it took.
+#[test]
+fn a_wrong_memory_makes_no_piece_longer() {
+    let kernel = kernel();
+    for is_silent in [false, true] {
+        for rest in RESTS {
+            for memory in ["1 1 1", "1000 200 1", "1 1 1000000000"] {
+                let fate = Rc::new(Fate::default());
+                fate.each.set(EACH);
+                fate.is_silent.set(is_silent);
+                let mut compute = compute(&fate);
+                compute.only(Some(Place::Card));
+                compute.remember(&format!("made up\n{:016x} {memory}\n", kernel.key));
+                assert!(compute.costs.get(kernel.key).one > 0.0);
+                let (longest, _) = long_list(&fate, &mut compute, &kernel, rest);
+                let limit = if is_silent { 24.2 } else { 6.2 };
+                assert!(
+                    longest < limit,
+                    "{longest} ms, {memory}, asked every {rest} ns"
+                );
+            }
+        }
+    }
+}
+
+/// A card that does many items at the same time needs as long for a few of them as for one. Its first pieces are small, and that they take long
+/// doesn't mean that it is slow, or that its pieces have to stay small. The same for items that take longer than a piece should.
+#[test]
+fn a_card_that_does_many_items_at_once_gets_many() {
+    const WIDTH: usize = 5000;
+    for (item, is_silent) in [(0.7, false), (0.7, true), (10.0, false), (10.0, true)] {
+        for rest in RESTS.into_iter().filter(|rest| *rest < 50e6) {
+            let fate = Rc::new(Fate::default());
+            fate.width.set(WIDTH);
+            fate.each.set(item * 1e6 / WIDTH as f64);
+            fate.is_silent.set(is_silent);
+            let (mut compute, kernel) = (compute(&fate), kernel());
+            // Whether it stays there is up to `Compute`.
+            compute.threads(12);
+            let cost = crate::costs::Cost {
+                one: fate.each.get() * 100.0,
+                many: fate.each.get() * 10.0,
+                card: 0.0,
+            };
+            compute.costs.set(kernel.key, cost);
+            for _ in 0..2 {
+                let (longest, all) = long_list(&fate, &mut compute, &kernel, rest);
+                let how = format!("{item} ms, silent: {is_silent}, asked every {rest} ns");
+                assert_eq!(compute.reports(), [""; 0], "{how}");
+                let items: usize = fate.pieces.borrow().iter().map(|(items, _)| items).sum();
+                assert_eq!(MANY, items, "{how}");
+                let most = if is_silent {
+                    24.2
+                } else {
+                    item.max(4.1) * 1.52
+                };
+                assert!(longest < most, "{longest} ms, {how}");
+                let least = item * (MANY / WIDTH) as f64;
+                let limit = least * 1.7 + 20.0 * rest / 1e6;
+                assert!(all < limit, "{all} ms, {how}");
+            }
+        }
+    }
+}
+
+/// A picture with a part that takes 25 times as long as the rest. Nobody can know that before, but only the two pieces that are on their way then take
+/// too long, and the next one if the first of them had items of both kinds.
+#[test]
+fn expensive_items_make_few_long_pieces() {
+    let fate = Rc::new(Fate::default());
+    fate.each.set(200.0);
+    fate.dear.replace((MANY / 4..MANY, 25.0));
+    let (mut compute, kernel) = (compute(&fate), kernel());
+    compute.only(Some(Place::Card));
+    for _ in 0..3 {
+        long_list(&fate, &mut compute, &kernel, 0.0);
+        let pieces = fate.pieces.borrow();
+        let long = pieces.iter().filter(|(_, time)| *time > 9e6).count();
+        assert!(long <= 3, "{pieces:?}");
+    }
+}
+
+/// A number for all items may say how often something is done for each. If it is a thousand times as large, a piece is not a thousand times as long.
+#[test]
+fn a_larger_number_makes_no_piece_longer() {
+    for is_silent in [false, true] {
+        for rest in RESTS {
+            let fate = Rc::new(Fate::default());
+            fate.is_silent.set(is_silent);
+            let (mut compute, kernel) = (compute(&fate), kernel());
+            compute.only(Some(Place::Card));
+            for times in [1000, 1_000_000, 1000, 1_000_000] {
+                fate.each.set(EACH * f64::from(times) / 1e6);
+                let (longest, _) = long_list_with(&fate, &mut compute, &kernel, rest, times);
+                let most = if is_silent { 24.2 } else { 6.2 };
+                assert!(
+                    longest < most,
+                    "{longest} ms for {times}, asked every {rest} ns"
+                );
+            }
+            // One that changes a little, like a time, is no reason to begin with small pieces again.
+            long_list_with(&fate, &mut compute, &kernel, rest, 1_100_000);
+            let first = fate.pieces.borrow()[0].0;
+            assert!(
+                first > 64 || is_silent,
+                "{first} items, asked every {rest} ns"
+            );
+        }
+    }
+}
+
+/// Short lists say nothing about long ones, because the card does many items at the same time. Each goes where it is faster, whatever was before it.
+#[test]
+fn short_and_long_lists_go_where_they_are_faster() {
+    // Many items take 8 µs together, or 0.7 ms.
+    for each in [1.0, 140.0] {
+        let fate = Rc::new(Fate::default());
+        fate.width.set(5000);
+        fate.each.set(each);
+        let (mut compute, kernel) = (compute(&fate), kernel());
+        compute.threads(12);
+        let cost = crate::costs::Cost {
+            one: each * 100.0,
+            many: each * 10.0,
+            card: 0.0,
+        };
+        compute.costs.set(kernel.key, cost);
+        let short = |compute: &mut Compute, place| {
+            NOW.set(Some(1e9));
+            fate.busy.set(0.0);
+            compute.only(place);
+            let list = compute.list(1, vec![5; 150]);
+            let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+            let job = compute.over(&kernel, args).unwrap();
+            let runs = fate.runs.get();
+            compute.wait(job).unwrap();
+            compute.only(None);
+            fate.runs.get() > runs
+        };
+        for _ in 0..3 {
+            for _ in 0..200 {
+                assert!(short(&mut compute, Some(Place::Card)));
+            }
+            long_list(&fate, &mut compute, &kernel, 0.0);
+            let items: usize = fate.pieces.borrow().iter().map(|(items, _)| items).sum();
+            assert_eq!(items, MANY, "{each}, {:?}", compute.costs.get(kernel.key));
+            // The processor needs 0.27 ms at most.
+            assert!(!short(&mut compute, None), "{each}");
+        }
+        NOW.set(None);
+    }
+}
+
+/// A small list that is only on the card is computed there, because bringing it here takes as long. One that is here stays here.
+#[test]
+fn small_lists_stay_where_they_are() {
+    let fate = Rc::new(Fate::default());
+    let (mut compute, kernel) = (compute(&fate), kernel());
+    let run = |compute: &mut Compute, data: Data, place| {
+        compute.only(place);
+        let args = vec![Arg::Each(data), Arg::Same(Rc::new([NEVER]))];
+        let job = compute.over(&kernel, args).unwrap();
+        let runs = fate.runs.get();
+        (compute.wait(job).unwrap(), fate.runs.get() > runs)
+    };
+    let here = compute.list(1, inputs());
+    let (there, _) = run(&mut compute, here.clone(), Some(Place::Card));
+    let cost = crate::costs::Cost {
+        one: 5.0,
+        many: 0.0,
+        card: 1.0,
+    };
+    compute.costs.set(kernel.key, cost);
+    let (data, is_there) = run(&mut compute, there, None);
+    assert!(is_there && fate.read.get() == 0);
+    assert_eq!(compute.read(&data).unwrap()[..], expected(2));
+    // Now it is in both places.
+    for data in [here, data] {
+        assert!(!run(&mut compute, data, None).1);
+    }
 }

@@ -1,0 +1,96 @@
+//! What a browser and the interpreter have to paint alike. Every drawing covers its place, so that its colors are those of the window.
+
+enum Kind { case plain  case striped }
+struct Parts { heights: image  colors: (image, image)  kind: Kind  wide: int }
+
+const heights: List<float32> = [0.2, 0.9, 0.1, 0.5, 1.4, 0.0, 0.3, -0.5, 0.7, 0.6]
+const colors: List<uint8> = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]
+const mixed: List<uint8> = [255, 0, 255, 128, 0, 255, 255, 64, 10, 20, 30, 0, 90, 0, 90, 255]
+
+draw Values(parts: Parts, shift: float, on: bool, accent: Color = color.accent) {
+  func part(at: Point, size: Size) -> (float, float) = (at.x / size.width * 1.2 - 0.1, at.y / size.height * 1.2 - 0.1)
+  func pixel(at: Point, size: Size) -> Color {
+    let (x, y) = part(at, size)
+    let is_smooth = at.x < size.width / 2
+    if at.y < 12px { return parts.heights.at(x, y, smooth: is_smooth) }
+    if at.y < 20px { return if on { accent } else { #203040 } }
+    let stripe = int((at.x / 1px).floor()) / parts.wide % 2
+    if parts.kind == .striped && stripe == 1 { return #000000 }
+    let bend = float(parts.heights.value(x, y, smooth: is_smooth)) * 0.2 + shift
+    let picture = [parts.colors.0, parts.colors.1][if at.y > size.height * 0.7 { 1 } else { 0 }]
+    return #ffffff.covered(picture.at(x + bend, y, smooth: is_smooth))
+  }
+}
+
+draw Stopping(by: int) {
+  func pixel(at: Point, size: Size) -> Color {
+    if at.y > 20px { panic("too low") }
+    return if 100 / (int((at.x / 1px).floor()) / 10 - by) > 0 { #00ff00 } else { #0000ff }
+  }
+}
+
+draw Lens(by: px, tint: Color) {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color {
+    if at.x < 6px || at.y < 6px { return tint }
+    return behind.at(Point(size.width - at.x + by, at.y)).mix(tint, 20%)
+  }
+}
+
+func ring_at(shift: px) -> Path {
+  var path = Path()
+  for (left, top, right, bottom) in [(10px, 5px, 60px, 35px), (20px, 10px, 50px, 30px)] {
+    path.move_to(Point(left + shift, top))
+    path.line_to(Point(right + shift, top))
+    path.line_to(Point(right + shift, bottom))
+    path.line_to(Point(left + shift, bottom))
+    path.close()
+  }
+  return path
+}
+
+draw Cut(shift: px) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_rect(Rect(0px, 0px, size.width, size.height), #ffffff)
+    let ring = ring_at(shift)
+    canvas.save()
+    canvas.clip(ring, fill_rule: .even_odd)
+    canvas.fill_rect(Rect(0px, 0px, size.width, 20px), #ff0000)
+    canvas.restore()
+    canvas.save()
+    canvas.clip(Rect(70px, 0px, 20px, 40px), radius: 0px)
+    canvas.fill_rect(Rect(0px, 0px, size.width, 20px), #0000ff)
+    canvas.restore()
+    canvas.fill_path(ring, #00ff00, fill_rule: .nonzero)
+  }
+}
+
+export component App {
+  state step = 0
+  computed parts = Parts(
+    heights: image.values(heights, width: 5),
+    colors: (image.pixels(colors, width: 2), image.pixels(mixed, width: 2)),
+    kind: if step > 0 { .striped } else { .plain },
+    wide: 7,
+  )
+  Column(align: .start, gap: 10px, pad: 10px, background: raw #ffffff) {
+    Row(gap: 10px) {
+      Values(parts, shift: 0.1 * float(step), on: step == 0, width: 101px, height: 60px)
+      Stopping(by: 3 + step, width: 80px, height: 30px)
+      Cut(shift: 2px * step, width: 100px, height: 40px)
+    }
+    Box(width: 300px, height: 100px, background: raw #ffe0a0) {
+      Box(width: 100px, height: 100px, offset_x: 100px, background: raw if step == 0 { #3060c0 } else { #c03060 }) {}
+      Box(width: 60px, height: 40px, offset_x: 220px, offset_y: 20px, border: raw Border(#008040, 4px), background: raw #ffffff) {}
+      Values(parts, shift: 0.0, on: true, width: 60px, height: 40px, offset_x: 20px, offset_y: 30px)
+      Lens(by: 3px * step, tint: raw #ffffff, width: 260px, height: 80px, offset_x: 10px, offset_y: 10px)
+      Lens(by: 0px, tint: raw #000000, width: 50px, height: 30px, offset_x: 90px, offset_y: 50px)
+    }
+    Box(width: 300px, height: 60px, background: raw #206020) {
+      Box(width: 200px, height: 60px, background: raw #ffffff, opacity: 50%) {
+        Box(width: 100px, height: 60px, background: raw #ff0000) {}
+        Lens(by: 0px, tint: raw #ffff00, width: 200px, height: 60px)
+      }
+    }
+    Button(on click { step += 1 }) { "Step" }
+  }
+}

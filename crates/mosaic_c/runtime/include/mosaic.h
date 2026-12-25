@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 10 // changes whenever something here changes
+#define MOS_INTERFACE 17 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -63,7 +63,7 @@ MOS_INLINE void mos_image_set(mos_image *slot, mos_image value) {
 }
 MOS_SOME(mos_image)
 bool mos_image_eq(mos_image a, mos_image b); // from the same file or address, or the same bytes
-uint32_t mos_image_hash(mos_image image);
+uint32_t mos_image_hash(mos_image image); // never 0, which is a gap in a map
 
 typedef struct mos_stop_at { mos_color color; double at; } mos_stop_at; // `Stop`
 typedef struct mos_stops_data *mos_stops;       // MOS_LIST(mos_stops, mos_stop_at, …)
@@ -111,7 +111,7 @@ typedef struct mos_tracks {
 } mos_tracks;
 enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST };
 
-typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
+typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrored; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
 
 typedef struct mos_modifiers { bool shift, control, alt, meta; } mos_modifiers;
 typedef struct mos_pointer {
@@ -180,6 +180,7 @@ enum {
   MOS_WHEN_DARK, MOS_WHEN_REDUCED_MOTION,
   MOS_WHEN_SELF_WIDTH, MOS_WHEN_WINDOW_WIDTH, // from … up to, but not including, below
   MOS_WHEN_SLOT, MOS_WHEN_NOT, MOS_WHEN_ALL, MOS_WHEN_ANY,
+  MOS_WHEN_CAN_HOVER,
 };
 typedef struct mos_rule {
   const mos_cond *cond;
@@ -225,7 +226,7 @@ void mos_set_shadow(mos_node node, uint32_t slot, const mos_shadow *value);
 void mos_set_motion(mos_node node, uint32_t slot, const mos_motion *value);
 void mos_set_transition(mos_node node, uint32_t slot, const mos_transition *value);
 void mos_set_tracks(mos_node node, uint32_t slot, const mos_tracks *value);
-void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none
+void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none; the node is an owner of its own
 void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
@@ -242,7 +243,8 @@ void mos_node_gesture(mos_node node, const mos_handler *handlers, uint32_t count
 
 // The node is the root of a component that asks for its width, its height or both: after a layout that changed one of those, mos_resized is called. A
 // change of the other alone is no new size. Several can ask for the same node, each for something else, and are told in the order in which they did.
-void mos_node_watch_size(mos_node node, void *cx, bool width, bool height);
+// `knows` is the size of the component if it had another root before, so that the size of this one is no first size for it, and null otherwise.
+void mos_node_watch_size(mos_node node, void *cx, bool width, bool height, const mos_size *knows);
 
 // `focus.to` of this instance can find the node by its `id`: the instance has made it, or it is the root view of a component that the instance uses.
 // Only needed when the node may have an `id`.
@@ -293,6 +295,25 @@ void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_str
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point at, const mos_font *font, mos_color color, uint32_t align);
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font);
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *rect);
+// `pixel`: all of a drawing, or of an effect, is what a function says. A graphics card runs the shader, and otherwise the library calls `color`,
+// also after `paint` and on several threads at once.
+typedef struct mos_sight mos_sight; // what is behind the drawing, and the pictures that it reads
+typedef struct mos_shader_stop { const char *file, *message; uint32_t line; } mos_shader_stop; // `message` is that of a `panic`, or null
+typedef struct mos_shader {
+  mos_str vertex, fragment; // GLSL, null where only Metal is
+  mos_str metal;            // null elsewhere
+  // `stop` becomes 0, or the number of a place in `stops` times 8 and the reason, as in `mosaic_shader`. The color counts even then.
+  mos_color (*color)(const float *numbers, const mos_sight *sight, mos_point at, mos_size size, uint32_t *stop);
+  const mos_shader_stop *stops; // null in a finished program, which says nothing about them
+  uint64_t key;                 // another one for every other shader
+  uint32_t stop_count, numbers, pictures;
+  bool is_effect;
+} mos_shader;
+void mos_canvas_pixels(mos_canvas *c, const mos_shader *shader, mos_size size, const float *numbers, const mos_image *pictures);
+// `layer.at`, `image.at` and `image.value` in such a function. `picture` is a place in `pictures`.
+mos_color mos_sight_behind(const mos_sight *sight, float x, float y);
+mos_color mos_sight_picture(const mos_sight *sight, uint32_t picture, float x, float y, bool is_smooth);
+float mos_sight_value(const mos_sight *sight, uint32_t picture, float x, float y, bool is_smooth);
 void mos_canvas_save(mos_canvas *c);
 void mos_canvas_restore(mos_canvas *c);
 void mos_canvas_translate(mos_canvas *c, mos_point by);
@@ -367,6 +388,7 @@ mos_str mos_days_ago_text(int32_t year, int32_t month, int32_t day, int32_t now_
 mos_image mos_image_url(mos_str address);
 mos_image mos_image_bytes(mos_bytes data);
 mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue and alpha of each, not multiplied
+mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
 typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; } mos_request;
@@ -462,6 +484,9 @@ typedef struct mos_app {
   // What the library calls in services by itself, and then mos_settle, all in one turn. Null if the program doesn't use the service.
   void (*push)(struct mos_frame *window, mos_str path); // `router.push`: a link in this window leads to a place in the program. The path is lent
   void (*travelled)(void);                              // `time_zone.travelled`: this place has other clocks now, as in another time zone
+  // Whether the language of the program that is shown is written from right to left, which is the direction of every window. Null if none is.
+  // It is called when a window opens, after mos_start.
+  bool (*right_to_left)(void);
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.
@@ -481,6 +506,7 @@ typedef struct mos_surroundings {
   bool dark, reduced_motion;
   bool right_to_left;
   uint8_t theme; // place in mos_app.themes
+  bool can_hover; // the main pointer is no finger
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else
@@ -488,6 +514,8 @@ struct mos_frame *mos_window_open(uint32_t window, mos_node root, const mos_surr
 void mos_window_closed(struct mos_frame *window);      // removes everything in it; a whole turn
 void mos_surroundings_set(struct mos_frame *window, const mos_surroundings *around); // then mos_settle
 void mos_settle(void);   // ends a turn: resumes tasks, starts watches, updates views
+void mos_handles(void);  // before a handler of the program runs
+const char *mos_begun(void); // what a program does that never comes to an end, if that is a handler or a watch: words for a person. Otherwise null
 // After a layout, in tree order, for each root that asked and has another size; then the `resize` handlers of nodes, and then mos_settle, all in one turn.
 void mos_resized(void *cx, mos_size size);
 bool mos_mounted(void);  // after a layout without new sizes: a turn with `mount` and `appear` of what is new. True when something ran and may need another layout

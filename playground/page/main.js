@@ -1,12 +1,12 @@
 // Puts the page together: the program on the left, what is known about it on the right, and the compiler behind both.
 import { start } from '../compiler/index.js';
-import { bytes as allBytes, web } from '../made/about.js';
+import { bytes as allBytes, show as canShow } from '../made/about.js';
 import { examples } from '../made/programs.js';
 import { AddressError, pack, unpack } from './address.js';
-import { drawIcons, get, make, say, setIcon, withCode } from './dom.js';
+import { drawIcons, get, keyOf, make, say, setIcon, withCode } from './dom.js';
 import { Editor, moveMarks } from './editor.js';
 import { dropProgram, getItem, getProgram, getPrograms, keepProgram, newId, setItem } from './keep.js';
-import { Preview, wasStuck } from './preview.js';
+import { Preview } from './preview.js';
 import { ProblemList, summary } from './problems.js';
 import { ProgramMenu } from './programs.js';
 import { showFormatted, showOutline, showOutput } from './result.js';
@@ -31,8 +31,9 @@ drawIcons(document);
 // ---- The program
 
 /**
- * What is open. `id` is there if it is kept in this browser, and `example` if it began as one of ours.
- * @type {{ title: string, original: string, id?: string, example?: string, isForeign?: boolean, isFresh?: boolean }}
+ * What is open. `id` is there if it is kept in this browser, and `known` is the text that this page has read or written there last. `example` is there if it
+ * began as one of ours. `isForeign`: it came from a link, and `isAllowed`: somebody wants it to run all the same.
+ * @type {{ title: string, original: string, id?: string, known?: string, example?: string, isForeign?: boolean, isAllowed?: boolean, isFresh?: boolean }}
  */
 let now = { title: '', original: '' };
 let isOpening = false;
@@ -44,14 +45,17 @@ const open = ({ text, ...program }) => {
   keep();
   now = program;
   isOpening = true;
-  editor.open(text ?? program.original);
-  isOpening = false;
+  try {
+    editor.open(text ?? program.original);
+  } finally {
+    isOpening = false;
+  }
   check();
-  preview.stop();
+  preview.leave();
   shown.clear();
   waitForResult();
   showName();
-  if (!program.isForeign) setItem('last', program.id ?? `example:${program.example ?? ''}`);
+  if (program.id || !program.isForeign) setItem('last', program.id ?? `example:${program.example ?? ''}`);
 };
 const showName = () => {
   const { title, id, isForeign } = now;
@@ -71,7 +75,7 @@ const openExample = name => {
 const openKept = id => {
   const program = getProgram(id);
   if (!program) return false;
-  open({ title: program.title, original: program.text, id });
+  open({ title: program.title, original: program.text, id, known: program.text, isForeign: program.isForeign });
   return true;
 };
 
@@ -82,14 +86,18 @@ const keep = () => {
   clearTimeout(keeping);
   keeping = undefined;
   const { text } = editor;
-  if (!now.id || text === now.original && !now.isFresh) return;
+  if (!now.id || text === now.known) return;
+  // Somebody has gone on with it in another tab.
+  const there = getProgram(now.id), isElsewhere = there && there.text !== now.known;
   if (now.isFresh && (text === now.original || !text.trim())) {
     // It is what it was again, so there is nothing to keep.
-    dropProgram(now.id);
-    now.id = undefined;
+    if (!isElsewhere) dropProgram(now.id);
+    now.id = now.known = undefined;
     if (now.example) setItem('last', `example:${now.example}`);
   } else {
-    if (!keepProgram({ id: now.id, title: now.title, text, time: Date.now() }) && !isWarned) isWarned = true, notice("This browser doesn't keep programs. Copy the link if you want to come back to this one.");
+    if (isElsewhere) now.id = newId(), notice('This program was changed in another tab too. Now both are in the list.');
+    now.known = text;
+    if (!keepProgram({ id: now.id, title: now.title, text, time: Date.now(), isForeign: now.isForeign && !now.isAllowed || undefined }) && !isWarned) isWarned = true, notice("This browser doesn't keep programs. Copy the link if you want to come back to this one.");
     setItem('last', now.id);
   }
   showName();
@@ -100,20 +108,28 @@ const edited = () => {
     now.isFresh = true;
     // From here on it is somebody's own.
     if (now.isForeign || !now.title) now.title = titleOf(editor.text);
-    clearAddress();
     showName();
   }
+  clearAddress();
   clearTimeout(keeping);
   keeping = setTimeout(keep, 300);
 };
 /** What a program is called that has no name: how it describes itself, or its first component. @param {string} text */
 const titleOf = text => {
-  const [, about] = /^\/\/! *(.+?)[.:]?\s*$/.exec(text.split('\n', 1)[0]) ?? [], [, name] = /\bcomponent\s+(\p{Lu}[\p{L}\p{N}_]*)/u.exec(text) ?? [];
+  const [, about] = /^\/\/! *(.+?)[.:]?\s*$/.exec(text.slice(0, 200).split('\n', 1)[0]) ?? [], [, name] = /\bcomponent\s+(\p{Lu}[\p{L}\p{N}_]*)/u.exec(text) ?? [];
   return about && about.length <= 40 ? about : about ? `${about.slice(0, 38).trimEnd()}…` : name && name !== 'App' ? name : 'Program';
 };
+/** Shows what was written in another tab meanwhile, if nothing is lost here. */
+const catchUp = () => {
+  if (!now.id || document.hidden || editor.text !== now.known) return;
+  const there = getProgram(now.id);
+  if (there && there.text !== now.known) openKept(now.id);
+};
 addEventListener('pagehide', keep);
+addEventListener('focus', catchUp);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && keeping) keep();
+  catchUp();
 });
 
 const menu = new ProgramMenu({
@@ -130,7 +146,7 @@ const menu = new ProgramMenu({
   drop: id => {
     const program = getProgram(id);
     dropProgram(id);
-    if (now.id === id) now.id = undefined, showName();
+    if (now.id === id) now.id = now.known = undefined, showName();
     if (program) notice(`${program.title} was deleted.`, { name: 'Undo', do: () => keepProgram(program) });
   },
   empty: () => {
@@ -436,15 +452,10 @@ const editor = new Editor(get('editor'), {
 
 const panes = ['preview', 'outline', 'formatted', 'output'];
 /** The one on the right, and the only one on a phone if it isn't the program. */
-let pane = panes.includes(getItem('pane') ?? '') ? /** @type {string} */ (getItem('pane')) : web ? 'preview' : 'outline';
+let pane = panes.includes(getItem('pane') ?? '') ? /** @type {string} */ (getItem('pane')) : 'preview';
 let isProgram = true;
 /** The texts that each pane shows. @type {Map<string, string>} */
 const shown = new Map;
-/** The last program without errors that was made for the preview. @type {import('../compiler/index.js').Page | undefined} */
-let made;
-let isAllowed = false;
-/** Nothing begins by itself after the page has stopped, until somebody wants it to. */
-let isCareful = wasStuck;
 
 const tabs = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('[role=tab]')]);
 /** @param {string} name @param {boolean} [isFocused] */
@@ -491,8 +502,9 @@ isNarrow.addEventListener('change', () => {
   openList(isNarrow.matches ? false : getItem('list') !== 'closed');
   refresh();
 });
-get('tab-output').hidden = !web;
-if (!web && pane === 'output') pane = 'outline';
+// Without the module that runs programs and makes web pages, the rest works.
+get('tab-output').hidden = get('tab-preview').hidden = !canShow;
+if (!canShow && (pane === 'output' || pane === 'preview')) pane = 'outline';
 
 const preview = new Preview({
   go: (line, column) => {
@@ -500,12 +512,18 @@ const preview = new Preview({
     goTo(Math.min(at, editor.text.length));
   },
   again: () => runAgain(),
+  loading: (words, again) => {
+    const element = get('output');
+    if (pane !== 'output' || element.querySelector('.listing')) return;
+    element.replaceChildren(make('p.quietly', {}, words), again ? make('p.quietly', {}, make('button', { onclick: () => {
+      again();
+      refresh();
+    } }, 'Try again')) : '');
+  },
 });
 
 /** Before there is anything to show. */
 const waitForResult = () => {
-  made = undefined;
-  isAllowed = false;
   const words = failure ? 'There is nothing to show without the compiler.' : isLoaded ? '' : 'Waits for the compiler.';
   preview.explain(words, undefined, true);
   for (const name of panes.slice(1)) {
@@ -516,7 +534,7 @@ const waitForResult = () => {
 
 /** Brings what somebody looks at up to date. */
 const refresh = async () => {
-  const { text } = editor;
+  const { text } = editor, compiler = mosaic;
   if (!isLoaded || isNarrow.matches && isProgram || shown.get(pane) === text || waiting) return;
   const name = pane, element = get(name);
   if (name === 'outline') {
@@ -527,12 +545,25 @@ const refresh = async () => {
     const answer = await ask(files => mosaic.format(files));
     if (!answer) return;
     showFormatted(element, { text, changed: answer.changed[0], isWrong: !answer.changed.length && !answer.ok && answer.diagnostics.some(({ code }) => code.startsWith('syntax')) }, format);
+  } else if (name === 'preview') {
+    // Somebody else's program isn't ours to start: it can reach nothing, but it could look like something that it isn't.
+    if (now.isForeign && !now.isAllowed) preview.explain('This program came with a link. Have a look at it, and run it if you like. It can reach nothing but its own picture, and copy a text when you press something in it.', { name: 'Run', do: runAgain }, true);
+    else {
+      const answer = await preview.run(files(), theme.isDark);
+      if (answer === undefined || text !== editor.text || compiler !== mosaic) return;
+      if (answer && !answer.ok) showWhyNot(/** @type {import('../compiler/index.js').NotYet | Problems} */ (answer));
+    }
   } else {
-    // The one that runs can say where something went wrong. The one to look at is what people would get.
-    const answer = await ask(files => mosaic.compile(files, { dev: name === 'preview' }));
-    if (!answer) return;
-    if (name === 'preview') showProgram(answer);
-    else if (answer.ok) showOutput(element, /** @type {import('../compiler/index.js').Page} */ (answer));
+    const answer = await preview.compile(files(), { dev: true });
+    // What was loading has said itself why it isn't there, and how to try again.
+    if (!answer || text !== editor.text || compiler !== mosaic) return;
+    if (answer.ok) {
+      showOutput(element, /** @type {import('../compiler/index.js').Page} */ (answer));
+      // What people get is made small, and nobody wants to read that. Only its size counts.
+      preview.compile(files(), { dev: false }).then(small => {
+        if (small?.ok && text === editor.text) showOutput(element, /** @type {import('../compiler/index.js').Page} */ (answer), /** @type {import('../compiler/index.js').Page} */ (small));
+      });
+    }
     // With errors, what was there stays until they are gone.
     else if ('reason' in answer || !element.querySelector('.listing')) element.className = 'pane', element.replaceChildren(make('p.quietly', {}, 'reason' in answer ? sentence(answer) : 'The code is here when the program has no errors.'));
   }
@@ -544,41 +575,34 @@ const sentence = ({ reason, missing }) => {
   return `${reason[0].toUpperCase()}${reason.slice(1)}${what ? `: ${what}` : ''}.`;
 };
 
-/** @param {import('../compiler/index.js').Page | import('../compiler/index.js').NotYet | Problems} answer */
-const showProgram = answer => {
-  if (answer.ok) {
-    const { page } = made = /** @type {import('../compiler/index.js').Page} */ (answer);
-    if (preview.isRunning && preview.page === page) preview.state('');
-    // Somebody else's program isn't ours to start: it could be a loop that never ends, and in some browsers the page would stop with it, before anybody could
-    // read what it is. It could also look like something that it isn't.
-    else if (now.isForeign && !isAllowed) preview.explain('This program came with the link. Have a look at it, and run it if you like. It can reach nothing outside of its frame.', { name: 'Run', do: runAgain }, true);
-    else if (isCareful) preview.explain('The page stopped the last time that a program ran. If it was this one, look for a loop that never ends.', { name: 'Run', do: runAgain }, true);
-    else run();
-  } else if ('reason' in answer) preview.explain(sentence(answer), undefined, true);
-  else if (preview.isRunning) preview.state('As it was before the errors');
+/** Why the program doesn't run as it is now. @param {import('../compiler/index.js').NotYet | Problems} answer */
+const showWhyNot = answer => {
+  if ('reason' in answer) preview.explain(sentence(answer), undefined, true);
+  else if (preview.isRunning) preview.fallBehind();
   else preview.explain('The program runs here when it has no errors.', undefined, true);
 };
-const run = () => {
-  if (!made) return;
-  // Before anything can go wrong.
-  keep();
-  // A function shows nothing but what it prints.
-  if ('run' in made && made.run) preview.openConsole(true);
-  preview.run(made.page, theme.isDark);
-};
+/** Begins anew. */
 const runAgain = () => {
-  if (!made) return;
-  isAllowed = true;
-  isCareful = false;
-  run();
+  if (now.isForeign && !now.isAllowed) {
+    now.isAllowed = true;
+    // The next time it doesn't ask any more.
+    const there = now.id && getProgram(now.id);
+    if (there) keepProgram({ ...there, isForeign: undefined });
+  }
+  preview.stop();
+  shown.delete('preview');
+  refresh();
 };
 
 // ---- The address
 
 /** Opens what is in the address. Gives whether there was something. */
 const openAddress = async () => {
-  const packed = decodeURIComponent(location.hash.slice(1));
+  let packed = location.hash.slice(1);
   if (!packed) return false;
+  try {
+    packed = decodeURIComponent(packed);
+  } catch {} // Then `unpack` says that it can't be read.
   if (examples.some(({ name }) => name === packed)) {
     openExample(packed);
     return true;
@@ -652,11 +676,11 @@ if (isMac) {
   get('format').title = '⌘ S';
 }
 addEventListener('keydown', event => {
-  const { key, shiftKey, altKey } = event, command = (event.ctrlKey || event.metaKey) && !altKey && !shiftKey;
+  const { shiftKey, altKey } = event, key = keyOf(event), command = (event.ctrlKey || event.metaKey) && !altKey && !shiftKey;
   if (key === 'F8') step(shiftKey ? -1 : 1);
   else if (command && key === 's') format();
   else if (command && key === 'Enter' && !event.isComposing) {
-    if (web) choose('preview'), runAgain();
+    if (canShow) choose('preview'), runAgain();
   } else if (command && key === '.') {
     const at = editor.selection.start, line = editor.lineAt(at), here = problemAt(at) ?? list.problems.find(({ from }) => editor.lineAt(from) === line);
     if (here) {
@@ -705,11 +729,13 @@ visualViewport?.addEventListener('scroll', fit);
 
 // ---- Begin
 
+// `theme.js` has seen that this browser is too old, and the page says so.
+const isOld = document.documentElement.classList.contains('old');
 arrange();
 openList(isNarrow.matches ? false : getItem('list') !== 'closed');
-load();
+if (!isOld) load();
 waitForResult();
-if (!await openAddress()) {
+if (!isOld && !await openAddress()) {
   const last = getItem('last') ?? '';
   if (!last || last.startsWith('example:') || !openKept(last)) openExample(last.slice(8));
 }

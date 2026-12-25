@@ -203,6 +203,14 @@ impl Probe {
         })
     }
 
+    /// Whether the name is one after a `$` in a text, where nothing longer than a name can stand.
+    pub fn is_in_text(&self) -> bool {
+        let before = self.around.before;
+        before.is_some_and(|token| {
+            token.kind == TokenKind::StrName && token.span.end == self.name.end
+        })
+    }
+
     pub(super) fn parsed(&self) -> &Parsed {
         self.project.parsed(self.name.file)
     }

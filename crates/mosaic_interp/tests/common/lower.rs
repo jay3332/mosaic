@@ -222,6 +222,7 @@ impl Lower {
                 is_async,
                 params,
                 ret,
+                ..
             } => Ty::Func {
                 is_async: *is_async,
                 params: params.iter().map(|param| self.ty(param)).collect(),
@@ -401,6 +402,7 @@ impl Lower {
                 name: field.name.name,
                 ty,
                 default: None,
+                has_other_default: false,
                 is_private: field.is_private,
             });
             if let Some(default) = &field.default {

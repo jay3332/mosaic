@@ -4,6 +4,7 @@ use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, Ty, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
+use super::place::part_of_list;
 use super::value::{Fx, Own, Stops, Val, in_macro, prec};
 use crate::items::{Item, MapPart};
 use crate::types::layout::{Repr, int_suffix};
@@ -139,6 +140,11 @@ impl<'p> Fun<'_, 'p> {
                 let function = format!("mos_{name}_{}", int_suffix(ty));
                 self.call_of(&function, &vals, "", e.ty, Fx::NONE)
             }
+            "image.values" => {
+                let mut vals = self.looked(args);
+                vals[0].text = format!("(const mos_list *){}", vals[0].at(prec::UNARY));
+                self.call_of("mos_image_values", &vals, "", e.ty, Fx::NONE)
+            }
             "char.code" => self.cast("int32_t", &args[0]),
             "int64.to_float" => self.cast("double", &args[0]),
             "float.to_float32" => self.cast("float", &args[0]),
@@ -270,7 +276,7 @@ impl<'p> Fun<'_, 'p> {
         }
         if is_safe {
             return Val::place(
-                format!("{}->at[{}]", list.at(prec::ONE), index.text),
+                part_of_list(&list.at(prec::ONE), &format!("at[{}]", index.text)),
                 own,
                 fx.and(Fx::RELIES),
             );
@@ -347,11 +353,11 @@ impl<'p> Fun<'_, 'p> {
             self.spill(list.clone(), args[0].ty)
         };
         let xs = list_val.at(prec::ONE);
-        let pointer = format!(
-            "(uint32_t){} < {xs}->head.count ? &{xs}->at[{}] : NULL",
-            index_val.at(prec::UNARY),
-            index_val.text
-        );
+        // The same number in both places, or GCC warns about the one that is far below 0.
+        let index = format!("(uint32_t){}", index_val.at(prec::UNARY));
+        let count = part_of_list(&xs, "head.count");
+        let item = part_of_list(&xs, &format!("at[{index}]"));
+        let pointer = format!("{index} < {count} ? &{item} : NULL");
         self.behind(pointer, list, of, e.ty, list_val.fx.and(index_val.fx))
     }
 

@@ -342,6 +342,7 @@ const SPACE_START: &str =
 pub(crate) const SHOWN: &str = "Show a view only sometimes with `if visible { … }`.";
 const PICTURE: &str =
     "`source` takes a picture: `asset(\"cover.jpg\")` or `image.url(\"https://…\")`.";
+const ONE_LINE: &str = "Text wraps by itself. `wrap: .off` keeps it on one line, and `overflow: .ellipsis` or `.clip` also cuts what has no room there.";
 const LINES: &str = "`underline: true` and `strikethrough: true` are arguments of `Text`.";
 const CHANGES: &str =
     "`animate: motion.quick` lets every change of the look and place of a view move.";
@@ -412,11 +413,21 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     same("textOverflow", "overflow"),
     near("ellipsize", "overflow: .ellipsis", ""),
     near("truncate", "overflow: .ellipsis", ""),
+    near("whiteSpace", "wrap", ONE_LINE),
+    near("noWrap", "wrap: .off", ONE_LINE),
+    near("softWrap", "wrap", ONE_LINE),
+    same("textWrap", "wrap"),
     near(
-        "whiteSpace",
-        "overflow",
-        "Text wraps by itself. `overflow: .ellipsis` and `.clip` keep it on one line.",
+        "verticalAlign",
+        "raise: 6px",
+        "`raise` moves the words of a `Span` up, or down with a number below 0. Views side by side stand on one line with `align: .baseline` of their `Row`.",
     ),
+    same("baselineShift", "raise"),
+    same("baselineOffset", "raise"),
+    same("dir", "text_direction"),
+    same("writingDirection", "text_direction"),
+    same("matchTextDirection", "mirror"),
+    same("autoMirrored", "mirror"),
     like("userSelect", "selectable"),
     // Space and size
     same("padding", "pad"),

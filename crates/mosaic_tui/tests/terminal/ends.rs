@@ -199,12 +199,14 @@ fn nothing_is_left_for_the_shell() {
     session.end();
 }
 
-/// Without a shell it can't be stopped, and just goes on.
+/// Without a shell it can't be stopped, and just goes on, without giving the terminal back in between.
 #[test]
 fn goes_on_without_a_shell() {
     let mut session = Session::start("tasks", &[], (80, 24));
     session.wait_for("Water the plants");
     session.type_in(b"\x1a");
+    session.pump(Duration::from_millis(100));
+    assert!(session.terminal.is_on_other_page());
     session.wait_for("Water the plants");
     session.type_in(b" ");
     session.wait_for("3 of 6");

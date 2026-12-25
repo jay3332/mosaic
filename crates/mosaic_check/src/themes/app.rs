@@ -83,6 +83,7 @@ impl<'a> Checker<'a> {
         let terminal = terminal.and_then(|value| self.theme_setting(id, value));
         let terminal_dark = terminal_dark.and_then(|value| self.theme_setting(id, value));
         let of_app = light.and_then(|(_, theme)| theme).unwrap_or(base);
+        let dark = dark.or_else(|| self.says_dark(of_app).then_some(of_app));
         let terminal = match terminal {
             Some(terminal) => terminal,
             None => self.std_theme("TerminalTheme").unwrap_or(base),
@@ -99,6 +100,22 @@ impl<'a> Checker<'a> {
             place: light.map_or(ast.name.span, |(span, _)| span),
             is_set: light.is_some(),
         })
+    }
+
+    /// Whether a theme, or one that it extends, says itself whether it is dark. Then this is so whatever the system asks for.
+    fn says_dark(&self, theme: ThemeId) -> bool {
+        let Some(dark) = self.dark_token() else {
+            return false;
+        };
+        let mut info = &self.themes.infos[theme];
+        // The one at the bottom only declares it.
+        while let Some(base) = info.base {
+            if info.is_dark.is_some() || info.tokens.contains_key(&dark) {
+                return true;
+            }
+            info = &self.themes.infos[base];
+        }
+        false
     }
 
     /// A theme of the library.

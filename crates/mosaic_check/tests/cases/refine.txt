@@ -388,6 +388,6 @@ func root(p: Percent, by: float) -> Percent = by.sqrt() * p
 >>   note: `Percent.from(p * by)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0.0 to 100.0: 8:49 `p * by` -> `clamp(p * by, 0.0, 100.0)`
 >> refine.unproved 9:47 `by.sqrt() * p`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
->>   note: for example, it is 200 when `p` is 100 and `by.sqrt` is 2
+>>   note: what a computation with fractions can give isn't worked out while compiling
 >>   note: `Percent.from(by.sqrt() * p)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0.0 to 100.0: 9:47 `by.sqrt() * p` -> `clamp(by.sqrt() * p, 0.0, 100.0)`

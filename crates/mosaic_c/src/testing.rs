@@ -19,7 +19,14 @@ use crate::maps::HashMap;
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock"), ("random", "TestRandom")];
 
 /// Contexts that are facts about a window.
-pub const FACTS: [&str; 4] = ["dark", "reduced_motion", "direction", "theme"];
+pub const FACTS: [&str; 6] = [
+    "dark",
+    "reduced_motion",
+    "direction",
+    "can_hover",
+    "motion",
+    "theme",
+];
 
 /// The tests of a program.
 #[derive(Clone, Debug, Default)]
@@ -173,7 +180,7 @@ impl VisitorMut for Maker<'_> {
 }
 
 /// A component that is being made.
-struct New {
+struct NewComp {
     id: CompId,
     cells: IndexVec<CellId, Cell>,
     props: Vec<Prop>,
@@ -181,7 +188,10 @@ struct New {
     span: Span,
 }
 
-impl New {
+/// Contexts, each with the cell that has its value.
+type Provided = Vec<(ContextId, CellId)>;
+
+impl NewComp {
     fn new(id: CompId, span: Span) -> Self {
         Self {
             id,
@@ -225,14 +235,14 @@ impl Maker<'_> {
         FACTS.contains(&self.program.contexts[context].name.as_str())
     }
 
-    fn next(&self, span: Span) -> New {
-        New::new(CompId::new(self.program.comps.len()), span)
+    fn next(&self, span: Span) -> NewComp {
+        NewComp::new(CompId::new(self.program.comps.len()), span)
     }
 
     /// Takes a service that is given. Its values become properties, which are added to `values`.
     fn service(
         &mut self,
-        new: &mut New,
+        new: &mut NewComp,
         service: ServiceId,
         value: Expr,
         values: &mut Vec<(CellId, Expr)>,
@@ -273,10 +283,10 @@ impl Maker<'_> {
     /// Takes the contexts. Facts stay as they are.
     fn contexts(
         &self,
-        new: &mut New,
+        new: &mut NewComp,
         contexts: Vec<(ContextId, Expr)>,
         values: &mut Vec<(CellId, Expr)>,
-    ) -> (Vec<(ContextId, CellId)>, Vec<(ContextId, Expr)>) {
+    ) -> (Provided, Vec<(ContextId, Expr)>) {
         let (mut own, mut facts) = (Vec::new(), Vec::new());
         for (context, value) in contexts {
             new.level.is_own = true;
@@ -331,7 +341,7 @@ impl Maker<'_> {
     }
 
     /// A list of the events of a component, and handlers that add to it.
-    fn hear(&mut self, new: &mut New, shown: CompId, list: TyId) -> Vec<Handler> {
+    fn hear(&mut self, new: &mut NewComp, shown: CompId, list: TyId) -> Vec<Handler> {
         let Ty::List(item) = *self.program.types.get(list) else {
             return Vec::new();
         };
@@ -396,7 +406,7 @@ impl Maker<'_> {
     /// Adds the component, with `shown` inside of the contexts.
     fn component(
         &mut self,
-        new: New,
+        new: NewComp,
         name: &str,
         contexts: &[(ContextId, CellId)],
         shown: Option<CompUse>,

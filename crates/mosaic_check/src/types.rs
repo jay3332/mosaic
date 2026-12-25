@@ -88,6 +88,7 @@ impl<'a> Checker<'a> {
                 is_async,
                 params,
                 ret,
+                ..
             } => {
                 let params = params.iter().map(|p| self.written(p, scope)).collect();
                 let ret = self.written(ret, scope);
@@ -567,10 +568,12 @@ impl<'a> Checker<'a> {
         let from = params.len() - generics.len();
         for (param, ast) in params[from..].iter_mut().zip(generics) {
             for bound in &ast.bounds {
-                if let Some(bound) = self.trait_ref(bound, scope)
-                    && !param.bounds.contains(&bound)
-                {
-                    param.bounds.push(bound);
+                match self.trait_ref(bound, scope) {
+                    Some(bound) if !param.bounds.contains(&bound) => param.bounds.push(bound),
+                    Some(_) => {}
+                    None => {
+                        self.unbound.insert((scope.module, param.name));
+                    }
                 }
             }
         }

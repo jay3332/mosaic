@@ -5,9 +5,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_base::Idx;
-use mosaic_ir::{ThemeId, TokenId};
+use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, TokenValues};
+use mosaic_ir::stacks::{PileId, Stacks};
+use mosaic_ir::{Program, ThemeId, TokenId};
 use mosaic_solver::{Formula, Rational};
 
+use super::expr::constant;
 use super::{Frame, Machine};
 use crate::math::is_false;
 use crate::scope::Scope;
@@ -17,9 +20,29 @@ use crate::value::Value;
 #[derive(Debug)]
 pub struct PartTheme {
     /// What it may be, each with when it is. `None` if nothing is known about it.
-    may_be: Option<Vec<(Formula, ThemeId)>>,
+    may_be: Option<Vec<(Formula, PileId)>>,
     /// Tokens that were looked at.
     tokens: RefCell<HashMap<TokenId, Value>>,
+}
+
+/// What tokens are in each theme, for all questions about a program.
+#[derive(Default)]
+pub(crate) struct WorkedOut(RefCell<HashMap<PileId, TokenValues>>);
+
+impl WorkedOut {
+    fn token(
+        &self,
+        program: &Program,
+        stacks: &Stacks,
+        pile: PileId,
+        id: TokenId,
+    ) -> Option<Value> {
+        let mut known = self.0.borrow_mut();
+        let table = known.entry(pile).or_insert_with(|| {
+            stacks.table(program, &mut Evaluator::new(program, MOST_WORK), pile)
+        });
+        constant(&table.constant(id)?)
+    }
 }
 
 /// The theme in force at a place. `None` for that of the window.
@@ -60,7 +83,7 @@ impl Machine<'_> {
             }
             value => (value, Formula::FALSE),
         };
-        let mut may_be = match &value {
+        let may_be = match &value {
             Value::Num(number) => self.g.cx.choices(number),
             _ => None,
         }
@@ -73,11 +96,12 @@ impl Machine<'_> {
             all.map(|(when, number)| Some((when & !&none, theme(&number)?)))
                 .collect::<Option<Vec<_>>>()
         });
+        let others = match around {
+            Some(around) => around.may_be.clone(),
+            None => Some(self.themes().to_vec()).filter(|all| !all.is_empty()),
+        };
+        let mut may_be = may_be.and_then(|given| self.on_each(given, others.as_deref()?));
         if !is_false(&none) {
-            let others = match around {
-                Some(around) => around.may_be.clone(),
-                None => Some(self.themes().to_vec()).filter(|all| !all.is_empty()),
-            };
             may_be = may_be.zip(others).map(|(mut all, others)| {
                 all.extend(
                     others
@@ -92,6 +116,33 @@ impl Machine<'_> {
             tokens: RefCell::default(),
         };
         (Some(Rc::new(part)), none)
+    }
+
+    /// What each of these themes makes of each of the themes around it.
+    fn on_each(
+        &self,
+        given: Vec<(Formula, ThemeId)>,
+        around: &[(Formula, PileId)],
+    ) -> Option<Vec<(Formula, PileId)>> {
+        let mut found = Vec::new();
+        for (when, theme) in given {
+            let mut piles: Vec<(Vec<Formula>, PileId)> = Vec::new();
+            for (is_around, pile) in around {
+                let pile = self.stacks.on(*pile, theme, None);
+                match piles.iter_mut().find(|(_, known)| *known == pile) {
+                    Some((all, _)) => all.push(is_around.clone()),
+                    None => piles.push((vec![is_around.clone()], pile)),
+                }
+            }
+            // One of those around is always there.
+            if let [(_, pile)] = piles[..] {
+                found.push((when, pile));
+                continue;
+            }
+            let each = piles.into_iter();
+            found.extend(each.map(|(all, pile)| (Formula::or(all) & &when, pile)));
+        }
+        Some(found)
     }
 
     /// A token of the theme that is in force for code of this block.
@@ -110,6 +161,10 @@ impl Machine<'_> {
         let token = &program.tokens[id];
         let (value, issues) = self.with_theme(Some(part.clone()), |m| {
             m.isolated(|m| {
+                let known = |may_be: &Vec<_>| m.known_token(may_be, id);
+                if let Some(value) = part.may_be.as_ref().and_then(known) {
+                    return value;
+                }
                 if let Some(derived) = &token.derived {
                     return m.expr(derived, &mut Frame::default());
                 }
@@ -128,12 +183,33 @@ impl Machine<'_> {
     }
 
     /// The value of a token in one of these themes, whose conditions exclude each other and of which one holds.
-    pub(super) fn one_of_themes(&mut self, themes: &[(Formula, ThemeId)], id: TokenId) -> Value {
-        let program = self.program;
+    pub(super) fn one_of_themes(&mut self, themes: &[(Formula, PileId)], id: TokenId) -> Value {
+        let (program, stacks) = (self.program, self.stacks.clone());
+        let values = themes.iter().map(|(_, pile)| {
+            let own = stacks.value(program, *pile, id).expect("it is checked");
+            self.expr(own, &mut Frame::default())
+        });
+        let values = values.collect();
+        self.one_of_values(themes, values)
+    }
+
+    /// A token that is constant in each of these themes. It is worked out without the solver: what the themes make of their colors, step by
+    /// step, would be more than all else that a question is about.
+    pub(super) fn known_token(
+        &mut self,
+        themes: &[(Formula, PileId)],
+        id: TokenId,
+    ) -> Option<Value> {
+        let known = self.worked_out.clone();
+        let one = |(_, pile): &(_, PileId)| known.token(self.program, &self.stacks, *pile, id);
+        let values = themes.iter().map(one).collect::<Option<Vec<_>>>()?;
+        (!values.is_empty()).then(|| self.one_of_values(themes, values))
+    }
+
+    /// The value for one of these themes, whose conditions exclude each other and of which one holds.
+    fn one_of_values(&mut self, themes: &[(Formula, PileId)], values: Vec<Value>) -> Value {
         let mut value: Option<Value> = None;
-        for (when, theme) in themes.iter().rev() {
-            let own = &program.themes[*theme].values[id];
-            let own = self.expr(own, &mut Frame::default());
+        for ((when, _), own) in themes.iter().zip(values).rev() {
             value = Some(match value {
                 None => own,
                 Some(other) if other.is_same(&own) => own,

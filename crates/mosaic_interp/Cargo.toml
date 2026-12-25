@@ -15,7 +15,7 @@ check = ["dep:mosaic_check"]
 mosaic_base.workspace = true
 mosaic_abi.workspace = true
 mosaic_check = { workspace = true, optional = true }
-mosaic_image.workspace = true
+mosaic_image = { workspace = true, features = ["svg"] }
 mosaic_ir.workspace = true
 mosaic_locale = { workspace = true, features = ["data"] }
 mosaic_paint.workspace = true
@@ -41,6 +41,10 @@ required-features = ["check"]
 
 [[test]]
 name = "pixels"
+required-features = ["check"]
+
+[[test]]
+name = "themes"
 required-features = ["check"]
 
 [[test]]

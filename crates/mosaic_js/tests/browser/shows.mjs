@@ -29,20 +29,21 @@ const session = async (browser, address, [width, height]) => {
   await page.goto(address + '/');
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Accessibility.enable'), await cdp.send('DOM.enable');
-  const boxOf = async id => {
+  const ask = async (id, functionDeclaration) => {
     try {
       const { object: { objectId } } = await cdp.send('DOM.resolveNode', { backendNodeId: id });
-      const { result } = await cdp.send('Runtime.callFunctionOn', {
-        objectId, returnByValue: true, functionDeclaration: `function () {
-          let from = this;
-          if (this.nodeType === 3) from = document.createRange(), from.selectNodeContents(this);
-          const { x, y, width, height } = from.getBoundingClientRect();
-          return [x, y, width, height].map(v => Math.round(v * 10) / 10);
-        }`,
-      });
+      const { result } = await cdp.send('Runtime.callFunctionOn', { objectId, returnByValue: true, functionDeclaration });
       return result.value;
     } catch { return null }
   };
+  const boxOf = id => ask(id, `function () {
+    let from = this;
+    if (this.nodeType === 3) from = document.createRange(), from.selectNodeContents(this);
+    const { x, y, width, height } = from.getBoundingClientRect();
+    return [x, y, width, height].map(v => Math.round(v * 10) / 10);
+  }`);
+  /** Chromium tells these to assistive technology, but not here. */
+  const attributes = async id => await ask(id, 'function () { return { current: this.ariaCurrent, text: this.ariaValueText } }') || {};
   /** All items, in the order of the tree: `{ id, role, name, value, states }`. What is described only by its value has that as its description. */
   const items = async () => {
     const { nodes } = await cdp.send('Accessibility.getFullAXTree'), byId = new Map(nodes.map(n => [n.nodeId, n])), out = [];
@@ -113,7 +114,11 @@ const session = async (browser, address, [width, height]) => {
   const look = async () => {
     await rest();
     const all = [];
-    for (const { id, role, name, value, states } of await items()) all.push([role, name, value, states, await boxOf(id)]);
+    for (const { id, role, name, value, states } of await items()) {
+      const about = await attributes(id);
+      if (about.current && about.current !== 'false') states.selected = 'true';
+      all.push([role, name, about.text || value, states, await boxOf(id)]);
+    }
     return all;
   };
   return { page, problems, act, look, close: () => page.close() };

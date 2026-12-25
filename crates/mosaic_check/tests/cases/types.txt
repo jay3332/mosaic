@@ -482,6 +482,70 @@ func f(text: string) -> int {
 func f(x: int?) -> int = x ?? panic("no")
 func g(x: int) -> string = if x > 0 { "a" } else { panic("no") }
 
+## defaults of what a case holds
+const dots = 3
+func made() -> string = "made"
+enum Block<T> {
+  case heading(words: string, number: string = made(), dots: int = dots)
+  case list(List<T> = [], more: Block<T>? = none, wait: Duration = 1s)
+  case plain(string = "")
+  func short() -> Block<T> = .heading("a", dots: 1)
+}
+enum Load { case ready(Result<void, string> = .ok)  case text(a: string? = none, b: int) }
+func f(b: Block<int>) -> int = match b { case heading(_, _, n) => n  case list(xs, _, _) => xs.count  case plain => 0 }
+func g() -> List<Block<int>> = [.heading("a"), .heading("a", "1"), .heading(words: "a", dots: 2), .list(), .list([1], wait: 2s), .list(more: .plain()), .plain()]
+func h() -> List<Load> = [.ready(), .ready(.error("x")), .text(b: 3), .text(a: "x", b: 3)]
+
+## defaults of what a case holds, in the wrong way
+enum Block {
+  case heading(words: string, number: string = 1)
+  case line(a: int, b: int = a)
+  case word(text: string = missing)
+  case both(int = 1, int)
+}
+func f() -> List<Block> = [.heading(), .heading("a", "b", "c"), .line(b: 2), .plain, .word, .both(1)]
+func g(b: Block) -> bool = b is .heading("a")
+>> type.mismatch 2:48 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 2:48 `1` -> `"1"`
+>> call.default 3:30 `a`: a default can't use the part `a`, because it is evaluated before that has a value
+>>   note: make it an optional with the default `none`, and choose the value inside
+>> name.unknown 4:28 `missing`: there is no name `missing` here
+>> call.arguments 7:37 `)`: `heading` also needs `words: string`
+>>   2:16 `words`: declared here
+>> call.arguments 7:59 `"c"`: `heading` takes 2 arguments, and is given 3
+>>   note: its parameters: `words: string`, `number: string`
+>> call.arguments 7:75 `)`: `line` also needs `a: int`
+>>   3:13 `a`: declared here
+>> type.unknown_implied 7:79 `plain`: `Block` has nothing named `.plain`
+>>   note: it has `.both`, `.heading`, `.line` and `.word`
+>> name.not_a_value 7:86 `.word`: the case `word` of `Block` has a payload, so it needs one here
+>>   4:13 `text`: declared here
+>>   note: it takes `text: string`
+>> call.arguments 7:100 `)`: `both` also needs an `int`
+>>   5:22 `int`: declared here
+>> match.payload 8:33 `.heading("a")`: the case `heading` has 2 parts, and this pattern is for 1
+>>   fix (likely): use `_` for the parts that don't matter: 8:45 `` -> `, _`
+
+## names in the type of a function
+type Cell = (left: int, right: int, at: int) -> string
+func shown(cell: Cell, all: List<int>, done: async (value: int, bool) -> void) -> string = cell(all[0], all[1], 0)
+func same(cell: (int, int, int) -> string) -> Cell = cell
+func f(all: List<int>) -> string = shown((a, b, at) => "$a $b $at", all, async (value, _) => print("$value"))
+func g(cell: Cell) -> string = cell(left: 1, right: 2, at: 3)
+struct Pair { both: (left: int, right: int) }
+>> call.unknown_name 5:37 `left`: `cell` has no parameter `left`
+>>   note: its parameters: `int`, `int`, `int`
+>> call.unknown_name 5:46 `right`: `cell` has no parameter `right`
+>>   note: its parameters: `int`, `int`, `int`
+>> call.unknown_name 5:56 `at`: `cell` has no parameter `at`
+>>   note: its parameters: `int`, `int`, `int`
+>> syntax.type 6:22 `left:`: parts of a tuple have no names, so `left:` can't be here
+>>   note: a `struct` has names for its fields
+>>   fix (certain): remove the name: 6:22 `left: ` -> ``
+>> syntax.type 6:33 `right:`: parts of a tuple have no names, so `right:` can't be here
+>>   note: a `struct` has names for its fields
+>>   fix (certain): remove the name: 6:33 `right: ` -> ``
+
 ## computed values that need themselves
 struct Box2 {
   size: int
@@ -506,6 +570,14 @@ enum Step2 {
   computed before: int = next - 1
 }
 struct Pair2<T> { a: T; computed b: T = c; computed c: T = b }
+>> computed.cycle 3:25 `height`: `width` needs its own value
+>>   note: `width` uses `height`, which uses `double`, which uses `width`
+>> computed.cycle 5:24 `area`: `area` needs its own value
+>> computed.cycle 7:40 `x => x + all.count`: `all` needs its own value
+>> computed.cycle 20:67 `before`: `next` needs its own value
+>>   note: `next` uses `before`, which uses `next`
+>> computed.cycle 23:41 `c`: `b` needs its own value
+>>   note: `b` uses `c`, which uses `b`
 
 ## a list that is written in front of a dot
 func at_once(bytes: Bytes) -> Bytes = [0].concat(bytes)
@@ -550,6 +622,12 @@ export component Page {
     Table(label: "Toys", rows: toys, key: p => p.name, columns: [TableColumn("Name", text: p => p.name)].filter(_ => true))
   }
 }
+>> export.private_type 4:23 `Pet`: this is exported, but the type `Pet` in it isn't, so others couldn't name it
+>>   1:8 `Pet`: `Pet` is declared here
+>>   fix (likely): export `Pet` too: 1:1 `` -> `export `
+>> export.private_type 5:23 `Toy`: this is exported, but the type `Toy` in it isn't, so others couldn't name it
+>>   2:8 `Toy`: `Toy` is declared here
+>>   fix (likely): export `Toy` too: 2:1 `` -> `export `
 >> type.unknown 6:16 `p`: nothing here says which type `p` has
 >>   note: `Pet` has everything that is read from it here
 >>   fix (likely): write `(p: Pet)`: 6:16 `p` -> `(p: Pet)`
@@ -564,46 +642,63 @@ export component Page {
 >> type.unknown 11:92 `p`: nothing here says which type `p` has
 >>   note: nothing else in this call says it, so write it: `(p: int) => …`
 
-## defaults of what a case holds
-const dots = 3
-func made() -> string = "made"
-enum Block<T> {
-  case heading(words: string, number: string = made(), dots: int = dots)
-  case list(List<T> = [], more: Block<T>? = none, wait: Duration = 1s)
-  case plain(string = "")
-  func short() -> Block<T> = .heading("a", dots: 1)
+## a type that does not fit the value, and uses that are right
+struct Note { text: string, weight: float = "heavy" }
+const limit: string = 10
+func title(done: bool) -> int {
+  if done { return "Done" }
+  return "Open"
 }
-enum Load { case ready(Result<void, string> = .ok)  case text(a: string? = none, b: int) }
-func f(b: Block<int>) -> int = match b { case heading(_, _, n) => n  case list(xs, _, _) => xs.count  case plain => 0 }
-func g() -> List<Block<int>> = [.heading("a"), .heading("a", "1"), .heading(words: "a", dots: 2), .list(), .list([1], wait: 2s), .list(more: .plain()), .plain()]
-func h() -> List<Load> = [.ready(), .ready(.error("x")), .text(b: 3), .text(a: "x", b: 3)]
+component Timer {
+  property step: bool = 1
+  state left: float = 25min
+  computed shown: List<int> = ["a", "b"]
+  watch left { left = left - 1s }
+  Column {
+    Text(left.clock_text())
+    Text(title(left <= 0ms))
+    Text(shown.join(", "))
+    if limit > 3 { Timer(step: 2) }
+  }
+}
+func weigh(note: Note) -> float {
+  let factor: string = 1.5
+  return note.weight + factor
+}
+>> type.mismatch 1:45 `"heavy"`: this is a `string`, and a `float` is expected
+>>   fix (likely): write the type `string`: 1:37 `float` -> `string`
+>> type.mismatch 2:23 `10`: this is an `int`, and a `string` is expected
+>>   fix (likely): write the type `int`: 2:14 `string` -> `int`
+>> type.mismatch 4:20 `"Done"`: this is a `string`, and an `int` is expected
+>>   5:10 `"Open"`: the same here
+>>   fix (likely): write the type `string`: 3:27 `int` -> `string`
+>> type.mismatch 8:25 `1`: this is an `int`, and a `bool` is expected
+>>   fix (likely): write the type `int`: 8:18 `bool` -> `int`
+>> type.mismatch 9:23 `25min`: this is a `Duration`, and a `float` is expected
+>>   fix (likely): write the type `Duration`: 9:15 `float` -> `Duration`
+>> type.mismatch 10:32 `"a"`: this is a `string`, and an `int` is expected
+>>   10:37 `"b"`: here too
+>>   fix (likely): write the type `List<string>`: 10:19 `List<int>` -> `List<string>`
+>> type.mismatch 20:24 `1.5`: this is a `float`, and a `string` is expected
+>>   fix (likely): write it as a text: 20:24 `1.5` -> `"1.5"`
 
-## defaults of what a case holds, in the wrong way
-enum Block {
-  case heading(words: string, number: string = 1)
-  case line(a: int, b: int = a)
-  case word(text: string = missing)
-  case both(int = 1, int)
+## a wrong value that nothing else follows from
+component Timer {
+  state left: Duration = "25min"
+  computed twice: Duration = left * 2.0
+  Text(if left > 3 { left } else { twice.clock_text() })
 }
-func f() -> List<Block> = [.heading(), .heading("a", "b", "c"), .line(b: 2), .plain, .word, .both(1)]
-func g(b: Block) -> bool = b is .heading("a")
->> type.mismatch 2:48 `1`: this is an `int`, and a `string` is expected
->>   fix (likely): write it as a text: 2:48 `1` -> `"1"`
->> call.default 3:30 `a`: a default can't use the part `a`, because it is evaluated before that has a value
->>   note: make it an optional with the default `none`, and choose the value inside
->> name.unknown 4:28 `missing`: there is no name `missing` here
->> call.arguments 7:37 `)`: `heading` also needs `words: string`
->>   2:16 `words`: declared here
->> call.arguments 7:59 `"c"`: `heading` takes 2 arguments, and is given 3
->>   note: its parameters: `words: string`, `number: string`
->> call.arguments 7:75 `)`: `line` also needs `a: int`
->>   3:13 `a`: declared here
->> type.unknown_implied 7:79 `plain`: `Block` has nothing named `.plain`
->>   note: it has `.both`, `.heading`, `.line` and `.word`
->> name.not_a_value 7:86 `.word`: the case `word` of `Block` has a payload, so it needs one here
->>   4:13 `text`: declared here
->>   note: it takes `text: string`
->> call.arguments 7:100 `)`: `both` also needs an `int`
->>   5:22 `int`: declared here
->> match.payload 8:33 `.heading("a")`: the case `heading` has 2 parts, and this pattern is for 1
->>   fix (likely): use `_` for the parts that don't matter: 8:45 `` -> `, _`
+>> type.mismatch 2:26 `"25min"`: this is a `string`, and a `Duration` is expected
+>>   fix (certain): write it without quotes: 2:26 `"25min"` -> `25min`
+>> type.operator 4:11 `left > 3`: `>` can't compare a `Duration` with an `int`
+>>   fix (likely): give the number the unit `ms`: 4:19 `` -> `ms`
+>> type.mismatch 4:22 `left`: this is a `Duration`, and a `string` is expected
+>>   fix (likely): put it into a text: 4:22 `left` -> `"$left"`
+
+## a number that is declared as a text
+component Pen {
+  state pen: string = 4px
+  Text("a", width: pen * 2.0, height: pen / 2.0)
+}
+>> type.mismatch 2:23 `4px`: this is a `px`, and a `string` is expected
+>>   fix (likely): write the type `px`: 2:14 `string` -> `px`

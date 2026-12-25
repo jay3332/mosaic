@@ -9,7 +9,7 @@ use crate::value::Value;
 use crate::walk::{Visit, local_names, uses};
 
 /// What code does or mentions.
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Look {
     /// It may do something besides giving a value, or need something that a constant can't have.
     is_tied: bool,
@@ -17,6 +17,8 @@ struct Look {
     leaves: bool,
     /// Functions, also as values.
     funcs: BTreeSet<usize>,
+    /// Functions of the library.
+    library: BTreeSet<&'static str>,
     /// Values are compared or described, which can call a function of their type.
     compares: bool,
     /// Names for what is in the middle of a `?.`.
@@ -56,11 +58,11 @@ impl Visit for Look {
             Kind::Chain(_, hole, _) => {
                 self.holes.insert(*hole);
             }
-            Kind::Binary(..)
-            | Kind::Within(..)
-            | Kind::Interpolation(_)
-            | Kind::Library { .. }
-            | Kind::LibraryStatic { .. } => self.compares = true,
+            Kind::Binary(..) | Kind::Within(..) | Kind::Interpolation(_) => self.compares = true,
+            Kind::Library { name, .. } | Kind::LibraryStatic { name, .. } => {
+                self.compares = true;
+                self.library.insert(name);
+            }
             _ => {}
         }
     }
@@ -89,6 +91,8 @@ impl Visit for Look {
 #[derive(Debug)]
 pub struct Closed<'p> {
     program: &'p Program,
+    /// What each function does and mentions.
+    looks: Vec<Look>,
     /// Functions that may do something.
     tied: BTreeSet<usize>,
     /// Whether one of those can be called where values are compared or described.
@@ -132,6 +136,7 @@ impl<'p> Closed<'p> {
             if more == tied {
                 return Self {
                     program,
+                    looks,
                     tied,
                     is_tied_to_order,
                 };
@@ -175,6 +180,29 @@ impl<'p> Closed<'p> {
         uses(e)
             .iter()
             .all(|id| bound.contains(id) || look.holes.contains(id))
+    }
+
+    /// Whether an expression calls one of these functions of the library, or a function that does.
+    pub fn calls(&self, e: &Expr, library: &[&str]) -> bool {
+        let mut look = Look::default();
+        look.walk_expr(e);
+        let is_wanted = |look: &Look| library.iter().any(|name| look.library.contains(name));
+        let name = |func: usize| self.program.name(self.program.funcs[func].name);
+        let (mut called, mut next) = (BTreeSet::new(), vec![&look]);
+        while let Some(look) = next.pop() {
+            if is_wanted(look) {
+                return true;
+            }
+            // A function of a trait stands for those of all types.
+            for (i, inner) in self.looks.iter().enumerate() {
+                let is_called = look.funcs.iter().any(|func| name(*func) == name(i))
+                    || look.compares && matches!(name(i), "compare" | "describe");
+                if is_called && called.insert(i) {
+                    next.push(inner);
+                }
+            }
+        }
+        false
     }
 
     /// The value of such an expression, if it has one soon.

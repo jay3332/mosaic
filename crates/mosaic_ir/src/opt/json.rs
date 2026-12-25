@@ -8,6 +8,7 @@ use std::fmt::Write;
 
 use super::value::Value;
 use crate::const_intrinsics::{color_hex, float_to_string, float32_to_string};
+use crate::json::JsonForms;
 use crate::{Program, Ty, TyId};
 pub(super) use read::decode;
 
@@ -38,6 +39,7 @@ pub(super) fn encode(
 ) -> Result<String, Failure> {
     let mut writer = Writer {
         program,
+        forms: JsonForms::of(program),
         out: String::new(),
         depth: 0,
         pretty,
@@ -50,6 +52,7 @@ pub(super) fn encode(
 
 struct Writer<'p> {
     program: &'p Program,
+    forms: JsonForms,
     out: String,
     depth: usize,
     pretty: bool,
@@ -101,7 +104,10 @@ impl Writer<'_> {
             }
             (Ty::Struct(id, _), Value::Parts(parts)) => {
                 let fields = program.structs[*id].fields.iter().zip(parts.iter());
-                let fields = fields.filter(|(_, value)| !matches!(value, Value::None));
+                let forms = self.forms;
+                let fields = fields.filter(|(field, value)| {
+                    !matches!(value, Value::None) || !forms.leaves_out_none(program, field)
+                });
                 self.entries('{', '}', fields, |this, (field, value)| {
                     this.key(field.name.as_str());
                     this.value(field.ty, value)

@@ -20,7 +20,7 @@ pub struct GlyphRun<'a> {
     pub span: usize,
     /// Left edge, from the left of the paragraph.
     pub x: f32,
-    /// The baseline, from the top of the paragraph.
+    /// The baseline, from the top of the paragraph. Text that is raised has one above that of its line.
     pub y: f32,
     /// Width, including the spaces between words and those at its end.
     pub width: f32,
@@ -160,13 +160,14 @@ impl Paragraph {
             };
             let (now, rest) = glyphs.split_at(len);
             glyphs = rest;
+            let style = &self.looks[f.style as usize].text;
             let mut run = GlyphRun {
                 font: f.font,
-                size: self.looks[f.style as usize].text.size,
+                size: style.size,
                 color: self.spans.get(span).map_or(0, |s| s.color),
                 span: span.min(self.spans.len().saturating_sub(1)),
                 x,
-                y: line.baseline,
+                y: line.baseline - style.raise,
                 width: 0.0,
                 ink: (x, 0.0),
                 rtl: f.rtl,

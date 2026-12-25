@@ -2,7 +2,8 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    Const, Conversion, Expr, ExprKind, FuncBody, FuncId, Stmt, StmtKind, Ty, TyId, TypeTable as T,
+    BinaryOp, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, Stmt, StmtKind, Ty, TyId,
+    TypeTable as T,
 };
 use mosaic_syntax::ast::{self, ExprKind as E, StmtKind as S};
 
@@ -131,8 +132,36 @@ impl Small {
                 let kind = ExprKind::CallMut(push, Vec::new(), Box::new(place), vec![value]);
                 at(kind, T::VOID, span)
             }
+            (Ty::Int(_), "padded") => {
+                let width = self.expr(value_of(&args[0]), Some(T::INT), env);
+                self.padded(of, width, span)
+            }
             (ty, name) => panic!("{ty:?}.{name}(…)"),
         }
+    }
+
+    /// `number.padded(width)` as the library writes it: zeros in front of the text of the number, as many as are missing.
+    fn padded(&mut self, number: Expr, width: Expr, span: Span) -> Expr {
+        let strings = self.b.list(T::STR);
+        let count = self.intrinsic("string.count", &[T::STR], T::INT);
+        let filled = self.intrinsic("list.filled", &[T::INT, T::STR], strings);
+        let join = self.intrinsic("list.join", &[strings, T::STR], T::STR);
+        let call = |func, args, ty| at(ExprKind::Call(func, Vec::new(), args), ty, span);
+        let string = |text: &str| at(ExprKind::Const(Const::Str(text.into())), T::STR, span);
+        let zero = at(ExprKind::Const(Const::Int(0)), T::INT, span);
+
+        let to_text = ExprKind::Convert(Conversion::ToString, boxed(number));
+        let text = at(to_text, T::STR, span);
+        let digits = call(count, vec![text.clone()], T::INT);
+        let missing = ExprKind::Binary(BinaryOp::Sub, boxed(width), boxed(digits));
+        let missing = at(missing, T::INT, span);
+        let is_short = ExprKind::Binary(BinaryOp::Gt, boxed(missing.clone()), boxed(zero));
+        let is_short = at(is_short, T::BOOL, span);
+        let zeros = call(filled, vec![missing, string("0")], strings);
+        let zeros = call(join, vec![zeros, string("")], T::STR);
+        let zeros = ExprKind::If(boxed(is_short), boxed(zeros), Some(boxed(string(""))));
+        let zeros = at(zeros, T::STR, span);
+        at(ExprKind::Concat(vec![zeros, text]), T::STR, span)
     }
 
     pub(super) fn call_of(

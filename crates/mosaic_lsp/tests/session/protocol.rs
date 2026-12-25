@@ -118,6 +118,49 @@ fn survives_what_is_not_a_message() {
     assert!(!list(&session.about("documentSymbol"), "").is_empty());
 }
 
+/// A client that waits for an answer must not wait forever.
+#[test]
+fn answers_what_makes_no_sense() {
+    let mut session = Session::new("func f() {}");
+    let client = &mut session.client;
+    client.send(&Json::Arr(vec![obj! { "id" => 1, "method" => "shutdown" }]));
+    client.send(&Json::Null);
+    client.until("two answers", |client| {
+        let errors = client.said.iter().filter(|m| m.get("error").is_some());
+        errors.count() == 2
+    });
+    for id in [98, 99] {
+        // Without a method, and with one that is none.
+        let method = if id == 98 { Json::Null } else { 5.into() };
+        client.send(&obj! { "id" => id, "method" => method });
+        assert_eq!(code(client.answer(id)), -32600);
+    }
+    // An answer to something that was never asked is no reason for another one.
+    client.send(&obj! { "id" => 97, "result" => Json::Null });
+    let count = client.said.len();
+    assert!(session.about("documentSymbol").as_arr().is_some());
+    assert_eq!(session.client.said.len(), count);
+}
+
+#[test]
+fn says_why_it_cannot_go_on() {
+    let ended = |bytes: &[u8]| {
+        let mut client = Client::silent();
+        client.send_raw(bytes);
+        client.close_input();
+        client.ended()
+    };
+    let problem = ended(b"Content-Length: many\r\n\r\n{}").unwrap_err();
+    assert!(
+        problem.to_string().contains("Content-Length: many"),
+        "{problem}"
+    );
+    let problem = ended(b"Content-Length: 10\r\n\r\n{}").unwrap_err();
+    assert!(problem.to_string().contains("complete"), "{problem}");
+    // The editor is gone between two messages.
+    assert!(!ended(b"").unwrap());
+}
+
 #[test]
 fn cancels_what_nobody_waits_for() {
     let mut session = Session::new("func f() {}");

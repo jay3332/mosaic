@@ -16,7 +16,7 @@
   },
   "bugs": "https://github.com/jay3332/mosaic/issues",
   "engines": {
-    "vscode": "^1.91.0"
+    "vscode": "^1.101.0"
   },
   "icon": "assets/logo.png",
   "categories": [
@@ -150,6 +150,12 @@
           "scope": "window",
           "markdownDescription": "Run `mosaic lsp` for problems, completion, formatting and the preview. Without it there are colors and snippets."
         },
+        "mosaic.agents.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "markdownDescription": "Offer `mosaic mcp` to the agent in the editor, which can then look things up, check, and see what a component looks like."
+        },
         "mosaic.trace.server": {
           "type": "string",
           "enum": [
@@ -168,6 +174,23 @@
         "editor.tabSize": 2
       }
     },
+    "mcpServerDefinitionProviders": [
+      {
+        "id": "mosaic",
+        "label": "Mosaic"
+      }
+    ],
+    "chatSkills": [
+      {
+        "path": "./agents/mosaic/skills/mosaic/SKILL.md"
+      },
+      {
+        "path": "./agents/mosaic/skills/mosaic-design/SKILL.md"
+      },
+      {
+        "path": "./agents/mosaic/skills/mosaic-port/SKILL.md"
+      }
+    ],
     "problemMatchers": [
       {
         "name": "mosaic",
@@ -312,7 +335,7 @@
   },
   "devDependencies": {
     "@types/node": "^20.19.0",
-    "@types/vscode": "~1.91.0",
+    "@types/vscode": "~1.101.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2",

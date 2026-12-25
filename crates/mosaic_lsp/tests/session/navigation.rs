@@ -3,7 +3,7 @@
 use mosaic_base::json::Json;
 use mosaic_base::obj;
 
-use crate::client::{Client, Folder, Session, abilities, apply, list, slice, text};
+use crate::client::{Client, Folder, Session, abilities, apply, cursor, list, slice, text};
 
 const SHAPES: &str = r#"/// Something with corners.
 export struct Shape {
@@ -364,6 +364,38 @@ fn renaming_refuses_what_would_break() {
     assert!(!problem("var cor‸ners", "Corners").is_empty());
     assert!(!problem("shapes.{Sha‸pe", "shape").is_empty());
     assert!(problem("Te‸xt(", "Words").contains("library"));
+    assert_eq!(problem("var cor‸ners", " "), "the new name is empty");
+}
+
+#[test]
+fn a_refused_name_says_where_it_is_taken() {
+    let folder = Folder::package(&[
+        ("main.mos", ""),
+        ("deep/other.mos", "import main.{one}\nconst two = one\n"),
+    ]);
+    let mut client = Client::new(&[&folder]);
+    let uri = folder.uri("src/main.mos");
+    let mut refused = |text: &str, name: &str| {
+        let (text, at) = cursor(text);
+        client.open(&uri, &text);
+        let params = obj! {
+            "textDocument" => obj! { "uri" => uri.as_str() }, "position" => at, "newName" => name,
+        };
+        let error = client.request("textDocument/rename", params).unwrap_err();
+        client.close(&uri);
+        self::text(&error, "message").to_owned()
+    };
+    let text = "const b = 2\nexport const o‸ne = 1\nconst c = one + b\n";
+    let message = refused(text, "b");
+    assert!(
+        message.starts_with("`b` already means something else in line "),
+        "{message}"
+    );
+    let message = refused("export const o‸ne = 1\n", "two");
+    assert!(
+        message.starts_with("`two` already means something else in `src/deep/other.mos`, line "),
+        "{message}"
+    );
 }
 
 #[test]

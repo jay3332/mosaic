@@ -18,8 +18,8 @@ import { Compiler } from './index.js';
  * @property {string} [title] What it calls its window.
  */
 
-/** Without an answer for so long, a program that is asked every second is ended. */
-const STUCK = 4000;
+/** Every second a program is asked whether it is still there. After so many questions without an answer it is ended. */
+const STUCK = 4;
 const CURSORS = /** @type {Record<string, string>} */ ({ auto: 'default', arrow: 'default', resize_horizontal: 'ew-resize', resize_vertical: 'ns-resize', not_allowed: 'not-allowed', hidden: 'none' });
 const MODES = /** @type {Record<string, string>} */ ({ email: 'email', url: 'url', phone: 'tel', number: 'numeric', decimal: 'decimal', search: 'search', one_time_code: 'numeric' });
 /** Keys that only change others. */
@@ -31,6 +31,7 @@ export class Stage {
   #heard;
   #options;
   /** @type {Compiler} */ #player;
+  /** Makes pages. @type {Compiler | undefined} */ #maker;
   /** @type {Worker | undefined} */ #thread;
   /** @type {HTMLCanvasElement | undefined} */ #canvas;
   /** What the keyboard writes to. The program has the text; browsers and phones only need to see it. */
@@ -39,7 +40,8 @@ export class Stage {
   /** Escape was pressed, so the next Tab leaves. */ #isLeaving = false;
   #isShown = false;
   #lastTouched = -Infinity;
-  #answered = 0;
+  /** Questions since the last answer. The time says nothing: browsers stop the clocks of a page for minutes, and the thread of the page can be busy. */
+  #unanswered = 0;
   #clock;
   #sizes;
 
@@ -49,8 +51,10 @@ export class Stage {
    * @param {(said: Said) => void} [options.heard]
    * @param {string | URL} [options.address] Where the module is: `show.wasm` next to the page, if nothing is said.
    * @param {(bytes: number) => void} [options.progress] As for `start`.
+   * @throws {Error} if this browser can't paint on another thread, before anything is in the page.
    */
   constructor(place, { heard = () => {}, address = new URL('../show.wasm', import.meta.url), progress } = {}) {
+    if (!HTMLCanvasElement.prototype.transferControlToOffscreen) throw Error("this browser can't paint on another thread");
     this.#place = place;
     this.#heard = heard;
     this.#options = { address, progress };
@@ -83,7 +87,7 @@ export class Stage {
     });
     if (answer?.ok) {
       this.#isShown = true;
-      this.#answered = performance.now();
+      this.#unanswered = 0;
       // Meanwhile it can have changed.
       this.#resized();
     }
@@ -92,11 +96,35 @@ export class Stage {
 
   /**
    * Makes a page of the program, as `compile` of a `Compiler` does. `show.wasm` has the generator, and `mosaic.wasm` doesn't.
+   *
+   * It has a thread of its own: it can take a second, and the generator can't do every program yet and sometimes stops. The program that runs notices neither.
    * @param {import('./index.js').Files} files
-   * @param {{ dev?: boolean, run?: string }} [options]
+   * @param {Parameters<Compiler['compile']>[1]} [options]
+   * @returns {ReturnType<Compiler['compile']>}
    */
-  compile(files, options) {
-    return this.#player.compile(files, options);
+  async compile(files, options) {
+    await this.#player.ready;
+    this.#maker ??= new Compiler({ address: this.#options.address, module: this.#player.module });
+    try {
+      return await this.#maker.compile(files, options);
+    } catch (/** @type {any} */ error) {
+      if (error.kind !== 'stopped' && error.kind !== 'time') throw error;
+      console.warn(error.message);
+      return { ok: false, reason: 'the part of the compiler that makes web pages has a mistake that this program finds', missing: [] };
+    }
+  }
+
+  /** Ends the program. What is loaded stays, and the next `show` begins anew. */
+  stop() {
+    this.#isShown = false;
+    if (this.#player.module) this.#player.interrupt();
+    // Nothing runs yet, and what is loading would begin again. But what waits for it doesn't begin any more.
+    else this.#player.forget('show');
+  }
+
+  /** Whether everything is there that programs need. */
+  get isLoaded() {
+    return !!this.#player.module;
   }
 
   /** Takes the program away. */
@@ -104,6 +132,7 @@ export class Stage {
     clearInterval(this.#clock);
     this.#sizes.disconnect();
     this.#player.close();
+    this.#maker?.close();
     this.#canvas?.remove();
     this.#field.remove();
   }
@@ -121,17 +150,16 @@ export class Stage {
     thread.postMessage({ canvas: offscreen }, [offscreen]);
     thread.addEventListener('message', ({ data }) => {
       if (thread !== this.#thread) return;
-      if (data.here) this.#answered = performance.now();
+      if (data.here) this.#unanswered = 0;
       if (data.said) this.#hear(data.said);
     });
     return thread;
   }
 
   #ask() {
-    const now = performance.now();
     // Browsers slow down what can't be seen.
-    if (!this.#isShown || document.hidden) this.#answered = now;
-    else if (now - this.#answered > STUCK) {
+    if (!this.#isShown || document.hidden) this.#unanswered = 0;
+    else if (++this.#unanswered > STUCK) {
       this.#isShown = false;
       this.#player.interrupt();
       this.#heard({ stuck: true });
@@ -214,10 +242,12 @@ export class Stage {
       if (key === 'Tab' && isLeaving) return;
       const command = isApple ? metaKey : ctrlKey && !event.getModifierState('AltGraph');
       // These are the browser's: a new tab, the address, loading the page again. And with `v` it gives the text without asking anybody.
-      if (command && !/^([aczxyb]|Arrow\w+|Home|End|Backspace|Delete|Enter)$/i.test(key) || /^F\d+$/.test(key)) return;
+      // Shortcuts are the same with Greek or Cyrillic letters on the keyboard.
+      const base = /^[^\0-\u024f]$/.test(key) ? /^(?:Key|Digit)(.)$/.exec(event.code)?.[1].toLowerCase() ?? key : [...key].length === 1 ? key.toLowerCase() : undefined;
+      if (command && !/^([aczxyb]|Arrow\w+|Home|End|Backspace|Delete|Enter)$/i.test(base ?? key) || /^F\d+$/.test(key)) return;
       this.#lastTouched = performance.now();
       event.preventDefault();
-      this.#send({ event: 'key', key, time: performance.now(), shift: shiftKey, control: ctrlKey, alt: altKey, meta: metaKey, repeated: repeat, command });
+      this.#send({ event: 'key', key, base, time: performance.now(), shift: shiftKey, control: ctrlKey, alt: altKey, meta: metaKey, repeated: repeat, command });
     });
     field.addEventListener('paste', event => {
       event.preventDefault();

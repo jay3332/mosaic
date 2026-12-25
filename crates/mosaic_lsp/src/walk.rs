@@ -134,6 +134,29 @@ pub fn path_to(module: &Module, name: Span) -> Option<Vec<Node<'_>>> {
     None
 }
 
+/// The nodes around a place, from the outermost to the smallest.
+pub fn around(module: &Module, place: Span) -> Vec<Node<'_>> {
+    let is_around = |node: &Node| node.span().is_none_or(|span| span.contains_span(place));
+    let items = module.items.iter().map(|item| (0, Node::Item(item)));
+    let mut todo: Vec<(usize, Node)> = items.filter(|(_, node)| is_around(node)).collect();
+    let mut path = Vec::new();
+    let mut best = Vec::new();
+    while let Some((depth, node)) = todo.pop() {
+        path.truncate(depth);
+        path.push(node);
+        // One without a place can be a wrong way.
+        if node.span().is_some() && path.len() > best.len() {
+            best.clone_from(&path);
+        }
+        parts(node, &mut |part| {
+            if is_around(&part) {
+                todo.push((depth + 1, part));
+            }
+        });
+    }
+    best
+}
+
 pub trait ContainsSpan {
     fn contains_span(self, other: Self) -> bool;
 }
@@ -175,8 +198,14 @@ pub fn parts<'a>(node: Node<'a>, v: Visitor<'_, 'a>) {
             }
             TypeKind::Optional(ty) => v(Node::Type(ty)),
             TypeKind::Tuple(parts) => parts.iter().for_each(|ty| v(Node::Type(ty))),
-            TypeKind::Func { params, ret, .. } => {
-                params.iter().for_each(|ty| v(Node::Type(ty)));
+            TypeKind::Func {
+                params, names, ret, ..
+            } => {
+                for (i, ty) in params.iter().enumerate() {
+                    let name = names.get(i).and_then(Option::as_ref);
+                    name.into_iter().for_each(|name| v(Node::Ident(name)));
+                    v(Node::Type(ty));
+                }
                 v(Node::Type(ret));
             }
             TypeKind::Error => {}
@@ -442,6 +471,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             routes,
             provides,
             windows,
+            handlers,
         }) => {
             v(Node::Ident(name));
             let settings = settings.iter();
@@ -457,6 +487,8 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
                 window.args.iter().for_each(|arg| v(Node::Arg(arg)));
                 v(Node::Block(&window.body));
             }
+            let handlers = handlers.iter();
+            handlers.for_each(|handler| v(Node::Handler(handler)));
         }
     }
 }

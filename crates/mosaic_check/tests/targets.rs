@@ -89,15 +89,36 @@ fn only_what_runs_there() {
     }
 }
 
-#[test]
-fn a_system_of_ones_own_can_say_something_else() {
-    let own = r#"
+const PRETEND: &str = r#"
 service Pretend for system {
   func platform() -> string = "ios"
   func language() -> string = "en"
 }
 "#;
-    let program = format!("{PROGRAM}{own}");
+
+#[test]
+fn a_system_of_ones_own_can_say_something_else() {
+    let program = PROGRAM.replace(
+        "app Example {",
+        "app Example {\n  provide system = Pretend()",
+    );
     let all = "Web Phone Desk Other on_web on_phone elsewhere";
-    assert_eq!(has(&made_for(&program, Some("web"))), all);
+    assert_eq!(
+        has(&made_for(&format!("{program}{PRETEND}"), Some("web"))),
+        all
+    );
+}
+
+/// A finished program has no tests, so what they pretend doesn't matter there.
+#[test]
+fn a_system_that_only_tests_make() {
+    let test = r#"
+test "on a phone" {
+  let system = Pretend()
+  let page = render Page() with { system }
+  expect page.text.contains("phone")
+}
+"#;
+    let program = format!("{PROGRAM}{PRETEND}{test}");
+    assert_eq!(has(&made_for(&program, Some("web"))), "Web on_web");
 }

@@ -33,8 +33,6 @@ export extern js "shapes" version "1" {
   /// JavaScript's `Date`: a moment, in milliseconds since 1970.
   type JsDate = "Date"
 
-  type MakerFunction = "Function"
-
   func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
   pure func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
   func js_date(ms: float) -> JsDate = "(ms) => new Date(ms)"
@@ -85,8 +83,7 @@ export extern js "shapes" version "1" {
   func anything(value: JsValue)
 
   func several() -> JsValue?
-  func maker() -> MakerFunction
-  func maker_function_call(it: MakerFunction) = "(it) => it()"
+  func maker() -> () -> void
 
   /// `key` is `color`, `width`, `side`, `points`, `parent`, `for` or `onClick`.
   func computed(key: string)

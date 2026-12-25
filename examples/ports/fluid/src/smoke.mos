@@ -1,9 +1,10 @@
 //! The window: smoke that follows the pointer, and in front of it a panel with all settings of the original's, in the same order.
 
-import display.{display, picture}
+import display.{colors, display}
 import field.{Raster}
 import fluid.{Fluid}
 import inputs.{Dice, Inputs}
+import png.{png}
 import settings.{Settings}
 
 export component Smoke {
@@ -24,7 +25,8 @@ export component Smoke {
 
   computed is_narrow: bool = self.width < 640px
   computed aspect: float = self.width / max(self.height, 1px)
-  computed shown: image? = fluid.map(it => image.bytes(painted(it, it.dye.grid)))
+  /// The colors as they are, and no file, which would have to be read again in every frame.
+  computed shown: image? = fluid.map(it => image.pixels(painted(it, it.dye.grid), width: it.dye.grid.width))
 
   mount {
     inputs.dice.seed = random.int(0, 999999999)
@@ -45,7 +47,7 @@ export component Smoke {
     if next != fluid { fluid = next }
   }
 
-  func painted(fluid: Fluid, grid: Raster) -> Bytes = picture(
+  func painted(fluid: Fluid, grid: Raster) -> Bytes = colors(
     display(fluid.dye, settings, fluid.aspect, grid),
     if settings.transparent { none } else { settings.back_color },
   )
@@ -53,7 +55,8 @@ export component Smoke {
   /// As large as the original makes it, whatever the size of the window.
   async func take_screenshot() {
     if let now = fluid {
-      await files.save_as("fluid.png", painted(now, Raster.fitting(settings.capture_resolution, now.aspect)))
+      let grid = Raster.fitting(settings.capture_resolution, now.aspect)
+      await files.save_as("fluid.png", png(grid.width, painted(now, grid)))
     }
   }
 

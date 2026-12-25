@@ -475,6 +475,19 @@ theme Sea {
 }
 component Home { Text("a", width: size.mast) }
 >> type.unknown 2:18 `tall`: nothing here says which type `.tall` belongs to
->>   note: write the type before it: `Direction.tall`
+>>   note: no type here has a `.tall`
 >> type.unknown_implied 2:40 `deep`: `Extent` has nothing named `.deep`
 >>   note: it has `.auto`, `.fill`, `.hug`, `.length`, `.part` and `.weight`
+
+## a theme that says itself whether it is dark has no other form
+theme Paper {
+  look { dark = false }
+  color { text = if look.dark { #333333 } else { #111111 } }
+}
+theme Card: Paper { color { surface = #fafafa } }
+component Main { Text("Hello") }
+app Reader {
+  title = "Reader"
+  theme = Card
+  window Main { Main() }
+}

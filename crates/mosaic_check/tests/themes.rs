@@ -3,8 +3,8 @@
 mod common;
 
 use common::{check_all, project};
-use mosaic_check::token_values;
-use mosaic_ir::print;
+use mosaic_check::{Project, check, token_values};
+use mosaic_ir::{ThemeId, print};
 
 /// A program that uses a theme for each combination, light and dark.
 fn sample(hues: impl Iterator<Item = u32> + Clone, vividness: &[f64], tints: &[f64]) -> String {
@@ -43,12 +43,16 @@ fn assert_readable(source: &str) {
 
 #[test]
 fn every_hue_can_be_read() {
-    assert_readable(&sample((0..360).step_by(15), &[0.0, 0.5, 1.0, 1.5], &[1.0]));
+    assert_readable(&sample(
+        (0..360).step_by(15),
+        &[0.0, 0.2, 1.0, 1.4, 4.0],
+        &[1.0],
+    ));
 }
 
 #[test]
 fn every_tint_can_be_read() {
-    assert_readable(&sample((0..360).step_by(45), &[1.0], &[0.0, 0.5, 2.0, 3.0]));
+    assert_readable(&sample((0..360).step_by(45), &[1.0], &[0.0, 0.5, 2.0, 4.0]));
 }
 
 #[test]
@@ -102,4 +106,81 @@ fn a_list_of_all_tokens() {
         })
         .collect();
     assert_eq!(places, ["crest(4px)", "crest(4px)", "12px"]);
+}
+
+/// A group belongs to the package of its theme: those that depend on it know it, and it means nothing in those that it depends on.
+#[test]
+fn a_group_is_a_name_only_where_its_package_is_known() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main/");
+    let charts = project.add_package("charts", "charts/");
+    project.add_dependency(main, "charts", charts);
+    let wave = "import charts.{Wave}\ntheme Site { size { title: px = 44px } }\n\
+                component App { Wave(size: size.title, tint: chart.line) }\n";
+    project.add_file(main, "main.mos", wave);
+    let axis = "export theme Lines { chart { line: Color = color.accent } }\n\
+                export component Wave {\n  property size: px\n  property tint: Color = chart.line\n  computed half = size / 2\n  \
+                Box(width: half, height: size, background: tint)\n}\n";
+    project.add_file(charts, "charts.mos", axis);
+    let found = check(&project).diagnostics;
+    assert!(found.is_empty(), "{found:?}");
+}
+
+/// Themes with an accent of their own, light and dark: `steps` values for red, green and blue each.
+fn accents(steps: u32) -> (String, usize) {
+    let mut source = String::new();
+    let mut names = Vec::new();
+    for i in 0..steps.pow(3) {
+        let part = |n: u32| (i / steps.pow(n) % steps) * 255 / (steps - 1);
+        let color = format!("#{:02x}{:02x}{:02x}", part(2), part(1), part(0));
+        for dark in [false, true] {
+            let name = format!("Look{i}{}", if dark { "Dark" } else { "" });
+            source.push_str(&format!(
+                "theme {name} {{ look {{ dark = {dark} }}  color {{ accent = {color}  danger = {color} }} }}\n"
+            ));
+            names.push(name);
+        }
+    }
+    let count = names.len();
+    source.push_str("component Page {\n  property index: int = 0\n");
+    source.push_str("  computed all: List<Theme> = [");
+    source.push_str(&names.join(", "));
+    source.push_str("]\n  Column(theme: all[index]) { Text(\"a\") }\n}\n");
+    (source, count)
+}
+
+/// Links, the ring, and what stands on the accent and on `danger` follow a color that a theme says alone.
+#[test]
+fn every_accent_can_be_read() {
+    let (source, count) = accents(16);
+    let project = project(&source);
+    let checked = check_all(&project);
+    let shown: Vec<&str> = (checked.diagnostics.iter().take(5))
+        .map(|d| d.message.as_str())
+        .collect();
+    assert!(checked.diagnostics.is_empty(), "{shown:#?}");
+    let program = &checked.program;
+    let looks: Vec<ThemeId> = (program.themes.iter_enumerated())
+        .filter(|(_, theme)| theme.name.as_str().starts_with("Look"))
+        .map(|(id, _)| id)
+        .collect();
+    assert_eq!(looks.len(), count);
+    // The words on a button keep their color under the pointer.
+    let tokens = token_values(program, &looks);
+    let values = |name: &str| {
+        let token = tokens.iter().find(|t| t.name == name).expect("the token");
+        let values = token.values.iter().map(|value| {
+            let value = value.value.as_ref().expect("a value");
+            print::expr(program, None, &Default::default(), value)
+        });
+        values.collect::<Vec<_>>()
+    };
+    for of in ["accent", "danger"] {
+        let words = values(&format!("color.on_{of}"));
+        let under_the_pointer = values(&format!("color.on_{of}_strong"));
+        let accents = values(&format!("color.{of}"));
+        for ((accent, words), strong) in accents.iter().zip(&words).zip(&under_the_pointer) {
+            assert_eq!(words, strong, "on {accent}");
+        }
+    }
 }

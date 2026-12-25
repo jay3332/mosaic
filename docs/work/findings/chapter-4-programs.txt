@@ -1,0 +1,950 @@
+Programs that chapter-4.md names, each below its name.
+
+=== a/f11b.mos
+func enc<K: Hashable + Codable, V: Codable>(m: Map<K, V>) -> string = json.encode(m)
+component App { Text(enc([1.5: 1])) }
+
+=== a/f14.mos
+func f(b: bool) -> int {
+  let v = if b { [] } else { [1] }
+  return v.count
+}
+
+=== a/f16b.mos
+struct Point2 { x: int }
+extend Point2 { static func origin() -> Self = Self(0) }
+
+=== a/f19b.mos
+type Small = int where self < 10
+struct S { v: int }
+extend S { func b(x: int) -> int = 1 }
+extend S { func b(y: int) -> int = 100 }
+func f(s: S) -> Small = if s.b(x: 1) < 10 { s.b(y: 1) } else { 1 }
+component App { Text("${f(S(1))}") }
+
+=== a/f19c.mos
+type Small = int where self < 10
+func call(f: (int) -> int, x: int) -> int = f(x) + 100
+func g(f: (int) -> int, x: int) -> Small = if f(x) < 10 { call(f, x) } else { 1 }
+component App { Text("${g(x => x, 5)}") }
+
+=== a/f19d.mos
+type Short = string where self.count < 4
+func d(r: Ratio) -> Short {
+  let y: float = r
+  return if "$y".count < 4 { "$r" } else { "" }
+}
+component App { Text(d(100%)) }
+
+=== a/f1b.mos
+struct Pair<A, B> { a: A, b: B }
+type Both<T> = Pair<T, T>
+const right = Both<float>(1, 2.5)
+const wrong = Both(1, "a")
+
+=== a/f28b.mos
+type Small = int where self < 10
+context depth: int = 5
+component Child {
+  consume depth
+  func f() -> Small = if depth < 10 { depth } else { 1 }
+  Text("${f()}")
+}
+
+=== a/f31.mos
+type Far = int where 10 / self > 1
+component App { Text("${Far.from(0) == none}") }
+
+=== a/f35b.mos
+type Small = int where self < 10
+func pick(get: () -> int, set: () -> void) -> Small needs { } {
+  if get() < 10 {
+    set()
+    return get()
+  }
+  return 1
+}
+component App {
+  state n = 5
+  state seen = 0
+  mount { seen = pick(() => n, () => { n = 100 }) }
+  Text("$seen")
+}
+
+=== a/f36b.mos
+type Small = int where self < 10
+service store { func run(act: () -> void) { act() } }
+component App {
+  consume store
+  state n = 5
+  state seen = 0
+  func f() -> Small {
+    if n < 10 {
+      for i in 0..1 {
+        if i == 1 { return n }
+        store.run(() => { n = 100 })
+      }
+    }
+    return 1
+  }
+  mount { seen = f() }
+  Text("$seen")
+}
+
+=== a/f36c.mos
+type Small = int where self < 10
+component App {
+  state n = 5
+  state seen = 0
+  func raise(x: int) -> int { n = x; return x }
+  func f() -> Small {
+    if n < 10 {
+      if true { defer { [1].map(_ => raise(100)) } }
+      return n
+    }
+    return 1
+  }
+  mount { seen = f() }
+  Text("$seen")
+}
+
+=== a/f39.mos
+func f(x: (() -> int)?????????????????????????????????????????????????????????????) -> string = json.encode(x)
+component App { Text(f(() => 1)) }
+
+=== a/f3b.mos
+func a(n: uint64) -> float = n
+
+=== a/f40.mos
+trait Tr { func f() -> int }
+type A0 = int where self != 0
+type A1 = A0 where self != 1
+type A2 = A1 where self != 2
+type A3 = A2 where self != 3
+type A4 = A3 where self != 4
+type A5 = A4 where self != 5
+type A6 = A5 where self != 6
+type A7 = A6 where self != 7
+type A8 = A7 where self != 8
+type A9 = A8 where self != 9
+type A10 = A9 where self != 10
+type A11 = A10 where self != 11
+type A12 = A11 where self != 12
+type A13 = A12 where self != 13
+type A14 = A13 where self != 14
+type A15 = A14 where self != 15
+type A16 = A15 where self != 16
+type A17 = A16 where self != 17
+type A18 = A17 where self != 18
+type A19 = A18 where self != 19
+type A20 = A19 where self != 20
+type A21 = A20 where self != 21
+type A22 = A21 where self != 22
+type A23 = A22 where self != 23
+type A24 = A23 where self != 24
+type A25 = A24 where self != 25
+type A26 = A25 where self != 26
+type A27 = A26 where self != 27
+type A28 = A27 where self != 28
+type A29 = A28 where self != 29
+type A30 = A29 where self != 30
+type A31 = A30 where self != 31
+type A32 = A31 where self != 32
+type A33 = A32 where self != 33
+type A34 = A33 where self != 34
+type A35 = A34 where self != 35
+type A36 = A35 where self != 36
+type A37 = A36 where self != 37
+type A38 = A37 where self != 38
+type A39 = A38 where self != 39
+type A40 = A39 where self != 40
+type A41 = A40 where self != 41
+type A42 = A41 where self != 42
+type A43 = A42 where self != 43
+type A44 = A43 where self != 44
+type A45 = A44 where self != 45
+type A46 = A45 where self != 46
+type A47 = A46 where self != 47
+type A48 = A47 where self != 48
+type A49 = A48 where self != 49
+type A50 = A49 where self != 50
+type A51 = A50 where self != 51
+type A52 = A51 where self != 52
+type A53 = A52 where self != 53
+type A54 = A53 where self != 54
+type A55 = A54 where self != 55
+type A56 = A55 where self != 56
+type A57 = A56 where self != 57
+type A58 = A57 where self != 58
+type A59 = A58 where self != 59
+type A60 = A59 where self != 60
+type A61 = A60 where self != 61
+func use<T: Tr>(x: T) -> int = x.f()
+func g(x: A61) -> int = use(x)
+component App { Text("${g(500)}") }
+
+=== a/f42.mos
+func wrap<T>(x: T) -> List<T> = [x]
+func f(o: int?) -> int {
+  let v = wrap(none ?? o)
+  return v.count
+}
+component App { Text("${f(5)}") }
+
+=== a/f45e.mos
+func f(xs: List<int>) -> string = xs.flat_map(x => none)
+component App { Text(f([1])) }
+
+=== a/s19.mos
+func a(b: bool, g: float32) -> int { let v = [(if b { none } else { -1 }), g]; return v.count }
+func c(x: int8) -> float? = none ?? x
+func d(b: bool) -> int { let v = if b { [none, 1] } else { [1] }; return v.count }
+func e(b: bool) -> int { let v = if b { [1] } else { [none, 1] }; return v.count }
+
+=== a/s2.mos
+enum Way { case up  case down  computed cases: int = 7 }
+struct Pt { x: int  computed cases: int = 7 }
+component App { Text("${Way.up.cases} ${Way.cases.count}") }
+
+=== a/s4.mos
+func v() { }
+func f(xs: List<int>) -> int { let l = xs.map(_ => v()); return l.count }
+component App { Text("${f([1, 2])}") }
+
+=== a/s5.mos
+struct Node { value: int
+  func next() -> Self = Node(value + 1)
+}
+component App { Text("${Node(1).next().value}") }
+
+=== a/w_foreach.mos
+component App {
+  state n = 5
+  func foreach(x: int) { n = x }
+  mount {
+    foreach(7)
+  }
+  Text("$n")
+}
+
+=== a/w_not.mos
+enum Gate { case and  case not }
+func f(g: Gate) -> bool = g is and || g is not
+
+=== a/w_null.mos
+func f() -> int {
+  let null = 3
+  return null + 1
+}
+
+=== b/f10.mos
+type Pos = int where self > 0
+trait Reset { mutating func reset() }
+extend int: Reset { mutating func reset() { self = -5 } }
+
+func f() -> Pos {
+  var p: Pos = 5
+  p.reset()
+  return p
+}
+
+export component App {
+  Text("${f()}")
+}
+
+=== b/f2a.mos
+type NonNeg = int where self >= 0
+
+func f(a: List<int>) -> List<NonNeg> {
+  var xs = a
+  var out: List<NonNeg> = []
+  for i in 0..<xs.count {
+    out.push(xs.count - i)
+    let _ = xs.pop()
+  }
+  return out
+}
+
+export component App {
+  Text("${f([1, 2, 3, 4]).map(p => "$p").join(", ")}")
+}
+
+=== b/f5a.mos
+type Pos = int where self > 0
+trait Sized { static func size() -> int }
+struct A { x: int }
+struct B { x: int }
+extend A: Sized { static func size() -> int = 5 }
+extend B: Sized { static func size() -> int = -5 }
+struct S {
+  x: int
+  func of<T: Sized>() -> int = T.size() * x
+}
+
+func f(s: S) -> Pos {
+  if s.of<A>() > 0 { return s.of<B>() }
+  return 1
+}
+
+export component App {
+  Text("${f(S(1))}")
+}
+
+=== b/f5b.mos
+type Pos = int where self > 0
+extend Pos { func level() -> int = 5 }
+extend int { func level() -> int = -5 }
+
+func f(p: Pos) -> Pos {
+  let n: int = p
+  if p.level() > 0 { return n.level() }
+  return 1
+}
+
+export component App {
+  Text("${f(1)}")
+}
+
+=== b/g13a.mos
+trait M { func m() -> int = 1 }
+struct P<A, B> { a: A, b: B }
+extend<A> P<A, A>: M { }
+extend<C> P<C, List<C>>: M { }
+
+export component App {
+  Text("a")
+}
+
+=== b/g17b.mos
+func f() -> Result<int, string> = .ok(5)
+extend Result<int, string>: Describable { func describe() -> string = "a" }
+
+export component App {
+  Text("${f()}")
+}
+
+=== b/g19.mos
+type Pos = int where self > 0
+
+func f(m: Map<string, int>) -> Pos {
+  if (m["a"] ?? 0) > 0 { return m["a"] ?? 0 }
+  return 1
+}
+
+export component App {
+  Text("${f(["a": 5])}")
+}
+
+=== b/g20b.mos
+type First = List<int> where self[0] > 0
+
+export component App {
+  Text("${First.from([]) == none}")
+}
+
+=== b/g22a.mos
+type Percent = int where self >= 0 && self <= 100
+extend Percent: Comparable {
+  func compare(other: Percent) -> Order {
+    let a: int = self
+    let b: int = other
+    return b.compare(a)
+  }
+}
+type Big = int where self >= 50
+
+func f(p: Percent, q: Percent) -> Big {
+  if q >= 50 { return max(p, q) }
+  return 50
+}
+
+export component App {
+  Text("${f(5, 60)}")
+}
+
+=== b/g23d.mos
+type R = (int) -> int where true
+
+func f(r: R) -> int = r(1)
+
+export component App {
+  Text("a")
+}
+
+=== b/g23e.mos
+type R = (int) -> int where true
+
+func f() -> int {
+  let r: R = x => x + 1
+  return [1].map(r)[0]
+}
+
+export component App {
+  Text("${f()}")
+}
+
+=== b/h27b.mos
+func first_or<T>(y: T, o: T?) -> T = o ?? y
+func f(small: int8, o: int?) -> int = first_or(small, o)
+
+export component App {
+  Text("${f(5, none)}")
+}
+
+=== b/h28b.mos
+func read(text: string) -> string = match json.decode<(int, int)>(text) { case .ok(e) => json.encode(e)  case .error(e) => "error at ${e.path}: ${e.message}" }
+
+export component App {
+  Column {
+    Text(read("[1, 2, 3]"))
+    Text(read("[1]"))
+  }
+}
+
+=== b/h28c.mos
+func read(text: string) -> string = match json.decode<Map<int, int>>(text) { case .ok(e) => json.encode(e)  case .error(e) => "error at ${e.path}: ${e.message}" }
+
+export component App {
+  Column {
+    Text(read("{\"007\": 1}"))
+    Text(read("{\"+5\": 1}"))
+    Text(read("{\"-0\": 1}"))
+    Text(read("{\"5.0\": 1}"))
+    Text(read("{\"1e3\": 1}"))
+  }
+}
+
+=== b/h30b.mos
+trait A { func one(n: int = 5) -> int }
+struct S { x: int }
+extend S: A { func one(n: int) -> int = n * x }
+
+export component App {
+  Text("${S(2).one()}")
+}
+
+=== b/h33a.mos
+type Large = int where self > 2147483647
+
+func f(n: int) -> int = Large.clamp(n)
+
+export component App {
+  Text("${f(5)} ${f(5) / 2}")
+}
+
+=== b/h33b.mos
+type N = int where self >= 5 && self <= 3
+
+export component App {
+  Text("${N.clamp(4)}")
+}
+
+=== b/h33c.mos
+type C = char where self > '\u{D7FF}'
+
+export component App {
+  Text("${C.clamp('a')} ${C.from('a') == none}")
+}
+
+=== b/h35a.mos
+func f(done: uint8, all: uint8) -> float32 = done / all
+
+export component App {
+  Text("${f(2, 3)}")
+}
+
+=== b/h35b.mos
+func f(done: int, all: int) -> bool = done / all > 0.5
+
+export component App {
+  Text("${f(2, 3)}")
+}
+
+=== b/h35c.mos
+func f(done: int, all: int) -> bool = float(done / all) > 0.5
+
+export component App {
+  Text("${f(2, 3)}")
+}
+
+=== b/j3b.mos
+func nested(n: int) -> string = "[".repeated(n) + "]".repeated(n)
+
+export component App {
+  Text("${json.decode<json.Json>(nested(1001)).map(v => json.encode(v).count) == .ok(2002)}")
+}
+
+=== b/k4.mos
+type Wide = px where self > 100px
+
+component Page {
+  func f() -> Wide = space.md
+  Text("a")
+}
+
+export component App {
+  Page()
+}
+
+=== b/k9.mos
+struct S { x: int }
+
+func f(m: Map<Color, int>) -> int = m.count
+
+export component App {
+  Text("${f([#ff0000: 1, #ff0000: 2])} ${["a": 1, "a": 2].count}")
+}
+
+=== b/m2.mos
+type Pos = int where self > 0
+
+export component App {
+  state n: int = 5
+  func change() -> int { n = -1; return 0 }
+  func seen(p: Pos) -> int { print("$p"); return p }
+  mount {
+    if n > 0 { let a = (if change() == 0 { 1 } else { 2 }) + seen(n) }
+  }
+  Text("$n")
+}
+
+=== b/m3.mos
+type Pos = int where self > 0
+
+export component App {
+  state n: int = 5
+  func change() -> int { n = -1; return 0 }
+  func seen(p: Pos) -> List<int> { print("$p"); return [p] }
+  mount {
+    if n > 0 { print("${change() in seen(n)}") }
+  }
+  Text("$n")
+}
+
+=== b/m4.mos
+type Pos = int where self > 0
+
+export component App {
+  state n: int = 5
+  func change() -> int { n = -1; return 0 }
+  func seen(p: Pos) -> string { print("$p"); return "b" }
+  mount {
+    if n > 0 { print("${["a": change(), seen(n): 1].count}") }
+  }
+  Text("$n")
+}
+
+=== b/m5.mos
+type NonNeg = int where self >= 0
+
+export component App {
+  state n: int = 1
+  func change() -> int { n = 100; return 2 }
+  mount {
+    for i in n..change() {
+      let p: NonNeg = i - n
+      print("$p")
+    }
+  }
+  Text("$n")
+}
+
+=== b/n1.mos
+type Pos = int where self > 0
+struct S1 { x: Pos, y: int }
+type T1 = S1 where self.y == self.x
+struct S2 { x: T1, y: int }
+type T2 = S2 where self.y == self.x.y
+struct S3 { x: T2, y: int }
+type T3 = S3 where self.y == self.x.y
+struct S4 { x: T3, y: int }
+type T4 = S4 where self.y == self.x.y
+struct S5 { x: T4, y: int }
+type T5 = S5 where self.y == self.x.y
+struct S6 { x: T5, y: int }
+type T6 = S6 where self.y == self.x.y
+struct S7 { x: T6, y: int }
+type T7 = S7 where self.y == self.x.y
+struct S8 { x: T7, y: int }
+type T8 = S8 where self.y == self.x.y
+
+func f(a: T8) -> Pos = a.y
+
+export component App {
+  Text("a")
+}
+
+=== b/n2.mos
+type Pos = int where self > 0
+struct S1 { x: Pos, y: int }
+type T1 = S1 where self.y == self.x
+struct S2 { x: T1, y: int }
+type T2 = S2 where self.y == self.x.y
+struct S3 { x: T2, y: int }
+type T3 = S3 where self.y == self.x.y
+struct S4 { x: T3, y: int }
+type T4 = S4 where self.y == self.x.y
+struct S5 { x: T4, y: int }
+type T5 = S5 where self.y == self.x.y
+struct S6 { x: T5, y: int }
+type T6 = S6 where self.y == self.x.y
+struct S7 { x: T6, y: int }
+type T7 = S7 where self.y == self.x.y
+
+func f(a: T7) -> Pos = a.y
+
+export component App {
+  Text("a")
+}
+
+=== b/n7.mos
+func f() -> List<int> {
+  let xs = List<int>()
+  return xs
+}
+
+export component App {
+  Text("${f().count}")
+}
+
+=== b/p2.mos
+type Ten<T> = List<List<List<List<List<List<List<List<List<List<T>>>>>>>>>>
+type Sixty = Ten<Ten<Ten<Ten<Ten<Ten<() -> int>>>>>>
+
+func f(a: Sixty) -> bool = a == a
+
+export component App {
+  Text("${f([])}")
+}
+
+=== fin/p02b.mos
+type Small = int where self < 10
+component App {
+  state n = 5
+  state seen = 0
+  func change() -> bool { n = 100; return true }
+  func get() -> Small {
+    if n >= 10 { return 1 }
+    if !change() { return 1 }
+    return n
+  }
+  mount { seen = get() }
+  Text("$seen")
+}
+
+=== fin/p06e.mos
+type Small = int where self < 10
+func f() -> Small {
+  var l = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  for (i, _) in l.enumerated() {
+    if i > 10 && l.count < 10 { return i }
+    l = [1]
+  }
+  return 1
+}
+component App { Text("${f()}") }
+
+=== fin/p09.mos
+type Percent = int where self >= 0 && self <= 100
+trait Grow { func grown() -> Self }
+extend int: Grow { func grown() -> int = self + 50 }
+func f(p: Percent) -> Percent = p.grown()
+component App { Text("${f(100)}") }
+
+=== mine/c1b.mos
+type Small = int where self < 10
+
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+  mutating func set() -> int { left = 100; return 0 }
+}
+
+func by_and(s: Stock) -> Small {
+  var t = s
+  if t.left < 10 && t.refill() { return t.left }
+  return 1
+}
+func by_or(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 || !t.refill() { return 1 }
+  return t.left
+}
+func by_while(s: Stock) -> Small {
+  var t = s
+  while t.left < 10 && t.refill() { return t.left }
+  return 1
+}
+func by_let(s: Stock) -> Small {
+  var t = s
+  let ok = t.left < 10 && t.refill()
+  if ok { return t.left }
+  return 1
+}
+func by_sum(s: Stock) -> Small {
+  var t = s
+  let a = t.left + t.set() * 0
+  if a < 10 { return t.left }
+  return 1
+}
+func by_tuple(s: Stock) -> Small {
+  var t = s
+  let (a, _) = (t.left, t.set())
+  if a < 10 { return t.left }
+  return 1
+}
+func by_max(s: Stock) -> Small {
+  var t = s
+  let a = max(t.left, t.set())
+  if a < 10 { return t.left }
+  return 1
+}
+func by_match(s: Stock) -> Small {
+  var t = s
+  return match (t.left, t.refill()) {
+    case (0..9, _) => t.left
+    case _ => 1
+  }
+}
+func by_is(s: Stock) -> Small {
+  var t = s
+  if (t.left, t.refill()) is (0..9, _) { return t.left }
+  return 1
+}
+func by_comma(s: Stock) -> Small {
+  var t = s
+  if t.left < 10, t.refill() { return 2 }
+  return 1
+}
+func by_guard(s: Stock) -> Small {
+  var t = s
+  return match t.left {
+    case 0..9 if t.refill() => 2
+    case _ => 1
+  }
+}
+
+component App {
+  let s = Stock(5)
+  Text("${by_and(s)} ${by_or(s)} ${by_while(s)} ${by_let(s)} ${by_sum(s)} ${by_tuple(s)} ${by_max(s)} ${by_match(s)} ${by_is(s)} ${by_comma(s)} ${by_guard(s)}")
+}
+
+=== mine/c2.mos
+type Small = int where self < 10
+
+component App {
+  state n = 5
+  state a = 0
+  state b = 0
+  func change() -> bool { n = 100; return true }
+  func by_state() -> Small {
+    n = 5
+    if n < 10 && change() { return n }
+    return 1
+  }
+  async func by_await() -> int {
+    n = 5
+    if n < 10 && await later() { let s: Small = n; return s }
+    return 1
+  }
+  async func later() -> bool { await clock.sleep(1ms); n = 100; return true }
+  consume clock
+  mount { a = by_state(); b = await by_await() }
+  Text("$a $b")
+}
+
+=== mine/c3b.mos
+type Small = int where self < 10
+
+struct Stock {
+  left: int
+  mutating func refill() -> bool { left = 100; return true }
+  mutating func more() -> int? { left = 100; return none }
+}
+
+// What held before the condition, and what the condition changed.
+func after_if(s: Stock) -> Small {
+  var t = s
+  if t.left < 10 {
+    if !t.refill() { return 1 }
+    return t.left
+  }
+  return 1
+}
+func in_else(s: Stock) -> Small {
+  var t = s
+  if t.left < 10 {
+    if let x = t.more() { return min(x, 1) } else { return t.left }
+  }
+  return 1
+}
+func after_logic(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = t.left > 0 && t.refill()
+  return t.left
+}
+func after_or(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = t.left > 20 || t.refill()
+  return t.left
+}
+func after_guard(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return match 5 {
+    case 5 if !t.refill() => 2
+    case _ => t.left
+  }
+}
+func let_else(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let x = t.more() else { return 2 }
+  return min(x, 1)
+}
+func after_while(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  while !t.refill() { }
+  return 2
+}
+func question(s: Stock) -> Small? {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = t.left > 0 && t.more()? > 3
+  return t.left
+}
+func coalesce(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let o: bool? = none
+  let _ = o ?? t.refill()
+  return 2
+}
+func if_expression(s: Stock) -> Small {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = if t.refill() { 1 } else { 2 }
+  return 2
+}
+
+component App {
+  let s = Stock(5)
+  Text("${after_if(s)} ${in_else(s)} ${after_logic(s)} ${after_or(s)} ${after_guard(s)} ${let_else(s)} ${after_while(s)} ${coalesce(s)} ${if_expression(s)}")
+}
+
+=== mine/deep_call_38.mos
+func id<T>(x: T) -> T = x
+func a() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+component App { Text(if id(a()) == [] { "a" } else { "b" }) }
+
+=== mine/deep_call_39.mos
+func id<T>(x: T) -> T = x
+func a() -> List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<List<int>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>>> = []
+component App { Text(if id(a()) == [] { "a" } else { "b" }) }
+
+=== mine/e1.mos
+enum Way { case cases  case up }
+enum Say { case one(int)  case cases }
+enum Go { case up  static func cases() -> int = 7 }
+enum Al { case up  case all }
+enum Na { case up  case name }
+struct Wi { with: int }
+struct Wj { x: int  computed with: int = 1 }
+struct Wk { x: int  static func with() -> int = 1 }
+component App { Text("${Way.cases.count} ${Al.all.name}") }
+
+=== mine/e2.mos
+type Small = int where self < 10
+func outside() -> int = 3
+component App {
+  state n = 5
+  pure func three() -> int = 3
+  func four() -> int = 4
+  func a() -> Small {
+    if n < 10 { let _ = three(); return n }
+    return 1
+  }
+  func b() -> Small {
+    if n < 10 { let _ = outside(); return n }
+    return 1
+  }
+  func c() -> Small {
+    if n < 10 { let _ = four(); return n }
+    return 1
+  }
+  Text("${a()} ${b()} ${c()}")
+}
+
+=== mine/j1.mos
+func read(s: string) -> string = match json.decode<Result<void, string>>(s) {
+  case .ok(r) => match r { case .ok => "is ok"  case .error(e) => "is error $e" }
+  case .error(e) => "wrong: ${e.message}"
+}
+component App { Column { Text(read("\"ok\"")); Text(read("{\"error\": \"x\"}")) } }
+
+=== mine/j2.mos
+func read(s: string) -> string = match json.decode<Result<void, string>>(s) {
+  case .ok(r) => match r { case .ok => "is ok"  case .error(e) => "is error $e" }
+  case .error(e) => "wrong: ${e.message}"
+}
+component App { Text(read("{\"ok\": null}")) }
+
+=== mine/j3.mos
+component App {
+  Column {
+    Text(match json.decode<float>("1e400") { case .ok(x) => "ok $x"  case .error(e) => e.message })
+    Text(match json.decode<float>("null") { case .ok(x) => "ok $x"  case .error(e) => e.message })
+    Text(json.encode(float.infinity))
+    Text(match json.decode<List<float>>("[1e400, 1]") { case .ok(x) => json.encode(x)  case .error(e) => e.message })
+  }
+}
+
+=== mine/j4.mos
+enum E { case one(int)  case two  case both(a: int, b: int) }
+struct S { x: int }
+func read(s: string) -> string = match json.decode<E>(s) { case .ok(e) => json.encode(e)  case .error(e) => "${e.path}: ${e.message}" }
+func reads(s: string) -> string = match json.decode<S>(s) { case .ok(e) => json.encode(e)  case .error(e) => "${e.path}: ${e.message}" }
+func readm(s: string) -> string = match json.decode<Map<int, int>>(s) { case .ok(e) => json.encode(e)  case .error(e) => "${e.path}: ${e.message}" }
+component App {
+  Column {
+    Text(read("{\"one\": 1, \"one\": 2}"))
+    Text(read("{\"one\": \"x\", \"one\": 2}"))
+    Text(read("{\"both\": {\"a\": 1, \"b\": 2, \"a\": 3}}"))
+    Text(read("{}"))
+    Text(read("{\"two\": null}"))
+    Text(reads("{\"x\": 1, \"x\": 2}"))
+    Text(reads("{\"x\": \"no\", \"x\": 2}"))
+    Text(readm("{\"7\": 1, \"07\": 2}"))
+    Text(readm("{\"7\": \"no\", \"07\": 2}"))
+  }
+}
+
+=== mine/t1.mos
+trait A { func one() -> int = 1 }
+struct S {
+  x: int
+  func one() -> int = x
+}
+extend S: A { func one() -> int = 2 }
+trait B { func two() -> int }
+struct R {
+  x: int
+  func two() -> int = x
+}
+extend R: B { }
+
+=== mine/u1.mos
+type Percent = int where self >= 0 && self <= 100
+func a(p: Percent) -> int = max(p, 500)
+func b(p: Percent) -> int = p.max(500)
+func c(p: Percent) -> int = [p, 500].count
+func d(p: Percent) -> int { let xs = [p, 500]; return xs.count }
+func e(p: Percent, big: bool) -> int = if big { 500 } else { p }
+func f(p: Percent, big: bool) -> int { let x = if big { 500 } else { p }; return x }
+func g(o: Percent?) -> int = o ?? 500
+func h(o: Percent?) -> int { let x = o ?? 500; return x }
+func i(xs: List<Percent>) -> int = xs.fold(0, (sum, x) => sum + x)
+func j(xs: List<Percent>) -> bool = xs.contains(500)

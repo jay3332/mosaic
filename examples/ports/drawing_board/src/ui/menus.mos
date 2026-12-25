@@ -76,7 +76,7 @@ export component MainMenu {
           MenuLine()
           MenuItem(
             text: "Tool lock",
-            keys: "Q",
+            keys: Shortcut.types("q"),
             checked: desk.editor.keeps_tool,
             on click => desk.toggle_lock(),
           )

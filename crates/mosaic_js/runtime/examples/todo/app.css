@@ -1,7 +1,7 @@
 /* What the program needs of reset.css and docs/design/css-mapping.md. */
 @layer {
   html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
+  body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
   :focus-visible { outline: 2px solid var(--ring, currentColor); outline-offset: 2px; }
   h1, h3 { font: inherit; }
   ul { list-style: none; }
@@ -22,8 +22,8 @@
   .flow { flex-wrap: wrap; align-content: flex-start; }
   .box { grid-template: minmax(0, 1fr) / 100%; }
   .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
-  .ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; }
-  .cut > input { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; margin: 0; padding: inherit; border: 0; }
+  .ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; unicode-bidi: plaintext; }
+  .cut > input { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; min-height: 100%; max-height: 100%; margin: 0; padding: inherit; border: 0; }
   .Sy { overflow: hidden auto; }
   .R > .m { flex: 0 1 auto; }
   .R > .w { flex-shrink: 0; }

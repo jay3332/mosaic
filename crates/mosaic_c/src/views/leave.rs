@@ -8,6 +8,7 @@ use mosaic_ir::style::{Source as From, StyleValue, Styles};
 
 use super::frame::Writer;
 use super::plan::{ChoicePiece, LayerPiece, Piece, Plan, UsePiece, Yield, yield_of};
+use super::site::Site;
 use super::text::Text;
 use crate::maps::HashSet;
 
@@ -193,7 +194,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         place: &str,
         number: &str,
     ) {
-        let (views, site) = (self.views, self.site());
+        let views = self.views;
+        // The fields of `let` have the values of the last update, so they are computed for it.
+        let site = Site {
+            is_show: false,
+            ..self.site()
+        };
         let of_exit = &views.leaves.slots[layer.made.style.index()];
         for slot in layer
             .made

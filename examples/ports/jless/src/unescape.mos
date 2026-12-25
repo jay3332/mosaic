@@ -1,7 +1,5 @@
 //! What a string of JSON means: `\n` becomes a line break, and `\uD83E\uDD80` a crab.
 
-import pattern.{hexadecimal}
-
 /// The text without its escapes, or what is wrong with it. JSON allows halves of characters that mean nothing alone.
 ///
 /// Control characters stay escaped or become so, because a terminal could do anything with them. Tabs and line breaks don't.
@@ -60,6 +58,15 @@ func code_at(chars: List<char>, at: int) -> int? = if chars.get(at) == '\\' && c
   hexadecimal(chars.slice(at + 2, at + 6))
 } else {
   none
+}
+
+/// The value of hexadecimal digits.
+func hexadecimal(digits: List<char>) -> int? {
+  var out = 0
+  for c in digits {
+    out = out * 16 + "0123456789abcdef".index_of("${c.lower()}")?
+  }
+  return if digits.is_empty { none } else { out }
 }
 
 func is_high(code: int) -> bool = code >= 0xd800 && code < 0xdc00

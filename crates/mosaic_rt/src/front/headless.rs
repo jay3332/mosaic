@@ -7,6 +7,7 @@
 //! | `MOSAIC_SCRIPT` | reads what a user does from this file, or from the standard input if it is `-`: see `script.rs` |
 //! | `MOSAIC_SIZE` | the size of the window, `800x600`, with `@2` for two pixels in each px |
 //! | `MOSAIC_DARK` | `1` for a dark window |
+//! | `MOSAIC_RENDERER` | `gpu` paints with the graphics processor, and ends the program if there is none |
 //! | `MOSAIC_DATA` | the folder for files and storage. Without it they are gone when the program ends |
 
 use std::ffi::c_int;
@@ -68,6 +69,8 @@ pub(super) struct Headless {
     next: Option<f64>,
     is_closed: bool,
     surface: Surface,
+    #[cfg(feature = "gpu")]
+    gpu: Option<mosaic_gpu::Gpu>,
 }
 
 /// ms from one frame to the next.
@@ -95,6 +98,7 @@ impl Headless {
         });
         let appearance = Appearance {
             dark,
+            right_to_left: turns::is_rtl(),
             ..Appearance::default()
         };
         let window = turns::app_windows(with(|rt| rt.app)).first();
@@ -104,6 +108,7 @@ impl Headless {
             (Size::new(or(width, 800.0), or(height, 600.0)), 1.0)
         });
         turns::open(super::new_scene(), resize(size), appearance);
+        super::places::show();
         let mut this = Self {
             now: 0.0,
             appearance,
@@ -113,6 +118,11 @@ impl Headless {
             next: Some(0.0),
             is_closed: false,
             surface: Surface::new(),
+            #[cfg(feature = "gpu")]
+            gpu: (var("MOSAIC_RENDERER").as_deref() == Some("gpu")).then(|| {
+                mosaic_gpu::Gpu::offscreen()
+                    .unwrap_or_else(|why| crate::stop::stop("test.no_gpu", &why))
+            }),
         };
         this.wishes();
         this
@@ -123,6 +133,13 @@ impl Headless {
         let used = turns::input(0, input);
         self.settle();
         used
+    }
+
+    /// Somebody wants to see this place. False if the program has none like it.
+    pub fn open_place(&mut self, place: &str) -> bool {
+        let is_place = turns::open_place(0, place);
+        self.settle();
+        is_place
     }
 
     pub fn resize(&mut self, size: (Size, f32)) {
@@ -167,6 +184,11 @@ impl Headless {
             let (size, scale) = (scene.window_size(), scene.scale());
             let pixels = |x: f32| (x * scale).round().max(1.0) as u32;
             let size = (pixels(size.width), pixels(size.height));
+            #[cfg(feature = "gpu")]
+            if let Some(gpu) = &self.gpu {
+                self.surface.pixmap = on_card(gpu, scene, size);
+                return;
+            }
             self.surface.paint(scene, &frame, size, |_| {});
         });
         with(|rt| rt.tidy());
@@ -175,7 +197,12 @@ impl Headless {
     /// Lets time pass, with a frame whenever the program or the scene wants one.
     pub fn wait(&mut self, ms: f64) {
         let until = self.now + ms;
-        while !self.is_closed {
+        loop {
+            // How long another thread needs for a picture has nothing to do with this clock.
+            self.wait_for_pictures();
+            if self.is_closed {
+                break;
+            }
             let next = [self.next, turns::wake_at()].into_iter().flatten();
             let next = next.fold(f64::INFINITY, f64::min);
             // What wants the next picture gets it after the time of one.
@@ -205,16 +232,31 @@ impl Headless {
                 return;
             }
             if ops::has_arrivals() {
-                turns::arrivals();
-                self.settle();
                 last = Instant::now();
-            } else if start.elapsed() > PATIENCE {
-                crate::stop::warn("test.slow", "something still isn't finished after 20 s");
+            }
+            if !self.look(start) {
                 return;
-            } else {
-                std::thread::sleep(Duration::from_millis(1));
             }
         }
+    }
+
+    fn wait_for_pictures(&mut self) {
+        let start = Instant::now();
+        while with(|rt| rt.images.are_coming()) && !self.is_closed && self.look(start) {}
+    }
+
+    /// Takes what other threads have finished, or else gives them a moment. False when they have needed too long.
+    fn look(&mut self, start: Instant) -> bool {
+        if ops::has_arrivals() {
+            turns::arrivals();
+            self.settle();
+        } else if start.elapsed() > PATIENCE {
+            crate::stop::warn("test.slow", "something still isn't finished after 20 s");
+            return false;
+        } else {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        true
     }
 
     pub fn picture(&self) -> Vec<u8> {
@@ -296,6 +338,27 @@ impl Headless {
     pub fn is_closed(&self) -> bool {
         self.is_closed
     }
+}
+
+/// Paints all of a window with the graphics processor.
+#[cfg(feature = "gpu")]
+fn on_card(
+    gpu: &mosaic_gpu::Gpu,
+    scene: &mut mosaic_scene::Scene,
+    (width, height): (u32, u32),
+) -> mosaic_paint::Pixmap {
+    let watches = crate::pixels::can_stop();
+    let painted = gpu
+        .with_renderer(|renderer| renderer.watch(watches))
+        .and_then(|()| {
+            gpu.picture(width, height, |canvas| {
+                let all = mosaic_paint::IRect::new(0, 0, width as i32, height as i32);
+                scene.paint(canvas, all);
+            })
+        });
+    let stops = gpu.with_renderer(mosaic_gpu::Renderer::stops);
+    crate::pixels::stopped(&stops.unwrap_or_default());
+    painted.unwrap_or_else(|lost| crate::stop::stop("test.no_gpu", &lost.to_string()))
 }
 
 /// A folder for what the program keeps, so that nothing of this run stays. `None` if there is one for it already.

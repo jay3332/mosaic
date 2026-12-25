@@ -100,9 +100,11 @@ The order in each function is the one of [runtime.md](../../docs/design/runtime.
 | `choice.rs`, `lists.rs`, `made.rs` | `if`, `match` and what waits for a size. `for`, also lazy ones. View values and what `MakeView` gives |
 | `loads.rs`, `gesture.rs`, `themed.rs`, `held.rs` | `async computed`. Gestures, layouts and draws. Views with a theme of their own. What a value of a component keeps |
 | `calls.rs`, `reads.rs`, `site.rs`, `text.rs`, `codes.rs` | Calls of services. What code depends on. Code inside of a component: cells, events, tokens. Writing C around it |
+| `pixel.rs` | `pixel` of a drawing or an effect: the texts for graphics cards, and the same function in C |
+| `leave.rs` | The `exit` of what leaves, computed once more before it goes |
 | `remove.rs` | Removing: tasks, `disappear`, inner scopes last to first |
 | `testing.rs` | `test` blocks: the functions that `mosaic/test.h` calls |
-| `exports.rs` | What a library has around its components, and its header |
+| `exports.rs`, `border.rs` | What a library has around its components. How values go in and out of it, and its header |
 
 Three things that are easy to get wrong:
 

@@ -1,0 +1,202 @@
+use super::{Attempt, Steps, Tried};
+use crate::stage::{Subject, Surroundings};
+use crate::{Answer, Workspace};
+
+fn attempt(text: &str) -> Attempt {
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", text)]);
+    let subject = Subject::find(&workspace, "App").unwrap();
+    Attempt::begin(&workspace, &subject, &Surroundings::default()).unwrap()
+}
+
+fn tried(text: &str, actions: &str) -> Tried {
+    let mut attempt = attempt(text);
+    attempt.act_all(&Steps::read(actions).unwrap(), true);
+    attempt.end()
+}
+
+/// The lines about states after one click on "Go".
+fn states(cells: &str, code: &str) -> Vec<String> {
+    let text = format!(
+        "struct Todo {{ text: string, done: bool = false }}
+enum Phase {{
+  case idle
+  case typing(text: string)
+}}
+component App {{
+{cells}
+  Button(\"Go\", on click {{ {code} }})
+}}
+"
+    );
+    let answer = tried(&text, "click \"Go\"").text(Default::default());
+    let lines = answer
+        .lines()
+        .filter_map(|line| line.strip_prefix("  App."));
+    lines.map(str::to_owned).collect()
+}
+
+#[test]
+fn only_what_is_different_about_a_state() {
+    let todos = "  state all = [Todo(\"a\"), Todo(\"b\"), Todo(\"c\")]";
+    assert_eq!(
+        states(todos, "all[1].done = true"),
+        ["all[1].done: false -> true"]
+    );
+    assert_eq!(
+        states(todos, "all.push(Todo(\"d\"))"),
+        ["all[3]: + Todo(text: \"d\", done: false)"]
+    );
+    assert_eq!(
+        states(todos, "all.remove(0)"),
+        ["all[0]: - Todo(text: \"a\", done: false)"]
+    );
+    assert_eq!(states(todos, "all = []").len(), 1);
+    let numbers = "  state all = [1, 2, 3, 4, 5]";
+    assert_eq!(
+        states(numbers, "all = all.reversed()"),
+        ["all: [1, 2, 3, 4, 5] -> [5, 4, 3, 2, 1]"]
+    );
+    assert_eq!(
+        states(numbers, "all = [1, 9, 3, 4, 5, 6]"),
+        ["all[1]: 2 -> 9", "all[5]: + 6"]
+    );
+    assert_eq!(
+        states(
+            "  state phase = Phase.typing(\"a\")",
+            "phase = .typing(\"ab\")"
+        ),
+        ["phase.typing: \"a\" -> \"ab\""]
+    );
+    assert_eq!(
+        states("  state phase = Phase.idle", "phase = .typing(\"ab\")").len(),
+        1
+    );
+    assert_eq!(
+        states("  state name: string? = none", "name = \"x\""),
+        ["name: none -> \"x\""]
+    );
+    // What is as before in the end didn't change.
+    assert_eq!(states("  state count = 0", "count = 1; count = 0"), [""; 0]);
+}
+
+#[test]
+fn going_back() {
+    let text = "\
+component App {
+  consume router
+  Column {
+    Text(\"at ${router.path}\")
+    Button(\"More\", on click => router.push(\"/more\"))
+  }
+}
+";
+    let tried = tried(text, "click \"More\"; back; back");
+    let went = |at: usize| {
+        tried.steps[at]
+            .outside
+            .iter()
+            .map(|one| format!("{} {}", one.kind, one.what))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(went(0), ["went to /more"]);
+    assert_eq!(went(1), ["went to /"]);
+    let answer = tried.text(Default::default());
+    assert!(
+        answer.contains("~ Text \"at /more\" -> \"at /\""),
+        "{answer}"
+    );
+    let refused = tried.steps[2].refused.as_deref();
+    assert_eq!(
+        refused,
+        Some("there is no place to go back to: this is the first one")
+    );
+}
+
+#[test]
+fn a_program_that_stops() {
+    let text = "\
+component App {
+  state count = 1
+  Column {
+    Button(\"Less\", on click => count -= 1)
+    Text(\"${10 / count}\")
+  }
+}
+";
+    let tried = tried(text, "click \"Less\"; click \"Less\"");
+    assert!(!tried.is_done());
+    assert_eq!(tried.steps.len(), 1, "nothing can be done afterwards");
+    assert_eq!(tried.left, ["click \"Less\""]);
+    let answer = tried.text(Default::default());
+    assert!(answer.contains("a.mos:5"), "{answer}");
+}
+
+#[test]
+fn a_film() {
+    let mut attempt =
+        attempt("component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\n");
+    let steps = Steps::read("click \"Go\"; click \"Go\"").unwrap();
+    attempt.begin_film(&steps, None);
+    attempt.act_all(&steps, false);
+    let mut film = attempt.end_film().unwrap();
+    assert_eq!(film.count(), 3);
+    let sheet = film.sheet();
+    assert_eq!(sheet.places.len(), 3);
+    let sizes = [0, 1, 2].map(|at| {
+        (
+            sheet.places[at].area.width(),
+            sheet.places[at].area.height(),
+        )
+    });
+    assert!(sizes.iter().all(|size| *size == sizes[0]), "{sizes:?}");
+    // The window is higher than the button, but the pictures aren't.
+    let (width, height) = sizes[0];
+    assert!(height < width / 2, "{sizes:?}");
+}
+
+#[test]
+fn several_windows() {
+    let text = "\
+component First {
+  consume window
+  state count = 0
+  Column {
+    Button(\"Add\", on click => count += 1)
+    Button(\"Close\", on click => window.close())
+  }
+}
+component Second {
+  state on = false
+  Switch(label: \"Loud\", value: bind on)
+}
+app Two {
+  window Main(width: 300px, height: 200px) { First() }
+  window Sound(width: 300px, height: 100px) { Second() }
+}
+";
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", text)]);
+    let around = Surroundings::default();
+    let mut attempt = Attempt::begin(&workspace, &Subject::App(None), &around).unwrap();
+    let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
+    attempt.act_all(&Steps::read(steps).unwrap(), false);
+    let tried = attempt.end();
+    let windows: Vec<_> = tried
+        .steps
+        .iter()
+        .map(|step| step.window.as_deref())
+        .collect();
+    assert_eq!(windows, [None, Some("Sound"), Some("Main"), None, None]);
+    assert_eq!(tried.steps[2].states[0].name, "First.count");
+    // Without the first window there is no program.
+    let answer = tried.text(Default::default());
+    let end = "\
+> click \"Close\"
+  closed the window
+  the program has ended
+> click \"Add\"
+  can't be done: the program has ended, because its window is closed
+";
+    assert!(answer.contains(end), "{answer}");
+}

@@ -165,6 +165,25 @@ impl Walk<'_, '_> {
                     }
                 }
             }
+            // Conditions such as `self.width >= 400px` are taken less exactly here than in a run, and the solver likes to go to the very edge.
+            for size in [&window.0, &window.1] {
+                let is = model.eval(size);
+                if is.is_integer() {
+                    continue;
+                }
+                for whole in [is.ceil(), is.floor()] {
+                    let whole = size.eq(Rational::from(whole));
+                    solver.push();
+                    solver.assert(whole.clone());
+                    let outcome = solver.check();
+                    solver.pop();
+                    if let mosaic_solver::Outcome::Sat(better) = outcome {
+                        solver.assert(whole);
+                        model = better;
+                        break;
+                    }
+                }
+            }
             found = Some(model);
         }
         solver.pop();
@@ -179,7 +198,10 @@ impl Walk<'_, '_> {
         let m = self.explored.m();
         let program = m.program;
         m.reset_steps();
-        let mut given = Given::default();
+        let mut given = Given {
+            can_hover: true,
+            ..Given::default()
+        };
         let mut pins = Vec::new();
         for prop in &program.comps[comp].props {
             let ty = program.comps[comp].cells[prop.cell].ty;
@@ -236,6 +258,7 @@ impl Walk<'_, '_> {
         pins.push(if given.dark { dark } else { !dark });
         for (name, is_set) in [
             ("reduced_motion", &mut given.reduced_motion),
+            ("can_hover", &mut given.can_hover),
             ("direction", &mut given.rtl),
         ] {
             match seen(m, name).map(|value| m.settle(&value)) {
@@ -421,14 +444,15 @@ impl Walk<'_, '_> {
                 value: Shown::Text(world.given.language.clone()),
             });
         }
-        for (name, is_set) in [
-            ("dark", world.given.dark),
-            ("reduced_motion", world.given.reduced_motion),
+        for (name, is_set, usual) in [
+            ("dark", world.given.dark, false),
+            ("reduced_motion", world.given.reduced_motion, false),
+            ("can_hover", world.given.can_hover, true),
         ] {
-            if is_set {
+            if is_set != usual {
                 inputs.push(Input {
                     path: name.into(),
-                    value: Shown::Truth(true),
+                    value: Shown::Truth(is_set),
                 });
             }
         }

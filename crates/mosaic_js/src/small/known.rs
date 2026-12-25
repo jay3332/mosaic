@@ -15,12 +15,12 @@ struct Made {
     parts: Vec<(Name, Expr)>,
 }
 
-fn is_tag(name: Name) -> bool {
+pub(super) fn is_tag(name: Name) -> bool {
     name.text.as_str() == "_tag"
 }
 
 /// `{_tag: 0, …}`
-fn tag_of(e: &Expr) -> Option<f64> {
+pub(super) fn tag_of(e: &Expr) -> Option<f64> {
     let Expr::Object(props) = e else {
         return None;
     };

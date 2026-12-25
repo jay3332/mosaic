@@ -21,8 +21,7 @@ use crate::abi::{self, Surroundings};
 ))]
 use crate::core::mos_window_open;
 use crate::core::{
-    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_closed,
-    take, turn,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, take, turn,
 };
 use crate::host::Program;
 use crate::ops::{self, Answer, Arrival, FrameWait};
@@ -42,49 +41,54 @@ pub(crate) fn pass_time(now: f64) {
     });
 }
 
-/// The keys and habits of the system.
+/// The keys and habits of the system. A program without a display has the same ones everywhere.
 #[cfg(any(
     feature = "desktop",
     feature = "headless",
     feature = "terminal",
     target_family = "wasm"
 ))]
-const SYSTEM: System = if cfg!(target_vendor = "apple") {
-    System::Apple
-} else if cfg!(windows) {
-    System::Windows
-} else {
-    System::Other
-};
+pub(crate) fn system() -> System {
+    if with(|rt| rt.fake.is_some()) {
+        System::Other
+    } else if cfg!(target_vendor = "apple") {
+        System::Apple
+    } else if cfg!(windows) {
+        System::Windows
+    } else {
+        System::Other
+    }
+}
 
-/// The language is written from right to left.
-#[cfg(any(feature = "desktop", feature = "terminal", target_family = "wasm"))]
-pub(crate) fn is_rtl(language: &str) -> bool {
-    let first = language.split(['-', '_', '.']).next().unwrap_or("");
-    let rtl = [
-        "ar", "arc", "ckb", "dv", "fa", "ha", "he", "iw", "khw", "ks", "ku", "ps", "sd", "syr",
-        "ug", "ur", "yi",
-    ];
-    // Kurdish is only written with Arabic letters in some places, and Hausa hardly ever.
-    let latin = matches!(first, "ku" | "ha") && !language.contains("Arab");
-    rtl.iter().any(|other| other.eq_ignore_ascii_case(first)) && !latin
+/// Whether windows run from right to left. That is a matter of the language that the program shows, and not of that of the system.
+pub(crate) fn is_rtl() -> bool {
+    let ask = with(|rt| rt.app.right_to_left);
+    // SAFETY: the program has started, and nothing of it runs.
+    ask.is_some_and(|ask| unsafe { ask() })
 }
 
 /// What the user wants from all programs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Appearance {
     pub dark: bool,
     pub reduced_motion: bool,
     pub right_to_left: bool,
+    pub can_hover: bool,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            dark: false,
+            reduced_motion: false,
+            right_to_left: false,
+            can_hover: true,
+        }
+    }
 }
 
 /// Opens the first window of the app, whose content has this size.
-#[cfg(any(
-    feature = "desktop",
-    feature = "headless",
-    feature = "terminal",
-    target_family = "wasm"
-))]
+#[cfg(any(feature = "headless", feature = "terminal", target_family = "wasm"))]
 pub(crate) fn open(scene: Scene, size: Input, appearance: Appearance) {
     open_all([(0, scene, size)], appearance);
 }
@@ -116,7 +120,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
     let Input::Resize { size: content, .. } = size else {
         unreachable!("a window opens with a size")
     };
-    scene.set_system(SYSTEM);
+    scene.set_system(system());
     let around = with(|rt| {
         let theme = rt.theme_for(appearance.dark);
         Surroundings {
@@ -126,6 +130,7 @@ fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) 
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
             theme,
+            can_hover: appearance.can_hover,
         }
     });
     make_window(scene, size, around, |root, around| {
@@ -183,7 +188,7 @@ pub(crate) fn close(window: usize) {
     let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
     if !frame.is_null() {
         // SAFETY: the window was open, and nothing of the program runs.
-        unsafe { mos_window_closed(frame) };
+        unsafe { crate::core::mos_window_closed(frame) };
         crate::host::turn_is_over();
     }
 }
@@ -202,6 +207,7 @@ impl crate::runtime::Runtime {
         let around = window.around;
         if let Some((scene, known)) = window.both() {
             scene.set_reduced_motion(around.reduced_motion);
+            scene.set_can_hover(around.can_hover);
             scene.set_rtl(around.right_to_left);
             self.sheet.use_theme(around.theme, known, scene);
         }
@@ -230,6 +236,7 @@ pub(crate) fn appearance(new: Appearance) {
                 reduced_motion: new.reduced_motion,
                 right_to_left: new.right_to_left,
                 theme,
+                can_hover: new.can_hover,
                 ..before
             };
             if this.around == before || !this.is_open() {
@@ -371,10 +378,13 @@ pub(crate) fn layout(window: usize, now: f64) -> Frame {
     with(|rt| {
         rt.rounds = 0;
         rt.goes_on = false;
+        rt.told.clear();
         rt.tidy();
     });
     let frame = at_work(window, |scene| scene.frame(now, &mut Program { window }));
     let is_endless = with(|rt| {
+        // What nodes showed before this frame may be free now.
+        rt.forget_pictures();
         let goes_on = rt.goes_on || frame.next.is_some_and(|next| next <= now);
         rt.rounds >= ROUNDS && goes_on
     });

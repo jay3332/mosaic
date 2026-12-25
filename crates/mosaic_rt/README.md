@@ -93,6 +93,8 @@ The library tries what it has, in this order: a window, a terminal. If there is 
 
 The graphics processor paints if the program has `gpu` and the machine offers one, unless the program was made for little memory: drivers alone take more than the whole program. If something is wrong with it, the processor paints.
 
+A place in the program that begins with `/` goes to `router.push`, as when a link to it is followed: `notes /notes/7` starts with it. The same is done for an address with a scheme that the package of the program has registered, `notes:/notes/7` or `notes://notes/7`, when the system starts the program for it, or gives it to the one that runs (macOS, iOS, Android). Files that the system wants opened are left out: the standard library has no way to hear of them.
+
 Environment variables, for tests and measurements:
 
 | | |

@@ -70,6 +70,13 @@ what still works after a component is gone
   dropped the provider 3
   dropped 0
   dropped the provider 0
+a value that is read before others hear of its change
+  shows 10800
+  reads 20800
+  shows 20800
+  shows 30800
+  dropped 0
+  dropped the provider 2
 changes behind the pass
   watch 1
   shows 1 1
@@ -80,3 +87,8 @@ changes behind the pass
   watch 12
   shows 1 12
   the page is third
+a change of something that is still being made
+  make 3
+  update, complete 1
+  mount 3
+  disappear 3

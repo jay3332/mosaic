@@ -170,6 +170,36 @@ component Editor {
 - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
 - A component that only does something shows `if false { Spacer() }`.
 
+## Undo
+
+```mosaic
+component Shopping {
+  state items: History<List<string>> = History(["Bread"])
+  Column(gap: space.sm) {
+    for (i, item) in items.value.enumerated() key item {
+      Text(item)
+      IconButton(
+        icon: .x,
+        label: "Remove $item",
+        on click {
+          items.step() // before the change: what is there now can come back
+          items.value.remove(i)
+        },
+      )
+    }
+    Row(gap: space.sm) {
+      Button(disabled: !items.can_undo, on click => items.undo()) { "Undo" }
+      Button(disabled: !items.can_redo, on click => items.redo()) { "Redo" }
+    }
+  }
+}
+```
+
+- One `step()` for all that a person sees as one change: before the first change of a drag, not for each movement. No `step()` for what isn't undone, such as a selection.
+- `History<EditedText>` is for a text that the program edits itself: `text.step(more, over)`, then `text.value.write(more, over)`. Then a word is one step, and so are letters that are deleted one behind the other.
+- What is in one history goes back together. What has to be saved compares: `items.value != saved`.
+- It keeps 200 steps. A `TextInput` has its own undo and needs nothing.
+
 ## Screens
 
 ```mosaic
@@ -194,6 +224,43 @@ component ProductScreen {
 `Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once.
 
 A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
+
+## What stays after closing
+
+`storage` keeps texts between runs, on the web and in native programs. It needs `consume storage`. In a test it is empty at first and gone at the end, so a second `render` is the next start of the program:
+
+```mosaic
+struct Item { name: string, bought: bool = false }
+
+component Shopping {
+  consume storage
+  state items = json.decode<List<Item>>(storage.get("items") ?? "[]").or([])
+  state draft = ""
+  watch items { storage.set("items", json.encode(items)) }
+
+  func add() {
+    let name = draft.trim()
+    if name != "" && !items.any(item => item.name == name) { items.push(Item(name: name)) }
+    draft = ""
+  }
+
+  Column(gap: space.md) {
+    TextField(label: "Thing to buy", value: bind draft, on submit => add())
+    for (i, item) in items.enumerated() key item.name {
+      Checkbox(label: item.name, value: bind items[i].bought)
+    }
+  }
+}
+
+test "keeps the list after closing" {
+  let today = render Shopping()
+  today.find(.text_field, "Thing to buy").type("Milk")
+  today.press(.enter)
+  today.find(.checkbox, "Milk").click()
+  let tomorrow = render Shopping()
+  expect tomorrow.find(.checkbox, "Milk").checked == true
+}
+```
 
 ## The system
 

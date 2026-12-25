@@ -7,6 +7,7 @@ use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{BlockId, Code, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId};
 
 use super::component::{Bound, Maker, Shape};
+use super::facts::reads_locals;
 use super::html::{self, Element, NodeRef, Part};
 use super::plan::{What, address};
 use crate::code::{Gen, Missing, Order, Want};
@@ -29,14 +30,8 @@ pub(in crate::code) enum End {
 }
 
 /// Whether what a component is given depends on locals of the code around it.
-fn reads_locals(usage: &CompUse) -> bool {
-    let mut found = false;
-    for (_, code) in &usage.props {
-        mosaic_ir::visit::each_expr(&code.expr, &mut |e| {
-            found |= matches!(e.kind, ExprKind::Local(_));
-        });
-    }
-    found
+fn is_given_locals(usage: &CompUse) -> bool {
+    usage.props.iter().any(|(_, code)| reads_locals(code))
 }
 
 impl<'p> Gen<'p> {
@@ -133,10 +128,18 @@ impl<'p> Gen<'p> {
         (value, bits)
     }
 
-    /// The bit for the theme, if a code reads tokens that aren't always the same.
-    pub(super) fn bits_of_tokens(&self, code: &Code) -> u32 {
+    /// The bit for the theme, if a code reads tokens that aren't always the same, besides those in the parts that `skips` finds.
+    pub(in crate::code) fn bits_of_tokens(
+        &self,
+        code: &Code,
+        skips: &dyn Fn(&Expr) -> bool,
+    ) -> u32 {
         let bits = self.theme_bits();
-        if bits != 0 && self.reads_tokens(&code.expr) {
+        let facts = self.views.facts.as_ref();
+        if bits != 0
+            && facts
+                .is_some_and(|facts| reads_tokens(self.program, &facts.varying, &code.expr, skips))
+        {
             self.body.cells.ask_theme();
             bits
         } else {
@@ -147,7 +150,7 @@ impl<'p> Gen<'p> {
     /// Whether a value depends on which theme is in force.
     pub(super) fn reads_tokens(&self, e: &Expr) -> bool {
         let facts = self.views.facts.as_ref();
-        facts.is_some_and(|facts| reads_tokens(self.program, &facts.varying, e))
+        facts.is_some_and(|facts| reads_tokens(self.program, &facts.varying, e, &|_| false))
     }
 
     /// The bits that say that the theme is another one, for the code of views here.
@@ -277,7 +280,7 @@ impl<'p> Gen<'p> {
         }
         let value = match &e.kind {
             ExprKind::ViewBlock(id) => self.block_value_of(*id, e.ty),
-            ExprKind::MakeView(usage) if !self.is_in_views() || reads_locals(usage) => {
+            ExprKind::MakeView(usage) if !self.is_in_views() || is_given_locals(usage) => {
                 return self.given_view(usage);
             }
             ExprKind::MakeView(usage) => self.made_view(usage),
@@ -515,7 +518,7 @@ impl<'p> Gen<'p> {
         }
     }
 
-    /// `dark`, `motion`, `reduced_motion`, `direction` or `theme` after the `with` of a test, for what it renders.
+    /// `dark`, `motion`, `reduced_motion`, `can_hover`, `direction` or `theme` after the `with` of a test, for what it renders.
     pub(in crate::code) fn setting(&mut self, name: &str, value: js::Expr) -> js::Expr {
         let name = js::Expr::str(name);
         self.call("setAround", vec![name, value], self.at)
@@ -567,7 +570,7 @@ impl<'p> Gen<'p> {
             let name = program.contexts[*id].name;
             let is_setting = matches!(
                 name.as_str(),
-                "dark" | "motion" | "reduced_motion" | "direction" | "theme"
+                "dark" | "motion" | "reduced_motion" | "can_hover" | "direction" | "theme"
             );
             around.push(if is_setting {
                 self.setting(name.as_str(), value)
@@ -732,7 +735,8 @@ fn on_canvas(name: &str) -> Option<&'static str> {
         "canvas.translate" => "moveBy",
         "canvas.rotate" => "turnBy",
         "canvas.scale" => "scaleBy",
-        "canvas.clip" => "clipTo",
+        "canvas.clip_rect" => "clipTo",
+        "canvas.clip_path" => "clipPath",
         _ => return None,
     })
 }
@@ -775,15 +779,26 @@ fn in_test(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Whether a value depends on the theme, also through functions. `varying` has the tokens that aren't the same everywhere.
-pub(super) fn reads_tokens(program: &mosaic_ir::Program, varying: &BitSet, e: &Expr) -> bool {
+/// Whether a value depends on the theme, also through functions. `varying` has the tokens that aren't the same everywhere, and parts that `skips` finds don't count.
+pub(super) fn reads_tokens(
+    program: &mosaic_ir::Program,
+    varying: &BitSet,
+    e: &Expr,
+    skips: &dyn Fn(&Expr) -> bool,
+) -> bool {
     struct Search<'p> {
         program: &'p mosaic_ir::Program,
         varying: &'p BitSet,
+        skips: &'p dyn Fn(&Expr) -> bool,
         seen: BitSet,
         found: bool,
     }
     impl Visitor for Search<'_> {
+        fn expr(&mut self, e: &Expr) {
+            if !(self.skips)(e) {
+                walk::walk_expr(self, e);
+            }
+        }
         fn token_id(&mut self, id: &TokenId) {
             use mosaic_base::Idx;
             self.found |= self.varying.contains(id.index());
@@ -799,6 +814,7 @@ pub(super) fn reads_tokens(program: &mosaic_ir::Program, varying: &BitSet, e: &E
     let mut search = Search {
         program,
         varying,
+        skips,
         seen: BitSet::new(),
         found: false,
     };

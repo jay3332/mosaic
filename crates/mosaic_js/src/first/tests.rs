@@ -43,6 +43,7 @@ const CASES: &[&str] = &[
     "((a, b = a + 1, ...c) => [a, b, c])(1, undefined, 3, 4).concat((x => x?.y?.z)(null), (x => x?.y.z)({ y: { z: 3 } }), (x => x.f?.())({}))",
     "[JSON.parse('{\"a\": [1, -2.5e3, \"x\\\\u0041\", true, null], \"b\": {}}'), JSON.stringify('a\"\\n\\u2028'), (() => { try { JSON.parse('{') } catch (e) { return e instanceof SyntaxError } })()]",
     "[null.x, 1]",
+    "[Array.from(new Intl.Segmenter('en').segment('a\u{e9}!'), part => part.segment), [...new TextEncoder().encode('\u{e9}')], [[195, 169], [255]].map(bytes => { try { return new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes)) } catch { return 'no text' } })]",
     "undefined()",
     "`a${1 + 1}b${[1, 2]}c${null}`",
     "[String.fromCodePoint(128512), 'z'.charCodeAt(0), encodeURIComponent('a_b-c'), decodeURIComponent('abc'), Object.assign({ a: 1 }, { b: 2 }), Object.entries({ x: 1 }), Object.is(-0, 0)]",

@@ -1,24 +1,25 @@
 //! The program that is shown: checked, and without what the component doesn't reach.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use mosaic_base::diagnostic::closest;
-use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
-use mosaic_check::Checked;
+use mosaic_base::{Diagnostic, FileId, SourceMap, Span, Symbol};
+use mosaic_check::{Asset, Checked};
 use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
 use mosaic_ir::expr::Const;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::view::CellKind;
-use mosaic_ir::{App, ExprKind, Program};
+use mosaic_ir::{App, ExprKind, Program, ThemeId};
 use mosaic_scene::Size;
 use mosaic_syntax::ast::ItemKind;
 
 use super::{Extent, Refusal, Subject, Surroundings};
-use crate::answer::Failure;
+use crate::answer::{Failure, there_are};
 use crate::report::View;
 use crate::workspace::Workspace;
 
@@ -95,11 +96,25 @@ pub struct Play {
     pub sources: Rc<SourceMap>,
     /// Files that have errors, or import one that has. The program runs without them, because the subject doesn't need them.
     pub left_out: Vec<String>,
+    /// The files that it names with `asset`. [`mosaic_check::Project::place_of_asset`] says where each of them is.
+    pub assets: Vec<Asset>,
+    /// Where the assets are, by name.
+    pub(super) places: Rc<HashMap<String, PathBuf>>,
     /// Services that have no implementation of their own, each with those that there are.
     open_services: Vec<(String, Vec<String>)>,
 }
 
 impl Play {
+    /// Whether a place is in the program, or in the file that somebody looks at, and not in the library.
+    pub(super) fn is_own(&self, span: Span) -> bool {
+        let path = &self.sources.file(span.file).path;
+        let looked_at = match &self.subject {
+            Subject::Component { file, .. } => Some(file),
+            Subject::App(_) => None,
+        };
+        !path.starts_with("std/") || Some(path) == looked_at
+    }
+
     /// Checks a program, unless that was done since its last change, and takes what is needed of it.
     pub fn new(
         workspace: &Workspace,
@@ -108,6 +123,9 @@ impl Play {
     ) -> Result<Self, Refusal> {
         let shown = subject.file(workspace);
         let Some(shown) = shown else {
+            if workspace.diagnostics().any(Diagnostic::is_error) {
+                return Err(Refusal::Errors(View::default()));
+            }
             return Err(Failure::usage(match subject {
                 Subject::App(_) => format!("{} has no `app`", workspace.name()),
                 Subject::Component { file, name } => format!(
@@ -122,7 +140,7 @@ impl Play {
             if !all.iter().any(|(name, _)| name == theme) {
                 let all: Vec<_> = all.iter().map(|(name, _)| format!("`{name}`")).collect();
                 let failure = Failure::usage(format!("there is no theme `{theme}`"));
-                return Err(failure.hint(format!("There is {}.", all.join(", "))).into());
+                return Err(failure.hint(there_are(all.len(), &all.join(", "))).into());
             }
         }
         let mut key = Key::default();
@@ -172,6 +190,18 @@ impl Play {
             around: around.clone(),
             sources: Rc::new(workspace.sources().clone()),
             left_out,
+            places: Rc::new(
+                script
+                    .checked
+                    .assets
+                    .iter()
+                    .filter_map(|asset| {
+                        let place = workspace.project().place_of_asset(asset)?;
+                        Some((asset.name.clone(), place))
+                    })
+                    .collect(),
+            ),
+            assets: script.checked.assets.clone(),
             open_services: open_services(&script.checked.program),
         };
         play.surround();
@@ -180,7 +210,10 @@ impl Play {
 
     /// The same program with something else around it.
     pub fn with(&self, workspace: &Workspace, around: &Surroundings) -> Result<Self, Refusal> {
-        if self.around.theme != around.theme || self.around.services != around.services {
+        let is_same = |a: &Surroundings, b: &Surroundings| {
+            (&a.theme, &a.services, a.terminal) == (&b.theme, &b.services, b.terminal)
+        };
+        if !is_same(&self.around, around) {
             return Self::new(workspace, &self.subject, around);
         }
         let mut play = self.clone();
@@ -218,7 +251,8 @@ impl Play {
             look: Look {
                 dark: around.dark,
                 reduced_motion: around.reduced_motion,
-                rtl: around.is_rtl(),
+                rtl: around.rtl,
+                can_hover: !around.touch,
             },
             // The app has it: see `use_theme`.
             theme: None,
@@ -226,6 +260,11 @@ impl Play {
             services,
             still: true,
         };
+    }
+
+    /// Services that nothing provides, each with the components that implement it.
+    pub fn open_services(&self) -> &[(String, Vec<String>)] {
+        &self.open_services
     }
 
     /// What to do if a message says that a service is missing.
@@ -319,7 +358,7 @@ fn take(
             let names: Vec<_> = all.iter().map(|c| format!("`{}`", c.name)).collect();
             let hint = match names.is_empty() {
                 true => format!("Write one with `service {by} for {service} {{ … }}`."),
-                false => format!("There is {}.", names.join(", ")),
+                false => there_are(names.len(), &names.join(", ")),
             };
             return Err(Failure::usage(format!(
                 "nothing called `{by}` implements the service `{service}`"
@@ -351,17 +390,47 @@ fn take(
     Ok((opt(program, &options), component))
 }
 
+/// The theme with a name.
+fn theme_called(program: &Program, name: &str) -> Option<ThemeId> {
+    let mut themes = program.themes.iter_enumerated();
+    themes
+        .find(|(_, theme)| theme.name == name)
+        .map(|(id, _)| id)
+}
+
+/// The dark form of a theme that somebody wants to see. The checker makes only those that the program uses.
+fn dark_form(program: &mut Program, name: &str) {
+    let dark = format!("{name}Dark");
+    let mut tokens = program.tokens.iter_enumerated();
+    let look = tokens.find(|(_, token)| token.name.as_str() == "look.dark");
+    let (Some((look, _)), Some(theme), None) = (
+        look,
+        theme_called(program, name),
+        theme_called(program, &dark),
+    ) else {
+        return;
+    };
+    let mut form = program.themes[theme].clone();
+    form.name = dark.as_str().into();
+    form.values[look].kind = ExprKind::Const(Const::Bool(true));
+    program.themes.push(form);
+}
+
 /// Makes the theme that somebody wants that of the app. A program without an app gets one for it: only with an app, its theme also
 /// counts in its dark form when values are written into the program.
 fn use_theme(program: &mut Program, around: &Surroundings) {
-    let called = |name: &str| {
-        let mut themes = program.themes.iter_enumerated();
-        themes.find(|(_, t)| t.name == name).map(|(id, _)| id)
-    };
+    if let Some(name) = &around.theme {
+        dark_form(program, name);
+    }
+    let called = |name: &str| theme_called(program, name);
+    let own_dark = around.theme.as_ref().map(|name| format!("{name}Dark"));
     // Light and dark, and the same in a terminal.
     let names = match (&around.theme, &program.app) {
-        (Some(name), _) => [name.as_str(); 4],
-        (None, Some(_)) => return,
+        (Some(name), _) => {
+            let dark = own_dark.as_deref().unwrap_or(name);
+            [name.as_str(), dark, name, dark]
+        }
+        (None, Some(_)) => return in_terminal(program, around),
         (None, None) => ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"],
     };
     let Some(first) = called(names[0]) else {
@@ -386,6 +455,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         provides: Vec::new(),
         windows: Vec::new(),
         routes: Vec::new(),
+        on_stop: None,
         span: Default::default(),
     });
     program.app = Some(App {
@@ -395,6 +465,16 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         terminal_dark_theme,
         ..app
     });
+    in_terminal(program, around);
+}
+
+/// In a terminal, the themes for terminals are the usual ones.
+fn in_terminal(program: &mut Program, around: &Surroundings) {
+    if around.terminal
+        && let Some(app) = &mut program.app
+    {
+        (app.theme, app.dark_theme) = (app.terminal_theme, app.terminal_dark_theme);
+    }
 }
 
 /// Lets the program begin at an address: that is what the history of `router` starts with.

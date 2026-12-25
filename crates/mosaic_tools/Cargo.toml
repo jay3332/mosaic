@@ -18,13 +18,13 @@ mosaic_abi.workspace = true
 mosaic_scene.workspace = true
 mosaic_interp.workspace = true
 mosaic_paint.workspace = true
+mosaic_prove = { path = "../mosaic_prove" }
 mosaic_text.workspace = true
-mosaic_tui = { path = "../mosaic_tui" }
 # Both are small, and have no unsafe code that we would have to write otherwise.
 terminal_size = "0.4"
 unicode-width = { version = "0.2", default-features = false }
 
-# `mosaic build` and `mosaic bind` run compilers, so a browser has nothing of them.
+# `mosaic build` and `mosaic bind` run compilers, and there is no terminal in a browser, where the playground uses the rest.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 mosaic_bind = { path = "../mosaic_bind" }
 mosaic_bundle = { path = "../mosaic_bundle" }
@@ -32,6 +32,7 @@ mosaic_c = { path = "../mosaic_c" }
 mosaic_js = { path = "../mosaic_js" }
 # Only for the notices of what it is made of.
 mosaic_rt = { path = "../mosaic_rt", default-features = false }
+mosaic_tui = { path = "../mosaic_tui" }
 
 [lints]
 workspace = true

@@ -165,7 +165,7 @@ ${turn(page, href)}
     const groups = site.sections.flatMap(s => s.groups.filter(g => g.title || g.pages.length).map(g => `## ${s.title}${g.title ? `: ${g.title}` : ''}\n\n${g.pages.map(line).join('\n')}`));
     return `# Mosaic
 
-> A language for user interfaces. One program for the web, desktop, phones and terminals. It is new: its command checks, corrects and formats programs, and runs them in a terminal. Windows and browsers come next.
+> A language for user interfaces. One program for the web, desktop, phones and terminals. It is new: its command checks, corrects and formats programs, runs them in a terminal, and builds them for the web, which is being tested. Windows come next.
 
 Each address below is Markdown. Without \`.md\` it is the same page for people. If you write Mosaic, begin with the skill \`mosaic\`, and ask the command: \`mosaic docs <words>\`, \`mosaic explain <code>\`, \`mosaic check --json\`.
 

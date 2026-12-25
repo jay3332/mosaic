@@ -27,7 +27,7 @@
 //! | `format` | `file`: only this one | `changed`. For files with syntax errors, which stay as they are, `errors`, `warnings` and `diagnostics` |
 //! | `outline` | `file`: only this one | `name`, `files`, each with `declarations` |
 //! | `explain` | `code`: `type.mismatch` | `code`, `severity`, `title`, `text`, `wrong`, `right` |
-//! | `compile` | `dev`: readable code. `run`: a function without parameters that the page calls; for a program without an `app` it is `main`, if nothing is said | `html`, `css`, `js`, `page`, `packages`, `run`, `sizes`, or why not: `diagnostics`, or `reason` and `missing` |
+//! | `compile` | `dev`: readable code. `run`: a function without parameters that the page calls. `component`: its name or its path, for one of them in place of the app. If nothing is said and the program has no `app`, it is the function `main`, or the component that `show` takes | `html`, `css`, `js`, `page`, `packages`, `run`, `sizes`, or why not: `diagnostics`, or `reason` and `missing` |
 //! | `stop` | | Nothing, as it stops the module like a mistake in the compiler. That is how a page can try what it does then |
 //!
 //! `ok` says whether the program is all right, as in `mosaic check --json`. A request that can't be answered gives
@@ -48,7 +48,7 @@
 //!
 //! | `do` | Also takes | Gives, besides `ok` |
 //! |---|---|---|
-//! | `show` | `component`: its name or its path, for one of them in place of the app. `width`, `height`, `scale`, `dark`, `reduced_motion`, `rtl`, `language`. `now`, `epoch`: the time on that clock, and in ms since 1970. `offset`: ms ahead of UTC. `seed` for random numbers | `component`: its path, or `null` for the app. `components`: paths of those that can be shown. `lost`: states that begin again, each with `name` and `why`. Or why not, as from `compile` |
+//! | `show` | `component`: its name or its path, for one of them in place of the app. `width`, `height`, `scale`, `dark`, `reduced_motion`, `rtl`, `touch` for a device whose pointer is a finger, `language`. Without `rtl`, the direction is that of the language. `now`, `epoch`: the time on that clock, and in ms since 1970. `offset`: ms ahead of UTC. `seed` for random numbers | `component`: its path, or `null` for the app. `components`: paths of those that can be shown. `lost`: states that begin again, each with `name` and `why`. Or why not, as from `compile` |
 //! | `input` | `events`: what a person did, in order | `used`: whether the program had a use for any of it |
 //! | `frame` | `now` | `width` and `height` of the picture in pixels. `areas`: what is different in it, each `[left, top, right, bottom]`. `next`: when to ask again if nothing happens before, or `null`. `printed`: new lines. `stopped`: why the program doesn't go on, `message` and a place |
 //!
@@ -57,7 +57,7 @@
 //! `open`, an address; `title`; and `field`: `false`, or where text is written now: `x`, `y`, `height`, `kind`, `multiline`, `text`, `selection`.
 //!
 //! `event` is `down`, `move`, `up`, `cancel` or `leave` for a pointer, with `x`, `y`, and maybe `kind`, `id`, `button` and `pressure` as browsers have
-//! them; `wheel` with `x`, `y`, `dx`, `dy`, `precise`; `key` with `key` as browsers call it, `repeated`, and `command` if the key for shortcuts is held;
+//! them; `wheel` with `x`, `y`, `dx`, `dy`, `precise`; `key` with `key` as browsers call it, `base`: what it types without Shift and Alt in Latin letters, `repeated`, and `command` if the key for shortcuts is held;
 //! `text`, `compose` and `paste` with `text`; `focus` with `has`; `resize` with `width`, `height`, `scale`. Those of pointers and keys have a `time`, and
 //! `shift`, `control`, `alt` and `meta`.
 //!
@@ -72,6 +72,8 @@
 
 mod changes;
 mod compile;
+#[cfg(any(feature = "show", feature = "web"))]
+mod components;
 mod places;
 mod play;
 #[cfg(feature = "show")]

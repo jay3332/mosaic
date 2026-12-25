@@ -139,6 +139,7 @@ pub fn icon(name: &str, side: f32) -> View {
         path: CHECK.into(),
         stroke: 2.0,
         fill_rule: mosaic_scene::FillRule::NonZero,
+        mirrored: false,
     };
     view(NodeKind::Icon)
         .size(side, side)

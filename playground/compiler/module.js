@@ -1,5 +1,8 @@
 // The WebAssembly module with its three calls: a request goes in as JSON, an answer comes out as JSON. `crates/mosaic_play` has the other side.
 
+/** With so much in memory, a module that ends without a word had no room for more. */
+const MUCH = 256 << 20;
+
 /** The module has stopped in the middle of its work. What is in it is worth nothing any more: open it again. */
 export class Stopped extends Error {
   name = 'Stopped';
@@ -52,6 +55,7 @@ export const open = module => {
       said = text(stopped(), stopped_length());
     } catch {} // The stack is full.
     if (said) return said;
+    if (memory.buffer.byteLength > MUCH) return 'it needs too much memory';
     // Browsers say this in different ways when a program is nested too deeply for them.
     return error instanceof RangeError || error.name === 'InternalError' || /stack|out of bounds/.test(error.message) ? 'the program is nested too deeply' : error.message;
   };

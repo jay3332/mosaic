@@ -11,7 +11,7 @@ use mosaic_c::{Options, Target};
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{FuncBody, FuncId, Optimize};
+use mosaic_ir::{FuncBody, FuncId, Optimize, Ty};
 
 const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -112,11 +112,21 @@ fn no_compiler_warns() {
                 Options::release(target, Optimize::Speed)
             };
             let in_components = in_components(&program, &[]);
+            // What sees the layer behind an effect only runs as a shader.
+            let sees_layer = |id: FuncId| {
+                let func = &program.funcs[id];
+                let mut params = func.locals.raw.iter().take(func.params as usize);
+                params.any(|local| match program.types.get(local.ty) {
+                    Ty::Opaque(id) => program.opaques[*id].name.as_str() == "Layer",
+                    _ => false,
+                })
+            };
             // All of the library is compiled once, with the functions that use it.
             let is_wanted = |id: FuncId| name == "std" || program.funcs[id].span.file == file;
             let has_c = |id: FuncId| {
                 is_wanted(id)
                     && !in_components[id.index()]
+                    && !sees_layer(id)
                     && program.funcs[id].captures == 0
                     && program.funcs[id].owner.is_none()
                     && !matches!(program.funcs[id].body, FuncBody::None)

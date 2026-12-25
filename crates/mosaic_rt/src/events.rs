@@ -7,7 +7,7 @@ use mosaic_abi::EventId;
 use mosaic_scene::{DropItem, EventData, Modifiers, Point, PointerKind, Size};
 
 use crate::abi::{self, List, TextRef};
-use crate::core::{give, give_bytes, give_list, mos_free, take};
+use crate::core::{give, give_bytes, give_list, mos_free, mos_handles, take};
 use crate::nodes::{Cx, Listener, Number, Press};
 use crate::runtime::with;
 
@@ -168,15 +168,18 @@ fn with_data<R>(data: &EventData, f: impl FnOnce(*const c_void) -> R) -> R {
 /// A press that one of them has claimed is only for that one. The scene tells the node once that such a press is over, which is for all others
 /// that have heard of it.
 pub(crate) fn offer(node: Number, event: EventId, data: &EventData) -> bool {
-    let listeners: Vec<Listener> = with(|rt| {
+    let (listeners, is_claimed) = with(|rt| {
         let more = rt.nodes.get(node).and_then(|entry| entry.more.as_ref());
-        more.map_or_else(Vec::new, |more| more.listeners.clone())
+        more.map_or_else(Default::default, |more| {
+            (more.listeners.clone(), !more.presses.is_empty())
+        })
     });
     let pointer = match data {
         EventData::Pointer(p) if is_press(event) => Some((p.kind, p.id)),
         _ => None,
     };
-    let Some(pointer) = pointer.filter(|_| listeners.len() > 1) else {
+    // Who is alone has no others to be told apart from, until it claims a press: then it doesn't hear what is for others.
+    let Some(pointer) = pointer.filter(|_| listeners.len() > 1 || is_claimed) else {
         return with_data(data, |data| {
             let mut used = false;
             for listener in &listeners {
@@ -223,6 +226,8 @@ fn is_press(event: EventId) -> bool {
 fn call(listener: &Listener, event: EventId, data: *const c_void) -> bool {
     let mut used = false;
     for handler in listener.of(event) {
+        // SAFETY: it only remembers that a handler comes.
+        unsafe { mos_handles() };
         // SAFETY: the program gave these together, and `data` is what this event has.
         used = used || unsafe { (handler.call)(listener.cx, data) } && event == EventId::Key;
     }
@@ -298,7 +303,7 @@ pub(crate) fn claim(node: Number, listener: Cx) {
             return;
         };
         for pointer in claimed {
-            if find(&mut more.presses, pointer).is_none() && more.listeners.len() > 1 {
+            if find(&mut more.presses, pointer).is_none() {
                 more.presses.push(Press {
                     pointer,
                     claimed: None,

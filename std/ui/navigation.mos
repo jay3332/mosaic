@@ -166,8 +166,6 @@ export component Bar {
   property text: Words = ""
   /// Shows an arrow before the title that leads back, as in a `Page`.
   property back: (() -> void)? = none
-  /// Points to the start of a line, which is on the right in Arabic.
-  computed back_icon: IconData = if direction == .right_to_left { .arrow_right } else { .arrow_left }
   /// Before the title: an `Avatar`, an `Icon`, or an `IconButton` with `offset_x: -space.sm`, so that its picture begins where the
   /// content begins.
   property lead: View? = none
@@ -211,7 +209,7 @@ export component Bar {
         if let go = back {
           // The arrow begins where the content begins, and the room around it reaches out.
           Box(width: control.target, align: .center) {
-            IconButton(icon: back_icon, label: "Back", offset_x: raw -6px, on click => go())
+            IconButton(icon: .arrow_back, label: "Back", offset_x: raw -6px, on click => go())
           }
         }
         if let start = lead {
@@ -551,11 +549,12 @@ component DetailPanel {
 export component Breadcrumbs {
   /// Words and places, in order.
   property items: List<(Words, string)>
-  computed ahead: IconData = if direction == .right_to_left { .chevron_left } else { .chevron_right }
   Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small, color: color.text_muted) {
     for (i, item) in items.enumerated() {
       Row(gap: space.xs) {
-        if i > 0 { Icon(ahead, size: 14px, color: color.line_strong) }
+        if i > 0 {
+          Icon(.chevron_forward, size: 14px, color: color.line_strong)
+        }
         if i == items.count - 1 {
           Text(item.0, color: color.text, overflow: .ellipsis)
         } else {
@@ -615,8 +614,6 @@ component PageHead {
   property subtitle: Words
   property back: (() -> void)?
   property actions: View?
-  /// Points to the start of a line, which is on the right in Arabic.
-  computed back_icon: IconData = if direction == .right_to_left { .arrow_right } else { .arrow_left }
 
   // Brings the title and the buttons to one middle, whichever is higher. At most a quarter of a cell, where lines are cells.
   computed drop = min((font.title.line - control.height) / 2.0, 4px)
@@ -638,7 +635,7 @@ component PageHead {
       if let go = back {
         // The arrow itself begins where the content begins, and the room around it reaches out.
         Box(pad_top: max(drop, 0px), offset_x: -space.md) {
-          IconButton(icon: back_icon, label: "Back", on click => go())
+          IconButton(icon: .arrow_back, label: "Back", on click => go())
         }
       }
     }
@@ -769,10 +766,10 @@ export component Disclosure {
   }
 
   func arrow() -> View = Icon(
-    .chevron_right,
+    .chevron_forward,
     size: control.icon,
     color: color.text_muted,
-    rotate: if open { 90deg } else if direction == .right_to_left { 180deg } else { 0deg },
+    rotate: if open { 90deg } else { 0deg },
     animate: motion.settle,
   )
 

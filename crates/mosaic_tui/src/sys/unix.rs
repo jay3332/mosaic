@@ -2,9 +2,9 @@
 
 use std::fs::File;
 use std::io::{self, IsTerminal};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
 use super::{Size, Woken};
 use crate::app::now;
@@ -116,6 +116,12 @@ fn is_in_background(fd: RawFd) -> bool {
     }
 }
 
+/// Whether this program has the terminal of the standard output, and not another one or the shell. Changing the terminal would stop it
+/// otherwise.
+pub(crate) fn is_in_front() -> bool {
+    !is_in_background(libc::STDOUT_FILENO)
+}
+
 /// Brings the terminal back to what it was. Can be called at any time, from any thread, and from signal handlers. Does
 /// nothing if there is nothing to do.
 pub(crate) fn restore() {
@@ -134,7 +140,12 @@ pub(crate) fn restore() {
     if !bytes.is_null() {
         // SAFETY: `set_cleanup` stored the pointer and length of a leaked slice, longer ones after the pointer to them.
         let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
-        let _ = write_in_time(fd, bytes);
+        let is_stuck = matches!(write_in_time(fd, bytes), Ok(false));
+        if is_stuck && cfg!(target_vendor = "apple") {
+            // The system wouldn't let the program end before the terminal has taken all that was written.
+            // SAFETY: it has no conditions.
+            unsafe { libc::tcflush(fd, libc::TCOFLUSH) };
+        }
     }
     let modes = MODES.load(Ordering::Acquire);
     if !modes.is_null() {
@@ -285,9 +296,42 @@ const UNNOTICED: [i32; 2] = [libc::SIGWINCH, libc::SIGCONT];
 pub(crate) struct Wake {
     fd: OwnedFd,
     is_set: AtomicBool,
+    /// The terminal once more, because this can live longer than the [`Terminal`].
+    input: Option<OwnedFd>,
+    /// What another thread has read from it. It comes before what is still there.
+    early: Mutex<Vec<u8>>,
 }
 
+/// As much as is read before the program asks for it. A longer text was pasted.
+const MOST_EARLY: usize = 1 << 16;
+
 impl Wake {
+    /// Whether somebody has pressed Ctrl+C since the program has read last.
+    pub fn is_interrupted(&self) -> bool {
+        let Some(input) = &self.input else {
+            return false;
+        };
+        let mut early = self.early();
+        let before = early.len();
+        while early.len() < MOST_EARLY
+            && has_input(input.as_raw_fd())
+            && matches!(read(input.as_raw_fd(), &mut early), Ok(true))
+        {}
+        // The second is what terminals send that tell all keys apart.
+        let is_there = early.contains(&3) || early.windows(7).any(|keys| keys == b"\x1b[99;5u");
+        let has_more = early.len() > before;
+        drop(early);
+        if has_more {
+            // The program may wait for the terminal already, which has nothing any more.
+            self.wake();
+        }
+        is_there
+    }
+
+    fn early(&self) -> MutexGuard<'_, Vec<u8>> {
+        self.early.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn wake(&self) {
         if !self.is_set.swap(true, Ordering::AcqRel) {
             wake(self.fd.as_raw_fd());
@@ -399,6 +443,11 @@ impl Terminal {
             wake: Arc::new(Wake {
                 fd: writer,
                 is_set: AtomicBool::new(false),
+                // SAFETY: it is open, and the new one belongs to nobody else.
+                input: unsafe { BorrowedFd::borrow_raw(input) }
+                    .try_clone_to_owned()
+                    .ok(),
+                early: Mutex::default(),
             }),
             before,
             raw,
@@ -504,31 +553,22 @@ impl Terminal {
 
     /// Appends what can be read now. False if there will never be anything again.
     pub fn read(&mut self, to: &mut Vec<u8>) -> io::Result<bool> {
-        let mut buffer = [0; 4096];
-        // SAFETY: the pointer and the length are those of the buffer.
-        let count = unsafe { libc::read(self.input, buffer.as_mut_ptr().cast(), buffer.len()) };
-        match usize::try_from(count) {
-            Ok(0) => Ok(false),
-            Ok(count) => {
-                to.extend_from_slice(&buffer[..count]);
-                Ok(true)
-            }
-            Err(_) => {
-                let error = io::Error::last_os_error();
-                match error.kind() {
-                    io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock => Ok(true),
-                    _ if error.raw_os_error() == Some(libc::EIO) => Ok(false),
-                    _ => Err(error),
-                }
-            }
+        let mut early = self.wake.early();
+        if !early.is_empty() {
+            to.append(&mut early);
+            return Ok(true);
         }
+        read(self.input, to)
     }
 
     /// Waits until something happens, or some milliseconds have passed. Meanwhile it sends what is left.
     pub fn wait(&mut self, ms: Option<f64>) -> io::Result<Woken> {
         let end = ms.map(|ms| now() + ms);
         while !self.is_gone {
-            let ms = end.map(|end| (end - now()).max(0.0));
+            let ms = match self.wake.early().is_empty() {
+                true => end.map(|end| (end - now()).max(0.0)),
+                false => Some(0.0),
+            };
             let was_behind = self.is_behind();
             let files = Files {
                 input: self.input,
@@ -559,8 +599,9 @@ impl Terminal {
     }
 
     fn woken(&self, ready: Ready) -> Woken {
+        let has_early = !self.wake.early().is_empty();
         let mut out = Woken {
-            input: ready.input,
+            input: ready.input || has_early,
             ..Woken::default()
         };
         // One can come after the files were looked at.
@@ -577,17 +618,24 @@ impl Terminal {
         (out.resized, out.suspend, out.resumed) = (has(0), has(STOPS), has(CONTINUED));
         // What came while the program was stopped was for the shell, which has read it: to read now could wait forever. If
         // there is more, it is still there the next time.
-        out.input &= !out.resumed && !out.suspend;
+        out.input &= has_early || !out.resumed && !out.suspend;
         out.ended = (ENDS..NOTED.len()).find(|n| has(*n)).map(|n| NOTED[n]);
         out
+    }
+
+    /// Whether somebody could continue the program if it stopped.
+    pub fn can_stop(&self) -> bool {
+        // A shell gives each job a group of its own. A program in the group that began the session has no shell around it, and the
+        // system never stops it.
+        // SAFETY: neither has conditions.
+        let is_job = unsafe { libc::getpgrp() != libc::getsid(0) };
+        is_job && self.signals[STOPS].sa_sigaction != libc::SIG_IGN
     }
 
     /// Stops the program until someone continues it. The terminal has to be clean. Returns the signal if it is the end
     /// instead: a shell continues a stopped program in the background to end it.
     pub fn stop(&mut self) -> Option<i32> {
-        // It was started without a shell that could continue it.
-        let can_stop = self.signals[STOPS].sa_sigaction != libc::SIG_IGN;
-        if can_stop {
+        if self.can_stop() {
             ARRIVED.fetch_and(!(1 << CONTINUED), Ordering::AcqRel);
             // All of the job, as the terminal itself would do it: also a pipe that it is in.
             // SAFETY: neither has conditions. The first lets the signal stop the program as if it knew nothing of it.
@@ -640,6 +688,38 @@ impl Drop for Terminal {
         PIPE.store(-1, Ordering::Release);
         OUTPUT.store(-1, Ordering::Release);
     }
+}
+
+/// Reads what there is. False if the terminal is gone.
+fn read(input: RawFd, to: &mut Vec<u8>) -> io::Result<bool> {
+    let mut buffer = [0; 4096];
+    // SAFETY: the pointer and the length are those of the buffer.
+    let count = unsafe { libc::read(input, buffer.as_mut_ptr().cast(), buffer.len()) };
+    match usize::try_from(count) {
+        Ok(0) => Ok(false),
+        Ok(count) => {
+            to.extend_from_slice(&buffer[..count]);
+            Ok(true)
+        }
+        Err(_) => {
+            let error = io::Error::last_os_error();
+            match error.kind() {
+                io::ErrorKind::Interrupted | io::ErrorKind::WouldBlock => Ok(true),
+                _ if error.raw_os_error() == Some(libc::EIO) => Ok(false),
+                _ => Err(error),
+            }
+        }
+    }
+}
+
+/// Whether there is something to read now.
+fn has_input(input: RawFd) -> bool {
+    let files = Files {
+        input,
+        pipe: input,
+        output: None,
+    };
+    files.wait(Some(0.0)).is_ok_and(|ready| ready.input)
 }
 
 /// What to wait for.

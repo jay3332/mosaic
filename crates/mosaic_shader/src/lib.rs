@@ -23,19 +23,24 @@
 //! - `float32` is what the language says with Metal and CUDA, whose `+ - * /` follow IEEE 754 if the compiler isn't told otherwise. GLSL and
 //!   WGSL let the compiler compute `a * b + c` with one rounding instead of two and divide by multiplying, and have no way to forbid it, so
 //!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.
-//! - GLSL, WGSL and HLSL let the compiler assume that nothing is NaN, and GLSL has 0 without a sign. So a comparison with NaN can give
-//!   anything there, and with it `min`, `max`, `clamp` and mixing colors. `x.is_nan()` and `x == x` look at the bits and are right.
-//! - Everywhere, numbers below about 1.2e-38 can be taken for 0.
+//! - GLSL and WGSL let the compiler assume that arithmetic never gives NaN, and GLSL has 0 without a sign. So `0.0 / 0.0`, the difference of
+//!   two infinities and the root of a negative number can be any number there, and so can what comes of them, such as a color that is
+//!   mixed with them. What is NaN is compared as everywhere, also by `min`, `max`, `clamp`, `match` and `is_nan`.
+//! - Numbers below about 1.2e-38 can be taken for 0, but not with CUDA.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
 //!   many digits before the point can be anything from -1 to 1.
+//! - With CUDA, though, `float32.sin`, `exp` and `pow` give the same bits as on the processor. They take two to seven times as long as the
+//!   card's, and up to 1.8 times in a kernel that does nothing else with its lists. An exponent has all of its digits only if it is a constant or
+//!   a `float32`. So a function whose floating-point numbers are all `float32` gives the same with CUDA, and [`is_exact_with_cuda`] finds these.
 //! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
 //!   more than [`MOST_CARD_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it. The processor may go on for an item
 //!   until [`MOST_KERNEL_ROUNDS`].
 #![forbid(unsafe_code)]
 
 mod dialect;
+mod exact;
 mod kernel;
 mod library;
 mod lower;
@@ -45,11 +50,13 @@ mod shape;
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CellId, CompId, FuncId, IntTy, Program, TokenId};
 
-pub use dialect::Language;
+pub use dialect::{CUDA_OPTIONS, Language};
+pub use exact::is_exact_with_cuda;
 pub use kernel::{Kernel, Param};
 pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
-/// How many rounds the loops of one run can take together. Loops with a small count that is known when translating aren't counted.
+/// How many rounds the loops of one run can take together. Loops aren't counted if their number of rounds, and that of all loops in them, is
+/// known when translating and small.
 pub const MOST_ROUNDS: u32 = 65_536;
 
 /// The same for an item of a [`Kernel`], which may go through a long list.
@@ -116,7 +123,7 @@ pub struct Stopped {
 }
 
 /// Somewhere that a run can stop.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Site {
     pub span: Span,
     pub message: Option<Symbol>,
@@ -265,6 +272,29 @@ pub fn translate(
     translate_for(program, funcs, language, MOST_ROUNDS, None, false)
 }
 
+/// The function of a [`Pixel`] by itself, for whoever computes it without a graphics card.
+///
+/// Its text calls `mo_behind(RUN, x, y)`, `mo_picture(RUN, number, x, y, is_smooth)` and `mo_value`, which takes the same, where the function
+/// looks at what is behind it and at pictures. They have to be given. The inputs are those of the [`Pixel`], in the same order.
+///
+/// # Errors
+/// What [`check`] says about it.
+pub fn translate_pixel(
+    program: &Program,
+    func: FuncId,
+    language: Language,
+) -> Result<Module, Vec<Diagnostic>> {
+    let nothing = |_: &str, _: &[Input]| Default::default();
+    translate_for(
+        program,
+        &[func],
+        language,
+        MOST_ROUNDS,
+        Some(&nothing),
+        false,
+    )
+}
+
 /// Like `translate`, with another number of rounds for all loops together, and for shaders with what [`lower::Lower::text`] needs to see
 /// what is behind them and pictures. With `has_buffers`, parameters can be lists of any length.
 fn translate_for(
@@ -277,6 +307,7 @@ fn translate_for(
 ) -> Result<Module, Vec<Diagnostic>> {
     let mut lower = lower::Lower::new(program, sight.is_some());
     lower.has_buffers = has_buffers;
+    lower.is_cuda = language == Language::Cuda;
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);

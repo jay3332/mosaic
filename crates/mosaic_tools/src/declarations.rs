@@ -461,6 +461,10 @@ impl Source<'_> {
             let name = window.name.name.to_string();
             add(name.clone(), format!("window {name}"), window.name.span);
         }
+        for handler in &app.handlers {
+            let event = handler.event.name;
+            add(event.to_string(), format!("on {event}"), handler.event.span);
+        }
     }
 
     fn foreign(&self, block: &Extern) -> Vec<Declaration> {
@@ -660,6 +664,7 @@ impl Source<'_> {
         for (is_there, word) in [
             (f.is_async, "async "),
             (f.is_static, "static "),
+            (f.is_const, "const "),
             (f.is_mutating, "mutating "),
         ] {
             if is_there {

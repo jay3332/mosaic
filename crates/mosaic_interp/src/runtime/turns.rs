@@ -2,10 +2,14 @@
 
 use std::rc::Rc;
 
+use mosaic_base::Span;
+use mosaic_ir::FuncId;
+use mosaic_scene::Str;
+
 use super::Runtime;
 use crate::instance::{Flags, Scope};
 use crate::views::scopes_in;
-use crate::{Code, Trap};
+use crate::{Code, Trap, Value};
 
 /// How often a turn may go through watches, tasks and views, and how often a frame may lay out and run what follows from that.
 pub(super) const ROUNDS: u32 = 100;
@@ -24,6 +28,15 @@ const LEFT: Flags = Flags::WATCHES
 
 /// What to do with an instance whose flag is set. True if it started something.
 type Look = fn(&mut Runtime, &Rc<Scope>) -> Result<bool, Trap>;
+
+/// Something that the program begins by itself, or because of what it has done itself.
+#[derive(Clone, Copy)]
+pub(super) struct Begun {
+    /// What to say if it never ends.
+    pub what: &'static str,
+    /// Where it is written.
+    pub at: Span,
+}
 
 impl Runtime {
     /// One turn: runs the code that is its cause, and finishes it. After a stop, nothing runs.
@@ -46,6 +59,7 @@ impl Runtime {
 
     pub(super) fn begin_turn(&mut self) {
         self.is_in_turn = true;
+        self.begun = None;
         // Any window can depend on any service.
         self.windows
             .iter_mut()
@@ -82,9 +96,41 @@ impl Runtime {
 
     /// Stops the program. The first reason counts.
     pub(super) fn stop(&mut self, trap: Trap) {
-        if self.stopped.is_none() {
+        let is_first = self.stopped.is_none();
+        if is_first {
             self.stopped = Some(trap);
         }
+        self.nothing_goes_on();
+        if is_first && self.run_on_stop() {
+            // What that has started doesn't go on either.
+            self.nothing_goes_on();
+        }
+    }
+
+    /// Runs `on stop` of the app, with everything as the code that stopped has left it. If that stops too, it is over.
+    fn run_on_stop(&mut self) -> bool {
+        let Some(func) = self.on_stop.take() else {
+            return false;
+        };
+        let Some(trap) = &self.stopped else {
+            return false;
+        };
+        // Whoever stops the program from outside wants no more of it.
+        if matches!(trap.code(), Code::Interrupted | Code::Unsupported) {
+            return false;
+        }
+        let place = trap.span().zip(self.places.as_ref());
+        let place = place.map_or(String::new(), |(span, places)| places(span));
+        let texts = [trap.code().name(), trap.message(), &place];
+        let problem = Value::structure(texts.map(|text| Value::Str(Str::new(text))));
+        self.now.begin_code();
+        // Nobody hears of another problem: the first one counts.
+        drop(self.call_func(func, None, &mut [problem]));
+        self.now.end_code();
+        true
+    }
+
+    fn nothing_goes_on(&mut self) {
         self.ready.clear();
         self.ready_outside.clear();
         self.timers.clear();
@@ -92,11 +138,26 @@ impl Runtime {
         self.frame_waiters.clear();
     }
 
+    /// A handler is about to run.
+    pub(super) fn begin_handler(&mut self, func: FuncId) {
+        self.begun = Some(Begun {
+            what: "this runs again and again, because what it changes leads to the same event",
+            at: self.program.funcs[func].span,
+        });
+    }
+
+    /// The stop of a program that doesn't come to an end. `message` is for one that has begun nothing by itself.
+    pub(super) fn endless(&self, message: &str) -> Trap {
+        match self.begun {
+            Some(Begun { what, at }) => Trap::new(Code::TurnEndless, what).at(at),
+            None => Trap::new(Code::TurnEndless, message),
+        }
+    }
+
     /// Something happens in this round of the turn, if it still may.
     pub(super) fn work(&mut self) -> Result<(), Trap> {
         if self.rounds_left == 0 {
-            return Err(Trap::new(
-                Code::TurnEndless,
+            return Err(self.endless(
                 "what the program does in this turn leads to more of the same, without an end",
             ));
         }

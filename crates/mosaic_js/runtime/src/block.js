@@ -188,7 +188,7 @@ export const each = (r, items, d) => {
     upTo(r, d);                                                //?ORDER
     beforeChange(r);                                           //?STAGE
   }
-  if (!kept) dropAll(r, blocks);
+  if (!kept && blocks.length) dropAll(r, blocks);
   while (blocks.length > kept) drop(blocks.pop());
   for (let i = kept; i < items.length; i++) insertBlock(r, makeBlock(r, i, i, items[i], r._make), r._at);
   for (let i = 0; i < kept; i++) renew(r, blocks[i], items[i], i, d);
