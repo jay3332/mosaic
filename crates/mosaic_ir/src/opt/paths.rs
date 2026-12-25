@@ -28,6 +28,17 @@ use crate::{CellId, CompId, Expr, FuncId, GlobalId, LocalId, effects::Effects};
 /// How many combinations of values one call is evaluated for.
 const MOST: u32 = 200_000;
 
+/// How much work all of them may be together, as a multiple of what a single constant may be.
+const WORK: u64 = 3;
+
+/// What may still be done for one call.
+struct Left {
+    /// Combinations of values.
+    values: u32,
+    /// Calls and rounds of loops.
+    work: u64,
+}
+
 /// Something in a path that isn't known before the program runs.
 #[derive(Clone, Debug)]
 pub struct Unknown {
@@ -58,8 +69,12 @@ pub enum What {
     Other,
     /// It has a mistake, or a file isn't there, which is reported elsewhere.
     Wrong,
-    /// It is too much work, or something in it can't be evaluated here.
+    /// It is too much work.
     Work,
+    /// It depends on the language of whoever uses the program.
+    Language,
+    /// Something in a function that it calls can't be evaluated here, such as a token.
+    Inside,
 }
 
 /// Opens everything that the program can open with a path that is computed, and gives what isn't known. `effects` are those of the program.
@@ -160,7 +175,10 @@ impl Search {
         site: &Rc<Piece>,
     ) {
         let call = site.e.span;
-        let mut left = MOST;
+        let mut left = Left {
+            values: MOST,
+            work: evaluator.most.saturating_mul(WORK),
+        };
         let mut plans = vec![Plan::new(site.clone(), Vec::new())];
         while let Some(mut plan) = plans.pop() {
             if plan.steps.is_empty() && plan.open.is_empty() {

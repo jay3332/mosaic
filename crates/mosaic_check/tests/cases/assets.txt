@@ -204,3 +204,32 @@ One.
 >>   8:11 `photo(name)`: it goes to `photo` here
 >>   1:43 `asset("photos/$name")`: the file is opened here
 >>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
+
+## a path in an `if`, and one in a lambda, are read for every item
+// file: main.mos
+const names = asset.names("photos")
+const photos: List<image> = names.map(name => asset("photos/$name"))
+component Gallery {
+  Column {
+    for name in names { if name.ends_with(".png") { Image(asset("photos/$name"), label: name) } }
+  }
+}
+// file: photos/cat.png
+// file: photos/cat.txt
+// file: photos/dog.txt
+
+## a path that depends on the language
+// file: main.mos
+const day = Date(year: 2026, month: 12, day: 25)
+const label = 1000.text()
+const a = asset.text("texts/${1000.text()}.md")
+const b = asset.text("texts/${day.text(.long)}.md")
+const c = asset.text("texts/$label.md")
+func gap() -> string = "${space.sm}"
+component Page { Column { Text(asset.text("texts/${gap()}.md")); Text(asset.text("texts/${space.md}.md")) } }
+
+## paths that are much work together
+// file: main.mos
+func heavy(i: int) -> int { var sum = i; for k in 0..<900_000 { sum = (sum + k) % 7 }; return sum }
+component Page { Column { for i in 0..<1000 { Text(asset.text("texts/${heavy(i) * 0}.md")) } } }
+// file: texts/0.md
