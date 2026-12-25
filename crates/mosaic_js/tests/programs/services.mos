@@ -93,6 +93,16 @@ service door {
 
 context level: int = 1
 
+// Each of these takes a statement of its own in JavaScript.
+context limit: int = int.parse("7${tail()}") ?? 1
+context sorted: List<int> = [3, 1, 2].sorted(x => x)
+context word: string = match tail() {
+  case "" => "none"
+  case text => text
+}
+
+func tail() -> string = "0"
+
 func welcome(names: List<string>) -> string needs { greeting } =
   names.map(name => greeting.hello(name)).join(" ")
 
@@ -104,6 +114,14 @@ func said(what: string) -> string {
 test "without another one" {
   expect welcome(["A", "B"]) == "Hi A1. Hi B2."
   print(door.open("C"))
+}
+
+test "defaults that take several steps" {
+  print("$limit ${sorted[0]} $word")
+}
+
+test "one of them given" with { word: "given" } {
+  print("$limit ${sorted[0]} $word")
 }
 
 test "another greeting" with { greeting: Polite() } {

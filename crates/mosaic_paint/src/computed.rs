@@ -63,6 +63,8 @@ pub struct PixelShader<'a> {
     pub glsl: [&'a str; 2],
     /// With `vertex_main` and `fragment_main`.
     pub metal: &'a str,
+    /// The words that `mosaic_spirv` makes of `glsl`, for Vulkan. Without them it computes the pixels like the processor.
+    pub spirv: [&'a [u32]; 2],
     /// What runs it: `mosaic_gpu::SHADERS`.
     pub runner: &'static (dyn Any + Send + Sync),
 }

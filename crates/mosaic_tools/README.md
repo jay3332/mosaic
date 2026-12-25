@@ -51,7 +51,7 @@ Files of packages from repositories are never changed. `FixReport::limit` says h
 **Watching** compares times and sizes of files a few times per second. That works on every system, in containers and on network folders. A
 change counts when nothing else has changed for a moment, so saving many files at once gives one answer.
 
-**Running.** `run::in_terminal` shows a program with `mosaic_tui`: its `terminal_theme`, or `terminal_dark_theme` in a dark terminal, and the color of its
+**Running.** `mosaic_preview` shows a program in a terminal with `mosaic_tui`: its `terminal_theme`, or `terminal_dark_theme` in a dark terminal, and the color of its
 surface behind everything. When a file changes and the program can still be checked, it goes on with the state that it has. Otherwise it stays as it
 is, under a sheet with the first problem, which Escape closes. What a program prints is shown after it has ended, since the screen is in use. Its data
 is in a folder of its own, or in that of `MOSAIC_DATA`.

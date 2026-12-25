@@ -1,0 +1,41 @@
+//! Texts behind an effect that the page says little about: in fields, cut off, with lines, and selected. The effect shows them as they are.
+
+draw Same() {
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = behind.at(at)
+}
+
+const long = "Many typographic quirks jump gaily past every single edge"
+
+export component App {
+  state name = "Ada Lovelace, who wrote programs"
+  state note = "Several lines\nof a longer note that has to break somewhere, too"
+  state word = "secret"
+  state empty = ""
+  state other = "מילים אחדות"
+  Box(width: .fill, height: .fill, background: raw #ffffff, color: raw #203040) {
+    Row(gap: 20px, pad: 14px, align: .start) {
+      Column(align: .start, gap: 10px, width: 200px) {
+        TextInput(value: bind name, label: "Name", width: 120px, pad: 6px, background: raw #eef2ff, selection_color: #ffd060)
+        TextInput(value: bind note, label: "Note", multiline: true, width: 180px, height: 80px, pad: 8px, border: raw Border(#8090a0, 1px))
+        TextInput(value: bind word, label: "Word", secure: true, width: 120px, text_align: .end)
+        TextInput(value: bind empty, label: "Empty", placeholder: "Nothing yet", placeholder_color: #a04040, width: 120px, rotate: 8deg)
+        TextInput(value: bind other, label: "Hebrew", width: 120px)
+      }
+      Column(align: .start, gap: 10px, width: 200px) {
+        Text(long, overflow: .ellipsis, width: 150px)
+        Text(long, overflow: .ellipsis, max_lines: 2, width: 170px, underline: true)
+        Text("שלום לכל האנשים שקוראים את השורה הזאת", overflow: .ellipsis, width: 150px)
+        Text("Typography, underlined", underline: true)
+        Text("Gone", strikethrough: true, color: raw #b02020)
+        Text("Both on a page that goes on", underline: true, strikethrough: true, width: 110px)
+        Text(width: 190px) {
+          "Some "
+          Span("jumpy part", underline: true, color: raw #2060c0)
+          " of a text"
+        }
+        Text("Words that can be selected, over two lines", selectable: true, width: 170px)
+      }
+    }
+    Same(width: .fill, height: .fill, inert: true)
+  }
+}

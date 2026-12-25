@@ -15,10 +15,10 @@ use cascade::Signs;
 pub use color::{
     BitmapPixels, ColorSink, ColorStop, Composite, Extend, Fill, GlyphBitmap, Transform,
 };
-pub use db::{Family, FontDb, FontError, Loader};
+pub use db::{Family, FontDb, FontError, Loader, faces};
 pub(crate) use half::{Half, Ink};
 use hvgl::Hvgl;
-pub use info::FontFace;
+pub use info::{FaceInfo, FontFace};
 pub use outline::OutlineSink;
 use tracking::Tracking;
 

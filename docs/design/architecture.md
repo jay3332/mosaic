@@ -34,6 +34,8 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_gpu` | The same painter on graphics cards | paint |
 | `mosaic_3d` | Scenes in space: meshes, glTF, materials, lights, particles, on graphics cards and without | paint; gpu, base and image as features |
 | `mosaic_shader` | Functions as GLSL, WGSL, Metal, HLSL and CUDA, and which can't be | base, ir |
+| `mosaic_spirv` | The same as SPIR-V for Vulkan, made from the text in WGSL, with what NVIDIA's compiler needs to be right | shader |
+| `mosaic_vulkan` | The loader of Vulkan, cards, a device, memory and submissions, for the painter and for kernels | |
 | `mosaic_image` | Image decoding | small decoders |
 | `mosaic_live` | What a running program and a tool say to each other, how they find each other, and who may | base, abi |
 | `mosaic_locale` | Numbers, dates, plural, lists and units as people write them in 118 languages, in Rust and JavaScript | nothing |

@@ -36,6 +36,7 @@ export component App {
           height: 50px,
           background: raw .conic(50%, y: 50%, angle: 0deg, stops: [Stop(#ffffff, at: 0%), Stop(#208040, at: 100%)]),
         ) {}
+        Image(image.url("https://pictures.test/a.svg"), label: .decorative, width: 50px, height: 50px)
       }
       Row(gap: 24px) {
         Box(
@@ -75,6 +76,7 @@ export component App {
           Box(width: 20px, height: 40px, background: raw .picture(image.pixels(if step == 0 { black } else { colors }, width: 2)), align_self: .center) {}
           Box(width: 60px, height: 20px, background: raw #ffffff40, backdrop_blur: 4px, align_self: .center) {}
         }
+        Box(width: 50px, height: 40px, background: raw .picture(image.url("https://pictures.test/b.svg"))) {}
       }
       Button(on click { step += 1 }) { "Step" }
     }
