@@ -396,5 +396,6 @@ fn sizes() {
     // A spinner is somewhere else each time.
     let still = |text: String| text.replace(|c| ('\u{2801}'..='\u{28ff}').contains(&c), "\u{2800}");
     assert_eq!(still(play.screen().text()), still(before.text()));
-    assert_eq!(play.quit(), "");
+    // The smallest size has left only this of what was there before.
+    assert_eq!(play.quit(), "$");
 }

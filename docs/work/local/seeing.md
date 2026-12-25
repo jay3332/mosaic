@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 08:50 UTC
+Updated: 2026-12-25 09:02 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -114,6 +114,7 @@ The time of the processor is counted in steps of 10 ms. A program that waits use
 
 - `run`: 12 tests without a window in `crates/mosaic_preview`, and 31 in a pseudo terminal with the real command (`crates/mosaic_cli/tests/terminal`): changes that keep the state, mistakes, stops, files of a dependency, a new package, storage, the clipboard, and each example while somebody presses keys and the mouse at random (`everything`). That one takes three to four minutes on a busy machine.
 - `run` by hand: in Xvfb, `mosaic new garden` and `mosaic run` as somebody does it for the first time, with clicks, a change of words, two mistakes, a stop and its correction; in sway at a scale of 1.5, `todo.mos` with typing, a mistake and closing by the compositor. The pictures of both, and those of a terminal in dark and light, were looked at. `SIGTERM` ends it with 0.
+- All of `mosaic_cli`, `mosaic_preview`, `mosaic_tools` and `mosaic_tui` after the last merge (`65a64c61`): green but for five tests of `mosaic_tools`: `docs::tests::everything_with_other_words_exists`, `examples_of_the_language_are_right`, `the_gallery_is_right`, `fix::tests::certain_fixes_do_no_harm_together` and `stage::tests::components_of_the_library_are_whole` ("PhotoViewer: the checker has reported this as wrong"). They look at the library, its documentation and the fixes of the checker, which are as on the shared branch at that time but for a comment. They weren't run there. `gallery::sizes` was red too, was corrected, and passes.
 
 Not tested: macOS and Windows. Not made: values from a test's `sample`; they come from types and names.
 
