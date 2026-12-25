@@ -43,7 +43,7 @@ one codegen unit, `panic = "abort"`, stripped.
 
 | Size in bytes | empty Rust program | winit 0.30 + softbuffer 0.4 | mosaic_shell without accessibility | with accessibility |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 751,208 | 929,440 |
+| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 751,240 | 929,440 |
 | Linux x86-64, only X11 / only Wayland | | | 577,608 / 644,680 | |
 | Windows x86-64 (gnu) | 245,760 | 461,824 | 311,808 | 502,272 |
 | macOS arm64 | 285,888 | 425,280 | 389,168 | 527,952 |

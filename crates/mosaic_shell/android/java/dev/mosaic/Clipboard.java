@@ -7,11 +7,14 @@ import android.content.ContentProvider;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
 import android.content.pm.ProviderInfo;
 import android.content.res.AssetFileDescriptor;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.os.ParcelFileDescriptor;
@@ -121,6 +124,28 @@ public final class Clipboard extends ContentProvider {
             data.addItem(item);
         }
         board(context).setPrimaryClip(data);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O && types.length + files.length > 0) {
+            grant(context, items);
+        }
+    }
+
+    /**
+     * Before Android 8 the system gives those who paste the addresses, but no right to use them. Everybody gets it from us, as everybody can read the text on
+     * the clipboard there. An address leads to nothing after the next copy.
+     */
+    private static void grant(final Context context, final List<ClipData.Item> items) {
+        new Thread("clipboard") {
+            @Override
+            public void run() {
+                for (PackageInfo other : context.getPackageManager().getInstalledPackages(0)) {
+                    for (ClipData.Item item : items) {
+                        if (item.getUri() != null) {
+                            context.grantUriPermission(other.packageName, item.getUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        }
+                    }
+                }
+            }
+        }.start();
     }
 
     /** The names of all types that are there. The system tells the user nothing about this question. */

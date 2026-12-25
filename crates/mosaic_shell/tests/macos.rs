@@ -212,7 +212,13 @@ fn many_forms_go_both_ways() {
     let _alone = alone();
     let other = Board(Folder::new("board"));
     let mut probe = probe(&[("PROBE_TOLD", "1")]);
-    probe.tell("offer html=<b>Größe</b> 语|later:700:png=64x48|text=Größe 语|files=/tmp/a b;/c|application/x-own=1\\02");
+    let (file, folder) = (other.0.join("a b"), other.0.join("c"));
+    std::fs::write(&file, "one").unwrap();
+    std::fs::create_dir(&folder).unwrap();
+    let (file, folder) = (file.display(), folder.display());
+    probe.tell(&format!(
+        "offer html=<b>Größe</b> 语|later:700:png=64x48|text=Größe 语|files={file};{folder}|application/x-own=1\\02"
+    ));
     probe.wait_for(&["done offer"]);
     let mut types = Vec::new();
     until("it is there", || {
@@ -231,12 +237,21 @@ fn many_forms_go_both_ways() {
             .ends_with("utf-8\"><b>Größe</b> 语")
     );
     assert_eq!(other.paste("public.utf8-plain-text"), "Größe 语".as_bytes());
-    let files = "const all = board.pasteboardItems, files = []; \
-        for (let i = 0; i < all.count; i++) files.push(ObjC.unwrap(all.objectAtIndex(i).stringForType('public.file-url'))); \
-        files.filter(file => file).join(' ')";
-    assert_eq!(
-        output(&mut other.run(files)).trim(),
-        "file:///tmp/a%20b file:///c"
+    let files = "const all = board.pasteboardItems, lines = []; \
+        for (let i = 0; i < all.count; i++) { \
+            const item = all.objectAtIndex(i); \
+            lines.push(ObjC.deepUnwrap(item.types).join() + ' ' + ObjC.unwrap(item.stringForType('public.file-url'))); \
+        } \
+        lines.join('\\n')";
+    let files = output(&mut other.run(files));
+    let address = |path: &dyn std::fmt::Display| format!(" file://{path}").replace("a b", "a%20b");
+    let mut lines = files.lines();
+    assert!(
+        lines.next().is_some_and(|l| l.ends_with(&address(&file)))
+            && lines
+                .next()
+                .is_some_and(|l| l.trim_end_matches('/').ends_with(&address(&folder))),
+        "{files}"
     );
     // Nobody wanted the picture yet, so nobody has made it.
     let lines = probe.lines().join("\n");
@@ -248,7 +263,7 @@ fn many_forms_go_both_ways() {
     for (form, content) in [
         ("html", r#"Some(Html("<b>Größe</b> 语"))"#),
         ("text", r#"Some(Text("Größe 语"))"#),
-        ("files", r#"Some(Files(["/tmp/a b", "/c"]))"#),
+        ("files", &format!("Some(Files([\"{file}\", \"{folder}\"]))")),
         ("application/x-own", &sum(b"1\x002")),
         ("png", &sum(&png)),
         ("image/jpeg", "None"),
