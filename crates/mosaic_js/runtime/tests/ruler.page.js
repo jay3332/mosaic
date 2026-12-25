@@ -32,6 +32,19 @@ test('a text has the size of a `Text`', () => {
     if (wanted.width + 1 / 32 < found.$width && !(found.$width > width)) throw Error('wider than the element: ' + note);
   }
 });
+test('numbers that make no sense', () => {
+  const measure = (line, width) => { const size = m.textSize('a few words', font({ $line: line }), width, 0); return [size.$width, size.$height, size.$lines] };
+  const none = measure(20, 0), free = measure(20);
+  same([none[2] > 3, free[2]], [true, 1]);
+  [-20, -Infinity, NaN].forEach(width => same(measure(20, width), none, width));
+  same(measure(20, Infinity), free);
+  // Lines without a height are still lines.
+  for (const line of [0, -20, 1, 3]) for (const width of [undefined, 40]) {
+    const [wide, , lines] = measure(20, width), found = measure(line, width);
+    same(found, [wide, lines * Math.max(line, 0), lines], line);
+    near(found[1], laid('a few words', font({ $line: Math.max(line, 0) }), width, 0).height, line);
+  }
+});
 test('answers are kept until fonts arrive', async () => {
   let seen = 0, o;
   const stage = page('<p> </p>', p => {

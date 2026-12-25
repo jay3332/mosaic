@@ -40,17 +40,18 @@ export const textSize = (text, font, width, most) => {
   return size;
 };
 export const layText = (text, look, font, width, most) => {
-  const { _box: box } = ruler, { style } = box, span = box.firstChild, line = Math.max(font.$line, 0);
+  // Lines are apart here, whatever their height is, to see which is which. Where they break doesn't depend on that.
+  const { _box: box } = ruler, { style } = box, span = box.firstChild, line = Math.max(font.$line, font.$size, 1);
   // `body` is there now at the latest, and gives the box what every text inherits.
   if (!box.isConnected) document.body.append(box);
   // Programs measure many texts with one font.
   if (ruler._look !== look) {
     ruler._look = look;
-    style.font = fontText(font);
+    style.font = fontText({ ...font, $line: line });
     style.letterSpacing = font.$tracking + 'px';
     style.fontVariantNumeric = font.$tabular ? 'tabular-nums' : 'normal';
     style.fontVariantLigatures = font.$ligatures ? 'normal' : 'none';
-    style.width = width >= 0 && width < Infinity ? width + 'px' : 'max-content';
+    style.width = (width ?? Infinity) === Infinity ? 'max-content' : (width > 0 ? width : 0) + 'px';
   }
   // An empty text is one line high.
   span.firstChild.data = text || '\u200b';
@@ -62,5 +63,5 @@ export const layText = (text, look, font, width, most) => {
   }
   let widest = 0;
   edges.slice(0, shown).forEach(([left, right]) => { widest = Math.max(widest, right - left) });
-  return { $width: widest, $height: shown * line, $lines: shown };
+  return { $width: widest, $height: shown * Math.max(font.$line, 0), $lines: shown };
 };
