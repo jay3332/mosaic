@@ -5,7 +5,7 @@ use std::process::Command;
 
 use mosaic_base::json::Json;
 
-use crate::common::{Folder, MANIFEST};
+use crate::common::{Folder, MANIFEST, Ran};
 
 const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  state n = 0\n  Column {\n    \"Hello\"\n    Button(on click => n += 1) { \"More\" }\n    \"$n\"\n  }\n}\n";
 
@@ -226,14 +226,34 @@ fn makes_programs() {
 #[test]
 fn says_what_it_leaves_out() {
     let folder = Folder::package(&APP.replace("terminal", "android"));
-    let ran = folder.run(&["build"]);
+    // Without the tools for Android, wherever this runs.
+    let build = || {
+        let mut command = folder.command(&["build"]);
+        for name in [
+            "ANDROID_HOME",
+            "ANDROID_SDK_ROOT",
+            "ANDROID_NDK_HOME",
+            "ANDROID_NDK_ROOT",
+            "NDK_HOME",
+        ] {
+            command.env_remove(name);
+        }
+        Ran::of(command.output().expect("the program starts"))
+    };
+    let ran = build();
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     let left = "Left out `android`, which can't be built here.";
     assert!(ran.out.contains(left), "{}", ran.out);
-    folder.write("src/main.mos", APP.replace("web, terminal", "android, ios"));
-    let ran = folder.run(&["build"]);
-    let message = "programs can't be built for `android` and `ios` here";
-    assert!(ran.err.contains(message), "{}", ran.err);
+    let other = if cfg!(target_os = "linux") {
+        "windows"
+    } else {
+        "linux"
+    };
+    let targets = format!("android, {other}");
+    folder.write("src/main.mos", APP.replace("web, terminal", &targets));
+    let ran = build();
+    let message = format!("programs can't be built for `android` and `{other}` here");
+    assert!(ran.err.contains(&message), "{}", ran.err);
 }
 
 #[test]
