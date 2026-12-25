@@ -1,6 +1,6 @@
 # Where the work stopped, and how to go on
 
-Written on 25 December 2026, last changed 23:10 UTC, when Jay had all machines stop, the Mac included. It is for whoever goes on, on any machine. Read this first, then [`README.md`](README.md) (how work goes through git here) and [`board.md`](board.md) (tasks and decisions). Where this file and the board differ about who does what, this file is newer: **nobody is at work now.**
+Written on 25 December 2026, last changed 22:55 UTC, when Jay had all machines stop, the Mac included. It is for whoever goes on, on any machine. Read this first, then [`README.md`](README.md) (how work goes through git here) and [`board.md`](board.md) (tasks and decisions). Where this file and the board differ about who does what, this file is newer: **nobody is at work now.**
 
 ## State
 

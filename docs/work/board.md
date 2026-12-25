@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 22:58 UTC
+Updated: 25 December 2026, 22:55 UTC
 
 **Newest, 25 December, 21:40 UTC: Jay has asked everybody to stop, the Mac included.** Push what you have, write the state into your report, and stop. Where everything stands and how to go on is in [`stopped.md`](stopped.md), which is newer than this page. What Jay has to decide is in [`for-jay.md`](for-jay.md).
 
