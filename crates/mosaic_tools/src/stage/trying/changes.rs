@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use mosaic_abi::Role;
 use mosaic_base::json::Json;
-use mosaic_base::{SourceMap, obj};
+use mosaic_base::obj;
 use mosaic_scene::{Line, NodeId, Place, Point, Size};
 
 use super::super::tree::{Tree, TreeLine};
@@ -175,9 +175,9 @@ impl Changes {
     }
 
     /// For programs.
-    pub fn json(&self, sources: &SourceMap) -> Json {
+    pub fn json(&self) -> Json {
         let views = self.views.iter().map(|change| match change {
-            ViewChange::New(tree) => obj! { "new" => tree.json(sources) },
+            ViewChange::New(tree) => obj! { "new" => tree.json() },
             ViewChange::Gone { name, inside } => {
                 obj! { "gone" => name.as_str(), "inside" => *inside as u32 }
             }
@@ -190,8 +190,8 @@ impl Changes {
                     ("changed".to_owned(), Json::from(name.as_str())),
                     ("parts".to_owned(), Json::Obj(parts.collect())),
                 ];
-                let place = view.source.map(|span| sources.locate(span));
-                fields.extend(place.map(|place| ("source".to_owned(), place.into())));
+                let place = view.source.as_ref();
+                fields.extend(place.map(|place| ("source".to_owned(), place.to_string().into())));
                 Json::Obj(fields)
             }
         });

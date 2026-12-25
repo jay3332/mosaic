@@ -3,17 +3,9 @@
 use std::collections::BTreeMap;
 
 use mosaic_interp::platform::Request;
+use mosaic_live::Happened;
 
-use super::super::Stage;
-
-/// Something that a program did to the world outside.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Happened {
-    /// `asked for`, `printed`, `stored`, …
-    pub kind: &'static str,
-    /// What: `GET https://example.com/people`.
-    pub what: String,
-}
+use super::Offstage;
 
 /// What is known already.
 #[derive(Default)]
@@ -30,10 +22,14 @@ pub(super) struct Known {
 
 impl Known {
     /// What is new since the last time.
-    pub fn news(&mut self, stage: &mut Stage) -> Vec<Happened> {
-        let outside = stage.outside();
+    pub fn news(&mut self, outside: &Offstage) -> Vec<Happened> {
         let mut all = Vec::new();
-        let mut add = |kind, what: String| all.push(Happened { kind, what });
+        let mut add = |kind: &str, what: String| {
+            all.push(Happened {
+                kind: kind.to_owned(),
+                what,
+            });
+        };
         let memory = &outside.memory;
         for request in &memory.requests[self.requests..] {
             let (kind, what) = request_of(request);

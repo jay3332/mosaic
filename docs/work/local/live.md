@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 09:12 UTC
+Updated: 2026-12-25 09:21 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts. **The first**, which is being built now: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window. The others: log, `wait`, secrets, title, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -9,10 +9,11 @@ The task has three parts. **The first**, which is being built now: the crate, on
 - Took in `local/seeing` (`4bb015a3`), because `try`, `render` and the newer `run` are there. Three conflicts: `mosaic_interp/src/value.rs` keeps both sides, `mosaic_preview/src/source.rs` and `world.rs` are those of `seeing`, whose stage has what the shared branch had added there.
 - The tests of `mosaic_tui` find their examples again with Cargo 1.101, which puts tests into another folder.
 - **The design is chosen**: [the README of `mosaic_live`](../../../crates/mosaic_live/README.md) and [the section in `tools.md`](../../design/tools.md#a-program-that-is-running). 
-- **The crate `mosaic_live`**: the words and their JSON, how they are sent, where programs and tools meet, numbers, the door (the program's side) and the connection (the tool's side). It depends on `base` and `abi`, and on `libc` or `windows-sys` for sockets, pipes and the check of who is at the other end. `cargo check` is fine for `x86_64-pc-windows-gnu`, `aarch64-apple-darwin` and `wasm32-unknown-unknown`; nothing was run there. On Linux 21 of its 24 tests passed in their first run. The three others are corrected and wait for a build.
+- **The crate `mosaic_live`**: the words and their JSON, how they are sent, where programs and tools meet, numbers, the door (the program's side) and the connection (the tool's side). It depends on `base` and `abi`, and on `libc` or `windows-sys` for sockets, pipes and the check of who is at the other end. `cargo check` is fine for `x86_64-pc-windows-gnu`, `aarch64-apple-darwin` and `wasm32-unknown-unknown`; nothing was run there. On Linux all 24 tests pass (`cargo test -p mosaic_live`).
 
 ## Being built
-- The stage answers the questions of `mosaic_live`, and `tree`, `try` and `render` ask it that way (`crates/mosaic_tools/src/live`, `src/stage`). It doesn't compile yet.
+- The stage answers the questions of `mosaic_live`, and `tree`, `try` and `render` ask it that way (`crates/mosaic_tools/src/live`, `src/stage`). All of it is written, with its tests, but **no compiler has seen it yet**: it waits for a place among the builds. If you go on from here, begin with `cargo check -p mosaic_tools --all-targets`.
+- What this needs from the interpreter is in a commit of its own: a target that is a view, setting a state by its path, the place of the `router`, and switching the notes of turns off again.
 
 ## Not begun
 - A door in `mosaic run`, `mosaic apps`, `mosaic state`, `tree`/`try`/`render` for a program that is running, and all measurements.

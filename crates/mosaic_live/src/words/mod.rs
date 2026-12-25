@@ -20,6 +20,18 @@ pub trait Program {
     fn ask(&mut self, question: &Question) -> Result<Moment, Lost>;
 }
 
+impl<P: Program + ?Sized> Program for &mut P {
+    fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
+        (**self).ask(question)
+    }
+}
+
+impl<P: Program + ?Sized> Program for Box<P> {
+    fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
+        (**self).ask(question)
+    }
+}
+
 /// Everything is optional. What there is, is done in the order of the fields.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Question {

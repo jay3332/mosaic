@@ -49,7 +49,10 @@ fn hello(name: &str) -> Hello {
 /// A program that hears of each wake.
 fn open(places: &Places, name: &str) -> (Door, Receiver<()>) {
     let (wake, wakes) = mpsc::channel();
-    let door = Door::open(places, hello(name), move || drop(wake.send(())));
+    let wake = move || {
+        let _ = wake.send(());
+    };
+    let door = Door::open(places, hello(name), wake);
     (door.expect("the door opens"), wakes)
 }
 

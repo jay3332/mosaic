@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use mosaic_base::json::Json;
 
+use super::super::notes::{problem_text, stop_text};
 use super::{Picture, Place, Shot, Shots};
 use crate::answer::{Answer, Exit};
 use crate::files::shown;
@@ -87,7 +88,7 @@ impl Rendered {
         let mut found = Vec::new();
         for (at, shot) in self.shots.iter().enumerate() {
             if let Some(stop) = &shot.notes.stop {
-                let text = stop.text(&shot.notes.sources, style);
+                let text = stop_text(stop, style);
                 Found::add(&mut found, &text, text.clone(), 0, at);
             }
         }
@@ -101,9 +102,9 @@ impl Rendered {
             let mut names: Vec<String> = Vec::new();
             for problem in &shot.notes.problems {
                 // Another size makes other numbers of the same problem.
-                let text = shot.notes.problem_text(problem, style);
-                let name = problem.0.message.replace(|c: char| c.is_ascii_digit(), "");
-                let name = format!("{} {name} {:?}", problem.0.kind.name(), problem.1);
+                let text = problem_text(problem, style);
+                let name = problem.message.replace(|c: char| c.is_ascii_digit(), "");
+                let name = format!("{} {name} {:?}", problem.kind, problem.place);
                 let before = names.iter().filter(|known| **known == name).count();
                 Found::add(&mut found, &name, text, before, at);
                 names.push(name);

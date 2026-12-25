@@ -375,7 +375,9 @@ mod tests {
         let folder = std::env::temp_dir().join(name);
         let places = Places::only(&folder);
         let (wake, wakes) = mpsc::channel();
-        let wake = move || drop(wake.send(()));
+        let wake = move || {
+            let _ = wake.send(());
+        };
         let door = Door::with_times(&places, Hello::default(), wake, times).expect("it opens");
         let mut tool = Connection::open(&places, 1).expect("it is there");
         let tool = thread::spawn(move || tool.ask(&Question::default()));

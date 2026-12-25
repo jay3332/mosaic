@@ -1,18 +1,53 @@
+use mosaic_base::json::Json;
+use mosaic_live::{Lost, Moment, Program, Question};
+
+use super::super::seen::ALL;
 use super::{Attempt, Steps, Tried};
-use crate::stage::{Subject, Surroundings};
+use crate::stage::{Play, Stage, Subject, Surroundings};
 use crate::{Answer, Workspace};
 
-fn attempt(text: &str) -> Attempt {
+fn stage(text: &str) -> Stage {
     let mut workspace = Workspace::in_memory("app");
     workspace.set_modules(&[("a.mos", text)]);
-    let subject = Subject::find(&workspace, "App").unwrap();
-    Attempt::begin(&workspace, &subject, &Surroundings::default()).unwrap()
+    let subject = match text.contains("\napp ") {
+        true => Subject::App(None),
+        false => Subject::find(&workspace, "App").unwrap(),
+    };
+    let play = Play::new(&workspace, &subject, &Surroundings::default()).unwrap();
+    Stage::of(play).unwrap()
 }
 
+/// A stage that is asked and answers with text, as a program that is running does it.
+struct Far(Stage);
+
+impl Program for Far {
+    fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
+        let sent = |json: Json| Json::parse(&json.to_string()).expect("it is JSON");
+        let question = Question::read(&sent(question.json())).map_err(Lost::Broken)?;
+        let answer = self.0.ask(&question)?;
+        let (json, pixels) = answer.json();
+        let pixels = pixels.to_vec();
+        Moment::read(&sent(json), pixels).map_err(Lost::Broken)
+    }
+}
+
+fn far(text: &str) -> Attempt<Far> {
+    let mut stage = stage(text);
+    stage.begin_try();
+    let around = Some(Surroundings::default());
+    Attempt::with(Far(stage), None, ALL, around).unwrap()
+}
+
+/// Tries a program on a stage, and once more from far away. The answer is the same.
 fn tried(text: &str, actions: &str) -> Tried {
-    let mut attempt = attempt(text);
-    attempt.act_all(&Steps::read(actions).unwrap(), true);
-    attempt.end()
+    let steps = Steps::read(actions).unwrap();
+    let (mut near, mut far) = (Attempt::on(stage(text)), far(text));
+    near.act_all(&steps, true);
+    far.act_all(&steps, true);
+    let (near, far) = (near.end(), far.end());
+    assert_eq!(far.json().to_string(), near.json().to_string());
+    assert_eq!(far.text(Default::default()), near.text(Default::default()));
+    near
 }
 
 /// The lines about states after one click on "Go".
@@ -134,14 +169,19 @@ component App {
 
 #[test]
 fn a_film() {
-    let mut attempt =
-        attempt("component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\n");
+    let text = "component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\n";
+    let mut attempt = Attempt::on(stage(text));
     let steps = Steps::read("click \"Go\"; click \"Go\"").unwrap();
-    attempt.begin_film(&steps, None);
+    attempt.begin_film(&steps, None).unwrap();
     attempt.act_all(&steps, false);
     let mut film = attempt.end_film().unwrap();
     assert_eq!(film.count(), 3);
     let sheet = film.sheet();
+    let mut far = far(text);
+    far.begin_film(&steps, None).unwrap();
+    far.act_all(&steps, false);
+    let same = far.end_film().unwrap().sheet();
+    assert!(same.pixels == sheet.pixels && same.places == sheet.places);
     assert_eq!(sheet.places.len(), 3);
     let sizes = [0, 1, 2].map(|at| {
         (
@@ -175,13 +215,8 @@ app Two {
   window Sound(width: 300px, height: 100px) { Second() }
 }
 ";
-    let mut workspace = Workspace::in_memory("app");
-    workspace.set_modules(&[("a.mos", text)]);
-    let around = Surroundings::default();
-    let mut attempt = Attempt::begin(&workspace, &Subject::App(None), &around).unwrap();
     let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
-    attempt.act_all(&Steps::read(steps).unwrap(), false);
-    let tried = attempt.end();
+    let tried = tried(text, steps);
     let windows: Vec<_> = tried
         .steps
         .iter()

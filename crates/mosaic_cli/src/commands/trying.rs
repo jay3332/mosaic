@@ -4,7 +4,7 @@ use std::io::{self, Read};
 use std::path::PathBuf;
 
 use mosaic_tools::stage::{self, Attempt, File, Picture, Steps};
-use mosaic_tools::{Exit, Failure, files, format};
+use mosaic_tools::{Exit, Failure, files, format, live};
 
 use super::render::{self, Out, file_name};
 use super::seeing;
@@ -66,27 +66,26 @@ pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
                 };
                 let number = steps.len();
                 let name = file_name([&label[..]].into_iter()) + ".png";
-                save(
-                    folder.join(name),
-                    &attempt.picture(scale),
-                    number,
-                    &mut files,
-                )
+                let picture = attempt.picture(scale).map_err(live::failure)?;
+                save(folder.join(name), &picture, number, &mut files)
             };
             take(&mut attempt)?;
             attempt.act_each(&steps, goes_on, &mut take)?;
         }
         out => {
             if each {
-                attempt.begin_film(&steps, scale);
+                attempt.begin_film(&steps, scale).map_err(live::failure)?;
             }
             attempt.act_all(&steps, goes_on);
             if call.has("render") || out.is_some() {
                 let (picture, first) = match attempt.end_film() {
                     Some(mut film) => (film.sheet(), 0),
-                    None => (attempt.picture(scale), attempt.tried().steps.len()),
+                    None => {
+                        let picture = attempt.picture(scale).map_err(live::failure)?;
+                        (picture, attempt.tried().steps.len())
+                    }
                 };
-                let name = file_name([&attempt.stage().name()[..], "tried"].into_iter()) + ".png";
+                let name = file_name([&attempt.tried().name[..], "tried"].into_iter()) + ".png";
                 let path = match out {
                     Some(Out::File(path)) => path,
                     Some(Out::Folder(folder)) => folder.join(name),
