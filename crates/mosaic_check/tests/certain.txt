@@ -6,6 +6,7 @@ assign.mutating: make `…` a `…`
 assign.target: make `…` a `…`
 async.no_wait: remove `…`
 async.no_wait: write `…`, it goes on by itself
+async.operand: call the lambda, which starts it
 async.operand: remove `…`
 background.effect: do it here, without `…`
 budget.form: turn it around
