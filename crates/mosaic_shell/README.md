@@ -90,7 +90,8 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 
 ## What was tested where
 
-`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub.
+`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub. GNOME and KDE are the exception: until the workflow installs them,
+their tests have only run by hand, in a container with Ubuntu 24.04, whose versions are GNOME 46.0 and KWin 5.27.11. The newer ones came from NixOS.
 
 | | |
 | --- | --- |
@@ -129,8 +130,8 @@ lines list the environment variables that make it run by itself, and its keys.
 
 ### Running the tests
 
-`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass. They start their own display servers and message buses and leave the
-desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
+`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass, or fail on Linux with `MOSAIC_ALL_TESTS=1`. They start their own
+display servers and message buses and leave the desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
 permission to control the computer (System Settings, Privacy & Security, Accessibility) and to record the screen, or most tests are skipped. With
 `MOSAIC_SCREEN=folder` they leave pictures there.
 
@@ -219,6 +220,7 @@ go back to: then the program closes its window.
 | Phones | One window. Its size, limits, maximizing, focus and moving do nothing. `Suspended` means that the surface goes away, `Resumed` that it is back. |
 | iOS | Keys that type arrive as text and as `Process` keys without a character, because the system's keyboards decide what they mean. Files that are dropped are copies. `quit` ends the process, which users take for a crash. |
 | Android | Files that are chosen, dropped or opened are copies in the cache; a saved file is copied to its place when the program closes it. No folders can be chosen, the answer is empty. |
+| Snap | Files that are dropped into a strict one may arrive with paths that it can't open. It is not taken for a sandbox as Flatpak is, where the portal gives other paths. Nobody has tried it. |
 | AT-SPI | Text, value, selection, actions and components, but not the interfaces for documents, links and pictures. |
 
 ## Maintenance
