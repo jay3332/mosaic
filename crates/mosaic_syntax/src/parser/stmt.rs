@@ -802,6 +802,11 @@ impl Parser<'_> {
         {
             return;
         }
+        // What is wrong inside could mean something else without them.
+        let mut found = self.diagnostics.iter().rev().take(16);
+        if found.any(|d| d.is_error() && d.span.start >= first.end && d.span.end <= last.start) {
+            return;
+        }
         let glued = open > 0 && self.tokens[open - 1].span.end == first.start;
         let edits = vec![
             self.edit(first.start, first.end, if glued { " " } else { "" }),
