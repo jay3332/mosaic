@@ -289,7 +289,8 @@ fn without_a_terminal() {
 fn a_scene_in_a_terminal() {
     let program = "import scene3d.{Mesh, Scene3D}\n\ncomponent Ball {\n  Scene3D(\"A ball\") { Mesh(.sphere(1)) }\n}\n";
     let folder = Folder::new(&[("ball.mos", program)]);
-    let ran = folder.run(&["run", "ball.mos"]);
+    let run = ["run", "ball.mos", "--target", "terminal"];
+    let ran = folder.run(&run);
     assert_eq!(ran.code, Some(1));
     assert_eq!(ran.out, "");
     let message = "programs in a terminal can't show things in space yet";
@@ -302,7 +303,7 @@ fn a_scene_in_a_terminal() {
         "consume system\n  if system.platform() == \"terminal\" {{ \"No ball here\" }} else {{ {scene} }}"
     );
     folder.write("ball.mos", program.replace(scene, &either));
-    let ran = folder.run(&["run", "ball.mos"]);
+    let ran = folder.run(&run);
     assert_eq!(ran.code, Some(0), "{}", ran.err);
     assert!(ran.out.contains("No ball here"), "{}", ran.out);
 }
