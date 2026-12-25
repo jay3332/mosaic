@@ -21,9 +21,10 @@
 //!   first one that does. If one stops there, the processor computes this item again and says why. Kernels with floating-point numbers run on a card
 //!   only after [`Kernel::nearly`], because there `float` has 32 bits. If one of these stops only there, the processor computes everything, and this
 //!   kernel from then on.
-//! - **Where.** The first items of a new kernel show what it costs on the processor. If it could be worth it, the rest goes to the card, which
-//!   shows the cost there, and from then on the faster one is taken. That depends on the number of items, and on where the lists are.
-//!   [`Compute::memory`] is for remembering it until the program runs again.
+//! - **Where.** The first items of a new kernel show what it costs on the processor. The card gets it when it could have saved as much as preparing it and
+//!   a try there cost, and shows the cost there. From then on the faster place is taken, which depends on the number of items and on where the lists are,
+//!   and the other one gets a try now and then. No single measurement counts, because a computer may be busy with something else at that moment. So a
+//!   program never loses more with a card than the card could have saved. [`Compute::memory`] is for remembering it until the program runs again.
 //! - **Long items.** While a card computes one item, it does nothing else, and the screen stands still. So its loops have a limit for each item. If one needs
 //!   more, the processor computes all of them, and this kernel from then on.
 //! - **Data** goes to the card once, and results stay there until somebody reads them.
@@ -55,7 +56,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use card::{Buffer, Card, Program, Trouble};
-use costs::Costs;
+use costs::{Costs, PREPARING};
 use data::{Node, State, Trash, Waste};
 use pace::Pace;
 
@@ -246,6 +247,8 @@ pub struct Compute {
     generation: u64,
     /// Kernels on the card and how fast it is with them, and those that it doesn't take.
     programs: Vec<(u64, Result<Program, Trouble>, Pace)>,
+    /// How long it probably takes to prepare one, in nanoseconds: as long as the last one took.
+    preparing: f64,
     costs: Costs,
     /// Costs that were remembered, and for which card.
     remembered: Option<(String, Costs)>,
@@ -265,7 +268,8 @@ impl Default for Compute {
 const MOST_LOSSES: u32 = 3;
 
 impl Compute {
-    /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it.
+    /// Uses the graphics card of this computer, if there is one. It is only looked for when a kernel could need it. A driver that computes on
+    /// the processor, such as llvmpipe, is only used if [`only`](Self::only) asks for a card.
     ///
     /// For OpenGL there is [`Compute::with_opengl`], since that needs a context.
     pub fn new() -> Self {
@@ -320,6 +324,7 @@ impl Compute {
             tries: MOST_LOSSES,
             generation: 0,
             programs: Vec::new(),
+            preparing: PREPARING,
             costs: Costs::default(),
             remembered: None,
             threads: processor::threads(),
@@ -329,7 +334,8 @@ impl Compute {
         }
     }
 
-    /// Computes everything in one place, whatever is faster. What can't run on a card still runs on the processor. For tests.
+    /// Computes everything in one place, whatever is faster, also on a card that is only software. What can't run on a card still runs on the processor.
+    /// For tests.
     pub fn only(&mut self, place: Option<Place>) {
         self.only = place;
     }
@@ -545,7 +551,11 @@ impl Compute {
         if let Some((_, known, _)) = programs.find(|(key, ..)| *key == kernel.key) {
             return known.clone();
         }
+        let before = clock();
         let made = self.card()?.program(&kernel.shader);
+        if made.is_ok() {
+            self.preparing = (clock() - before).min(PREPARING);
+        }
         if !matches!(made, Err(Trouble::Lost(_))) {
             let pace = Pace::default();
             self.programs.push((kernel.key, made.clone(), pace));

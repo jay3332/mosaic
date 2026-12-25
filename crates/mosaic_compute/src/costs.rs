@@ -1,28 +1,86 @@
-//! What kernels cost here and there, which is measured while they run.
+//! What kernels cost here and there, which is measured while they run, and where they run because of that.
+//!
+//! Two things can go wrong. A computer is busy with other things now and then, and a kernel seems to take much longer than it does. So nothing is known
+//! after one measurement. And only the place that is used is measured, so that a wrong cost of the other one would stay forever. So the other place gets a
+//! try now and then. That may be for nothing, just as preparing a kernel for a card may be. So it waits until the other place could have saved as much.
+//! Then a program never loses more with a card than the card could have saved.
+
+use crate::pace::{GLANCE, PIECE};
+use crate::processor::WORTH_THREADS;
 
 /// Bringing words to a card or back costs about this much, in nanoseconds per word. It is a copy in memory on some computers and goes
 /// through a bus on others, which is about as fast.
 const COPY: f64 = 0.4;
 /// Starting threads and waiting for them, in nanoseconds.
 const START: f64 = 60_000.0;
-/// What a card has to save each time to get a kernel for the first time, in nanoseconds. Preparing one takes 2 to 30 ms, but a card that
-/// never gets it may be several times faster without anybody finding out.
-const SAVED: f64 = 25_000.0;
+/// The longest that it took to find a card and to prepare a kernel for it, in nanoseconds. If the driver has kept the kernel, it takes 2 to 3 ms.
+pub(crate) const PREPARING: f64 = 30_000_000.0;
+/// What a try of the other place costs at most, in nanoseconds: after two pieces it is clear how fast a card is.
+const TRY: f64 = 2.0 * PIECE;
+/// Each time that a try was for nothing, or showed what was known, the next one has to wait twice as long, but not longer after so many. Then tries take
+/// at most a 64th of what the other place could have saved.
+const SURE: u32 = 6;
 
-/// What is known about a kernel. All of it is in nanoseconds per item, and 0 as long as it isn't known.
+/// A time that is measured again and again, in nanoseconds.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub(crate) struct Time {
+    /// What is known, or 0 after fewer than two measurements.
+    pub known: f64,
+    /// The last measurement.
+    last: f64,
+}
+
+impl Time {
+    pub fn new(known: f64) -> Self {
+        Self { known, last: known }
+    }
+
+    /// Something else may have made a measurement too long, but hardly two in a row. So the least of the last two counts, which this gives.
+    pub fn learn(&mut self, now: f64) -> f64 {
+        if !now.is_finite() || now <= 0.0 {
+            return 0.0;
+        }
+        let least = now.min(std::mem::replace(&mut self.last, now));
+        learn(&mut self.known, least);
+        least
+    }
+
+    /// It is clear that it isn't longer than this.
+    pub fn at_most(&mut self, most: f64) {
+        self.known = self.known.min(most);
+        self.last = self.last.min(most);
+    }
+
+    /// What is known, or the only measurement: that is better than none, but may be much too long.
+    pub fn guess(&self) -> f64 {
+        if self.known > 0.0 {
+            self.known
+        } else {
+            self.last
+        }
+    }
+}
+
+/// What is known about a kernel, for each item. All of it is 0 as long as nobody knows.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct Cost {
     /// On one thread.
-    pub one: f64,
+    pub one: Time,
     /// On all threads.
-    pub many: f64,
+    pub many: Time,
     /// On the card, besides the time that it works however few items there are.
-    pub card: f64,
+    pub card: Time,
+    /// Items and their nanoseconds on one thread and on all, as long as these are too few for a measurement.
+    seen: [(f64, f64); 2],
+    /// How many nanoseconds the card could have saved at most since it was tried, and the processor since it was looked at.
+    pub saved: [f64; 2],
+    /// How many of these were for nothing or showed what was known.
+    tries: u32,
 }
 
 /// Puts a new measurement into an old one. Computers are sometimes busy with other things, so that something seems to take longer than it
 /// does, but never shorter. So better results count at once, and worse ones slowly.
-pub(crate) fn learn(known: &mut f64, now: f64) {
+fn learn(known: &mut f64, now: f64) {
     if !now.is_finite() || now <= 0.0 {
         return;
     }
@@ -44,35 +102,137 @@ pub(crate) struct Load {
     pub to_processor: usize,
 }
 
+/// Where a list is computed.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Choice {
+    /// Here, where the card could save so many nanoseconds at most. They belong into [`Cost::saved`] when the list is done.
+    Here(f64),
+    /// On the card, until what is left takes longer there than this, which is what the processor needs for everything.
+    Card(f64),
+}
+
 impl Cost {
+    /// What was known when the program ran before, or 0 for what wasn't. That may have been long ago, so it counts like one measurement.
+    pub fn remembered(one: f64, many: f64, card: f64) -> Self {
+        let [one, many, card] = [one, many, card].map(Time::new);
+        Self {
+            one,
+            many,
+            card,
+            tries: if card.known > 0.0 { SURE / 2 } else { 0 },
+            ..Self::default()
+        }
+    }
+
     /// How long the processor takes, in nanoseconds.
     pub fn processor(&self, items: usize, threads: usize) -> f64 {
         let items = items as f64;
-        let one = items * self.one;
-        if threads < 2 || one < crate::processor::WORTH_THREADS {
+        let one = items * self.one.known;
+        if threads < 2 || one < WORTH_THREADS {
             return one;
         }
-        let many = if self.many == 0.0 {
-            self.one / threads as f64
-        } else {
-            self.many
-        };
-        one.min(START + items * many)
+        START + items * self.on_all(threads)
     }
 
-    /// Whether the card is faster. `latency` is its shortest way there and back, and `start` the time that it works however few items there are, or
-    /// 0. If nothing is known about the card, it gets a chance as soon as it could be.
-    pub fn is_for_card(&self, load: &Load, latency: f64, start: f64, threads: usize) -> bool {
+    /// Whether it was measured how long the processor takes for so many items, where it computes them: on one thread or on all.
+    pub fn is_measured(&self, items: usize, threads: usize) -> bool {
+        let one = self.one.known;
+        let is_short = one * (items as f64) < WORTH_THREADS;
+        one > 0.0 && (self.many.known > 0.0 || threads < 2 || is_short)
+    }
+
+    /// Nanoseconds for each item on all threads. If nobody knows, the best that is possible, so that it gets known.
+    pub fn on_all(&self, threads: usize) -> f64 {
+        if self.many.known == 0.0 {
+            self.one.known / threads as f64
+        } else {
+            self.many.known
+        }
+    }
+
+    /// The processor needed a time for some items. Short times are added up, because many clocks are too coarse for them.
+    pub fn here(&mut self, items: usize, threads: usize, time: f64) {
+        let (which, start) = if threads > 1 { (1, START) } else { (0, 0.0) };
+        let seen = &mut self.seen[which];
+        seen.0 += items as f64;
+        seen.1 += (time - start).max(time / 2.0);
+        if seen.1 < GLANCE / 2.0 {
+            return;
+        }
+        let each = seen.1 / seen.0;
+        *seen = (0.0, 0.0);
+        if threads == 1 {
+            self.one.learn(each);
+            return;
+        }
+        self.many.learn(each);
+        if self.one.known > 0.0 && self.many.known > 0.0 {
+            // On all threads nobody measures what one takes, but it is between these two.
+            let most = self.many.known * threads as f64;
+            self.one.known = self.one.known.clamp(self.many.known, most);
+        }
+    }
+
+    /// The card needed a time between these two for each item.
+    pub fn there(&mut self, least: f64, most: f64) {
+        // What is between them is as good as what was known.
+        self.card.learn(self.card.guess().max(least).min(most));
+    }
+
+    /// Where a list is computed, for which the processor needs a time if its arguments are here. `latency` is the shortest way to the card and back,
+    /// `start` the time that it works however few items there are, and `preparing` how long it takes until it has the kernel, or 0 if it has it.
+    pub fn choose(
+        &mut self,
+        load: &Load,
+        processor: f64,
+        latency: f64,
+        start: Time,
+        preparing: f64,
+    ) -> Choice {
         let back = if load.to_processor > 0 { latency } else { 0.0 };
-        let here = self.processor(load.items, threads) + back + load.to_processor as f64 * COPY;
+        let here = processor + back + load.to_processor as f64 * COPY;
         // The result only starts on its way when it is clear that no item stopped.
         let back = if load.from_card > 0 { latency } else { 0.0 };
-        // The way there and back leaves time for a little work.
-        let there = latency.max(start) + back + (load.to_card + load.from_card) as f64 * COPY;
-        if self.card == 0.0 && start == 0.0 {
-            return here > there + SAVED;
+        let ways = back + (load.to_card + load.from_card) as f64 * COPY;
+        // At best the items take the card no time beyond the least that it needs.
+        let saves = here - latency.max(start.known) - ways;
+        if saves <= 0.0 {
+            return Choice::Here(0.0);
         }
-        there + load.items as f64 * self.card < here
+        let (each, least) = (self.card.guess(), start.guess());
+        let there = latency.max(least) + ways + load.items as f64 * each;
+        // A card that has the kernel has shown how fast it is, even if that was too fast to be measured.
+        let is_known = each > 0.0 || preparing == 0.0;
+        let loss = if is_known {
+            (there - here).min(TRY)
+        } else {
+            TRY
+        };
+        // The more often something was confirmed, the longer it takes until the next try.
+        let times = f64::from(1u32 << self.tries.min(SURE));
+        if loss <= 0.0 && preparing == 0.0 {
+            if load.to_processor == 0 && self.saved[1] >= times * TRY {
+                // The first items of this list show again what the processor needs, which takes a small part of a millisecond.
+                (self.one, self.many, self.seen) =
+                    (Time::default(), Time::default(), [(0.0, 0.0); 2]);
+                (self.saved[1], self.tries) = (0.0, self.tries + 1);
+                return Choice::Here(0.0);
+            }
+            // At best the processor would have needed no time.
+            self.saved[1] += there;
+            return Choice::Card(here);
+        }
+        let price = if loss <= 0.0 {
+            preparing
+        } else {
+            times * (preparing + loss)
+        };
+        if self.saved[0] + saves < price {
+            return Choice::Here(saves);
+        }
+        self.saved[0] = 0.0;
+        self.tries += u32::from(loss > 0.0);
+        Choice::Card(here)
     }
 }
 
@@ -118,7 +278,7 @@ impl Costs {
                 .map(|part| part as f64 / 1000.0)
                 .collect();
             if let [one, many, card] = numbers[..] {
-                all.set(key, Cost { one, many, card });
+                all.set(key, Cost::remembered(one, many, card));
             }
         }
         all
@@ -128,7 +288,7 @@ impl Costs {
         let mut out = String::new();
         for (key, cost) in &self.0 {
             out.push_str(&hex(*key));
-            for part in [cost.one, cost.many, cost.card] {
+            for part in [cost.one, cost.many, cost.card].map(|time| time.known) {
                 out.push(' ');
                 // 0 means that it isn't known, so what is known is at least 1.
                 let least = u64::from(part > 0.0);
@@ -167,28 +327,28 @@ mod tests {
     #[test]
     fn costs_survive_a_text() {
         let mut costs = Costs::default();
-        let cost = Cost {
-            one: 12.5,
-            many: 1.25,
-            card: 0.031,
-        };
+        let cost = Cost::remembered(12.5, 1.25, 0.031);
         costs.set(key(&["a", "b"]), cost);
         costs.set(7, Cost::default());
-        assert_eq!(Costs::read(&costs.write()), costs);
+        let read = Costs::read(&costs.write());
+        assert_eq!(read.write(), costs.write());
+        let read = read.get(key(&["a", "b"]));
+        let known = [read.one, read.many, read.card].map(|time| time.known);
+        assert_eq!(known, [12.5, 1.25, 0.031]);
         assert_ne!(key(&["a", "b"]), key(&["ab", ""]));
         // What takes hardly any time is still known.
         costs.set(
             8,
             Cost {
-                card: 0.0001,
+                card: Time::new(0.0001),
                 ..cost
             },
         );
-        assert_eq!(Costs::read(&costs.write()).get(8).card, 0.001);
+        assert_eq!(Costs::read(&costs.write()).get(8).card.known, 0.001);
         let odd = "nonsense\n0000000000000009 1 2\n00000000000000a0 1000 -5 3\n0000000000000008 1000 2000 3000";
         let read = Costs::read(odd);
         assert_eq!(read.0.len(), 1);
-        assert_eq!(read.get(8).card, 3.0);
+        assert_eq!(read.get(8).card.known, 3.0);
         for i in 0..2000 {
             costs.set(i, cost);
         }
@@ -204,32 +364,39 @@ mod tests {
         }
     }
 
+    /// Where a list is computed if all costs are known for good.
+    fn is_for_card(cost: Cost, load: &Load, latency: f64, threads: usize) -> bool {
+        let mut cost = Cost {
+            tries: SURE,
+            ..cost
+        };
+        let time = cost.processor(load.items, threads);
+        let choice = cost.choose(load, time, latency, Time::default(), 0.0);
+        matches!(choice, Choice::Card(_))
+    }
+
     #[test]
     fn long_lists_are_for_the_card() {
-        let cost = Cost {
-            one: 100.0,
-            many: 12.0,
-            card: 1.0,
-        };
-        let is_for_card = |items: usize| {
+        let cost = Cost::remembered(100.0, 12.0, 1.0);
+        let sent = |items: usize| {
             let load = Load {
                 items,
                 to_card: items,
                 from_card: items,
                 to_processor: 0,
             };
-            cost.is_for_card(&load, 200_000.0, 0.0, 8)
+            is_for_card(cost, &load, 200_000.0, 8)
         };
-        assert!(!is_for_card(1000) && is_for_card(1_000_000));
-        let least = (1..1_000_000).find(|n| is_for_card(*n)).unwrap();
-        assert!((least..least + 1000).all(is_for_card));
+        assert!(!sent(1000) && sent(1_000_000));
+        let least = (1..1_000_000).find(|n| sent(*n)).unwrap();
+        assert!((least..least + 1000).all(sent));
         // What is there already stays there earlier.
         let there = Load {
             items: least / 2,
             to_processor: least / 2,
             ..Load::default()
         };
-        assert!(!is_for_card(least / 2) && cost.is_for_card(&there, 200_000.0, 0.0, 8));
+        assert!(!sent(least / 2) && is_for_card(cost, &there, 200_000.0, 8));
     }
 
     /// A kernel, how many lists it has, what is known about it (nanoseconds per item on one thread, on all, and on the card), and
@@ -294,7 +461,7 @@ mod tests {
         ]),
     ];
 
-    /// In everything that was measured, the choice is at most about twice as slow as the best one.
+    /// In everything that was measured, the choice is at most about twice as slow as the best one, once the costs are known.
     #[test]
     fn the_choice_is_never_far_from_the_best() {
         let mut worst = (0.0, String::new());
@@ -313,22 +480,18 @@ mod tests {
                 };
                 let read = processor[i] + lists as f64 * reading[i];
                 let choices = [(sent, processor[i], both[i]), (there, read, stays[i])];
-                // A card that is known, and one that has never run the kernel.
-                for card in [card, 0.0] {
-                    let cost = Cost { one, many, card };
-                    let is_small =
-                        cost.processor(items, 12) < crate::processor::WORTH_THREADS / 2.0;
-                    for (load, on_processor, on_card) in &choices {
-                        if is_small && (load.to_processor == 0 || cost.card == 0.0) {
-                            // Nobody asks for so little if it is here, or prepares a kernel for it.
-                            continue;
-                        }
-                        let is_for_card = cost.is_for_card(load, 10_500.0, 0.0, 12);
-                        let time = if is_for_card { on_card } else { on_processor };
-                        let times = time / on_card.min(*on_processor);
-                        if times > worst.0 {
-                            worst = (times, format!("{name}, {cost:?}, {load:?}"));
-                        }
+                let cost = Cost::remembered(one, many, card);
+                let is_small = cost.processor(items, 12) < WORTH_THREADS / 2.0;
+                for (load, on_processor, on_card) in &choices {
+                    if is_small && load.to_processor == 0 {
+                        // Nobody asks for so little if it is here.
+                        continue;
+                    }
+                    let is_there = is_for_card(cost, load, 10_500.0, 12);
+                    let time = if is_there { on_card } else { on_processor };
+                    let times = time / on_card.min(*on_processor);
+                    if times > worst.0 {
+                        worst = (times, format!("{name}, {cost:?}, {load:?}"));
                     }
                 }
             }
@@ -345,5 +508,97 @@ mod tests {
         learn(&mut known, 9.0);
         learn(&mut known, f64::NAN);
         assert_eq!(known, 9.0);
+    }
+
+    /// Whenever something else comes in between: nothing is known after one measurement, and later it changes nothing.
+    #[test]
+    fn one_pause_is_never_believed() {
+        for pause in 0..200 {
+            // Lists of 5000 items: 2 µs on one thread, and 100 µs on all.
+            for (threads, time, each) in [(1, 2e3, 0.4), (12, START + 1e5, 20.0)] {
+                let mut cost = Cost::default();
+                for list in 0..200 {
+                    let more = if list == pause { 5e6 } else { 0.0 };
+                    cost.here(5000, threads, time + more);
+                    let known = if threads == 1 { cost.one } else { cost.many }.known;
+                    assert!(known == 0.0 || (known - each).abs() < 1e-9, "{known}");
+                }
+                let is_known = [cost.one, cost.many].map(|time| time.known > 0.0);
+                assert_eq!(is_known, [threads == 1, threads > 1]);
+            }
+            let mut cost = Cost::default();
+            for piece in 0..200 {
+                let time = if piece == pause { 1000.0 } else { 1.0 };
+                cost.there(time, time);
+                assert!([0.0, 1.0].contains(&cost.card.known), "{:?}", cost.card);
+                // What isn't sure isn't remembered.
+                let is_known = Costs(vec![(1, cost)]).write().ends_with(" 1000\n");
+                assert_eq!(is_known, piece > 0);
+            }
+        }
+    }
+
+    /// What was remembered is as good as one measurement: if it was too high, the next one corrects it.
+    #[test]
+    fn a_wrong_memory_is_corrected() {
+        let read = || Costs::read("0000000000000001 500000 90000 70000\n").get(1);
+        let mut cost = read();
+        cost.here(1000, 1, 6e6);
+        cost.here(10_000, 12, START + 10e6);
+        cost.there(2.0, 2.0);
+        let known = |cost: Cost| [cost.one, cost.many, cost.card].map(|time| time.known);
+        assert_eq!(known(cost), [500.0, 90.0, 2.0]);
+        cost = read();
+        cost.here(100_000, 1, 600e3);
+        cost.here(1_000_000, 12, START + 1e6);
+        // A larger piece didn't take longer than the smallest.
+        cost.there(0.0, 0.01);
+        assert_eq!(known(cost), [6.0, 1.0, 0.01]);
+    }
+
+    /// A card gets a kernel when it could have saved what that costs. If it is slower, it gets it more and more rarely.
+    #[test]
+    fn tries_are_paid_for_and_get_rare() {
+        let load = Load {
+            items: 10_000,
+            to_card: 10_000,
+            from_card: 10_000,
+            to_processor: 0,
+        };
+        // Milliseconds for a list there, if it takes one here.
+        for there in [0.5, 1.2, 3.0, 50.0] {
+            let mut cost = Cost::default();
+            let mut tries = Vec::new();
+            for list in 0..100_000 {
+                let (start, preparing) = if tries.is_empty() {
+                    (Time::default(), PREPARING)
+                } else {
+                    (Time::new(5e3), 0.0)
+                };
+                cost.one = Time::new(100.0);
+                match cost.choose(&load, 1e6, 1e4, start, preparing) {
+                    Choice::Card(limit) => {
+                        assert_eq!(limit, 1e6);
+                        tries.push(list);
+                        cost.there(there * 100.0, there * 100.0);
+                    }
+                    Choice::Here(saves) => cost.saved[0] += saves,
+                }
+            }
+            // Preparing and a try that fails are 42 ms.
+            assert!((42..46).contains(&tries[0]), "{there}: {}", tries[0]);
+            if there < 1.0 {
+                // The processor is looked at now and then.
+                let looks = 100_000 - tries[0] - tries.len();
+                assert!((60..80).contains(&looks), "{looks}");
+                continue;
+            }
+            let lost = |tries: usize| tries as f64 * (there - 1.0).min(12.0);
+            for (i, list) in tries.iter().enumerate().skip(1) {
+                assert!(lost(i) < *list as f64, "{there}: {tries:?}");
+            }
+            // All of it together is less than two hundredths of what the card could have saved.
+            assert!(lost(tries.len()) < 2000.0, "{there}: {tries:?}");
+        }
     }
 }

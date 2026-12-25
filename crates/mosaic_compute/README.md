@@ -17,9 +17,11 @@ let other = compute.over(&second, vec![Arg::Each(result)])?; // the result has s
 - **The result is that of the processor, or there is an error.** Kernels of integers give the same words on a card. If items stop there, the first one
   is computed again by the processor, which says why. Numbers with a point have 32 bits on a card and may round in another way, so kernels with them
   only go there after `Kernel::nearly`.
-- **The faster place.** The first items show what a kernel costs on the processor. If a card could be worth it, more of them show what it costs there,
-  with the way of the data in both directions. `memory` gives what was learned as a text, and `remember` takes it when the program runs again. It only
-  counts for the same card.
+- **The faster place.** The first items show what a kernel costs on the processor. The card gets it when it could have saved as much as finding the card,
+  preparing the kernel and a try that fails cost: 42 ms for the first kernel. The try shows what the kernel costs there, with the way of the data in both
+  directions, and from then on the faster place is taken. The other one gets another try when it could have saved as much as that costs, and more rarely
+  each time. No single measurement counts, because something else may have kept the computer busy at that moment. `memory` gives what was learned as a text,
+  and `remember` takes it when the program runs again. It only counts for the same card.
 - **Data moves once.** Lists go to the card when a kernel there needs them. Results stay until somebody reads them.
 - **The screen goes on.** Work is cut into pieces of about 6 ms, by the time that the card itself says. For a loop of 10,000 rounds, one call of `poll`
   gives a card two pieces of 6.0 ms (`speed poll`). A kernel begins with the smallest piece that there can be (64 items, or 2,048 with WebGL 2), whatever
@@ -38,7 +40,8 @@ let other = compute.over(&second, vec![Arg::Each(result)])?; // the result has s
 | Linux, Windows, Android | Compute shaders of OpenGL 4.3 or OpenGL ES 3.1, in a context that the program gives to `with_opengl`: that of `mosaic_gpu` has `make_current` and `find` for it | `opengl.rs` |
 | Browsers | WebGPU, or else WebGL 2 by painting into textures, with `web/compute.js` in the page | `web.rs` |
 
-Without any of these everything runs on the processor, with all threads. In browsers `wait` and `read` don't exist, because a card only goes on after the
+Without any of these everything runs on the processor, with all threads. A driver that computes on the processor, such as llvmpipe, is only used if
+`only(Some(Place::Card))` asks for a card, for tests. In browsers `wait` and `read` don't exist, because a card only goes on after the
 program has returned: `poll` and `poll_read` do.
 
 ## Numbers
@@ -75,13 +78,15 @@ For so many items the card is faster, if the lists are sent and the result is re
 - Sending a word takes 0.2 to 0.6 ns, and reading one 0.6. If the card sleeps, that is 1.5 to 3.3 and 1.7. After 17 ms without work, as between two pictures,
   the first answer takes 0.2 to 0.6 ms. Reading 10 million words takes 5.5 ns for each, mostly for memory that is new to the program.
 - **What the crate chooses** takes at most 2.2 times as long as the best in all of these runs, if it knows what a kernel costs. A test of `costs.rs` watches that.
-  But it learns the costs while the kernel runs, and a pause of the system at the wrong moment makes one too high. In one of the three runs that sent one addition
-  to the card from 2,000 items on, where it took 0.044 ms instead of 0.0029. Results stay right, only the place is wrong.
+  It learns the costs while the kernel runs, and two properties are tested with a made-up card and clock (`tests.rs`): a program never loses more with a card
+  than the card could have saved until then, and a pause of the system, at whatever moment, costs at most two tries (24 ms) besides itself. Results never
+  depend on the place.
+- A kernel has one cost for each item, whatever numbers it gets. If an item takes much longer with some of them, such as a count of rounds, the crate chooses
+  as for the cheaper one of the last two lists: then it may keep a list here that would be faster on the card.
 - If the lists are here and the processor needs less than 0.2 ms, the crate doesn't ask. With an awake card, sending such a kernel would be up to 3.9 times faster.
-  A kernel whose lists never take longer than about 0.65 ms isn't measured, and always runs on one thread. Short lists that are only on the card are computed
-  there, for the first time as soon as one run saves 25 µs.
-- The first run of a kernel on a card takes 2 to 3 ms if the driver has kept it, and 7 to 31 if not (`speed start`), on the thread that asks. The crate doesn't count
-  that when it chooses, so a kernel that runs only a few times can be slower with a card.
+- The first run of a kernel on a card takes 2 to 3 ms if the driver has kept it, and 7 to 31 if not (`speed start`), on the thread that asks. Until the card could
+  have saved that and what a try costs, the kernel stays on the processor, so one that has little to do in all doesn't get there. Before the first kernel, the
+  crate expects 30 ms, and then what the last one took.
 
 ## Size
 
