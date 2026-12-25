@@ -588,7 +588,7 @@ layout StepTitles(gap: px) {
 /// With `tiles: true`, days, hours, minutes and seconds stand beside each other, for the opening of a shop or the start of a journey.
 ///
 /// Assistive technology reads how much is left when somebody goes there, and by itself says only a few marks: an hour, ten minutes, one
-/// minute, the last ten seconds, and the end. For a timer that can be paused, count yourself, as `examples/pomodoro.mos` does.
+/// minute, the last ten seconds, and the end. For a timer that can be paused, keep the time that is left in a `state` of your own, and count it down with `clock`.
 export component Countdown {
   /// What the time is for, for assistive technology: "The sale ends".
   property label: string = ""
