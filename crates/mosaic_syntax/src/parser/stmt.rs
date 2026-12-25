@@ -707,6 +707,7 @@ impl Parser<'_> {
         if self.at(T::Ident) && self.word() == "of" {
             self.foreign_of();
         } else {
+            self.type_in_pattern(T::In);
             self.expect(T::In);
         }
         self.for_rest(start, pattern)

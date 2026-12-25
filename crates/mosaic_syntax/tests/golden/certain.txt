@@ -2008,3 +2008,43 @@ func short(name: str) { print("Hello, $name") }
     fix (Likely): separate the statements
 4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
     fix (Likely): separate the statements
+
+=== types of names in patterns
+func f(n: int?) {
+  if let x: int = n { print("$x") }
+  for y: int in 0..<3 { print("$y") }
+  while let z: List<int> = n { print("$z") }
+}
+---
+2:11 error syntax.type at `: int`: a name in a pattern has the type of what it stands for, so none is written
+    fix (Likely): remove the type
+3:8 error syntax.type at `: int`: a name in a pattern has the type of what it stands for, so none is written
+    fix (Likely): remove the type
+4:14 error syntax.type at `: List<int>`: a name in a pattern has the type of what it stands for, so none is written
+    fix (Likely): remove the type
+
+=== names of parts in patterns, and `:=` in a condition
+func f(x: F, a: int?) -> int {
+  if let b := a { return b }
+  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+}
+---
+2:12 error syntax.operator at `:=`: `:=` is written `=` here
+    fix (Certain): write `=`
+3:30 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:52 error syntax.pattern at `a:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:58 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+---
+func f(x: F, a: int?) -> int {
+  if let b = a { return b }
+  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+}
+3:30 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:52 error syntax.pattern at `a:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:58 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
