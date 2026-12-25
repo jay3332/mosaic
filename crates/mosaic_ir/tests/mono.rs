@@ -104,7 +104,7 @@ fn leaves_out_what_is_not_used() {
     };
     assert_eq!(names(&p), ["helper", "one"]);
     assert_eq!(p.comps.len(), 1);
-    assert_eq!(p.comps.raw[0].funcs.len(), 1);
+    assert_eq!(p.comps[CompId(0)].funcs.len(), 1);
     assert_eq!(p.globals.len(), 1);
     assert!(p.structs.is_empty());
 
@@ -133,8 +133,8 @@ fn leaves_out_what_is_not_used() {
     };
     let p = mono_with(program, &options).unwrap();
     assert_eq!(p.comps.len(), 1);
-    assert_eq!(p.comps.raw[0].path, "Hidden");
-    assert!(p.comps.raw[0].exported);
+    assert_eq!(p.comps[CompId(0)].path, "Hidden");
+    assert!(p.comps[CompId(0)].exported);
 }
 
 #[test]
@@ -403,7 +403,7 @@ fn rendering_a_generic_component() {
     });
     let p = mono(b.finish()).unwrap();
     assert_valid(&p, Stage::Mono);
-    assert_eq!(p.comps.raw[0].path, "Box<int>");
+    assert_eq!(p.comps[CompId(0)].path, "Box<int>");
 }
 
 /// Tests use `TestClock` in the place of the clock, also when they don't name it.

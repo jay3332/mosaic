@@ -82,7 +82,7 @@ impl Parser<'_> {
         Some(Stmt {
             span: self.span_from(start),
             kind: StmtKind::For {
-                pattern,
+                pattern: Box::new(pattern),
                 iter,
                 key: None,
                 body,
@@ -201,7 +201,7 @@ impl Parser<'_> {
         Stmt {
             span: self.span_from(start),
             kind: StmtKind::For {
-                pattern,
+                pattern: Box::new(pattern),
                 iter,
                 key: None,
                 body,

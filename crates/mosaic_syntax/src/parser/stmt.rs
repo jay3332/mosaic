@@ -656,8 +656,8 @@ impl Parser<'_> {
             span: self.span_from(start),
             kind: StmtKind::Let {
                 mutable,
-                pattern,
-                ty,
+                pattern: Box::new(pattern),
+                ty: ty.map(Box::new),
                 value,
                 or_else,
             },
@@ -722,9 +722,9 @@ impl Parser<'_> {
         Stmt {
             span: self.span_from(start),
             kind: StmtKind::For {
-                pattern,
+                pattern: Box::new(pattern),
                 iter,
-                key,
+                key: key.map(Box::new),
                 body,
             },
         }

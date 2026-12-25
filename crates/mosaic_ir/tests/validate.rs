@@ -112,8 +112,10 @@ fn types_of_operators() {
             T::VIEW,
         );
         let _ = ty;
-        f.program.comps.push(sample().program.comps.raw[1].clone());
-        f.program.comps.raw[0] = Builder::new().tap_component();
+        f.program
+            .comps
+            .push(sample().program.comps[CompId(1)].clone());
+        f.program.comps[CompId(0)] = Builder::new().tap_component();
         eq(view.clone(), view)
     });
 }
@@ -348,7 +350,7 @@ fn cells_and_scopes() {
             .iter()
             .position(|f| f.name == "Row.on_click")
             .unwrap();
-        s.program.funcs.raw[handler].body =
+        s.program.funcs[FuncId(handler as u32)].body =
             FuncBody::Expr(steps(vec![assign_cell(CellId(1), int(3))]));
         let _ = row;
     });
@@ -359,7 +361,7 @@ fn cells_and_scopes() {
             .iter()
             .position(|f| f.name == "load")
             .unwrap();
-        let task = s.program.funcs.raw[load].ret;
+        let task = s.program.funcs[FuncId(load as u32)].ret;
         let task = s.program.types.intern(Ty::Task(task));
         s.program.comps[s.row].watches.push(Watch {
             value: Code::constant(make(

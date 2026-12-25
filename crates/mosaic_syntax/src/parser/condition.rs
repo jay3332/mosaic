@@ -62,7 +62,7 @@ impl Parser<'_> {
             } else {
                 self.missing_expr()
             };
-            return ConditionPart::Let(pattern, value);
+            return ConditionPart::Let(Box::new(pattern), value);
         }
         let expr = self.expr_after(after);
         if self.at(T::Eq) && self.same_line() {
@@ -91,7 +91,7 @@ impl Parser<'_> {
     fn short_let(&mut self, pattern: crate::ast::Pattern) -> ConditionPart {
         let Some(name) = Self::bound_name(&pattern) else {
             self.expected("`=` and a value");
-            return ConditionPart::Let(pattern, self.missing_expr());
+            return ConditionPart::Let(Box::new(pattern), self.missing_expr());
         };
         let text = format!(" = {name}");
         let at = pattern.span.at_end();
@@ -112,7 +112,7 @@ impl Parser<'_> {
             span: at,
             kind: ExprKind::Name(name),
         };
-        ConditionPart::Let(pattern, value)
+        ConditionPart::Let(Box::new(pattern), value)
     }
 
     /// `if c { … } else { … }`, at `if`.

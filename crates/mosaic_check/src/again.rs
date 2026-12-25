@@ -36,9 +36,9 @@ impl Checker<'_> {
     /// stays.
     pub fn take_back(&mut self, before: Before, code: Span) {
         self.take_back_names(before, code);
-        let definitions = &mut self.index.definitions.raw;
-        let new = &definitions[before.definitions..];
-        if new.iter().all(|d| is_inside(d.span, code)) {
+        let definitions = &mut self.index.definitions;
+        let mut new = definitions.indices_from(before.definitions);
+        if new.all(|id| is_inside(definitions[id].span, code)) {
             definitions.truncate(before.definitions);
         }
     }

@@ -37,7 +37,7 @@ pub fn with_layer(source: &str) -> Program {
         }
     }
     let mut put = Put(from, to);
-    for func in &mut program.funcs.raw {
+    for func in &mut program.funcs {
         put.func(func);
     }
     program

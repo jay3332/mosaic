@@ -275,9 +275,7 @@ impl Checker<'_> {
 
     /// Whether the code of a module is checked.
     pub fn is_looked_at(&self, module: ModuleId) -> bool {
-        let file = self.modules[module].file;
-        let files = self.looked_at.as_ref();
-        files.is_none_or(|files| files.contains(&file))
+        self.modules[module].is_looked_at
     }
 
     /// Whether an editor asks what could stand in the place of this name.

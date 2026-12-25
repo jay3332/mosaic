@@ -37,9 +37,8 @@ pub(crate) fn needed(project: &Project, of: &Set<FileId>) -> Set<FileId> {
             finder.found.insert(file);
             continue;
         }
-        let last = path.rsplit('/').next().unwrap_or(path);
         let clashes = |own: &(PackageId, &str)| own.0 == entry.package && is_same(own.1, path);
-        if written.contains(&Symbol::new(last)) || own.iter().any(clashes) {
+        if written.contains(&entry.name) || own.iter().any(clashes) {
             finder.add(file);
         }
         for item in &project.tree(file).items {
@@ -89,6 +88,48 @@ pub(crate) fn needed(project: &Project, of: &Set<FileId>) -> Set<FileId> {
             return finder.found;
         }
     }
+}
+
+/// The files that import one of these files of the same package, which is where others see first what has changed in it.
+pub fn importers(project: &Project, of: &[FileId]) -> Vec<FileId> {
+    let is_own = |package: PackageId, import: &Import| {
+        let name = import.path.last().map(|part| part.name);
+        of.iter().any(|file| {
+            let entry = &project.files[FileIx(file.0)];
+            let path = without_ending(&entry.path).unwrap_or(&entry.path);
+            let parts = import.path.iter().map(|part| part.name.as_str());
+            entry.package == package && Some(entry.name) == name && parts.eq(path.split('/'))
+        })
+    };
+    let files = project.files().filter(|file| !of.contains(file));
+    let users = files.filter(|file| {
+        let package = project.package(*file);
+        !project.is_std(*file) && imports(project.tree(*file)).any(|i| is_own(package, i))
+    });
+    users.collect()
+}
+
+/// Whether nothing is different in a file but code, so that others see it as before.
+pub fn is_same_outside(before: &Project, after: &Project, file: FileId) -> bool {
+    let is_there = |project: &Project| project.files().any(|there| there == file);
+    is_there(before) == is_there(after) && outside(before, file) == outside(after, file)
+}
+
+/// The text of a file without the code in it.
+fn outside(project: &Project, file: FileId) -> Vec<&str> {
+    let text = &*project.sources.file(file).text;
+    let mut code = Vec::new();
+    for item in &project.tree(file).items {
+        code_of(item, &mut code);
+    }
+    let mut start = 0;
+    let mut parts = Vec::with_capacity(code.len() + 1);
+    for code in code {
+        parts.extend(text.get(start..code.start as usize));
+        start = code.end as usize;
+    }
+    parts.extend(text.get(start..));
+    parts
 }
 
 /// All names that are written in some files, with those in strings.
@@ -418,5 +459,37 @@ fn theme(entries: &[ThemeEntry], out: &mut Vec<Span>) {
             ThemeEntry::Token(token) if token.ty.is_some() => out.push(token.value.span),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn who_sees_a_change() {
+        let mut project = Project::new();
+        let app = project.add_package("app", "src/");
+        let whole = "export func twice(n: int) -> int = n + n\n";
+        let row = project.add_file(app, "cards/row.mos", whole);
+        let names = project.add_file(app, "a.mos", "import cards.row.{twice}\n");
+        let module = project.add_file(app, "b.mos", "import cards.row\n");
+        project.add_file(app, "row.mos", whole);
+        project.add_file(app, "c.mos", "import row.{twice}\n");
+        assert_eq!(importers(&project, &[row]), [names, module]);
+
+        let before = project.clone();
+        project.set_file(row, "export func twice(n: int) -> int = 2 * n\n");
+        assert!(is_same_outside(&before, &project, row));
+        for text in [
+            "",
+            "export func twice(n: float) -> int = n + n\n",
+            "const few = 2\nexport func twice(n: int) -> int = n + n\n",
+        ] {
+            project.set_file(row, text);
+            assert!(!is_same_outside(&before, &project, row), "{text}");
+        }
+        project.remove_file(row);
+        assert!(!is_same_outside(&before, &project, row));
     }
 }

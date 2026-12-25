@@ -87,7 +87,7 @@ pub(super) fn in_world(program: &Program, contexts: &[ContextId]) -> Program {
         counts: HashMap::new(),
     };
     write::walk_program(&mut marker, &mut world.program);
-    for comp in &mut world.program.comps.raw {
+    for comp in &mut world.program.comps {
         // Nobody needs them, and they are about things that only a proof knows.
         comp.specs.clear();
     }

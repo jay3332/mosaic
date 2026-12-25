@@ -100,7 +100,7 @@ impl Checker<'_> {
         let (types, made) = (speak.types, speak.made);
         program.app = app;
         program.types = types;
-        program.funcs.raw.extend(made.funcs);
+        program.funcs.extend(made.funcs);
         mosaic_ir::effects::compute(program);
         self.say_titles(&titles);
     }

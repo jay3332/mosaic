@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use mosaic_base::{Diagnostic, FileId, IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, IndexVec, Span, Symbol, Table};
 use mosaic_ir::{
     Code, CompId, ContextId, EnumId, Expr, ExprKind, ExternId, Func, FuncBody, FuncId, Global,
     GlobalId, OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable,
@@ -24,7 +24,7 @@ use crate::decl::{
 use crate::effects::Effect;
 use crate::externs::ExternInfo;
 use crate::finish::Broken;
-use crate::hash::{Map, Set};
+use crate::hash::{Map, Set, SharedMap};
 use crate::index::{DefinitionId, SemanticIndex};
 use crate::kernels::Kernels;
 use crate::lang::Lang;
@@ -141,7 +141,7 @@ pub(crate) struct Checker<'a> {
     /// What everything that views can call looks like from outside.
     pub views: Map<OtherId, Arc<ViewSig>>,
     /// Everything with instances, as in [`Program::comps`].
-    pub comps: IndexVec<CompId, CompInfo<'a>>,
+    pub comps: Table<CompId, CompInfo<'a>>,
     pub tokens: Tokens<'a>,
     pub themes: Themes<'a>,
     pub templates: Templates<'a>,
@@ -163,15 +163,15 @@ pub(crate) struct Checker<'a> {
     pub opaque_ids: Map<(OpaqueDeclId, Vec<TyId>), OpaqueId>,
     /// Conditions of refinement types, with the module that they are in.
     pub refined: IndexVec<mosaic_ir::RefinedId, Place<&'a ast::Alias>>,
-    pub funcs: IndexVec<FuncId, FuncInfo<'a>>,
-    pub globals: IndexVec<GlobalId, GlobalInfo<'a>>,
+    pub funcs: Table<FuncId, FuncInfo<'a>>,
+    pub globals: Table<GlobalId, GlobalInfo<'a>>,
 
     pub extends: IndexVec<ExtendId, Extend<'a>>,
-    pub members: IndexVec<MemberId, Member>,
+    pub members: Table<MemberId, Member>,
     /// Members by the head of the type and their name.
-    pub by_name: Map<(Head, Symbol), Vec<MemberId>>,
+    pub by_name: SharedMap<(Head, Symbol), Vec<MemberId>>,
     /// All members of a type, for suggestions and clashes.
-    pub by_head: Map<Head, Vec<MemberId>>,
+    pub by_head: SharedMap<Head, Vec<MemberId>>,
     /// Implementations of each trait, as places in [`Program::impls`].
     pub impls: Map<TraitId, Vec<u32>>,
     /// Bounds that type arguments must have, looked at when all implementations are known.
@@ -305,7 +305,7 @@ impl<'a> Checker<'a> {
             services: IndexVec::new(),
             others: IndexVec::new(),
             views: Map::default(),
-            comps: IndexVec::new(),
+            comps: Table::new(),
             tokens: Tokens::default(),
             themes: Themes::default(),
             templates: Templates::default(),
@@ -320,12 +320,12 @@ impl<'a> Checker<'a> {
             opaques: IndexVec::new(),
             opaque_ids: Map::default(),
             refined: IndexVec::new(),
-            funcs: IndexVec::new(),
-            globals: IndexVec::new(),
+            funcs: Table::new(),
+            globals: Table::new(),
             extends: IndexVec::new(),
-            members: IndexVec::new(),
-            by_name: Map::default(),
-            by_head: Map::default(),
+            members: Table::new(),
+            by_name: SharedMap::default(),
+            by_head: SharedMap::default(),
             impls: Map::default(),
             obligations: Vec::new(),
             impl_blocks: Vec::new(),
@@ -394,10 +394,8 @@ impl<'a> Checker<'a> {
         self.declare_theme_uses();
         self.bodies();
         self.theme_values();
-        self.used_code();
         self.component_bodies();
         self.apps_and_tests();
-        self.used_code();
         if self.is_stopped() {
             return None;
         }
@@ -408,6 +406,8 @@ impl<'a> Checker<'a> {
     /// Does the rest, which is about the whole program. `None` if it was stopped.
     pub fn finish(mut self) -> Option<Looked> {
         let steps: [fn(&mut Self); _] = [
+            // The library has no mistakes, so nobody has to wait for its code to hear about their own.
+            Self::used_code,
             Self::components_of_functions,
             Self::finish_themes,
             Self::finish_specs,

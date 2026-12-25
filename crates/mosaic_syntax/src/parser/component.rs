@@ -548,7 +548,7 @@ impl Parser<'_> {
                 if owner != Owner::Service {
                     self.need_body(&func);
                 }
-                let kind = MemberKind::Func(func);
+                let kind = MemberKind::Func(Box::new(func));
                 let mut member = self.finish_member(start, &mut docs, kind);
                 member.is_private = is_private;
                 out.push(member);

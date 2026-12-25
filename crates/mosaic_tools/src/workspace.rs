@@ -296,9 +296,20 @@ impl Workspace {
 
     /// The file at a place. Also finds `mosaic.toml` and files that can't be read, which aren't among the modules.
     pub fn file_at(&self, place: &Path) -> Option<FileId> {
+        self.known_file(&one_path(place))
+    }
+
+    /// The same if an editor has a text for it.
+    pub fn open_file_at(&self, place: &Path) -> Option<FileId> {
         let place = one_path(place);
-        let unsaved = self.unsaved.get(&place).copied();
-        unsaved.or_else(|| self.loaded.file_at(&place))
+        let is_open = self.texts.contains_key(&place);
+        is_open.then(|| self.known_file(&place))?
+    }
+
+    /// The file whose one absolute path this is.
+    fn known_file(&self, place: &Path) -> Option<FileId> {
+        let unsaved = self.unsaved.get(place).copied();
+        unsaved.or_else(|| self.loaded.file_at(place))
     }
 
     /// Whether a file belongs to the user, and not to the library or a repository of somebody else.
@@ -349,15 +360,20 @@ impl Workspace {
         }
     }
 
-    /// Whether an editor has a text for this file.
+    /// Whether an editor has a text for the file at a place.
     pub fn is_open_in_editor(&self, place: &Path) -> bool {
         self.texts.contains_key(&one_path(place))
     }
 
+    /// The same for a file of the project, whose place is known.
+    pub fn is_open(&self, file: FileId) -> bool {
+        let place = self.place(file);
+        place.is_some_and(|place| self.texts.contains_key(place))
+    }
+
     /// Puts a text in the place of the one in the project.
     fn put(&mut self, place: &Path, text: &Arc<str>) -> bool {
-        let known = self.loaded.file_at(place);
-        if let Some(file) = known.or_else(|| self.unsaved.get(place).copied()) {
+        if let Some(file) = self.known_file(place) {
             let is_translation = self.project().translations().any(|other| other == file);
             if !is_code_at(place) && !is_translation {
                 // `mosaic.toml` says which files there are, which is read from the disk.
@@ -427,7 +443,7 @@ impl Workspace {
         let new = &self.loaded.project;
         for file in new.files().chain(new.translations()) {
             let text = &self.loaded.project.sources().file(file).text;
-            if project.sources().file(file).text != *text {
+            if *project.sources().file(file).text != **text {
                 has_changed = true;
                 project.set_file(file, text.clone());
             }

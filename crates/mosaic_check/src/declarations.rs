@@ -565,7 +565,8 @@ impl<'a> Checker<'a> {
     fn member_names_differ(&mut self, wrong: &Set<ExtendId>) {
         self.built_in_names();
         let mut clashes: Vec<(MemberId, MemberId)> = Vec::new();
-        for ids in self.by_name.values() {
+        // A name without a new member is as it was.
+        for (_, ids) in self.by_name.changed() {
             if ids.len() < 2 {
                 continue;
             }
@@ -631,7 +632,7 @@ impl<'a> Checker<'a> {
     fn built_in_names(&mut self) {
         let mut wrong = Vec::new();
         for name in [sym().with, sym().name, sym().cases] {
-            for ((head, _), ids) in self.by_name.iter().filter(|((_, n), _)| *n == name) {
+            for ((head, _), ids) in self.by_name.changed().filter(|((_, n), _)| *n == name) {
                 let new = ids.iter().filter(|id| id.0 as usize >= self.known.members);
                 for id in new {
                     let member = self.members[*id];

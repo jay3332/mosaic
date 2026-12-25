@@ -89,7 +89,7 @@ pub(crate) fn resolve(program: &mut Program, keep_ids: bool) {
         .filter(|(_, f)| is_current(f))
         .map(|(id, _)| id.index())
         .collect();
-    let Some(ty) = (current.iter().next()).map(|f| program.funcs.raw[f].ret) else {
+    let Some(ty) = (current.iter().next()).map(|f| program.funcs[Idx::new(f)].ret) else {
         return;
     };
     let mut mentions = self::mentions(program, &current);

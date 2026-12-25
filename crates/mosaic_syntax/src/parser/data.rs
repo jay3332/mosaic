@@ -149,7 +149,7 @@ impl Parser<'_> {
             T::Func => {
                 let func = self.func(docs, modifiers);
                 self.need_body(&func);
-                Some(TypeMember::Func(func))
+                Some(TypeMember::Func(Box::new(func)))
             }
             T::Const => {
                 if modifiers.start.is_some() {

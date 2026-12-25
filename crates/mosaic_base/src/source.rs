@@ -1,7 +1,9 @@
 //! Source files and positions in them.
 
+use std::fmt;
+use std::ops::Deref;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// What the name of a file with code ends with. Both mean the same.
 pub const ENDINGS: [&str; 2] = [".mos", ".mosaic"];
@@ -97,59 +99,106 @@ pub struct LineCol {
     pub col: u32,
 }
 
+/// The text of a file. Copies share it.
+#[derive(Clone)]
+pub enum Text {
+    /// It is a part of this program, as the standard library is.
+    Fixed(&'static str),
+    /// It comes from elsewhere.
+    Read(Arc<str>),
+}
+
+impl Deref for Text {
+    type Target = str;
+    fn deref(&self) -> &str {
+        match self {
+            Self::Fixed(text) => text,
+            Self::Read(text) => text,
+        }
+    }
+}
+impl fmt::Debug for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&**self, f)
+    }
+}
+impl From<Arc<str>> for Text {
+    fn from(text: Arc<str>) -> Self {
+        Self::Read(text)
+    }
+}
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Self::Read(text.into())
+    }
+}
+impl From<&str> for Text {
+    fn from(text: &str) -> Self {
+        Self::Read(text.into())
+    }
+}
+impl From<Text> for Arc<str> {
+    fn from(text: Text) -> Self {
+        match text {
+            Text::Fixed(text) => text.into(),
+            Text::Read(text) => text,
+        }
+    }
+}
+
 /// One source file.
 #[derive(Debug, Clone)]
 pub struct SourceFile {
     /// Path as shown to people, relative to the package where possible.
     pub path: String,
     /// The whole text.
-    pub text: Arc<str>,
-    line_starts: Vec<u32>,
+    pub text: Text,
+    line_starts: OnceLock<Vec<u32>>,
 }
 
 impl SourceFile {
     /// Makes a file and indexes its lines.
-    pub fn new(path: impl Into<String>, text: impl Into<Arc<str>>) -> Self {
-        let text = text.into();
-        let mut line_starts = vec![0];
-        line_starts.extend(
-            text.bytes()
-                .enumerate()
-                .filter(|(_, b)| *b == b'\n')
-                .map(|(i, _)| i as u32 + 1),
-        );
+    pub fn new(path: impl Into<String>, text: impl Into<Text>) -> Self {
         Self {
             path: path.into(),
-            text,
-            line_starts,
+            text: text.into(),
+            line_starts: OnceLock::new(),
         }
+    }
+    fn line_starts(&self) -> &[u32] {
+        self.line_starts.get_or_init(|| {
+            let bytes = self.text.bytes().enumerate();
+            let breaks = bytes.filter(|(_, b)| *b == b'\n');
+            let mut starts = vec![0];
+            starts.extend(breaks.map(|(i, _)| i as u32 + 1));
+            starts.shrink_to_fit();
+            starts
+        })
     }
     /// Number of lines.
     pub fn line_count(&self) -> usize {
-        self.line_starts.len()
+        self.line_starts().len()
     }
     /// The zero-based line holding `offset`.
     pub fn line_index(&self, offset: u32) -> usize {
-        self.line_starts.partition_point(|s| *s <= offset) - 1
+        self.line_starts().partition_point(|s| *s <= offset) - 1
     }
     /// Byte offset where zero-based `line` starts.
     pub fn line_start(&self, line: usize) -> u32 {
-        self.line_starts[line]
+        self.line_starts()[line]
     }
     /// The text of zero-based `line`, without its line break.
     pub fn line_text(&self, line: usize) -> &str {
-        let start = self.line_starts[line] as usize;
-        let end = self
-            .line_starts
-            .get(line + 1)
-            .map_or(self.text.len(), |e| *e as usize);
+        let start = self.line_start(line) as usize;
+        let end = self.line_starts().get(line + 1);
+        let end = end.map_or(self.text.len(), |e| *e as usize);
         self.text[start..end].trim_end_matches(['\n', '\r'])
     }
     /// Line and column of `offset`.
     pub fn line_col(&self, offset: u32) -> LineCol {
         let offset = offset.min(self.text.len() as u32);
         let line = self.line_index(offset);
-        let start = self.line_starts[line] as usize;
+        let start = self.line_start(line) as usize;
         let mut end = offset as usize;
         while !self.text.is_char_boundary(end) {
             end -= 1;
@@ -161,10 +210,10 @@ impl SourceFile {
     }
 }
 
-/// Every file in a compilation.
+/// Every file in a compilation. Copies share the files.
 #[derive(Debug, Clone, Default)]
 pub struct SourceMap {
-    files: Vec<SourceFile>,
+    files: Vec<Arc<SourceFile>>,
 }
 
 impl SourceMap {
@@ -173,14 +222,14 @@ impl SourceMap {
         Self::default()
     }
     /// Adds a file.
-    pub fn add(&mut self, path: impl Into<String>, text: impl Into<Arc<str>>) -> FileId {
-        self.files.push(SourceFile::new(path, text));
+    pub fn add(&mut self, path: impl Into<String>, text: impl Into<Text>) -> FileId {
+        self.files.push(Arc::new(SourceFile::new(path, text)));
         FileId(self.files.len() as u32 - 1)
     }
     /// Replaces the text of a file.
-    pub fn update(&mut self, id: FileId, text: impl Into<Arc<str>>) {
-        let path = std::mem::take(&mut self.files[id.0 as usize].path);
-        self.files[id.0 as usize] = SourceFile::new(path, text);
+    pub fn update(&mut self, id: FileId, text: impl Into<Text>) {
+        let file = &mut self.files[id.0 as usize];
+        *file = Arc::new(SourceFile::new(&*file.path, text));
     }
     /// A file.
     pub fn file(&self, id: FileId) -> &SourceFile {
@@ -198,7 +247,7 @@ impl SourceMap {
         self.files
             .iter()
             .enumerate()
-            .map(|(i, f)| (FileId(i as u32), f))
+            .map(|(i, f)| (FileId(i as u32), &**f))
     }
     /// The text a span covers.
     pub fn slice(&self, span: Span) -> &str {

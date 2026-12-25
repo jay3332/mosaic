@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use mosaic_base::source::without_ending;
 use mosaic_base::{Diagnostic, FileId};
-use mosaic_check::{Project, package::Loader};
+use mosaic_check::{Project, importers, is_same_outside, package::Loader};
 use mosaic_tools::Workspace;
 
 use crate::analysis::Analysis;
@@ -51,6 +51,11 @@ pub struct Package {
     old: Vec<Arc<Analysis>>,
     /// The files that have changed since something was said about them.
     unsaid: Vec<FileId>,
+    /// Those that have changed since the last check of everything began, with the numbers of their last changes.
+    edited: Vec<(FileId, u64)>,
+    /// The files that see such a change, until somebody has looked at the first ones: those that are open, and then those in the same
+    /// folder.
+    users: Vec<FileId>,
     /// What was said about one file since everything was checked, before somebody who has changed it had to wait for that.
     first: Vec<(FileId, Said)>,
     /// What the last check of everything has said about code by itself.
@@ -91,6 +96,8 @@ impl Package {
             near: Vec::new(),
             old: Vec::new(),
             unsaid: Vec::new(),
+            edited: Vec::new(),
+            users: Vec::new(),
             first: Vec::new(),
             early: None,
             late: None,
@@ -128,13 +135,22 @@ impl Package {
             let mut code = project.files();
             Some(project.package(*file)) == project.root() && code.any(|code| code == *file)
         };
-        match file.filter(is_own) {
-            Some(file) if self.unsaid.contains(&file) => {}
-            Some(file) if self.unsaid.len() < MOST_CHANGED => self.unsaid.push(file),
-            // The next check of everything says it.
-            _ => self.unsaid.clear(),
-        }
         self.changes += 1;
+        self.users.clear();
+        match file.filter(is_own) {
+            Some(file) => {
+                self.edited.retain(|(edited, _)| *edited != file);
+                self.edited.push((file, self.changes));
+                if !self.unsaid.contains(&file) {
+                    self.unsaid.push(file);
+                }
+            }
+            None => self.unsaid.clear(),
+        }
+        if self.unsaid.len() > MOST_CHANGED {
+            // The next check of everything says it.
+            self.unsaid.clear();
+        }
         self.project = None;
         if self.old.len() > MOST_OLD {
             self.old.clear();
@@ -151,6 +167,7 @@ impl Package {
         self.is_renumbered = self.early.take().is_some() || self.is_renumbered;
         self.late = None;
         self.first.clear();
+        self.edited.clear();
     }
 
     /// Gives what isn't needed any more, for somebody who has the time to free it.
@@ -219,8 +236,10 @@ impl Package {
         }
         // What was said about a file after a later change is newer.
         self.first.retain(|(_, first)| first.changes > changes);
+        self.edited.retain(|(_, change)| *change > changes);
         if changes == self.changes {
             self.unsaid.clear();
+            self.users.clear();
         }
         self.early = Some(Said {
             changes,
@@ -249,6 +268,55 @@ impl Package {
         };
         self.first.retain(|(of, _)| *of != file);
         self.first.push((file, said));
+        if self.unsaid.is_empty() {
+            self.find_users();
+        }
+    }
+
+    /// Finds the files that see something of the changes since the last check of everything. About all others that one is still right.
+    fn find_users(&mut self) {
+        let project = self.snapshot();
+        let Some(early) = &self.early else {
+            return;
+        };
+        let edited = self.edited.iter().map(|(file, _)| *file);
+        let is_seen = |file: &FileId| !is_same_outside(&early.project, &project, *file);
+        let seen: Vec<FileId> = edited.filter(is_seen).collect();
+        let mut users = match seen.is_empty() {
+            true => Vec::new(),
+            false => importers(&project, &seen),
+        };
+        let is_edited = |file: &FileId| self.edited.iter().any(|(edited, _)| edited == file);
+        users.retain(|file| !is_edited(file));
+        let folder = |file: FileId| Path::new(&project.sources().file(file).path).parent();
+        let folders: Vec<_> = seen.iter().map(|file| folder(*file)).collect();
+        let workspace = self.workspace();
+        let is_open = |file: FileId| workspace.is_some_and(|workspace| workspace.is_open(file));
+        users.sort_by_cached_key(|file| (!is_open(*file), !folders.contains(&folder(*file))));
+        // What was said about a file that sees no change any more is out of date.
+        let is_new = |file: &FileId| is_edited(file) || users.contains(file);
+        self.first.retain(|(file, _)| is_new(file));
+        self.users = users;
+    }
+
+    /// The files that see a change and that nobody has looked at yet.
+    pub fn users(&self) -> &[FileId] {
+        &self.users
+    }
+
+    /// Keeps what somebody says who has looked at the first ones of them. What is wrong with the others comes with the check of everything.
+    pub fn say_users(&mut self, files: &[FileId], project: &Arc<Project>, early: &[Diagnostic]) {
+        self.users.clear();
+        self.first.retain(|(of, _)| !files.contains(of));
+        for file in files {
+            let own = early.iter().filter(|d| d.span.file == *file);
+            let said = Said {
+                changes: self.changes,
+                project: project.clone(),
+                diagnostics: own.cloned().collect(),
+            };
+            self.first.push((*file, said));
+        }
     }
 
     /// What is wrong with the files, as far as somebody has said it, with the files as they were then.
@@ -593,10 +661,8 @@ impl Packages {
                 file,
             };
             match (&package.content, &document.place) {
-                (Content::Disk(workspace), Place::Disk(path))
-                    if workspace.is_open_in_editor(path) =>
-                {
-                    if let Some(file) = workspace.file_at(path) {
+                (Content::Disk(workspace), Place::Disk(path)) => {
+                    if let Some(file) = workspace.open_file_at(path) {
                         return Some(target(file));
                     }
                 }

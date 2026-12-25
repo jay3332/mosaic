@@ -640,12 +640,12 @@ macro_rules! visitor {
                     v.ty(&$($m)? i.ty);
                     for func in &$($m)? i.methods { v.func_id(func, None) }
                 }
-                for g in &$($m)? p.globals.raw {
+                for g in &$($m)? p.globals {
                     v.ty(&$($m)? g.ty);
                     v.code(&$($m)? g.value);
                 }
-                for func in &$($m)? p.funcs.raw { v.func(func) }
-                for comp in &$($m)? p.comps.raw { v.component(comp) }
+                for func in &$($m)? p.funcs { v.func(func) }
+                for comp in &$($m)? p.comps { v.component(comp) }
                 for s in &$($m)? p.services.raw {
                     for func in &$($m)? s.methods { v.func_id(func, None) }
                     for (_, ty) in &$($m)? s.cells { v.ty(ty) }

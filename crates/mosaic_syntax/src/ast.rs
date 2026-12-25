@@ -11,6 +11,13 @@
 
 use mosaic_base::{Span, Symbol};
 
+// There are many of these, and those of the library stay in memory. What is large and rare in one of them belongs into a box.
+const _: () = assert!(size_of::<Expr>() <= 56);
+const _: () = assert!(size_of::<Stmt>() <= 144);
+const _: () = assert!(size_of::<Arg>() <= 104);
+const _: () = assert!(size_of::<Member>() <= 208);
+const _: () = assert!(size_of::<TypeMember>() <= 184);
+
 /// A name with its position.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Ident {
@@ -247,7 +254,7 @@ pub enum TypeMember {
         value: Option<Expr>,
     },
     /// `func`, `static func` or `mutating func`
-    Func(Func),
+    Func(Box<Func>),
 }
 
 impl TypeMember {
@@ -420,7 +427,7 @@ pub enum MemberKind {
     /// `semantics(role: …)`
     Semantics(Vec<Arg>),
     /// A local function.
-    Func(Func),
+    Func(Box<Func>),
     /// `spec { … }`
     Spec(Spec),
     /// A view, or a `let`, `if`, `for`, `match` or `provide` holding views.
@@ -822,9 +829,9 @@ pub enum StmtKind {
         /// `var`
         mutable: bool,
         /// Usually a name; may be a tuple pattern.
-        pattern: Pattern,
+        pattern: Box<Pattern>,
         /// Written type.
-        ty: Option<Type>,
+        ty: Option<Box<Type>>,
         /// The value.
         value: Expr,
         /// `else { … }`, which must leave.
@@ -852,11 +859,11 @@ pub enum StmtKind {
     /// `for p in e key k { … }`
     For {
         /// What each item is bound to.
-        pattern: Pattern,
+        pattern: Box<Pattern>,
         /// The items.
         iter: Expr,
         /// `key e`
-        key: Option<Expr>,
+        key: Option<Box<Expr>>,
         /// What to do or show for each.
         body: Block,
     },
@@ -890,7 +897,7 @@ pub enum ConditionPart {
     /// A `bool` expression.
     Expr(Expr),
     /// `let p = e`: a bare name unwraps an optional; another pattern must match.
-    Let(Pattern, Expr),
+    Let(Box<Pattern>, Expr),
 }
 
 /// An expression.
@@ -945,7 +952,7 @@ pub enum ExprKind {
         end: Box<Expr>,
     },
     /// `e is p`
-    Is(Box<Expr>, Pattern),
+    Is(Box<Expr>, Box<Pattern>),
     /// `a.b`, `a?.b`, `a.0`
     Member {
         /// The left side.
@@ -1101,7 +1108,7 @@ pub enum ArgKind {
         value: Expr,
     },
     /// `on click => …`
-    On(Handler),
+    On(Box<Handler>),
     /// `use Primary`
     Use(Use),
     /// `when hovered { set … }`

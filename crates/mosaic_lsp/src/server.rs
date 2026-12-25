@@ -13,7 +13,7 @@ use mosaic_base::obj;
 use mosaic_check::LOOK_STACK;
 use mosaic_check::package::Loader;
 
-use crate::analysis::{Background, Done, Found, Job};
+use crate::analysis::{Analysis, Background, Done, Found, Job};
 use crate::completion::Offered;
 use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
@@ -29,6 +29,10 @@ const OLD: Duration = Duration::from_millis(1500);
 /// When nothing has happened for this long, memory that is only kept for the next moment is given back. Nobody who types waits so long
 /// between two letters.
 const REST: Duration = Duration::from_millis(300);
+
+/// The most threads that look at files that see a change in another one, and how many files each of them looks at.
+const MOST_LOOKING: usize = 4;
+const TOGETHER: usize = 8;
 
 /// Something that the server has to do.
 pub(crate) enum Event {
@@ -598,13 +602,49 @@ impl<W: Write> Server<W> {
             .iter_mut()
             .find_map(|package| Some((package.next_unsaid()?, package)));
         let Some((file, package)) = unsaid else {
-            return Ok(false);
+            return self.look_at_users();
         };
         let is_new = &self.waiting.is_new;
         if let Ok(near) = package.near(file, is_new)
             && !is_new.load(Ordering::Relaxed)
         {
             package.say_first(file, &near);
+            let number = package.number;
+            self.say(number)?;
+        }
+        Ok(true)
+    }
+
+    /// Looks at a few files that see a change in another one. What is wrong in all others comes with the check of everything. Gives whether
+    /// there was something to do.
+    fn look_at_users(&mut self) -> io::Result<bool> {
+        // One is for the check of everything.
+        let threads = thread::available_parallelism().map_or(1, usize::from) - 1;
+        let mut packages = self.packages.iter_mut();
+        let found = packages.find(|package| !package.users().is_empty());
+        let Some(package) = found.filter(|_| threads > 1) else {
+            return Ok(false);
+        };
+        let project = package.snapshot();
+        let users = package.users().chunks(TOGETHER);
+        let users: Vec<_> = users.take(threads.min(MOST_LOOKING)).collect();
+        let is_new = &self.waiting.is_new;
+        let early = thread::scope(|scope| {
+            let looks = users.iter().map(|group| {
+                let look = || Analysis::early(&project, group, is_new);
+                let thread = thread::Builder::new().name("looking".into());
+                thread.stack_size(LOOK_STACK).spawn_scoped(scope, look)
+            });
+            let looks = looks.collect::<io::Result<Vec<_>>>()?;
+            let said = looks.into_iter().map(|look| match look.join() {
+                Ok(early) => early,
+                Err(panic) => std::panic::resume_unwind(panic),
+            });
+            io::Result::Ok(said.collect::<Option<Vec<_>>>())
+        })?;
+        if let Some(early) = early {
+            let users = users.concat();
+            package.say_users(&users, &project, &early.concat());
             let number = package.number;
             self.say(number)?;
         }
