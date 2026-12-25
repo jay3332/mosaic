@@ -232,6 +232,7 @@ component C {
 }
 >> component.no_children 5:12 `{`: `A` has no property `children`, so nothing can stand in it
 >> component.no_children 6:7 `{`: `B` has no property `children`, so nothing can stand in it
+>>   note: its views are given by name: `B(content: Text("…"))`; only a property `children: View` gets what stands in braces
 >> component.no_children 9:13 `{`: `Divider` has no property `children`, so nothing can stand in it
 
 ## children that may be left out
@@ -858,6 +859,8 @@ component Page {
 >> component.missing_property 11:5 `TextField`: `TextField` also needs `label: string` and `value: string`
 >>   fields.mos `label`: declared here
 >>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
+>> type.unknown 12:5 `Slider`: nothing in this call says what `T` is
+>>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
 >> bind.property 12:29 `bind`: `Slider` never says that `checked` has changed, so there is nothing to bind
 >>   note: what it changes is its `value`
 >>   fix (likely): bind `value`: 12:20 `checked` -> `value`
@@ -925,6 +928,8 @@ component Card {
   Column { Text(title); body }
 }
 component Page { Card(title: "a") { Text("b") } }
+>> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
+>>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
 
 ## a type with the name of a component
 struct Grid { width: int = 1 }
