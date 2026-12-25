@@ -152,6 +152,8 @@ export component TextField {
         // The outline shows it.
         focus_ring: .clear,
         fill: true,
+        // High enough to press where a button stands beside it.
+        pad_y: space.xxs,
         on focus => typing = true,
         on blur => typing = false,
         on change(v) => change(v),

@@ -1,7 +1,7 @@
 # Look
 
 Status: working
-Updated: 2026-12-25 01:45 UTC
+Updated: 2026-12-25 02:36 UTC
 Paths: `std/ui`, the looks of `examples`, what `skills/` says about design, `KNOWN` in `crates/mosaic_interp/tests/components/main.rs`, and one line of tokens in `docs/guide/08-look.md`
 
 Every component of the library is looked at in every state, corrected, and looked at again. Then screens are written from the skills alone, to see what comes out without effort.
