@@ -68,7 +68,8 @@ impl Pace {
     pub fn learn(&mut self, items: usize, is_smallest: bool, least: f64, most: f64) {
         if is_smallest {
             if least > 0.0 {
-                self.floor = self.start.learn(least);
+                // Looks that say less exactly how long it took don't speak against what was seen before.
+                self.floor = self.start.learn(least.max(self.start.last.min(most)));
             }
             self.limit.learn(most);
         }
@@ -222,6 +223,14 @@ mod tests {
         assert_eq!((pace.start, pace.limit.guess()), (Time::default(), 16e6));
         pace.learn(1000, false, 0.0, 9e6);
         assert_eq!((pace.start, pace.limit.guess()), (Time::default(), 9e6));
+        // Four looks were in the first piece and two in the second, which may have taken as long.
+        pace = Pace::default();
+        pace.learn(64, true, 8e6, 12e6);
+        pace.learn(64, true, 4e6, 12e6);
+        assert_eq!((pace.start.known, pace.floor), (8e6, 8e6));
+        assert_eq!(pace.items(PIECE), 106);
+        pace.learn(64, true, 4e6, 6e6);
+        assert_eq!(pace.floor, 6e6);
         // Something else came between the looks at one of two pieces, and the other one shows that it was too long.
         pace = Pace::default();
         pace.learn(64, true, 0.0, 7e3);
