@@ -3,6 +3,7 @@
 //! The lexer never fails. Unreadable text becomes [`TokenKind::Error`] tokens, unclosed literals are closed where
 //! they most likely should have been, and a diagnostic explains each.
 
+mod hidden;
 mod numbers;
 mod strings;
 mod text;
@@ -151,6 +152,7 @@ impl Lexer<'_> {
         self.newline |= self.out.tokens.is_empty();
         let end = self.bytes.len();
         self.push(T::Eof, end, end);
+        self.find_hidden();
         self.out
     }
 
@@ -361,7 +363,21 @@ impl Lexer<'_> {
 
     fn line_comment(&mut self) {
         let start = self.pos;
-        self.pos = memchr_newline(self.bytes, start);
+        let mut returns = false;
+        loop {
+            let rest = &self.bytes[self.pos..];
+            // Next to no comment has one of the others.
+            let odd = rest.iter().position(|b| *b < b' ' && *b != b'\t');
+            self.pos += odd.unwrap_or(rest.len());
+            match self.at(0) {
+                b'\n' => break,
+                b'\r' if self.at(1) == b'\n' => break,
+                b'\r' => returns = true,
+                _ if odd.is_none() => break,
+                _ => {}
+            }
+            self.pos += 1;
+        }
         let text = &self.bytes[start..self.pos];
         let kind = match text {
             [_, _, b'/', b'/', ..] => CommentKind::Line,
@@ -370,6 +386,9 @@ impl Lexer<'_> {
             _ => CommentKind::Line,
         };
         self.comment(kind, start);
+        if returns {
+            self.lines_in_comment(self.out.comments.len() - 1);
+        }
     }
 
     fn comment(&mut self, kind: CommentKind, start: usize) {
@@ -554,8 +573,7 @@ impl Lexer<'_> {
             self.pos += c.len_utf8();
         }
         let span = self.span(start, self.pos);
-        let invisible = matches!(c, '\u{a0}' | '\u{2000}'..='\u{200f}' | '\u{2028}'..='\u{202f}' | '\u{2060}' | '\u{3000}' | '\u{feff}')
-            || c.is_control();
+        let invisible = hidden::is_invisible(c);
         let after = self.at(0);
         let elision = c == '…'
             && !(after.is_ascii_alphanumeric() || matches!(after, b'(' | b'_' | b'<' | b'.'));
@@ -586,14 +604,15 @@ impl Lexer<'_> {
             '：' => Some(":"),
             '（' => Some("("),
             '）' => Some(")"),
+            _ if hidden::is_ignorable(c) => Some(""),
             _ if invisible => Some(" "),
             _ => None,
         };
         if let Some(better) = better {
-            let title = if better == " " {
-                "replace it with a space".to_owned()
-            } else {
-                format!("write `{better}`")
+            let title = match better {
+                "" => "remove it".to_owned(),
+                " " => "replace it with a space".to_owned(),
+                _ => format!("write `{better}`"),
             };
             diagnostic = diagnostic.fix(FixStatus::Certain, title, span, better);
         } else if elision {
