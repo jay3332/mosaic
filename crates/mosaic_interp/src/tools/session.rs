@@ -296,12 +296,22 @@ impl Session {
         self.runtime.pass(ms)
     }
 
-    /// Changes a property of the component that is shown.
+    /// Changes a property of the component that is shown, or a state of any instance: `App/Page/[2]/Row.draft`, with its path as in a
+    /// [`Snapshot`].
     ///
     /// # Errors
-    /// When it has no such property, the value doesn't fit, or the program stops.
+    /// When there is no such property or state, the value doesn't fit, or the program stops.
     pub(super) fn give(&mut self, name: &str, value: &Given) -> Result<(), Trap> {
         let wrong = |message: String| Trap::new(Code::TestNotFound, message);
+        if let Some((path, name)) = name.rsplit_once('.') {
+            let Some((scope, index, ty)) = self.runtime.state_at(path, name) else {
+                return Err(wrong(format!("there is no state `{name}` in `{path}`")));
+            };
+            let value = given(&mut self.runtime, ty, value)
+                .map_err(|Wrong(why)| wrong(format!("this can't be `{name}`: {why}")))?;
+            self.runtime.write_state(&scope, index, value)?;
+            return self.runtime.settle_now();
+        }
         let Some(comp) = self.component() else {
             return Err(wrong("nothing is shown".to_owned()));
         };
@@ -470,6 +480,11 @@ impl Session {
         self.runtime.trace();
     }
 
+    /// Notes nothing any more, which costs time and memory. What nobody has taken is gone.
+    pub fn stop_tracing(&mut self) {
+        self.runtime.stop_tracing();
+    }
+
     /// What has happened since the last call or since [`trace`](Self::trace).
     pub fn take_turns(&mut self) -> Vec<Turn> {
         self.runtime.take_turns()
@@ -593,9 +608,10 @@ impl Session {
     }
 
     /// The same as values, to give it another form. `name` gets the components whose outermost view something is, from the
-    /// outermost to the innermost.
-    pub fn lines(&self, name: &mut dyn FnMut(&[CompId]) -> Option<Called>) -> Vec<Line> {
-        self.runtime.lines_of(self.window, name)
+    /// outermost to the innermost. Everything is where it comes to rest, and what is on its way out is gone, so this doesn't depend on
+    /// how far a motion is.
+    pub fn lines(&mut self, name: &mut dyn FnMut(&[CompId]) -> Option<Called>) -> Vec<Line> {
+        self.runtime.lines_at_rest(self.window, name)
     }
 
     /// Every view that a target could mean, in the order of the screen. An action needs exactly one.
@@ -603,29 +619,41 @@ impl Session {
         target.all(self.scene())
     }
 
+    /// Every text field that is called this, or says this while it is empty, in the order of the screen.
+    pub fn fields(&mut self, text: &str) -> Vec<NodeId> {
+        super::action::fields(self.scene(), text)
+    }
+
     /// What assistive technology sees. [`show_items`](super::show_items) makes text of it.
     pub fn items(&mut self) -> Vec<Item> {
         testing::items(self.scene())
     }
 
-    /// What people will have trouble with. With `touch`, controls have to be large enough for fingers.
+    /// What people will have trouble with once nothing moves anymore. With `touch`, controls have to be large enough for fingers.
     pub fn problems(&mut self, touch: bool) -> Vec<Problem> {
-        self.scene().problems(Checks { touch })
+        let look = |scene: &mut Scene| scene.problems(Checks { touch });
+        self.runtime.at_rest(self.window, look)
     }
 
-    /// The picture of the window, with [`scale`](Setup::scale) device pixels for each px.
+    /// Where the `router` of the program is: `/message/1`. Nothing if it doesn't use it.
+    pub fn place(&self) -> Option<String> {
+        self.runtime.place()
+    }
+
+    /// The picture of the window, with as many device pixels for each px as it has.
     pub fn picture(&mut self) -> Pixmap {
-        let scale = self.setup.scale;
-        paint(self.scene(), scale)
+        let scene = self.scene();
+        let scale = scene.scale();
+        paint(scene, scale)
     }
 
-    /// The same down to a height in px, for a window with nothing below it.
+    /// The same down to a height in px, for a window with nothing below it, and with everything where it comes to rest.
     pub fn picture_down_to(&mut self, height: f32) -> Pixmap {
-        let scale = self.setup.scale;
-        let scene = self.scene();
-        let whole = scene.window_size();
-        let size = Size::new(whole.width, height.min(whole.height));
-        paint_part(scene, size, scale)
+        self.runtime.at_rest(self.window, |scene| {
+            let whole = scene.window_size();
+            let size = Size::new(whole.width, height.min(whole.height));
+            paint_part(scene, size, scene.scale())
+        })
     }
 
     /// The same as a PNG file.

@@ -4,6 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use mosaic_package::canonical;
+
 /// A folder that is there as long as this value.
 pub struct TestFolder(PathBuf);
 
@@ -16,7 +18,8 @@ impl TestFolder {
         let folder = std::env::temp_dir().join(name);
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).expect("a folder for temporary files");
-        let folder = Self(fs::canonicalize(folder).expect("it was just made"));
+        // As packages are found. The form that Windows gives is another one, which Git can't read.
+        let folder = Self(canonical(&folder).expect("it was just made"));
         for (path, text) in files {
             folder.write(path, text);
         }

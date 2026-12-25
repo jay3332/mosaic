@@ -879,7 +879,8 @@ export component Slider<T: Steppable> {
           scale: if held { 1.12 } else { 1.0 },
           when hovered && !disabled { set border = Border(color.accent_strong, 2px) },
         )
-        if by_key {
+        // A terminal colors all of its line, and a ring would reach into the ones beside it.
+        if by_key && look.ruled {
           Box(size: 26px, radius: radius.full, border: Border(color.focus, 2px))
         }
       }

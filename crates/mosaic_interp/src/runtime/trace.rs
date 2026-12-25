@@ -211,6 +211,15 @@ impl Runtime {
         self.recorder = Some(Box::new(recorder));
     }
 
+    /// Notes nothing any more, and forgets what nobody has taken.
+    pub fn stop_tracing(&mut self) {
+        self.recorder = None;
+        let log = self.now.log();
+        log.is_on.set(false);
+        log.written.take();
+        log.writer.take();
+    }
+
     /// What has happened since the last call.
     pub fn take_turns(&mut self) -> Vec<Turn> {
         self.recorder

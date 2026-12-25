@@ -54,6 +54,12 @@ jobs:
       - if: matrix.name == 'Web'
         run: npm ci
         working-directory: bench/web
+      # `views` and `css` compare with Chromium, and leave everything out without it.
+      - if: matrix.name == 'Web'
+        run: |
+          npm install --no-save --prefix crates/mosaic_js playwright
+          npx --prefix crates/mosaic_js playwright install --with-deps chromium
+          echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
       - shell: bash
         run: |
           cargo test ${{ matrix.crates }} --no-fail-fast -- ${{ matrix.but }} 2>&1 | tee said.txt

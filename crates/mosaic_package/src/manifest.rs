@@ -27,6 +27,8 @@ pub struct Manifest {
     pub source_span: Span,
     /// `language`: the one that the texts of the package are written in, with its place. English if it isn't there.
     pub language: Option<(String, Span)>,
+    /// `renderer`: one of [`RENDERERS`], for programs with a window. Without it, the build decides.
+    pub renderer: Option<String>,
     /// `[dependencies]`, in the order of the file.
     pub dependencies: Vec<Dependency>,
     /// `[link.x]`: how native libraries are found.
@@ -69,6 +71,9 @@ pub struct Publish {
     /// Each of [`PERMISSIONS`] that it asks people for, with the reason that they read.
     pub permissions: Vec<(String, String)>,
 }
+
+/// What a program with a window is painted with: the graphics card, or the processor alone.
+pub const RENDERERS: &[&str] = &["gpu", "software"];
 
 /// Where menus and stores put programs.
 pub const CATEGORIES: &[&str] = &[
@@ -227,6 +232,7 @@ impl Reader<'_> {
             source: "src".into(),
             source_span: start,
             language: None,
+            renderer: None,
             dependencies: Vec::new(),
             links: Vec::new(),
             publish: Publish::default(),
@@ -257,6 +263,7 @@ impl Reader<'_> {
                     let tag = self.string(value).map(str::to_owned);
                     manifest.language = tag.map(|tag| (tag, value.span));
                 }
+                "renderer" => manifest.renderer = self.renderer(value),
                 "dependencies" => {
                     if let Some(table) = self.table(value, "`charts = { path = \"../charts\" }`") {
                         let read = table
@@ -297,6 +304,7 @@ impl Reader<'_> {
                         "version",
                         "source",
                         "language",
+                        "renderer",
                         "dependencies",
                         "link",
                         "publish",
@@ -716,13 +724,24 @@ impl Reader<'_> {
         Some(text.to_owned())
     }
 
+    fn renderer(&mut self, value: &Value) -> Option<String> {
+        // It is one letter away from its opposite.
+        let better = (value.as_str() == Some("cpu")).then_some("software");
+        self.one_of_or(value, RENDERERS, better)
+    }
+
     fn one_of(&mut self, value: &Value, all: &[&str]) -> Option<String> {
+        self.one_of_or(value, all, None)
+    }
+
+    /// `better` is what somebody means who writes something else, if that isn't what looks most like it.
+    fn one_of_or(&mut self, value: &Value, all: &[&str], better: Option<&str>) -> Option<String> {
         let text = self.string(value)?;
         if all.contains(&text) {
             return Some(text.to_owned());
         }
         let mut error = Diagnostic::error(CODE, value.span, format!("there is no `{text}` here"));
-        if let Some(better) = closest(text, all.iter().copied()) {
+        if let Some(better) = better.or_else(|| closest(text, all.iter().copied())) {
             error = error.fix(
                 FixStatus::Likely,
                 format!("use `{better}`"),

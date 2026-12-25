@@ -38,7 +38,7 @@
   .pic.w { max-width: none; }
   .icon { contain: size; contain-intrinsic-size: var(--icon); }
   .rel { position: relative; }
-  .L { position: fixed; inset-block: 0 auto; inset-inline: 0 auto; overflow: visible; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
+  .L { position: fixed; inset: 0 auto auto 0; overflow: visible; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
   .L { width: max-content; max-width: calc(100% - var(--gx)); max-height: calc(100% - var(--gy)); }
 }
 :root { color-scheme: light dark; --a: #fdfdff; --b: #151a20; --c: #fff; --d: #858b94; --e: #f3f4f7; --f: #151a200d; --g: #2269dc; --h: #0f59cb; --i: #fff; --j: #2d74e8; --k: #050b180f; --l: #595f69; --m: #2269dc40; --n: #2d74e840; --o: #151a201a; --p: #050b180d; --q: #050b181a; --r: #050b182e; --s: #fdfdff26; }
