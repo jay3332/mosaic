@@ -1,7 +1,7 @@
 # A second look at packages
 
 Status: working
-Updated: 2026-12-25 01:07 UTC
+Updated: 2026-12-25 02:50 UTC
 Paths: `crates/mosaic_package`, and this report
 
 Three people read the crate as it was in `41435b3`: (a) as the owner of a hostile repository, (b) as somebody whose computer stops, fills up or does several things at once, (c) as somebody who compares versions, locks and `mosaic.toml` with the specification and with other readers of TOML. They had 73 findings, about 55 different ones. Each was seen again with a test that fails, or by hand where that is said, and then corrected in a commit of its own.
@@ -10,7 +10,51 @@ All commits are on `local/look-package`, and the test is in the same commit. The
 
 Afterwards a fourth person checked all of it without believing it. What that found is under *Checked again*, and corrected here where this report said something else.
 
+Then the five questions were answered in the board, and what follows from the answers is built. It is the first section below.
+
 ## Done
+
+### What was decided
+
+**1. A tag that isn't where the lock says gives a warning** (a12, `59467cb`), `package.moved`:
+
+> `mosaic.lock` has the commit 889dda60831c for `charts` 1.0.0, but its tag names 4bc585aa7073: find out why, and remove the entry only if you want that one
+
+> `mosaic.lock` has the commit 889dda60831c for `charts` 1.0.0, but the repository has no tag for this version: find out why, and use another version if this one was withdrawn
+
+- It stands at the dependency in the user's `mosaic.toml`. For a package that another one needs, a note says which. If both commits begin with the same 12 digits, as many are shown as it takes to tell them apart.
+- **When it is asked:** only when something from this repository is fetched, with one `git ls-remote --tags` for each repository. If everything is there, nobody is asked and no network is needed.
+- **It comes again each time**, also without a network, because the note about the commit in the cache remembers it. The first one who fetches is often an editor in the background, and there a message that comes once is lost. It ends when the entry is removed, with another version, or when the tag is back, which `mosaic update` and the next fetching from this repository find out.
+- A tag with a message is an object of its own, and its commit counts. With two tags for a version, `1.0.0` and `v1.0.0`, one that names the commit is enough. A commit that the tag named earlier can't be told from one that it never named, so the message doesn't say which it is.
+- Nobody can keep it quiet: an entry in the lock can't, and if the list of tags can't be had, this is an error, like any other fetching that fails. A server can lie and list the old commit. The files are still the ones with the hash in the lock.
+- **In CI** it is a warning as well, and the exit code stays 0. The cache is empty there, so each build asks. Who wants to stop looks for `package.moved` in `mosaic check --json`.
+- What was in a cache before this change is compared when something else is fetched from the repository, and not before.
+
+**2. Only `https://`, `ssh://`, `git@` and folders of this computer** (a20, `1ad214f`, `29a61bf`), for the project, for the packages that it uses, and for `add`. Each message has the address and what to write in its place: "anybody on the way can change what comes from `http://a.b/c`, so write `https://a.b/c`".
+
+- `github.com/ana/charts` in `add` becomes `https://github.com/ana/charts`, as before. `ana@host:path` works like `git@`, because it is the same as `ssh://ana@host/path`.
+- `file://server/x`, `file:////server/x`, the same with `%2F` or `%5C`, and `C:\…` or `\\server\x` as an address are refused on every system. On Windows, looking at a folder of another computer can sign in to it. `path = "…"` could only be relative before, too.
+- `git` doesn't follow a server from `https://` to `http://` any more. By hand with a server on this machine that has a certificate: before, 139 requests without encryption were made, and now none.
+- An own server that has only `http://` still works if the user writes `insteadOf` into the settings of `git`. The README shows how. Then it is the user's decision, and not the one of a package.
+- Addresses in the lock are only compared with others, and never fetched from, so they need no rule.
+
+**3. `GIT_ASKPASS` stays off in CI.** This is as it was. The README says it.
+
+**4. `format = 1` is at the top of the lock** (`42d2763`). A larger number gives "`mosaic.lock` was written by a newer `mosaic`, so this one has to be updated", an error, and nothing writes into the file: not a check, not `add`, `remove` or `update`, and not one that was at work when the newer lock came. These three still change `mosaic.toml`, as with other mistakes in a lock. 0, a negative number, a text or a list each give one message that says what belongs there.
+
+- A lock without the number is read as before. It gets the number when it is written for another reason. A check alone doesn't write it, because then each project would have a changed file for no gain.
+- With an empty cache and no network, "can't be fetched" can stand beside the message about the newer lock.
+
+**5. Tables in braces can have several lines** (`8fa73f9`), with comments and with a comma after the last entry, in `mosaic.toml` and in the lock. `add`, `remove` and `update` change them and leave the other lines, their order and their comments alone. A comment goes only with the line of an entry that goes. A new entry gets a line of its own if the others have one, and goes where it belongs if they are sorted.
+
+- Nothing else of TOML 1.1 is read: the escapes `\e` and `\x41`, and dates, are still mistakes.
+- A dependency that changes from one repository or path to another is changed in place now, however it is written. Before, a header of its own was written anew, and its comments were lost.
+- A line break in the middle of an entry, as after `=`, is a mistake in 1.1, too. In the first line of a table it still gives two or three messages in place of one.
+
+**Two things that came up on the way:**
+
+- **Thousands of versions that aren't there took all memory** (`c231d4b`). Each error had its own list of all versions of the repository. By hand with a repository of 300,000 tags and a `mosaic.toml` that asks it for 2,000 versions it doesn't have: before, the program ended after 94 s, because it needed more than the 6 GB that it was allowed; now the same takes 2.7 s and 233 MB.
+- The four changes made an idle check 1 % slower at first. `450162b` takes that back.
 
 ### A project or a package of a stranger could do harm
 
@@ -47,7 +91,7 @@ Afterwards a fourth person checked all of it without believing it. What that fou
 ### `mosaic.toml` and its messages
 
 - `version = 2.10` got the fix `"2.1"`, an older version (c8, `549ab1e`). "Add a version" broke files with headers (c11, `739785a`). "Add `name`" went in front of the byte order mark (c12, `ac991bf`).
-- A table in braces over several lines got four messages, of which three weren't true, and a wrong fix (c13, `8bac1b8`). It gets one now, and keys below a broken header get none.
+- A table in braces over several lines got four messages, of which three weren't true, and a wrong fix (c13, `8bac1b8`). It got one after that, and is allowed now. Keys below a broken header get none.
 - The reader accepted 53 of the invalid files of [toml-test](https://github.com/toml-lang/toml-test) (c14, `f0b96e8`). Now all 709 files for TOML 1.0 give what they should, except the 19 with dates, which no file of Mosaic has.
 - `add …@latest`, `@^2` or `@2.1.0-beta` said that the repository isn't there (c15, `cda09fd`). `add` with another spelling of an address moved the entry and lost its comments (c16, `d3d8458`). Dependencies that end with `}}` couldn't be changed (c17, `63d8826`). `git@GitHub.com:` and `git@github.com:` were two repositories (c10, `c63a75e`).
 - Messages that named the wrong reason (b24): a file that can't be read had "`name` is missing" (`aa5298e`), a name that isn't Unicode was "on another drive" (`9c84725`), a cache that was removed was "its tag doesn't name a commit" (`e348286`).
@@ -60,12 +104,25 @@ Afterwards a fourth person checked all of it without believing it. What that fou
 
 ### Not corrected
 
-- **A lock can name a stranger's commit under a trusted address** (a12). Question 1.
-- **Packages can name `http://` and `git://` addresses, also in the user's own network** (a20, first half). Question 2.
 - **`git` goes on alone after `mosaic` is killed** (b15). It ends when the server has finished. Nothing in this crate can prevent that. For `SIGTERM`, see *For others*. The README says it.
 - **The specification doesn't say that `source` stays inside of the package** (c20). See *For others*.
 
 ## How it was tested
+
+### The decisions
+
+On x86-64 with Linux, Git 2.43 and four cores, while others were compiling with a load of 13 to 27. The shared branch was taken in twice, at the beginning and at the end (`4932ed6`). The first three points are about the state after that.
+
+- `cargo fmt -p mosaic_package --check` and `cargo clippy -p mosaic_package --all-targets --no-deps -- -D warnings`: nothing. `cargo test -p mosaic_package`: 110 passed as root, and the same 110 as another user (`nobody`, with an empty home folder). There were 94 before, and no test needs or avoids root.
+- `cargo test -p mosaic_check --lib -- package`: 24 passed. `cargo test -p mosaic_tools`: 103 passed, 1 failed. It is `every_template_is_right` again, now because `money.mos` in a template isn't as the formatter writes it, which came with the shared branch. `cargo test -p mosaic_locale`, which uses the same reader of TOML: 59 passed.
+- **An idle check is as fast as before.** Counted by valgrind (`--tool=callgrind`) for `idle` with five packages of 100 files each, 201 rounds and the start, in turn: 230.42, 230.49 and 230.50 million instructions before, 230.44, 230.65 and 230.74 million now.
+- CI, run 51710841273 for `4932ed6`: all tests of `mosaic_package` passed, 110 on Ubuntu and 95 on Windows. The run failed in six jobs. These six also fail on the shared branch in run 51703788770: "Specification" at the same line, the C runtime with the same count, the tests on Ubuntu and Windows with the same tests of other crates, and `clippy` of Rust 1.100 stops in `mosaic_3d` and `mosaic_check`, on the shared branch in `mosaic_check`. For "Examples in the guide and the skills" I didn't find the reason.
+- **Each change has tests that fail without it.** The tests of `8fa73f9` with the code from before the decisions, so for 2, 4 and 5: 91 passed and 16 failed. The tests of today with the comparison of tags taken out, for 1: 104 passed and 6 failed. `a_server_that_leads_to_http` alone fails if only `git`'s settings about protocols are as before. The test for the shared list of versions doesn't compile without it, so that one was only shown by hand.
+- **The reader of TOML**: of the 720 files of toml-test for TOML 1.1, 694 give what they should. 23 have dates and 3 the escapes `\e` and `\x`, which aren't read on purpose. No invalid file is accepted. Against the crate `toml` 1.2.3 with 6 million random texts, there was one kind of difference: that crate accepts a line break around the `=` in braces, and the grammar of TOML 1.1 and toml-test don't.
+
+Not tried: a real server with `ssh://` or `git@`, and a folder of another computer on Windows (only that the address is refused). An older `mosaic` reads a lock with `format = 1` and keeps the line when it writes, which was tried with the program from before.
+
+### The first two rounds
 
 On x86-64 with Linux, Git 2.43 and four cores. Others were compiling at the same time, with a load of 15 to 28.
 
@@ -116,15 +173,24 @@ These could still be reached in another way, and are corrected now, each with a 
 
 ## Questions
 
-1. **Should `mosaic` say when a lock names a commit that the tag doesn't?** In a pull request that changes two lines of digits, `github.com/ana/charts 2.1.0` can be anybody's code, and GitHub probably gives out commits of forks under the address of the original. Asking for the tags whenever a locked version is fetched costs one request for each repository in a fresh build, and nothing afterwards. A tag that was moved for a good reason would give the warning, too. I would do it. Meanwhile the commit in the lock is used without a word, as chapter 7 says.
-2. **Should packages from the network only name `https://`, `ssh://` and `git@`?** Adding a package lets a stranger send simple requests into the user's network, and with `http://` somebody on the way can give other files the first time. The user's own `mosaic.toml` could still have them. I would do it, with a sentence in chapter 7. Meanwhile all are allowed.
-3. **Should `GIT_ASKPASS` count in CI?** Some scripts give the token this way. It isn't used, because a package of a stranger could name the server that gets it. A credential helper is bound to a server. Meanwhile it stays off, and the README says so.
-4. **Should a lock have a number for its form?** With `format = 1` at the top, an old `mosaic` could say "written by a newer one". Now it leaves out what it doesn't know in an entry when it writes the list again. It is cheap before the first release, and not afterwards. Meanwhile there is none.
-5. **Are tables in braces over several lines fine?** TOML 1.1 allows them, and people write them. They are understood already and only reported as a mistake, so this is one line. Meanwhile they are refused, because editors that read TOML 1.0 refuse them.
+None. The five that stood here were answered, and *What was decided* says what is built.
 
 ## For others
 
-- **Specification, chapter 7** (nothing was changed there): at most 80,000 files, folders and links in a commit; `mosaic.toml` at most 256 kB; a program at most 5,000 versions, 4 GiB and 50,000 dependencies; paths in `link.x` of a package from a repository stay inside of it, which is `package.refused`, also for a folder of the system such as `/usr/local/lib`: a package that only wraps a library of the system can't say where it is, and the package that is built has to; `source` stays inside of the package.
+- **The code `package.moved`** isn't registered yet, so `mosaic explain package.moved` doesn't know it. A test wants the rule in the specification and the entry in `mosaic_check` at the same time, so they have to come together:
+  1. In chapter 7 under *The lock*, after "wherever the tag is by then.": "When a tool fetches a version that has an entry, it also asks for the tags of the repository, and it warns for as long as none of them for this version names that commit. If the files are there already, it doesn't need to ask."
+  2. After it: `#error-rule("package.moved", severity: "warning")[The commit in ``mosaic.lock`` for a version isn't the one that a tag for this version names, or there is no such tag any more. This is found out when the version is fetched.]`, with single backticks.
+  3. In `crates/mosaic_check/src/codes/packages.rs`, between `package.file` and `package.refused`, a `warning(…)` with the title "The tag of a version names another commit than `mosaic.lock`" and the text "A version comes from the commit in `mosaic.lock`, also if somebody moves its tag later. Then others may get something else under the same number. Either the author has changed a version that was published already, or somebody has changed the lock, and the commit there is one that the author never published. Ask the author, or look at who changed the lock. To take the commit that the tag names now, remove the entry from `mosaic.lock`." The examples can be those of `package.changed`.
+  4. `package.moved` in `NOT_SHOWN` in `codes/tests/mod.rs` ("it needs a repository on the network"), in `ELSEWHERE` in `codes/tests/checked.rs` if the test asks for it, and in the list in `mosaic_fuzz/src/mistake/codes.rs` ("it needs a repository of versions"). Then `python3 spec/diagnostics.py`.
+- **Sentences for chapter 7 that the other decisions need:**
+  - Under *Dependencies and versions*, in the point about `git`: "It begins with `https://` or `ssh://`, has the form `git@host:path`, or begins with `file:///` for a folder on the same computer. Other addresses are mistakes, also in packages from a repository." And after the list: "While fetching, a tool doesn't follow a server from `https://` to `http://`."
+  - In the last rule of *The files of a version*, `file:///` in place of `file://`.
+  - Under *The lock*, before the example: "It begins with `format = 1`. A lock without this line means the same. One with a larger number comes from a newer tool: that is an error, and the file stays as it is." The example gets the line `format = 1` and an empty line at the top.
+  - Where chapter 7 says that `mosaic.toml` is a TOML file: "It is TOML 1.0, and as in TOML 1.1, a table in braces can have line breaks, comments, and a comma after the last entry. The same holds for `mosaic.lock`."
+  - The rule of `package.file`: "`mosaic.toml` or `mosaic.lock` can't be read, …", because mistakes in the lock have this code.
+- **`mosaic_locale`** reads files with translations with the same reader, so tables in braces can have several lines there, too. By reading: when it changes such a translation, it writes the whole table anew on one line, and comments in it are lost. Its tests pass.
+- **`mosaic_check`**: one place in the test `the_lock_keeps_the_commit` expected no message after a tag has moved, and expects the warning now (`a20d8ec`).
+- **Specification, chapter 7, from the first round** (nothing was changed there): at most 80,000 files, folders and links in a commit; `mosaic.toml` at most 256 kB; a program at most 5,000 versions, 4 GiB and 50,000 dependencies; paths in `link.x` of a package from a repository stay inside of it, which is `package.refused`, also for a folder of the system such as `/usr/local/lib`: a package that only wraps a library of the system can't say where it is, and the package that is built has to; `source` stays inside of the package.
 - **`mosaic_check`**: if two types in a message have the same name, say the package, version and address of each. `locate` in `package/load.rs` reads `mosaic.toml` without a limit, and takes the one of a folder above for a single file, also if it belongs to another user.
 - **`mosaic_cli`**: `SIGTERM` could end the `git` that runs. While it waits for another process, nothing is shown; "waiting for process 123" would help.
 - **The machine of the reviewers**: a test made the folder `/nonexistent`, with a small cache, as root. A person should remove it.
