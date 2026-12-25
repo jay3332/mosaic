@@ -1,7 +1,28 @@
 # What the playground found in styles and proofs
 Status: working
-Updated: 2026-12-25 12:22 UTC
+Updated: 2026-12-25 13:12 UTC
 Paths: `crates/mosaic_ir/src/style.rs` and `src/proofs`, what follows from it in `mosaic_interp`, `mosaic_scene` and `mosaic_c`, `crates/mosaic_js/src/css`, `spec/model/scenarios`
 
 ## Done
-Nothing yet.
+
+### The engine
+
+- **A rule about `self.width` is about the component in which it is written, wherever its view is shown.** The scene takes the width of the nearest node outward that is watched. That was wrong for a view that is given to another component, if that one or something in it watches a size around the place where it shows the view. It was also wrong for a node whose own layout, drawing or gesture reads its size, and for what is in it. `Styles::new` now walks through the views of the program (`mosaic_ir/src/style/passed.rs`) and finds these places. There, and only there, the condition becomes the slot that `outer` had already, and the program tells the scene when the width has changed. Where the walk can't follow a view, as through a function, it takes the slot, which is always right.
+- **Interpreter and C** needed no change, because both know these slots. `self.height` can't be in such a condition by itself: a rule with it is code already, and was right.
+- **On the web** it stays the container query with the name of the component. For this there is `Styles::for_queries`, in which a condition is always about the component in which it is written. `mosaic_js` uses it, and its sheets are the same as before.
+- **No example gets a slot from this**: the C of all 37 examples that have an app is the same as before, letter by letter. So none was wrong either.
+- **`examples/ports/glow` in release needs 2 s of the processor, and not 38.** That is the whole way from the source to the C. The proofs now forget a value with more than 200 parts when it is put into another one (`MOST_PARTS` in `mosaic_ir/src/proofs/value.rs`). `glow` reads a text into blocks with blocks in them, so what is known about them was several times as large after each round of a loop.
+
+| Most parts | C of the 37 examples |
+| --- | --- |
+| 1000, 200 | as without a limit |
+| 150 to 70, only `puzzles` tried | as without a limit |
+| 60 | `puzzles` has one check more |
+| 20 | `puzzles`, `drawing_board` and `jless` are different |
+
+## How it was tested
+
+Container with 4 cores, with ten other builds at the same time, so times are the processor's.
+
+- The scenario `spec/model/scenarios/a_rule_in_a_view_that_is_given.mos` has a rule, code and a call beside each other in a view that is given. Before, the interpreter printed 260, 280 and 260 for them, and now 280 for all three. The model says the same.
+- `cargo test -p mosaic_ir`: all pass. New are `tests/passed.rs`, with 4,000 random programs in which every condition is compared with the node that a scene would take, and `values_inside_of_themselves` in `tests/proofs.rs`. In the random programs 3,889 conditions get a slot, 47 of them without need, and 6,185 stay with the scene.

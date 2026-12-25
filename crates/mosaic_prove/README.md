@@ -217,7 +217,7 @@ Time on one core with optimizations, measured on a machine that was busy with ot
 | `replay` | Runs an example |
 | `kernel` | Whether the versions of a kernel match its `reference`, and whether a value fits into a refinement type |
 | `key` | Under which key an answer can be stored |
-| `check` | `mosaic check`: answers in words, `--strict`, lines that overflow, targets that are too small |
+| `check` | `mosaic check`: answers in words, `--strict`, lines that overflow |
 | `fix` | Changes that make an assertion right: the views to change, the change in a copy of the program and in the source |
 | `weaken` | Specs that say less than in an older version, and the approvals in `mosaic.lock` |
 

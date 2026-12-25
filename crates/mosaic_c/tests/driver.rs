@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use mosaic_c::driver::{Build, Built, Error, Links};
-use mosaic_c::{File, Options, Output, Target};
+use mosaic_c::driver::{Build, Built, Error, Link, Links};
+use mosaic_c::{File, Library, Options, Output, Target};
 use mosaic_ir::Optimize;
 
 /// A folder that is empty at first and gone at the end.
@@ -20,13 +20,22 @@ impl Folder {
     }
 
     fn build(&self, options: &Options, files: &[File]) -> Result<Built, Error> {
-        let extra: Vec<File> = files.to_vec();
+        self.build_with(options, files, &Output::default(), &Links::NONE)
+    }
+
+    fn build_with(
+        &self,
+        options: &Options,
+        files: &[File],
+        output: &Output,
+        links: &Links,
+    ) -> Result<Built, Error> {
         let build = Build {
             options,
-            output: &Output::default(),
-            extra: &extra,
+            output,
+            extra: files,
             link: &[],
-            links: &Links::NONE,
+            links,
             cache: &self.0.join("cache"),
             program: &self.0.join("program"),
         };
@@ -136,6 +145,90 @@ fn several_can_build_the_same_at_once() {
             });
         }
     });
+}
+
+/// `[link.tuning]` in `mosaic.toml`: with its sources, with an archive that somebody has made, and without either.
+#[test]
+fn a_library_of_the_package() {
+    let folder = Folder::new("links");
+    let package = folder.0.join("package");
+    let write = |name: &str, text: &str| {
+        let path = package.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).expect("a folder");
+        std::fs::write(&path, text).expect("written");
+        path
+    };
+    write("include/tuning.h", "int tuning_pitch(int key);\n");
+    let source = write(
+        "src/tuning.c",
+        "#include <tuning.h>\nint tuning_pitch(int key) { return 440 + key; }\n",
+    );
+    let main = "#include <tuning.h>\n#include <stdio.h>\nint main(void) { printf(\"%d\\n\", tuning_pitch(2)); return 0; }\n";
+    let library = Library {
+        lang: "c".into(),
+        source: "tuning.h".into(),
+        local: None,
+        options: vec![("link".into(), "tuning".into())],
+        file: file("main.c", main),
+        span: mosaic_base::Span::default(),
+    };
+    let output = Output {
+        libraries: vec![library],
+        ..Output::default()
+    };
+    let options = Options::release(Target::host(), Optimize::Balanced);
+    let (include, folders, sources) = (
+        ["include".to_owned()],
+        ["lib".to_owned()],
+        ["src/tuning.c".to_owned()],
+    );
+    let link = Link {
+        library: "tuning",
+        include: &include,
+        ..Link::default()
+    };
+    let build = |link: Link| {
+        let mut links = Links::default();
+        links.add(&package, &link);
+        folder.build_with(&options, &[], &output, &links)
+    };
+
+    let compiled = Link {
+        sources: &sources,
+        ..link
+    };
+    build(compiled).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(folder.says(), "442\n");
+    std::fs::write(&source, "int tuning_pitch(int key) { return 100 * key; }\n").expect("written");
+    let again = build(compiled).unwrap();
+    assert_eq!((again.compiled, folder.says().as_str()), (1, "200\n"));
+
+    // The archive says something else, so it is seen which of them the program has.
+    let made = write("made.c", "int tuning_pitch(int key) { return -key; }\n");
+    let (object, archive) = (package.join("made.o"), package.join("lib/libtuning.a"));
+    std::fs::create_dir_all(archive.parent().unwrap()).expect("a folder");
+    let does = |command: &mut Command| assert!(command.status().expect("it runs").success());
+    does(
+        Command::new("cc")
+            .arg("-c")
+            .arg(&made)
+            .arg("-o")
+            .arg(&object),
+    );
+    does(Command::new("ar").arg("rcs").arg(&archive).arg(&object));
+    let archived = Link {
+        folders: &folders,
+        is_static: Some(true),
+        ..link
+    };
+    build(archived).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(folder.says(), "-2\n");
+
+    let error = build(link).unwrap_err();
+    assert!(
+        matches!(error, Error::Link { ref message } if message.contains("tuning")),
+        "{error}"
+    );
 }
 
 #[test]

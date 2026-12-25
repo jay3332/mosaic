@@ -464,8 +464,7 @@ fn line_item<T: Tree>(child: &Child<'_, T>, space: f32, scrolls: bool) -> Item {
         Extent::Ratio(p) => Item::new(p.max(0.0) * space, inset, or(min_width, 0.0), max_width),
         fill_or_content => {
             let widths = child.content_widths();
-            let max = if child.cache.has(Flags::IMAGE) && max_width.is_nan() && !scrolls {
-                // Matters where a flow breaks its lines.
+            let max = if max_width.is_nan() && !scrolls && child.keeps_to_its_line() {
                 space
             } else {
                 max_width
