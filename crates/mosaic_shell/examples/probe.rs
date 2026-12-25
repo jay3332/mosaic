@@ -12,6 +12,7 @@
 //! - `PROBE_TITLE=text`: what the windows are called.
 //! - `PROBE_AT=100,80`: where the content of the windows goes.
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
+//! - `PROBE_LIVE=1`: also tell assistive programs how many letters there are, in a slider and in a text that speaks for itself.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
 //! - `PROBE_FOLDER=path`: where dialogs start.
 //! - `PROBE_LOG=file`: write the log there, too.
@@ -736,14 +737,33 @@ fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
     run.set_word_starts(starts.collect::<Vec<_>>());
     run.set_bounds(bounds(10.0, 90.0, 10.0 + 10.0 * count as f64, 110.0));
     run.set_text_direction(accesskit::TextDirection::LeftToRight);
+    let mut nodes = vec![
+        (NodeId(2), button),
+        (NodeId(3), check),
+        (NodeId(4), field),
+        (NodeId(5), run),
+    ];
+    if flag("PROBE_LIVE") {
+        let mut news = Node::new(Role::Label);
+        news.set_value(format!("{count} letters"));
+        news.set_live(accesskit::Live::Polite);
+        news.set_bounds(bounds(10.0, 120.0, 110.0, 140.0));
+        let mut slider = Node::new(Role::Slider);
+        slider.set_label("Letters");
+        slider.set_numeric_value(count as f64);
+        slider.set_min_numeric_value(0.0);
+        slider.set_max_numeric_value(10.0);
+        slider.set_numeric_value_step(1.0);
+        slider.set_bounds(bounds(10.0, 150.0, 110.0, 170.0));
+        slider.add_action(Action::SetValue);
+        slider.add_action(Action::Increment);
+        root.push_child(NodeId(6));
+        root.push_child(NodeId(7));
+        nodes.extend([(NodeId(6), news), (NodeId(7), slider)]);
+    }
+    nodes.push((NodeId(1), root));
     TreeUpdate {
-        nodes: vec![
-            (NodeId(1), root),
-            (NodeId(2), button),
-            (NodeId(3), check),
-            (NodeId(4), field),
-            (NodeId(5), run),
-        ],
+        nodes,
         tree: Some(TreeInfo::new(NodeId(1))),
         tree_id: TreeId::ROOT,
         focus: NodeId(if text.is_empty() { 2 } else { 4 }),

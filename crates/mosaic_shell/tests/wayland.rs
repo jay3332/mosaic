@@ -217,6 +217,65 @@ fn the_clipboard_goes_both_ways() {
     probe.wait_for(&["Clipboard", "None"]);
 }
 
+/// Stops a program in the middle of what it does, or lets it go on.
+fn stop(program: &Running, stopped: bool) {
+    let signal = if stopped {
+        libc::SIGSTOP
+    } else {
+        libc::SIGCONT
+    };
+    // SAFETY: a signal to a child that hasn't been waited for.
+    unsafe { libc::kill(program.0.id() as i32, signal) };
+}
+
+#[test]
+fn others_are_slow_with_the_clipboard() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("slow", "").filter(|_| installed(&["wl-copy", "wl-paste"]))
+    else {
+        return;
+    };
+    let mut user = User::new(&sway.socket(), false);
+    let long = "Größe 1234 ".repeat(30_000);
+    let file = sway.folder.join("text");
+    std::fs::write(&file, &long).unwrap();
+    let copied = format!("@{}", file.display());
+    let mut probe = sway.probe(&[("PROBE_TEXT", "1"), ("PROBE_COPY", &copied)]);
+    focus(&mut user, &mut probe);
+    user.tap(A);
+    probe.wait_for(&["text \"a\""]);
+    // Somebody asks for more than fits into a pipe, and doesn't read it. Nobody here may turn in circles or wait for that.
+    let mut reader = Running::start(sway.command("wl-paste").stdout(Stdio::piped()));
+    std::thread::sleep(Duration::from_millis(500));
+    let before = probe.sleeps();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(probe.sleeps() - before, 0, "it woke up without a reason");
+    user.tap(A);
+    probe.wait_for(&["text \"aa\""]);
+    let mut text = String::new();
+    let mut rest = reader.0.stdout.take().unwrap();
+    std::io::Read::read_to_string(&mut rest, &mut text).unwrap();
+    assert!(text.trim_end() == long.trim_end(), "{} bytes", text.len());
+    // Somebody has something, under a name in capitals, but says nothing.
+    let mut command = sway.command("wl-copy");
+    command.args(["--foreground", "-t", "TEXT/PLAIN", "Größe"]);
+    let owner = Running::start(&mut command);
+    until("it has the clipboard", || {
+        let types = sway.command("wl-paste").arg("-l").output().unwrap();
+        String::from_utf8_lossy(&types.stdout).contains("TEXT/PLAIN")
+    });
+    stop(&owner, true);
+    probe.forget();
+    user.chord(CONTROL, V);
+    user.tap(A);
+    probe.wait_for(&["text \"aaa\""]);
+    assert_eq!(probe.wait(&["Clipboard"], Duration::ZERO), None);
+    probe.wait_for(&["Clipboard", "None"]);
+    stop(&owner, false);
+    user.chord(CONTROL, V);
+    probe.wait_for(&["Clipboard", "Some(\"Größe\")"]);
+}
+
 #[test]
 fn input_methods_compose_delete_and_commit() {
     let _alone = alone();
@@ -273,6 +332,29 @@ fn fractional_scales_are_sharp() {
     sway.shows_probe(Place(LEFT * 3 / 2, TOP * 3 / 2, 450, 300), None);
     sway.tell(&["output", "HEADLESS-1", "scale", "2"]);
     probe.wait_for(&["Resized", "width: 600, height: 400, scale: 2.0"]);
+}
+
+#[test]
+fn the_desktop_ends_before_the_program() {
+    let _alone = alone();
+    let Some(mut desktop) = Desktop::sway("ends", "") else {
+        return;
+    };
+    let bus = installed(&["dbus-daemon"]).then(|| desktop.start_bus());
+    let quiet = desktop.probe(&[]);
+    std::thread::sleep(Duration::from_millis(500));
+    // Without the message bus everything else goes on, and nobody asks for it again and again.
+    drop(bus);
+    std::thread::sleep(Duration::from_millis(200));
+    let before = quiet.sleeps();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(quiet.sleeps() - before, 0, "it woke up without a reason");
+    let busy = desktop.probe(&[("PROBE_ANIMATE", "1")]);
+    drop(desktop);
+    for probe in [quiet, busy] {
+        let error = probe.finish_without_a_desktop();
+        assert!(error.contains("server"), "{error}");
+    }
 }
 
 #[test]

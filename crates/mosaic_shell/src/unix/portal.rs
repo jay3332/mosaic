@@ -21,8 +21,6 @@ const KDE_NEWS: &str = "org.kde.kconfig.notify";
 const GNOME_NEWS: &str = "ca.desrt.dconf.Writer";
 const FILE_CHOOSER: &str = "org.freedesktop.portal.FileChooser";
 const REQUEST: &str = "org.freedesktop.portal.Request";
-/// The type under which other programs offer files to those that may not open them otherwise. The content is a key.
-pub(super) const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
 #[cfg(feature = "accessibility")]
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 #[cfg(feature = "accessibility")]
@@ -510,10 +508,11 @@ impl Portal {
         if settings::desktop_is("KDE") {
             programs.reverse();
         }
-        if !programs
-            .into_iter()
-            .any(|p| start(ends_with_us(p), Some(done.clone())))
-        {
+        let started = programs.into_iter().any(|mut program| {
+            ends_with_us(&mut program);
+            start(program, Some(done.clone()))
+        });
+        if !started {
             done.finish(Vec::new());
         }
     }
@@ -703,20 +702,20 @@ fn program(name: &str) -> Command {
 }
 
 /// Lets a dialog disappear when nobody waits for its answer any more.
-fn ends_with_us(mut command: Command) -> Command {
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::process::CommandExt;
-        // SAFETY: this only makes one call to the kernel, which is allowed between `fork` and `exec`.
-        unsafe {
-            command.pre_exec(|| {
-                libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
-                Ok(())
-            });
-        }
+#[cfg(target_os = "linux")]
+fn ends_with_us(command: &mut Command) {
+    use std::os::unix::process::CommandExt;
+    // SAFETY: this only makes one call to the kernel, which is allowed between `fork` and `exec`.
+    unsafe {
+        command.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM as libc::c_ulong);
+            Ok(())
+        });
     }
-    command
 }
+
+#[cfg(not(target_os = "linux"))]
+fn ends_with_us(_: &mut Command) {}
 
 /// Starts another program and waits for its end on a thread, so that it doesn't stay around as a zombie. False when it doesn't exist.
 fn start(mut command: Command, done: Option<Done>) -> bool {

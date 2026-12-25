@@ -394,3 +394,45 @@ fn an_input_method_composes_text_on_x11() {
     x.hands(&["key", "--delay", "60", "Return"]);
     probe.wait_for(&["pressed: true, named: Enter"]);
 }
+
+/// fcitx shows the composition itself in programs of X11, so it has to know where the caret is.
+#[test]
+fn an_input_method_finds_the_caret_on_x11() {
+    let _alone = alone();
+    let Some(mut x) =
+        x11::Desktop::start("x-fcitx", false).filter(|_| installed(&["dbus-daemon", "fcitx5"]))
+    else {
+        return;
+    };
+    if !std::path::Path::new("/usr/share/fcitx5/inputmethod/pinyin.conf").exists() {
+        eprintln!("skipped: fcitx5-pinyin is not installed");
+        return;
+    }
+    let _bus = x.start_bus();
+    let settings = x.folder.join("config");
+    std::fs::create_dir_all(settings.join("fcitx5")).unwrap();
+    let profile = "[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=pinyin\n\n\
+         [Groups/0/Items/0]\nName=pinyin\nLayout=\n\n[GroupOrder]\n0=Default\n";
+    std::fs::write(settings.join("fcitx5/profile"), profile).unwrap();
+    let _fcitx = Running::start(
+        x.command("fcitx5")
+            .env("XDG_CONFIG_HOME", &settings)
+            .env("XDG_DATA_HOME", x.folder.join("data"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    );
+    let mut probe = x.probe(&[("PROBE_TEXT", "1"), ("XMODIFIERS", "@im=fcitx")]);
+    // The caret of the probe is at 20, 30 and 18 high.
+    let covered = |x: &x11::Desktop, left: usize, top: usize| {
+        x.screenshot().at(x11::LEFT + left, x11::TOP + top) != color(left, top, 480, 320)
+    };
+    // Until it is there and has read its words, keys are only what is on them.
+    until("the composition is below the caret", || {
+        x.hands(&["key", "--delay", "60", "a"]);
+        std::thread::sleep(Duration::from_millis(500));
+        covered(&x, 25, 60)
+    });
+    assert!(!covered(&x, 25, 40) && !covered(&x, 15, 60));
+    x.hands(&["key", "--delay", "60", "space"]);
+    probe.wait_for(&["Commit", "啊"]);
+}

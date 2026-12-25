@@ -289,6 +289,31 @@ fn displays_with_many_pixels() {
 }
 
 #[test]
+fn the_desktop_ends_before_the_program() {
+    let _alone = alone();
+    let Some(mut desktop) = Desktop::start("x-ends", false) else {
+        return;
+    };
+    let bus = installed(&["dbus-daemon"]).then(|| desktop.start_bus());
+    let quiet = desktop.probe(&[]);
+    std::thread::sleep(Duration::from_millis(500));
+    // Without the message bus everything else goes on, and nobody asks for it again and again.
+    drop(bus);
+    std::thread::sleep(Duration::from_millis(200));
+    let before = quiet.sleeps();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(quiet.sleeps() - before, 0, "it woke up without a reason");
+    let animate = [("PROBE_ANIMATE", "1")];
+    let mut busy = Probe::start(desktop.command(probe_path("")), &animate);
+    busy.wait_for(&["frame 1 "]);
+    drop(desktop);
+    for probe in [quiet, busy] {
+        let error = probe.finish_without_a_desktop();
+        assert!(error.contains("server"), "{error}");
+    }
+}
+
+#[test]
 fn two_windows_and_animation() {
     let _alone = alone();
     let Some(x) = Desktop::start("x-two", false) else {

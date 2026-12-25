@@ -577,6 +577,8 @@ impl Desk {
     pub fn drag(&mut self, from: (f64, f64), to: (f64, f64)) {
         self.point(from.0, from.1);
         self.button(LEFT, true);
+        // KWin counts from where the pointer is when the program asks to move or resize.
+        std::thread::sleep(Duration::from_millis(200));
         const STEPS: u32 = 8;
         for step in 1..=STEPS {
             let part = |from: f64, to: f64| from + (to - from) * f64::from(step) / f64::from(STEPS);

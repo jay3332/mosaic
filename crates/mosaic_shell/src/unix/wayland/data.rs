@@ -26,6 +26,8 @@ const TEXT: [&str; 5] = [
     "STRING",
 ];
 const FILES: &str = "text/uri-list";
+/// Files for programs that may not open those of others. The content is a key.
+const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
 /// How long another program may be silent, in milliseconds.
 const PATIENCE: f64 = 5000.0;
 /// More than anybody means to paste.
@@ -140,8 +142,8 @@ impl Data {
     /// What we want of something that is dragged over a window, and its name.
     fn content(&self, offer: Option<Proxy>) -> Option<(Content, CString)> {
         let has = |name: &str| self.types(offer).iter().any(|t| t == name);
-        let (content, name) = if portal::is_sandboxed() && has(portal::FILE_TRANSFER) {
-            (Content::Transfer, portal::FILE_TRANSFER)
+        let (content, name) = if portal::is_sandboxed() && has(FILE_TRANSFER) {
+            (Content::Transfer, FILE_TRANSFER)
         } else if has(FILES) {
             (Content::Files, FILES)
         } else {
