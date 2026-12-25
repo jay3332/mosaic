@@ -2,12 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main, "claude/**", "local/**"]
+    # `main` only moves to commits that ran here as the shared branch.
+    branches: ["claude/**", "local/**"]
     # The shell has a workflow of its own. Tests read the other documents.
     paths-ignore: [crates/mosaic_shell/**, .github/workflows/shell.yml, docs/work/**]
   pull_request:
 
-# A run of the shared branch or of `main` goes on to its end, and then the newest commit is next: `main` only moves to
+# A run of the shared branch goes on to its end, and then the newest commit is next: `main` only moves to
 # commits that were tested on all systems.
 concurrency:
   group: ci-${{ github.ref }}

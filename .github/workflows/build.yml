@@ -4,7 +4,8 @@ name: Build
 # `[build]` in their newest message, or by hand: `gh workflow run build.yml --ref local/look-media`.
 on:
   push:
-    branches: [main, "claude/**", "local/**"]
+    # `main` only moves to commits that ran here as the shared branch.
+    branches: ["claude/**", "local/**"]
     paths-ignore: ["docs/**", "site/**", "editors/**"]
   workflow_dispatch:
 

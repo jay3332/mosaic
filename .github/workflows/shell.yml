@@ -3,7 +3,8 @@ name: Windows and input
 on:
   workflow_dispatch:
   push:
-    branches: [main, "claude/**"]
+    # `main` only moves to commits that ran here as the shared branch.
+    branches: ["claude/**"]
     paths: [crates/mosaic_shell/**, .github/workflows/shell.yml]
 
 concurrency:
