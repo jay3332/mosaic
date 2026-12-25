@@ -201,6 +201,9 @@ export class CompilerError extends Error {
  */
 export const start = options => new Compiler(options);
 
+/** A question that has a newer one of its kind behind it isn't given up before so many milliseconds. */
+const PATIENCE = 2000;
+
 /** @typedef {{ question: object, kind?: string, done: (answer?: any) => void, failed: (error: CompilerError) => void }} Asked */
 
 export class Compiler {
@@ -218,6 +221,9 @@ export class Compiler {
   #count = 0;
   /** @type {ReturnType<typeof setTimeout> | undefined} */
   #clock;
+  #begun = 0;
+  /** How long the slowest answer to a kind of question took. Without one nobody knows whether this machine is slow. @type {Map<string | undefined, number>} */
+  #slowest = new Map();
   #options;
   /** What the module is, once it is there. Rejects if it can't be loaded. @type {Promise<Version>} */
   ready;
@@ -369,7 +375,11 @@ export class Compiler {
       if (kind) {
         // Nobody needs the answers to older questions any more.
         this.forget(kind);
-        if (this.#asked?.kind === kind) this.#asked.done();
+        if (this.#asked?.kind === kind) {
+          this.#asked.done();
+          // It may never end, and then the newer one, which perhaps corrects that, would wait for nothing.
+          this.#limit(Math.max(PATIENCE, 2 * (this.#slowest.get(kind) ?? Infinity)));
+        }
       }
       this.#waiting.push({ question, kind, done, failed });
       this.#next();
@@ -394,13 +404,22 @@ export class Compiler {
   #next() {
     if (this.#asked || !this.#isReady || !this.#waiting.length) return;
     const asked = this.#asked = this.#waiting.shift();
-    const { longest } = this.#options;
-    this.#clock = setTimeout(() => {
-      this.#worker?.terminate();
-      this.#answered()?.failed(new CompilerError('time', `the compiler took longer than ${longest / 1000} s`));
-      this.#open();
-    }, longest);
+    this.#begun = performance.now();
+    this.#limit(Infinity);
     this.#worker?.postMessage({ id: ++this.#count, question: asked?.question });
+  }
+
+  /** The question that is being answered may take so many milliseconds, and never more than `longest`. @param {number} time */
+  #limit(time) {
+    const { longest } = this.#options, most = Math.min(time, longest);
+    clearTimeout(this.#clock);
+    this.#clock = setTimeout(() => {
+      const asked = this.#answered();
+      if (!this.#slowest.has(asked?.kind)) this.#slowest.set(asked?.kind, 0);
+      this.#worker?.terminate();
+      asked?.failed(new CompilerError('time', `the compiler took longer than ${longest / 1000} s`));
+      this.#open();
+    }, this.#begun + most - performance.now());
   }
 
   #answered() {
@@ -418,8 +437,9 @@ export class Compiler {
       this.#module = module;
       this.#isReady = true;
     } else if (id === this.#count && this.#asked) {
-      const { done, failed } = this.#asked;
+      const { kind, done, failed } = this.#asked;
       this.#answered();
+      this.#slowest.set(kind, Math.max(this.#slowest.get(kind) ?? 0, performance.now() - this.#begun));
       if (stopped !== undefined) failed(new CompilerError('stopped', stopped));
       else if (answer.error !== undefined) failed(new CompilerError('question', answer.error, answer.hints));
       else done(answer);
