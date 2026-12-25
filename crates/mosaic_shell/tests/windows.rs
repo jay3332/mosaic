@@ -1036,6 +1036,77 @@ impl Drop for DisplaySettings {
     }
 }
 
+/// A number among the settings of the user, which is again what it was before at the end.
+struct Setting {
+    key: &'static str,
+    name: &'static str,
+    before: Option<u32>,
+}
+
+impl Setting {
+    fn new(key: &'static str, name: &'static str, value: u32) -> Self {
+        let output = Command::new("reg")
+            .args(["query", key, "/v", name])
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        let before = text.split_whitespace().find_map(|word| {
+            let digits = word.strip_prefix("0x")?;
+            u32::from_str_radix(digits, 16).ok()
+        });
+        let this = Self { key, name, before };
+        this.set(value);
+        this
+    }
+
+    fn set(&self, value: u32) {
+        let value = value.to_string();
+        let status = Command::new("reg")
+            .args(["add", self.key, "/v", self.name, "/t", "REG_DWORD"])
+            .args(["/d", &value, "/f"])
+            .status();
+        assert!(status.is_ok_and(|s| s.success()), "{} isn't set", self.name);
+    }
+}
+
+impl Drop for Setting {
+    fn drop(&mut self) {
+        match self.before {
+            Some(value) => self.set(value),
+            None => {
+                let _ = Command::new("reg")
+                    .args(["delete", self.key, "/v", self.name, "/f"])
+                    .status();
+            }
+        }
+    }
+}
+
+#[test]
+fn the_accent_and_the_size_of_text_change() {
+    let _alone = alone();
+    let mut d = Desktop::start(&[]);
+    // The settings write this and tell all windows.
+    let accent = Setting::new(
+        r"HKCU\Software\Microsoft\Windows\DWM",
+        "AccentColor",
+        0xff_c3_b2_a1,
+    );
+    // SAFETY: the window exists, and there is no pointer.
+    unsafe { PostMessageW(d.window, WM_DWMCOLORIZATIONCOLORCHANGED, 0, 0) };
+    d.probe
+        .wait_for(&["appearance", "accent: Some([161, 178, 195])"]);
+    let size = Setting::new(
+        r"HKCU\Software\Microsoft\Accessibility",
+        "TextScaleFactor",
+        150,
+    );
+    // SAFETY: as above. It can't be posted, because there could be a pointer.
+    unsafe { SendMessageW(d.window, WM_SETTINGCHANGE, 0, 0) };
+    d.probe.wait_for(&["appearance", "text_scale: 1.5"]);
+    drop((accent, size));
+}
+
 #[test]
 fn the_display_gets_another_scale() {
     let _alone = alone();

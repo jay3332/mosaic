@@ -145,7 +145,9 @@ fn main() {
                 player.set_speed(to);
             }
             ("volume", Ok(volume)) => player.set_volume(volume as f32),
-            ("clip", _) => sound.play(&Source::file(rest), How::default()),
+            ("clip", _) => {
+                sound.play(&Source::file(rest), How::default());
+            }
             ("cover", _) => cover = std::fs::read(rest).ok().map(Into::into),
             ("quit", _) => return,
             _ => {}

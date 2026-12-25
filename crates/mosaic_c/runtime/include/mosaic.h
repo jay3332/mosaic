@@ -318,8 +318,9 @@ void mos_storage_remove(mos_str key);
 void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_str text);
-void mos_window_set_title(mos_str title);
-void mos_window_close(void);
+// These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
+void mos_window_set_title(mos_node inside, mos_str title);
+void mos_window_close(mos_node inside);
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling component, for an id from the code of the component with this number. 0 is the whole window, or any
 // code.
@@ -440,7 +441,7 @@ typedef struct mos_app {
   const char *const *files;     // names of source files, by the number in a mos_at
   const void *const *constants; // what MOS_LARGE refers to
   const mos_theme *themes;
-  const mos_window *windows;    // the first one opens at the start
+  const mos_window *windows;    // all open at the start where a program can have several, otherwise the first one
   uint16_t constant_count, theme_count, token_count, window_count;
   uint8_t light_theme, dark_theme;
   uint8_t terminal_theme, terminal_dark_theme; // for terminals with a light and with a dark background

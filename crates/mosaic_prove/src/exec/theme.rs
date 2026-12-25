@@ -51,8 +51,8 @@ impl Machine<'_> {
                     let of_tag = cases.iter().filter(|case| case.tag == tag);
                     Formula::or(of_tag.map(|case| case.when.clone()))
                 };
-                let given = cases.iter().filter(|case| case.tag == 1);
-                let given = given.last().and_then(|case| case.parts.first().cloned());
+                let given = cases.iter().rfind(|case| case.tag == 1);
+                let given = given.and_then(|case| case.parts.first().cloned());
                 match given {
                     Some(value) => (self.settle(&value), when(0)),
                     None => return (around.clone(), Formula::TRUE),
