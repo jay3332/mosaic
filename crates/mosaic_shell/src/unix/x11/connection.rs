@@ -18,6 +18,11 @@ unsafe extern "C" fn on_error(_: *mut Display, error: *mut XErrorEvent) -> c_int
     0
 }
 
+/// Comes first. The one of libX11 writes a message, and ends the process itself when the server was stopped.
+unsafe extern "C" fn before_disconnect(_: *mut Display) -> c_int {
+    0
+}
+
 unsafe extern "C" fn on_disconnect(_: *mut Display, broken: *mut c_void) {
     // SAFETY: `Connection::open` passes a `Cell` that lives as long as the connection.
     unsafe { (*broken.cast::<Cell<bool>>()).set(true) };
@@ -147,6 +152,7 @@ impl Connection {
             let broken = Box::new(Cell::new(false));
             if let Some(io) = IoErrors::load() {
                 let flag: *const Cell<bool> = &raw const *broken;
+                (io.XSetIOErrorHandler)(before_disconnect);
                 (io.XSetIOErrorExitHandler)(display, on_disconnect, flag.cast_mut().cast());
             }
             let screen = (x.XDefaultScreen)(display);

@@ -233,6 +233,19 @@ impl Probe {
         self.lines()
     }
 
+    /// Waits until it has ended because the desktop is gone, and says why.
+    #[track_caller]
+    pub fn finish_without_a_desktop(mut self) -> String {
+        let error = self.wait_for(&["error "]);
+        // Nobody asks it to: only itself can end it.
+        let end = Instant::now() + PATIENCE;
+        while self.child.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < end, "it doesn't end");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        error
+    }
+
     /// How often the kernel has put its threads to sleep, which is how often they had woken up.
     #[cfg(target_os = "linux")]
     pub fn sleeps(&self) -> u64 {
