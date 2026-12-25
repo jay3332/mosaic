@@ -1,0 +1,11 @@
+// Only in C (`mosaic-fuzz corpus crates/mosaic_fuzz/corpus/open --parts interp,c`, with the feature `c`). `contains` is `!(self[key] is none)`.
+// `has_value` in `mosaic_c/src/code/binary.rs` writes `!pointer` for `is none`, and `not` in `branch.rs` takes the `!` off again, which
+// leaves a pointer where a `bool` belongs: `MOS_B(t3)` isn't accepted. `pointer == NULL` would become `pointer != NULL`.
+
+func main() {
+  let map = json.decode<Map<string, int>>("{\"b\": 1}").or([:])
+  print("${map.contains("a")}")
+}
+
+// prints "false"
+// ends

@@ -368,11 +368,18 @@ fn layers() {
     assert_eq!(play.quit(), "");
 }
 
+/// Whether a character is part of a spinner.
+fn is_turning(c: char) -> bool {
+    ('\u{2800}'..'\u{2900}').contains(&c)
+}
+
 /// In a small window, everything can still be reached, and a large one is as before.
 #[test]
 fn sizes() {
     let mut play = open(DARK, SIZE, "B", "The largest heading");
-    let before = play.screen().clone();
+    // Without what turns.
+    let shown = |play: &Play| play.screen().text().replace(is_turning, "");
+    let before = shown(&play);
     play.resize((40, 12));
     play.sees("The largest heading");
     play.wheel((20, 6), 80);
@@ -394,9 +401,7 @@ fn sizes() {
     play.rest(1000);
     play.point("The largest heading");
     play.rest(300);
-    // A spinner is somewhere else each time.
-    let still = |text: String| text.replace(|c| ('\u{2801}'..='\u{28ff}').contains(&c), "\u{2800}");
-    assert_eq!(still(play.screen().text()), still(before.text()));
+    assert_eq!(shown(&play), before);
     // The smallest size has left only this of what was there before.
     assert_eq!(play.quit(), "$");
 }

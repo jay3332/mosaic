@@ -240,6 +240,12 @@ pub(crate) struct Checker<'a> {
     pub broken: Broken,
     /// What the program uses of the library, where that decides what is checked.
     pub used: crate::used::Used,
+    /// Members of extensions of types that don't exist. They are missing where they were meant to be.
+    pub homeless: Set<Symbol>,
+    /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
+    pub without_trait: Vec<(TyId, usize)>,
+    /// Names of type parameters with a bound that doesn't exist.
+    pub unbound: Set<Symbol>,
     flags: Vec<Flags>,
 }
 
@@ -343,6 +349,9 @@ impl<'a> Checker<'a> {
             partial: Set::default(),
             broken: Broken::default(),
             used: crate::used::Used::default(),
+            homeless: Set::default(),
+            without_trait: Vec::new(),
+            unbound: Set::default(),
             flags: Vec::new(),
         }
     }
@@ -373,6 +382,7 @@ impl<'a> Checker<'a> {
             self.kernels_in_themselves();
             self.effects();
             self.endless_copies();
+            self.type_circles();
             self.constants();
             self.tell_handled();
             self.finish_sized();
@@ -387,11 +397,11 @@ impl<'a> Checker<'a> {
             self.check_themes();
             self.idle_watches();
             self.unheard_events();
-            self.type_circles();
             self.component_rules();
             self.primitives();
             self.shaders();
             self.languages();
+            self.compute_calls();
         }
         self.check_literals();
         self.index.finish();
@@ -429,6 +439,20 @@ impl<'a> Checker<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Gives errors since `reported` about a value as a whole, which has another type, the code of the rule for its place.
+    pub fn unfit_value(&mut self, value: &ast::Expr, reported: usize, code: &'static str) {
+        let mut inner = value;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        for diagnostic in &mut self.diagnostics[reported..] {
+            let is_it = [value.span, inner.span].contains(&diagnostic.span);
+            if is_it && diagnostic.code == "type.mismatch" {
+                diagnostic.code = code;
+            }
+        }
     }
 
     /// The text of a place in the program.
@@ -534,6 +558,19 @@ impl<'a> Checker<'a> {
                 _ => None,
             }
         })
+    }
+
+    /// Which unknowns of a call occur in a type.
+    pub fn unknowns(&mut self, ty: TyId) -> Vec<usize> {
+        let mut seen = Vec::new();
+        self.replace(ty, &mut |c, ty| {
+            if let Ty::Infer(i) = c.kind(ty) {
+                seen.push(*i as usize);
+            }
+            let is_done = !c.is_open(ty) || matches!(c.kind(ty), Ty::Infer(_));
+            is_done.then_some(ty)
+        });
+        seen
     }
 
     /// Makes a type anew from its parts, where `f` doesn't say what a part becomes.

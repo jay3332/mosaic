@@ -30,7 +30,10 @@ export const moreOf = mark => +mark.split('+')[1] || 0;
 export const nextAdopted = html => {
   const n = adopting._nodes[adopting._i++], more = moreOf(markOf(n));
   if (!html.startsWith(n.nodeType === 8 ? '<!' : '<' + n.localName)) throw n;
-  return more ? { firstChild: n, lastChild: nodeAfter(n, more) } : n;
+  if (!more) return n;
+  const last = nodeAfter(n, more);
+  // In place of a fragment.
+  return { firstChild: n, lastChild: last, insertBefore: (own, at) => n.parentNode.insertBefore(own, at || last.nextSibling) };
 };
 /** The `i`-th node of a template in `parent`, where blocks and components can be before it, which the page has already. */
 export const nodeAt = (parent, i) => {
@@ -86,7 +89,7 @@ export const withoutAdopted = make => {
 export const lastOf = b => b._e || b._n;
 /** Puts the nodes of a block before `at`. `how` is a method of nodes. */
 export const placeNodes = (b, parent, at, how = 'insertBefore') => {
-  if (adopting._nodes && b._n.parentNode === parent) return;   //?ADOPT
+  if (adopting._nodes && b._n.isConnected) return;             //?ADOPT
   for (let n = b._n, next; n; n = next) {
     next = b._e && n !== b._e ? n.nextSibling : null;
     parent[how](n, at);
@@ -185,7 +188,7 @@ export const each = (r, items, d) => {
     upTo(r, d);                                                //?ORDER
     beforeChange(r);                                           //?STAGE
   }
-  if (!kept) dropAll(r, blocks);
+  if (!kept && blocks.length) dropAll(r, blocks);
   while (blocks.length > kept) drop(blocks.pop());
   for (let i = kept; i < items.length; i++) insertBlock(r, makeBlock(r, i, i, items[i], r._make), r._at);
   for (let i = 0; i < kept; i++) renew(r, blocks[i], items[i], i, d);

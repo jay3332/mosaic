@@ -618,12 +618,19 @@ impl Terminal {
         out
     }
 
+    /// Whether somebody could continue the program if it stopped.
+    pub fn can_stop(&self) -> bool {
+        // A shell gives each job a group of its own. A program in the group that began the session has no shell around it, and the
+        // system never stops it.
+        // SAFETY: neither has conditions.
+        let is_job = unsafe { libc::getpgrp() != libc::getsid(0) };
+        is_job && self.signals[STOPS].sa_sigaction != libc::SIG_IGN
+    }
+
     /// Stops the program until someone continues it. The terminal has to be clean. Returns the signal if it is the end
     /// instead: a shell continues a stopped program in the background to end it.
     pub fn stop(&mut self) -> Option<i32> {
-        // It was started without a shell that could continue it.
-        let can_stop = self.signals[STOPS].sa_sigaction != libc::SIG_IGN;
-        if can_stop {
+        if self.can_stop() {
             ARRIVED.fetch_and(!(1 << CONTINUED), Ordering::AcqRel);
             // All of the job, as the terminal itself would do it: also a pipe that it is in.
             // SAFETY: neither has conditions. The first lets the signal stop the program as if it knew nothing of it.

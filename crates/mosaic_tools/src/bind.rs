@@ -116,16 +116,14 @@ fn write(place: &Path, text: &str) -> Result<(), Failure> {
         }
         Err(_) => {}
     }
-    let folder = place
-        .parent()
-        .map_or(Ok(()), |folder| fs::create_dir_all(folder));
+    let folder = place.parent().map_or(Ok(()), fs::create_dir_all);
     folder
         .and_then(|()| fs::write(place, text))
         .map_err(|error| Failure::tool(format!("`{name}` can't be written: {}", describe(&error))))
 }
 
 /// Why there are no declarations.
-fn failure(problem: Problem) -> Failure {
+pub(crate) fn failure(problem: Problem) -> Failure {
     let mut message = problem.message;
     if let Some(place) = &problem.place {
         message.push_str(&format!(", in line {} of `{}`", place.line, place.path));

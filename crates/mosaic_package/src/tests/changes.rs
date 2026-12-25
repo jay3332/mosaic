@@ -566,6 +566,10 @@ fn removing() {
         why(folder.remove(&["base", "chart"])),
         "there is no dependency `chart`, but `charts`"
     );
+    assert_eq!(
+        why(folder.remove(&["nothing"])),
+        "there is no dependency `nothing`, only `base`, `charts`, `gone`"
+    );
     // The folder that isn't there is no reason to keep the others.
     let changed = folder.remove(&["base", "charts"]).unwrap();
     assert_eq!(changed.changes.len(), 2);
@@ -580,6 +584,10 @@ fn removing() {
     assert_eq!(show(changed), ["gone ../gone → -"]);
     assert_eq!(folder.dependencies(), "");
     assert_eq!(folder.lock().matches("[[package]]").count(), 0);
+    assert_eq!(
+        why(folder.remove(&["gone"])),
+        "there is no dependency `gone`, and also no other"
+    );
 }
 
 /// All commands with a table over several lines, in the program and in a package that it depends on.
@@ -866,4 +874,31 @@ fn versions_from_a_repository() {
             Version::new(2, 1, 0)
         ]
     );
+}
+
+/// Two people, or an agent with two terminals: what one adds must still be there after the other one.
+#[test]
+fn many_at_once_lose_nothing() {
+    let folder = Folder::new("many-at-once");
+    folder.app("");
+    let names: Vec<String> = (0..12).map(|i| format!("part{i:02}")).collect();
+    for name in &names {
+        let text = format!("name = \"{name}\"\nversion = \"1.0.0\"\n");
+        folder.write(&format!("{name}/mosaic.toml"), &text);
+    }
+    std::thread::scope(|scope| {
+        for name in &names {
+            let folder = &folder;
+            scope.spawn(move || {
+                let place = Place::Folder(folder.at(name));
+                let resolver = folder.resolver();
+                let changed = resolver.add(&folder.at("app"), &place, None, &mut texts());
+                assert_eq!(show(changed), [format!("{name} - → ../{name}")]);
+            });
+        }
+    });
+    let written = folder.dependencies();
+    for name in &names {
+        assert!(written.contains(&format!("{name} = ")), "{name}: {written}");
+    }
 }

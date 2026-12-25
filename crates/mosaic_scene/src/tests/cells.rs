@@ -1,6 +1,8 @@
 //! Scenes in a terminal.
 
-use mosaic_abi::{Align, Axis, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign};
+use mosaic_abi::{
+    Align, Axis, Blend, EventId, Extent, Justify, NodeKind, Overflow, PropId, TextAlign,
+};
 use mosaic_paint::IRect;
 use mosaic_text::{Cells, FontDb};
 
@@ -48,8 +50,11 @@ impl CellPainter for Notes {
         self.order.push("layer".into());
     }
 
-    fn open(&mut self, _: IRect, opacity: f32) {
-        self.order.push(format!("open {opacity}"));
+    fn open(&mut self, _: IRect, opacity: f32, blend: Blend) {
+        self.order.push(match blend {
+            Blend::Normal => format!("open {opacity}"),
+            blend => format!("open {opacity} {blend:?}"),
+        });
     }
 
     fn close(&mut self) {
@@ -364,6 +369,22 @@ fn everything_in_order() {
             "fill ff0000ff",
             "text"
         ]
+    );
+}
+
+/// A box that is combined with what is behind it is a group of its own, also with nothing in it.
+#[test]
+fn a_blend_is_told() {
+    let mut world = terminal(20, 6);
+    let blend = |blend: Blend| Value::Enum(blend as u8);
+    let plain = view(NodeKind::Box).fill(RED).size(16.0, 16.0);
+    let darker = plain.clone().p(PropId::Blend, blend(Blend::Darken));
+    world.add(column().with([plain.p(PropId::Blend, blend(Blend::Normal)), darker]));
+    let notes = everything(&mut world);
+    let order: Vec<&str> = notes.order.iter().map(String::as_str).collect();
+    assert_eq!(
+        order,
+        ["fill ff0000ff", "open 1 Darken", "fill ff0000ff", "close"]
     );
 }
 

@@ -191,6 +191,8 @@ test('layout: how wide it is among others, and how high', () => {
   const high = (children, l) => { children[1].$place(0, 0, 60); children[0].$place(0, 0, 40); return { $width: 60, $height: l.$height } };
   const [, line] = at('width:500px;align-items:start', '', high);
   same([line > 0 && line < 100, runs], [true, [[all, all], [60, all], [60, line]]]);
+  // Also if it leaves something free.
+  same(at('width:500px;align-items:start', '', (children, l) => (high(children, l), { $width: 60, $height: l.$height - 100 })), [60, line]);
   // A height from outside: once more with that.
   same([at('width:500px;align-items:stretch', 'padding:1px', rows), runs], [[202, 50], [[all, all], [200, all], [200, 48]]]);
 });
@@ -341,6 +343,15 @@ test('pictures from numbers', async () => {
   c.reset(), m.drawImage(c, make(3), box), same(seen(c.canvas), Array(16).fill(0));
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
+});
+test('pictures from one number for each pixel', () => {
+  const make = (...values) => m.valuesOf(values, 3), p = make(0, .5, 1, -1, 2, NaN), grays = [0, 128, 255, 0, 255, 0].flatMap(x => [x, x, x, 255]);
+  same([...m.canvasOf(p).getContext('2d').getImageData(0, 0, 3, 2).data], grays), same([p._width, p._height, make(1, 2)._height], [3, 2, 0]);
+  // Not a number is the same as itself, and the two zeros are two values.
+  same([m.samePicture(p, make(0, .5, 1, -1, 2, NaN)), m.samePicture(make(0, 0, 0), make(0, -0, 0)), m.samePicture(m.valuesOf([0, 0, 0, 0], 1), m.pixelsOf([0, 0, 0, 0], 1))], [true, false, false]);
+  same(new Set([p, make(0, 0, 0), make(0, -0, 0), make(0, .5, 1), m.pixelsOf([0, 0, 0], 3)].map(m.keyOfPicture)).size, 5);
+  // Where a text is wanted it is an address.
+  same([String(p).slice(0, 22), String(make(1)), `${m.valuesOf([1], 1)}` === String(m.pixelsOf([255, 255, 255, 255], 1))], ['data:image/png;base64,', 'data:,', true]);
 });
 test('another time zone', () => {
   const { getTimezoneOffset } = Date.prototype;

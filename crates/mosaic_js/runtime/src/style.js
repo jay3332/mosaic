@@ -18,7 +18,7 @@ export const paintText = (paint, side) => {
     if (p._tag === 4) return p._0.forEach(add);
     const { _tag: tag, _0: first } = p, stops = tag === 1 ? p._1 : p._3;
     if (!tag) first & 255 && layers.push(first);
-    else if (tag > 4) layers.push(`url(${JSON.stringify(first)}) 50%/cover`);
+    else if (tag > 4) layers.push(`url(${JSON.stringify(String(first))}) 50%/cover`);
     else if (stops.length === 1) add({ _tag: 0, _0: stops[0].$color });
     else if (stops.length) {
       const radius = p._2 > 0 ? Math.min(p._2, 1e7) : 0, across = Math.max(p._0, 1 - p._0), down = Math.max(p._1, 1 - p._1);

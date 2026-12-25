@@ -19,6 +19,7 @@ const TASK: &str = "Calling an async function in a handler starts a task, and `s
 const FUNCTIONS: &str = "Functions need no wrapper: declare a `func` in the component, or write `x => …` where it is used.";
 const REFERENCE: &str = "For a value, use `state`. A view gets a name by `id: \"search\"`, and `focus.to(\"search\")` gives it the focus.";
 const CONTEXT: &str = "Declare a `context` with a default, give it a value with `provide`, and read it with `consume`.";
+const PLATFORM: &str = "`system.platform()` is a text such as `\"web\"`, `\"ios\"` or `\"macos\"`.";
 const MATH: &str = "Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.";
 const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick()  await clock.sleep(1s) }`.";
 const PARSE: &str =
@@ -249,6 +250,12 @@ pub(super) const VALUES: &[Foreign] = &[
     near("Promise", "", SETTLED),
     // Functions that are members or operators
     near("abs", "x.abs()", MATH),
+    near("tan", "x.tan()", MATH),
+    near("platform", "system.platform()", PLATFORM),
+    near("Platform", "system.platform()", PLATFORM),
+    near("isWeb", "system.platform() == \"web\"", ""),
+    near("isIOS", "system.platform() == \"ios\"", ""),
+    near("isAndroid", "system.platform() == \"android\"", ""),
     near("sqrt", "x.sqrt()", MATH),
     near("pow", "x.pow(2.0)", MATH),
     near("round", "x.round()", MATH),
@@ -277,7 +284,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near(
         "stride",
         "0..<n",
-        "A range has every number. For each second one, count half as far and double it: `for i in 0..<5 { let even = i * 2 … }`.",
+        "A range has every number. For each second one, count half as far: `for i in 0..<5 { print(\"${i * 2}\") }`.",
     ),
     near("enumerate", "items.enumerated()", ""),
     near("zip", "a.zip(b)", ""),

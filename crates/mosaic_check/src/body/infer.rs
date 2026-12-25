@@ -161,6 +161,9 @@ impl<'a> Body<'_, 'a> {
             })
         });
         let values: Vec<Expr> = values.collect();
+        // After a mistake in the arguments, what they say about the result may be wrong too.
+        let known = callee.known.iter().flatten().count();
+        let is_inferred = known < sig.generics.len() && self.c.has_params(sig.ret);
         // The effects of lambdas belong to the call, which comes after all arguments.
         for (param, span) in found.lambdas {
             if let Some(func) = closure_in(&values[param]) {
@@ -170,7 +173,7 @@ impl<'a> Body<'_, 'a> {
         Called {
             values,
             type_args: found.type_args,
-            ret: if found.failed && self.c.has_error(found.ret) {
+            ret: if found.failed && (is_inferred || self.c.has_error(found.ret)) {
                 TypeTable::ERROR
             } else {
                 found.ret
@@ -276,6 +279,7 @@ impl<'a> Body<'_, 'a> {
             } else {
                 self.convert(value, ty, arg.value.span)
             };
+            failed |= matches!(value.kind, ExprKind::Error);
             values[param] = Some(value);
             order.push(param);
         }
@@ -483,6 +487,9 @@ impl<'a> Body<'_, 'a> {
                 *slot = slot.filter(|ty| !self.c.is_open(*ty));
             }
             *known = found;
+            if self.c.has_error(want) {
+                self.unknown_after_mistake(ret, known);
+            }
         }
         None
     }
@@ -554,6 +561,9 @@ impl<'a> Body<'_, 'a> {
                     self.wrong_argument(sig, param, types[param], known, &found, arg.value);
                 }
             }
+            if unknown.is_none() && self.c.has_error(found.ty) {
+                self.unknown_after_mistake(ty, known);
+            }
             arg.found = Some(found);
         }
         for (slot, mut notes) in known.iter_mut().zip(notes) {
@@ -624,6 +634,13 @@ impl<'a> Body<'_, 'a> {
         base != actual && self.c.unify_call(wanted, base, known)
     }
 
+    /// What a wrong argument for `ty` would have said about type parameters isn't missing in the next ones: it was reported.
+    fn unknown_after_mistake(&mut self, ty: TyId, known: &mut [Option<TyId>]) {
+        for unknown in self.c.unknowns(ty) {
+            known[unknown].get_or_insert(TypeTable::ERROR);
+        }
+    }
+
     fn flexible_arguments(
         &mut self,
         sig: &Sig,
@@ -657,6 +674,9 @@ impl<'a> Body<'_, 'a> {
             if !self.unify_argument(ty, found.ty, known) {
                 *failed = true;
                 self.wrong_argument(sig, param, types[param], known, &found, value);
+            }
+            if self.c.has_error(found.ty) {
+                self.unknown_after_mistake(ty, known);
             }
             arg.found = Some(found);
         }

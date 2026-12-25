@@ -22,7 +22,7 @@ struct Problem {
   fixed: List<Line>
 }
 
-export component Problems {
+component Problems {
   property problems: List<Problem>
   /// How many there are that `problems` hasn't.
   property others: int = 0

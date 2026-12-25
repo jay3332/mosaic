@@ -864,7 +864,19 @@ impl Canvas<'_> {
     /// Like `masked`, for something about a shape that is found again after the shape has moved.
     fn shape_masked(&mut self, key: &Fingerprint, shape: &RRect, paint: &Paint, draw: Draw) {
         let (x, y) = (shape.rect.left, shape.rect.top);
-        let m = self.r.state.m.then_inner(&Affine::translate(x, y));
+        let outer = self.r.state.m;
+        let m = outer.then_inner(&Affine::translate(x, y));
+        let is_exact = |a: f32, c: f32, e: f32, sum: f32| {
+            let [a, c, e, x, y] = [a, c, e, x, y].map(f64::from);
+            (a * x + c * y + e - f64::from(sum)).abs() < 0.01
+        };
+        let o = outer;
+        if !is_exact(o.a, o.c, o.e, m.e) || !is_exact(o.b, o.d, o.f, m.f) {
+            // The corner is so far away that its place was rounded too much. What can be seen may be somewhere else.
+            let mut key = *key;
+            key.add_floats(&[x, y]);
+            return self.masked(key.value(), &shape.rect, &outer, paint, draw);
+        }
         let bounds = shape.translate(Point::new(-x, -y)).rect;
         // The shape itself stays where it is, because rounding its numbers may give it another dash.
         let back = Affine::translate(-x, -y);

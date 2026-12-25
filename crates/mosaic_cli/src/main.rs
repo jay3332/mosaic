@@ -88,7 +88,8 @@ fn run(words: Vec<OsString>) -> Exit {
     match Call::read(COMMANDS, words) {
         Ok(call) => {
             let mut output = Output::new(call.json, call.color);
-            finish(answer(&call, &mut output), &mut output)
+            let result = answer(&call, &mut output);
+            finish(result.map_err(without_folder), &mut output)
         }
         Err(failure) => Output::new(json, Color::Auto).failure(&failure),
     }
@@ -102,6 +103,18 @@ fn answer(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         Some(command) if call.help => output.answer(&help::Usage(command)),
         Some(command) => (command.run)(call, output),
         None => output.answer(&help::Overview(COMMANDS)),
+    }
+}
+
+/// When somebody has taken the current folder away, everything that looks for it fails with a reason of its own, and only this
+/// one helps.
+fn without_folder(failure: Failure) -> Failure {
+    match env::current_dir() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            Failure::tool("the folder where you are isn't there any more")
+                .hint("Go to one that is there, for example with `cd ..`.")
+        }
+        _ => failure,
     }
 }
 

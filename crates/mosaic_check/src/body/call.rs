@@ -76,6 +76,7 @@ impl<'a> Body<'_, 'a> {
             Target::Error => {
                 let marks = self.c.diagnostics.len();
                 self.quietly(given);
+                self.called_on_first(given);
                 let goes_on = self.frames.last().and_then(|f| f.goes_on);
                 if goes_on.is_some_and(|name| is_inside(name, given.span)) {
                     // Names of the line above aren't known in itself.
@@ -315,6 +316,21 @@ impl<'a> Body<'_, 'a> {
         }
         if self.is_out_of_place(func, given.name) {
             return Expr::new(ExprKind::Error, sig.ret, given.span);
+        }
+        if let Some(value) = &this
+            && given.args.is_empty()
+            && given.children.is_none()
+            && let Some(needed) = sig.params.iter().find(|p| !p.has_default)
+        {
+            let name = ast::Ident {
+                name: sig.name,
+                span: given.name,
+            };
+            if let Some(lacks) = self.c.lacks_without_arguments(value.ty, name, &self.env) {
+                let needed = format!("`{}({}: …)` works without it", sig.name, needed.name);
+                self.report(lacks.note(needed));
+                return self.error(given.span);
+            }
         }
         let has_self = sig.this.is_some();
         let callee = Callee {

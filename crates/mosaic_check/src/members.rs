@@ -215,6 +215,13 @@ impl<'a> Checker<'a> {
         if !self.unify(extend.ty, ty, &mut args) {
             return Err(Unfit::OtherArguments);
         }
+        if self.has_error(self.extends[member.of].ty) {
+            // A part of `extend<T> Cache<Wrong>` that nobody knows could have been the one with `T`.
+            for arg in &mut args {
+                arg.get_or_insert(TypeTable::ERROR);
+            }
+        }
+        let extend = &self.extends[member.of];
         if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
             return Ok(args);
         }
@@ -411,7 +418,11 @@ impl<'a> Checker<'a> {
         needs_value: bool,
         env: &Env,
     ) {
-        if self.has_error(ty) || name.name == Symbol::EMPTY {
+        if self.has_error(ty)
+            || name.name == Symbol::EMPTY
+            || self.homeless.contains(&name.name)
+            || self.may_have_more(ty)
+        {
             return;
         }
         let shown = self.show(ty);
@@ -510,18 +521,8 @@ impl<'a> Checker<'a> {
         }
         match self.why_unfit(ty, name.name, values, env) {
             Some(WhyUnfit::Lacks(arg, of)) => {
-                let shown = self.show(arg);
-                let wanted = self.program.traits[of].name;
-                let diagnostic = Diagnostic::error(
-                    "generic.missing",
-                    name.span,
-                    format!(
-                        "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
-                        name.name
-                    ),
-                );
-                let how = self.with_trait(diagnostic, arg, (of, &[]), name.span, env);
-                self.report(how);
+                let diagnostic = self.lacks_trait(name, arg, of, env);
+                self.report(diagnostic);
                 return;
             }
             Some(WhyUnfit::Private(id)) => {
@@ -610,6 +611,10 @@ impl<'a> Checker<'a> {
                     "a view is only shown; in a `test`, `render` makes one that can be looked at"
                         .to_owned()
                 }
+                Ty::Tuple(parts) if values => {
+                    let last = parts.len().saturating_sub(1);
+                    format!("the parts of a tuple have numbers, from `.0` to `.{last}`, and `let (a, b) = …` gives them names")
+                }
                 _ => format!(
                     "`{shown}` has no members{}",
                     if values { "" } else { " of the type itself" }
@@ -677,6 +682,34 @@ impl<'a> Checker<'a> {
             self.value_members(ty, name, env)
         } else {
             self.type_members(TypeOrName::Type(ty), name, env)
+        }
+    }
+
+    /// Says that a function can't be used because the type argument `arg` lacks a trait.
+    fn lacks_trait(&mut self, name: Ident, arg: TyId, of: TraitId, env: &Env) -> Diagnostic {
+        let shown = self.show(arg);
+        let wanted = self.program.traits[of].name;
+        let diagnostic = Diagnostic::error(
+            "generic.missing",
+            name.span,
+            format!(
+                "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
+                name.name
+            ),
+        );
+        self.with_trait(diagnostic, arg, (of, &[]), name.span, env)
+    }
+
+    /// For `items.sorted()`, if only `items.sorted(by: …)` can be used because the items can't be compared.
+    pub fn lacks_without_arguments(
+        &mut self,
+        ty: TyId,
+        name: Ident,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        match self.why_unfit(ty, name.name, true, env) {
+            Some(WhyUnfit::Lacks(arg, of)) => Some(self.lacks_trait(name, arg, of, env)),
+            _ => None,
         }
     }
 

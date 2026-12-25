@@ -65,6 +65,9 @@ const QUICK: u64 = 5_000;
 /// How many steps a question may take that is asked again with all facts if it has no answer.
 const NEAR: u64 = 100_000;
 
+/// The same for one with more facts.
+const BESIDE: u64 = 300_000;
+
 /// Most constants that a value may stand for in [`Cx::choices`].
 const MOST_CHOICES: usize = 24;
 

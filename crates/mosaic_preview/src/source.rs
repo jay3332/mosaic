@@ -162,10 +162,16 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
     (receiver, Orders(orders), bell)
 }
 
-/// The program that shows what is wrong. It is as right as the rest of this, but a mistake in it must not prevent somebody from working.
-fn problems(terminal: bool) -> Option<Loaded> {
+/// The files of the program that shows what is wrong.
+fn sheet() -> Workspace {
     let mut workspace = Workspace::in_memory("problems");
     workspace.set_modules(&[("problems.mos", include_str!("problems.mos"))]);
+    workspace
+}
+
+/// The program that shows what is wrong. It is as right as the rest of this, but a mistake in it must not prevent somebody from working.
+fn problems(terminal: bool) -> Option<Loaded> {
+    let workspace = sheet();
     let subject = Subject::find(&workspace, "Problems").ok()?;
     let around = Surroundings {
         terminal,
@@ -443,5 +449,21 @@ pub fn stop(
         sources: sources.clone(),
         is_stop: true,
         ..Trouble::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use mosaic_tools::{Style, View};
+
+    use super::*;
+
+    /// If it had one, `run` would go on without it, and nobody would see what is wrong with a program.
+    #[test]
+    fn what_shows_mistakes_has_none() {
+        let workspace = sheet();
+        let report = workspace.report(View::default());
+        assert!(report.is_ok(), "{}", report.text(Style::default()));
+        assert!(problems(false).is_some() && problems(true).is_some());
     }
 }

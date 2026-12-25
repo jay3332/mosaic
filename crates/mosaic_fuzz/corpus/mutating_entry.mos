@@ -1,8 +1,9 @@
-// Chapter 6: a mutating function on an entry of a map. The entry is a value of the type `List<int>?`.
+// Chapter 6: a mutating function on an entry of a map without `?.`. What is wrong is that the entry may be missing, not that it isn't a
+// place.
 
 func main() {
   var alpha = [1: [2]]
   alpha[1].push(3)
 }
 
-// error assign.map_entry in line 5
+// error assign.map_entry in line 6
