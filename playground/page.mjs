@@ -3,7 +3,7 @@
 // made/grammar.js   the colors, out of `editors/prism`
 // made/icons.js     the pictures, out of `std/icons`
 // made/programs.js  the programs to begin with, out of `programs/` and `examples/`
-// made/about.js     what the module can do and how large it is, out of `mosaic.wasm`, and whether there is a `show.wasm`
+// made/about.js     how large the modules are, out of `mosaic.wasm` and `show.wasm`
 // made/logo.svg     out of `branding`
 //
 // They are not in the repository, so they are never older than what they come from.
@@ -14,7 +14,6 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
-import { open } from './compiler/module.js';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = dirname(here), made = join(here, 'made');
 /** @param {string} path */
@@ -57,15 +56,12 @@ export const make = () => {
   if (twice) throw Error(`two programs are called ${twice.name}`);
   write('programs.js', 'playground/programs and examples', `/** @type {{ name: string, title: string, about: string, text: string, isSmall: boolean }[]} */\nexport const examples = ${JSON.stringify(programs, null, 1)};\n`);
 
-  const module = join(here, 'mosaic.wasm');
-  let web = false, bytes = 4_700_000;
-  if (existsSync(module)) {
-    const content = readFileSync(module);
-    bytes = content.length;
-    ({ web } = open(new WebAssembly.Module(content)).ask({ do: 'version' }));
-  } else console.warn('There is no mosaic.wasm yet: node build.mjs makes it.');
-  const show = existsSync(join(here, 'show.wasm')) ? statSync(join(here, 'show.wasm')).size : 0;
-  write('about.js', 'the modules', `/** Whether \`compile\` can give a page. */\nexport const web = ${web};\n/** The size of the module without compression. */\nexport const bytes = ${bytes};\n/** The size of the module that shows programs, or 0 if there is none here. */\nexport const show = ${show};\n`);
+  /** @param {string} name */
+  const sizeOf = name => existsSync(join(here, name)) ? statSync(join(here, name)).size : 0;
+  const bytes = sizeOf('mosaic.wasm'), show = sizeOf('show.wasm');
+  if (!bytes) console.warn('There is no mosaic.wasm yet: node build.mjs makes it.');
+  if (!show) console.warn("There is no show.wasm yet, so the page can't run programs: node build.mjs --show makes it.");
+  write('about.js', 'the modules', `/** The size of the module without compression. */\nexport const bytes = ${bytes || 6_000_000};\n/** The size of the module that shows programs and makes web pages, or 0 if there is none here. */\nexport const show = ${show};\n`);
 
   cpSync(join(root, 'branding/logo.svg'), join(made, 'logo.svg'));
 };

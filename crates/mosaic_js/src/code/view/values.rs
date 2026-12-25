@@ -28,6 +28,20 @@ pub(in crate::code) enum End {
     },
 }
 
+/// Whether the values that a component gets need variables of the code in which it is made.
+fn uses_locals(usage: &CompUse) -> bool {
+    struct Search(bool);
+    impl Visitor for Search {
+        fn expr(&mut self, e: &Expr) {
+            self.0 |= matches!(e.kind, ExprKind::Local(_));
+            walk::walk_expr(self, e);
+        }
+    }
+    let mut search = Search(false);
+    walk::walk_comp_use(&mut search, usage);
+    search.0
+}
+
 impl<'p> Gen<'p> {
     /// Notes that something can't be generated.
     pub(in crate::code) fn missing(&mut self, what: &str) -> js::Expr {
@@ -344,7 +358,8 @@ impl<'p> Gen<'p> {
 
     /// `Row(todo)` as a value.
     fn made_view(&mut self, usage: &'p CompUse) -> js::Expr {
-        if self.is_in_views() {
+        // Variables of the code around it are there while that runs, and not when the view is brought up to date on its own.
+        if self.is_in_views() && !uses_locals(usage) {
             let var = self.var("view");
             let id = self.frame().block;
             let (comp, plan) = (self.current_comp(), self.plan());

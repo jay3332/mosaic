@@ -185,11 +185,8 @@ impl Play {
             program = self.around(program, component)?;
         }
         let program = mono_with(program, &keep).map_err(NoPage::Wrong)?;
-        let level = if dev {
-            OptLevel::Dev
-        } else {
-            OptLevel::Release
-        };
+        // Also for code that people read: without these passes, the generator takes more than a minute for some programs and makes a hundred times as many rules.
+        let level = OptLevel::Release;
         let program = opt(
             program,
             &OptOptions {

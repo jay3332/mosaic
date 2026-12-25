@@ -244,8 +244,8 @@ test('the same module makes pages, while a program is shown', options, async () 
 
 test('a page with views works by itself in a frame, under its rules', options, async () => {
   await show(COUNTER);
-  // The frame has the rules of the page `stage.html`, and says what the program prints.
-  const rules = /<meta http-equiv="Content-Security-Policy"[^>]*>/.exec(readFileSync(join(folder, 'page/stage.html'), 'utf8'))[0];
+  // Scripts and styles in the HTML, and nothing from the network.
+  const rules = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; worker-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">`;
   const open = (text, dev) => page.evaluate(async ([text, dev, rules]) => {
     const made = await stage.compile({ 'main.mos': text }, { dev });
     if (!made.ok) return JSON.stringify(made);

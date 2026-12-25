@@ -44,19 +44,19 @@ The tests in Chromium, `typing.mjs` and the second half of `speed.mjs` need [Pla
 | `history.js` | Undo. That of the browser forgets everything when a fix changes the text |
 | `colors.js` | Colors with the grammar for Prism. After a change it only looks at the lines that can be different |
 | `problems.js`, `fixes.js` | The list of problems, and what a fix changes, in one line |
-| `preview.js`, `stage.html` | The program that runs, and [the frame around it](#programs-in-their-frame) |
+| `preview.js` | [The program that runs](#programs-in-the-page), with its console |
 | `result.js` | Outline, formatted text, and what the generator makes |
 | `programs.js`, `keep.js` | The menu of programs, and what stays in this browser |
 | `address.js` | Programs in the address |
 | `split.js`, `dom.js`, `theme.js` | Borders that can be moved, small helpers, light and dark |
 
-**When there is a generator**, nothing has to be done here: `node page.mjs` asks the module whether `compile` can make pages (`web`), and then the page begins with the preview and has the tab *Output*. The tests already do this with programs that were written by hand, in [`test/program.mjs`](test/program.mjs).
+**Without `show.wasm`** the page has no *Preview* and no *Output*, and the rest works. `made/about.js` says how large it is, or 0, so run `node page.mjs` after building it.
 
 **Typing** never waits for the compiler. The program is checked with every key, and the list and the lines under mistakes change 0.4 s after the last one, because half a word is always a mistake. Until then the marks move with the text. After a fix they change at once.
 
 **What stays in this browser** are the programs that somebody has changed, each with a name of its own in `localStorage`, at most 50, and the theme and the sizes of the panes. Opening an example or an address never replaces something that somebody wrote. Where the browser forbids `localStorage`, the page says so.
 
-**Rules for the page** are in its `Content-Security-Policy`: only files of its own folder, no scripts in the HTML, no addresses anywhere else. A server can send the same as a header, but has to leave out `page/stage.html`, which has other rules.
+**Rules for the page** are in its `Content-Security-Policy`: only files of its own folder, no scripts in the HTML, no addresses anywhere else. A server can send the same as a header.
 
 ### Programs in the address
 
@@ -64,19 +64,17 @@ The tests in Chromium, `typing.mjs` and the second half of `speed.mjs` need [Pla
 
 Packed programs can have 64,000 characters, and unpacked ones 300,000. Unpacking stops there, so a small address can't fill the memory. zlib has a checksum, so an address that lost its end is noticed.
 
-**A program from an address is shown and checked, but it only runs after a press on *Run*.** It can't reach anything, but it could be a loop that never ends, and in some browsers the page would stop with it before anybody could read what it is. It could also look like something that it isn't, on a page that people trust. The visitor's own programs and the examples run by themselves.
+**A program from an address is shown and checked, but it only runs after a press on *Run*.** It can reach nothing, but it could look like something that it isn't, on a page that people trust. The visitor's own programs and the examples run by themselves.
 
-### Programs in their frame
+### Programs in the page
 
-`preview.js` opens `stage.html` in a frame with `sandbox="allow-scripts"` and nothing else. So the frame has no origin: no storage, no cookies, no way to the page, no windows, no forms, and it can't lead the page to another address. `stage.html` has its own rules, which allow scripts and styles in the HTML and nothing from the network. The rules of the page can't do for both, because they forbid such scripts, and a frame with `srcdoc` would inherit them.
+`preview.js` gives a program to a [`Stage`](#programs-that-run), which paints it into a canvas. The program is data for an interpreter on a thread of its own: it has no way to the page, to the network or to what this browser keeps. What it says is only ever shown as text, and an address that it wants to open is a button in the console that shows the whole address.
 
-The program is in a second frame inside, with the same `sandbox`. The outer one stays when a program begins again. It passes on what the program says, at most 100 messages at a time. The page takes only messages from this frame, looks at the type of each value, and only ever shows them as text.
-
-**Loops that never end.** The page asks the frame every second whether it is there, and after 4 seconds without an answer takes it away.
-
-- Chromium on a desktop gives such a frame a process of its own. The page goes on as if nothing had happened.
-- Without that, page and program share a thread, and both stop. The small Chromium of Playwright is like this, and the tests use it for that. Firefox, Safari and Chromium on phones with little memory probably are too, but nobody has tried it yet. There only the browser can help, by offering to stop the script, or by closing the tab. What was written is kept before each run, and the page notices the next time that it had stopped, and starts nothing by itself.
-- What would help everywhere is the generator: with `dev`, a loop could look at the clock every few thousand rounds, and stop the program with its place.
+- **With each change it goes on where it was.** What it remembers stays, and the page names the states that had to begin again. While there are errors, the program from before stays. *Run again* begins anew, and so does another program from the menu.
+- **One component in place of the app**: the list beside *Run again* has all that can be shown alone. If the chosen one is gone, the app is there again.
+- **Loops that never end** don't stop the page, in no browser. After 4 seconds without an answer the program is ended, and the page says so.
+- **`show.wasm` is loaded when the preview is seen for the first time.** Everything else works meanwhile, and the page says how much is there.
+- ***Output*** shows what the generator for the web makes, with names and lines for people. The size at the top is that of the small form, which is what browsers get.
 
 ## The compiler in the page
 
@@ -180,8 +178,6 @@ The generator is in `show.wasm`: ask the `Stage`, which has a thread for it. `mo
 
 ## Programs that run
 
-**Nothing of this is in the page yet.** `made/about.js` has `show`, the size of `show.wasm`, or 0 if it wasn't built, so the page can say how much it is about to load, or leave the preview as it is.
-
 ```js
 import { Stage } from './compiler/stage.js';
 
@@ -195,7 +191,7 @@ const answer = await stage.show(files, { dark: true });
 |---|---|
 | `{ ok: true, component, components, lost }` | It runs. `component` is the one that is shown, or `null` for the app, and `components` are all that can be, by their paths, such as `cards.row.Row`. `lost` are states that had to begin again: `[{ name, why }]` |
 | what `check` gives | It has errors. What was shown before goes on |
-| `{ ok: false, reason, missing: [] }` | There is nothing to see, because it has no `app` and no component |
+| `{ ok: false, reason, missing: [] }` | There is nothing to see, because it has no `app` and no component, or not the one that was asked for. What was shown before goes on |
 | `undefined` | `show` was called again meanwhile, as with [`check`](#what-is-out-of-date) |
 
 - **Without `component`** it is the `app`, with its themes, its services and its first window. A program without an `app` shows the component from before, or else the last one that is exported, or else the last one. Properties that need a value get one that fits their type.
@@ -205,6 +201,7 @@ const answer = await stage.show(files, { dark: true });
 - **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.
 - **Keys** go to the program while it has the focus, also Tab. After Escape, the next Tab leaves it, as in the editor.
 - **`compile(files, { dev, run, component })`** makes HTML, CSS and JavaScript of a program: see [above](#compile). `show.wasm` has the generator, and `mosaic.wasm` doesn't, so ask a `Stage` and not a `Compiler`. It has a thread of its own, which begins with the first question, so the program that runs doesn't wait. If the generator stops or takes longer than 10 s, which a few large programs still cause, the answer has a `reason`, and the program goes on.
+- `stop()` ends the program. What is loaded stays, and the next `show` begins anew.
 - `close()` takes everything away.
 
 What it can't do: assistive technology sees only one field with a name in it, and not the program. The pictures of addresses aren't loaded. And a browser without `OffscreenCanvas` (Safari before 16.4) can't show anything: then `new Stage` throws.
