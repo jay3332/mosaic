@@ -81,3 +81,17 @@ component Area {
     assert a * b * c != 1001 * 999 * 997
   }
 }
+
+// The question is in the middle of the window, and this may be a narrow part of it.
+component Ask {
+  property name: string
+  state asking = false
+  Row(gap: space.xs) {
+    IconButton(icon: .trash, label: "Delete", on click => asking = true)
+    if asking { Dialog(title: name, on close => asking = false) { name } }
+  }
+  spec {
+    given self.width in 280px..760px
+    assert forall c in self.controls { c.left >= self.left && c.right <= self.right }
+  }
+}

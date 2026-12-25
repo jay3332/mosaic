@@ -280,7 +280,8 @@ impl Drawer<'_> {
         let e = area.edges;
         let (first, last) = (e.left, e.right - 1);
         let outside = self.beside_cell(&e);
-        let middle = self.grid.get(first, e.top).copied().unwrap_or_default();
+        let mut middle = self.grid.get(first, e.top).copied().unwrap_or_default();
+        middle.attrs |= self.faded();
         // A faded one on something that is marked can be the same gray of few colors, and is seen by its brackets then.
         let is_filled = is_near(self.behind(&middle), color)
             && self.look.depth > Depth::None

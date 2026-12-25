@@ -1,6 +1,7 @@
 //! What a program implements, and what it is given. The same as in `mosaic_shell`, as far as terminals have it.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mosaic_abi::Address;
 use mosaic_scene::{Ask, Frame, Input, Point, Scene, Size as PxSize};
@@ -160,21 +161,63 @@ impl Target<'_> {
 
 /// Wakes the program from any thread: [`App::wake`] is called soon after. Several uses before that count as one.
 #[derive(Clone)]
-pub struct Waker(pub(crate) Option<Arc<sys::Wake>>);
+pub struct Waker {
+    wake: Option<Arc<sys::Wake>>,
+    /// How many times Ctrl+C was read, but not given to the program yet: it may be busy with what came before it.
+    interrupts: Arc<AtomicUsize>,
+}
 
 impl Waker {
+    pub(crate) fn new(wake: Option<Arc<sys::Wake>>) -> Self {
+        Self {
+            wake,
+            interrupts: Arc::default(),
+        }
+    }
+
     /// Wakes the program. Does nothing when it has ended.
     pub fn wake(&self) {
-        if let Some(wake) = &self.0 {
+        if let Some(wake) = &self.wake {
             wake.wake();
         }
     }
 
     /// Whether somebody has pressed Ctrl+C and the program hasn't heard of it yet, because it is busy. Another thread can ask this to stop
-    /// work that may have no end. The program gets the key afterwards. On Windows this is always false.
+    /// work that may have no end. The program gets the key afterwards. On Windows it is only known when the program has begun with
+    /// what was pressed at the same time.
     pub fn is_interrupted(&self) -> bool {
-        self.0.as_ref().is_some_and(|wake| wake.is_interrupted())
+        self.interrupts.load(Ordering::Acquire) > 0
+            || self.wake.as_ref().is_some_and(|wake| wake.is_interrupted())
     }
+
+    /// This was read, and will be given to the program.
+    pub(crate) fn has_read(&self, input: &[u8]) {
+        let count = interrupts(input);
+        if count > 0 {
+            self.interrupts.fetch_add(count, Ordering::Release);
+        }
+    }
+
+    /// The program gets Ctrl+C now.
+    pub(crate) fn has_heard(&self) {
+        let left = self.interrupts.load(Ordering::Acquire).saturating_sub(1);
+        self.interrupts.store(left, Ordering::Release);
+    }
+
+    /// The program has got everything.
+    pub(crate) fn has_heard_all(&self) {
+        self.interrupts.store(0, Ordering::Release);
+    }
+}
+
+/// How many times Ctrl+C is in what a terminal has sent. The longer form comes from those that tell all keys apart.
+pub(crate) fn interrupts(input: &[u8]) -> usize {
+    const LONG: &[u8] = b"\x1b[99;5u";
+    input.iter().filter(|byte| **byte == 3).count()
+        + input
+            .windows(LONG.len())
+            .filter(|keys| *keys == LONG)
+            .count()
 }
 
 /// Something to do for the terminal after a call.
@@ -399,8 +442,30 @@ mod tests {
     }
 
     #[test]
+    fn interrupts_that_wait() {
+        assert_eq!(interrupts(b"a\x1b[99;5ub\x03\x03"), 3);
+        assert_eq!(interrupts(b"c\x1b[99;1u\x1b[1;5C"), 0);
+        let waker = Waker::new(None);
+        let there = waker.clone();
+        waker.has_read(b"ab");
+        assert!(!there.is_interrupted());
+        waker.has_read(b"a\x03\x03");
+        assert!(there.is_interrupted());
+        waker.has_heard();
+        assert!(there.is_interrupted());
+        waker.has_heard();
+        assert!(!there.is_interrupted());
+        // One that nobody has counted.
+        waker.has_heard();
+        waker.has_read(b"\x03");
+        assert!(there.is_interrupted());
+        waker.has_heard_all();
+        assert!(!there.is_interrupted());
+    }
+
+    #[test]
     fn caret_cells() {
-        let mut shell = Shell::new(Capabilities::default(), Waker(None));
+        let mut shell = Shell::new(Capabilities::default(), Waker::new(None));
         let mut at = |x, y| {
             shell.set_text_input(Some((Point::new(x, y), PxSize::new(1.5, 16.0))));
             shell.caret
