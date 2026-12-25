@@ -24,7 +24,7 @@ On `9cfcf4c7b`, from `Whole` 51840200222, and here with all parts that need a br
 | **Native**, most of its tests | `'mosaic/program.h' file not found` | `9cfcf4c7b` | cloud | cloud |
 | **Web** `sheet::a_rule_can_ask_for_the_widths_of_two_components` | a program without components in the test, and `css/finish.rs:124` asks for one | `9cfcf4c7b` | cloud | cloud |
 | **Web** `effects_see_words` | 134 pixels of 220,800 differ, 132 may | `0b6718ba` | mine | in work |
-| **Web** `rules_between_the_parts` | the picture of `pictures` doesn't come within 30 s | `c5d34535` | mine | in work |
+| **Web** `rules_between_the_parts` | waits for one tile, but its program shows two: `0..rows` goes up to `rows` itself | `c5d34535`, unfinished work of 17:05 | `mosaic_js/tests/seams.rs` | **corrected in the join** |
 | **Prover** `problems_are_told_in_these_words`, `what_is_offered_helps` | ``no function `IconButton` ``: `tests/messages/specs.mos` uses `IconButton` and `Dialog`, which `tests/small/prelude.mos` doesn't have | `8e14e55b`, unfinished work of 18:20 | cloud | cloud |
 | **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | being joined |
 | **Vulkan**, seven tests | what a card gives and the interpreter doesn't | `0b6718ba` | cloud | cloud |
