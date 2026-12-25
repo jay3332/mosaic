@@ -453,7 +453,6 @@ kernel sel4(a: bool, b: bool) -> bool {
   impl simd = a && !b
   verify exhaustive
 }
->> type.unknown_member 2:17 `wrapping_add`: `uint8` has no member `wrapping_add`
 >> type.operator 3:15 `a + b`: `+` doesn't work on a `Lanes<uint8>`
 >>   note: lanes have functions, and no operators, because each says what happens at the end of a type: `a.wrapping_add(b)`
 >>   fix (likely): use `wrapping_add`: 3:15 `a + b` -> `a.wrapping_add(b)`
@@ -499,8 +498,6 @@ kernel a9(a: int) -> int { reference = a & 2; impl simd = a & 2; verify solver }
 >> type.conversion 5:66 `int16(a)`: a `Lanes<uint8>` isn't one number, so it can't become an `int16`
 >>   fix (likely): convert all lanes by `to_int16`: 5:66 `int16(a)` -> `a.to_int16()`
 >> type.operator 6:88 `sum += 1`: `+` doesn't work between a `Lanes<int>` and a number
->>   note: lanes have functions, and no operators, because each says what happens at the end of a type: `a.wrapping_add(b)`
->>   fix (likely): use `wrapping_add`: 6:88 `sum += 1` -> `sum = sum.wrapping_add(.all(1))`
 >> type.not_describable 7:91 `a`: a `Lanes<uint8>` has no text
 >> type.operator 8:60 `a >> 2`: `>>` doesn't work between a `Lanes<int>` and a number
 >>   note: lanes have functions, and no operators
