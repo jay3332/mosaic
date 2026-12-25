@@ -893,20 +893,27 @@ mod tests {
         painter.paint_until(&mut scene, &view, 3, &|| count(&asked));
         let all = asked.load(Ordering::Relaxed);
         assert!(all > 20, "{all}");
-        let mut stopped = 0;
-        for after in (0..all + 2).step_by((all as usize / 25).max(1)) {
+        let (mut stopped, mut last) = (0, 0.0);
+        for (i, after) in (0..all + 2).step_by((all as usize / 25).max(1)).enumerate() {
             // Shadows are painted again each time.
-            scene.set_place(speck, vec3(after as f32 * 0.01, 2.0, 0.0));
+            let x = (i + 1) as f32 * 0.02;
+            scene.set_place(speck, vec3(x, 2.0, 0.0));
             let asked = AtomicU32::new(0);
             let stop = || asked.fetch_add(1, Ordering::Relaxed) >= after;
             let picture = painter.paint_until(&mut scene, &view, 3, &stop);
             stopped += u32::from(picture.is_none());
+            if let Some(picture) = picture {
+                let right = Painter::new().paint_with(&mut scene, &view, 1);
+                assert!(picture.bytes() == right.bytes());
+            }
+            // The next picture shows the same, or what the last one that was finished has shown.
+            if i % 2 == 0 {
+                last = x;
+            }
+            scene.set_place(speck, vec3(last, 2.0, 0.0));
             let next = painter.paint_with(&mut scene, &view, 3);
             let right = Painter::new().paint_with(&mut scene, &view, 1);
             assert!(next.bytes() == right.bytes(), "after {after} of {all}");
-            if let Some(picture) = picture {
-                assert!(picture.bytes() == right.bytes());
-            }
         }
         assert!(stopped >= 20, "{stopped}");
     }

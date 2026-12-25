@@ -1213,6 +1213,21 @@ mod tests {
         assert_eq!(scene.matrix(id), None);
     }
 
+    /// Something has the opacity of everything that it is in, and lights get weaker by it.
+    #[test]
+    fn lights_fade_with_others() {
+        let mut scene = Scene::new();
+        let group = scene.add(Thing::Group, Place::ORIGIN);
+        let light = Light::point(8.0);
+        let id = scene.add_to(group, light, Place::ORIGIN).unwrap();
+        scene.add(light, Place::ORIGIN);
+        scene.set_opacity(group, 0.5);
+        scene.set_opacity(id, 0.25);
+        scene.update();
+        let strengths: Vec<f32> = scene.lights().map(|(light, _)| light.strength).collect();
+        assert_eq!(strengths, [1.0, 8.0]);
+    }
+
     /// Lists stay right whatever is removed from them, and how long that takes doesn't depend on what is left.
     #[test]
     fn removing_many() {

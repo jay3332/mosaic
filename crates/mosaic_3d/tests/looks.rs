@@ -222,6 +222,10 @@ fn only_shadows() {
         Place::ORIGIN,
     );
     scene.add(Light::sun(vec3(-1.0, -1.0, 0.0), 3.0), Place::ORIGIN);
+    // Between the sun and the place that stays bright. It casts no shadow itself.
+    let mut ball = floor(1.0, false);
+    ball.0 = Arc::new(Mesh::sphere(0.4));
+    scene.add(ball, vec3(2.0, 0.5, 1.0));
     scene.set_environment(Some(Environment::even(Vec3::splat(0.3))), 1.0, 0.0);
     let mut view = view(vec3(-0.6, 4.0, 3.0));
     view.background = Background::Clear;

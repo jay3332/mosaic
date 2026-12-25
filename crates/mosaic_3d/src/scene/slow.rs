@@ -565,6 +565,54 @@ fn boxes_hold_every_pixel() {
     assert!(count > scenes * 1000, "{count}");
 }
 
+/// Painters round corners to 256ths of a pixel, so that something very narrow may turn its other side to the viewer. What they
+/// paint of it is in its box all the same.
+#[test]
+fn boxes_of_what_is_narrow() {
+    let material = Arc::new(Material {
+        plain: true,
+        ..Material::new(0xff_ffff)
+    });
+    // A unit is a pixel.
+    let camera = Camera {
+        lens: Lens::Parallel(16.0),
+        ..Camera::looking(vec3(0.0, 0.0, 10.0), Vec3::ZERO)
+    };
+    let mut view = View::new(128, 16, camera);
+    view.quality.samples = 1;
+    let (mut painter, mut next, mut turned) = (Painter::new(), random_numbers(1), 0);
+    for _ in 0..2000 {
+        // Near the middles of all pixels in a row.
+        let mut corner = || vec3(next() * 120.0 - 60.0, (next() - 0.5) * 0.01 - 0.5, 0.0);
+        let corners = [corner(), corner(), corner()];
+        let parts = crate::mesh::Parts {
+            positions: corners.to_vec(),
+            indices: vec![0, 1, 2],
+            ..Default::default()
+        };
+        let mesh = Arc::new(Mesh::new(parts).unwrap());
+        let mut scene = Scene::new();
+        let id = scene.add((mesh, material.clone()), Place::ORIGIN);
+        let picture = painter.paint_with(&mut scene, &view, 1);
+        let area = scene.area_in(id, &view);
+        let mut painted = 0;
+        for (i, _) in picture.pixels().iter().enumerate().filter(|p| *p.1 != 0) {
+            let (x, y) = ((i % 128) as f32 + 0.5, (i / 128) as f32 + 0.5);
+            let off = 1.0 / 128.0;
+            let holds = area.is_some_and(|a| {
+                (a.left - off..=a.right + off).contains(&x)
+                    && (a.top - off..=a.bottom + off).contains(&y)
+            });
+            assert!(holds, "{corners:?}: {x} {y} isn't in {area:?}");
+            painted += 1;
+        }
+        let [a, b, c] = corners.map(wide);
+        turned += u32::from(painted > 0 && cross(sub(b, a), sub(c, a))[2] < 0.0);
+    }
+    println!("{turned} were painted although their other side is seen");
+    assert!(turned > 10);
+}
+
 /// Whether a place can be seen, if that is sure.
 fn is_seen(scene: &Scene, at: Vec3, view: &View) -> Option<bool> {
     let camera = view.camera.place;
