@@ -8,7 +8,7 @@ export component Calendar {
   /// as with a date of birth, it begins with the years as long as there is no value.
   property earliest: Date? = none
   property latest: Date? = none
-  /// The day in the first column. Without it, the one that weeks begin with where the person lives.
+  /// The day in the first column. Without it, the one that weeks begin with in the `locale` around the calendar.
   property week_starts: Weekday? = none
   /// Marks days, for example those with events.
   property marked: (Date) -> bool = _ => false
@@ -39,7 +39,7 @@ component MonthView {
   property value: Date?
   property earliest: Date?
   property latest: Date?
-  /// The day in the first column. Without it, the one that weeks begin with where the person lives.
+  /// The day in the first column. Without it, the one that weeks begin with in the `locale` around the calendar.
   property week_starts: Weekday? = none
   property marked: (Date) -> bool = _ => false
   property allowed: (Date) -> bool = _ => true
@@ -519,7 +519,7 @@ export component DateField {
   property latest: Date? = none
   /// Which days can be chosen, of those between `earliest` and `latest`: `d => d.weekday != .monday`.
   property allowed: (Date) -> bool = _ => true
-  /// The day in the first column. Without it, the one that weeks begin with where the person lives.
+  /// The day in the first column. Without it, the one that weeks begin with in the `locale` around the calendar.
   property week_starts: Weekday? = none
   /// Takes the date away. With it, there is a button for that below the calendar: `clear: () => due = none`.
   property clear: (() -> void)? = none
@@ -590,7 +590,8 @@ export component DateField {
   }
 }
 
-/// A time of day, chosen from hours and minutes that open. With `hide_label` it is only as wide as it has to be.
+/// A time of day, chosen from hours and minutes that open. The `locale` around it says whether a day has 24 hours or twice 12. With
+/// `hide_label` it is only as wide as it has to be.
 export component TimeField {
   property label: Words
   property value: Time?

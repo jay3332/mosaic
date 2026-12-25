@@ -406,11 +406,12 @@ fn visit(source: &str, name: &str) -> Outcome {
         ..Spot::of(class, &nothing)
     };
     for class in 0..outcome.classes {
-        if Walk::new(&mut explored, None)
-            .to_any(&[spot(class, None)])
-            .is_err()
-        {
-            println!("no run gets to {:?}", explored.classes[class]);
+        if let Err(lost) = Walk::new(&mut explored, None).to_any(&[spot(class, None)]) {
+            let why = match lost {
+                Lost::Untried(why) => why,
+                Lost::Nowhere => "there is no way".into(),
+            };
+            println!("no run gets to {:?}: {why}", explored.classes[class]);
             continue;
         }
         outcome.found += 1;
@@ -478,6 +479,8 @@ fn certain_steps_can_be_made() {
             "Both" => 10,
             // It doesn't know that `b` is always twice `a`, so `b` may be more than 2 while `c` doesn't hold.
             "Chain" => 9,
+            // The first frame leaves the state before `mount` by itself, so no run stays there.
+            "Early" => 1,
             _ => 0,
         };
         assert_eq!(outcome.classes, outcome.found + unreachable, "{name}");

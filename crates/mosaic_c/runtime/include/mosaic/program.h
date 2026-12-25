@@ -8,6 +8,9 @@
 #include "inst.h"
 #include "json.h"
 #include "map.h"
+#if defined(MOS_TESTS)
+#include "test.h"
+#endif
 
 // What a program says on purpose, such as `x == x` or a constant that isn't used, is no mistake in its C.
 #if defined(__clang__)

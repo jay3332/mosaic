@@ -36,18 +36,22 @@
 | Settings, facts about one thing (day, reference, total), or other rows written one by one | `RowGroup` with `ListRow`s, and each `Switch`, `Checkbox` or `Disclosure` straight in it | A `Card` with `Divider`s |
 | Questions and answers, reports, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | A list of bare ones |
 | What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | A `Row` for each, by hand |
-| Several of many, for one action | A `Checkbox` in front of each, and while some are chosen a `Bar(edge: .bottom, title: "2 chosen") { … }` with what can be done | A button in each row alone |
+| Several of many, for one action | `chosen: bind picked` on a `RowList`, `Table` or `TileList`, and a `SelectionBar` in the place of the toolbar while some are chosen | A `Checkbox` in each row by hand, or a button in each row alone |
+| Photos, files, covers side by side | `TileList(…, tile: p => …)`, which knows the arrow keys and `chosen` | A `Grid` of things that can be pressed |
 | Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
+| Photos over the whole window, to look through and enlarge | `PhotoViewer(photos: album, first: 3, on close => …)` with `Photo(picture, label: …)` | A `Dialog` with an `Image` |
+| How long it is until something | `Countdown(until: sale.ends, on end => …)`, with `tiles: true` for an opening | A `state` that counts by hand |
 | One number that matters | `Stat` | A chart |
 | Change over time, comparison | `Chart`, `Sparkline` | `Donut` for more than 5 parts |
 | State of a thing | `Badge(tone: .success)`, `Dot` | Color alone |
 | A program, a command, a file | `Code(text, block: true, language: "sh")` with colors, `Code("ls")` between words | `font.code` and spans by hand |
 | A frame around related things | `Card` | Cards in cards |
+| Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `selectable: true` to go back | "Step 2 of 4" alone |
 | The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
 | Text with headings, lists and links in it: the answer in a chat, a note, a page of help | `Markdown(answer)` after `import markdown.{Markdown}`, see below | A parser by hand |
 | A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom, …)` | A `Row` with a height and a border |
 
-**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone, `Steps`, `Tree` for folders.
+**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone (`keep: .second` or `.share` when the first part should not be the one that keeps its size), `Tree` for folders.
 
 **Names of controls.** Every control has a `label`. Where the name can be read already, `hide_label: true` keeps it for those who listen:
 
@@ -94,3 +98,40 @@ func tags(block: Block, usual: View) -> View = match block {
 **Slots.** An argument of type `View` takes one view, `Page(title: "Team", actions: Button(on click => invite()) { "Invite" }) { … }`, or several in a `Row(gap: space.sm) { … }`. For more than a few lines, write a `func details() -> View { … }`: in there, several views and an `if` are fine.
 
 **Lists.** A `RowList` shows many of the same, and with `selectable: true` one of them is chosen. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…)  Column { … } }`, because a `ListRow` is indented. `RowList` and `Table` make all rows at once, so show pages for more than a thousand.
+
+**Choosing several.** The set holds keys, and the list draws the boxes. Shift and a press, Shift and the arrow keys, Control+A and Escape are there without another line.
+
+```mosaic
+struct Letter { id: string, from: string, subject: string }
+
+component Inbox {
+  property letters: List<Letter>
+  event archive(letters: List<Letter>)
+  event open(letter: Letter)
+  state picked: Set<string> = []
+  state query = ""
+  // Not from `picked` alone: it may still have keys of letters that are gone.
+  computed some = letters.filter(l => picked.contains(l.id))
+
+  Column(gap: space.md) {
+    if some.is_empty {
+      SearchField(value: bind query)
+    } else {
+      SelectionBar(chosen: bind picked, all: letters.map(l => l.id)) {
+        Button(icon: .archive, on click => archive(some)) { "Archive" }
+      }
+    }
+    RowList(
+      items: letters,
+      key: l => l.id,
+      name: l => l.subject,
+      row: l => ListRow(title: l.from, text: l.subject),
+      chosen: bind picked,
+      selectable: true,
+      on select(l) => open(l),
+    )
+  }
+}
+```
+
+With `selectable`, a press on a row opens it and the box chooses it. Without it, both choose. A tile has its box over its upper corner, so it begins with a picture or an icon and not with words. `examples/mail` has the whole of it, with "Undo".

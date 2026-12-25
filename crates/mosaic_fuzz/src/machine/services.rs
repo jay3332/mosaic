@@ -151,7 +151,7 @@ impl<'p> Eval<'p> {
                 this: Some(service),
                 ..Frame::default()
             };
-            return self.start_in(&frame, func, args, false, f.this, None);
+            return self.start_in(&frame, func, args, false, Some(service), None);
         }
         let Link::Service(service) = self.link(f, part) else {
             panic!("a context has no functions")

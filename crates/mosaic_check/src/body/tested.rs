@@ -93,9 +93,6 @@ impl Body<'_, '_> {
     ) {
         let text = self.c.text(test.value.span).to_owned();
         let file = &self.c.project.sources.file(after.file).text;
-        // The new name would stand for the value, which can't be assigned.
-        let fix =
-            fix.filter(|_| !is_assigned(&file[after.start as usize..after.end as usize], &text));
         let is_it = |span: Span| {
             crate::text::is_inside(span, after)
                 && (file[span.start as usize..span.end as usize] == text
@@ -107,6 +104,11 @@ impl Body<'_, '_> {
                             !before.ends_with(|c: char| c.is_alphanumeric() || "_.?".contains(c))
                         }))
         };
+        // A new name for the value couldn't be assigned.
+        let fix = fix.filter(|_| {
+            let code = &file[after.start as usize..after.end as usize];
+            !crate::text::words(code, &text).any(|at| is_assigned(&code[at + text.len()..]))
+        });
         for diagnostic in &mut self.c.diagnostics[from..] {
             let mut spans = diagnostic.labels.iter().map(|label| label.span);
             if !is_about_none(diagnostic) || !(is_it(diagnostic.span) || spans.any(is_it)) {
@@ -145,22 +147,6 @@ impl Body<'_, '_> {
         }
         Some((whole, new))
     }
-}
-
-/// Whether `code` gives `name` another value.
-fn is_assigned(code: &str, name: &str) -> bool {
-    code.match_indices(name).any(|(at, _)| {
-        let is_part = |c: char| c.is_alphanumeric() || c == '_';
-        let after = &code[at + name.len()..];
-        let after_sign = after
-            .trim_start()
-            .trim_start_matches(['+', '-', '*', '/', '%', '&', '|', '^', '<', '>', '?']);
-        !code[..at].ends_with(|c| is_part(c) || c == '.')
-            && !after.starts_with(is_part)
-            && after_sign.starts_with('=')
-            && !after_sign.starts_with("==")
-            && !after_sign.starts_with("=>")
-    })
 }
 
 /// Whether it may say that a value can be `none`.
@@ -215,4 +201,12 @@ fn last_word(text: &str) -> &str {
         true => name,
         false => "value",
     }
+}
+
+/// Whether an assignment to a name or a part of it follows the name here.
+fn is_assigned(after: &str) -> bool {
+    let is_part = |c: char| c.is_alphanumeric() || "_.[]".contains(c);
+    let operator = after.trim_start_matches(is_part).trim_start();
+    let operator = operator.trim_start_matches(['+', '-', '*', '/', '%']);
+    operator.starts_with('=') && !operator.starts_with("==") && !operator.starts_with("=>")
 }

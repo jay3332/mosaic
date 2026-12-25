@@ -17,6 +17,9 @@ use crate::text::similar;
 /// Where colors come from.
 pub(crate) const COLORS: &str = "colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`";
 
+/// For the weight of a font.
+pub(super) const WEIGHT: &str = "how strong letters are is a number from 100 to 900";
+
 /// What the value of a refinement type is called by those who don't know that it is `self`.
 const VALUES: &[&str] = &[
     "value", "val", "v", "it", "this", "x", "n", "i", "s", "number", "text", "item",
@@ -62,6 +65,11 @@ impl<'a> Body<'_, 'a> {
             && let Some(better) = self.constant_of(ty, word)
         {
             better
+        } else if let Some(ty) = self.implied
+            && let Some((token, status)) = self.token_for(ty, word)
+        {
+            self.report(error().fix(status, format!("use `{token}`"), name.span, token));
+            return true;
         } else if let Some(ty) = self.implied
             && self.is_color(ty)
             && is_color_name(word)
@@ -381,7 +389,7 @@ fn interaction_like(word: &str) -> Option<&'static str> {
 
 /// The names of colors that people know from CSS and from other libraries.
 pub(crate) fn is_color_name(word: &str) -> bool {
-    const NAMES: [&str; 26] = [
+    const NAMES: [&str; 25] = [
         "red",
         "green",
         "blue",
@@ -407,7 +415,6 @@ pub(crate) fn is_color_name(word: &str) -> bool {
         "olive",
         "beige",
         "transparent",
-        "primary",
     ];
     NAMES.contains(&word.to_ascii_lowercase().as_str())
 }

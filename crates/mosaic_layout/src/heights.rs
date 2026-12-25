@@ -205,6 +205,9 @@ impl<I: Copy + Eq> Layout<I> {
                 let baseline = cache.baseline.get();
                 break if baseline.is_nan() {
                     cache.rect.get().height
+                } else if tree.one_line(id).is_some() {
+                    // It scrolls its lines.
+                    baseline.min(bottom_of_scroll(tree.style(id), cache))
                 } else {
                     baseline
                 };

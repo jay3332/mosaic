@@ -655,6 +655,7 @@ component A {
 >> layout.function 5:6 `Other`: `Other` has no `func paint(canvas: Canvas, size: Size)`, so nothing says what it paints
 >>   fix (certain): call `other` so: 7:8 `other` -> `paint`
 >> layout.function 10:8 `paint`: `Short` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>>   fix (likely): give it these parameters: 10:28 `` -> `, size: Size`
 >> layout.function 12:8 `Lanes`: `Lanes` has no `func arrange(children: Children, limits: Limits) -> Size`, so nothing says where its children are
 >>   fix (certain): call `place` so: 13:8 `place` -> `arrange`
 >> layout.function 16:8 `arrange`: `Rows` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
@@ -696,7 +697,9 @@ layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
 >>   note: a `draw` is painted by one of `paint` and `pixel`: with both, by `paint`
 >>   fix (likely): remove it: 3:56 `func pixel(at: Point, size: Size) -> Color = #ffffff` -> ``
 >> layout.function 4:20 `paint`: `Turned` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>>   fix (likely): give it these parameters: 4:32 `Size` -> `Canvas`, 4:46 `Canvas` -> `Size`
 >> layout.function 5:19 `pixel`: `Short` needs `func pixel(at: Point, size: Size) -> Color`, and this one is different
+>>   fix (likely): give it these parameters: 5:34 `` -> `, size: Size`
 >> layout.function 6:21 `arrange`: `Large` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 
 ## a drawing with properties
@@ -806,8 +809,6 @@ component Page {
 >> component.missing_property 11:5 `TextField`: `TextField` also needs `label: string` and `value: string`
 >>   fields.mos `label`: declared here
 >>   note: `value: bind …` passes a `state`, and stores what `change` brings in it
->> type.unknown 12:5 `Slider`: nothing in this call says what `T` is
->>   note: a value with a type for `T` does, or a type for the result: `let x: … = …`
 >> bind.property 12:29 `bind`: `Slider` never says that `checked` has changed, so there is nothing to bind
 >>   note: what it changes is its `value`
 >>   fix (likely): bind `value`: 12:20 `checked` -> `value`
@@ -854,3 +855,24 @@ component Page { property n: int; Column { let m = n + 1; let m = m + 2; Text("$
 >> name.duplicate 1:63 `m`: this block already has a `m`
 >>   1:48 `m`: the first one is here
 >>   note: views are made again whenever something changes, so a name stands for one thing
+
+## a binding without a label
+component Page {
+  state on = false
+  state name = ""
+  Column { Switch(bind on) TextField(checked: bind name) "$name $on" }
+}
+>> bind.property 4:19 `bind`: `Switch` never says that `label` has changed, so there is nothing to bind
+>>   note: what it changes is its `value`
+>>   fix (likely): bind `value`: 4:19 `` -> `label: "…", value: `
+>> bind.property 4:47 `bind`: `TextField` never says that `checked` has changed, so there is nothing to bind
+>>   note: what it changes is its `value`
+>>   fix (likely): bind `value`: 4:38 `checked` -> `label: "…", value`
+
+## views in braces for a component with other slots
+component Card {
+  property title: string
+  property body: View
+  Column { Text(title); body }
+}
+component Page { Card(title: "a") { Text("b") } }
