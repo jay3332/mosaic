@@ -318,6 +318,8 @@ fn take(
     use_theme(&mut program, around);
     let mut options = MonoOptions {
         tests: matches!(subject, Subject::Test { .. }),
+        // The state of the program before may lack what is new.
+        defaults: true,
         ..MonoOptions::app()
     };
     let mut component = None;

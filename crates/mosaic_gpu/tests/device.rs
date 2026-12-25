@@ -10,7 +10,7 @@ mod textures;
 
 use mosaic_gpu::device::{
     Attribute, BufferKind, Cull, Depth, Draw, Edge, Filter, Format, Layout, Mix, Pass,
-    PipelineInfo, Primitive, Shader, TextureInfo,
+    PipelineInfo, Primitive, Shader, Spirv, TextureInfo,
 };
 use mosaic_gpu::{Device, Load, Target};
 use mosaic_paint::IRect;
@@ -23,10 +23,19 @@ const ALL: IRect = IRect {
     bottom: SIZE as i32,
 };
 
+/// The shaders of these tests as `ci/spirv.py` has packed them, and which of them these are.
+const fn words(vertices: usize, pixels: usize) -> Spirv<'static> {
+    Spirv::Packed(include_bytes!("shaders/packed.spv"), vertices, Some(pixels))
+}
+
 /// x, y and z go from -1 to 1. Up is up, and small z is near.
 const SPACE: Shader = Shader {
-    glsl: SPACE_GLSL,
+    glsl: [
+        concat!("#define GL\n", include_str!("shaders/space.vert")),
+        include_str!("shaders/space.frag"),
+    ],
     metal: &[SPACE_METAL],
+    spirv: words(0, 1),
 };
 
 const SPACE_METAL: &str = "
@@ -44,24 +53,13 @@ const SPACE_METAL: &str = "
          return in.tint * n.u[0];
      }";
 
-const SPACE_GLSL: [&str; 2] = [
-    "layout(location = 0) in vec3 at;
-     layout(location = 1) in vec4 color;
-     layout(location = 2) in vec2 offset;
-     out vec4 tint;
-     void main() {
-         tint = color;
-         gl_Position = vec4(at + vec3(offset, 0.0), 1.0);
-         gl_Position.y *= -target.z;
-     }",
-    "in vec4 tint;
-     out vec4 result;
-     void main() { result = tint * u[0]; }",
-];
-
 const FULL: Shader = Shader {
-    glsl: FULL_GLSL,
+    glsl: [
+        include_str!("shaders/full.vert"),
+        include_str!("shaders/full.frag"),
+    ],
     metal: &[FULL_METAL],
+    spirv: words(2, 3),
 };
 
 const FULL_METAL: &str = "
@@ -79,25 +77,11 @@ const FULL_METAL: &str = "
          return t.sample(s, in.uv * n.u[0].z) * n.u[0].w;
      }";
 
-const FULL_GLSL: [&str; 2] = [
-    "out vec2 uv;
-     void main() {
-         uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-         gl_Position = place(uv * u[0].xy);
-     }",
-    "in vec2 uv;
-     out vec4 result;
-     void main() { result = texture(t0, uv * u[0].z) * u[0].w; }",
-];
-
 /// White if the third number is negative, also if it is a zero.
 const SIGN: Shader = Shader {
-    glsl: [
-        FULL_GLSL[0],
-        "out vec4 result;
-         void main() { result = vec4(floatBitsToInt(u[0].z) < 0); }",
-    ],
+    glsl: [FULL.glsl[0], include_str!("shaders/sign.frag")],
     metal: &[SIGN_METAL],
+    spirv: words(4, 5),
 };
 
 const SIGN_METAL: &str = "
@@ -402,14 +386,10 @@ fn ways_to_mix() {
 /// Covers everything, from the right if `u[0].z` says so, in a color that tells which side is seen.
 const SIDES: Shader = Shader {
     glsl: [
-        "void main() {
-             vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-             p.x = abs(u[0].z - p.x);
-             gl_Position = place(p * u[0].xy);
-         }",
-        "out vec4 result;
-         void main() { result = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }",
+        include_str!("shaders/sides.vert"),
+        include_str!("shaders/sides.frag"),
     ],
+    spirv: words(6, 7),
     metal: &["
          vertex float4 vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {
              float2 p = float2(i & 1, i >> 1);
@@ -528,10 +508,11 @@ fn what_is_wrong_with_a_shader() {
         let error = r.device().pipeline(&PipelineInfo {
             shader: Shader {
                 glsl: [
-                    FULL_GLSL[0],
+                    FULL.glsl[0],
                     "out vec4 result;\nvoid main() { result = nonsense; }",
                 ],
                 metal: &["fragment float4 fragment_main() { return nonsense; }"],
+                spirv: Spirv::None,
             },
             layouts: &[],
             primitive: Primitive::Strip,
@@ -541,7 +522,13 @@ fn what_is_wrong_with_a_shader() {
             format: Some(Format::Rgba8),
             samples: 1,
         });
-        assert!(error.is_err_and(|e| e.contains("nonsense")));
+        // The device for Vulkan doesn't read texts.
+        let right = if common::is_vulkan() {
+            "no words"
+        } else {
+            "nonsense"
+        };
+        assert!(error.is_err_and(|e| e.contains(right)));
     })
     .unwrap();
 }
@@ -768,11 +755,11 @@ fn an_empty_buffer_is_harmless() {
     .unwrap();
 }
 
-/// Metal ends the program if it is asked for one of these.
-#[cfg(target_vendor = "apple")]
+/// Metal ends the program if it is asked for one of these, and with Vulkan anything may happen. OpenGL refuses them itself.
 #[test]
 fn impossible_textures_are_refused() {
-    let Some(gpu) = common::gpu() else {
+    let is_asked = cfg!(target_vendor = "apple") || common::is_vulkan();
+    let Some(gpu) = common::gpu().filter(|_| is_asked) else {
         return;
     };
     gpu.with_renderer(|r| {

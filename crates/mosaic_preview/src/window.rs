@@ -11,6 +11,7 @@ use mosaic_interp::platform::{Answer, OperationId, Request};
 use mosaic_interp::{Look, Str};
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Size};
+use mosaic_shell::accesskit::TreeUpdate;
 use mosaic_shell::{
     App, Damage, Dialog, DialogKind, Event, Notice, Options, PixelFormat, PxRect, RequestId, Shell,
     Shift, Target, WindowId,
@@ -22,6 +23,7 @@ use mosaic_tools::run::system::Wish;
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
 
+use crate::access::Told;
 use crate::live::Live;
 use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
@@ -95,6 +97,7 @@ struct View {
     /// What the program says about its title and sizes. It can give it another title while it runs.
     title: String,
     size: Size,
+    told: Told,
 }
 
 /// Shows a program, and each one that comes afterwards in its place.
@@ -229,6 +232,7 @@ impl Windows {
                         name,
                         title,
                         size,
+                        told: Told::default(),
                     });
                 }
                 Err(why) if number == 0 => {
@@ -436,6 +440,18 @@ impl Windows {
         cx.quit();
     }
 
+    /// Tells assistive programs what a frame has changed, if there are any.
+    fn tell_changes(&mut self, cx: &mut Shell, window: WindowId) {
+        if cx.accessibility_active(window)
+            && let Some(view) = self.views.iter_mut().find(|view| view.window == window)
+            && let Some(shown) = &mut self.shown
+            && shown.use_window(view.number)
+            && let Some(update) = view.told.changes(shown, &self.show.what)
+        {
+            cx.update_accessibility(window, || update);
+        }
+    }
+
     /// Paints what a frame has changed.
     fn paint(&mut self, target: &mut Target<'_>, frame: &Frame) -> Damage {
         let Some(shown) = &mut self.shown else {
@@ -520,12 +536,22 @@ impl App for Windows {
             return Damage::NONE;
         }
         let changed = self.paint(&mut target, &frame);
+        self.tell_changes(cx, window);
         if std::mem::take(&mut self.is_first) {
             let number = self.shown.as_ref().and_then(Shown::number);
             self.show.tell_shown(number);
         }
         self.after(cx);
         changed
+    }
+
+    fn accessibility(&mut self, _: &mut Shell, window: WindowId) -> Option<TreeUpdate> {
+        let view = self.views.iter_mut().find(|view| view.window == window)?;
+        let shown = self.shown.as_mut()?;
+        if !shown.use_window(view.number) {
+            return None;
+        }
+        view.told.all(shown, &self.show.what)
     }
 
     /// A time has come, a thread is ready, or there is another program.

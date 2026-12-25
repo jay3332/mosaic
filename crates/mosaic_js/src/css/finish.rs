@@ -422,14 +422,8 @@ impl Page<'_, '_, '_> {
         let views = views.finish();
         let frames = self.keyframes(names);
         // What the rules turned out to use.
-        let in_tokens = |name: &str| {
-            names.others().iter().any(|(_, number)| {
-                matches!(self.symbols.get(*number), Symbol::Token(texts, _) if texts.iter().any(|text| text.contains(name)))
-            })
-        };
-        let has = |name: &str| {
-            asked.contains(name) || views.contains(name) || frames.contains(name) || in_tokens(name)
-        };
+        let has =
+            |name: &str| asked.contains(name) || views.contains(name) || frames.contains(name);
 
         let mut out = Writer::new(is_readable);
         out.inside(&["@layer".into()]);

@@ -63,6 +63,8 @@ struct Pane {
     columns: usize,
     /// Something else is on top than when the window was told about its pointer and text field.
     has_turned: bool,
+    /// The same for the assistive programs.
+    is_another: bool,
     /// The keyboard is elsewhere.
     is_away: bool,
 }
@@ -164,6 +166,7 @@ impl Shown {
                 name,
                 is_new: true,
                 has_turned: true,
+                is_another: true,
                 ..known
             });
         }
@@ -274,7 +277,7 @@ impl Shown {
         }
         let pane = self.pane_mut();
         (pane.over, pane.columns) = (Some(over), columns);
-        (pane.is_new, pane.has_turned) = (true, true);
+        (pane.is_new, pane.has_turned, pane.is_another) = (true, true, true);
     }
 
     /// How long lines of code are that fit into the window.
@@ -297,7 +300,7 @@ impl Shown {
             if pane.over.take().is_none() {
                 return;
             }
-            (pane.is_new, pane.has_turned) = (true, true);
+            (pane.is_new, pane.has_turned, pane.is_another) = (true, true, true);
             let has_keyboard = !pane.is_away;
             if let Some(program) = &mut shown.program {
                 program.input(Input::WindowFocus(has_keyboard));
@@ -340,7 +343,7 @@ impl Shown {
     }
 
     /// What is on top, for which all is that a person does.
-    fn top(&mut self) -> Option<&mut Preview> {
+    pub fn top(&mut self) -> Option<&mut Preview> {
         let over = self.panes[self.at].over.as_mut();
         over.or(self.program.as_mut())
     }
@@ -520,6 +523,11 @@ impl Shown {
         asks
     }
 
+    /// Whether something else is on top than at the last call.
+    pub fn has_another_on_top(&mut self) -> bool {
+        std::mem::take(&mut self.pane_mut().is_another)
+    }
+
     /// Whether the program has stopped.
     pub fn has_stopped(&self) -> bool {
         let session = self.program.as_ref().map(|program| &program.session);
@@ -583,7 +591,7 @@ impl Shown {
 
     /// The scenes of the last frame, from the lowest to the highest, for a terminal.
     pub fn scenes(&mut self) -> Vec<&Scene> {
-        self.both().map(Preview::scene).collect()
+        self.both().map(|one| &*one.scene()).collect()
     }
 
     /// The color behind everything, `0xRRGGBBAA`.

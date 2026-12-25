@@ -356,6 +356,7 @@ impl Preview {
             }
             Event::Drop(Drop::Over(position)) => vec![Input::DragOver(Some(point(position)))],
             Event::Drop(Drop::Left) => vec![Input::DragOver(None)],
+            Event::Accessibility(request) => self.scene().accesskit_input(&request),
             Event::Drop(Drop::Dropped {
                 position,
                 files,
@@ -702,8 +703,8 @@ impl Preview {
         std::mem::take(&mut self.view().unpainted)
     }
 
-    /// The scene of the last frame, for a terminal.
-    pub fn scene(&mut self) -> &Scene {
+    /// The scene of the last frame, for a terminal and for assistive programs.
+    pub fn scene(&mut self) -> &mut Scene {
         self.session.scene()
     }
 

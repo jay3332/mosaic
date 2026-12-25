@@ -127,6 +127,7 @@ impl Break {
             is_warning: false,
             // Without `else` the type is `void`, which can be what is reported.
             is_free: self == Self::Else,
+            others: Vec::new(),
             finder: Finder::Checker,
             right: vec![File::new("main.mos", &case.source())],
             wrong: vec![wrong],
@@ -186,6 +187,7 @@ fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
         code: Break::Constant.code(),
         is_warning: false,
         is_free: false,
+        others: Vec::new(),
         finder: Finder::Checker,
         right,
         wrong,

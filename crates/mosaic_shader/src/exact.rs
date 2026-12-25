@@ -4,8 +4,8 @@ use std::collections::HashSet;
 
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    BinaryOp, Const, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, KernelId,
-    Program, Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
+    BinaryOp, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, GlobalId, KernelId, Program,
+    Stmt, StmtKind, Ty, TyId, UnaryOp, intrinsics,
 };
 
 use crate::lower::known_float;
@@ -94,9 +94,12 @@ impl<'a> Search<'a> {
         if !self.is_wide(e.ty) {
             return self.expr(e);
         }
+        // What is made of constants is computed with 64 bits, and then written with 32.
+        if let Some(value) = known_float(self.program, e) {
+            self.is_exact &= is_rounded || f64::from(value as f32) == value;
+            return;
+        }
         match &e.kind {
-            ExprKind::Const(Const::Float(value))
-                if is_rounded || f64::from(*value as f32) == *value => {}
             ExprKind::Global(id) => {
                 let program = self.program;
                 self.operand(&program.globals[*id].value.expr, is_rounded);

@@ -33,6 +33,7 @@ impl Runtime {
             stack_limit: self.stack_limit,
             look: self.look,
             shaders: self.shader_runner,
+            spirv: self.spirv,
             places: self.places.clone(),
         };
         let mut next = Self::new(program, self.take_platform(), options);

@@ -1,6 +1,7 @@
 // What a page keeps while its program is written: `mosaic run` loads it anew, and the state that still has a place goes on. Only pages of that command have it.
 import { top, run } from './tree.js';
 import { stopped } from './stop.js';
+import { decode } from './json.js';
 
 /** `cells` has the state of the page before, by the path of each instance: a list for each path, since several can have the same. */
 export const stateBefore = { _cells: undefined };
@@ -46,11 +47,17 @@ export const withName = (o, name, hasState) => {
   }
   return o;
 };
-/** The first value of a state: the one that it had before, if it has the same name and type, or a new one. `now` reads it later. */
-export const keptState = (o, name, type, make, now) => {
-  o._states.push([name, type, now]);
+/**
+ * The first value of a state: the one that it had before, if it has the same name and type, or a new one. `now` reads it later. `shape` is all that the type
+ * consists of. If that is another now, `read` takes from the JSON of `text` what still fits, by its names, with the defaults of what is new.
+ */
+export const keptState = (o, name, type, shape, make, now, text, read) => {
+  o._states.push([name, type, shape, now, text]);
   const old = o._before?.[name];
-  return old && old[0] === type ? readValue(old[1]) : make();
+  if (!old || old[0] !== type) return make();
+  if (old[1] === shape) return readValue(old[2]);
+  const found = old[3] && read && decode(old[3], read);
+  return found && !found._tag ? found._0 : make();
 };
 
 /** Every instance by its path and its number among those with the same, in the order of the tree. */
@@ -84,7 +91,7 @@ export const writeState = () => {
   const cells = {}, all = allInstances();
   for (const o of all.values()) if (o._states?.length) {
     const own = {};
-    for (const [name, type, now] of o._states) try { own[name] = [type, writeValue(now())] } catch { /* It starts again. */ }
+    for (const [name, type, shape, now, text] of o._states) try { own[name] = [type, shape, writeValue(now()), text?.()] } catch { /* It starts again. */ }
     (cells[statePath(o)] ||= []).push(own);
   }
   const scrolled = [...document.querySelectorAll('*')].filter(node => node.scrollTop || node.scrollLeft)
