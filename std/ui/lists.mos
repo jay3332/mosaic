@@ -29,15 +29,11 @@ layout ReachOut(by: px) {
 
 /// How rows answer to the pointer and the keyboard. The ring is inside, because a list cuts off what is outside of it, and round, so that
 /// it fits into the corners of the list, too.
-template RowLook(pressable: bool, chosen: bool) for View {
-  set background = if chosen { color.accent_soft } else { .clear }
+template RowLook(pressable: bool, ground: Color = .clear) for View {
+  set background = ground
   set cursor = if pressable { .pointer } else { .auto }
-  when hovered && pressable && !disabled {
-    set background = if chosen { color.accent_soft.covered(color.hover) } else { color.hover }
-  }
-  when pressed && pressable && !disabled {
-    set background = if chosen { color.accent_soft.covered(color.press) } else { color.press }
-  }
+  when hovered && pressable && !disabled { set background = ground.covered(color.hover) }
+  when pressed && pressable && !disabled { set background = ground.covered(color.press) }
   when focus_visible {
     set focus_ring = color.focus_edge
     set shadow = shadow.focus
@@ -45,6 +41,188 @@ template RowLook(pressable: bool, chosen: bool) for View {
   }
   // What stands in a row gets paler by itself, so that the lines stay as they are.
   when disabled { set cursor = .not_allowed }
+}
+
+/// What a list remembers while several of its things are being chosen.
+struct Choosing {
+  /// The key of the one that was turned on or off last. Shift and a press go from there.
+  last: string = ""
+  /// Where Shift and the arrow keys began, and how far they have got.
+  from: string = ""
+  to: string = ""
+
+  /// The box of `key` was pressed. With `shift`, all from the last one to this one get what this one gets. `keys` are in the order that is
+  /// shown.
+  mutating func turn(key: string, shift: bool, chosen: Set<string>, keys: List<string>) -> Set<string> {
+    let here = keys.index_of(key) ?? 0
+    let start = if shift { keys.index_of(last) ?? here } else { here }
+    let is_on = !chosen.contains(key)
+    var now = chosen
+    for i in min(start, here)..max(start, here) {
+      if is_on { now.insert(keys[i]) } else { now.remove(keys[i]) }
+    }
+    last = key
+    return now
+  }
+
+  /// Shift and an arrow key go from `key` to `next`. On the way back, what is left behind isn't chosen any more.
+  mutating func walk(key: string, next: string, chosen: Set<string>, keys: List<string>) -> Set<string> {
+    if to != key { from = key }
+    to = next
+    last = next
+    let here = keys.index_of(key) ?? 0
+    let there = keys.index_of(next) ?? here
+    let start = keys.index_of(from) ?? here
+    var now = chosen
+    if (there - start).abs() < (here - start).abs() {
+      now.remove(key)
+    } else {
+      now.insert(key)
+      now.insert(next)
+    }
+    return now
+  }
+}
+
+/// Whether some of `keys` are chosen, and whether all are: the box above a list has a dash for `.mixed`.
+func choice_of(keys: List<string>, chosen: Set<string>) -> Tristate {
+  let count = keys.count_where(k => chosen.contains(k))
+  return if count == 0 { .off } else if count == keys.count { .on } else { .mixed }
+}
+
+/// `chosen` with all of `keys`, or without any of them if all are in it already.
+func all_or_none(keys: List<string>, chosen: Set<string>) -> Set<string> = if choice_of(keys, chosen) == .on {
+  Set.from(chosen.to_list().filter(k => !keys.contains(k)))
+} else {
+  chosen.union(Set.from(keys))
+}
+
+/// The box of something of which several can be chosen. It looks like that of a `Checkbox`. All of its place can be pressed, not only the
+/// square.
+component ChoiceBox {
+  /// What a press does, such as "Choose Invoice 17".
+  property name: string
+  property state_of: Tristate
+  property children: View
+  event turn(shift: bool)
+  state over = false
+  Box(
+    role: .checkbox,
+    label: name,
+    checked: state_of,
+    cursor: .pointer,
+    align: .center,
+    focus_ring: color.focus_edge,
+    when focus_visible { set shadow = shadow.focus },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    on hover(inside) => over = inside,
+    on click(p) => turn(p.modifiers.shift),
+  ) {
+    ChoiceMark(state_of: state_of, over: over)
+  }
+}
+
+/// The square alone, where something around it can be pressed.
+component ChoiceMark {
+  property state_of: Tristate
+  property over: bool
+  Mark(on: state_of != .off, over: over) {
+    if state_of == .mixed {
+      Icon(.minus, size: 14px, stroke_width: 3.0)
+    } else if state_of == .on {
+      Icon(
+        .check,
+        size: 14px,
+        stroke_width: 3.0,
+        enter: Transition(scale: 0.4, opacity: 0%, motion: motion.quick),
+      )
+    }
+  }
+}
+
+/// A row of a list in which several can be chosen: its box, what is in it, and what the keys do.
+component ChoiceRow {
+  /// What the row is called, for its box.
+  property name: string
+  property chosen: bool
+  /// It is what the list shows beside it.
+  property is_open: bool
+  /// A press opens it. Otherwise it chooses, as the box does.
+  property opens: bool
+  /// Some rows are chosen, so Escape has something to do.
+  property some: bool
+  property children: View
+  event open()
+  event turn(shift: bool)
+  /// An arrow key goes on by this many rows.
+  event step(by: int, shift: bool)
+  event all()
+  event clear()
+  state over = false
+  /// The keyboard is at a button in the row, which gets its keys for itself.
+  state within = false
+
+  func press(k: Key) -> bool {
+    let shift = k.modifiers.shift
+    if within { return false }
+    if k.is(.space) {
+      turn(shift)
+    } else if k.is(.down) || k.is(.up) {
+      step(if k.is(.down) { 1 } else { -1 }, shift)
+    } else if k.shortcut("a") {
+      all()
+    } else if k.is(.escape) && some {
+      clear()
+    } else {
+      return false
+    }
+    return true
+  }
+
+  ChoiceParts(
+    use RowLook(
+      pressable: true,
+      ground: if chosen { color.accent_soft } else if is_open { color.press } else { .clear },
+    ),
+    room: space.lg + 18px,
+    reach: space.sm,
+    // The arrow keys go from row to row, and Tab to the buttons in one.
+    focus_group: .horizontal,
+    on hover(inside) => over = inside,
+    on key(k) => press(k),
+    on click(p) => if opens { open() } else { turn(p.modifiers.shift) },
+  ) {
+    if opens {
+      ChoiceBox(
+        name: "Choose $name",
+        state_of: if chosen { .on } else { .off },
+        // Space does the same in the row.
+        tab_index: -1,
+        z: 1,
+        pad_start: space.lg,
+        pad_end: space.sm,
+        on turn(shift) => turn(shift),
+      )
+    } else {
+      Box(align: .center, pad_start: space.lg, pad_end: space.sm) {
+        ChoiceMark(state_of: if chosen { .on } else { .off }, over: over)
+      }
+    }
+    Box(on focus => within = true, on blur => within = false) { children }
+    if is_open { Box(width: 3px, background: color.accent) }
+  }
+}
+
+/// A box, and beside it the rest, which decides about the height. The place of the box is `room` and reaches over the rest a little.
+layout ChoiceParts(room: px, reach: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let (box, rest) = (children[0], children[1])
+    let width = if limits.width == px.unlimited { room + rest.natural_width } else { limits.width }
+    rest.place(x: room, y: 0px, width: width - room)
+    box.place(x: 0px, y: 0px, width: room + reach, height: rest.height)
+    if children.count > 2 { children[2].place(x: 0px, y: 0px, height: rest.height) }
+    return Size(width, rest.height)
+  }
 }
 
 /// Things of one kind, each in a row of its own, with lines between them on one surface. Rows that come and go make room and close it
@@ -63,27 +241,66 @@ export component RowList<T> {
   property selectable: bool = false
   /// The key of the chosen row, which stands out.
   property selected: string = ""
+  /// Lets people choose several rows, with a box at the start of each: `chosen: bind picked`, where `state picked: Set<string> = []` holds
+  /// their keys.
+  property chosen: Set<string>? = none
+  property name: ((T) -> string)? = none
   event select?(item: T)
+  event chosen_change?(chosen: Set<string>)
+  consume focus
+  state choosing = Choosing()
+
+  func keys() -> List<string> = items.map(key)
+
+  func step(from: int, by: int, shift: bool) {
+    let next = (from + by + items.count) % items.count
+    if shift {
+      let end = (from + by).clamp(0, items.count - 1)
+      chosen_change(choosing.walk(key(items[from]), next: key(items[end]), chosen: chosen ?? [], keys: keys()))
+      focus.to("row-${key(items[end])}")
+    } else {
+      focus.to("row-${key(items[next])}")
+    }
+  }
+
+  func choice(i: int, item: T, chosen: Set<string>) -> View = ChoiceRow(
+    id: "row-${key(item)}",
+    role: .option,
+    name: if let words = name { words(item) } else { "row ${i + 1}" },
+    chosen: chosen.contains(key(item)),
+    checked: chosen.contains(key(item)),
+    is_open: selectable && key(item) == selected,
+    selected: selectable && key(item) == selected,
+    opens: selectable,
+    some: !(choice_of(keys(), chosen) is .off),
+    on open => select(item),
+    on turn(shift) => chosen_change(choosing.turn(key(item), shift: shift, chosen: chosen, keys: keys())),
+    on step(by, shift) => step(i, by: by, shift: shift),
+    on all => chosen_change(chosen.union(Set.from(keys()))),
+    on clear => chosen_change([]),
+  ) { row(item) }
 
   ListSurface(
-    role: if selectable { .list_box } else { .list },
-    focus_group: if selectable { .vertical } else { none },
+    role: if selectable || chosen != none { .list_box } else { .list },
+    focus_group: if selectable || chosen != none { .vertical } else { none },
   ) {
     Column {
       if items.is_empty { Nothing(shown: empty) }
       for (i, item) in items.enumerated() key key(item) {
         // The same motion for both, so that the list keeps its height when some rows take the place of others.
         Column(
-          role: if selectable { .generic } else { .list_item },
+          role: if selectable || chosen != none { .generic } else { .list_item },
           enter: Transition(opacity: 0%, collapse: true, motion: motion.settle),
           exit: Transition(opacity: 0%, collapse: true, motion: motion.settle),
           animate: motion.settle,
           border_top: if i > 0 && look.ruled { Border(color.line) } else { .off },
         ) {
           provide in_row_group = false {
-            if selectable {
+            if let some = chosen {
+              choice(i, item, some)
+            } else if selectable {
               Box(
-                use RowLook(pressable: true, chosen: key(item) == selected),
+                use RowLook(pressable: true, ground: if key(item) == selected { color.accent_soft } else { .clear }),
                 role: .option,
                 selected: key(item) == selected,
                 // The arrow keys go from row to row, and Tab to the buttons in one.
@@ -178,7 +395,7 @@ export component ListRow {
 
   func line() -> View =
     Row(
-      use RowLook(pressable: leads, chosen: false),
+      use RowLook(pressable: leads),
       role: if leads { .link } else { .generic },
       href: href,
       pad_x: space.lg,
@@ -761,7 +978,7 @@ component TableLine<T> {
   if pressable {
     Row(
       use TableLineLook(line: line),
-      use RowLook(pressable: true, chosen: chosen),
+      use RowLook(pressable: true, ground: if chosen { color.accent_soft } else { .clear }),
       label: columns.map(column => column.text(item)).filter(words => words != "").join(", "),
       selected: chosen,
       // The arrow keys go from row to row, and Tab to the buttons in one.
@@ -769,7 +986,7 @@ component TableLine<T> {
       on click => press(),
     ) { cells() }
   } else {
-    Row(use TableLineLook(line: line), use RowLook(pressable: false, chosen: chosen), selected: chosen) {
+    Row(use TableLineLook(line: line), use RowLook(pressable: false, ground: if chosen { color.accent_soft } else { .clear }), selected: chosen) {
       cells()
     }
   }
