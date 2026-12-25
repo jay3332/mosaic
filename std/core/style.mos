@@ -72,7 +72,7 @@ export enum Label {
 export enum Paint {
   /// Write a `Color`.
   case solid(Color)
-  /// Colors along a line. 0deg points up and 90deg toward the right.
+  /// Colors along a line. 0deg points up and 90deg toward the right, also where one writes from right to left.
   case linear(angle: deg, stops: List<Stop>)
   /// Colors outward from a point, given as parts of the box, up to `radius` times its longer side.
   case radial(x: Ratio, y: Ratio, radius: Ratio, stops: List<Stop>)
