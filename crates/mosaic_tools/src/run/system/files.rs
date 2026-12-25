@@ -123,7 +123,6 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
             return self::work(folder, path, work);
         };
         // Whoever changes the file while it is read has changed it afterwards. While the program writes, nobody looks.
-        let is_list = matches!(work, Work::List);
         if matches!(work, Work::Read) {
             let look = look_at(&place);
             let done = self::work(folder, path, work);
@@ -132,7 +131,8 @@ impl<Id: Copy + PartialEq + Send + 'static> Watch<Id> {
         }
         let mut seen = self.seen();
         let done = self::work(folder, path, work);
-        if !is_list {
+        // What the program wasn't able to write is as others have left it.
+        if done == Done::Nothing(Ok(())) {
             let look = look_at(&place);
             for wait in seen.waits.iter_mut().filter(|wait| wait.path == place) {
                 wait.was = look;
@@ -250,6 +250,13 @@ mod tests {
         fs::write(at.join("files/b.txt"), "").unwrap();
         assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(3));
         assert!(told.recv_timeout(long).is_err());
+
+        // Others were faster, and that is news too.
+        wait("d.txt", 5);
+        fs::write(at.join("files/d.txt"), "").unwrap();
+        let there = Done::Nothing(Err(FileFailure::AlreadyExists));
+        assert_eq!(watch.work(at, "d.txt", put(b"", false)), there);
+        assert_eq!(told.recv_timeout(Duration::from_secs(20)), Ok(5));
     }
 
     #[test]

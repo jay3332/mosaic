@@ -84,6 +84,10 @@ impl Parser<'_> {
                 self.bump();
                 ArgKind::On(self.handler(start))
             }
+            T::Use if self.at_use_with_choice() => {
+                let (cond, rules) = self.use_with_choice(", ");
+                ArgKind::When(cond, rules)
+            }
             T::Use if next.is_name() && !self.nth_token(1).newline_before => {
                 self.bump();
                 ArgKind::Use(self.use_rest())

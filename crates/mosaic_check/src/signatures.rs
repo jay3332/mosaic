@@ -208,11 +208,12 @@ impl<'a> Checker<'a> {
             let payload = case
                 .payload
                 .iter()
-                .map(|(name, ty)| (name.map(|n| n.name), self.written(ty, &scope)))
+                .map(|part| (part.name.map(|n| n.name), self.written(&part.ty, &scope)))
                 .collect();
             cases.push(Case {
                 name: case.name.name,
                 payload,
+                defaults: Vec::new(),
             });
         }
         let mut generics = std::mem::take(&mut self.program.enums[id].generics);
@@ -338,9 +339,9 @@ impl<'a> Checker<'a> {
                     Some(place.def),
                 );
                 self.member(block, case.name, MemberKind::Case(i as u32), def, false);
-                for (part, (name, _)) in case.payload.iter().enumerate() {
-                    let ty = self.program.enums[id].cases[i].payload[part].1;
-                    if let Some(name) = name {
+                for (at, part) in case.payload.iter().enumerate() {
+                    let ty = self.program.enums[id].cases[i].payload[at].1;
+                    if let Some(name) = part.name {
                         self.index.define_param(name.name, name.span, ty, Some(def));
                     }
                 }
@@ -609,7 +610,7 @@ impl<'a> Checker<'a> {
                     let mut generics = generics.clone();
                     self.settle(from, &mut generics);
                     if *is_intrinsic && !self.modules[module].is_std {
-                        self.modifier_place(name.span, "intrinsic", "the standard library");
+                        self.is_reserved(name.span);
                     }
                     let source = match value {
                         Some(value) => Source::Value(value),
@@ -877,10 +878,10 @@ impl<'a> Checker<'a> {
                 .map(|(i, (name, ty))| ParamSig {
                     name: name.unwrap_or(Symbol::EMPTY),
                     ty: *ty,
-                    has_default: false,
+                    has_default: ast.is_some_and(|ast| ast.payload[i].default.is_some()),
                     span: ast.map_or(declared.span, |ast| {
-                        let (name, ty) = &ast.payload[i];
-                        name.map_or(ty.span, |name| name.span)
+                        let part = &ast.payload[i];
+                        part.name.map_or(part.ty.span, |name| name.span)
                     }),
                 })
                 .collect(),

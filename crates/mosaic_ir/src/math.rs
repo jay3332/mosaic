@@ -325,7 +325,8 @@ pub fn sin_degrees(degrees: f64) -> f64 {
 /// Cosine of an angle in degrees; the nearest number for multiples of 30 and 45.
 pub fn cos_degrees(degrees: f64) -> f64 {
     let (quadrant, rest) = quarter_degrees(degrees);
-    sin_of_degrees(quadrant + 1, rest)
+    // -0.0 becomes 0.0, for the tangent.
+    sin_of_degrees(quadrant + 1, rest) + 0.0
 }
 /// Sine and cosine of a hue. Every runtime has this in its colors, where multiples of 30 are nothing special.
 pub(crate) fn turn_of_hue(degrees: f64) -> (f64, f64) {

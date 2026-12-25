@@ -1,0 +1,196 @@
+//! Where views are at rest, while what is around them moves.
+
+component Linked {
+  Column(pad: 20px) {
+    Text {
+      "Read "
+      Span("the rules", href: "https://example.org")
+      " first"
+    }
+  }
+}
+
+test "a part of a text is shown where it is" {
+  let view = render Linked()
+  let link = view.find(.link)
+  expect link.shown.box == link.bounds
+}
+
+component Busy {
+  state is_open = false
+  state is_asking = false
+  state is_wide = false
+  state choice: string? = none
+  state tab = "Days"
+  state rows = ["one", "two", "three"]
+  Column(
+    width: if is_wide { 500px } else { 300px },
+    animate: linear(200ms),
+    pad: 20px,
+    gap: 8px,
+    align: .stretch,
+  ) {
+    Flow(gap: 8px) {
+      Button(on click => is_wide = !is_wide) { "Wide" }
+      Button(on click => rows = rows.reversed().concat(["more ${rows.count}"])) { "More" }
+      Button(on click => rows = rows.drop(1)) { "Less" }
+      Button(on click => is_asking = true) { "Ask" }
+      Box {
+        Button(on click => is_open = !is_open) { "Open" }
+        if is_open {
+          Popover(on close => is_open = false) {
+            Text("A few words that need more than a line in a small place", id: "popped")
+          }
+        }
+      }
+    }
+    Text("Some words that break into several lines where there is less room than here", id: "words")
+    Tabs(label: "Trip", options: ["Days", "Costs"], name: t => t, value: bind tab) {
+      if tab == "Days" {
+        Text("Monday: the castle", id: "day")
+      } else {
+        Text("Nothing spent yet", id: "cost")
+      }
+    }
+    Disclosure(title: "More about it") { Text("The train leaves at nine.", id: "train") }
+    Select(label: "Flight", options: ["There", "Back"], name: t => t, value: bind choice)
+    for row in rows key row {
+      Text(row, id: row, enter: .expand, exit: .expand, animate: linear(200ms))
+    }
+    Box(id: "part", width: 50%, height: 20px)
+    if is_asking {
+      Dialog(
+        title: "Really?",
+        actions: Button(on click => is_asking = false) { "Yes" },
+        on close => is_asking = false,
+      ) { Text("It can't be undone.", id: "undone") }
+    }
+    Text("The end", id: "end")
+  }
+}
+
+func compare(view: TestView<Busy.Event>, wait: () -> void, what: string, ids: List<string>) needs {} {
+  let found = ids.map(id => view.by_id(id))
+  let before = found.map(f => f.bounds)
+  wait()
+  let meanwhile = found.map(f => f.bounds)
+  view.settle()
+  for (i, f) in found.enumerated() {
+    let now = f.bounds
+    if f.shown.box != now {
+      print("$what: ${ids[i]} is shown at ${f.shown.box.x} ${f.shown.box.y}, and is at ${now.x} ${now.y}")
+    }
+    for (n, was) in [before[i], meanwhile[i]].enumerated() {
+      if (was.x - now.x).abs() > 0.01px
+          || (was.y - now.y).abs() > 0.01px
+          || (was.width - now.width).abs() > 0.01px
+          || (was.height - now.height).abs() > 0.01px {
+        print("$what: ${ids[i]} $n was at ${was.x} ${was.y} ${was.width} ${was.height}, and is at ${now.x} ${now.y} ${now.width} ${now.height}")
+      }
+    }
+  }
+}
+
+test "the place at rest is where a view is in the end" {
+  let clock = TestClock()
+  let view = render Busy() with { clock, motion: true } at (600px, 900px)
+  view.settle()
+  let wait = () => clock.advance(48ms)
+  let all = ["words", "part", "end"]
+  view.find(.button, "Wide").click()
+  compare(view, wait, "wide", all.concat(["one", "day"]))
+  view.find(.button, "More").click()
+  compare(view, wait, "more", all.concat(["one", "three", "more 3"]))
+  view.find(.button, "Less").click()
+  compare(view, wait, "less", all.concat(["one", "more 3"]))
+  view.find(.button, "Open").click()
+  compare(view, wait, "open", all.concat(["popped"]))
+  // A press beside what is open closes it too.
+  view.find(.button, "Wide").click()
+  compare(view, wait, "narrow and closed", all)
+  view.find(.button, "Open").click()
+  view.press(.escape)
+  compare(view, wait, "closed", all)
+  view.find(.tab, "Costs").click()
+  compare(view, wait, "tab", all.concat(["cost"]))
+  view.find(.button, "Ask").click()
+  compare(view, wait, "ask", all.concat(["undone"]))
+  view.find(.button, "Yes").click()
+  compare(view, wait, "answered", all)
+}
+
+component Long {
+  Scroll(height: 100px, width: 100px, id: "scroll", focusable: true) {
+    Column {
+      for i in 0..<50 key i { Text("$i", id: "row $i", height: 20px) }
+    }
+  }
+}
+
+test "a scroll that a key moves" {
+  let clock = TestClock()
+  let view = render Long() with { clock, motion: true } at (300px, 300px)
+  view.by_id("scroll").focus()
+  view.press(.end)
+  let last = view.by_id("row 49")
+  let at = last.bounds
+  let shown = last.shown.box
+  view.settle()
+  if at != last.bounds || shown == at { print("scroll: ${shown.y} ${at.y} ${last.bounds.y}") }
+}
+
+component Endless {
+  state ticks = 0
+  consume clock
+  mount {
+    while true {
+      await clock.sleep(1s)
+      ticks += 1
+    }
+  }
+  Column {
+    Spinner()
+    Text("$ticks")
+  }
+}
+
+test "long times" {
+  let clock = TestClock()
+  let view = render Endless() with { clock, motion: true }
+  view.settle()
+  clock.advance(1h)
+  expect view.text.contains("3600")
+}
+
+component Knob {
+  state moved = 0px
+  state turned = 0px
+  Column {
+    Box(
+      id: "knob",
+      width: 100px,
+      height: 40px,
+      on drag(d) => moved = d.offset.x,
+      on wheel(w) => turned = w.delta.x,
+    )
+    Scroll(id: "row", axis: .horizontal, width: 100px, height: 40px) {
+      Row {
+        for i in 0..<20 key i { Text("$i", id: "cell $i", width: 20px) }
+      }
+    }
+    Text("$moved $turned", id: "told")
+  }
+}
+
+test "a movement goes toward the end in both directions of writing" {
+  for direction in [TextDirection.left_to_right, .right_to_left] {
+    let view = render Knob() with { direction } at (300px, 300px)
+    view.by_id("knob").drag(Point(30px, 0px))
+    view.by_id("knob").scroll(Point(20px, 0px))
+    expect view.by_id("told").text == "30px 20px"
+    let first = view.by_id("cell 10").bounds.x
+    view.by_id("row").scroll(Point(40px, 0px))
+    let moved = view.by_id("cell 10").bounds.x - first
+    expect moved == (if direction == .right_to_left { 40px } else { -40px })
+  }
+}

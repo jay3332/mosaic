@@ -773,3 +773,63 @@ func main() {
 }
 >> type.missing_else 2:15 `(if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } })`: without `else`, this `if` has no value when its condition is false
 >>   note: add `else { … }` with the value for that case
+
+## changes in the values of views
+context level: int = 0
+component Leaf { consume level; Text("$level") }
+component Home {
+  state on = true
+  computed a: int = if on {
+    var alpha = [1, 2]
+    alpha.push(3)
+    4
+  } else { 5 }
+  Column {
+    provide level = if on {
+      var beta = [1, 2]
+      beta.push(3)
+      4
+    } else { 5 } {
+      Leaf()
+      Box(width: if on {
+        var gamma = [1, 2]
+        gamma.push(3)
+        4px
+      } else { 5px })
+    }
+    provide level = match 3 {
+      case 6 | _ if true => {
+        var delta = [1, 2]
+        delta.push(3)
+        4
+      }
+      case _ => 5
+    } { Leaf() }
+    provide level = match a {
+      case 6 => {
+        var epsilon = [1, 2]
+        epsilon.push(3)
+        4
+      }
+      case _ => 5
+    } { Leaf() }
+    Text("$a")
+    Button(on click => { on = !on }) { "a" }
+  }
+}
+test "t" { render Home() }
+>> warning statement.lost_change 7:5 `alpha.push(3)`: nothing reads `alpha` after this, so the change is lost
+>> warning statement.lost_change 13:7 `beta.push(3)`: nothing reads `beta` after this, so the change is lost
+>> warning statement.lost_change 19:9 `gamma.push(3)`: nothing reads `gamma` after this, so the change is lost
+>> warning statement.lost_change 26:9 `delta.push(3)`: nothing reads `delta` after this, so the change is lost
+>> warning statement.lost_change 34:9 `epsilon.push(3)`: nothing reads `epsilon` after this, so the change is lost
+
+## a condition after `let` that is joined with `&&`
+enum Load2 { case ready(int)  case failed }
+func main() {
+  let items = [1.0]
+  if let x = items.first && x > 0.5 && items.count > 1 { print("$x") }
+  if let .ready(n) = Load2.ready(1) && n > 0 { print("$n") }
+  let (a, b) = (true, false)
+  if let c = a && b { print("$c") }
+}

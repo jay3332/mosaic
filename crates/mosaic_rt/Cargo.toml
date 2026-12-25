@@ -50,6 +50,8 @@ svg = ["mosaic_image?/svg"]
 bundled-fonts = ["mosaic_scene?/fonts"]
 # Running without a display: MOSAIC_PICTURE writes the first frame as a picture, and MOSAIC_SCRIPT plays a user.
 headless = ["runtime", "mosaic_scene?/fonts"]
+# The program is a library that others call: `mosaic build --lib`. Only for those that were translated for it.
+embed = ["runtime"]
 # Running the `test` blocks of a program: only for programs that were translated for it.
 test = ["headless", "bundled-fonts", "mosaic_image?/png"]
 # Only for the tests of this crate: crates/mosaic_c/runtime/tests/fake_scene.h with the real scene behind it.

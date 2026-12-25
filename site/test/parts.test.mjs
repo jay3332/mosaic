@@ -6,14 +6,14 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { missing } from '../lib/content.mjs';
-import { highlighter } from '../lib/highlight.mjs';
+import { highlighter, lines } from '../lib/highlight.mjs';
 import { icons } from '../lib/icons.mjs';
 import { inlines, parse, plain } from '../lib/markdown.mjs';
 import { html, markdown } from '../lib/render.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const context = { link: href => href, code: text => text, href: path => path };
-const page = source => html(parse(source).blocks, context).replace(/^<div class="t c">\n|\n<\/div>$/g, '');
+const page = source => html(parse(source).blocks, context).replace(/^<section class="t topic">\n<div class=c>\n|\n<\/div>\n<\/section>$/g, '');
 
 test('emphasis, code and links', () => {
   assert.equal(page('A **bold** and *soft* `a < b` [link](x.md#y).'), '<p>A <strong>bold</strong> and <em>soft</em> <code>a &lt; b</code> <a href="x.md#y">link</a>.</p>');
@@ -41,6 +41,13 @@ test('tables with bars in code', () => {
 test('commands that a page uses and `mosaic` does not have', () => {
   const { blocks } = parse('Try `mosaic run` or `mosaic check`.\n\n```sh\nmosaic new a\n$ mosaic test --watch\n```\n\n```text\nmosaic lost\n```\n');
   assert.deepEqual(missing(blocks, ['check', 'new']).sort(), ['run', 'test']);
+});
+
+test('a heading of the second level begins a part, and everything up to the next lies in it', () => {
+  const parts = html(parse('one\n\n```sh\nls\n```\n\ntwo\n\n## A\n\nthree').blocks, context).split('<section class="t topic">').slice(1);
+  assert.equal(parts.length, 2);
+  assert.match(parts[0], /one[^]*<figure class=code>[^]*two/);
+  assert.match(parts[1], /<h2 id="a">[^]*three/);
 });
 
 test('two headings with one name have two addresses', () => {
@@ -72,4 +79,10 @@ test('every icon of the library is read', () => {
   const one = '  /// remove, throw away\n  const trash: IconData = IconData("trash", path: "M3 6h18")\n';
   assert.deepEqual(icons(`export extend IconData {\n${one}}`), [{ name: 'trash', words: 'remove, throw away', path: 'M3 6h18' }]);
   assert.throws(() => icons(`${one}  const other: IconData = made("other")\n`), /1 of them/);
+});
+
+test('each line of a program is an element of its own that knows its indent', () => {
+  assert.equal(lines('a\n  <i class=k>b</i>\n\n                c'), '<span class=l0>a\n</span><span class=l2>  <i class=k>b</i>\n</span><span class=l0>\n</span><span class=l12>                c\n</span>');
+  // Texts and notes can go over several lines, and are closed and opened again.
+  assert.equal(lines('<i class=s>"a\n b"</i>'), '<span class=l0><i class=s>"a</i>\n</span><span class=l0><i class=s> b"</i>\n</span>');
 });

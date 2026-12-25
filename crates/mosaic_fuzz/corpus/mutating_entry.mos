@@ -1,0 +1,8 @@
+// Chapter 6: a mutating function on an entry of a map. The entry is a value of the type `List<int>?`.
+
+func main() {
+  var alpha = [1: [2]]
+  alpha[1].push(3)
+}
+
+// error assign.map_entry in line 5

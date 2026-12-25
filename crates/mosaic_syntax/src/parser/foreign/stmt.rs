@@ -116,6 +116,30 @@ impl Parser<'_> {
         }
     }
 
+    /// `assert e`, which only a spec has.
+    #[cold]
+    pub(in super::super) fn assert(&mut self) -> StmtKind {
+        if self.in_test {
+            self.read_as(T::Expect);
+            self.bump();
+            return StmtKind::Expect(self.expr_here());
+        }
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                self.tok.span,
+                "`assert` belongs in a `spec`, where it is proved for every size and value",
+            )
+            .note("`panic(\"…\")` stops the program with a message, and in a `test`, `expect` checks a condition."),
+        );
+        self.bump();
+        let value = self.expr_here();
+        StmtKind::Expr(Expr {
+            span: value.span,
+            kind: ExprKind::Error,
+        })
+    }
+
     /// `do { … } while c`
     #[cold]
     fn do_while(&mut self) -> StmtKind {

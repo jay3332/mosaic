@@ -7,8 +7,9 @@ import { inlines, plain } from './markdown.mjs';
 import { picture } from './pictures.mjs';
 import { mark, piece } from './pieces.mjs';
 
-/** The parts of the site, in the order of the bar at the top. The specification is part of the reference there. */
-const BAR = [['guide/', 'Guide'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['agents/', 'Agents']];
+/** The parts of the site, in the order of the bar at the top. The specification is part of the reference there. The menu of a phone has
+    those that are `small` too. */
+const BAR = [['guide/', 'Guide'], ['tutorials/', 'Tutorials'], ['reference/', 'Reference'], ['examples/', 'Examples'], ['agents/', 'Agents'], ['status', 'What works', true]];
 
 export function layout({ site, root, command, address, repository, assets, highlight }) {
   const logo = mark();
@@ -37,29 +38,32 @@ ${landing ? `<style>${assets['style.css'].data}${assets['landing.css'].data}</st
 </head>
 <body class=${landing ? 'landing' : 'document'}>
 <a class=skip href="#the-text">Skip to the content</a>
-<header class="f top">
-<div class="t brand"><a href="${href('')}">${logo}Mosaic</a><a class=hub href="${repository}">GitHub</a><div class=tools></div></div>
-<nav class=links aria-label=Mosaic>
-${BAR.map(([path, name]) => `<a class=t href="${href(path)}"${within(page, path) ? ' aria-current=true' : ''}>${name}</a>`).join('\n')}
+<header class="t top">
+<a class=brand href="${href('')}">${logo}Mosaic</a>
+<nav class=links id=the-menu popover aria-label=Mosaic>
+<button type=button class="go quiet shuts" popovertarget=the-menu popovertargetaction=hide>Close</button>
+${BAR.map(([path, name, small]) => `<a${small ? ' class=small' : ''} href="${href(path)}"${within(page, path) ? ' aria-current=true' : ''}>${name}</a>`).join('\n')}
+<a class=hub href="${repository}">GitHub</a>
 </nav>
+<div class=tools></div><button type=button class="go quiet opens" popovertarget=the-menu>Menu</button>
 </header>
 ${body}
-<footer class="f foot">
+<footer class="t foot">
 ${foot(page, href)}
 </footer>
 </body>
 </html>
 `;
 
-  const within = (page, path) => [path, ...({ 'reference/': ['spec/'], 'guide/': ['tutorials/'] }[path] ?? [])].some(p => page.path?.startsWith(p));
+  const within = (page, path) => [path, ...(path === 'reference/' ? ['spec/'] : [])].some(p => page.path?.startsWith(p));
 
   const foot = (page, href) => {
     const source = page.source ?? page.declared;
     const line = [
-      page.path ? `<a class=t href="${href(`${page.path.replace(/\/$/, '')}.md`)}">This page as Markdown</a>` : `<p class=t>This site is HTML and CSS for now. <a href="${repository}/tree/main/site/src">The same in Mosaic</a> is written, and waits until Mosaic can build it.</p>`,
-      `<a class=t href="${repository}${source ? `/blob/main/${source}` : ''}">${source ? 'Its source on GitHub' : 'GitHub'}</a>`,
-      `<a class=t href="${href('status')}">Where things stand</a>`,
-      `<a class=t href="${repository}/blob/main/LICENSE">MIT license</a>`,
+      page.path ? `<a href="${href(`${page.path.replace(/\/$/, '')}.md`)}">This page as Markdown</a>` : `<a href="${repository}/tree/main/site/src">This site in Mosaic</a>`,
+      `<a href="${repository}${source ? `/blob/main/${source}` : ''}">${source ? 'Its source on GitHub' : 'GitHub'}</a>`,
+      `<a href="${href('status')}">What works</a>`,
+      `<a href="${repository}/blob/main/LICENSE">MIT license</a>`,
     ];
     return line.join('\n');
   };
@@ -90,17 +94,32 @@ ${foot(page, href)}
   };
 
   const turn = ({ before, after }, href) => {
-    const one = (p, rel, word) => (p ? `<a class="t turn${before && after ? '' : ' only'}" rel=${rel} href="${href(p.path)}"><small>${word}</small>${name(p)}</a>` : '');
-    return one(before, 'prev', 'Before') + one(after, 'next', 'Next');
+    const one = (p, rel, word) => (p ? `<a class="go${rel === 'prev' ? ' quiet' : ''}" rel=${rel} href="${href(p.path)}"><small>${word}</small> <span>${name(p)}</span></a>` : '');
+    return before || after ? `<nav class="t turn" aria-label="${before && after ? 'Before and next' : after ? 'Next' : 'Before'}">${one(before, 'prev', 'Before')}${one(after, 'next', 'Next')}</nav>` : '';
   };
 
   const gallery = group => group.pages.some(p => p.shot);
 
-  /** Lists of pages with a few words about each. The first page of a section has all of them, and the one of the tutorials its own. */
-  const lists = (groups, href) =>
-    groups
-      .map(g => `<section class=group>${g.title ? `<h2 id="${attribute(anchor(g.title))}">${escape(g.title)}</h2>` : ''}<ul class="pages${gallery(g) ? ' gallery' : ''}">\n${g.pages.map(p => `<li><a href="${href(p.path)}">${p.shot ? picture(join(root, 'site/files'), `shots/${p.shot}-card`, '', href, 2) : gallery(g) ? piece(numberOf(p)) : ''}<b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`).join('\n')}\n</ul></section>`)
-      .join('\n');
+  /** What is looked for most, before the groups of a section with hundreds of pages. */
+  const FIRST = { 'reference/': ['Button', 'Text', 'Row', 'Column', 'Box', 'Page', 'Card', 'List', 'TextField', 'Checkbox', 'Select', 'Dialog', 'Image', 'Icon', 'Color', 'string', 'Date'] };
+
+  /** Lists of pages with a few words about each. The first page of a section has all of them, and the one of the tutorials its own. Where
+      there are very many, the groups open when somebody presses them. */
+  const lists = (groups, href, path) => {
+    const many = groups.length > 6;
+    const first = many && FIRST[path]?.map(title => {
+      const found = groups.flatMap(g => g.pages).find(p => p.title === title);
+      if (!found) throw new Error(`${path} has no page ${title}, which is said to be looked for most`);
+      return `<a class="go quiet" href="${href(found.path)}">${name(found)}</a>`;
+    });
+    const row = g => p => `<li><a href="${href(p.path)}">${p.shot ? picture(join(root, 'site/files'), `shots/${p.shot}-card`, '', href, 2) : gallery(g) ? `<code class=peek aria-hidden=true>${highlight(p.peek, 'mosaic')}</code>` : ''}<b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`;
+    const group = g => {
+      const head = g.title ? `<h2 id="${attribute(anchor(g.title))}">${escape(g.title)}</h2>` : '';
+      const list = `<ul class="pages${gallery(g) ? ' gallery' : ''}">\n${g.pages.map(row(g)).join('\n')}\n</ul>`;
+      return many ? `<details class=group><summary>${head}<span>${g.pages.length}</span></summary>${list}</details>` : `<section class="t group">${head}${list}</section>`;
+    };
+    return `${first ? `<section class="t topic"><div class=c><h2>Looked for most</h2><p class=chips>${first.join('')}</p></div></section>\n` : ''}${many ? '<section class="t groups">\n' : ''}${groups.map(group).join('\n')}${many ? '\n</section>' : ''}`;
+  };
   const anchor = title => title.toLowerCase().replace(/[^a-z]+/g, '-');
 
   const page = (page, content, { href }) => {
@@ -112,13 +131,12 @@ ${foot(page, href)}
     const pictures = groups.some(gallery);
     const main = `<div class="f book">
 ${side(page, href)}
-${page.section ?? page.up?.section ? `<button class="t menu" type=button popovertarget=the-pages>${escape((page.section ?? page.up.section).title)} <span>All pages</span></button>` : ''}
-<main class="page${page.kind === 'program' ? ' program' : page.section && !pictures && !page.wide ? '' : ' wide'}" id=the-text>
-<div class="t title">${word ? `<p class=kicker>${escape(word[0].toUpperCase() + word.slice(1))}</p>` : ''}<h1${page.anchor ? ` id="${page.anchor}"` : ''}${long ? ' class=long' : ''}>${name(page)}</h1></div>
+<main class="page ${tone(page)}${page.kind === 'program' ? ' program' : page.section && !pictures && !page.wide ? '' : ' wide'}" id=the-text>
+<div class="t title"><div class=over>${word ? `<p class=kicker>${escape(word[0].toUpperCase() + word.slice(1))}</p>` : ''}${page.section ?? page.up?.section ? `<button class="go quiet all" type=button popovertarget=the-pages>All pages</button>` : ''}</div><h1${page.anchor ? ` id="${page.anchor}"` : ''}${long ? ' class=long' : ''}>${name(page)}</h1></div>
 ${piece(numberOf(page))}
 <article class=text>
-${page.lead ? `<div class="t c"><p class=lead>${words(page.lead)}</p></div>` : ''}${content}
-${lists(groups, href)}
+${page.lead ? `<section class="t topic"><div class=c><p class=lead>${words(page.lead)}</p></div></section>` : ''}${content}
+${lists(groups, href, page.path)}
 </article>
 ${page.kind === 'program' || !page.section || pictures || page.wide ? '' : contents(page)}
 ${turn(page, href)}
@@ -127,13 +145,17 @@ ${turn(page, href)}
     return frame(page, main, { href, title: page.path === 'guide/' ? 'The guide · Mosaic' : `${page.title} · Mosaic` });
   };
 
+  /** Each section has a color of its own. */
+  const TONES = { 'guide/': 'in', 'tutorials/': 'in', 'reference/': 'cy', 'spec/': 'cy', 'examples/': 'gr', 'agents/': 'or' };
+  const tone = page => `tone-${TONES[/^[^/]*\//.exec(page.path ?? '')?.[0]] ?? 'ink'}`;
+
   const order = [...site.pages.values()];
   const numberOf = page => (page.section ? page.section.groups.flatMap(g => g.pages).indexOf(page) : order.indexOf(page)) + 1;
   const count = page => `${page.lines.toLocaleString('en')} lines${page.count > 1 ? ` in ${page.count} files` : ''}`;
 
   page.missing = () => {
     const href = (path, hash = '') => path + (hash && `#${hash}`);
-    const body = `<div class="f book"><main class="page wide" id=the-text><div class="t title"><p class=kicker>404</p><h1>This piece is missing</h1></div>${piece(1)}<article class=text><div class="t c"><p class=lead>The address has a mistake, or the page has moved. The <a href="guide/">guide</a>, the <a href="reference/">reference</a> and the <a href="examples/">examples</a> are still where they were.</p></div></article></main></div>`;
+    const body = `<div class="f book"><main class="page tone-ink wide" id=the-text><div class="t title"><p class=kicker>404</p><h1>This piece is missing</h1></div>${piece(1)}<article class=text><section class="t topic"><div class=c><p class=lead>The address has a mistake, or the page has moved. The <a href="guide/">guide</a>, the <a href="reference/">reference</a> and the <a href="examples/">examples</a> are still where they were.</p></div></section></article></main></div>`;
     return frame({ title: 'Not found', description: 'There is nothing at this address.' }, body, { href, title: 'Not found · Mosaic' });
   };
 
@@ -143,7 +165,7 @@ ${turn(page, href)}
     const groups = site.sections.flatMap(s => s.groups.filter(g => g.title || g.pages.length).map(g => `## ${s.title}${g.title ? `: ${g.title}` : ''}\n\n${g.pages.map(line).join('\n')}`));
     return `# Mosaic
 
-> A language for user interfaces. One program for the web, desktop, phones and terminals. It is being written: its command checks, corrects and formats programs, but can't run them yet.
+> A language for user interfaces. One program for the web, desktop, phones and terminals. It is new: its command checks, corrects and formats programs, and runs them in a terminal. Windows and browsers come next.
 
 Each address below is Markdown. Without \`.md\` it is the same page for people. If you write Mosaic, begin with the skill \`mosaic\`, and ask the command: \`mosaic docs <words>\`, \`mosaic explain <code>\`, \`mosaic check --json\`.
 

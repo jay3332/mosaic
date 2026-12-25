@@ -94,6 +94,9 @@ impl<'a> Body<'_, 'a> {
 
     fn not_alike(&mut self, op: Op, left: &Expr, right: &Expr, a: &ast::Expr, b: &ast::Expr) {
         let (x, y) = (self.show(left.ty), self.show(right.ty));
+        if self.is_there_twice(&x, &y) {
+            return;
+        }
         let span = a.span.to(b.span);
         let mut diagnostic = Diagnostic::error(
             "type.operator",
@@ -154,6 +157,9 @@ impl<'a> Body<'_, 'a> {
         for (value, none) in [(a, b), (b, a)] {
             if !is_none(none) || is_none(value) {
                 continue;
+            }
+            if let Some(handled) = self.is_handled(value) {
+                return if op == Op::Eq { not(handled) } else { handled };
             }
             let found = self.value(value, None);
             if self.c.has_error(found.ty) {

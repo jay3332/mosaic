@@ -315,7 +315,7 @@ component App {
 }";
     let mut session = start(source, None);
     let shown = session.picture();
-    let gray = |v: u32| 0xff00_0000 | v * 0x0001_0101;
+    let gray = |v: u32| 0xff00_0000 | (v * 0x0001_0101);
     for (x, value) in [(5, 51), (15, 255), (25, 255), (35, 0)] {
         assert_eq!(shown.get(x, 5), gray(value), "{x}");
     }

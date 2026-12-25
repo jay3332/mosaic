@@ -5,7 +5,7 @@ use std::ptr;
 
 use super::random::Random;
 use super::{
-    At, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_of, state,
+    At, Code, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_of, state,
 };
 use crate::abi::Op;
 use crate::core::mos_finished;
@@ -174,6 +174,18 @@ fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
     }
     set(target);
     do_what_is_left().map(drop)
+}
+
+/// Lets time pass for a window, in ms.
+pub(super) fn pass_in(window: usize, by: f64) -> Result<(), Trap> {
+    let clock = clock_of(window);
+    if clock.is_null() {
+        return Err(Trap::new(
+            Code::TestWaits,
+            "no time can pass: the clock of this view isn't a `TestClock`",
+        ));
+    }
+    advance(clock, by)
 }
 
 // The functions of `mosaic/test.h`. `clock` and `random` are instances of `TestClock` and `TestRandom`.

@@ -33,8 +33,10 @@ export extern js "shapes" version "1" {
   /// JavaScript's `Date`: a moment, in milliseconds since 1970.
   type JsDate = "Date"
 
+  type MakerFunction = "Function"
+
   func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
-  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+  pure func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
   func js_date(ms: float) -> JsDate = "(ms) => new Date(ms)"
   func js_date_ms(date: JsDate) -> float = "(date) => date.getTime()"
 
@@ -83,7 +85,8 @@ export extern js "shapes" version "1" {
   func anything(value: JsValue)
 
   func several() -> JsValue?
-  func maker() -> () -> void
+  func maker() -> MakerFunction
+  func maker_function_call(it: MakerFunction) = "(it) => it()"
 
   /// `key` is `color`, `width`, `side`, `points`, `parent`, `for` or `onClick`.
   func computed(key: string)
@@ -112,5 +115,5 @@ export extern js "shapes" version "1" {
 }
 
 // Left out:
-// - has a type from a package that isn't installed: `load(options)`, `other`
+// - has a type that isn't found, such as one of a package that isn't installed: `load(options)`, `other`
 // - has a name that can't be written in Mosaic: `Look.for`

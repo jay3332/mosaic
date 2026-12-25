@@ -5,7 +5,8 @@ use std::fmt::Write;
 use mosaic_base::{IndexVec, Span};
 use mosaic_ir::uses::{Body, Uses};
 use mosaic_ir::{
-    Code, CompId, Expr, ExprKind, FuncBody, FuncId, GlobalId, Local, LocalId, StructId, TyId,
+    Code, CompId, EnumId, Expr, ExprKind, FuncBody, FuncId, GlobalId, Local, LocalId, StructId,
+    TyId,
 };
 
 use super::value::bit;
@@ -320,7 +321,14 @@ impl<'p> Cx<'p> {
         {
             let frame = instance.frame_of(&format!("c->{}", instance.name));
             _ = writeln!(drops, "  mos_frame_drop({frame});");
-            if f.owner.is_some_and(|(comp, _)| self.circles.has_comp(comp)) {
+            let can_be_part = f.owner.map_or_else(
+                || {
+                    (self.analysis.values.get(&func))
+                        .is_some_and(|ty| self.circles.has_type(&self.layouts, *ty))
+                },
+                |(comp, _)| self.circles.has_comp(comp),
+            );
+            if can_be_part {
                 _ = writeln!(sees, "  mos_see(v, {frame}, mos_frame_visit);");
             }
         }
@@ -363,16 +371,37 @@ impl<'p> Cx<'p> {
     /// The function that gives a field its default value, for JSON.
     pub(crate) fn define_default(&self, out: &mut crate::file::Pieces, of: StructId, field: u32) {
         let f = &self.program.structs[of].fields[field as usize];
-        let Some(code) = &f.default else { return };
+        if let Some(code) = &f.default {
+            self.define_value(out, self.default_name(of, field), code, f.ty);
+        }
+    }
+
+    /// The same for a part of a case.
+    pub(crate) fn define_part_default(
+        &self,
+        out: &mut crate::file::Pieces,
+        of: EnumId,
+        case: u32,
+        part: u32,
+    ) {
+        let declared = &self.program.enums[of].cases[case as usize];
+        if let Some(code) = declared.default_of(part as usize) {
+            let name = self.part_default_name(of, case, part);
+            self.define_value(out, name, code, declared.payload[part as usize].1);
+        }
+    }
+
+    /// A function without parameters that gives a value.
+    fn define_value(&self, out: &mut crate::file::Pieces, name: String, code: &Code, ty: TyId) {
         let shape = Shape {
-            name: self.default_name(of, field),
+            name,
             func: None,
             locals: &code.locals,
             captures: 0,
             params: Vec::new(),
             value: None,
             instance: None,
-            ret: f.ty,
+            ret: ty,
             is_async: false,
             is_public: false,
         };

@@ -615,6 +615,9 @@ macro_rules! visitor {
                     walk_generics(v, &$($m)? e.generics);
                     for case in &$($m)? e.cases {
                         for (_, ty) in &$($m)? case.payload { v.ty(ty) }
+                        for default in &$($m)? case.defaults {
+                            if let Some(default) = default { v.code(default) }
+                        }
                     }
                 }
                 for r in &$($m)? p.refined.raw {
