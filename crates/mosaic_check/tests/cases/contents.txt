@@ -374,6 +374,19 @@ const numbers: List<int> = asset.value("numbers.json")
 >>   1:34 `value("numbers.json")`: read as a `List<int>` here
 >>   note: there are 3 more in this file
 
+## defaults of the parts of a case
+// file: main.mos
+enum Kind { case plain; case mixed(with: string, share: float = 0.5); case twice(int, int = 7) }
+const kinds: List<Kind> = asset.value("kinds.json")
+// file: kinds.json
+[
+  { "mixed": { "with": "rice" } },
+  { "twice": { "0": 1 } },
+  { "mixed": {} }
+]
+>> asset.content kinds.json:4:14 `{`: there is no `with` here, which a `mixed` needs
+>>   2:33 `value("kinds.json")`: read as a `List<Kind>` here
+
 ## pictures in a file
 // file: main.mos
 struct Dish { name: string; photo: image; more: List<image> = [] }

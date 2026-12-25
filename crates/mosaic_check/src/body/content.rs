@@ -716,7 +716,13 @@ impl Reader<'_, '_, '_, '_> {
                     None => (at.to_string().into(), *ty),
                 });
                 let fields: Vec<(Cow<'static, str>, TyId)> = fields.collect();
-                self.parts(value, entries, &fields, name, depth + 1, |_, _, _| None)?
+                let default = |reader: &mut Self, part: usize, ty| {
+                    let of = &reader.body.c.enums[id].ast?.cases[case as usize].payload;
+                    of[part].default.as_ref()?;
+                    let of = DefaultOf::Part(id, case, part as u32);
+                    Some(reader.body.use_default(of, args, ty, reader.call))
+                };
+                self.parts(value, entries, &fields, name, depth + 1, default)?
             }
         };
         Ok(self.make(ExprKind::Variant(case, parts), ty))
