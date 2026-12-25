@@ -39,7 +39,9 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 - NVRTC refuses an option that is given twice.
 - **Warnings:** 177 (`declared but never referenced`), 550 (`set but never used`) and 186 (`pointless comparison of unsigned integer with zero`), because
   a program may have such things. Clang says the same with other words. The test turns these off and fails for any other.
-- **Which compilers:** NVRTC 11.7 (2022), 12.0, 12.8, 13.0 and 13.5 (December 2026), `nvcc` 12.8 and clang 21.1.8. All of them say nothing and give the same.
+- **Which compilers:** NVRTC 11.7 (2022), 12.0, 12.8, 13.0 and 13.5 (December 2026), `nvcc` 12.8 and clang 21.1.8. None says anything else. `float32` is
+  the same with all of them. What `float` gives can depend on the compiler: in NVRTC 13.5, `atan2f` and `cbrtf` have other last digits than in 12.8, and in clang
+  `hypotf` has.
 - **A driver refuses PTX of a newer compiler**, only because of the version in its first line: `CUDA_ERROR_UNSUPPORTED_PTX_VERSION`, 222. With an older version
   there, such as `.version 9.0`, this driver takes what NVRTC 13.5 writes, and the results are right. Programs for `compute_52` load with every version from 4.1 on,
   for `compute_75` from 6.3 on, and for `compute_120` from 8.7 on. If nobody says for which card, NVRTC writes for `compute_52`, from CUDA 13 on for
