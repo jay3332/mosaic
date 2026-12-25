@@ -573,6 +573,17 @@ fn handled_events() {
 }
 
 #[test]
+fn keys_that_a_gesture_uses() {
+    let source = include_str!("library/keys_in_gestures.mos");
+    check("keys_in_gestures.mos", source, "");
+}
+
+#[test]
+fn fields_for_passwords() {
+    check("passwords.mos", include_str!("library/passwords.mos"), "");
+}
+
+#[test]
 fn pointers_that_can_hover() {
     check("can_hover.mos", include_str!("library/can_hover.mos"), "");
 }

@@ -189,6 +189,8 @@ pub(crate) struct Block {
     pub chars: Vec<Char>,
     /// Characters of the line break after it.
     pub newline: u8,
+    /// Style of the line break.
+    pub newline_style: u16,
     pub parts: Few<Part>,
     pub shaped: Option<Shaped>,
 }

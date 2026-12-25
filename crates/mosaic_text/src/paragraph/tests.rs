@@ -382,6 +382,95 @@ impl Check<'_> {
         }
         assert!(p.selection(shown..shown).is_empty() && p.selection(0..0).is_empty());
     }
+
+    /// Left and Right visit every place once, from one end of the text to the other.
+    fn moving(&self) {
+        let p = self.p;
+        let lines = p.lines();
+        let mut written = lines.iter().filter(|l| l.start < l.end).map(|l| l.rtl);
+        let empty = p.direction_at(0) == Direction::RightToLeft;
+        let rtl = written.next().unwrap_or(empty);
+        // Between hard lines with different directions the caret goes back to where it came from, and what isn't shown
+        // has no place.
+        if written.any(|other| other != rtl) || p.is_truncated() {
+            return;
+        }
+
+        // The places from the start of the text to its end, each with its line.
+        let mut places: Vec<(usize, f32)> = Vec::new();
+        for (n, line) in lines.iter().enumerate() {
+            let mut on = Vec::new();
+            p.visit_line(line, |c| on.extend([c.lead, c.trail]));
+            if on.is_empty() {
+                on.push(p.caret_x(line, Cursor::new(line.range().start)));
+            }
+            on.sort_by(f32::total_cmp);
+            if rtl {
+                on.reverse();
+            }
+            on.dedup_by(|a, b| (*a - *b).abs() < 0.001);
+            places.extend(on.into_iter().map(|x| (n, x)));
+        }
+
+        for back in [false, true] {
+            let right = back == rtl;
+            let first = if back { places.len() - 1 } else { 0 };
+            let (n, x) = places[first];
+            // Far enough outside, but not so far that numbers get rough.
+            let outside = if right { x - 100.0 } else { x + 100.0 };
+            let mut at = p.hit(outside, lines[n].top());
+            let mut visited: Vec<(usize, f32)> = Vec::new();
+            loop {
+                let n = p.line_of(at);
+                let x = p.caret_x(&lines[n], at);
+                let goes_on = visited.last().is_none_or(|&(m, before)| {
+                    if m == n {
+                        if right {
+                            x > before + 0.001
+                        } else {
+                            x < before - 0.001
+                        }
+                    } else {
+                        (m < n) != back
+                    }
+                });
+                if !goes_on {
+                    break;
+                }
+                visited.push((n, x));
+                at = if right { p.right(at) } else { p.left(at) };
+            }
+            if back {
+                visited.reverse();
+            }
+
+            let mut visited = visited.into_iter().peekable();
+            for (i, &(n, x)) in places.iter().enumerate() {
+                let same = |v: &(usize, f32)| v.0 == n && near(v.1, x);
+                let found = visited.next_if(same).is_some();
+                // The end of a wrapped line can be the start of the next one.
+                let joined = !lines[n].hard
+                    && places.get(i + 1).is_some_and(|next| next.0 > n)
+                    && self.last_to(&lines[n], !rtl) == self.last_to(&lines[n + 1], rtl);
+                assert_eq!(found, !joined, "back: {back}, {i} of {places:?}");
+            }
+            assert_eq!(visited.next(), None);
+        }
+    }
+
+    /// The position at the right or left end of a line.
+    fn last_to(&self, line: &Line, right: bool) -> usize {
+        let mut cells = Vec::new();
+        self.p.visit_line(line, |c| cells.push(c));
+        let far = |x: f32| if right { x } else { -x };
+        let side = |c: &Cell| far(c.lead).max(far(c.trail));
+        let last = cells.iter().map(side).fold(f32::NEG_INFINITY, f32::max);
+        let outer = cells.iter().find(|c| side(c) > last - 0.001);
+        outer.map_or(line.range().start, |c| {
+            let ends = far(c.trail) > far(c.lead);
+            (line.first + if ends { c.end } else { c.start }) as usize
+        })
+    }
 }
 
 fn near(a: f32, b: f32) -> bool {
@@ -450,12 +539,13 @@ fn any_text_keeps_the_rules() {
         widths.extend((0..3).map(|_| random.below(300) as f32 + 0.5));
         for width in widths {
             let size = p.layout(&mut db, width);
-            Check {
+            let check = Check {
                 p: &p,
                 chars: chars.clone(),
                 width,
-            }
-            .all();
+            };
+            check.all();
+            check.moving();
             if width == natural || width == f32::INFINITY {
                 // Nothing is broken when there is as much room as the text wants.
                 assert!(p.lines().iter().all(|l| l.is_hard()) || p.is_truncated());

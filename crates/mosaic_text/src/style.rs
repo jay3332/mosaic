@@ -52,11 +52,7 @@ impl TextStyle {
     /// Replaces sizes that make no sense, so that layout never sees NaN, infinity or a negative size.
     pub(crate) fn cleaned(mut self) -> Self {
         let clean = |v: f32, low: f32, high: f32| {
-            if v.is_finite() {
-                v.clamp(low, high)
-            } else {
-                0.0
-            }
+            if v.is_nan() { 0.0 } else { v.clamp(low, high) }
         };
         self.size = clean(self.size, 0.0, 10_000.0);
         self.line = clean(self.line, 0.0, 100_000.0);

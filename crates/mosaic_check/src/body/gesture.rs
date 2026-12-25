@@ -76,10 +76,10 @@ impl<'a> Body<'_, 'a> {
             return;
         };
         out.push(self.set_phase(phase, number, span));
-        // A key that changes the phase isn't used by that alone.
+        // A key that changes the phase is used.
         let answer = matches!(self.frame().ret, Ret::Known(TypeTable::BOOL));
         let answer =
-            answer.then(|| Expr::new(ExprKind::Const(Const::Bool(false)), TypeTable::BOOL, span));
+            answer.then(|| Expr::new(ExprKind::Const(Const::Bool(true)), TypeTable::BOOL, span));
         out.push(Stmt {
             kind: StmtKind::Return(answer),
             span,
@@ -153,7 +153,11 @@ impl<'a> Body<'_, 'a> {
             matches!(self.c.kind(ty), Ty::Func { params, ret, .. }
                 if params.is_empty() && *ret == TypeTable::VOID)
         });
-        if is_action {
+        // A lambda would never be called where the value is lost: as a statement, or as all that a lambda does.
+        let ends_lambda = self.frame().lambda.is_some_and(|l| l.end == span.end);
+        if want.is_none() && (self.task_ok || ends_lambda) {
+            diagnostic = diagnostic.fix(FixStatus::Certain, "call it", span.at_end(), "()");
+        } else if is_action {
             let title = "call it in a lambda";
             diagnostic = diagnostic.fix(FixStatus::Certain, title, span, "() => claim()");
         }
