@@ -248,7 +248,7 @@ export enum FillRule {
   /// All it goes around, except where another part of it goes the other way round.
   case nonzero
   /// What it goes around an odd number of times: a shape in another one is a hole.
-  case evenodd
+  case even_odd
 }
 
 /// abi
