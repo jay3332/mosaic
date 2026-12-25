@@ -147,6 +147,21 @@ impl Machine<'_> {
         let Some(setting) = settings.get(prop) else {
             return Limit::unset();
         };
+        let size = match prop {
+            PropId::MinWidth => PropId::MinWidthSize,
+            PropId::MaxWidth => PropId::MaxWidthSize,
+            PropId::MinHeight => PropId::MinHeightSize,
+            _ => PropId::MaxHeightSize,
+        };
+        if settings.get(size).is_some() {
+            // A percentage, or as large as the content: there may be any limit, or none.
+            let why = self.g.cx.note("a limit that isn't a length");
+            let value = self.g.cx.loose_real(why, Range::ANY);
+            return Limit {
+                set: self.g.cx.loose_truth(why),
+                value: self.g.cx.positive(value),
+            };
+        }
         let value = self.num(&setting.value);
         Limit {
             set: setting.set.clone(),

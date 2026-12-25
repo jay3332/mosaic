@@ -392,7 +392,7 @@ Every view accepts these, including your own components, where they apply to the
 
 | Group | Arguments |
 |---|---|
-| Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: px`, `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
+| Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: Extent` (a length, a percentage or `.hug`, but no share of the free space), `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
 | Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span row_span: int`, `sticky: .top` |
 | Look | `background: Paint`, `border: Border` (and `border_x border_y border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |

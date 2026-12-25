@@ -35,6 +35,21 @@ component Save {
 }
 "#,
     ),
+    error(
+        "style.limit",
+        "A limit isn't a share of the free space",
+        "`min_width`, `max_width`, `min_height` and `max_height` are a length, a percentage of the parent, or `.hug` for the size of the content. What takes the space that is left is `width: .fill` or `fill: true`, and a limit beside it says how far that may go.",
+        r#"
+component Page {
+  Text("Hi", min_width: .fill)
+}
+"#,
+        r#"
+component Page {
+  Text("Hi", width: .fill, min_width: 50%)
+}
+"#,
+    ),
     warning(
         "style.literal",
         "A fixed value where the theme has one",

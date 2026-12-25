@@ -379,6 +379,14 @@ props! {
     /// The number of a theme of the program, from which the view and everything inside take their tokens. It isn't a part of styles: programs
     /// give it to the scene by itself.
     Theme = "theme": Enum, Layout, inherited;
+    /// A least width that isn't a length: a part of the parent, or as wide as the content. It counts where `MinWidth` is NaN.
+    MinWidthSize = "min_width_size": Extent, Layout;
+    /// A greatest width that isn't a length. It counts where `MaxWidth` is NaN.
+    MaxWidthSize = "max_width_size": Extent, Layout;
+    /// A least height that isn't a length. It counts where `MinHeight` is NaN.
+    MinHeightSize = "min_height_size": Extent, Layout;
+    /// A greatest height that isn't a length. It counts where `MaxHeight` is NaN.
+    MaxHeightSize = "max_height_size": Extent, Layout;
 }
 
 named_enum! {
