@@ -1271,7 +1271,7 @@ func f() {
 === what a component says of its page
 component A { page(title: "x", also: []); save() }
 ---
-(module (component A (page (: title "x") (: also (list))) (view (call save ()))))
+(module (component A (page (: title "x") (: also (list []))) (view (call save ()))))
 
 === names that are contextual keywords, at the end of a line
 component C {
