@@ -227,11 +227,10 @@ fn lock(place: &Path) -> Result<Option<File>, Failure> {
             Err(TryLockError::Error(_)) => return Ok(None),
         }
     }
-    Err(Failure::tool(format!(
-        "another build is writing into `{}`",
-        shown(place)
-    ))
-    .hint("Wait until it is done, or give another folder with `--out`."))
+    Err(
+        Failure::tool(format!("another build is writing into `{}`", shown(place)))
+            .hint("Wait until it is done, or give another folder with `--out`."),
+    )
 }
 
 fn remove(folder: &Path) -> Result<(), Failure> {

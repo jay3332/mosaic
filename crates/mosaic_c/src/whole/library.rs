@@ -140,6 +140,7 @@ impl Library<'_> {
             target.rust_name().to_owned(),
             level.to_owned(),
             features.clone(),
+            driver::stamp(&root.join("crates/mosaic_rt/tools/build.py")),
         ];
         stamps(root, &mut parts);
         if tests {
@@ -156,11 +157,7 @@ impl Library<'_> {
         if library.exists() {
             return Ok(library);
         }
-        let own = format!(
-            "{} {:?}",
-            std::process::id(),
-            std::thread::current().id()
-        );
+        let own = format!("{} {:?}", std::process::id(), std::thread::current().id());
         let made = driver::kept(cache, &[own], "new.a")?;
         let mut command = Command::new("python3");
         command

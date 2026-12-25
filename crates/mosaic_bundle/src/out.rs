@@ -13,10 +13,19 @@ pub(crate) fn part(folder: &Path) -> Result<PathBuf, Error> {
 }
 
 fn remove(path: &Path) {
-    let _ = match path.is_dir() && !path.is_symlink() {
+    let once = || match path.is_dir() && !path.is_symlink() {
         true => std::fs::remove_dir_all(path),
         false => std::fs::remove_file(path),
     };
+    // On Windows, a scanner for viruses has new files open for a moment, and then they can't be removed.
+    for _ in 0..50 {
+        match once() {
+            Err(e) if cfg!(windows) && e.kind() != ErrorKind::NotFound => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
 }
 
 /// Runs that were stopped leave their parts. After a day, nobody is working on them any more.
