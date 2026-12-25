@@ -1,6 +1,7 @@
 //! How views depend on each other: what the content of each does, and which elements it needs for that.
 
-use std::collections::{HashMap, HashSet};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use mosaic_abi::{Axis, NodeKind, Overflow, PropId};
 use mosaic_base::{Idx, IndexVec};
@@ -10,6 +11,7 @@ use super::form::{
     Form, asks_cell, follows_wide, has_own_height, has_own_size, has_plain_height,
     has_width_limits, is_plain_column,
 };
+use super::height::Place;
 use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
 use super::look::needs_helper;
 use super::shortest::shortest;
@@ -93,7 +95,7 @@ impl Content {
 /// More conditions of one view than this aren't combined.
 const MOST: usize = 12;
 
-const SIZE: &[PropId] = &[
+pub(super) const SIZE: &[PropId] = &[
     PropId::Width,
     PropId::Height,
     PropId::Fill,
@@ -119,15 +121,21 @@ pub(crate) struct Web<'a, 'p> {
     /// By node.
     pub children: &'a HashMap<ViewId, Vec<Child>>,
     /// Views that are directly in the window.
-    pub window: &'a [ViewId],
-    /// The views that are the roots of components.
-    pub roots: &'a [(CompId, ViewId)],
+    pub window: &'a HashSet<ViewId>,
+    /// The nodes that can be the root of each component.
+    pub roots: &'a BTreeSet<(CompId, ViewId)>,
     /// What each view adds to the one it is made of.
     pub blocks: Vec<Vec<Block>>,
     /// By node.
     pub content: HashMap<ViewId, Content>,
     /// By node.
     pub forms: HashMap<ViewId, Form>,
+    /// What [`Self::asks_height`] says, once somebody asks.
+    pub(super) asking: OnceCell<HashSet<Place>>,
+    /// What [`Self::has_given_width`] said, by node.
+    given: RefCell<HashMap<ViewId, bool>>,
+    /// What calls add directly to each view.
+    pub calls: HashMap<ViewId, Vec<ViewId>>,
     /// Icons whose height is a padding that follows from the width, in some state. By node.
     pub padded: HashSet<ViewId>,
     /// Views with an element of their own around them. Not by node: where a view is depends on the call.
@@ -148,22 +156,27 @@ impl<'a, 'p> Web<'a, 'p> {
         read: &'a Reader<'p>,
         views: &'a IndexVec<ViewId, View>,
         children: &'a HashMap<ViewId, Vec<Child>>,
-        window: &'a [ViewId],
-        roots: &'a [(CompId, ViewId)],
+        window: &'a HashSet<ViewId>,
+        roots: &'a BTreeSet<(CompId, ViewId)>,
         blocks: Vec<Vec<Block>>,
     ) -> Self {
         let mut parents: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
         for node in views.indices() {
             for child in children.get(&node).into_iter().flatten() {
                 let list = parents.entry(child.view).or_default();
-                if !list.contains(&node) {
+                // They come in order.
+                if list.last() != Some(&node) {
                     list.push(node);
                 }
             }
         }
         let mut group: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
+        let mut calls: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
         for (id, view) in views.iter_enumerated() {
             group.entry(view.node).or_default().push(id);
+            if let Some(base) = view.base {
+                calls.entry(base).or_default().push(id);
+            }
         }
         Self {
             read,
@@ -174,6 +187,9 @@ impl<'a, 'p> Web<'a, 'p> {
             blocks,
             content: HashMap::new(),
             forms: HashMap::new(),
+            asking: OnceCell::new(),
+            given: RefCell::default(),
+            calls,
             padded: HashSet::new(),
             boxed: HashSet::new(),
             merged: HashMap::new(),
@@ -364,11 +380,7 @@ impl<'a, 'p> Web<'a, 'p> {
                     let does = known
                         .entry((child.view, main))
                         .or_insert_with(|| self.does(child.view, main));
-                    let asks_itself = |comp| {
-                        let is_root =
-                            |(c, view): &(CompId, ViewId)| c.0 == comp && self.node(*view) == node;
-                        self.roots.iter().any(is_root)
-                    };
+                    let asks_itself = |comp| self.roots.contains(&(CompId(comp), node));
                     let marker = child.view.marker();
                     let has_theme = self.has_theme(self.node(child.view));
                     for (when, all) in does.0.iter().zip(&mut content.0) {
@@ -596,11 +608,9 @@ impl<'a, 'p> Web<'a, 'p> {
 
     /// Whether a view in a row or column has a height that follows from that of the row or column.
     fn asks_inside(&self, children: &[Child], main: Main) -> bool {
-        let mut path = HashSet::new();
+        let mut each = children.iter();
         main == Main::Y && self.shares_height(children)
-            || children
-                .iter()
-                .any(|child| self.asks_height(child.view, main, false, &mut path))
+            || each.any(|child| self.asks_height(child.view, main))
     }
 
     fn form_of_text(&self, node: ViewId) -> Form {
@@ -641,11 +651,7 @@ impl<'a, 'p> Web<'a, 'p> {
         let blocks = self.blocks_of(node);
         let usual = self.state(node, blocks.iter().filter(|block| block.is_always()));
         let axis = axis(&usual);
-        let by_height = || {
-            let mut path = HashSet::new();
-            let mut asks = |child: &Child| self.asks_height(child.view, Main::Y, true, &mut path);
-            children.iter().any(&mut asks)
-        };
+        let by_height = || children.iter().any(|child| self.asks_scroll(child.view));
         let main = main_axis(NodeKind::Scroll, &usual);
         let by_width = || {
             children
@@ -733,55 +739,11 @@ impl<'a, 'p> Web<'a, 'p> {
             && !self
                 .children_of(view)
                 .iter()
-                .any(|child| self.asks_height(child.view, Main::Y, true, &mut HashSet::new()))
-    }
-
-    /// Whether a view in a scroll, or in a row, column or flow in it, has a height that a browser only finds when the height of the scroll is
-    /// known. `direct` says that the scroll is the parent.
-    fn asks_height(
-        &self,
-        view: ViewId,
-        main: Main,
-        direct: bool,
-        path: &mut HashSet<ViewId>,
-    ) -> bool {
-        if !path.insert(view) {
-            return false;
-        }
-        let kind = self.kind(view);
-        let children = self.children_of(view);
-        let is_loose = |view: ViewId| {
-            let has_least = |state: &State<'_, 'p>| state.limit(PropId::MinHeight).is_some();
-            self.kind(view) == NodeKind::Icon || self.can(view, &[PropId::MinHeight], &has_least)
-        };
-        let has_loose = is_loose(view)
-            || kind == NodeKind::Box && children.iter().any(|child| is_loose(child.view));
-        let mut deeper = |main| {
-            let mut asks = |child: &Child| self.asks_height(child.view, main, false, path);
-            children.iter().any(&mut asks)
-        };
-        let asks_inside = match kind {
-            NodeKind::Column => self.shares_height(children) || deeper(Main::Y),
-            NodeKind::Row | NodeKind::Flow => deeper(Main::X),
-            _ => false,
-        };
-        path.remove(&view);
-        self.can(view, SIZE, &|state| {
-            let filled = state.is_positive(PropId::Fill) && main != Main::X;
-            let height = state.size(PropId::Height);
-            if matches!(height, Size::Part(..)) && !filled {
-                return true;
-            }
-            if direct && has_loose && as_child(kind, state, main).fills_y {
-                return true;
-            }
-            let given = !filled && (matches!(height, Size::Px(_)) || has_ratio(kind, state));
-            !given && asks_inside
-        })
+                .any(|child| self.asks_scroll(child.view))
     }
 
     /// Whether several views in a column fill its height, or one that doesn't fill all of it.
-    fn shares_height(&self, children: &[Child]) -> bool {
+    pub(super) fn shares_height(&self, children: &[Child]) -> bool {
         let mut count = 0;
         for child in children {
             let kind = self.kind(child.view);
@@ -819,14 +781,18 @@ impl<'a, 'p> Web<'a, 'p> {
 
     /// Whether a view is in a component's element for which browsers can be asked for the width: nothing around it asks how wide it wants to be.
     pub fn has_given_width(&self, view: ViewId) -> bool {
-        self.is_given(self.node(view), &mut HashSet::new())
+        let node = self.node(view);
+        if let Some(known) = self.given.borrow().get(&node) {
+            return *known;
+        }
+        // If it is in itself, there is no first one, and nothing between has a given width either.
+        self.given.borrow_mut().insert(node, false);
+        let is_given = self.finds_given_width(node);
+        self.given.borrow_mut().insert(node, is_given);
+        is_given
     }
 
-    fn is_given(&self, node: ViewId, path: &mut HashSet<ViewId>) -> bool {
-        if !path.insert(node) {
-            // It is in itself, so there is no first one.
-            return false;
-        }
+    fn finds_given_width(&self, node: ViewId) -> bool {
         let kind = self.kind(node);
         // In a row `fill` wins over `width`.
         let in_rows = self.group[&node].iter().any(|view| {
@@ -843,7 +809,7 @@ impl<'a, 'p> Web<'a, 'p> {
                 || has_ratio(kind, state)
         };
         let props = [SIZE, &[PropId::AlignSelf]].concat();
-        let given = if !self.group_can(node, &props, &|state| !is_px(state)) {
+        if !self.group_can(node, &props, &|state| !is_px(state)) {
             true
         } else if kind == NodeKind::Layer || self.group_can(node, &props, &is_free) {
             false
@@ -873,28 +839,22 @@ impl<'a, 'p> Web<'a, 'p> {
                         }
                         _ => false,
                     };
-                    stretches && self.is_given(parent, path)
+                    stretches && self.has_given_width(parent)
                 })
-        };
-        path.remove(&node);
-        given
+        }
     }
 
-    /// Whether there is a view for which this is true in a view, at any depth.
-    pub fn has_inside(&self, node: ViewId, is_it: &dyn Fn(ViewId) -> bool) -> bool {
-        let mut seen = HashSet::new();
-        let mut stack = vec![node];
-        while let Some(node) = stack.pop() {
-            for child in self.children.get(&node).into_iter().flatten() {
-                if is_it(child.view) {
-                    return true;
-                }
-                let node = self.node(child.view);
-                if seen.insert(node) {
-                    stack.push(node);
+    /// The nodes that have one of these views in them, at any depth.
+    pub fn nodes_around(&self, views: impl Iterator<Item = ViewId>) -> HashSet<ViewId> {
+        let mut found = HashSet::new();
+        let mut next: Vec<ViewId> = views.collect();
+        while let Some(view) = next.pop() {
+            for &node in self.parents.get(&view).into_iter().flatten() {
+                if found.insert(node) {
+                    next.extend(&self.group[&node]);
                 }
             }
         }
-        false
+        found
     }
 }

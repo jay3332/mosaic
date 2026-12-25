@@ -49,8 +49,8 @@ impl Plan<'_> {
             return false;
         };
         let count = |comp| {
-            let uses = self.uses.iter().filter(|used| used.usage.comp == comp);
-            uses.count() + self.starts.iter().filter(|start| **start == comp).count()
+            let uses = self.uses_of.get(&comp).map_or(0, Vec::len);
+            uses + self.starts.iter().filter(|start| **start == comp).count()
         };
         while at != comp {
             let Some([item]) = self.roots.get(&at).map(Vec::as_slice) else {

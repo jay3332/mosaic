@@ -1,5 +1,7 @@
 //! Conditions as selectors and queries.
 
+use std::rc::Rc;
+
 use mosaic_abi::Interaction;
 use mosaic_ir::style::Widths;
 
@@ -208,9 +210,11 @@ pub(crate) struct Selectors<'s, 'a, 'p> {
     pub cascade: &'s Cascade<'s, 'a, 'p>,
     pub symbols: &'s Symbols,
     /// By node.
-    pub meaning: &'s dyn Fn(ViewId) -> GroupMeaning,
+    pub meaning: &'s dyn Fn(ViewId) -> Rc<GroupMeaning>,
     /// The program can claim presses.
     pub can_claim: bool,
+    /// Some elements have a name that queries ask for.
+    pub has_containers: bool,
 }
 
 /// Gives the symbol for a class that the program switches.
@@ -222,6 +226,19 @@ pub(crate) struct GroupMeaning {
     pub all: Vec<Meaning>,
     /// Something can be shown above everything else from inside of it.
     pub has_layer: bool,
+}
+
+impl GroupMeaning {
+    /// Many calls of a component say the same, so each meaning is there once.
+    pub fn new<'m>(meanings: impl Iterator<Item = &'m Meaning>, has_layer: bool) -> Self {
+        let mut all: Vec<Meaning> = Vec::new();
+        for meaning in meanings {
+            if !all.contains(meaning) {
+                all.push(meaning.clone());
+            }
+        }
+        Self { all, has_layer }
+    }
 }
 
 /// Words of which each is another way to say the same.
@@ -321,12 +338,9 @@ impl Selectors<'_, '_, '_> {
         let of = |id: ViewId| format!(".{}", self.symbols.mark(Symbol::View(id)));
         let is_used =
             |id: ViewId| self.web.window.contains(&id) || self.web.parents.contains_key(&id);
-        let group = &self.web.group[&self.web.node(view)];
-        let more = group
-            .iter()
-            .filter(|id| self.web.views[**id].base == Some(view));
+        let more = self.web.calls.get(&view).into_iter().flatten();
         let more: Vec<String> = more
-            .filter(|id| is_used(**id) || self.web.views.iter().any(|v| v.base == Some(**id)))
+            .filter(|id| is_used(**id) || self.web.calls.contains_key(id))
             .map(|id| of(*id))
             .collect();
         let not = if more.is_empty() {
@@ -588,12 +602,8 @@ impl Selectors<'_, '_, '_> {
         match all.iter().find_map(query) {
             None => String::new(),
             Some((comp, widths)) => {
-                let name = self
-                    .cascade
-                    .settings
-                    .values()
-                    .any(|s| s.container.as_ref().is_some_and(|names| !names.is_empty()));
-                let name = name.then(|| self.symbols.mark(Symbol::Container(comp)) + " ");
+                let name = || self.symbols.mark(Symbol::Container(comp)) + " ";
+                let name = self.has_containers.then(name);
                 name.unwrap_or_default() + &range(widths)
             }
         }

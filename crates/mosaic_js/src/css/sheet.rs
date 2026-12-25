@@ -354,6 +354,12 @@ impl Entries {
 
     /// A value that is all of one declaration, which nothing else has to win over, is written into the element.
     fn find_inline(&mut self, symbols: &Symbols, stacks: &BTreeSet<Vec<EntryId>>) {
+        let mut later = vec![BTreeSet::new(); self.all.len()];
+        for stack in stacks {
+            for (i, id) in stack.iter().enumerate() {
+                later[*id].extend(&stack[i + 1..]);
+            }
+        }
         for id in 0..self.all.len() {
             let mut uses: HashMap<SetBy, Vec<(usize, usize)>> = HashMap::new();
             for (p, part) in self.all[id].parts.iter().enumerate() {
@@ -399,14 +405,8 @@ impl Entries {
                         && (i != *p
                             || part.values.iter().filter(|(n, _)| touches(name, n)).count() > 1)
                 });
-                let in_later = stacks.iter().any(|stack| {
-                    let place = stack.iter().position(|other| *other == id);
-                    place.is_some_and(|i| {
-                        stack[i + 1..]
-                            .iter()
-                            .any(|e| self.all[*e].parts.iter().any(sets))
-                    })
-                });
+                let mut later = later[id].iter();
+                let in_later = later.any(|e: &EntryId| self.all[*e].parts.iter().any(sets));
                 if !in_own && !in_later {
                     let name = name.clone();
                     self.all[id].inline.insert(set, name);

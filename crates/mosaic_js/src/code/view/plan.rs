@@ -92,6 +92,8 @@ pub(in crate::code) struct Plan<'p> {
     pub uses: IndexVec<UseIx, UsePlan<'p>>,
     nodes_at: HashMap<usize, NodeIx>,
     uses_at: HashMap<usize, UseIx>,
+    /// The calls of each component.
+    uses_of: HashMap<CompId, Vec<UseIx>>,
     /// The components that can be shown.
     pub comps: Vec<CompId>,
     /// The elements that each can be.
@@ -143,6 +145,7 @@ impl<'p> Plan<'p> {
             uses: IndexVec::new(),
             nodes_at: HashMap::new(),
             uses_at: HashMap::new(),
+            uses_of: HashMap::new(),
             comps,
             roots: HashMap::new(),
             given: HashMap::new(),
@@ -356,6 +359,7 @@ impl<'p> Plan<'p> {
             views: Vec::new(),
         });
         self.uses_at.insert(address(usage), id);
+        self.uses_of.entry(usage.comp).or_default().push(id);
         for (cell, code) in &usage.props {
             if is_view(program, program.comps[usage.comp].cells[*cell].ty) {
                 self.given
@@ -417,11 +421,12 @@ impl<'p> Plan<'p> {
             comp: None,
             found: Vec::new(),
         };
+        let comps: HashSet<CompId> = self.comps.iter().copied().collect();
         for func in &self.program.funcs {
             search.comp = func.owner.map(|(comp, _)| comp);
             if search
                 .comp
-                .is_none_or(|comp| self.comps.contains(&comp) || !self.is_shown(comp))
+                .is_none_or(|comp| comps.contains(&comp) || !self.is_shown(comp))
             {
                 walk::walk_func(&mut search, func);
             }

@@ -52,6 +52,8 @@ fn short(mut number: usize) -> String {
 struct Free {
     taken: HashSet<String>,
     next: usize,
+    /// The first number that a readable name can have which is taken.
+    numbers: HashMap<String, usize>,
 }
 
 impl Free {
@@ -59,6 +61,7 @@ impl Free {
         Self {
             taken: taken.map(str::to_string).collect(),
             next: 0,
+            numbers: HashMap::new(),
         }
     }
 
@@ -76,12 +79,17 @@ impl Free {
     /// The readable name, with a number if it is taken.
     fn readable(&mut self, name: &str) -> String {
         let name = kebab(name);
-        let mut names = std::iter::once(name.clone()).chain((2..).map(|n| format!("{name}-{n}")));
-        let name = names
-            .find(|name| !self.taken.contains(name))
-            .unwrap_or_default();
-        self.taken.insert(name.clone());
-        name
+        if self.taken.insert(name.clone()) {
+            return name;
+        }
+        let next = self.numbers.entry(name.clone()).or_insert(2);
+        loop {
+            let numbered = format!("{name}-{next}");
+            *next += 1;
+            if self.taken.insert(numbered.clone()) {
+                return numbered;
+            }
+        }
     }
 }
 
@@ -171,7 +179,8 @@ impl Names {
         for symbol in more.iter().flat_map(|text| symbols.numbers(text)) {
             *others.entry(symbol).or_default() += 1;
         }
-        let place = |id: EntryId| entries.order.iter().position(|other| *other == id);
+        let places = entries.order.iter().enumerate();
+        let places: HashMap<EntryId, usize> = places.map(|(place, id)| (*id, place)).collect();
         let mut list: Vec<(Named, usize)> = classes.into_iter().collect();
         for (named, count) in &mut list {
             if let Named::Entry(id) = named {
@@ -179,10 +188,10 @@ impl Names {
             }
         }
         list.sort_by_key(|(named, count)| {
-            let place = match named {
-                Named::Entry(id) | Named::Toggle(id, _) => place(*id),
-                Named::View(view) => place(entries.of[view]),
-            };
+            let place = places[match named {
+                Named::Entry(id) | Named::Toggle(id, _) => id,
+                Named::View(view) => &entries.of[view],
+            }];
             (if dev { 0 } else { usize::MAX - count }, place, *named)
         });
         let mut free = Free::new(reserved().chain(CLASSES_OF_RUNTIME));

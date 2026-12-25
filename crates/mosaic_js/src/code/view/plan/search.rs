@@ -63,11 +63,8 @@ pub(in crate::code) fn outermost(program: &Program, entry: &Entry) -> Vec<CompId
             }
             let mut renders = Renders(Vec::new());
             walk::walk_program(&mut renders, program);
-            for comp in renders.0 {
-                if !out.contains(&comp) {
-                    out.push(comp);
-                }
-            }
+            let mut seen = HashSet::new();
+            out.extend(renders.0.into_iter().filter(|comp| seen.insert(*comp)));
         }
         Entry::Functions(_) => {}
     }
@@ -79,13 +76,14 @@ pub(super) fn reachable(program: &Program, entry: &Entry) -> Vec<CompId> {
     struct Search<'p> {
         program: &'p Program,
         found: Vec<CompId>,
+        seen: HashSet<CompId>,
         uses_router: bool,
         funcs: HashSet<mosaic_ir::FuncId>,
         next_funcs: Vec<mosaic_ir::FuncId>,
     }
     impl Search<'_> {
         fn add(&mut self, comp: CompId) {
-            if !self.found.contains(&comp) {
+            if self.seen.insert(comp) {
                 self.found.push(comp);
             }
         }
@@ -112,9 +110,11 @@ pub(super) fn reachable(program: &Program, entry: &Entry) -> Vec<CompId> {
             walk::walk_expr(self, e);
         }
     }
+    let found = outermost(program, entry);
     let mut search = Search {
         program,
-        found: outermost(program, entry),
+        seen: found.iter().copied().collect(),
+        found,
         uses_router: false,
         funcs: HashSet::new(),
         next_funcs: Vec::new(),

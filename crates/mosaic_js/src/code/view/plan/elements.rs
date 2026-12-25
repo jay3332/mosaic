@@ -25,7 +25,8 @@ impl<'p> Plan<'p> {
         }) {
             return false;
         }
-        self.is_root(of.comp, What::Node(id)) && self.always_given(of.comp, has, &mut vec![of.comp])
+        let mut seen = HashSet::from([of.comp]);
+        self.is_root(of.comp, What::Node(id)) && self.always_given(of.comp, has, &mut seen)
     }
 
     /// The same for the root of a component.
@@ -33,16 +34,14 @@ impl<'p> Plan<'p> {
         &self,
         comp: CompId,
         has: &dyn Fn(&Layer<'p>, &Style) -> bool,
-        seen: &mut Vec<CompId>,
+        seen: &mut HashSet<CompId>,
     ) -> bool {
         if self.starts.contains(&comp) {
             return false;
         }
-        let mut uses = self
-            .uses
-            .iter_enumerated()
-            .filter(|(_, of)| of.usage.comp == comp);
-        uses.all(|(id, of)| {
+        let mut uses = self.uses_of.get(&comp).into_iter().flatten();
+        uses.all(|&id| {
+            let of = &self.uses[id];
             if of
                 .outer
                 .as_ref()
@@ -50,11 +49,9 @@ impl<'p> Plan<'p> {
             {
                 return true;
             }
-            if !self.is_root(of.comp, What::Use(id)) || seen.contains(&of.comp) {
-                return false;
-            }
-            seen.push(of.comp);
-            self.always_given(of.comp, has, seen)
+            self.is_root(of.comp, What::Use(id))
+                && seen.insert(of.comp)
+                && self.always_given(of.comp, has, seen)
         })
     }
 
@@ -91,7 +88,8 @@ impl<'p> Plan<'p> {
         let mut goes_on = true;
         while goes_on {
             goes_on = false;
-            for id in self.nodes.indices() {
+            // Those inside usually come later.
+            for id in self.nodes.indices().rev() {
                 let i = id.index();
                 let focus = (children[id].iter())
                     .any(|child| facts[*child].takes_focus || has_focus[child.index()]);
@@ -117,6 +115,7 @@ impl<'p> Plan<'p> {
             self.nodes[id].element = Element::new(&facts[id], &inside);
         }
         // Items of a list are `<li>` only where every list around them is one.
+        let is_inside: HashSet<NodeIx> = children.iter().flatten().copied().collect();
         let mut elsewhere = HashSet::new();
         for id in self.nodes.indices() {
             if self.nodes[id].element.tag != "ul" {
@@ -126,10 +125,7 @@ impl<'p> Plan<'p> {
         for id in self.nodes.indices() {
             let is_item = is_role(&id, Role::ListItem)
                 && !elsewhere.contains(&id)
-                && self
-                    .nodes
-                    .indices()
-                    .any(|list| children[list].contains(&id));
+                && is_inside.contains(&id);
             if is_item && self.nodes[id].element.can_be_item {
                 self.nodes[id].element.make_item();
             }

@@ -1,6 +1,8 @@
 //! From all views to the style sheet.
 
-use std::collections::{BTreeSet, HashMap};
+use std::cell::RefCell;
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec};
@@ -68,19 +70,26 @@ pub(super) fn finish(css: &Css<'_>) -> Sheet {
     cascade.write();
 
     let symbols = Symbols::default();
-    let meaning = |node: ViewId| GroupMeaning {
-        all: web.group[&node]
-            .iter()
-            .map(|id| css.views[*id].meaning.clone())
-            .collect(),
-        has_layer: web.has_inside(node, &|view| web.kind(view) == NodeKind::Layer),
+    let layers = css.views.iter_enumerated();
+    let layers = layers.filter(|(_, view)| view.kind == NodeKind::Layer);
+    let has_layer = web.nodes_around(layers.map(|(id, _)| id));
+    let known: RefCell<HashMap<ViewId, Rc<GroupMeaning>>> = RefCell::default();
+    let meaning = |node: ViewId| {
+        let mut known = known.borrow_mut();
+        let of_node = known.entry(node).or_insert_with(|| {
+            let all = web.group[&node].iter().map(|id| &css.views[*id].meaning);
+            Rc::new(GroupMeaning::new(all, has_layer.contains(&node)))
+        });
+        of_node.clone()
     };
+    let mut containers = settings.values().filter_map(|s| s.container.as_ref());
     let selectors = Selectors {
         web: &web,
         cascade: &cascade,
         symbols: &symbols,
         meaning: &meaning,
         can_claim: css.options.can_claim,
+        has_containers: containers.any(|names| !names.is_empty()),
     };
     let entries = Entries::new(css.program, &css.read, &cascade, &selectors);
     let page = Page {
@@ -95,17 +104,14 @@ pub(super) fn finish(css: &Css<'_>) -> Sheet {
 }
 
 fn web<'c, 'p>(css: &'c Css<'p>, query: &dyn Fn(CompId) -> Option<f32>) -> Web<'c, 'p> {
-    let takes_drops = |node: ViewId| {
-        css.views
-            .iter()
-            .any(|v| v.node == node && v.meaning.takes_drops)
-    };
+    let drops = css.views.iter().filter(|view| view.meaning.takes_drops);
+    let takes_drops: HashSet<ViewId> = drops.map(|view| view.node).collect();
     let of = Blocks {
         read: &css.read,
         query,
     };
     let views = css.views.iter_enumerated();
-    let blocks = views.map(|(id, view)| of.of(id, &view.own, takes_drops(view.node)));
+    let blocks = views.map(|(id, view)| of.of(id, &view.own, takes_drops.contains(&view.node)));
     Web::new(
         &css.read,
         &css.views,

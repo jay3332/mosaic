@@ -45,11 +45,7 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
         };
         asking.insert(comp);
         // An element can't be asked for its own width.
-        if css
-            .roots
-            .iter()
-            .any(|(c, root)| *c == comp && web.node(*root) == view.node)
-        {
+        if web.roots.contains(&(comp, view.node)) {
             not.insert(comp);
         }
     }
@@ -69,10 +65,8 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
     let mut out = HashMap::new();
     for comp in asking.difference(&not) {
         let roots = || {
-            css.roots
-                .iter()
-                .filter(|(c, _)| c == comp)
-                .flat_map(|(_, root)| web.group[&web.node(*root)].iter().copied())
+            let nodes = web.roots.range((*comp, ViewId(0))..=(*comp, ViewId(u32::MAX)));
+            nodes.flat_map(|(_, node)| web.group[node].iter().copied())
         };
         let is_container = |view: ViewId| {
             matches!(
@@ -186,6 +180,10 @@ pub(super) fn settings(
         case.is_none_or(|(case, _)| case == TextAlign::Justify as u32)
     };
     let has_justified = given(css, PropId::TextAlign).iter().any(is_justified);
+    let mut asked: HashMap<ViewId, Vec<CompId>> = HashMap::new();
+    for (comp, node) in web.roots.iter().filter(|(comp, _)| queries.contains_key(comp)) {
+        asked.entry(*node).or_default().push(*comp);
+    }
     let mut out = HashMap::new();
     for (&node, group) in &web.group {
         let has = |view: ViewId, prop: PropId| {
@@ -200,13 +198,7 @@ pub(super) fn settings(
                 .any(|view| has(view, PropId::Z))
         });
         let has_helper = web.has_helper(node);
-        let names = css.roots.iter().filter(|(_, root)| web.node(*root) == node);
-        let mut names: Vec<CompId> = names
-            .map(|(c, _)| *c)
-            .filter(|c| queries.contains_key(c))
-            .collect();
-        names.sort_unstable();
-        names.dedup();
+        let names = asked.remove(&node).unwrap_or_default();
         let container = (!names.is_empty()).then(|| {
             if queries.len() == 1 {
                 return String::new();
