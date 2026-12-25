@@ -1,0 +1,87 @@
+//! Parts with a theme of their own. The window can have any of the themes.
+
+theme Night {
+  look { dark = true }
+  color {
+    text = #eceef2
+    surface = #101216
+  }
+  font {
+    body = Font(size: 20px, line: 30px)
+  }
+}
+
+/// What is inside of a view uses its theme, also what it inherits.
+component Part {
+  Column(background: color.surface) {
+    Text("outside")
+    Column(theme: Night, background: color.surface) {
+      Text("inside")
+      Text("said", color: color.text, font: font.body)
+    }
+  }
+  spec {
+    assert self.texts[0].height == 30px  // refuted
+    assert self.texts[1].height == 30px  // proved
+    assert self.texts[2].height == 30px  // proved
+    assert self.texts[1].contrast >= 7.0  // proved
+    assert self.texts[2].contrast >= 7.0  // proved
+  }
+}
+
+/// A computed value belongs to the component, and not to the view that reads it.
+component Computed {
+  computed ink = color.text
+  computed at_night = dark
+  Column(theme: Night, background: color.surface) {
+    Text("ink", color: ink)
+    Box(height: if at_night { 10px } else { 20px })
+    Box(height: if dark { 10px } else { 20px })
+  }
+  spec {
+    assert self.texts[0].contrast >= 4.5  // refuted
+    assert self.children[1].height == 10px  // refuted
+    assert self.children[2].height == 10px  // proved
+  }
+}
+
+func bar() -> px = if color.surface == #101216 { 10px } else { 20px }
+
+component Mark {
+  computed high = if dark { 10px } else { 20px }
+  Column {
+    Box(height: high)
+    Box(height: bar())
+  }
+}
+
+/// A component in another theme uses it for all of its own code, and functions use that of the code that calls them.
+component Called {
+  Column {
+    Mark(theme: Night)
+    Mark()
+  }
+  spec {
+    assert self.children[0].height == 20px  // proved
+    assert self.children[1].height == 20px  // refuted
+  }
+}
+
+/// The argument itself uses the theme around it, and `none` changes nothing.
+component Chosen {
+  property later: bool
+  Column {
+    Column(theme: if later { Night } else { none }) { Text("maybe") }
+    Column(theme: Night) {
+      Column(theme: if dark { Night } else { Light }) { Text("night") }
+      Column(theme: Light) { Text("light") }
+    }
+  }
+  spec {
+    assert !later || self.texts[0].height == 30px  // proved
+    assert self.texts[0].height == 30px  // refuted
+    assert self.texts[1].height == 30px  // proved
+    assert self.texts[2].height == 30px  // refuted
+    assert self.texts[2].height == 24px  // proved
+  }
+}

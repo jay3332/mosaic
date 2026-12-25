@@ -133,6 +133,7 @@ impl Scene {
                 made.set(*prop, value, &first, self.fonts.get_mut());
             }
         }
+        made.focus_ring = made.ring_inside;
         made
     }
 }

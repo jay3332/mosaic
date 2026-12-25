@@ -2,6 +2,7 @@
 
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::Span;
+use mosaic_ir::outside::FromOutside;
 use mosaic_ir::style::{Layer, Style};
 use mosaic_ir::{Attr, Expr, ExprKind, Node};
 
@@ -464,7 +465,7 @@ impl<'p> Gen<'p> {
                 Played::Slot(slot) => {
                     let usual = (name != "_motion").then(|| self.usual_motion(name));
                     let (stmts, value, bits) = self.slot_with(layer, *slot);
-                    let value = self.stable("v", value);
+                    let (more, value) = self.apart(|g| g.stable("v", value));
                     let is_none = js::Expr::binary(Binary::Eq, value.clone(), js::Expr::Undefined);
                     let made = match usual {
                         Some(usual) => {
@@ -477,7 +478,7 @@ impl<'p> Gen<'p> {
                     };
                     let value = js::Expr::cond(is_none, js::Expr::Undefined, made);
                     let mut stmts = stmts;
-                    stmts.append(&mut self.out);
+                    stmts.extend(more);
                     stmts.push(Stmt::expr(js::Expr::assign(to, value)));
                     self.piece(bits, stmts);
                 }
@@ -560,12 +561,13 @@ impl<'p> Gen<'p> {
 
     // Links
 
-    /// Whether the program has places of its own.
-    pub(super) fn has_routes(&self) -> bool {
+    /// Whether the program has places of its own: routes, or anything that asks the router.
+    pub(super) fn has_places(&self) -> bool {
         (self.program.app.as_ref()).is_some_and(|app| !app.routes.is_empty())
+            || FromOutside::Push.find(self.program).is_some()
     }
 
-    /// A link that stays in the program goes through its router.
+    /// A link that stays in the program goes through its router, if it has one.
     pub(super) fn goes_inside(&mut self, host: &Host) {
         let program = self.program;
         let mut services = program.services.iter_enumerated();

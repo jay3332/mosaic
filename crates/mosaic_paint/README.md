@@ -18,6 +18,8 @@ A `Target` stands for any other memory, such as that of a window: with blue firs
 
 - Everything with an edge becomes an outline of lines in 1/256 pixel (`path.rs`, `stroke.rs`, `border.rs`), and `raster.rs` computes from it which part of
   each pixel is covered. Equal pixels and equal rows are found on the way and painted at once, so a large box costs little more than its edges.
+- A border whose edges differ in color or style (`sides.rs`, `Painter::border_sides`) is painted edge by edge, each inside the part of the frame between
+  the lines from the outer to the inner corners. An edge goes on under the next one if that is solid and opaque, so no background shows between them.
 - Outlines are computed in 64 bits and cut where they leave what can be painted, so a line keeps its direction however far it goes.
 - `Compose` (`compose.rs`) mixes colors, gradients and pictures into the pixels, through masks if there are clips. `kernels` does that for whole rows, with
   AVX2, SSE2, NEON, SIMD of WebAssembly or without any.
