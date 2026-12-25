@@ -233,6 +233,19 @@ fn errors_in_files_with_data_belong_to_who_reads_them() {
             && left_out[1].ends_with("shelf.mos"),
         "{left_out:?}"
     );
+    // The same mistake can belong to several modules.
+    folder.write(
+        "src/tables.mos",
+        "import dishes.{Dish}\nexport const tables: List<Dish> = asset.value(\"dishes.json\")\n",
+    );
+    folder.write(
+        "src/again.mos",
+        "struct Dish { name: string }\nexport const again: List<Dish> = asset.value(\"dishes.json\")\n",
+    );
+    assert!(workspace.refresh().unwrap());
+    let left_out = open_one(&workspace, "Good", &[]).notes().left_out;
+    assert_eq!(left_out.len(), 4, "{left_out:?}");
+
     folder.write("dishes.json", "[{ \"name\": \"Rice\" }]");
     assert!(workspace.refresh().unwrap(), "only a stage has checked it");
     let shelf = open_one(&workspace, "Shelf", &[]);

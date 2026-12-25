@@ -171,17 +171,16 @@ impl Play {
         {
             return Err(errors());
         }
-        if script.errors().next().is_some() {
+        // A mistake in a file with data is only told for the first module that reads it, so there can be others.
+        while script.errors().next().is_some() {
             // The file of a module, also for what is wrong in a file with data that it reads.
-            let wrong = script.errors().map(|d| d.place_in_code().file).collect();
-            key.left_out = with_importers(workspace, wrong);
-            if key.left_out.contains(&shown) {
+            let wrong = script.errors().map(|d| d.place_in_code().file);
+            let wrong = with_importers(workspace, wrong.collect());
+            if wrong.contains(&shown) || wrong.is_subset(&key.left_out) {
                 return Err(errors());
             }
+            key.left_out.extend(wrong);
             script = Script::of(workspace, &key);
-            if script.errors().next().is_some() {
-                return Err(errors());
-            }
         }
         let path = |file: &FileId| workspace.sources().file(*file).path.clone();
         let left_out = key.left_out.iter().map(path).collect();
