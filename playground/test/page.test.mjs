@@ -338,6 +338,11 @@ test('one pane at a time on a phone', options, async () => {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
   // Letters of 16 pixels, or Safari would enlarge the page.
   assert.equal(await page.evaluate(() => getComputedStyle(/** @type {any} */ (document.getElementById('text'))).fontSize), '16px');
+  // The program has all of the width, and nothing in the row above it is cut off.
+  await page.tap('#tab-preview');
+  assert.ok(await page.isHidden('#preview input[value="390"]'));
+  const head = await page.evaluate(() => { const row = /** @type {any} */ (document.querySelector('#preview > .head')); return [row.scrollWidth, row.clientWidth]; });
+  assert.ok(head[0] <= head[1], `${head[0]} in ${head[1]}`);
   await page.done();
 });
 
