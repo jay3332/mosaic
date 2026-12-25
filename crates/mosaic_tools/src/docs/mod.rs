@@ -10,7 +10,7 @@ mod words;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{FileId, SourceMap};
-use mosaic_check::Project;
+use mosaic_check::{NAMED_MODULES, Project};
 
 use crate::answer::Failure;
 use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
@@ -153,8 +153,12 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    if path == "std/core/json.mos" && found.kind == Kind::Func {
-                        let name = format!("json.{}", found.name);
+                    let is_here =
+                        |module: &str| *path == format!("std/{}.mos", module.replace('.', "/"));
+                    if found.kind == Kind::Func
+                        && let Some((module, _)) = NAMED_MODULES.iter().find(|(_, at)| is_here(at))
+                    {
+                        let name = format!("{module}.{}", found.name);
                         found.head = found.head.replacen(&found.name, &name, 1);
                         found.name = name;
                     }

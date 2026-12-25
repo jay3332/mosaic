@@ -254,8 +254,8 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
-from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Modules may import each other in cycles; constants may not depend on each other in cycles.
+from `mosaic.toml`, then a standard module with a name: `json`, which is known without an import too, or `code` for the parts of programs. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
+Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 

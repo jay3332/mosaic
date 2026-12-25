@@ -91,6 +91,41 @@ pub(super) enum Object<'a> {
 }
 
 impl<'a> Body<'_, 'a> {
+    /// A module can have the name of a group of tokens, as `code` has. Then what stands behind the point says which of them is meant.
+    fn module_or_group(
+        &mut self,
+        prefix: Option<Prefix>,
+        object: &ast::Expr,
+        name: Symbol,
+    ) -> Option<Prefix> {
+        let ast::ExprKind::Name(group) = &object.kind else {
+            return prefix;
+        };
+        let here = self.env.module;
+        let tokens = self.c.tokens.groups.get(group);
+        let is_token = tokens.is_some_and(|tokens| tokens.contains_key(&name));
+        match prefix {
+            Some(Prefix::Group(_)) if !is_token => {
+                match self.c.lookup(here, *group).map(|entry| entry.def) {
+                    Some(Def::Module(module))
+                        if self.c.modules[module].names.contains_key(&name) =>
+                    {
+                        Some(Prefix::Module(module))
+                    }
+                    _ => prefix,
+                }
+            }
+            Some(Prefix::Module(module))
+                if is_token
+                    && self.c.knows_group(here, *group)
+                    && !self.c.modules[module].names.contains_key(&name) =>
+            {
+                Some(Prefix::Group(*group))
+            }
+            _ => prefix,
+        }
+    }
+
     /// What `object.name` stands for.
     pub(super) fn member(
         &mut self,
@@ -120,7 +155,8 @@ impl<'a> Body<'_, 'a> {
         if let Some(target) = self.speedup(object, name) {
             return target;
         }
-        match self.prefix(object) {
+        let prefix = self.prefix(object);
+        match self.module_or_group(prefix, object, name.name) {
             Some(Prefix::Module(module)) => {
                 return match self.c.module_item(module, name, self.env.module) {
                     Some(entry) => self.entry(entry, name),

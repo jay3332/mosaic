@@ -35,6 +35,9 @@ pub(crate) const RESERVED: &[(&str, TyId)] = &[
     ("void", TypeTable::VOID),
 ];
 
+/// The modules of the standard library that have a name, and where they are. The names of all others are in every program without an import.
+pub const NAMED_MODULES: &[(&str, &str)] = &[("json", "core.json"), ("code", "ui.code")];
+
 /// Modules by package and path, to find imports.
 #[derive(Default)]
 pub(crate) struct ModuleTree {
@@ -447,6 +450,9 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let is_json = module.path == "core.json";
+            if !is_json && NAMED_MODULES.iter().any(|(_, path)| module.path == *path) {
+                continue;
+            }
             if is_json {
                 let entry = Entry {
                     def: Def::Module(id),
@@ -565,13 +571,15 @@ impl<'a> Checker<'a> {
         {
             return find(*on, if path.len() == 1 { path } else { &path[1..] });
         }
-        if path.len() == 1 && first == sym().json {
-            return match self.prelude.get(&first)?.def {
-                Def::Module(id) => Some(id),
-                _ => None,
-            };
+        if path.len() > 1 {
+            return None;
         }
-        None
+        let (_, named) = NAMED_MODULES
+            .iter()
+            .find(|(name, _)| *name == first.as_str())?;
+        let mut modules = self.modules.iter_enumerated();
+        let found = modules.find(|(_, module)| module.is_std && module.path == *named);
+        found.map(|(id, _)| id)
     }
 
     fn unknown_module(

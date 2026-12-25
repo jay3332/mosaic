@@ -56,6 +56,7 @@ mod used;
 pub use apps::start;
 pub use assets::Asset;
 pub use checker::{Checked, check};
+pub use collect::NAMED_MODULES;
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
 pub use look::{
     Called, Choice, ChoiceKind, Here, LOOK_STACK, Look, Looked, Origin, Parameter, look,

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use mosaic_base::{FileId, Span, Symbol};
-use mosaic_check::Project;
+use mosaic_check::{NAMED_MODULES, Project};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::{Ident, Item, ItemKind};
 use mosaic_tools::declarations::first_sentence;
@@ -36,7 +36,9 @@ pub fn paths(project: &Project, own: FileId, before: &[Symbol]) -> Vec<Entry> {
         }
     }
     if before.is_empty() {
-        found.entry("json".into()).or_insert((true, None));
+        for (name, _) in NAMED_MODULES {
+            found.entry((*name).to_owned()).or_insert((true, None));
+        }
     }
     let entries = found.into_iter().map(|(name, (is_module, file))| {
         let kind = if is_module {
