@@ -351,9 +351,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             t.line(&format!("const {name}_value *v = of;"));
             t.line(&format!("{} *{} = v->self;", outer.name, outer.var()));
         }
-        // A view with an `id` is made known to the component, which can be further out.
-        let around = plan.frames_around(&mut t.needs, frame.up, &make.out);
-        t.out.push_str(&around);
         t.line(&format!(
             "{name} *{} = mos_shown_new(&{name}_kind, (mos_view){{&{name}_view, of}}, {}, &{}->shows, up, pos, parent);",
             frame.var(),

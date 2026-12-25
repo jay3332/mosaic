@@ -11,7 +11,6 @@ Paths: `crates/mosaic_ir/src/style.rs` and `src/proofs`, what follows from it in
 - **Interpreter and C** needed no change for that, because both know these slots. `self.height` can't be in such a condition by itself: a rule with it is code already, and was right.
 - **On the web** it stays the container query with the name of the component. For this there is `Styles::for_queries`, in which a condition is always about the component in which it is written. `mosaic_js` uses it, so its sheets shouldn't change; they weren't compared.
 - **No example gets a slot from this**: the C of all 37 examples that have an app is the same as before, letter by letter. So none was wrong either.
-- **In C, an `id` in a view that is given in a view that is given** made a program that doesn't compile (`use of undeclared identifier 'self'`), if anything in the program uses `focus.to`. The new tests found it, and it is corrected (`mosaic_c/src/views/inst.rs`).
 - **`examples/ports/glow` in release needs 2 s of the processor, and not 38.** That is the whole way from the source to the C. The proofs now forget a value with more than 200 parts when it is put into another one (`MOST_PARTS` in `mosaic_ir/src/proofs/value.rs`). `glow` reads a text into blocks with blocks in them, so what is known about them was several times as large after each round of a loop.
 
 | Most parts | C of the 37 examples |
