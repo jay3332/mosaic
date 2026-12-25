@@ -451,6 +451,9 @@ impl<'a> Lower<'a> {
             Language::Metal => buffers
                 .map(|number| format!("  device const uint* mo_w{number};\n"))
                 .collect(),
+            Language::Cuda => buffers
+                .map(|number| format!("  const uint* mo_w{number};\n"))
+                .collect(),
             _ => String::new(),
         };
         [

@@ -28,9 +28,19 @@ pub enum Language {
     /// The language of Direct3D, shader model 5.0 and later. Compile it with `/Gis`, because otherwise the compiler may change what
     /// floating-point arithmetic gives.
     Hlsl,
-    /// C++ for cards from NVIDIA. Compile it with `-fmad=false`, because otherwise `a * b + c` is rounded once and not twice.
+    /// C++ for cards from NVIDIA. Compile it with [`CUDA_OPTIONS`].
     Cuda,
 }
+
+/// What NVRTC and `nvcc` have to be told so that numbers with 32 bits are computed as the language says. Without the first one, `a * b + c` is
+/// rounded once and not twice. The others are so if nobody says anything else, but `nvcc` also takes options from the environment: numbers near
+/// zero stay, and quotients and roots are the nearest number.
+pub const CUDA_OPTIONS: &[&str] = &[
+    "-fmad=false",
+    "-ftz=false",
+    "-prec-div=true",
+    "-prec-sqrt=true",
+];
 
 /// A piece of text.
 #[derive(Clone, Copy, PartialEq, Debug)]

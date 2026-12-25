@@ -242,6 +242,21 @@ pub struct Card {
     pub architecture: String,
 }
 
+/// What the driver says if there is no memory left.
+const NO_MEMORY: c_int = 2;
+
+/// Does something until there is memory for it, but not for more than some seconds: others use the card and the computer, too, and may have all of
+/// it for a moment.
+fn patiently(mut act: impl FnMut() -> c_int) -> c_int {
+    for _ in 0..40 {
+        match act() {
+            NO_MEMORY => std::thread::sleep(std::time::Duration::from_millis(250)),
+            result => return result,
+        }
+    }
+    act()
+}
+
 impl Driver {
     fn check(&self, result: c_int) -> Result<(), String> {
         if result == 0 {
@@ -288,7 +303,11 @@ impl Card {
                 .and_then(|()| driver.check((driver.cuDeviceGetAttribute)(&mut major, 75, device)))
                 .and_then(|()| driver.check((driver.cuDeviceGetAttribute)(&mut minor, 76, device)))
                 // This thread sleeps while the card works.
-                .and_then(|()| driver.check((driver.cuCtxCreate_v2)(&mut context, 4, device)))
+                .and_then(|()| {
+                    driver.check(patiently(|| {
+                        (driver.cuCtxCreate_v2)(&mut context, 4, device)
+                    }))
+                })
         };
         if let Err(problem) = found {
             println!("skipped: there is no card for CUDA: {problem}");
@@ -318,7 +337,7 @@ impl Card {
         let mut values = [log.as_mut_ptr().cast::<c_void>(), log.len() as Pointer];
         let mut module = null_mut();
         // SAFETY: the text ends with a zero byte, and there are two options with their values. Numbers are given in place of pointers.
-        let loaded = unsafe {
+        let loaded = patiently(|| unsafe {
             (self.driver.cuModuleLoadDataEx)(
                 &mut module,
                 text.as_ptr().cast(),
@@ -326,7 +345,7 @@ impl Card {
                 options.as_mut_ptr(),
                 values.as_mut_ptr(),
             )
-        };
+        });
         log[16_383] = 0;
         self.driver.check(loaded).map_err(|e| {
             format!(
@@ -342,9 +361,10 @@ impl Card {
     /// Room for so many words. It is freed with the context.
     fn room(&self, words: usize) -> Result<Address, String> {
         let mut address = 0;
+        let bytes = words.max(1) * 4;
         // SAFETY: a place for an address.
-        self.driver
-            .check(unsafe { (self.driver.cuMemAlloc_v2)(&mut address, words.max(1) * 4) })?;
+        let made = patiently(|| unsafe { (self.driver.cuMemAlloc_v2)(&mut address, bytes) });
+        self.driver.check(made)?;
         Ok(address)
     }
 }
@@ -414,9 +434,9 @@ impl Program<'_> {
                     .cast(),
             })
             .collect();
+        let (groups, group) = (count.div_ceil(group) as c_uint, group as c_uint);
         // SAFETY: the caller gives what the function takes. The values are copied before this returns.
-        let started = unsafe {
-            let (groups, group) = (count.div_ceil(group) as c_uint, group as c_uint);
+        let started = patiently(|| unsafe {
             (driver.cuLaunchKernel)(
                 function,
                 groups,
@@ -430,7 +450,7 @@ impl Program<'_> {
                 values.as_mut_ptr(),
                 null_mut(),
             )
-        };
+        });
         driver.check(started)?;
         // SAFETY: waits for all that was started.
         driver.check(unsafe { (driver.cuCtxSynchronize)() })?;

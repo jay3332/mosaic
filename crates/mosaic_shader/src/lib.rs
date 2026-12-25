@@ -45,7 +45,7 @@ mod shape;
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CellId, CompId, FuncId, IntTy, Program, TokenId};
 
-pub use dialect::Language;
+pub use dialect::{CUDA_OPTIONS, Language};
 pub use kernel::{Kernel, Param};
 pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
