@@ -35,6 +35,7 @@ const USUAL: &[(&str, &str)] = &[
     ("chevron_right", "caret"),
     ("chevron_up", "collapse caret less"),
     ("chevrons_up_down", "unfold more selector"),
+    ("circle_exclamation_point", "error alert exclamationmark"),
     ("circle_question_mark", "help support question questionmark"),
     ("circle_stop", "stop"),
     ("circle_user", "avatar account profile person"),
@@ -53,8 +54,8 @@ const USUAL: &[(&str, &str)] = &[
     ("ellipsis_vertical", "more options menu dots vertical kebab"),
     ("external_link", "new tab window open launch"),
     ("eye", "show preview visible visibility"),
-    ("eye_off", "hide hidden invisible visibility slash"),
-    ("face_slightly_smiling", "emoji smiley"),
+    ("eye_off", "hide hidden invisible visibility"),
+    ("face_slightly_smiling", "emoji smiley mood face"),
     ("file_text", "document description article pdf"),
     ("flame", "fire hot"),
     ("folder", "directory"),
@@ -135,7 +136,7 @@ const USUAL: &[(&str, &str)] = &[
     ("trending_up", "trending growth"),
     (
         "triangle_exclamation_point",
-        "warning danger caution alert error exclamationmark",
+        "warning danger caution alert exclamationmark",
     ),
     ("truck", "shipping delivery"),
     ("undo", "undo revert"),
@@ -151,6 +152,116 @@ const USUAL: &[(&str, &str)] = &[
     ("wrench", "tools build repair"),
     ("x", "close cancel dismiss clear xmark cross"),
     ("zap", "bolt lightning flash"),
+];
+
+/// Names in other sets whose words alone lead somewhere else, without the endings of variants.
+const OTHER_NAMES: &[(&str, &str)] = &[
+    ("arrow_down_up", "swap_vert"),
+    ("at_sign", "at_symbol"),
+    ("ban", "no_symbol not_interested do_not_disturb"),
+    ("bell_ring", "bell_alert notifications_active"),
+    ("book", "book_closed"),
+    ("book_open", "menu_book auto_stories"),
+    ("calendar", "today"),
+    ("camera", "photo_camera"),
+    ("car", "directions_car"),
+    ("chart_line", "show_chart"),
+    ("chevron_down", "keyboard_arrow_down"),
+    ("chevron_left", "keyboard_arrow_left navigate_before"),
+    ("chevron_right", "keyboard_arrow_right navigate_next"),
+    ("chevron_up", "keyboard_arrow_up"),
+    ("chevrons_up_down", "chevron_up_down"),
+    ("circle_check", "task_alt"),
+    ("circle_x", "highlight_off xmark_circle"),
+    ("clipboard_paste", "doc_on_clipboard"),
+    ("clock", "watch_later"),
+    ("cloud_download", "icloud_and_arrow_down"),
+    ("cloud_upload", "icloud_and_arrow_up"),
+    ("code", "chevron_left_forwardslash_chevron_right"),
+    ("coffee", "cup_and_saucer"),
+    ("columns_3", "view_column view_columns"),
+    ("copy", "doc_on_doc"),
+    ("dollar_sign", "attach_money"),
+    ("download", "arrow_down_tray square_and_arrow_down"),
+    ("droplet", "drop"),
+    ("dumbbell", "fitness_center"),
+    ("eighth_note", "musical_note"),
+    (
+        "external_link",
+        "arrow_top_right_on_square arrow_up_right_from_square up_right_from_square",
+    ),
+    ("file", "doc insert_drive_file"),
+    ("flame", "whatshot"),
+    ("gamepad_2", "gamecontroller sports_esports"),
+    ("gauge", "speedometer"),
+    ("grid_2x2", "table_cells_large"),
+    ("grid_3x3", "apps table_cells view_module"),
+    ("hard_drive", "externaldrive"),
+    ("hourglass", "hourglass_empty"),
+    ("inbox", "tray"),
+    ("info", "circle_info information_circle"),
+    ("landmark", "account_balance"),
+    ("laptop", "laptopcomputer"),
+    ("layout_grid", "widgets"),
+    ("list", "queue_list view_list"),
+    ("list_checks", "checklist"),
+    ("list_filter", "line_3_horizontal_decrease"),
+    ("list_music", "queue_music"),
+    ("list_ordered", "list_number list_ol"),
+    ("loader_circle", "circle_notch"),
+    ("lock", "lock_closed"),
+    ("log_in", "arrow_left_on_rectangle right_to_bracket"),
+    (
+        "log_out",
+        "arrow_right_on_rectangle arrow_right_start_on_rectangle rectangle_portrait_and_arrow_right right_from_bracket",
+    ),
+    ("mail_open", "drafts envelope_open"),
+    ("maximize_2", "arrows_pointing_out open_in_full"),
+    ("menu", "line_3_horizontal"),
+    ("message_square", "sms"),
+    (
+        "messages_square",
+        "bubble_left_and_bubble_right chat_bubble_left_right",
+    ),
+    ("minimize_2", "arrows_pointing_in close_fullscreen compress"),
+    ("monitor", "desktopcomputer"),
+    ("navigation", "near_me"),
+    ("package", "inventory_2"),
+    ("palette", "paintpalette"),
+    ("puzzle", "puzzlepiece"),
+    (
+        "refresh_cw",
+        "arrow_path arrow_triangle_2_circlepath arrows_rotate autorenew cached",
+    ),
+    ("rewind", "backward"),
+    ("rotate_ccw", "arrow_counterclockwise restart_alt"),
+    ("rotate_cw", "arrow_clockwise"),
+    ("server", "dns server_rack server_stack"),
+    ("share", "square_and_arrow_up"),
+    ("shopping_bag", "bag"),
+    ("sparkles", "auto_awesome"),
+    ("sprout", "seedling"),
+    ("store", "building_storefront storefront"),
+    ("sun_moon", "brightness_6"),
+    ("table", "table_chart"),
+    ("tag", "local_offer"),
+    ("thumbs_down", "hand_thumbsdown"),
+    ("thumbs_up", "hand_thumbsup"),
+    ("timer", "stopwatch"),
+    ("triangle_exclamation_point", "report_problem"),
+    ("trophy", "emoji_events"),
+    ("type", "font textformat"),
+    ("upload", "arrow_up_tray"),
+    ("user_plus", "person_badge_plus"),
+    ("users", "person_2 person_3"),
+    ("video", "videocam video_camera"),
+    ("volume_2", "speaker_wave speaker_wave_2 speaker_wave_3"),
+    ("volume_x", "speaker_slash volume_xmark"),
+    ("wallet", "account_balance_wallet"),
+    ("wand_sparkles", "wand_and_stars"),
+    ("wrench", "wrench_and_screwdriver wrench_screwdriver"),
+    ("zoom_in", "plus_magnifyingglass"),
+    ("zoom_out", "minus_magnifyingglass"),
 ];
 
 /// How other sets end the names of variants: `heart.fill`, `error_outline`, `TrashIcon`.
@@ -244,7 +355,8 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
     let mut asked = words(question);
     if let Some(name) = asked.iter().find(|word| LOGOS.contains(&word.as_str())) {
         let hint = format!(
-            "Make one from the path of its SVG: `Icon(IconData(\"{name}\", path: \"…\", stroke: 0))`."
+            "Make one from the path of its SVG, with the side of its `viewBox` as the size: \
+             `Icon(IconData(\"{name}\", size: 24, path: \"…\", stroke: 0))`."
         );
         return Err(Failure::usage(format!("there is no logo of `{name}`")).hint(hint));
     }
@@ -264,12 +376,18 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
         let mut old_names = words
             .clone()
             .filter_map(|word| word.strip_prefix("formerly "));
+        let mut other_names = OTHER_NAMES
+            .iter()
+            .filter(|(own, _)| *own == icon.name)
+            .flat_map(|(_, names)| names.split(' '));
         let exactness = if icon.name == name {
             3
         } else if bare(&icon.name) == short {
             2
         } else {
-            u8::from(old_names.any(|old| bare(old) == short))
+            let is_known = old_names.any(|old| bare(old) == short)
+                || other_names.any(|other| bare(other) == short);
+            u8::from(is_known)
         };
         if exactness > exact.map_or(0, |(best, _)| best) {
             exact = Some((exactness, i));
@@ -285,6 +403,10 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
         }
         if let Some((_, uses)) = USUAL.iter().find(|(usual, _)| *usual == icon.name) {
             index.add(i, uses, 12.0 * plainness);
+        }
+        // `mic.slash`
+        if icon.name.ends_with("_off") {
+            index.add(i, "slash", 8.0 * plainness);
         }
     }
     let exact = exact.map(|(_, icon)| icon);
@@ -370,7 +492,7 @@ mod tests {
     fn icons_have_lines() {
         let icons = all(&Project::new());
         assert!(icons.len() > 2000);
-        for (name, _) in USUAL {
+        for (name, _) in USUAL.iter().chain(OTHER_NAMES) {
             assert!(
                 icons.iter().any(|icon| icon.name == *name),
                 "there is no icon `{name}`"
@@ -424,16 +546,16 @@ mod tests {
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         assert!(icons(&project, "qqqqqqqq").is_err());
-        assert!(icons(&project, " ").is_err());
+        assert!(icons(&project, " ").is_err() && icons(&project, "!?").is_err());
     }
 
-    /// The names in Material, SF Symbols, Font Awesome, Feather, Heroicons and Lucide, as people and agents write them, find the same
-    /// picture here before anything else.
+    /// The names in Material, SF Symbols, Font Awesome, Feather, Heroicons and Lucide, as people and agents write them, find what shows
+    /// the same here before anything else.
     #[test]
     fn names_of_other_sets() {
         let project = Project::new();
         let mut wrong = Vec::new();
-        for (expected, questions) in [
+        let written = [
             ("ban", "block"),
             ("bell", "notifications"),
             ("bell_off", "notifications_off"),
@@ -443,7 +565,11 @@ mod tests {
             ("check", "checkmark tick success"),
             ("chevron_down", "expand_more caret-down dropdown"),
             ("chevron_up", "expand_less"),
-            ("circle_check", "CheckCircle2"),
+            ("circle_check", "CheckCircle2 checkmark.circle.fill"),
+            (
+                "circle_exclamation_point",
+                "error error_outline AlertCircle exclamationmark.circle circle-exclamation",
+            ),
             (
                 "circle_question_mark",
                 "help questionmark.circle help-circle",
@@ -478,8 +604,9 @@ mod tests {
             ("log_out", "logout sign-out"),
             ("mail", "envelope email"),
             ("map_pin", "location_on location-dot"),
-            ("menu", "bars bars-3"),
+            ("menu", "bars bars-3 line.3.horizontal"),
             ("message_circle", "chat bubble.left"),
+            ("mic_off", "mic.slash.fill microphone-slash"),
             ("palette", "theme"),
             ("paperclip", "attachment attach_file"),
             ("plane", "flight"),
@@ -504,7 +631,7 @@ mod tests {
             ("trash", "garbage Trash2 trash.fill delete_forever"),
             (
                 "triangle_exclamation_point",
-                "AlertTriangle exclamation-triangle error_outline",
+                "warning AlertTriangle exclamation-triangle exclamationmark.triangle.fill",
             ),
             ("truck", "local_shipping"),
             ("user", "avatar profile UserIcon"),
@@ -512,14 +639,15 @@ mod tests {
             ("users", "people"),
             ("utensils", "restaurant"),
             ("volume_x", "mute"),
-            ("wifi_off", "offline"),
+            ("wifi_off", "offline wifi.slash"),
             ("wrench", "tools"),
             ("x", "close xmark"),
             ("zap", "lightning flash_on"),
-        ] {
+        ];
+        for (expected, questions) in written.iter().chain(OTHER_NAMES) {
             for question in questions.split(' ') {
                 let found = icons(&project, question).map(|icons| icons.found[0].name.clone());
-                if found.as_deref() != Ok(expected) {
+                if found.as_deref() != Ok(*expected) {
                     wrong.push(format!("{question:?} should find {expected}: {found:?}"));
                 }
             }
