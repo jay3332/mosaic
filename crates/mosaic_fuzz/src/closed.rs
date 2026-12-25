@@ -69,7 +69,12 @@ impl Visit for Look {
         match stmt {
             Stmt::Print(_) | Stmt::Raw(_) => self.is_tied = true,
             Stmt::Return(_) | Stmt::Break | Stmt::Continue => self.leaves = true,
-            Stmt::MutateOwn { func, .. } => {
+            // The state of a component or service.
+            Stmt::Assign(on, ..) | Stmt::Mutate { on, .. } if matches!(on.root, Root::State(_)) => {
+                self.is_tied = true;
+            }
+            Stmt::MutateOwn { on, func, .. } => {
+                self.is_tied |= matches!(on.root, Root::State(_));
                 self.funcs.insert(*func);
             }
             _ => {}
