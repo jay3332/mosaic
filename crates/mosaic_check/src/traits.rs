@@ -9,6 +9,10 @@ use crate::members::Env;
 /// How deep types may nest before the search for a trait stops. What is deeper can't be made anyway.
 const DEEP: usize = 60;
 
+/// How many types are looked at for one answer. Only a type that needs itself with ever larger type arguments has more, and
+/// that is a mistake of its own.
+const MANY: usize = 10_000;
+
 impl Checker<'_> {
     /// Whether a type has a trait, in code with these type parameters.
     pub fn implements(&mut self, ty: TyId, of: TraitId, args: &[TyId], env: &Env) -> bool {
@@ -105,7 +109,7 @@ impl Checker<'_> {
         if let Some(known) = self.structural.get(&(ty, what)) {
             return *known;
         }
-        if depth > DEEP || seen.contains(&ty) {
+        if depth > DEEP || seen.len() > MANY || seen.contains(&ty) {
             // A type that contains itself has a trait if the rest of it does. All parts have to have it, so what was
             // looked at in another place either has it, or the answer is no already.
             return true;
@@ -130,7 +134,9 @@ impl Checker<'_> {
                 has_bound(g, what.id(), &[])
                     || what == Structural::Equatable && has_bound(g, Structural::Hashable.id(), &[])
             }),
-            Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => self.has_all_parts(t, what, env, seen, inside),
+            Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => {
+                self.has_all_parts(t, what, env, seen, inside)
+            }
             Ty::Tuple(parts) => parts
                 .iter()
                 .all(|p| self.has_all_parts(*p, what, env, seen, inside)),

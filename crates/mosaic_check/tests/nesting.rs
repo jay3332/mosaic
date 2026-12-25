@@ -43,6 +43,16 @@ fn timed(forms: &[Form], levels: usize) -> (Project, Checked, Duration) {
     (project, checked, took)
 }
 
+/// Checks a single file, and says how long that took.
+fn timed_alone(text: String) -> (Checked, Duration) {
+    let mut project = Project::new();
+    let package = project.add_package("example", "example/");
+    project.add_file(package, "types.mos", text);
+    let start = Instant::now();
+    let checked = check_all(&project);
+    (checked, start.elapsed())
+}
+
 /// Checks forms with more and more levels, all of them together, because the library is checked every time too. Some rules
 /// only look at programs without mistakes, so those that should have none are checked for that.
 #[track_caller]
@@ -139,29 +149,45 @@ fn views_in_views() {
 /// Whether a type can be compared, or be the key of a map, is asked once for each type and not on every way to it.
 #[test]
 fn types_in_types() {
-    let types = (1..=40).map(|i| {
-        let of = i - 1;
-        format!("struct S{i} {{ a: S{of}  b: List<S{of}>  c: E{of} }}\n")
-            + &format!("enum E{i} {{ case a(x: E{of}, y: S{of})  case b(x: (E{of}, S{of}?)) }}\n")
-    });
-    let types: String = types.collect();
-    let mut project = Project::new();
-    let package = project.add_package("example", "example/");
-    let text = format!(
-        "struct S0 {{ a: int }}
+    for levels in [8, 16, 20, 24, 28, 40] {
+        let types = (1..=levels).map(|i| {
+            let of = i - 1;
+            format!("struct S{i} {{ a: S{of}  b: List<S{of}>  c: E{of} }}\n")
+                + &format!(
+                    "enum E{i} {{ case a(x: E{of}, y: S{of})  case b(x: (E{of}, S{of}?)) }}\n"
+                )
+        });
+        let types: String = types.collect();
+        let (checked, took) = timed_alone(format!(
+            "struct S0 {{ a: int }}
 enum E0 {{ case a  case b(x: S0) }}
 {types}
-func is_same(a: S40, b: S40) -> bool = a == b
-func keys(a: E40) -> Map<E40, int> = [a: 1]
+func is_same(a: S{levels}, b: S{levels}) -> bool = a == b
+func keys(a: E{levels}) -> Map<E{levels}, int> = [a: 1]
 "
-    );
-    project.add_file(package, "types.mos", text);
-    let start = Instant::now();
-    let checked = check_all(&project);
-    let took = start.elapsed();
-    let error = checked.diagnostics.iter().find(|d| d.is_error());
-    assert!(error.is_none(), "{error:?}");
-    assert!(took < LIMIT, "{took:?}");
+        ));
+        let error = checked.diagnostics.iter().find(|d| d.is_error());
+        assert!(error.is_none(), "{levels} levels: {error:?}");
+        assert!(took < LIMIT, "{levels} levels: {took:?}");
+    }
+}
+
+/// Each of these needs itself in two ways with larger type arguments, which is a mistake that is found soon.
+#[test]
+fn types_that_grow() {
+    for text in [
+        "struct S<T> { a: List<S<List<T>>>  b: List<S<Set<T>>>  c: T }",
+        "enum S<T> { case a(x: S<List<T>>)  case b(x: S<T?>)  case c(x: T) }",
+    ] {
+        let mut project = Project::new();
+        let package = project.add_package("example", "example/");
+        let more =
+            "func f(x: S<int>) -> bool = x == x\nfunc g(x: S<int>) -> Map<S<int>, int> = [x: 1]\n";
+        let (checked, took) = timed_alone(format!("{text}\n{more}"));
+        let codes: Vec<_> = checked.diagnostics.iter().map(|d| d.code).collect();
+        assert!(codes.contains(&"generic.infinite"), "{text}: {codes:?}");
+        assert!(took < LIMIT, "{text}: {took:?}");
+    }
 }
 
 /// What the parser is tried with, which is broken in most cases.
