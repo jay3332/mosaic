@@ -39,7 +39,7 @@ component Header {
 - A `Column(fill: true)` in a `Row` is at least as wide as its longest word. With texts from people, add `min_width: 0px`, or one long word pushes the buttons out.
 - A window-sized screen: `Column(width: .fill, height: .fill)` with a fixed header and `Scroll(fill: true) { … }` below.
 - Everything in a `Column` that isn't a `Scroll` keeps the height of its content, with `clip: true` too, and pushes what is below it out. `min_height: 0px` lets it get lower.
-- Long text reads best at `max_width: 640px`. `Page(title: …) { … }` does that and the outer padding.
+- Long text reads best at `max_width: 640px`. `Page(title: …) { … }` has the outer padding and is at most 960px wide. `max_width: 720px` is right for forms and text.
 
 ## Different sizes of screens
 

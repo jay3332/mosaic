@@ -86,7 +86,7 @@ mosaic explore App --vary theme.look.accent_hue=30,150,260 --vary theme.look.rou
 
 - **Tool** (lists, editors, dashboards): `SidebarLayout`, `font.small`, `density` below 1, details in a `Sheet` or `SplitPane`, the page's actions at its top right, keyboard shortcuts.
 - **Reading** (articles, docs, settings): one column, `max_width: 640px` to `720px`, `font.body`, generous `space.group`, no cards.
-- **Form**: one column, related fields in one `Section`, the button at the end on the left or at the full width on phones, mistakes next to their field, said after leaving it or on sending, never while typing the first time.
+- **Form**: one column, related fields in one `Section`, the button at the end on the left, in a `Row`, or at the full width on phones, mistakes next to their field, said after leaving it or on sending, never while typing the first time.
 - **Landing page**: the claim in a few words, the product itself, then proof. Wide and narrow parts alternate. `font.display` once.
 - **Mobile**: one column, actions near the bottom, targets of at least 44px, sheets instead of dialogs.
 
