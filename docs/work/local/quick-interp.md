@@ -58,7 +58,7 @@ On a Mac with an M1 Max, with some ten others building beside it (a load of 200 
 - `cargo test -p mosaic_interp` before the last merge: all pass but the two in `tests/incremental`, which the shared branch has corrected since.
 - `cargo test -p mosaic_interp --features check` after the merge with a517ea97: these fail, and the same ones fail in a517ea97 alone: `examples` in `blocks`, `library` in `components`, `seams` in `library`, `services_take_their_places`, `tasks_of_a_service` and `the_time_between_two_frames` in `model`, `each_service_ends_in_a_turn_of_its_own` in `programs`, `a_stopped_program_can_be_corrected` in `windows`. All others pass.
 - `cargo clippy -p mosaic_interp --all-targets --features check --no-deps -- -D warnings`: nothing before the merge. After it, one `match` in `src/runtime/services.rs`, line 115, which came with the shared branch.
-- `mosaic_ir`, `mosaic_shader`: all pass after the merge.
+- `mosaic_ir` and `mosaic_shader`: all pass after the merge. `mosaic_js`: the same tests fail as in a517ea97 alone, most of them for the table of style sheets.
 - 1,000,000 random programs of statements that change fields of items, against the reference (`SEEDS=1000000 cargo test --release -p mosaic_interp --lib items_change`): no difference. They had found one mistake before: a product that belonged to a field was taken into the sum that used it, and the field was never written.
 - `MATH_ROUNDS=40000000 cargo test --release -p mosaic_ir --test math float32 -- --nocapture` compares the functions of `float32` with the more precise ones, rounded: no wrong result in 120 million for `sin` and in 80 million for `exp`, and one in 160 million for `pow`, which was the number beside the right one.
 - New tests: `the_same_again_is_no_change` in `tests/rules/turns.rs`, `sharing_memory` in `value/compare.rs`, `sorting` and `a_key_that_stops` in `tests/library.rs`.
@@ -75,6 +75,6 @@ Finished: fields of items, rows, what counts as a change, `==`, sorting by a key
 
 Still to do:
 - The numbers on a quiet computer, old and new in turns, for both tables above.
-- The tests of `mosaic_c`, `mosaic_js`, `mosaic_check`, `mosaic_gpu`, `mosaic_fuzz`, `mosaic_prove`, `mosaic_tools` and `mosaic_compute` with the new functions of `math.mos`.
+- The tests of `mosaic_c`, `mosaic_check`, `mosaic_gpu`, `mosaic_fuzz`, `mosaic_prove`, `mosaic_tools` and `mosaic_compute` with the new functions of `math.mos`.
 
 Tried and dropped: reading a cell of a `computed` without a call of its own. It saves a frame, so a recursion that is too deep would stop later than before.
