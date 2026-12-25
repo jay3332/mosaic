@@ -173,7 +173,7 @@ pub trait Tree {
         None
     }
     /// Height of one line of a `TextInput` with several lines. It scrolls what doesn't fit, so it can be less high than its content, down to that.
-    /// `None` for one that is always as high as its content.
+    /// `None` for one with a single line, which is in the middle where it's higher or lower than that.
     fn one_line(&self, id: Self::Id) -> Option<f32> {
         let _ = id;
         None
@@ -371,8 +371,9 @@ impl Flags {
     pub const FOLDED: Self = Self(1 << 28);
     /// A child on its line has `FOLDED`.
     pub const FOLDS: Self = Self(1 << 29);
-    /// A `layout` that last ran for a height, and not to find its own.
-    pub const RAN_FOR_HEIGHT: Self = Self(1 << 30);
+    /// A `layout` whose children aren't where they were when it found its own height: it ran for another one since, or they lost
+    /// their boxes.
+    pub const RUNS_AGAIN: Self = Self(1 << 30);
     /// It is, or holds, a `Scroll` that can take less height than its content.
     pub const HOLDS_SCROLL: Self = Self(1 << 26);
     /// Has a place of its own: see [`Tree::apart`].

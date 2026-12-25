@@ -55,8 +55,8 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 /* What is inside of `.cut`: text, and fields, which cover its padding. */
 .ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; }
 .clip { white-space: pre; overflow: clip; }
-.cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; margin: 0; padding: inherit; border: 0; }
-.cut > textarea { field-sizing: content; min-height: 100%; max-height: 100%; }
+.cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; min-height: 100%; max-height: 100%; margin: 0; padding: inherit; border: 0; }
+.cut > textarea { field-sizing: content; }
 .area { grid-auto-rows: minmax(0, 1fr); }
 
 /* Scrolls: what scrolls, S…, is a plain block around the container of the children, X Y Z. `.scroll` is an element around both. */
@@ -117,7 +117,7 @@ img.ratio { width: fit-content; }
 .oy > :is(.fy, .fl):not(img) { height: var(--ny) !important; min-height: min(100%, var(--xy)) !important; max-height: none !important; }
 
 /* A word that is longer than its place breaks. */
-.C > .tx, .B > .tx { max-width: 100%; }
+.R > .tx, .C > .tx, .B > .tx { max-width: 100%; }
 
 /* What cuts or scrolls something shrinks, and what holds such a view. A field with several lines keeps one. */
 .C > .s:not(.h, .ratio), .C > .s.fl { flex-shrink: 1; min-height: var(--line, 0px); }
@@ -125,6 +125,7 @@ img.ratio { width: fit-content; }
 
 /* Content of scrolls is never narrower than it wants to be along the axis. */
 .X > .m { flex-shrink: 0; }
+.X > .tx { max-width: none; }
 .X > .fx, .X > .fl { min-width: max-content; }
 .Z > .m:not(.w, .L) { min-width: max-content; }
 
@@ -234,7 +235,7 @@ Words used in the tables:
 | When | Classes | Values |
 |---|---|---|
 | It can be cut short, whatever the height is | `s` | `--line` for a `TextInput` with several lines, see [there](#other-views) |
-| `Text`, own width, no `max_width`, and the height isn't one that gives the width | `tx` | |
+| `Text` without `max_width`, unless its width is in px or `%`, or the height gives it. In a `Row` or `Flow` also with `fill`, whatever its width is | `tx` | |
 | `Box`, and a child [doesn't fill](#what-a-view-says-about-its-content) x | `ox` | |
 | `Box`, and a child doesn't fill y | `oy` | |
 | Fills x or has `fill`, in a `Box` with `ox` | | `--nx:` `min_width`, `--xx:` `max_width`, those that are set |
@@ -328,14 +329,14 @@ With `overflow: .ellipsis` or `.clip` it is two elements. The view also has the 
 
 One element is enough for `.ellipsis` where one character more or less doesn't matter: `<p class="m ell" style="min-width: 0">` can shrink to nothing as well, but the views around it count one character as its least width instead of 0.
 
-**TextInput** is two elements. The view also has the class `cut`, and `area` when it is `multiline`. In it is the `<input>` or `<textarea rows=1>`, with the padding of the view as a negative margin:
+**TextInput** is two elements. The view also has the classes `cut` and `area`. In it is the `<input>` or `<textarea rows=1>`, with the padding of the view as a negative margin:
 
 ```html
-<div class="m cut" style="padding-block: 8px; padding-inline: 12px"><input style="margin-block: -8px; margin-inline: -12px"></div>
+<div class="m cut area" style="padding-block: 8px; padding-inline: 12px"><input style="margin-block: -8px; margin-inline: -12px"></div>
 ```
 
-The field inherits the padding and so covers all of the view, and a click anywhere in it places the caret. Without padding there is no margin. The border belongs to the view. A `<textarea>` is as high as its text, and scrolls when the view is lower.
-Where there is little room, a view with `area` gets lower, down to one line: `--line: calc(1lh + 18px)` with the frame, and at most `max_height`.
+The field inherits the padding and so covers all of the view, and a click anywhere in it places the caret. Without padding there is no margin. The border belongs to the view. An `<input>` keeps its line in the middle, whether the view is higher than it or lower, and that is where the baseline is. A `<textarea>` begins at the top, is as high as its text, and scrolls when the view is lower.
+Where there is little room, a view that is `multiline` gets lower, down to one line: `--line: calc(1lh + 18px)` with the frame, and at most `max_height`.
 
 **Image** is an `<img>`. It says how the picture fits into its box with `object-fit`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
 
@@ -532,7 +533,7 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`.box { grid-template: minmax(0, 1fr) / 100% }`** makes percentages and `.fill` in a `Box` mean the box. With `auto` tracks a child that is too large would make the cell larger than the box, and `.center` would center in that. `100%` as the height of the row is the same in Chromium, but not in Firefox when the box hugs.
 - **`.cl` has a grid with `minmax(0, 1fr)` both ways** for the same reason as text that is cut: its least width is 0 for everything around it, and the natural width is that of the container in it.
 - **`ox` and `oy`.** In a cell, `width: 100%` counts as the natural width of its content while the box looks for its own. With `width: 0; min-width: 100%` it counts as 0, because the percentage is 0 there, and is all of the box afterwards. So `min_width` becomes the width, and `max_width` a limit inside of `min-width`.
-- **`tx`**: `overflow-wrap: break-word` breaks a word only if the box is narrower than it, but the least width of a flex item or a hugging box is that of the word. In a `Row` this is what is wanted.
+- **`tx`**: `overflow-wrap: break-word` breaks a word only if the box is narrower than it, but the least width of a flex item or a hugging box is that of the word. In a `Row` this is what is wanted as long as the word fits the row: `max-width` is stronger than that least width, which `min-width: auto` never lets go beyond it.
 - **`minmax(0, 1fr)`**: a plain `1fr` can't be narrower than its content, so columns of the same weight would have different widths.
 - **`.grid { grid-auto-rows: minmax(max-content, auto) }`**: rows hug. With `auto` alone, a row with a scroll or picture in it would get lower than its content when the grid has too little height.
 - **`span min(var(--span), var(--in))`**: a span of more columns than there are would add columns.
@@ -551,7 +552,7 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`--kt` and the like.** Where the content scrolls itself, a browser subtracts its padding, so without `--kt: -12px` a view would stick 12px below the edge. They are custom properties because a sticky view can be anywhere in the scroll, and each scroll sets all of them again so that nothing comes from one further out.
   `auto`, for the axis along which it doesn't scroll, keeps a view from being moved when it sticks out there.
 - **`al`, `str` and `normal`** are there for pictures and views with `aspect`. Where these are stretched, Firefox takes the wrong side as given, so they get `width: 100%` instead, which only the parent's `align` allows. Safari needs `height: auto` for a picture's height to follow from its width, and that would be stretched in a row.
-- **`.cut` has `grid-auto-rows: max-content`**, so that text in a view that is lower than a line keeps its height and its baseline. `area` replaces that with `minmax(0, 1fr)`: a `<textarea>` is as high as its view.
+- **`.cut` has `grid-auto-rows: max-content`**, so that text in a view that is lower than a line keeps its height and its baseline. `area` replaces that with `minmax(0, 1fr)`: a field is as high as its view.
 
 Right-to-left needs nothing but `dir="rtl"`: all properties here are logical.
 

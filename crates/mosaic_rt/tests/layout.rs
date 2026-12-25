@@ -134,7 +134,8 @@ fn structs_are_the_same_in_c() {
         size,
         path,
         stroke,
-        fill_rule
+        fill_rule,
+        mirrored
     );
     same!(
         out,

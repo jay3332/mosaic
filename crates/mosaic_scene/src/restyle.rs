@@ -576,6 +576,7 @@ impl Scene {
             old.focus_ring != new.focus_ring && shows_ring,
             old.color != new.color,
         );
+        let resizes = old.text.line != new.text.line;
         match node.kind {
             NodeKind::Text | NodeKind::Span | NodeKind::TextInput => {
                 if reshapes {
@@ -584,7 +585,15 @@ impl Scene {
                     self.repaint_text(ix);
                 }
             }
-            NodeKind::Icon if color => self.mark_paint(ix, Flags::REPAINT),
+            NodeKind::Icon => {
+                // Without a size it is as high as a line.
+                if resizes {
+                    self.mark_layout(ix, false);
+                }
+                if resizes || color {
+                    self.mark_paint(ix, Flags::REPAINT);
+                }
+            }
             _ => {}
         }
         if ring {
@@ -668,11 +677,13 @@ impl Scene {
     fn update_icon(&mut self, ix: u32) {
         let mut icon = None;
         let mut lines = f32::NAN;
+        let mut mirror = true;
         self.each_value(ix, Group::Content, |prop, value| match (prop, value) {
             (PropId::Data, Value::Icon(data)) => icon = Some(data.clone()),
             (PropId::Data, _) => icon = None,
             (PropId::StrokeWidth, Value::F32(v)) => lines = *v,
             (PropId::StrokeWidth, _) => lines = f32::NAN,
+            (PropId::Mirror, value) => mirror = *value != Value::Bool(false),
             _ => {}
         });
         let new = icon.map(|icon| {
@@ -683,9 +694,11 @@ impl Scene {
             } else {
                 own
             };
-            let (number, path) = self.pictures.icon(&icon);
+            let mirrored = self.rtl && mirror && icon.mirrored;
+            let (number, path) = self.pictures.icon(&icon, mirrored);
             Box::new(crate::picture::IconNode {
                 icon,
+                mirrored,
                 lines,
                 number,
                 path,
@@ -699,7 +712,8 @@ impl Scene {
         if old == new.as_ref() {
             return;
         }
-        let resized = old.map(|i| i.icon.size) != new.as_ref().map(|i| i.icon.size);
+        // It is as large as a line of text, whatever it shows, but nothing has no size.
+        let resized = old.is_some() != new.is_some();
         node.content = new.map_or(Content::None, Content::Icon);
         if resized {
             self.mark_layout(ix, false);

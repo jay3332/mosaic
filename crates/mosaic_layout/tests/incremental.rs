@@ -227,8 +227,9 @@ fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
             );
             reported += count;
             for (id, now) in boxes(&arena).into_iter().enumerate() {
+                // What is hidden now is reported too, but nobody has to know.
+                changed += usize::from(before.get(id).copied().flatten() != now);
                 if now.is_some() && before.get(id).copied().flatten() != now {
-                    changed += 1;
                     let was_away = before.get(id).copied().flatten().is_none();
                     assert!(
                         was_away || moved.binary_search(&(id as u32)).is_ok(),

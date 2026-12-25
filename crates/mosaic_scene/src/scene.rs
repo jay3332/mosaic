@@ -227,6 +227,12 @@ impl Scene {
         access::moved(self);
         self.damage.all();
         self.texts_changed();
+        // Some icons are shown the other way round.
+        for ix in self.nodes.alive().collect::<Vec<_>>() {
+            if self.nodes[ix].kind == NodeKind::Icon {
+                self.dirty(ix, dirty::CONTENT);
+            }
+        }
         for at in 0..self.scrolls.len() {
             let ix = self.scrolls[at];
             if let Some(scroll) = self.nodes[ix].scroll_mut() {

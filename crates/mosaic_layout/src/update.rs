@@ -201,8 +201,13 @@ impl<I: Copy + Eq> Layout<I> {
         for (id, before) in self.tried.drain(..) {
             let cache = tree.cache(id);
             cache.clear(Flags::MOVED);
-            if before != Some(cache.rect.get()) {
-                self.moved.push(id);
+            match before {
+                Some(before) if before == cache.rect.get() => {}
+                // It is new and ended up inside of something hidden: it hasn't got a box yet.
+                None if !cache.has(Flags::ARRANGED) && !cache.is_hidden() => {
+                    cache.clear(Flags::PLACED);
+                }
+                _ => self.moved.push(id),
             }
         }
         &self.moved
@@ -218,6 +223,8 @@ impl<I: Copy + Eq> Layout<I> {
             cache.clear(Flags::ARRANGED);
             self.order.push((top, false));
             while let Some((id, _)) = self.order.pop() {
+                // A `layout` in there has placed its children already, which is undone here.
+                tree.cache(id).set(Flags::RUNS_AGAIN);
                 for &child in tree.children(id) {
                     let cache = tree.cache(child);
                     // It has a box of its own.

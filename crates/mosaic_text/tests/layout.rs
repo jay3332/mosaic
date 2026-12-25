@@ -398,7 +398,7 @@ fn texts_without_letters() {
         let mut p = with(text, |s| s.rtl = true);
         p.layout(&mut db, 200.0);
         // Nothing decides about the caret in an empty field but the layout.
-        assert_eq!(p.lines()[0].is_rtl(), false, "{text:?}");
+        assert!(!p.lines()[0].is_rtl(), "{text:?}");
         assert_eq!(p.direction_at(0) == Direction::RightToLeft, text.is_empty());
         let mut from_left = plain(text);
         from_left.layout(&mut db, 200.0);

@@ -241,6 +241,9 @@ export struct IconData {
   stroke: float = 2.0
   /// Which parts a filled path has. An icon whose SVG says `fill-rule="evenodd"` loses its holes without it.
   fill_rule: FillRule = .nonzero
+  /// Shown the other way round where the layout runs from right to left, as an arrow to the next page is. An `Icon`
+  /// with `mirror: false` stays as it is.
+  mirrored: bool = false
 }
 
 /// What is inside a path that goes around something more than once, as in SVG. (abi)
@@ -273,6 +276,15 @@ export enum Axis { case vertical  case horizontal  case both }
 export enum Sticky { case off  case top  case bottom  case start  case end }
 /// abi
 export enum Overflow { case wrap  case ellipsis  case clip }
+/// Where the lines of a text can break. (abi)
+export enum Wrap {
+  /// Wherever its language allows it, once a line is full.
+  case auto
+  /// The same, but so that up to six lines are about equally long. For titles, and for a few words in the middle.
+  case balance
+  /// Only where the text has a line break of its own.
+  case none
+}
 /// abi
 export enum TextAlign { case start  case center  case end  case justify }
 /// abi

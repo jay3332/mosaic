@@ -341,6 +341,8 @@ pub struct Icon {
     pub stroke: f64,
     /// `FillRule`: 1 is `evenodd`.
     pub fill_rule: u8,
+    /// Shown the other way round where the layout runs from right to left.
+    pub mirrored: bool,
 }
 
 /// `mos_image`: a picture, which the program only counts.

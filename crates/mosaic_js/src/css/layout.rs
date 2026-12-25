@@ -316,7 +316,7 @@ pub(crate) fn looks(kind: NodeKind, form: Form, state: &State<'_, '_>) -> Vec<Lo
         }
         (NodeKind::Text, _) => text(view, form, state),
         (NodeKind::TextInput, _) => {
-            view.add(C::CUT.with(C::AREA.when(state.flag(PropId::Multiline))));
+            view.add(C::CUT.with(C::AREA));
             let mut field = Look::default();
             for (name, pad) in MARGIN.into_iter().zip(edges(state, PADS)) {
                 if !pad.is_zero() {
@@ -450,7 +450,8 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
         let most = limit(PropId::MaxHeight);
         look.set_length("--line", &Length::min([line].into_iter().chain(most)));
     }
-    let breaks = kind == NodeKind::Text && width.is_own() && !look.classes.has(C::W);
+    let given = !(filled && state.place.parent.has(C::ROW)) && (look.classes.has(C::W));
+    let breaks = kind == NodeKind::Text && !given;
     look.add(C::TX.when(breaks && limit(PropId::MaxWidth).is_none()));
     if kind == NodeKind::Box {
         look.add(C::OX.when(state.inside.others_x));

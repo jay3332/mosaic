@@ -402,8 +402,9 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     if inside.cut_short {
         look.add("s");
     }
-    let is_own = own(style.width) && !look.has_class("w");
-    if kind == NodeKind::Text && is_own && style.max_width.is_nan() {
+    let fills_line = style.fill > 0.0 && matches!(parent, Some(NodeKind::Row | NodeKind::Flow));
+    let is_given = look.has_class("w") && !fills_line;
+    if kind == NodeKind::Text && !is_given && style.max_width.is_nan() {
         look.add("tx");
     }
     if let Some(line) = node.one_line {
@@ -1049,8 +1050,7 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
             arranges(&mut grid, kind, style);
             inner = Some(grid);
         }
-        NodeKind::TextInput if node.one_line.is_some() => look.add("cut area"),
-        NodeKind::TextInput => look.add("cut"),
+        NodeKind::TextInput => look.add("cut area"),
         NodeKind::Canvas => look.add("rel"),
         NodeKind::Text if node.words.cut || clips(node) => look.add("cut"),
         NodeKind::Row | NodeKind::Column | NodeKind::Flow | NodeKind::Grid if clips(node) => {

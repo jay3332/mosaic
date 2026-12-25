@@ -181,7 +181,7 @@ impl<I: Copy + Eq> Layout<I> {
                 // At its own height, its children are where they were when that was found, unless it ran again since.
                 if full.height != cache.natural_height.get() || cache.has(Flags::UNBOUNDED) {
                     self.run_custom(tree, id, room.width, room.height);
-                } else if cache.has(Flags::RAN_FOR_HEIGHT) || cache.has(Flags::RTL) != self.rtl {
+                } else if cache.has(Flags::RUNS_AGAIN) || cache.has(Flags::RTL) != self.rtl {
                     self.run_custom(tree, id, room.width, UNLIMITED);
                 }
                 for child in inside(tree, id) {
@@ -242,8 +242,7 @@ impl<I: Copy + Eq> Layout<I> {
                     _ => (child.own_height(), child.wants.gives_height()),
                 };
                 let y = if place == Place::Baseline {
-                    let baseline = child.text_baseline();
-                    line.ascent - baseline.unwrap_or_else(|| self.baseline_of(tree, child.id))
+                    line.ascent - self.baseline_in_line(tree, &child)
                 } else {
                     place.offset(line.height - height)
                 };

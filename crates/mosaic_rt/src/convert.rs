@@ -209,6 +209,7 @@ pub(crate) unsafe fn icon(i: &abi::Icon) -> scene::Icon {
                 1 => scene::FillRule::EvenOdd,
                 _ => scene::FillRule::NonZero,
             },
+            mirrored: i.mirrored,
         }
     }
 }
