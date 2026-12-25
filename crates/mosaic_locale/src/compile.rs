@@ -119,7 +119,7 @@ pub enum Operand {
 
 /// The rules of a language for the forms of its texts, in their order. What none of them takes has the form [`Form::Other`].
 pub fn forms(tag: &str) -> Vec<Rule> {
-    let rules = data::table(tag).map_or("", |table| Locale::new(table, tag).plural_rules());
+    let rules = data::forms(tag).map_or("", |table| Locale::new(table, tag).plural_rules());
     let rules = rules.split(';').filter_map(|rule| rule.split_once(':'));
     rules
         .map(|(form, condition)| Rule {
@@ -174,7 +174,7 @@ pub struct Short {
 
 /// How a language writes short numbers with 1, 2, … 15 digits before the point.
 pub fn short(tag: &str) -> Vec<Short> {
-    let locale = Locale::new(data::table(tag).unwrap_or(""), tag);
+    let locale = Locale::new(data::forms(tag).unwrap_or(""), tag);
     (0..15)
         .map(|magnitude| {
             let (power, digits) = locale.compact_step(magnitude);

@@ -2,6 +2,7 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::builder::{int, make, match_on, string};
+use mosaic_ir::locale::LANGUAGE_INDEX;
 use mosaic_ir::{Const, Expr, ExprKind, Func, Local, LocalId, Pattern, TypeTable};
 use mosaic_locale::compile::{Base, bases};
 
@@ -42,7 +43,7 @@ pub(super) fn language_index(library: &Library, languages: &[&str]) -> Func {
         mutable: false,
         span: Span::default(),
     };
-    made("language_index", [tag].into_iter().collect(), value)
+    made(LANGUAGE_INDEX, [tag].into_iter().collect(), value)
 }
 
 /// Two letters or digits are enough to know a region.

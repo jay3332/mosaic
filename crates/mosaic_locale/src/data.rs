@@ -5,7 +5,8 @@ use crate::choose::Tag;
 use crate::table::base;
 
 const TABLES: &str = include_str!("../data/cldr.txt");
-/// Only which languages and regions there are, and the forms of texts. The checker needs no more, and so it stays small.
+/// Only which languages and regions there are, the forms of texts, and how numbers are shortened, which decides about the form of `1.2M`. The
+/// checker needs no more, and so it stays small.
 const FORMS: &str = include_str!("../data/forms.txt");
 const NAMES: &str = include_str!("../data/names.txt");
 const ENGLISH: &str = include_str!("../data/english.txt");
@@ -121,7 +122,7 @@ pub fn table(tag: &str) -> Option<&'static str> {
     of_language(TABLES, language_of(tag)?)
 }
 
-/// The table of a language with only its regions and the forms of its texts.
+/// The table of a language with only its regions, the forms of its texts and its short numbers.
 pub fn forms(tag: &str) -> Option<&'static str> {
     of_language(FORMS, language_of(tag)?)
 }
@@ -419,7 +420,7 @@ mod tests {
 
     #[test]
     fn the_short_tables_say_the_same() {
-        let is_in = |line: &&str| line.starts_with(['=', '@', 'p', 'o']);
+        let is_in = |line: &&str| line.starts_with(['=', '@', 'p', 'o', 'k']);
         let lines = |text: &'static str| text.lines().filter(is_in).collect::<Vec<_>>();
         assert_eq!(FORMS.lines().collect::<Vec<_>>(), lines(TABLES));
         // Some have no forms at all.

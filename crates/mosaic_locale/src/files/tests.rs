@@ -564,6 +564,23 @@ fn texts_without_a_translation_are_counted() {
     assert_eq!(compare(&program, &files[1], &files).missing.len(), 0);
 }
 
+/// Two messages about one text would send its reader to two places.
+#[test]
+fn a_translation_with_a_mistake_is_not_missing() {
+    let texts = ["Bar: Hello $name", "Menu: Hello $name", "Menu: Close"];
+    let program = program(&texts);
+    let count = |text| {
+        let (file, problems) = File::read("de", DE, text, &program);
+        assert_eq!(problems.len(), 1);
+        let files = [file];
+        let missing = compare(&program, &files[0], &files).missing;
+        missing.iter().map(Vec::len).collect::<Vec<_>>()
+    };
+    assert_eq!(count("\"Hello $name\" = \"Hallo $nmae\""), [1]);
+    // The one for `Bar` says nothing about the other place.
+    assert_eq!(count("[Bar]\n\"Hello $name\" = \"Hallo $nmae\""), [1, 1]);
+}
+
 #[test]
 fn what_is_not_used_is_found() {
     let old = "\"$n files in $folder\" = { \"$n\" = { one = \"Datei in $folder\", other = \"$n Dateien in $folder\" } }";

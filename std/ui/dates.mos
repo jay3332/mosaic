@@ -762,7 +762,7 @@ component TimeCells {
 
 component TimeCell {
   property text: Words
-  property name: Words
+  property name: string
   property chosen: bool
   event choose()
   Box(

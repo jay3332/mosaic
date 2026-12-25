@@ -146,7 +146,7 @@ impl<'c, 'a> Flow<'c, 'a> {
                     Some(_) => format!("let `{name}` give a `{better}`"),
                     None => format!("make `{name}` a `{better}`"),
                 };
-                warning = warning.fix(FixStatus::Certain, title, at, new);
+                warning = warning.fix(FixStatus::Likely, title, at, new);
             } else {
                 warning = warning.label(*place, format!("it goes through `{name}`"));
             }
@@ -257,7 +257,7 @@ impl<'c, 'a> Flow<'c, 'a> {
                 code.clone()
             };
             warning = warning.fix(
-                FixStatus::Certain,
+                FixStatus::Likely,
                 format!("write it as people do, with `{code}`"),
                 e.span,
                 new,

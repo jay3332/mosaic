@@ -46,5 +46,9 @@ required-features = ["check"]
 name = "locale"
 required-features = ["check"]
 
+[[test]]
+name = "languages"
+required-features = ["check"]
+
 [lints]
 workspace = true
