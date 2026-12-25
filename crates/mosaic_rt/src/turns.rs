@@ -378,6 +378,7 @@ pub(crate) fn layout(window: usize, now: f64) -> Frame {
     with(|rt| {
         rt.rounds = 0;
         rt.goes_on = false;
+        rt.told.clear();
         rt.tidy();
     });
     let frame = at_work(window, |scene| scene.frame(now, &mut Program { window }));

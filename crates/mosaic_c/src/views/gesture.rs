@@ -87,7 +87,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if plan.uses_size {
             let (width, height) = plan.sides;
             t.line(&format!(
-                "mos_node_watch_size(f->parent, self, {width}, {height});"
+                "mos_node_watch_size(f->parent, self, {width}, {height}, NULL);"
             ));
         }
     }

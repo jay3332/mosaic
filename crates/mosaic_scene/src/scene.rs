@@ -384,6 +384,19 @@ impl Scene {
         self.watch(node, watcher);
     }
 
+    /// Whether one of the instances of [`watch_size`](Self::watch_size) heard of another size than its first in this frame.
+    pub fn was_told(&self, node: NodeId, watcher: usize) -> bool {
+        let own = self
+            .nodes
+            .find(node)
+            .and_then(|ix| self.nodes[ix].own.as_ref());
+        own.is_some_and(|own| {
+            own.watchers
+                .get(watcher)
+                .is_some_and(|watcher| watcher.told)
+        })
+    }
+
     fn watch(&mut self, node: NodeId, watcher: Watcher) {
         if let Some(ix) = self.nodes.find(node) {
             let width = watcher.width;

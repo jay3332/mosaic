@@ -142,6 +142,7 @@ void mos_walk_item(mos_frame *f, uint32_t pos, uint32_t index); // the same for 
 
 // Before a `watch` or `async computed` starts, `at` its place: stops the program when the turn has had its 100 rounds.
 void mos_due(mos_at at);
+void mos_due_load(mos_at at); // the same for an `async computed`, which says something else if it never ends
 
 // The same as mos_changed for properties, set by the parent while it updates. After all of them, mos_frame_update brings the child up to date at once.
 void mos_props_changed(mos_inst *i, uint32_t cells, uint32_t computed);

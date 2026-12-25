@@ -99,9 +99,7 @@ fn compare(case: &Case, native: &Native) -> Result<(), String> {
 /// The scenarios of the executable model of the language.
 #[test]
 fn blocks_of_the_model() {
-    let mut cases = Case::all(&root().join("spec/model/scenarios"));
-    // The checker refuses a view that decides by its own size which of several sizes it has, so no program can do that.
-    cases.retain(|case| case.name != "a_root_that_is_replaced");
+    let cases = Case::all(&root().join("spec/model/scenarios"));
     each(&cases, &compare);
 }
 

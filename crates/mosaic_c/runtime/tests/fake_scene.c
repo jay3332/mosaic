@@ -415,10 +415,16 @@ void mos_node_gesture(mos_node n, const mos_handler *handlers, uint32_t count, v
   memmove(x->listens + x->gestures + 1, x->listens + x->gestures, (x->listeners - 1u - x->gestures) * sizeof *x->listens);
   x->listens[x->gestures++] = new;
 }
-void mos_node_watch_size(mos_node n, void *cx, bool width, bool height) {
+void mos_node_watch_size(mos_node n, void *cx, bool width, bool height, const mos_size *knows) {
   node *x = at(n);
   if (x->watching + 1 == sizeof x->watcher / sizeof *x->watcher) wrong("too many ask for the size", n);
-  else x->watcher[++x->watching] = (watcher){.cx = cx, .width = width, .height = height};
+  else {
+    bool sized = false; // through its root from before
+    for (uint32_t i = 1; i < node_count; i++)
+      for (uint32_t w = 1; w <= nodes[i].watching; w++) sized |= nodes[i].watcher[w].cx == cx && nodes[i].watcher[w].sized;
+    x->watcher[++x->watching] = (watcher){.cx = cx, .width = width, .height = height, .knows = knows, .sized = knows && sized};
+    if (knows) x->watcher[x->watching].told = *knows;
+  }
 }
 void mos_node_claim(mos_node n, const void *gesture) {
   at(n), MOS_UNUSED(gesture);

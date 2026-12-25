@@ -22,6 +22,9 @@ const SHOWS: Fx = Fx {
     ..Fx::NONE
 };
 
+/// What an instance whose root is made or replaced knows of its own size, for `mos_node_watch_size`.
+const KNOWN_SIZE: &str = "self->has_size ? &self->size : NULL";
+
 /// Where the views in a list go.
 #[derive(Clone, Debug)]
 pub(super) struct Place {
@@ -405,7 +408,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if self.plan.uses_size && self.is_instance() {
                 let (width, height) = self.plan.sides;
                 body.line(&format!(
-                    "mos_node_watch_size(root, self, {width}, {height});"
+                    "mos_node_watch_size(root, self, {width}, {height}, {KNOWN_SIZE});"
                 ));
             }
         }
@@ -455,7 +458,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if self.plan.uses_size && self.is_instance() {
             let (width, height) = self.plan.sides;
             t.line(&format!(
-                "mos_node_watch_size({ROOT}, self, {width}, {height});"
+                "mos_node_watch_size({ROOT}, self, {width}, {height}, {KNOWN_SIZE});"
             ));
         }
     }

@@ -216,7 +216,10 @@ pub(crate) unsafe extern "C" fn mos_test_render(
             right_to_left: or(look.right_to_left, usual.right_to_left),
             theme,
             // A window of a test has a mouse, unless the test says otherwise.
-            can_hover: [look.can_hover, usual.can_hover].into_iter().find(|&can| can >= 0) != Some(0),
+            can_hover: [look.can_hover, usual.can_hover]
+                .into_iter()
+                .find(|&can| can >= 0)
+                != Some(0),
         }
     });
     let mut scene = crate::front::new_scene();
