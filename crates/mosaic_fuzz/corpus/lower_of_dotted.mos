@@ -1,12 +1,14 @@
-// Chapter 4, "Texts": the full default case conversion of Unicode makes two characters of this one. (Only the stand-in for C was wrong,
-// with which `mosaic_c` tests its runtime.)
+// Chapter 4, "Texts": the full default case conversion of Unicode makes two characters of `İ`, and `ς` of a `Σ` at the end of a word. (Only
+// the stand-in for C was wrong, with which `mosaic_c` tests its runtime.)
 
 func main() {
   let text = "qİxZ".lower()
   print("${text.count} ${json.encode(text)}")
   print("ß".upper())
+  print("${"ΣΣ0q".lower()} ${"ΟΣΟΣ. Σ ΑΣ'Α ΑΣ'".lower()}")
 }
 
 // prints "5 \"qi\u{307}xz\""
 // prints "SS"
+// prints "σς0q οσος. σ ασ'α ας'"
 // ends

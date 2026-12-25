@@ -21,14 +21,14 @@ mod pointer;
 mod tests;
 mod texts;
 
-use mosaic_abi::{NodeKind, Overflow, PropId};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextWrap};
 use mosaic_paint::IRect;
 use mosaic_text::Span;
 
 use crate::look::{color, yes};
 use crate::node::{Content, Flags};
 use crate::sheet::Group;
-use crate::text::{paragraph_style, string};
+use crate::text::{Shape, direction, paragraph_style, string};
 use crate::{Host, Key, NodeId, Point, Pointer, Scene, Str, TextInputState};
 
 pub(crate) use cells::{paint as paint_cells, selected_color};
@@ -79,6 +79,7 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
         PropId::Placeholder => new.placeholder = string(value),
         PropId::Multiline => new.multiline = yes(value),
         PropId::Secure => new.secure = yes(value),
+        PropId::TextDirection => new.direction = direction(value),
         PropId::PlaceholderColor => new.placeholder_color = color(value),
         PropId::CaretColor => new.caret_color = color(value),
         PropId::SelectionColor => new.selection_color = color(value),
@@ -91,7 +92,8 @@ pub(crate) fn update(scene: &mut Scene, ix: u32) {
     };
     let same = old.value == new.value
         && old.placeholder == new.placeholder
-        && (old.multiline, old.secure) == (new.multiline, new.secure);
+        && (old.multiline, old.secure) == (new.multiline, new.secure)
+        && old.direction == new.direction;
     new.block = std::mem::take(&mut old.block);
     new.editor = old.editor.take();
     let value = std::mem::replace(&mut new.value, std::mem::take(&mut old.value));
@@ -120,7 +122,13 @@ pub(crate) fn update_paragraph(scene: &mut Scene, ix: u32) {
     } else {
         (Overflow::Clip, 1)
     };
-    let mut style = paragraph_style(&node.inherited, overflow, lines, rtl);
+    let own = Shape {
+        overflow,
+        max_lines: lines,
+        wrap: TextWrap::Auto,
+        direction: input.direction,
+    };
+    let mut style = paragraph_style(&node.inherited, own, rtl);
     style.editable = true;
     let mut block = std::mem::take(&mut input.block);
     let shown = input.shown();

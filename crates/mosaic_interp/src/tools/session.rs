@@ -8,7 +8,7 @@ use mosaic_ir::{CellId, CompId, Program, TyId};
 use mosaic_paint::{Pixmap, Renderer, png};
 use mosaic_scene::{Called, Checks, Host, Input, Line, NodeId, Problem, Scene, Size};
 
-use super::action::Action;
+use super::action::{Action, Target};
 use super::outside::{Player, Recorder};
 use super::recording::{Recording, Step};
 use super::sample::sample;
@@ -56,7 +56,7 @@ impl Default for Setup {
             look: Look {
                 dark: false,
                 reduced_motion: false,
-                rtl: false,
+                rtl: None,
             },
             theme: None,
             tokens: Vec::new(),
@@ -318,6 +318,15 @@ impl Session {
         self.runtime.settle_now()
     }
 
+    /// Goes back to the place before, as the button of a phone or a browser does it.
+    ///
+    /// # Errors
+    /// When there is no place before, or the program stops.
+    pub(super) fn go_back(&mut self) -> Result<(), Trap> {
+        self.runtime.go_back()?;
+        self.runtime.settle_now()
+    }
+
     /// Changes what the person prefers.
     pub fn set_look(&mut self, look: Look) {
         self.setup.look = look;
@@ -345,6 +354,15 @@ impl Session {
     pub fn resize(&mut self, size: Size) {
         self.note(|| Step::Size(size));
         self.resize_now(size);
+    }
+
+    /// Changes how many device pixels there are for each px. A [recording](Self::recording) keeps the number of the start.
+    pub fn rescale(&mut self, scale: f32) {
+        if self.setup.scale != scale {
+            self.setup.scale = scale;
+            self.fit();
+            let _ = self.runtime.settle_now();
+        }
     }
 
     pub(super) fn resize_now(&mut self, size: Size) {
@@ -495,7 +513,7 @@ impl Session {
     }
 
     /// When code of the program goes on by itself. Unlike [`next`](Self::next) this isn't about what only moves on the screen.
-    pub(crate) fn next_code(&self) -> Option<f64> {
+    pub fn next_code(&self) -> Option<f64> {
         self.runtime.next_code_at()
     }
 
@@ -544,6 +562,11 @@ impl Session {
         self.runtime.lines_of(self.window, name)
     }
 
+    /// Every view that a target could mean, in the order of the screen. An action needs exactly one.
+    pub fn find(&mut self, target: &Target) -> Vec<NodeId> {
+        target.all(self.scene())
+    }
+
     /// What assistive technology sees. [`show_items`](super::show_items) makes text of it.
     pub fn items(&mut self) -> Vec<Item> {
         testing::items(self.scene())
@@ -560,6 +583,15 @@ impl Session {
         paint(self.scene(), scale)
     }
 
+    /// The same down to a height in px, for a window with nothing below it.
+    pub fn picture_down_to(&mut self, height: f32) -> Pixmap {
+        let scale = self.setup.scale;
+        let scene = self.scene();
+        let whole = scene.window_size();
+        let size = Size::new(whole.width, height.min(whole.height));
+        paint_part(scene, size, scale)
+    }
+
     /// The same as a PNG file.
     pub fn png(&mut self) -> Vec<u8> {
         png::encode(&self.picture())
@@ -568,7 +600,12 @@ impl Session {
 
 /// Paints a scene as of its last frame.
 pub(crate) fn paint(scene: &mut Scene, scale: f32) -> Pixmap {
-    let Size { width, height } = scene.window_size();
+    let size = scene.window_size();
+    paint_part(scene, size, scale)
+}
+
+/// Paints the upper left corner of a scene.
+fn paint_part(scene: &mut Scene, Size { width, height }: Size, scale: f32) -> Pixmap {
     let side = |side: f32| (side * scale).round().max(0.0) as u32;
     let mut picture = Pixmap::new(side(width), side(height));
     let area = picture.bounds();

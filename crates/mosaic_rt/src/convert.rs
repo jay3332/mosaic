@@ -218,6 +218,7 @@ pub(crate) unsafe fn icon(i: &abi::Icon) -> scene::Icon {
             path: keep(i.path),
             stroke: i.stroke as f32,
             fill_rule: fill_rule(i.fill_rule.into()),
+            mirrored: i.mirrored,
         }
     }
 }
