@@ -60,10 +60,10 @@ None.
 ## For others
 
 - Clippy says "operator precedence might not be obvious" about `crates/mosaic_ir/tests/math.rs`, line 396. That is from the shared branch and isn't changed here.
-- `local/attack-5-6-fixes` collides with this branch in `crates/mosaic_check/src/body/behind.rs`. Both change what is read behind an optional after a call.
+- **With the shared branch of 19:59 (`9cfcf4c7b`) three files collide**, which isn't resolved here. `crates/mosaic_check/src/body/behind.rs`: both sides stay, `can_change_meanwhile` from here beside `after_positions` and `if_still_there` from there. `crates/mosaic_check/src/used.rs`: `has_shaded` is called `has_begun` here, because translations are looked for with the themes, and the two fields about icons from there stay. `spec/src/generated/codes.typ`: the side of the shared branch, then generate it again.
 
 ## To go on
 
-1. Join `attack-5-6-fixes` first, which collides with nothing, then this one, and look at `body/behind.rs`.
+1. Take in the shared branch as described above, run `golden`, `certain` and `mosaic_interp --features check` again, and join.
 2. `needs.unused` takes two steps: with a function that names `clock` and doesn't use it, the `consume clock` of its component is only reported after the first fix. `unused_members` in `comps/rules/mod.rs` would have to leave out uses by `needs` that `unused_needs` in `effects.rs` reports, and the fix would have to change both places.
 3. The findings of chapters 7 and 8 that aren't in the table above and not in `attack-7-8-fixes` are open.
