@@ -150,7 +150,7 @@ A #term[handler] is the code after `on` in the arguments of a view: `on change(n
 - A handler belongs to the component where it is written. It sees the current values of that component's cells, not those from when the view was made.
 - At most one handler for an event can be in the arguments of one call.
 - A handler gives no value. The one exception is `key` (#sec("input-keys")).
-- `event change(…)` must have a handler wherever the component is used. `event change?(…)` is optional.
+- `event change(…)` must have a handler wherever the component is used. `event change?(…)` is optional. An `event click()` needs none in a call that has `href`, because the click leads there.
 
 A call of an event runs like this:
 
