@@ -1,10 +1,10 @@
 # Messages of the checker, fourth round
 
 Status: working
-Updated: 2026-12-25 06:29 UTC
+Updated: 2026-12-25 08:46 UTC
 Paths: in `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes`, `src/unused.rs`, `src/circles.rs`, `src/unheard.rs` (new), `src/problems` (new), `tests/cases` and `tests/certain.*`; `crates/mosaic_syntax/src/parser` and `src/format`; `crates/mosaic_tools/src/fix.rs` and `src/fix`; in `crates/mosaic_base` how messages are written for people; the lines about patterns in `language.md` and chapter 5; the rules of new codes in `spec/src/chapters`
 
-On [the third machine](machine-3.md), from the state of [`messages-3`](messages-3.md), with the shared branch of 05:54 UTC (`b5afeb9b`) in it. The numbers are those of [`site`](site.md) and [`ports-4`](ports-4.md).
+On [the third machine](machine-3.md), from the state of [`messages-3`](messages-3.md), with the shared branch of 08:19 UTC (`8d041192`) in it. The numbers are those of [`site`](site.md) and [`ports-4`](ports-4.md).
 
 ## Done
 
@@ -13,7 +13,7 @@ Tried with small programs, and each has a case in `crates/mosaic_check/tests/cas
 | | What it says now | Where |
 | --- | --- | --- |
 | 48 | `names += ["Ana"]` gets the certain fix `names.push("Ana")`, and a list `names.append(more)` | `body/operands.rs` |
-| 49, a part | See below | `src/problems` |
+| 49 | See below | `src/problems` |
 | 50 | A service in a `mutating` function: no fix, and the way out in words | `body/names.rs`, `not_consumed` |
 | 51 | `TestRandom` has its members already | |
 | 52 | `.wifi` without a type names the type that has it, as a proposal if there is one, or lists them | `with_type_before` |
@@ -27,7 +27,7 @@ Tried with small programs, and each has a case in `crates/mosaic_check/tests/cas
 | 159 | `text.chars.all(…)` says that `chars` is a function, with the certain fix `()` | `lacks_call` |
 | 160 | `int.from(ms)` for an `int64` gets `ms.to_int()` | `instead_of_from` |
 | 162 | The shared branch had it already | `body/optional.rs` |
-| 163 | `min(a, b, c, d)` gets `[a, b, c, d].min()`, and `width: min(560px, 90%)` gets `width: 90%, max_width: 560px` | `of_several`, `limit_of_size` |
+| 163 | `width: min(560px, 90%)` gets `width: 90%, max_width: 560px`. The fix for `min(a, b, c, d)` is that of the shared branch, and mine is out again | `limit_of_size` |
 | 164 | "here it is written as" only names what the component has, and `items` leads to `rows` for a `Table` | `body/view/args.rs`, `suggest` |
 | 169 | A warning for an event in a `defer` of a `mount` or in `on disappear`, which nobody hears: `event.unheard` (new) | `src/unheard.rs` |
 | L 33 | `use if c { A } else { B }` says that `use` has no condition, with `when c { use A }, when !c { use B }` | `parser/foreign/uses.rs` |
@@ -48,26 +48,19 @@ Tried with small programs, and each has a case in `crates/mosaic_check/tests/cas
 - `access.small_view` (new, a warning): a view of one's own with `on click` that is always too small. Nothing sticks out of it, and nothing around it takes the click
 - `access.in_picture` (new, a warning): a control inside of `role: .image`. It finds one in `examples/apps/stack`
 - `layout.no_size` (new, a warning): a `Divider` with the length 0, such as a horizontal one in a `Row`
+- `access.focus_ring` (new, a warning): a view that can be pressed, or a control of the library, whose `focus_ring` is always `.clear`, and nothing in it, around it or in what uses it changes with the focus. A view that is only `focusable` is left out: an editor or a board of a game often shows by what is in it where the keys go (`examples/ports/jless`, `examples/ports/drawing_board`)
+- `access.contrast` (new, a warning): a text whose color or background is written out, and which can't be read in any theme. It needs 3, or 4.5 if its font is written out and small. The proposal is the nearest color that can be read. What the tokens of a theme are next to each other stays with `theme.contrast`
+- `access.no_effect` (new, a warning, L 45): a `label` inside of a control that is called by its texts, and `value_text` on a `TextInput`
 
-Beside these, outdated cases of the shared branch are corrected: `components` (*a view without the value …*, *a state that is given like a property*, *a name that is made twice …*), `events` (*events that are given like properties*), `gestures_more` (*using gestures*), `members` (*functions that are called like members*, *members of a number, on a length*), `optional` (*a test with `none` …*), `state` (*a state that is changed as elsewhere*, *… with a function of its value*), `style` (*tokens for values that the theme has*), `tests` (*missing and wrong arguments*) and `vectors` (*Assignments*). Two of them had a mistake behind them: the proposal `let selected = selected else { return }` where `selected` is assigned afterwards, and the missing note about vectors for `+=`.
+
+`examples/apps/stack` had its button inside of a picture, and has it in a group now. `examples/ports/jless` and all others have no finding.
 
 ## To go on
 
-- 49: `focus_ring: .clear` where nothing else shows the focus, and the contrast of colors that are written out on one view. The plan: `src/problems/rings.rs` and `src/problems/contrast.rs`, with what `around.rs` knows; `themes::contrast::nearest` gives the better color
-- L 43 (`mosaic explain turn.endless`, and the message names the step and the view; `crates/mosaic_interp/src/trap.rs`) and L 45 (warnings for `label` inside of a button, `value_text` on a field for text, and `theme:` on a view)
+Nothing is half done. From the list, this isn't begun:
+
+- L 43: `mosaic explain turn.endless`, and the message names the step and the view (`crates/mosaic_interp/src/trap.rs`, `crates/mosaic_rt/src/turns.rs` and `test_host.rs`). Most other codes with which a program stops, such as `int.overflow` and `list.index`, have no text for `mosaic explain` either; `spec/diagnostics.py` lists them
+- L 45, the rest: `href: "#part"` as additions 21 decides it needs the runtimes first. Until then, `link.nowhere` says that such a link leads nowhere. `theme:` on a view does something by chapter 10, so there is no warning
 - 56, the rest: whether what `layout.cyclic` proposes still leads into another mistake
-- L 58 and the units `b` and `0b` wait for `background`
+- L 58: `size / 1b` and `0b` work on the shared branch now. `data.size: ByteSize` isn't in the library yet, so `data.count > 10mb` only gets "`>` can't compare an `int` with a `ByteSize`". The message can propose `data.size` once it is there
 
-## How it was tested
-
-On the third machine (4 cores, 16 GB), while a fuzzer round ran beside it, each test with 2 jobs. Compared with the shared branch at `8d7abc7e` in a folder and with a build folder of its own.
-
-## Questions
-
-1. In a program whose `app` names `terminal` among its `targets`, a control of 16px is high enough for `access.small_target`, because that is one line there. Without this, `examples/ports/jless` has an error now that the checker looks for it. Is that right? The rule in chapter 16 says so.
-
-## For others
-
-- `style.txt`, *what nobody can use needs no label*: `Box(inert: true) { Box(on click => …) }` gets `access.no_label` for the inner view, on the shared branch, too. `comps/rules/labels.rs` only looks whether the view itself is inert, and not what is around it. The expected output is right, so it stays red
-- `whole`: `src/unused.rs` has a new part for packages without an `app`, `kept_for_nothing`. What the board says about services that are consumed and about tests, previews and `explore` belongs next to it
-- `crates/mosaic_check/src/themes/check.rs` calls `problems` with the values of all themes, at the end of `evaluate_themes`
