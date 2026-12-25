@@ -1890,3 +1890,42 @@ component App {
 }
 3:3 error syntax.jsx at `<Button data-id="3" disabled>y</Button>`: views are written `Name(argument: value) { … }`, not as tags
     fix (Likely): write it as views
+
+=== result types and keywords in functions without a name
+const a = (x: int) -> int => x + 1
+const b = (x: int): int => x + 1
+const c = (in: int) => in * 2
+const d = [(a): b => c]
+---
+1:20 error syntax.lambda at `-> int`: the result type of a function without a name comes from its body, and isn't written
+    fix (Likely): remove it
+2:19 error syntax.lambda at `: int`: the result type of a function without a name comes from its body, and isn't written
+    fix (Likely): remove it
+3:12 error syntax.reserved at `in`: `in` is a keyword and can't be a name
+    fix (Likely): write `in_`
+
+=== an arrow that touches the parameters, and what else looks like something
+const add = (a: int, b: int)->a + b
+const one = ()->1
+const two = (a, b)->a
+const three = f(a)->b
+struct Box { align: ("start" | "end") a: () }
+---
+1:29 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+2:15 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+3:19 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+4:19 error syntax.operator at `->`: members are read with `.`, not `->`
+    fix (Certain): write `.`
+5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`
+5:42 error syntax.type at `()`: the type of nothing is `void`, not `()`
+    fix (Certain): write `void`
+---
+const add = (a: int, b: int)=>a + b
+const one = ()=>1
+const two = (a, b)=>a
+const three = f(a).b
+struct Box { align: ("start" | "end") a: void }
+5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`

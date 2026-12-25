@@ -325,6 +325,7 @@ fn is_used_as_name(before: Token, word: Token, after: Token) -> bool {
     let wants_value = matches!(
         before.kind,
         T::LParen
+            || word.kind == T::In && !word.newline_before && goes_on
             | T::LBracket
             | T::Comma
             | T::Colon
