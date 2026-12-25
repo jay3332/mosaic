@@ -43,6 +43,16 @@ pub(crate) struct Module<'a> {
     pub def: DefinitionId,
 }
 
+impl Module<'_> {
+    /// The function with a name.
+    pub fn func(&self, name: Symbol) -> Option<FuncId> {
+        match self.names.get(&name)?.def {
+            Def::Func(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 /// A name that an import binds.
 pub(crate) struct Imported {
     pub name: Symbol,

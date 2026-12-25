@@ -15,6 +15,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::lang::APART;
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -437,7 +438,7 @@ impl<'a> Checker<'a> {
         let json = sym().json;
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let module = &self.modules[id];
-            if !module.is_std {
+            if !module.is_std || APART.contains(&module.path.as_str()) {
                 continue;
             }
             let is_json = module.path == "core.json";
