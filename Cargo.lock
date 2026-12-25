@@ -414,6 +414,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_shader",
 ]
 
 [[package]]
@@ -535,7 +536,9 @@ dependencies = [
  "mosaic_ir",
  "mosaic_layout",
  "mosaic_locale",
+ "mosaic_paint",
  "mosaic_scene",
+ "mosaic_shader",
  "mosaic_syntax",
 ]
 
@@ -664,6 +667,7 @@ dependencies = [
  "jni",
  "libc",
  "mosaic_abi",
+ "mosaic_gpu",
  "mosaic_image",
  "mosaic_ir",
  "mosaic_locale",

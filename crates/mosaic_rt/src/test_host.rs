@@ -14,7 +14,7 @@ use crate::core::{mos_settle, mos_wake, mos_wake_at};
 use crate::events::offer;
 use crate::host::{Program, events_of, turn_is_over};
 use crate::nodes::Number;
-use crate::ops::{self, Answer};
+use crate::ops::{self, Answer, FrameWait};
 use crate::runtime::{self, Main, Runtime, Window, at_work, with};
 use crate::services;
 use crate::services::clock::Fake;
@@ -379,6 +379,9 @@ unsafe extern "C" fn fake_send_all(node: Number, event: u32, data: *const c_void
     }
 }
 
+/// From one frame to the next, as in `fake_scene.c`.
+const FRAME_TIME: f64 = 16.0;
+
 /// Lets time pass.
 #[unsafe(no_mangle)]
 extern "C" fn fake_wait(ms: f64) {
@@ -394,12 +397,31 @@ extern "C" fn fake_wait(ms: f64) {
             services::refuse(&wish);
         }
         turns::arrivals();
-        let frames = with(|rt| std::mem::take(&mut rt.ops.frames));
+        // SAFETY: only one thread.
+        let now = unsafe { fake_time };
+        let frames = with(|rt| {
+            let (due, rest) = std::mem::take(&mut rt.ops.frames)
+                .into_iter()
+                .partition(|wait| wait.since + FRAME_TIME <= now);
+            rt.ops.frames = rest;
+            let due: Vec<FrameWait> = due;
+            due
+        });
+        let some_came = !frames.is_empty();
         for wait in frames {
-            ops::finish(wait.ticket, &Answer::Frame(16.0));
+            ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
         }
+        if some_came {
+            fake_layout();
+            continue;
+        }
+        let frame = with(|rt| {
+            let waits = rt.ops.frames.iter();
+            waits.map(|wait| wait.since + FRAME_TIME).reduce(f64::min)
+        });
         // SAFETY: only looks.
         let next = unsafe { mos_wake_at() };
+        let next = frame.map_or(next, |frame| frame.min(next));
         if next > until || next.is_nan() {
             break;
         }

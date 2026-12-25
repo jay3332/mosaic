@@ -280,6 +280,48 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("optimize", "Optimize"),
 ];
 
+/// What a setting of an app does, or an argument of one of its windows.
+pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
+    let about = match (name, is_window) {
+        ("title", true) => "What the window is called. Without it, this is the `title` of the app.",
+        ("width", true) => "How wide the window is when it opens.",
+        ("height", true) => "How high the window is when it opens.",
+        ("min_width", true) => "People can't make the window narrower than this.",
+        ("min_height", true) => "People can't make the window lower than this.",
+        (_, true) => return None,
+        ("id", _) => {
+            "The name that no other app in the world has, such as `com.example.notes`. Systems know the app by it."
+        }
+        ("title", _) => "What people call the app.",
+        ("version", _) => "The version that people see.",
+        ("icon", _) => "The path of the picture for the app.",
+        ("theme", _) => "How the app looks. It is also for the dark if there is no `dark_theme`.",
+        ("dark_theme", _) => "How the app looks where people want it dark.",
+        ("terminal_theme", _) => "How the app looks in a terminal.",
+        ("terminal_dark_theme", _) => {
+            "How the app looks in a terminal with a dark background. Without it, this is `terminal_theme`."
+        }
+        ("fidelity", _) => {
+            "How alike the app has to be everywhere: `.native` follows each platform, `.balanced` has the same theme and \
+             layout, and `.exact` has the same pixels."
+        }
+        ("optimize", _) => {
+            "What a build for people is best at: `.balanced`, `.speed`, `.size` or `.memory`."
+        }
+        _ => return None,
+    };
+    Some(about)
+}
+
+/// The type of a setting of an app, or of an argument of one of its windows.
+pub fn type_of_setting(name: &str, is_window: bool) -> Option<&'static str> {
+    let list = match is_window {
+        true => fixed(Fixed::WindowArgument),
+        false => SETTINGS,
+    };
+    list.iter().find(|(n, _)| *n == name).map(|(_, ty)| *ty)
+}
+
 /// Names that only mean something in one place, with their type or what they are.
 pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
     match of {
