@@ -249,7 +249,6 @@ const nothing = claim()
 >>   note: a `gesture` has handlers that can, and `use` attaches it to a view
 >> gesture.claim 5:17 `claim`: `claim` takes a press for a gesture, and this isn't in one
 >>   note: a `gesture` has handlers that can, and `use` attaches it to a view
->> type.void 5:17 `claim()`: `claim` doesn't give a value
 
 ## claim without a call
 gesture Hold(items: List<int>) {
