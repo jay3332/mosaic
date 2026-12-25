@@ -1,6 +1,7 @@
 //! What graphics cards have in common.
 
 use std::num::NonZeroU32;
+use std::rc::Rc;
 
 use crate::Shader;
 
@@ -31,7 +32,7 @@ pub(crate) struct Answer {
     /// The least position of an item that stopped.
     pub stopped: Option<usize>,
     /// What was read. If an item stopped, the word that says why.
-    pub words: Vec<u32>,
+    pub words: Rc<[u32]>,
     /// How long the card worked on it, in nanoseconds, if it knows.
     pub time: Option<f64>,
 }

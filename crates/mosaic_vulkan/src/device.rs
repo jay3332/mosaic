@@ -17,6 +17,10 @@ mod tests;
 /// says so (12 µs with the driver of NVIDIA).
 const AWAKE: Duration = Duration::from_micros(100);
 
+/// How much of the time between two questions counts at most. A program that was stopped for a while hasn't waited for the card, and a processor that
+/// imitates one was perhaps stopped, too.
+const MOST: Duration = Duration::from_secs(1);
+
 /// Commands that are started together.
 struct Batch {
     pool: vk::CommandPool,
@@ -31,16 +35,15 @@ struct Batch {
 /// [`vk`](Shared::vk) have to be destroyed before, after [`finish`](Self::finish).
 pub struct Device {
     shared: Arc<Shared>,
-    /// The kind of its queue.
-    kind: u32,
     memory: Memory,
     /// What is collected for the next submission.
     open: Option<Batch>,
     /// What was submitted and isn't known to be done, in order. The last one has the number `submitted`.
     running: VecDeque<Batch>,
     submitted: u64,
-    /// When somebody asked for the oldest of these for the first time.
+    /// When somebody asked for the oldest of these the last time, and how long all have waited for it.
     asked: Option<Instant>,
+    waited: Duration,
     /// How long it may take. After that the card counts as lost, because some drivers never say so.
     patience: Duration,
     /// For later submissions.
@@ -61,32 +64,29 @@ impl Deref for Device {
 }
 
 impl Device {
-    /// Opens a card for a kind of queue that [`Card::queue`] has found for painting or for kernels.
+    /// Opens a card for painting ([`vk::QUEUE_GRAPHICS_BIT`]) or for kernels ([`vk::QUEUE_COMPUTE_BIT`]), if nobody else in this program has done it.
     ///
     /// # Errors
-    /// If the driver doesn't want to.
-    pub fn open(card: &Card, kind: u32) -> Result<Self, Error> {
+    /// If the card can't do that, or the driver doesn't want to.
+    pub fn open(card: &Card, work: u32) -> Result<Self, Error> {
         static OPEN: Open = Mutex::new(Vec::new());
-        Self::new(Shared::open(&OPEN, card)?, kind)
+        Shared::open(&OPEN, card, work).map(Self::new)
     }
 
-    fn new(shared: Arc<Shared>, kind: u32) -> Result<Self, Error> {
-        if shared.queue(kind).is_none() {
-            return Err(Error::Refused("the card isn't used with this queue".into()));
-        }
+    fn new(shared: Arc<Shared>) -> Self {
         let card = &shared.card;
-        Ok(Self {
+        Self {
             memory: Memory::new(card.memory, card.most_memory),
             shared,
-            kind,
             open: None,
             running: VecDeque::new(),
             submitted: 0,
             asked: None,
+            waited: Duration::ZERO,
             patience: Duration::from_secs(10),
             idle: Vec::new(),
             freed: VecDeque::new(),
-        })
+        }
     }
 
     /// Makes a buffer with so many bytes. What is in it at first can be anything.
@@ -230,7 +230,7 @@ impl Device {
     /// If the card is lost. It also counts as lost if this fails for another reason, because what was collected is gone.
     pub fn submit(&mut self) -> Result<u64, Error> {
         let commands = self.commands()?;
-        let (Some(batch), Some(queue)) = (self.open.take(), self.shared.queue(self.kind)) else {
+        let Some(batch) = self.open.take() else {
             return Err(Error::Refused("there are no commands".into()));
         };
         let info = vk::SubmitInfo {
@@ -238,6 +238,7 @@ impl Device {
             p_command_buffers: &raw const commands,
             ..Default::default()
         };
+        let queue = self.shared.queue();
         // SAFETY: the card is done with this fence, and everything that the structure points to lives until the call returns.
         let started = unsafe {
             Error::check((self.vk.vkEndCommandBuffer)(commands))
@@ -278,11 +279,8 @@ impl Device {
         let start = Instant::now();
         while self.done() < number.min(self.submitted) {
             self.check()?;
-            if start.elapsed() < AWAKE {
-                self.ask(Duration::ZERO)?;
-            } else if !self.ask(self.patience)? {
-                return self.silent();
-            }
+            let sleeps = start.elapsed() >= AWAKE;
+            self.ask(if sleeps { MOST } else { Duration::ZERO })?;
         }
         self.clean();
         Ok(())
@@ -293,13 +291,6 @@ impl Device {
         self.check()?;
         while self.ask(Duration::ZERO)? {}
         self.clean();
-        if self.running.is_empty() {
-            return Ok(());
-        }
-        let asked = self.asked.get_or_insert_with(Instant::now);
-        if asked.elapsed() > self.patience {
-            return self.silent();
-        }
         Ok(())
     }
 
@@ -312,18 +303,19 @@ impl Device {
         // SAFETY: the fence belongs to something that was submitted.
         let result =
             unsafe { (self.vk.vkWaitForFences)(self.handle, 1, fence, 1, wait.as_nanos() as u64) };
-        if self.note(Error::check(result))? == vk::TIMEOUT {
-            return Ok(false);
+        if self.note(Error::check(result))? != vk::TIMEOUT {
+            self.idle.extend(self.running.pop_front());
+            (self.asked, self.waited) = (None, Duration::ZERO);
+            return Ok(true);
         }
-        self.idle.extend(self.running.pop_front());
-        self.asked = None;
-        Ok(true)
-    }
-
-    /// Gives up a card that says nothing.
-    fn silent(&mut self) -> Result<(), Error> {
-        let why = "the graphics card doesn't answer any more";
-        self.note(Err(Error::Lost(why.into())))
+        let now = Instant::now();
+        let before = self.asked.replace(now).unwrap_or(now);
+        self.waited += (now - before).min(MOST);
+        if self.waited > self.patience {
+            let why = "the graphics card doesn't answer any more";
+            return self.note(Err(Error::Lost(why.into())));
+        }
+        Ok(false)
     }
 
     /// Waits for everything, and says whether what was made with this device can be destroyed now. If the card is lost, nobody knows what it still

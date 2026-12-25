@@ -679,7 +679,7 @@ impl Compute {
             match answer {
                 Ok(Some(answer)) => {
                     node.state.borrow_mut().reading = None;
-                    node.arrive(answer.words.into());
+                    node.arrive(answer.words);
                 }
                 Ok(None) => {
                     if !wait {

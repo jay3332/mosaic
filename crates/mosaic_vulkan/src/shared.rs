@@ -7,8 +7,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use crate::card::{FLOAT_CONTROLS, Instance};
 use crate::{Card, Error, vk};
 
-/// A card that is open. All devices of a program for this card share it, because opening one takes a tenth of a second, and because the card of
-/// NVIDIA needs 75 µs to go from the work of one to that of another. Between two kinds of queues of the same one it needs nothing.
+/// A card that is open for painting, or for kernels. Everybody in a program who does the same shares it, because opening one takes a tenth of a
+/// second, and because a card needs 85 µs to go from the work of one to that of another (measured with NVIDIA).
+///
+/// Painting and kernels don't share. Then a picture doesn't wait for kernels on cards that have only one queue, and a kernel that hangs leaves the
+/// windows alone.
 pub struct Shared {
     /// The functions of Vulkan for it.
     pub vk: vk::OfDevice,
@@ -16,13 +19,17 @@ pub struct Shared {
     pub handle: vk::Device,
     /// The card.
     pub card: Card,
-    /// One queue for painting and one for kernels, with their kinds. It is the same one if the card has no kind that only computes.
-    queues: Vec<(u32, Mutex<vk::Queue>)>,
+    /// What it is for.
+    work: u32,
+    /// The kind of its queue.
+    pub kind: u32,
+    /// Only one thread can use it at a time.
+    queue: Mutex<vk::Queue>,
     /// Why nothing works any more.
     lost: OnceLock<String>,
 }
 
-// SAFETY: every thread can use these functions with the device at the same time. Queues are the exception, and have locks.
+// SAFETY: every thread can use these functions with the device at the same time. The queue is the exception, and has a lock.
 unsafe impl Send for Shared {}
 // SAFETY: as above.
 unsafe impl Sync for Shared {}
@@ -31,35 +38,33 @@ unsafe impl Sync for Shared {}
 pub(crate) type Open = Mutex<Vec<Weak<Shared>>>;
 
 impl Shared {
-    /// Opens a card, or finds it among those that are open and work. It is closed when nobody uses it any more.
-    pub(crate) fn open(open: &Open, card: &Card) -> Result<Arc<Self>, Error> {
+    /// Opens a card for some work, or finds it among those that are open and not lost. It is closed when nobody uses it any more.
+    pub(crate) fn open(open: &Open, card: &Card, work: u32) -> Result<Arc<Self>, Error> {
         // Others that want the same card wait here until it is open.
         let mut open = open.lock().unwrap_or_else(PoisonError::into_inner);
         open.retain(|shared| shared.strong_count() > 0);
         let mut there = open.iter().filter_map(Weak::upgrade);
-        let there = there.find(|it| it.card.handle == card.handle && it.lost.get().is_none());
-        if let Some(shared) = there {
+        let is_same = |it: &Arc<Self>| it.card.handle == card.handle && it.work == work;
+        if let Some(shared) = there.find(|it| is_same(it) && it.check().is_ok()) {
             return Ok(shared);
         }
-        let new = Arc::new(Self::new(card)?);
+        let new = Arc::new(Self::new(card, work)?);
         open.push(Arc::downgrade(&new));
         Ok(new)
     }
 
-    /// Opens a card.
-    pub(crate) fn new(card: &Card) -> Result<Self, Error> {
+    /// Opens a card for some work.
+    pub(crate) fn new(card: &Card, work: u32) -> Result<Self, Error> {
         let instance = Instance::get().map_err(Error::Refused)?;
-        let kinds = [vk::QUEUE_GRAPHICS_BIT, vk::QUEUE_COMPUTE_BIT];
-        let mut kinds: Vec<u32> = kinds.iter().filter_map(|work| card.queue(*work)).collect();
-        kinds.dedup();
+        let kind = card.queue(work);
+        let kind = kind.ok_or_else(|| Error::Refused("the card has no queue for this".into()))?;
         let priority = 1.0;
-        let queues = kinds.iter().map(|&kind| vk::DeviceQueueCreateInfo {
+        let queues = vk::DeviceQueueCreateInfo {
             queue_family_index: kind,
             queue_count: 1,
             p_queue_priorities: &raw const priority,
             ..Default::default()
-        });
-        let queues: Vec<_> = queues.collect();
+        };
         let mut extensions: Vec<*const c_char> = Vec::new();
         if card.version < (1, 2) && card.has(FLOAT_CONTROLS) {
             extensions.push(FLOAT_CONTROLS.as_ptr());
@@ -70,8 +75,8 @@ impl Shared {
             ..Default::default()
         };
         let info = vk::DeviceCreateInfo {
-            queue_create_info_count: queues.len() as u32,
-            p_queue_create_infos: queues.as_ptr(),
+            queue_create_info_count: 1,
+            p_queue_create_infos: &raw const queues,
             enabled_extension_count: extensions.len() as u32,
             pp_enabled_extension_names: extensions.as_ptr(),
             p_enabled_features: &raw const features,
@@ -89,25 +94,23 @@ impl Shared {
         };
         // Such a driver doesn't even have the function that would destroy the device.
         let vk = vk.map_err(Error::Refused)?;
-        let queues = kinds.iter().map(|&kind| {
-            let mut queue = vk::Queue::NULL;
-            // SAFETY: the device was made with this queue.
-            unsafe { (vk.vkGetDeviceQueue)(handle, kind, 0, &raw mut queue) };
-            (kind, Mutex::new(queue))
-        });
+        let mut queue = vk::Queue::NULL;
+        // SAFETY: the device was made with this queue.
+        unsafe { (vk.vkGetDeviceQueue)(handle, kind, 0, &raw mut queue) };
         Ok(Self {
-            queues: queues.collect(),
             vk,
             handle,
             card: card.clone(),
+            work,
+            kind,
+            queue: Mutex::new(queue),
             lost: OnceLock::new(),
         })
     }
 
-    /// The queue of a kind. Others who want it wait as long as somebody has it.
-    pub fn queue(&self, kind: u32) -> Option<MutexGuard<'_, vk::Queue>> {
-        let (_, queue) = self.queues.iter().find(|(it, _)| *it == kind)?;
-        Some(queue.lock().unwrap_or_else(PoisonError::into_inner))
+    /// Its queue. Others who want it wait as long as somebody has it.
+    pub fn queue(&self) -> MutexGuard<'_, vk::Queue> {
+        self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether everything still works.

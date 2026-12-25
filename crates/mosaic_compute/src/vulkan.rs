@@ -3,8 +3,8 @@
 //! Every piece of work is a submission of its own: what was written before, and the kernel.
 
 use std::ptr::null;
+use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
 use mosaic_vulkan::{Buffer as Memory, Card as Found, Device, Error, Place, vk};
@@ -152,11 +152,11 @@ fn bytes(words: &[u32]) -> &[u8] {
 ///
 /// # Safety
 /// It must be so.
-unsafe fn words(memory: &Memory, at: usize, count: usize) -> Vec<u32> {
+unsafe fn words(memory: &Memory, at: usize, count: usize) -> Rc<[u32]> {
     // SAFETY: the caller promises that nobody writes, and any bytes are a word.
     let (before, words, _) = unsafe { memory.bytes()[at..at + count * 4].align_to::<u32>() };
     assert!(before.is_empty(), "memory begins at a multiple of 4 bytes");
-    words.to_vec()
+    words.into()
 }
 
 /// What comes later waits for what kernels and copies have written before.
@@ -238,7 +238,7 @@ impl Vulkan {
     fn open(card: &Found, queue: u32) -> Result<Self, Error> {
         let (major, minor) = card.version;
         let mut all = Self {
-            device: Device::open(card, queue)?,
+            device: Device::open(card, vk::QUEUE_COMPUTE_BIT)?,
             name: format!("{}, Vulkan {major}.{minor}", card.name),
             latency: f64::INFINITY,
             limits: Limits::of(card, queue),
@@ -706,15 +706,12 @@ impl Drop for Vulkan {
 }
 
 /// A card that is being opened on another thread, because that takes more than a tenth of a second.
-struct Opening {
-    result: Receiver<Result<Vulkan, String>>,
-    thread: Option<JoinHandle<()>>,
-}
+struct Opening(Option<JoinHandle<Result<Vulkan, String>>>);
 
 impl Drop for Opening {
     fn drop(&mut self) {
         // Drivers don't like it if the program ends while they work.
-        if let Some(thread) = self.thread.take() {
+        if let Some(thread) = self.0.take() {
             let _ = thread.join();
         }
     }
@@ -722,32 +719,23 @@ impl Drop for Opening {
 
 /// Opens the first card that may be used when this is called for the first time, and gives it when it is ready.
 pub(crate) fn connect(may_use: Choice) -> impl FnMut() -> Result<Option<Vulkan>, String> {
-    let mut opening: Option<Opening> = None;
+    let mut opening = Opening(None);
     move || {
-        let Some(open) = &opening else {
-            let (sender, result) = channel();
+        if let Some(thread) = opening.0.take_if(|thread| thread.is_finished()) {
+            let result = thread.join();
+            return result
+                .map_err(|_| "the graphics card can't be opened")?
+                .map(Some);
+        }
+        if opening.0.is_none() {
             let choice = may_use.clone();
             let thread = std::thread::Builder::new().name("kernels".into());
-            let thread = thread.spawn(move || {
-                // Nobody waits for it if the program doesn't compute any more.
-                let _ = sender.send(Vulkan::new(&choice));
-            });
-            let Ok(thread) = thread else {
+            let Ok(thread) = thread.spawn(move || Vulkan::new(&choice)) else {
                 return Vulkan::new(&may_use).map(Some);
             };
-            opening = Some(Opening {
-                result,
-                thread: Some(thread),
-            });
-            return Ok(None);
-        };
-        let result = match open.result.try_recv() {
-            Err(TryRecvError::Empty) => return Ok(None),
-            Err(TryRecvError::Disconnected) => Err("the graphics card can't be opened".into()),
-            Ok(result) => result.map(Some),
-        };
-        opening = None;
-        result
+            opening.0 = Some(thread);
+        }
+        Ok(None)
     }
 }
 

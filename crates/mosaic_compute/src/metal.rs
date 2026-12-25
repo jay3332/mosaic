@@ -296,7 +296,7 @@ impl Card for Metal {
                     if at != u32::MAX as usize {
                         answer.stopped = Some(at);
                         let why = out.contents().cast::<u32>().add(at * words).read();
-                        answer.words.push(why);
+                        answer.words = [why].into();
                     }
                     let time = commands.GPUEndTime() - commands.GPUStartTime();
                     answer.time = (time > 0.0).then_some(time * 1e9);
@@ -309,7 +309,7 @@ impl Card for Metal {
                 // SAFETY: the buffer has so many words, and everything that writes to it is done.
                 answer.words = unsafe {
                     let from = memory.buffer.contents().cast::<u32>().as_ptr();
-                    std::slice::from_raw_parts(from, memory.size).to_vec()
+                    std::slice::from_raw_parts(from, memory.size).into()
                 };
             }
             None => {}

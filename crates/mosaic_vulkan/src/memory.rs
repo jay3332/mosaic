@@ -20,7 +20,8 @@ const USAGE: u32 = vk::BUFFER_USAGE_TRANSFER_SRC_BIT
 /// Where memory is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
-    /// Where the card is fastest. The processor often can't reach it.
+    /// Where the card is fastest. The processor only reaches it if it reaches all memory of the card: then lists get there without a copy, for which
+    /// 40 MB need 2.3 ms instead of 3.5, and memory for them is there after 1 ms instead of 14 to 25.
     Card,
     /// Where the card is as fast, and the processor writes and reads a few numbers. Cards may have little of it, and some have none: then it is like
     /// [`ToCard`](Self::ToCard).
@@ -184,7 +185,11 @@ impl Memory {
             let mut all = kinds.iter().enumerate();
             all.position(|(i, kind)| allowed & 1 << i != 0 && kind.property_flags & wish == wish)
         };
-        wishes.into_iter().find_map(find).map(|i| i as u32)
+        let best = wishes.into_iter().find_map(find)?;
+        // Cards of which the processor reaches only a part have another heap for that.
+        let same = |i: &usize| kinds[*i].heap_index == kinds[best].heap_index;
+        let reached = find(reachable | vk::MEMORY_PROPERTY_DEVICE_LOCAL_BIT).filter(same);
+        Some(reached.filter(|_| place == Place::Card).unwrap_or(best) as u32)
     }
 
     /// Finds a part that nobody has, and where it is mapped, or null.

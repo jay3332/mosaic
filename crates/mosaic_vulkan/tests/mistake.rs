@@ -9,8 +9,7 @@ fn the_validation_layer_sees_mistakes() {
         eprintln!("not tested: there is no card, or no validation layer");
         return;
     };
-    let queue = card.queue(vk::QUEUE_COMPUTE_BIT).unwrap();
-    let mut device = Device::open(card, queue).unwrap();
+    let mut device = Device::open(card, vk::QUEUE_COMPUTE_BIT).unwrap();
     let mut buffer = || device.buffer(100, Place::Card).unwrap();
     let (from, to) = (buffer(), buffer());
     let commands = device.commands().unwrap();

@@ -1,15 +1,15 @@
 //! Graphics cards through Vulkan, for `mosaic_gpu` and `mosaic_compute`: what painting and kernels have in common.
 //!
 //! [`Card::all`] finds the cards. The library of Vulkan is only loaded then, so a program also starts where there is none. A [`Device`] is a way to
-//! use a card: it has memory, collects commands and starts them. All devices for a card share what is open: [`Shared`]. What is made of them is the
-//! matter of others, with the functions in [`vk`].
+//! use a card: it has memory, collects commands and starts them. Those that do the same with a card share what is open: [`Shared`]. What is made of
+//! them is the matter of others, with the functions in [`vk`].
 //!
 //! ```no_run
 //! use mosaic_vulkan::{Card, Device, Place, vk};
 //!
 //! let cards = Card::all().unwrap();
 //! let card = cards.iter().find(|card| !card.is_software).unwrap();
-//! let mut device = Device::open(card, card.queue(vk::QUEUE_COMPUTE_BIT).unwrap()).unwrap();
+//! let mut device = Device::open(card, vk::QUEUE_COMPUTE_BIT).unwrap();
 //! let list = device.buffer(1000, Place::Card).unwrap();
 //! let commands = device.commands().unwrap();
 //! // SAFETY: the commands are being collected, and the list is as long as this.

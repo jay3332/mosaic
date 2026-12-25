@@ -181,7 +181,7 @@ impl Card for Web {
                 unsafe { mc_take(words.as_mut_ptr()) };
                 Ok(Some(Answer {
                     stopped: (stopped >= 0.0).then_some(stopped as usize),
-                    words,
+                    words: words.into(),
                     time: (time > 0.0).then_some(time),
                 }))
             }

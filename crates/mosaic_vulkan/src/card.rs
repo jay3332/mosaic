@@ -219,8 +219,8 @@ impl Card {
         })
     }
 
-    /// The first kind of queue that can do all of this, for [`Device::open`](crate::Device::open). One that can do nothing else goes first, because
-    /// others then don't wait for it.
+    /// The first kind of queue that can do all of this, which [`Device::open`](crate::Device::open) takes. One that can do nothing else goes first,
+    /// because others then don't wait for it.
     pub fn queue(&self, work: u32) -> Option<u32> {
         let able = |flags: u32| flags & work == work;
         let others = vk::QUEUE_GRAPHICS_BIT | vk::QUEUE_COMPUTE_BIT;

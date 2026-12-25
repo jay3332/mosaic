@@ -5,6 +5,7 @@
 
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::null;
+use std::rc::Rc;
 
 use crate::card::{Answer, Buffer, Card, Program, Run, Slots, Ticket, Trouble};
 use crate::{Shader, clock};
@@ -355,7 +356,7 @@ impl OpenGl {
     }
 
     /// Reads words of a buffer that nothing writes to any more.
-    fn copy(&self, name: Name, first: usize, count: usize) -> Result<Vec<u32>, Trouble> {
+    fn copy(&self, name: Name, first: usize, count: usize) -> Result<Rc<[u32]>, Trouble> {
         self.with_buffer(name, |gl| {
             // SAFETY: the buffer has these words, and stays mapped while they are copied.
             unsafe {
@@ -368,7 +369,7 @@ impl OpenGl {
                 if from.is_null() {
                     return Err(Trouble::Lost("the graphics card gives nothing back".into()));
                 }
-                let words = std::slice::from_raw_parts(from.cast::<u32>(), count).to_vec();
+                let words = std::slice::from_raw_parts(from.cast::<u32>(), count).into();
                 if (gl.glUnmapBuffer)(COPY_READ_BUFFER) == 0 {
                     return Err(Trouble::Lost("the graphics card lost some memory".into()));
                 }
