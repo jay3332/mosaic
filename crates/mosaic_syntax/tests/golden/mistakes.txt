@@ -894,6 +894,22 @@ func fetchTracks() { fetchTracks() }
 ---
 func fetch_tracks() { fetch_tracks() }
 
+=== name of a function before a component
+func Alpha() -> int = 1
+
+component Kiln {
+  Text("a")
+}
+---
+1:6 error naming.case at `Alpha`: function names are written in snake_case, unlike `Alpha`
+    fix (Likely): rename it to `alpha`
+---
+func alpha() -> int = 1
+
+component Kiln {
+  Text("a")
+}
+
 === names of types
 struct track_row { isOpen: bool }
 ---

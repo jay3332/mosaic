@@ -116,8 +116,9 @@ impl Gen {
                 } else {
                     list
                 };
-                // It is checked against the type of the items, but has to share its own with the ends of a range.
-                let x = if matches!(list.kind, Kind::Range(..)) {
+                // It is checked against the type of the items, but has to share its own with the ends of a range, and numbers
+                // in a list that is written there take on its type.
+                let x = if matches!(list.kind, Kind::Range(..) | Kind::List(..)) {
                     self.alone_of(&item, d)
                 } else {
                     self.expr(&item, d)
