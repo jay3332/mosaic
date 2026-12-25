@@ -100,14 +100,6 @@ impl Runtime {
         let app = self.program.app.as_ref();
         Ok(app.map(|app| app.title.clone()).unwrap_or_default())
     }
-
-    /// What a window is called now.
-    pub(crate) fn title(&mut self, window: u32) -> Result<String, Trap> {
-        match &self.windows[window as usize].title {
-            Some(title) => Ok(title.text.to_string()),
-            None => self.own_title(window),
-        }
-    }
 }
 
 /// Where something is in the tree: its place in what it is shown in, after the place of that. So a component comes before what is in it.
