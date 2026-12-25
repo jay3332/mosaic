@@ -17,7 +17,8 @@ use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
 use mosaic_tools::report::count;
 
-use crate::source::{self, Loaded, Trouble};
+use crate::source::{self, Loaded};
+use crate::trouble::Trouble;
 use crate::world::{Wish, World};
 use crate::{keys, tell};
 

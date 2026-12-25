@@ -14,17 +14,16 @@ use mosaic_syntax::ast::ItemKind;
 use mosaic_tools::fix::fix;
 use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
 use mosaic_tools::watch::Watcher;
-use mosaic_tools::{Answer, Failure, Style, Workspace};
+use mosaic_tools::{Answer, Failure, Workspace};
 
 use crate::tell;
+use crate::trouble::Trouble;
 
 /// Room for programs that are nested as deeply as the parser allows, as in `mosaic_cli`.
 const STACK: usize = 128 << 20;
 
 /// How many problems lie over the program. Whoever has more corrects these first.
 const SHOWN: usize = 20;
-/// How many letters are next to each other in the window.
-const WIDTH: usize = 88;
 
 /// What to run, and what somebody has said about what is around it.
 pub struct Source {
@@ -57,28 +56,6 @@ pub enum News {
     Trouble(Trouble),
     /// What shows trouble in the window: `problems.mos`. It comes once.
     Problems(Box<Loaded>),
-}
-
-/// Why there is no program, or why it has stopped.
-#[derive(Clone, Debug, Default)]
-pub struct Trouble {
-    pub problems: Vec<Problem>,
-    /// How many there are besides.
-    pub others: usize,
-    /// How many can be fixed with certainty.
-    pub fixable: usize,
-    /// The program has stopped.
-    pub is_stop: bool,
-}
-
-/// One mistake, in words for the window.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Problem {
-    pub text: String,
-    /// `src/main.mos:12:9`, or nothing.
-    pub place: String,
-    /// The lines around it.
-    pub code: String,
 }
 
 /// What somebody wants done with the files.
@@ -173,67 +150,28 @@ fn problems(terminal: bool) -> Option<Loaded> {
     Some(loaded(&workspace, play, HashMap::new()))
 }
 
-/// Tells why there is no program, and gives it in words for the window.
+/// Tells why there is no program, and gives what the window shows of it.
 fn trouble(workspace: &Workspace, refusal: &Refusal) -> Trouble {
     match refusal {
         Refusal::Failure(failure) => {
             tell::failed(failure);
-            Trouble {
-                problems: vec![Problem {
-                    text: sentence(&failure.message),
-                    place: String::new(),
-                    code: failure.hints.join("\n"),
-                }],
-                ..Trouble::default()
-            }
+            Trouble::failure(failure)
         }
         Refusal::Errors(view) => {
             let report = workspace.report(*view);
             tell::event("problems", report.json(), |style| report.text(style));
             let errors = report.problems.iter().filter(|problem| problem.is_error());
-            let shown: Vec<Problem> = errors
-                .take(SHOWN)
-                .map(|error| problem(workspace.sources(), error))
-                .collect();
+            let problems: Vec<Diagnostic> =
+                errors.take(SHOWN).map(|error| (*error).clone()).collect();
             Trouble {
-                others: report.errors - shown.len(),
-                problems: shown,
+                others: report.errors - problems.len(),
+                problems,
+                sources: workspace.sources().clone(),
                 fixable: report.fixable,
                 is_stop: false,
             }
         }
     }
-}
-
-/// Puts a problem into words for the window.
-fn problem(sources: &SourceMap, problem: &Diagnostic) -> Problem {
-    let style = Style {
-        width: Some(WIDTH),
-        ..Style::default()
-    };
-    let text = mosaic_tools::report::text(sources, problem, style);
-    // The first line is the message and the second the place, which are shown by themselves.
-    let lines: Vec<&str> = text.lines().skip(2).collect();
-    let has_place = problem.span != Span::default();
-    Problem {
-        text: sentence(&problem.message),
-        place: match has_place {
-            true => sources.locate(problem.span),
-            false => String::new(),
-        },
-        code: match has_place {
-            true => lines.join("\n"),
-            false => problem.notes.join("\n"),
-        },
-    }
-}
-
-/// With a capital letter at the start, unless it begins with something from the program.
-fn sentence(text: &str) -> String {
-    let mut letters = text.chars();
-    letters.next().map_or(String::new(), |first| {
-        first.to_uppercase().chain(letters).collect()
-    })
 }
 
 /// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders.
@@ -312,7 +250,7 @@ pub fn title(workspace: &Workspace, subject: &Subject) -> String {
     }
 }
 
-/// Tells why a program stopped, and gives it in words for the window.
+/// Tells why a program stopped, and gives what the window shows of it.
 pub fn stop(sources: &SourceMap, trap: &Trap) -> Trouble {
     let mut found = Diagnostic::error(
         trap.code().name(),
@@ -334,7 +272,8 @@ pub fn stop(sources: &SourceMap, trap: &Trap) -> Trouble {
         });
     }
     Trouble {
-        problems: vec![problem(sources, &found)],
+        problems: vec![found],
+        sources: sources.clone(),
         is_stop: true,
         ..Trouble::default()
     }

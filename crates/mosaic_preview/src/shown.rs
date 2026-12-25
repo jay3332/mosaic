@@ -11,10 +11,11 @@ use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::{Look, tools::Wrong};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, Frame, Input, PointerAction, PointerKind, Scene};
-use mosaic_shell::{Event, WindowOptions};
+use mosaic_shell::{Event, PointerPhase, WindowOptions};
 
 use crate::preview::{Around, Preview};
-use crate::source::{Loaded, News, Order, Orders, Trouble};
+use crate::source::{Loaded, News, Order, Orders};
+use crate::trouble::Trouble;
 use crate::world::{Wish, World};
 
 /// A program with everything over it. All times are those of the caller's clock, in ms.
@@ -36,6 +37,8 @@ pub struct Shown {
     orders: Orders,
     /// In a terminal.
     is_in_cells: bool,
+    /// How long lines of code are in what lies over the program.
+    columns: usize,
 }
 
 impl Shown {
@@ -56,6 +59,7 @@ impl Shown {
             is_new: true,
             orders,
             is_in_cells,
+            columns: 0,
         }
     }
 
@@ -101,8 +105,21 @@ impl Shown {
         let (Some(loaded), Some(trouble)) = (&self.problems, &self.trouble) else {
             return;
         };
+        let is_over_another = self.program.is_some();
+        self.columns = self.columns_now();
+        let props = obj! {
+            "problems" => trouble.words(self.columns),
+            "others" => trouble.others,
+            "stopped" => trouble.is_stop,
+            "behind" => is_over_another,
+            "fixable" => trouble.fixable,
+            "cells" => self.is_in_cells,
+        };
         let around = Around {
-            props: props(trouble, self.program.is_some(), self.is_in_cells),
+            props: match props {
+                Json::Obj(fields) => fields,
+                _ => Vec::new(),
+            },
             ..self.around.clone()
         };
         let world = || (self.world)().alone();
@@ -110,7 +127,7 @@ impl Shown {
             // It was also told.
             return;
         };
-        if self.program.is_some() {
+        if is_over_another {
             over.is_over_another();
         }
         if let Some(resize) = &self.resize {
@@ -123,6 +140,19 @@ impl Shown {
         }
         self.over = Some(over);
         self.is_new = true;
+    }
+
+    /// How long lines of code are that fit into the window.
+    fn columns_now(&self) -> usize {
+        let width = match &self.resize {
+            Some(Input::Resize { size, .. }) => f64::from(size.width),
+            _ => WIDEST,
+        };
+        let columns = match self.is_in_cells {
+            true => (width - BESIDE_IN_CELLS) / LETTER_IN_CELLS,
+            false => ((width - AROUND).min(WIDEST) - BESIDE) / LETTER,
+        };
+        columns.max(20.0) as usize
     }
 
     /// Takes away what lies over the program.
@@ -170,6 +200,14 @@ impl Shown {
         self.over.as_mut().or(self.program.as_mut())
     }
 
+    /// Somebody has put away why the program has stopped, and tries to use it all the same.
+    fn remind(&mut self, is_use: bool, now: f64) {
+        let is_stop = self.trouble.as_ref().is_some_and(|trouble| trouble.is_stop);
+        if is_use && is_stop && self.over.is_none() {
+            self.cover(now);
+        }
+    }
+
     /// Something happened to the window. Gives whether that was something for the program.
     pub fn event(&mut self, event: Event, now: f64) -> bool {
         let is_used = match event {
@@ -177,7 +215,11 @@ impl Shown {
                 self.input(crate::keys::resize(&metrics), now);
                 true
             }
-            event => self.top().is_some_and(|top| top.event(event)),
+            event => {
+                let is_press = matches!(&event, Event::Pointer(pointer) if pointer.phase == PointerPhase::Down);
+                self.remind(is_press || matches!(event, Event::Key(_)), now);
+                self.top().is_some_and(|top| top.event(event))
+            }
         };
         self.hear(now);
         self.look_for_stop(now);
@@ -191,8 +233,19 @@ impl Shown {
             for one in self.program.iter_mut().chain(&mut self.over) {
                 one.input(input.clone());
             }
+            if self.over.is_some() && self.columns != self.columns_now() {
+                self.cover(now);
+            }
             true
         } else {
+            let is_press = matches!(
+                input,
+                Input::Pointer {
+                    action: PointerAction::Down,
+                    ..
+                }
+            );
+            self.remind(is_press || matches!(input, Input::Key { .. }), now);
             self.top().is_some_and(|top| top.input(input))
         };
         self.hear(now);
@@ -337,22 +390,11 @@ fn leave(time: f64) -> Input {
     }
 }
 
-/// The properties of `Problems`.
-fn props(trouble: &Trouble, behind: bool, cells: bool) -> Vec<(String, Json)> {
-    let problem = |problem: &crate::source::Problem| {
-        obj! { "text" => problem.text.as_str(), "place" => problem.place.as_str(), "code" => problem.code.as_str() }
-    };
-    let problems: Vec<Json> = trouble.problems.iter().map(problem).collect();
-    let all = obj! {
-        "problems" => problems,
-        "others" => trouble.others,
-        "stopped" => trouble.is_stop,
-        "behind" => behind,
-        "fixable" => trouble.fixable,
-        "cells" => cells,
-    };
-    match all {
-        Json::Obj(fields) => fields,
-        _ => Vec::new(),
-    }
-}
+/// The size of a letter of code in `problems.mos`, and what is beside a line of code there: in a window, and in a terminal.
+const LETTER: f64 = 7.8;
+const BESIDE: f64 = 66.0;
+const LETTER_IN_CELLS: f64 = 8.0;
+const BESIDE_IN_CELLS: f64 = 80.0;
+/// How wide `problems.mos` is at the most, and its distance from the edges of the window.
+const WIDEST: f64 = 760.0;
+const AROUND: f64 = 32.0;
