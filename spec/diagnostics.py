@@ -63,6 +63,8 @@ def in_crates():
         for severity, condition in choice.findall(text):
             uses += [(severity, code) for code in re.findall(rf'\{{\s*"({CODE})"\s*\}}', condition)]
         for name, index in helpers.items():
+            if f"{name}(" not in text:
+                continue
             before = rf"(?:[^,()\"]*,){{{index}}}" if index else ""
             uses += [("error", code) for code in re.findall(rf'\b{name}\({before}{skip}"({CODE})"', text)]
         for severity, code in uses:
