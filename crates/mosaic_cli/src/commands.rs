@@ -10,6 +10,7 @@ mod lsp;
 mod package;
 mod run;
 mod seeing;
+mod test;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
@@ -107,6 +108,38 @@ pub const COMMANDS: &[Command] = &[
         ],
         example: "mosaic check examples/mail --watch",
         run: check::check,
+    },
+    Command {
+        name: "test",
+        about: "Runs the tests of a program",
+        details: "Runs the `test` blocks of a package, each in a program of its own that has no window, no network and no files, and whose \
+                  clock stands still. For each that fails, it says where, what both sides of a comparison were, what was printed, \
+                  and what was on the screen. A program with errors isn't tested.\n\n\
+                  If what stands first isn't a file or folder, it is the filter: `mosaic test \"adds a row\"`.",
+        arguments: &[
+            Argument {
+                name: "path",
+                about: "A package, or a file or folder in one, for only the tests in there. Without it, the package around the current folder",
+                value: Value::Path,
+                needed: false,
+                many: false,
+            },
+            Argument {
+                name: "filter",
+                about: "Only tests that have this in their name",
+                value: Value::Word("filter", Vec::new),
+                needed: false,
+                many: false,
+            },
+        ],
+        options: &[Opt {
+            name: "watch",
+            letter: Some('w'),
+            about: "Tests again whenever a file changes. With `--json`, each answer is one line",
+            value: None,
+        }],
+        example: "mosaic test examples/todo.mos",
+        run: test::test,
     },
     Command {
         name: "fix",
