@@ -262,6 +262,9 @@ const PARTS: &[&str] = &[
     "watch",
 ];
 
+/// How many things around an instance it can follow, with the theme at 5.
+pub(super) const AROUND: usize = 7;
+
 /// Where a fact about the window is.
 fn around(name: &str) -> How {
     match name {

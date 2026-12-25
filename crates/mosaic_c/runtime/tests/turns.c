@@ -426,7 +426,7 @@ typedef struct Reader {
 } Reader;
 enum { READER_LEVEL = 1, READER_WIDTH = 2, READER_SUM = 4, READER_TWICE = 8 };
 static const mos_follow Reader_level_cells[] = {{0, READER_SUM}};
-static const mos_follow Reader_window_cells[] = {{0, READER_SUM}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+static const mos_follow Reader_window_cells[] = {{0, READER_SUM}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
 static int32_t Reader_sum(Reader *self) {
   if (self->inst.frame.stale & READER_SUM) {
     self->inst.frame.stale &= ~(uint32_t)READER_SUM;

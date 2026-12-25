@@ -133,8 +133,6 @@ func alpha(a: ‹List<int>¦[int]›) -> int = 1
 === syntax.type
 func alpha(a: ‹int?¦int | none›) -> int = 1
 === syntax.type
-func alpha(a: ‹(int) -> int¦(n: int) -> int›) -> int = a(1)
-=== syntax.type
 func alpha(a: () -> ‹void¦()›) -> int = 1
 === syntax.event
 component Alpha { event pick‹()¦›; Button("alpha", on click => pick()) }

@@ -42,6 +42,7 @@ impl Group {
             P::Width | P::Height | P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight => {
                 Self::Layout
             }
+            P::MinWidthSize | P::MaxWidthSize | P::MinHeightSize | P::MaxHeightSize => Self::Layout,
             P::Fill | P::Aspect | P::AlignSelf | P::ColumnSpan | P::RowSpan | P::Sticky => {
                 Self::Layout
             }

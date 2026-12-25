@@ -692,7 +692,6 @@ impl<'a> Body<'_, 'a> {
             let reported = self.c.diagnostics.len();
             self.binding = blocks.map(|b| b[i]);
             let Lowered { ir, pat, .. } = self.pattern(&arm.pattern, ty, true, Role::Arm);
-            self.binding = None;
             all_right &= self.c.diagnostics.len() == reported;
             self.matched(value, &ir, true);
             if is_some

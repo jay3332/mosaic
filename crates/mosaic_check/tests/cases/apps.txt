@@ -519,8 +519,6 @@ app Notes {
 >> event.duplicate 12:6 `stop`: this app already has `on stop`
 >>   6:6 `stop`: the first one is here
 
-## a line of a terminal is high enough
-
 ## a line of a terminal is high enough where there is nothing else
 app Lines {
   id = "com.example.lines"

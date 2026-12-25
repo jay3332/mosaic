@@ -324,7 +324,8 @@ impl<'a> Body<'_, 'a> {
             if !self.is_without_size() {
                 out.extend(["width", "height"].map(|name| fact(name, TypeTable::PX)));
             }
-            if !self.is_template() {
+            // A `given` is about what comes from outside, which is only the size.
+            if !self.is_template() && !self.is_in_given() {
                 let asked = ["hovered", "pressed", "focused"];
                 out.extend(asked.map(|name| fact(name, TypeTable::BOOL)));
             }

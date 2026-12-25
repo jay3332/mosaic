@@ -15,7 +15,7 @@ static void Mark_update(mos_frame *f, uint32_t dirty) {
 }
 static void Mark_drop(mos_frame *f) { mos_around_leave(&((Mark *)f)->around, &((Mark *)f)->link); }
 static const mos_kind Mark_kind = {.name = "Mark", .size = sizeof(Mark), .update = Mark_update, .drop = Mark_drop};
-static const mos_follow Mark_around[] = {{1, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {4, 0}};
+static const mos_follow Mark_around[] = {{1, 0}, {0, 0}, {2, 0}, {0, 0}, {0, 0}, {4, 0}, {0, 0}};
 static Mark *Mark_new(mos_frame *up, uint32_t pos, uint32_t number) {
   Mark *self = mos_frame_new(&Mark_kind, MOS_FRAME_INST, up, pos, 0);
   self->number = number;
