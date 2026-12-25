@@ -471,6 +471,7 @@ fn other_places() {
     while listener.wait(Some(SILENCE)) != Heard::Nothing {}
     folder.write("two/a.mos", "four");
     assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
+    assert_eq!(listener.system.folder_count(), 0, "all are given back");
 }
 
 /// Then somebody has to look again and again as well.
@@ -480,7 +481,7 @@ fn when_not_everything_is_told() {
     let folder = Folder::new(&["src/a.mos", "src/deep/b.mos", "src/deep/er/c.mos"]);
     let mut listener = folder.listen(&["src"]);
     // As if the user had no more watches.
-    listener.system.most = listener_folders(&listener) - 1;
+    listener.system.most = listener.system.folder_count() - 1;
     listener.follow(folder.places(&["src"]));
     assert!(!listener.hears_all());
     listener.system.most = usize::MAX;
@@ -492,11 +493,6 @@ fn when_not_everything_is_told() {
         counts: is_code,
     }]);
     assert!(!listener.hears_all());
-}
-
-#[cfg(target_os = "linux")]
-fn listener_folders(listener: &Listener) -> usize {
-    listener.system.folder_count()
 }
 
 /// Linux keeps so many messages, 16,384 if nobody has changed it, and Windows 64 KB of them.
