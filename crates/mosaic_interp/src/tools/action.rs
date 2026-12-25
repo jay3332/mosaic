@@ -7,6 +7,7 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size, Value};
 
+use super::lookout::Awaited;
 use super::session::{Given, Session, Wrong};
 use crate::testing::{self, Hands, Item};
 use crate::{Code, Trap};
@@ -34,6 +35,8 @@ pub enum Action {
     Scroll(Target, Point),
     /// `wait 1s`, in ms.
     Wait(f64),
+    /// `wait text "Saved"`, `wait gone "Loading"` or `wait idle`. With a time, like `wait idle 30s`, it takes so many ms at most.
+    WaitFor(Awaited, Option<f64>),
     /// `resize 390x844`
     Resize(Size),
     /// `back`: to the place before, as the button of a phone or a browser does it.
@@ -189,13 +192,11 @@ impl Action {
                     _ => Self::Scroll(target, by),
                 }
             }
-            "wait" => {
-                let time = match rest {
-                    [Word::Plain(time)] => duration(time),
-                    _ => None,
-                };
-                Self::Wait(time.ok_or_else(|| needs("a time, like `wait 1s` or `wait 200ms`"))?)
-            }
+            "wait" => Self::wait(rest).ok_or_else(|| {
+                needs(
+                    "something to wait for: `wait text \"Saved\"`, `wait gone \"Loading\"`, `wait idle`, or a time, like `wait 1s`",
+                )
+            })?,
             "resize" => {
                 let size = match rest {
                     [Word::Plain(size)] => size.split_once('x').and_then(|(width, height)| {
@@ -227,6 +228,34 @@ impl Action {
             }
             other => return Err(unknown(other)),
         })
+    }
+
+    /// `text "Saved"`, `gone "Loading"` and `idle`, each also with the most time that it may take, or only a time.
+    fn wait(words: &[Word]) -> Option<Self> {
+        let (what, rest) = match words {
+            [Word::Plain(what), Word::Quoted(text), rest @ ..] => {
+                let what = match what.as_str() {
+                    "text" => Awaited::Text(text.clone()),
+                    "gone" => Awaited::Gone(text.clone()),
+                    _ => return None,
+                };
+                (what, rest)
+            }
+            // What else could it mean?
+            [Word::Quoted(text), rest @ ..] => (Awaited::Text(text.clone()), rest),
+            [Word::Plain(idle), rest @ ..] if idle == "idle" => (Awaited::Idle, rest),
+            [Word::Plain(time)] => return duration(time).map(Self::Wait),
+            _ => return None,
+        };
+        // An empty text is in everything.
+        if matches!(&what, Awaited::Text(text) | Awaited::Gone(text) if text.is_empty()) {
+            return None;
+        }
+        match rest {
+            [] => Some(Self::WaitFor(what, None)),
+            [Word::Plain(time)] => duration(time).map(|time| Self::WaitFor(what, Some(time))),
+            _ => None,
+        }
     }
 
     pub(super) fn run(&self, session: &mut Session) -> Result<(), Trap> {
@@ -270,6 +299,7 @@ impl Action {
                 Hands::new(session).scroll(node, *by)
             }
             Self::Wait(ms) => session.pass(*ms),
+            Self::WaitFor(what, within) => session.wait_until(what, *within),
             Self::Resize(size) => {
                 session.resize_now(*size);
                 Ok(())
@@ -324,10 +354,9 @@ impl fmt::Display for Action {
             Self::Shortcut(key) => write!(f, "shortcut {}", quoted(key)),
             Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
             Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
-            Self::Wait(ms) if *ms >= 1000.0 && ms % 1000.0 == 0.0 => {
-                write!(f, "wait {}s", ms / 1000.0)
-            }
-            Self::Wait(ms) => write!(f, "wait {ms}ms"),
+            Self::Wait(ms) => write!(f, "wait {}", time(*ms)),
+            Self::WaitFor(what, None) => write!(f, "wait {what}"),
+            Self::WaitFor(what, Some(within)) => write!(f, "wait {what} {}", time(*within)),
             Self::Resize(size) => write!(f, "resize {}x{}", size.width, size.height),
             Self::Back => f.write_str("back"),
             Self::Set(name, Given::Json(value)) => write!(f, "set {name} {value}"),
@@ -336,8 +365,16 @@ impl fmt::Display for Action {
     }
 }
 
+/// A time as [`duration`] reads it.
+pub(super) fn time(ms: f64) -> String {
+    match ms >= 1000.0 && ms % 1000.0 == 0.0 {
+        true => format!("{}s", ms / 1000.0),
+        false => format!("{ms}ms"),
+    }
+}
+
 /// A text in quotes, as JSON has it.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     Json::from(text).to_string()
 }
 
@@ -711,6 +748,7 @@ mod tests {
         same(r#"drag slider "Volume" 100,-2.5; scroll list 0,300; resize 390x844"#);
         same(r#"press shift+tab; press control+page_up; press a; press +; shortcut "s""#);
         same(r#"set items [{"name":"a; b","n":[1,2]},3]; set title "x y"; set on true"#);
+        same(r#"wait text "Saved; \"all\""; wait gone "Loading" 45s; wait idle; wait idle 200ms"#);
     }
 
     #[test]
@@ -718,6 +756,12 @@ mod tests {
         let action = |text: &str| text.parse::<Action>().unwrap();
         assert_eq!(action("wait 1.5s"), Action::Wait(1500.0));
         assert_eq!(action("wait 2min"), Action::Wait(120_000.0));
+        let saved = Awaited::Text("Saved".to_owned());
+        let within = Some(60_000.0);
+        assert_eq!(
+            action("wait \"Saved\" 1min"),
+            Action::WaitFor(saved, within)
+        );
         let (list, down) = (
             Target::Role(Role::List, String::new()),
             Point::new(0.0, 300.0),
@@ -738,7 +782,22 @@ mod tests {
         assert!(wrong("click").contains("needs a view"));
         assert!(wrong("press entr").contains("enter, tab"));
         assert!(wrong("press hyper+a").contains("shift, control, alt, meta"));
-        assert!(wrong("wait 3").contains("`wait 1s`"));
+        for text in [
+            "wait",
+            "wait 3",
+            "wait text",
+            "wait text Saved",
+            "wait gone \"\"",
+            "wait idle soon",
+            "wait idle 1s 2s",
+            "wait for \"Saved\"",
+        ] {
+            let why = wrong(text);
+            assert!(
+                why.contains("`wait idle`, or a time, like `wait 1s`"),
+                "{text}: {why}"
+            );
+        }
         assert!(wrong("type \"a").contains("quote is missing"));
         assert!(wrong("resize 390").contains("390x844"));
     }

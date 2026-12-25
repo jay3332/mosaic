@@ -8,6 +8,7 @@
 mod action;
 mod codec;
 mod explore;
+mod lookout;
 mod measure;
 mod outside;
 mod recording;
@@ -19,6 +20,7 @@ mod variants;
 
 pub use action::{Action, Keys, Target};
 pub use explore::{Edge, Explored, Limits, Reached, explore};
+pub use lookout::{Awaited, Beside, Goes, Going, Lookout, Waited};
 pub use measure::Measures;
 pub use recording::{Recording, Step};
 pub use sample::sample;

@@ -206,7 +206,8 @@ impl Window {
                 if is_due {
                     cx.request_frame(window);
                 }
-                return cx.wake_at(next.filter(|_| !is_due));
+                // A window that nobody sees gets no frame, but a tool can wait for what it would show.
+                return cx.wake_at(if is_due { shown.next_for_tools() } else { next });
             }
             for ask in asks {
                 self.do_ask(cx, window, ask);

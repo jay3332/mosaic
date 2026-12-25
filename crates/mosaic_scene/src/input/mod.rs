@@ -414,6 +414,14 @@ pub(crate) fn next(scene: &Scene) -> Option<f64> {
         .reduce(f64::min)
 }
 
+impl Scene {
+    /// When something happens only because the pointer stays where it is: a hint appears, or a press has been a long one.
+    pub fn next_for_pointer(&self) -> Option<f64> {
+        let all = [self.next_hold(), self.next_hint()];
+        all.into_iter().flatten().reduce(f64::min)
+    }
+}
+
 /// Called for a view that is new and has `autofocus`.
 pub(crate) fn wants_focus(scene: &mut Scene, ix: u32) {
     let id = scene.nodes.id(ix);

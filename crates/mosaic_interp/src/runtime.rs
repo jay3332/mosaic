@@ -14,6 +14,7 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod open;
 mod pixels;
 mod remove;
 mod routes;
@@ -57,6 +58,7 @@ pub(crate) use self::changes::Changes;
 pub(crate) use self::convert::wants_motion;
 pub(crate) use self::drive::Usual;
 pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
+pub use self::open::{Awaits, Open};
 pub use self::trace::{Change, Ran, Seen, Sent, Turn, Updated, Writer};
 pub use self::windows::{Look, WindowInfo};
 
@@ -160,7 +162,7 @@ pub struct Runtime {
     /// What was there at once, and is given to those who wait in a later turn.
     known: VecDeque<(u64, Rc<Task>, Value)>,
     frame_waiters: Vec<Rc<Task>>,
-    operations: BTreeMap<u64, Rc<Task>>,
+    operations: BTreeMap<u64, open::Operation>,
 
     // Frames
     /// Which window's scene is outside, while it calls.

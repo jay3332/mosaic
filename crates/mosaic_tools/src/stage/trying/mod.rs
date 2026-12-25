@@ -6,6 +6,7 @@ mod refusal;
 mod steps;
 #[cfg(test)]
 mod tests;
+mod wait;
 
 use std::collections::HashSet;
 use std::convert::Infallible;
@@ -13,18 +14,20 @@ use std::convert::Infallible;
 use mosaic_interp::tools::Action;
 use mosaic_live::{
     Changed, Happened, Look, Lost, Moment, Named, Place, Problem, Program, Question, Sent, Stop,
-    Until, Wait,
 };
 use mosaic_scene::Size;
 
 use self::changes::called;
 use super::seen::ALL;
-use super::{File, Film, Notes, Picture, Play, Refusal, Stage, Subject, Surroundings, Tree};
+use super::{
+    File, Film, Notes, Picture, Play, Refusal, Stage, Subject, Surroundings, Tree, TreeLine,
+};
 use crate::live::{act_of, named};
 use crate::workspace::Workspace;
 
 pub use changes::{Changes, Moved, Part, ViewChange};
 pub use steps::{Steps, Told};
+pub use wait::Came;
 
 /// A program that somebody tries: on a [`Stage`], or one that is running. On a stage it stays as it is between two actions, so there can be
 /// more later.
@@ -118,6 +121,8 @@ pub struct Step {
     pub refused: Option<String>,
     /// Why there was no answer. Then nothing is known about what came of the action.
     pub lost: Option<Lost>,
+    /// What came of waiting for something.
+    pub came: Option<Came>,
     /// States with another value.
     pub states: Vec<Changed>,
     /// Events that components of the program sent, in order.
@@ -300,19 +305,12 @@ impl<P: Program> Attempt<P> {
         }
         let view = found.the_one();
         let about = About::of(action, &found.all, &self.seen.moment);
-        let wait = match action {
-            Action::Wait(ms) => Some(Wait {
-                until: Until::Over,
-                within: *ms,
-            }),
-            _ => None,
-        };
         // What has happened by itself since the last answer belongs to this one.
         let since = last.as_ref().unwrap_or(&self.seen).moment.entry;
         let mut now = self.program.ask(&Question {
             window: Some(self.seen.moment.window),
             act: act_of(action, view),
-            wait,
+            wait: wait::of(action),
             look: Some(self.look.clone()),
             notes: self.with_notes,
             since: Some(since),
@@ -346,7 +344,8 @@ impl<P: Program> Attempt<P> {
             step.changes.without_scrolls(&about.around);
         }
         // Nobody has to hear about the same moment twice, and whoever waits knows that something comes.
-        let is_told = now.next == was.next || matches!(action, Action::Wait(_));
+        let waits = matches!(action, Action::Wait(_) | Action::WaitFor(..));
+        let is_told = now.next == was.next || waits;
         let next = now.next.filter(|_| !is_told);
         step.goes_on = next.map(|next| (next - now.now).max(0.0));
         // Whoever clicks a button knows that it has the focus then.
@@ -355,6 +354,15 @@ impl<P: Program> Attempt<P> {
         let is_plain = focus.is_some_and(|focus| about.inside.contains(focus));
         if is_new && (!is_plain || step.is_without_effect()) {
             step.focus = Some(name_of(&now.focus, &seen.tree));
+        }
+        if let (Action::WaitFor(what, _), Some(waited)) = (action, &now.waited) {
+            let is_alone = self.with_notes;
+            match wait::came(what, waited, &seen, is_alone) {
+                Ok(came) => step.came = Some(came),
+                // Why the program has stopped is said by itself.
+                Err(why) if step.stop.is_none() => step.refused = Some(why),
+                Err(_) => {}
+            }
         }
         if step.is_without_effect() {
             step.why = refusal::without_effect(action, view, &seen);

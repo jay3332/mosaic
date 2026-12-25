@@ -11,6 +11,8 @@ use mosaic_tools::{Answer, Style};
 
 use super::*;
 
+mod wait;
+
 /// A screen with a door, and what wakes it.
 struct Open {
     screen: Screen,
@@ -25,7 +27,7 @@ struct Open {
 enum Hears {
     /// Between two frames, and some pass until it asks again.
     Now,
-    /// The same, but it asks again before another frame has passed.
+    /// The same, but it asks again before another frame has passed. No time passes but for a tool that waits.
     AtOnce,
     /// While a frame is made.
     InFrame,
@@ -66,7 +68,7 @@ impl Open {
                 // It doesn't matter how long this is: the clock of the window is another one.
                 let wake = self.wakes.recv_timeout(Duration::from_millis(2));
                 match self.hears {
-                    Hears::AtOnce if wake.is_err() => {}
+                    Hears::AtOnce if wake.is_err() && !self.is_awaited() => {}
                     Hears::Now | Hears::AtOnce => self.go_on(),
                     Hears::InFrame => {
                         self.screen.now += 1000.0 / 60.0;
@@ -103,6 +105,11 @@ impl Open {
             }
             tool.join().expect("the tool is content")
         })
+    }
+
+    /// Whether a tool waits for something that needs time.
+    fn is_awaited(&self) -> bool {
+        self.screen.shown.next_for_tools().is_some()
     }
 
     /// What a window does when it wakes.

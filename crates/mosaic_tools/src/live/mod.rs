@@ -11,6 +11,7 @@ mod outside;
 mod running;
 mod state;
 mod views;
+mod wait;
 
 use mosaic_base::{SourceMap, Span};
 use mosaic_interp::tools::Session;
@@ -25,6 +26,7 @@ pub(crate) use outside::request_of;
 pub use outside::{Trace, Watched};
 pub use running::{App, Meant, Running, failure, open};
 use views::Views;
+pub use wait::{lookout, waited};
 
 use crate::position::{MARK, line_col};
 

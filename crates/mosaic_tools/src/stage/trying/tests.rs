@@ -1,9 +1,11 @@
-use mosaic_live::{Lost, Moment, Program, Question, Until, Wait};
+use mosaic_live::{Lost, Moment, Program, Question, Wait};
 
 use super::super::seen::ALL;
 use super::{Attempt, Steps, Tried};
 use crate::stage::{Play, Stage, Subject, Surroundings};
 use crate::{Answer, Workspace};
+
+mod wait;
 
 fn stage(text: &str) -> Stage {
     let mut workspace = Workspace::in_memory("app");
@@ -57,8 +59,8 @@ struct Runs {
 impl Program for Runs {
     fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
         let wait = Wait {
-            until: Until::Over,
             within: 500.0,
+            ..Wait::default()
         };
         self.stage.ask(&Question {
             wait: Some(wait),

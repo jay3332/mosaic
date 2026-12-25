@@ -99,7 +99,7 @@ pub use event::*;
 pub use host::{ArrangeCx, Frame, Host, Move};
 pub use mosaic_layout::UNLIMITED;
 pub use mosaic_paint::{Cap, FillRule, Path};
-pub use motion::Shown;
+pub use motion::{InMotion, Shown};
 pub use node::NodeId;
 pub use picture::Picture;
 pub use pixels::{PixelFunction, Pixels, ShaderTexts};

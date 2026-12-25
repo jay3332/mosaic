@@ -7,7 +7,7 @@ use mosaic_live::{Difference, Differs, Happened, Problem};
 use super::super::Notes;
 use super::super::notes::{problems_json, stop_json, stop_text};
 use super::super::seen::OLD;
-use super::{Changes, Moved, Step, Tried, ViewChange};
+use super::{Came, Changes, Moved, Step, Tried, ViewChange};
 use crate::answer::{Answer, Exit};
 use crate::files::shown;
 use crate::style::{Style, printable};
@@ -63,6 +63,7 @@ impl Step {
             && self.changes.is_empty()
             && self.focus.is_none()
             && self.problems.is_empty()
+            && self.came.is_none()
     }
 
     fn text(&self, style: Style, out: &mut String) {
@@ -86,6 +87,14 @@ impl Step {
         if let Some(lost) = &self.lost {
             let text = printable(&lost.to_string()).into_owned();
             line(&format!("{} {text}", style.error("no answer:")));
+        }
+        if let Some(came) = &self.came {
+            let view = came.view.as_ref();
+            let view = view.map_or(String::new(), |view| format!(": {}", short(view)));
+            line(&printable(&format!("{}{view}", came.text)));
+            for what in &came.goes_on {
+                line(&style.dim(&printable(what)));
+            }
         }
         for state in &self.states {
             for part in state.parts.iter().take(PARTS) {
@@ -252,6 +261,16 @@ fn problem(problem: &Problem, style: Style) -> String {
     )
 }
 
+fn came_json(came: &Came) -> Json {
+    let goes_on = came.goes_on.iter().map(|what| what.as_str().into());
+    obj! {
+        "text" => came.text.as_str(),
+        "ms" => came.time,
+        "view" => came.view.as_deref(),
+        "goes_on" => Json::Arr(goes_on.collect()),
+    }
+}
+
 /// The middle of a long value is left out.
 fn short(text: &str) -> String {
     let count = text.chars().count();
@@ -264,7 +283,7 @@ fn short(text: &str) -> String {
 }
 
 /// A time for people.
-fn time(ms: f64) -> String {
+pub(super) fn time(ms: f64) -> String {
     match ms {
         ms if ms < 1000.0 => format!("{}ms", ms.ceil()),
         ms if ms < 60_000.0 => format!("{}s", (ms / 100.0).ceil() / 10.0),
@@ -414,6 +433,7 @@ impl Answer for Tried {
             add("error", step.refused.as_deref().map(Json::from));
             let lost = step.lost.as_ref();
             add("no_answer", lost.map(|lost| lost.to_string().into()));
+            add("waited", step.came.as_ref().map(came_json));
             add("focus", step.focus.as_deref().map(Json::from));
             add("why", step.why.as_deref().map(Json::from));
             add("goes_on_after_ms", step.goes_on.map(Json::from));

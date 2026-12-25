@@ -79,11 +79,14 @@ mod tests;
 mod tree;
 mod trying;
 
+use std::collections::HashMap;
+
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
-use mosaic_interp::tools::{Action, Restored, Session, sample};
+use mosaic_interp::platform::OperationId;
+use mosaic_interp::tools::{Action, Beside, Goes, Restored, Session, sample};
 use mosaic_interp::{Code, Options};
-use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Until, Wait};
+use mosaic_live::{Act, Lost, Moment, Pixels, Program, Question, Refused, Stop, Wait, Waited};
 use mosaic_scene::Size;
 
 pub use notes::Notes;
@@ -96,7 +99,7 @@ pub use states::States;
 pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
 pub use tree::{More, Tree, TreeLine};
-pub use trying::{Attempt, Changes, Moved, Part, Step, Steps, Told, Tried, ViewChange};
+pub use trying::{Attempt, Came, Changes, Moved, Part, Step, Steps, Told, Tried, ViewChange};
 
 use self::outside::Known;
 use crate::answer::{Answer, Failure};
@@ -371,20 +374,35 @@ impl Stage {
         }
     }
 
-    /// Lets time pass. If the program stops meanwhile, that is in [`stop`](Self::stop).
-    fn wait(&mut self, wait: &Wait) {
-        if wait.until == Until::Over {
+    /// Lets time pass, and says what came of it if somebody waits for something. If the program stops meanwhile, that is in
+    /// [`stop`](Self::stop).
+    fn wait(&mut self, wait: &Wait) -> Option<Waited> {
+        let Some(lookout) = live::lookout(wait, self.session.now()) else {
             let _ = self.session.advance(wait.within);
-            return;
-        }
-        let end = self.session.now() + wait.within;
-        while let Some(next) = self.session.next().filter(|next| *next < end) {
-            let now = self.session.now();
-            let step = (next - now).max(FRAME).min(end - now);
-            if step <= 0.0 || self.session.advance(step).is_err() {
-                break;
-            }
-        }
+            return None;
+        };
+        let waited = self.session.wait_for(lookout, Beside::default());
+        // Nobody answers here, so these are all that there are.
+        let ids = waited.going.iter().filter_map(|going| match going.what {
+            Goes::Answer(number) => Some(number),
+            _ => None,
+        });
+        let ids: Vec<u64> = ids.collect();
+        let outside = self.outside();
+        let named = ids.into_iter().filter_map(|number| {
+            let what = outside.request(OperationId(number))?;
+            Some((number, what.to_owned()))
+        });
+        let named: HashMap<u64, String> = named.collect();
+        let origin = origin(&self.play);
+        let asked = |number| named.get(&number).cloned();
+        Some(live::waited(
+            &mut self.session,
+            origin,
+            waited,
+            &asked,
+            Vec::new(),
+        ))
     }
 
     /// Closes the windows that the program asked to close, as a system does it.
@@ -454,9 +472,7 @@ impl Program for Stage {
         }
         let origin = origin(&self.play);
         let refused = act.and_then(|act| live::act(&mut self.session, origin, act));
-        if let Some(wait) = &question.wait {
-            self.wait(wait);
-        }
+        let waited = question.wait.as_ref().and_then(|wait| self.wait(wait));
         if act.is_some() || question.wait.is_some() {
             // Somebody has said now how high it is.
             self.grows &= !matches!(act, Some(Act::Resize(_)));
@@ -465,7 +481,7 @@ impl Program for Stage {
             self.close_windows();
         }
         let mut moment = self.answer(question);
-        moment.refused = refused;
+        (moment.refused, moment.waited) = (refused, waited);
         if let Some(paint) = &question.paint {
             let scale = paint.scale.unwrap_or(self.play.around.scale);
             self.session.rescale(scale);

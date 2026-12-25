@@ -64,7 +64,7 @@ pub fn act_of(action: &Action, view: Option<u64>) -> Option<Act> {
             view: view?,
             by: by(far),
         },
-        Action::Wait(_) => return None,
+        Action::Wait(_) | Action::WaitFor(..) => return None,
         Action::Resize(size) => Act::Resize([size.width, size.height]),
         Action::Back => Act::Back,
         Action::Set(cell, value) => Act::Set {

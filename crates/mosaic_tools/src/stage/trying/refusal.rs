@@ -205,6 +205,26 @@ fn near(
     found
 }
 
+/// What says something like a text, the most likely first.
+pub(super) fn near_text(text: &str, seen: &Seen) -> Vec<String> {
+    let wanted = text.to_lowercase();
+    let items = items(&seen.moment.views);
+    let labels = items.iter().map(|one| one.item.label.as_str());
+    let labels = labels.filter(|label| !label.is_empty());
+    let alike = closest(&wanted, labels);
+    let is_alike = |item: &&Item| {
+        let label = item.label.to_lowercase();
+        Some(item.label.as_str()) == alike
+            || !label.is_empty() && (label.contains(&wanted) || wanted.contains(&label))
+    };
+    let mut found = Vec::new();
+    add(
+        &mut found,
+        items.iter().map(|one| one.item).filter(is_alike),
+    );
+    found
+}
+
 /// A view and all that is around it, from the inside out.
 pub(super) fn around(views: &[View], at: usize) -> impl Iterator<Item = &View> {
     std::iter::successors(Some(at), |at| {

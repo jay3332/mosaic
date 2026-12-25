@@ -4,9 +4,10 @@
 //! between two things that it does anyway, so a tool sees what a person can see. As long as no tool is there, this asks one question for
 //! each thing that happens: whether there is one.
 
-use mosaic_live::{Act, Asked, Door, Hello, Lost, Places, Question, Refused, Until};
+use mosaic_interp::tools::{Lookout, Waited};
+use mosaic_live::{Act, Asked, Door, Hello, Lost, Places, Question, Refused};
 use mosaic_scene::Size;
-use mosaic_tools::live::{Journal, Trace};
+use mosaic_tools::live::{Journal, Trace, lookout};
 
 use crate::preview::Preview;
 use crate::source::{Bell, ring};
@@ -15,6 +16,9 @@ use crate::trouble::Trouble;
 
 /// How long a window may take to get another size, in ms. Some systems never give it.
 const RESIZING: f64 = 1000.0;
+
+/// While a tool waits for something, somebody looks at least this often, in ms. A window that nobody sees gets no frames.
+const LOOKS: f64 = 100.0;
 
 /// The door of a program, and what tools wait for.
 pub struct Live {
@@ -40,6 +44,11 @@ struct Waiting {
     size: Option<Size>,
     /// When there is an answer in any case.
     end: f64,
+    /// Looks whether it is there that a tool waits for, and what came of it.
+    lookout: Option<Lookout>,
+    waited: Option<Waited>,
+    /// When to look again.
+    look_at: f64,
 }
 
 impl Live {
@@ -89,18 +98,20 @@ impl Live {
         self.wanted_size.take()
     }
 
-    /// When a question has to be answered that waits.
+    /// When somebody has to look after a question that waits.
     pub fn next(&self) -> Option<f64> {
-        self.waiting
-            .iter()
-            .map(|waiting| waiting.end)
-            .reduce(f64::min)
+        let waiting = self.waiting.iter();
+        let next = waiting.map(|waiting| waiting.end.min(waiting.look_at));
+        next.reduce(f64::min)
     }
 
     /// Another program is there now, also if it is only a new version. What has happened before means nothing in it.
     pub fn anew(&mut self, program: &mut Preview) {
         program.session.take_turns();
         self.journal.clear();
+        let lookouts = self.waiting.iter_mut();
+        let lookouts = lookouts.filter_map(|waiting| waiting.lookout.as_mut());
+        lookouts.for_each(Lookout::anew);
     }
 
     /// Does what tools want, and answers them when it is time. `trouble` is what lies over the program, or why there is none.
@@ -145,10 +156,14 @@ impl Live {
                 ..Refused::default()
             })
         };
+        let wait = question.wait.as_ref();
         let mut waiting = Waiting {
             refused: None,
             size: None,
-            end: now + question.wait.as_ref().map_or(0.0, |wait| wait.within),
+            end: now + wait.map_or(0.0, |wait| wait.within),
+            lookout: wait.and_then(|wait| lookout(wait, now)),
+            waited: None,
+            look_at: f64::MAX,
             asked,
         };
         waiting.refused = match (&waiting.asked.question().act, program) {
@@ -175,17 +190,20 @@ impl Live {
     /// Answers the questions whose time has come.
     fn finish(&mut self, mut program: Option<&mut Preview>, trouble: Option<&Trouble>, now: f64) {
         let mut at = 0;
-        while let Some(waiting) = self.waiting.get(at) {
-            let has_time = waiting.end > now;
-            if has_time
-                && program
-                    .as_deref_mut()
-                    .is_some_and(|p| self.is_open(waiting, p))
+        while let Some(waiting) = self.waiting.get_mut(at) {
+            if program
+                .as_deref_mut()
+                .is_some_and(|p| waiting.is_open(p, now))
             {
                 at += 1;
                 continue;
             }
-            let Waiting { asked, refused, .. } = self.waiting.remove(at);
+            let Waiting {
+                asked,
+                refused,
+                waited,
+                ..
+            } = self.waiting.remove(at);
             let Some(program) = &mut program else {
                 let first = trouble.and_then(|trouble| trouble.problems.first());
                 let why = first.map_or(String::new(), |first| first.message.clone());
@@ -199,19 +217,8 @@ impl Live {
             }
             moment.is_old = trouble.is_some_and(|trouble| !trouble.is_stop);
             moment.refused = moment.refused.or(refused);
+            moment.waited = waited.map(|waited| program.waited(waited));
             asked.answer(Ok(moment));
-        }
-    }
-
-    /// Whether a question still waits for something, though it has time left.
-    fn is_open(&self, waiting: &Waiting, program: &mut Preview) -> bool {
-        if let Some(size) = waiting.size {
-            return program.session.scene().window_size() != size;
-        }
-        let wait = waiting.asked.question().wait.as_ref();
-        match wait.map(|wait| wait.until) {
-            Some(Until::Rest) => program.next().is_some() || !self.trace.waiting().is_empty(),
-            _ => true,
         }
     }
 
@@ -220,6 +227,21 @@ impl Live {
         let turns = program.map(|program| program.session.take_turns());
         self.journal
             .add(turns.unwrap_or_default(), self.trace.take());
+    }
+}
+
+impl Waiting {
+    /// Whether there is still something to wait for.
+    fn is_open(&mut self, program: &mut Preview, now: f64) -> bool {
+        if let Some(size) = self.size {
+            return self.end > now && program.session.scene().window_size() != size;
+        }
+        let Some(lookout) = &mut self.lookout else {
+            return self.end > now;
+        };
+        self.waited = program.look_out(lookout, now);
+        self.look_at = lookout.next().min(now + LOOKS);
+        self.waited.is_none()
     }
 }
 

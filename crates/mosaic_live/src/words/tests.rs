@@ -97,13 +97,20 @@ fn questions_come_back() {
             value: Json::parse("{\"a\": [1, null, \"b\"]}").expect("JSON"),
         },
     ];
-    for act in acts {
+    let waits = [
+        Until::Over,
+        Until::Idle,
+        Until::Text("Saved \"a\"".into()),
+        Until::Gone(String::new()),
+    ];
+    for (act, until) in acts.into_iter().zip(waits.into_iter().cycle()) {
         let question = Question {
             window: Some(1),
             act: Some(act),
             wait: Some(Wait {
-                until: Until::Rest,
+                until,
                 within: 500.0,
+                gives_up: true,
             }),
             find: vec![
                 Named::Role(Role::Button, "Save".into()),
@@ -145,6 +152,8 @@ fn what_is_not_known_is_an_error() {
         "{\"wait\": {\"within\": -1}}",
         "{\"wait\": {\"within\": 10, \"until\": \"soon\"}}",
         "{\"wait\": {\"within\": 10, \"text\": \"Saved\"}}",
+        "{\"wait\": {\"within\": 10, \"until\": {\"text\": \"a\", \"gone\": \"b\"}}}",
+        "{\"wait\": {\"within\": 10, \"until\": {\"view\": 7}}}",
         "{\"look\": {\"most\": 10, \"deep\": true}}",
         "{\"find\": [{\"role\": \"buton\", \"label\": \"\"}]}",
         "{\"find\": [{\"text\": \"a\", \"nth\": 2}]}",
@@ -161,6 +170,7 @@ fn what_is_left_out_is_as_usual() {
     let wait = Wait {
         until: Until::Over,
         within: 10.0,
+        gives_up: false,
     };
     assert_eq!(question.wait, Some(wait));
     // No number has more digits than it needs.
@@ -243,6 +253,36 @@ fn moments_come_back() {
             why: "it is covered".into(),
             hit: vec![4, 1, 0],
             is_gone: false,
+        }),
+        waited: Some(Waited {
+            time: 340.5,
+            came: true,
+            view: Some(1 << 63 | 9),
+            open: vec![
+                Open {
+                    kind: "request".into(),
+                    what: "GET https://example.com".into(),
+                    place: Some(place(4)),
+                    view: None,
+                    due: None,
+                    every: None,
+                    times: 0,
+                    is_endless: false,
+                    more: 0,
+                },
+                Open {
+                    kind: "timer".into(),
+                    what: String::new(),
+                    place: None,
+                    view: Some(3),
+                    due: Some(0.5),
+                    every: Some(1000.0),
+                    times: 3,
+                    is_endless: true,
+                    more: 7,
+                },
+            ],
+            open_left_out: 12,
         }),
         found: vec![vec![1], Vec::new(), vec![2, 3]],
         views,

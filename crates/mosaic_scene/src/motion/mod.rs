@@ -136,6 +136,36 @@ impl Moving {
             && !self.hidden
             && self.roll.is_none()
     }
+
+    /// When the next frame is needed for what comes to rest.
+    fn next(&self, now: f64) -> Option<f64> {
+        let tracks = self.tracks.iter().filter_map(|track| track.next(now));
+        let going = self.going.as_ref().filter(|going| !going.repeats());
+        let others = [
+            going.and_then(|going| going.next(now)),
+            self.exit.as_ref().map(|exit| exit.until.max(now)),
+            self.shift.as_ref().and_then(|shift| shift.flight.next(now)),
+            self.link.as_ref().and_then(|link| link.flight.next(now)),
+            self.roll.as_ref().map(|_| now),
+        ];
+        let all = tracks.chain(others.into_iter().flatten());
+        all.reduce(f64::min)
+    }
+
+    /// The same for what moves for ever.
+    fn next_repeat(&self, now: f64) -> Option<f64> {
+        let going = self.going.as_ref().filter(|going| going.repeats());
+        going.and_then(|going| going.next(now))
+    }
+}
+
+/// What moves by itself: see [`Scene::in_motion`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InMotion {
+    /// Views that come to rest.
+    pub ending: Vec<NodeId>,
+    /// Views that move for as long as they can be seen, such as a spinner.
+    pub endless: Vec<NodeId>,
 }
 
 fn moving(scene: &Scene, ix: u32) -> Option<&Moving> {
@@ -310,21 +340,8 @@ pub(crate) fn next(scene: &Scene) -> Option<f64> {
         let Some(moving) = moving(scene, ix) else {
             continue;
         };
-        let tracks = moving.tracks.iter().filter_map(|track| track.next(now));
-        let going = (moving.going.as_ref())
-            .filter(|going| !going.repeats() || (!scene.motion.still && scene.may_be_seen(ix)))
-            .and_then(|going| going.next(now));
-        let others = [
-            going,
-            moving.exit.as_ref().map(|exit| exit.until.max(now)),
-            moving
-                .shift
-                .as_ref()
-                .and_then(|shift| shift.flight.next(now)),
-            moving.link.as_ref().and_then(|link| link.flight.next(now)),
-            moving.roll.as_ref().map(|_| now),
-        ];
-        for at in tracks.chain(others.into_iter().flatten()) {
+        let repeat = moving.next_repeat(now).filter(|_| shows_repeats(scene, ix));
+        for at in [moving.next(now), repeat].into_iter().flatten() {
             if at <= now {
                 return Some(now);
             }
@@ -332,6 +349,11 @@ pub(crate) fn next(scene: &Scene) -> Option<f64> {
         }
     }
     first
+}
+
+/// Whether anybody sees that something about a node repeats.
+fn shows_repeats(scene: &Scene, ix: u32) -> bool {
+    !scene.motion.still && scene.may_be_seen(ix)
 }
 
 /// Called when the setting for less motion was changed.
@@ -366,6 +388,24 @@ pub(crate) fn reduced(scene: &mut Scene) {
 }
 
 impl Scene {
+    /// Which views move, or are about to. A caret that blinks and bars that fade aren't among them: nobody waits for those.
+    pub fn in_motion(&self) -> InMotion {
+        let mut all = InMotion::default();
+        for &ix in &self.motion.active {
+            let Some(moving) = moving(self, ix) else {
+                continue;
+            };
+            let id = self.nodes.id(ix);
+            if moving.next(self.now).is_some() {
+                all.ending.push(id);
+            }
+            if moving.next_repeat(self.now).is_some() && shows_repeats(self, ix) {
+                all.endless.push(id);
+            }
+        }
+        all
+    }
+
     /// Lets motion take no time, for tests: changes, transitions and scrolling are at their end in the frame in which
     /// they start, and what repeats stays at its start.
     pub fn set_still(&mut self, still: bool) {

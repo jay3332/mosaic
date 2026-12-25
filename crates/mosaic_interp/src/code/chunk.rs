@@ -138,6 +138,32 @@ impl Render {
 }
 
 impl Chunk {
+    /// Whether its end can be reached from a place. It can't in `while true { await clock.sleep(1s) }`. That it may stop doesn't count.
+    pub(crate) fn can_end(&self, from: Pc) -> bool {
+        let mut seen = vec![false; self.ops.len()];
+        let mut work = vec![from as usize];
+        while let Some(at) = work.pop() {
+            let Some(op) = self.ops.get(at) else {
+                return true;
+            };
+            if std::mem::replace(&mut seen[at], true) {
+                continue;
+            }
+            match *op {
+                Op::Ret | Op::RetN { .. } | Op::RetV { .. } | Op::Keep { .. } | Op::Cleaned => {
+                    return true;
+                }
+                Op::Panic { .. } | Op::Broken { .. } => {}
+                Op::Jump { to } | Op::Again { to } => work.push(to as usize),
+                mut op => {
+                    work.extend(op.target().map(|to| *to as usize));
+                    work.push(at + 1);
+                }
+            }
+        }
+        false
+    }
+
     /// Where to go on when the call is cancelled while it waits at `pc`.
     pub(crate) fn cleanup(&self, pc: Pc) -> Option<Pc> {
         let at = self.cleanups.binary_search_by_key(&pc, |c| c.0).ok()?;

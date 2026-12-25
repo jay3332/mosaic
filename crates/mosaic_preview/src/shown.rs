@@ -384,10 +384,15 @@ impl Shown {
 
     /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
     pub fn next(&mut self) -> Option<f64> {
+        let for_tools = self.next_for_tools();
         let all = self.program.iter_mut().chain(&mut self.over);
-        let for_tools = self.live.as_ref().and_then(Live::next);
         let all = all.filter_map(Preview::next).chain(for_tools);
         all.reduce(f64::min)
+    }
+
+    /// When a tool wants to know something, also if nothing is seen.
+    pub fn next_for_tools(&self) -> Option<f64> {
+        self.live.as_ref().and_then(Live::next)
     }
 
     /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it.

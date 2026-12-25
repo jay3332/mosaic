@@ -27,6 +27,8 @@ pub struct Offstage {
     pub time: Time,
     /// What was asked for and has no answer: `GET https://example.com/people`.
     pub unanswered: Vec<String>,
+    /// The same for the requests that somebody still waits for.
+    open: HashMap<OperationId, String>,
     /// Where the pictures are that come with the program, by the names that it has for them.
     pub assets: Rc<HashMap<String, PathBuf>>,
 }
@@ -40,8 +42,20 @@ impl Offstage {
             memory,
             time: around.time,
             unanswered: Vec::new(),
+            open: HashMap::new(),
             assets: Rc::default(),
         }
+    }
+
+    /// What a request is for that the program waits for.
+    pub fn request(&self, id: OperationId) -> Option<&str> {
+        self.open.get(&id).map(String::as_str)
+    }
+
+    /// Nobody will answer this request.
+    fn leave_open(&mut self, id: OperationId, what: String) {
+        self.open.insert(id, what.clone());
+        self.leave(what);
     }
 
     fn leave(&mut self, what: String) {
@@ -69,13 +83,13 @@ impl Platform for Offstage {
         let what = match &request {
             Request::Http { method, url, .. } => format!("{method} {url}"),
             Request::ReadFile(path) if files.read(path).is_err() => {
-                self.leave(format!("the file {path:?}"));
+                self.leave_open(id, format!("the file {path:?}"));
                 return Ok(());
             }
             Request::ListFolder(path)
                 if *files == Files::default() || files.list(path).is_err() =>
             {
-                self.leave(format!("the files in {path:?}"));
+                self.leave_open(id, format!("the files in {path:?}"));
                 return Ok(());
             }
             Request::Foreign { function, .. } => {
@@ -85,7 +99,7 @@ impl Platform for Offstage {
         };
         match self.memory.start(id, request) {
             Err(stop) if stop.code() == Code::TestOutside => {
-                self.leave(what);
+                self.leave_open(id, what);
                 Ok(())
             }
             result => result,
@@ -97,6 +111,7 @@ impl Platform for Offstage {
     }
 
     fn cancel(&mut self, id: OperationId) {
+        self.open.remove(&id);
         self.memory.cancel(id);
     }
 

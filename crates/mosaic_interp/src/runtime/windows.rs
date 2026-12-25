@@ -6,7 +6,7 @@ use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
 use mosaic_scene::{Host, Input, NodeId, Scene, Size, StyleId};
 
-use super::{Props, Runtime};
+use super::{Props, Runtime, open};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
 use crate::platform::{Answer, OperationId};
 use crate::value::Theme;
@@ -401,7 +401,7 @@ impl Runtime {
 
     /// An operation of the platform has finished. Nothing happens if nobody waits for it any more.
     pub fn finished(&mut self, id: OperationId, answer: Answer) {
-        let Some(task) = self.operations.remove(&id.0) else {
+        let Some(open::Operation { task, .. }) = self.operations.remove(&id.0) else {
             return;
         };
         if task.is_outside.get() {

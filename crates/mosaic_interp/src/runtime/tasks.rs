@@ -6,13 +6,14 @@ use mosaic_base::Span;
 use mosaic_ir::FuncId;
 
 use super::Runtime;
+use super::open::Operation;
 use super::time::Timer;
 use super::turns::Begun;
 use crate::code::Chunk;
 use crate::context::{Cx, Outside};
 use crate::instance::Scope;
 use crate::intrinsics::Wait;
-use crate::platform::{Answer, OperationId};
+use crate::platform::{Answer, OperationId, Request};
 use crate::stack::Saved;
 use crate::task::{Body, Pending, State, Task, Told};
 use crate::value::{identical_in, unchanged};
@@ -191,10 +192,11 @@ impl Runtime {
             }
             Wait::Sleep(ms) => {
                 let clock = self.test_clock(scope);
-                let due =
-                    self.time_of(clock.as_ref()) + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
+                let since = self.time_of(clock.as_ref());
+                let due = since + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
                 self.timers.insert(Timer {
                     due,
+                    since,
                     number,
                     clock,
                     task: task.clone(),
@@ -204,12 +206,11 @@ impl Runtime {
             }
             Wait::Frame => match self.test_clock(scope) {
                 Some(clock) => {
-                    let (due, gives) = (
-                        self.time_of(Some(&clock)) + super::time::TEST_FRAME,
-                        Value::Float(super::time::TEST_FRAME),
-                    );
+                    let since = self.time_of(Some(&clock));
+                    let gives = Value::Float(super::time::TEST_FRAME);
                     self.timers.insert(Timer {
-                        due,
+                        due: since + super::time::TEST_FRAME,
+                        since,
                         number,
                         clock: Some(clock),
                         task: task.clone(),
@@ -227,8 +228,11 @@ impl Runtime {
             },
             Wait::Operation(request, finish) => {
                 let id = OperationId(number);
+                let listens =
+                    matches!(request, Request::FileChanged(_) | Request::StoredChanged(_));
                 self.platform.start(id, request)?;
-                self.operations.insert(id.0, task.clone());
+                let task = task.clone();
+                self.operations.insert(id.0, Operation { task, listens });
                 Pending::Operation(id, finish, func)
             }
         })

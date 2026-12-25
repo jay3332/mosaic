@@ -123,15 +123,8 @@ impl Scene {
 
     /// The same as [`Frame::next`], but not because something moves. For tests, whose time only passes when they say so.
     pub fn next_besides_motion(&self, host: &dyn Host) -> Option<f64> {
-        let waiting = !self.is_settled()
-            || !self.raised.is_empty()
-            || !self.changed.is_empty()
-            || !self.unsure.is_empty()
-            || !self.resized.is_empty()
-            || !self.redraw.is_empty()
-            || !self.pictures.wanted.is_empty();
         [
-            waiting.then_some(self.now),
+            self.is_behind().then_some(self.now),
             host.wake_at(),
             input::next(self),
             edit::next(self),
@@ -139,6 +132,17 @@ impl Scene {
         .into_iter()
         .flatten()
         .reduce(f64::min)
+    }
+
+    /// Whether something was changed that the last frame doesn't have yet.
+    pub fn is_behind(&self) -> bool {
+        !self.is_settled()
+            || !self.raised.is_empty()
+            || !self.changed.is_empty()
+            || !self.unsure.is_empty()
+            || !self.resized.is_empty()
+            || !self.redraw.is_empty()
+            || !self.pictures.wanted.is_empty()
     }
 
     /// Changes the window.

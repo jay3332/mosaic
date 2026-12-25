@@ -132,16 +132,23 @@ pub struct Wait {
     pub until: Until,
     /// At most so many ms.
     pub within: f64,
+    /// Not so long if nothing is left in the program that could bring it.
+    pub gives_up: bool,
 }
 
 /// What to wait for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Until {
     /// Only that the time is over.
     #[default]
     Over,
-    /// That nothing moves any more and no code of the program is about to go on.
-    Rest,
+    /// That nothing goes on by itself any more: no request, no motion, no timer that is due within the time. What goes on for ever, like a
+    /// clock, doesn't count.
+    Idle,
+    /// That a view has this text in it.
+    Text(String),
+    /// That none has it any more.
+    Gone(String),
 }
 
 /// How to say which views are meant, by the rules of tests: chapter 19 of the specification.
@@ -210,6 +217,8 @@ pub struct Moment {
     pub is_old: bool,
     /// Why [`act`](Question::act) wasn't done.
     pub refused: Option<Refused>,
+    /// What came of [waiting](Question::wait) for more than some time.
+    pub waited: Option<Waited>,
     /// The views for each name of [`find`](Question::find), in the order of the screen.
     pub found: Vec<Vec<u64>>,
     /// The views, each before what is inside of it. The window itself is the first. They are where they come to rest if something moves, and
@@ -465,6 +474,45 @@ pub struct Refused {
     pub hit: Vec<u64>,
     /// The view doesn't exist any more, so somebody who looks again may find another one.
     pub is_gone: bool,
+}
+
+/// What came of waiting.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Waited {
+    /// How many ms it took.
+    pub time: f64,
+    /// It is as somebody wanted it. Otherwise the time is over, or nothing is left that could bring it.
+    pub came: bool,
+    /// The view that says the text, unless only several say it together.
+    pub view: Option<u64>,
+    /// What still goes on in the program, or will: what somebody could wait for before what never ends.
+    pub open: Vec<Open>,
+    /// How many more there are.
+    pub open_left_out: usize,
+}
+
+/// Something that goes on by itself in a program, or will.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Open {
+    /// `request`, `picture`, `timer`, `frames`, `motion`, `pointer` for a hint or a long press that comes soon, or `change` for something that
+    /// isn't on the window yet.
+    pub kind: String,
+    /// What it is, if there is more to say than where it is: `GET https://example.com/people`.
+    pub what: String,
+    /// Where the program waits for it, or makes what moves.
+    pub place: Option<Place>,
+    /// The view that moves.
+    pub view: Option<u64>,
+    /// In how many ms it comes, if that is known.
+    pub due: Option<f64>,
+    /// How many ms there are between two of them.
+    pub every: Option<f64>,
+    /// How often it has come back meanwhile.
+    pub times: u32,
+    /// It has no end.
+    pub is_endless: bool,
+    /// How many are just like it, besides itself.
+    pub more: usize,
 }
 
 /// A state with another value than before.

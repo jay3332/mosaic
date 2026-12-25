@@ -1,6 +1,6 @@
 # Agents see and use a program that is running, second part
 Status: working
-Updated: 2026-12-25 15:47 UTC
+Updated: 2026-12-25 16:20 UTC
 Paths: as [`live`](live.md)
 
 This goes on from `local/live`, which was handed in by itself at `11596ea8`. Nothing goes there any more until it is answered. Its report has the design, how everything was tested, the questions, and what others should know. This branch has all of it.
@@ -13,10 +13,17 @@ Only speed until now. Nothing that a command prints is different.
 - **`tree` doesn't ask how names find each view** any more, because only `try` has a use for that: it says what there is instead of a button that isn't there. A question has a word for it, `named`.
 - **Contrasts are measured on two pictures instead of three.** The third one shows where letters are when something is in front of them, or when they have nearly the color of what is behind them. It is painted only if the first two can't tell that at some place (`crates/mosaic_scene/src/dump/contrast.rs`). A test goes through 400,000 colors with what is behind them and how much of it shows through: where the first two pictures are clearly different, the third one is, too.
 
+## Under way
+**`wait text "Saved"`, `wait gone "Loading"` and `wait idle` are written, but not compiled or tested yet.** Each takes the most time that it may need, as in `wait idle 45s`; without that it is 10 s, and less when nothing goes on any more that could bring it.
+- What a program waits for comes from the runtime itself: `Runtime::open` (`crates/mosaic_interp/src/runtime/open.rs`) and `Scene::in_motion`.
+- `Lookout` (`crates/mosaic_interp/src/tools/lookout.rs`) decides whether it is there. A stage and a window use the same one. The top of that file says what `idle` means in a program that never rests.
+- The words for people are in `crates/mosaic_tools/src/stage/trying/wait.rs`.
+- Tests: `stage/trying/tests/wait.rs`, and with a real door `crates/mosaic_preview/src/shown/tests/live/wait.rs`.
+
 ## Next
 In this order, because each needs the one before it or less than the one after it:
 1. **`mosaic log`.** The journal notes what tools do (`crates/mosaic_tools/src/live/journal.rs`), but only while a tool is there, so `--since` can't reach back yet. What people do, requests, problems and late frames are missing.
-2. **`wait text "Saved"`, `gone "Loading"` and `idle`.** The words have `Until::Over` and `Until::Rest` (`crates/mosaic_live/src/words/mod.rs`), and the program that runs keeps a question until then (`crates/mosaic_preview/src/live.rs`). A new kind of `Until` is needed for each, and the reader of actions has to know the words (`crates/mosaic_interp/src/tools/action.rs`).
+2. **`wait`**, see above: compile it, correct it, and describe it in `docs/design/tools.md`.
 3. **Passwords.** A field with `secure` is told with a `•` for each letter, so its length is known, and the design says `•••`. The state that is bound to it is still told as it is, by `state`, by `try` and in what a component is given.
 4. **The title of the window** while a tool is there, and a way for the person to end it.
 5. **After an edit**, `try` doesn't wait yet until the new version is there. `is_old` says already that the files have mistakes.

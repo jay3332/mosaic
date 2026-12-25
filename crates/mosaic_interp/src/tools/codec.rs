@@ -11,6 +11,7 @@ use mosaic_scene::{
 };
 
 use super::action::{Action, Keys, Target};
+use super::lookout::Awaited;
 use super::outside::{self, Outside};
 use super::recording::Step;
 use super::session::{Given, Setup};
@@ -222,6 +223,19 @@ fn action(action: &Action) -> Json {
         Action::Drag(target, by) => list(["drag".into(), self::target(target), point(*by)]),
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Wait(ms) => list(["wait".into(), num(*ms)]),
+        Action::WaitFor(what, within) => {
+            let (kind, text) = match what {
+                Awaited::Idle => ("idle", None),
+                Awaited::Text(text) => ("text", Some(text)),
+                Awaited::Gone(text) => ("gone", Some(text)),
+            };
+            list([
+                "wait_for".into(),
+                kind.into(),
+                text.map(String::as_str).into(),
+                within.map(num).into(),
+            ])
+        }
         Action::Resize(size) => list(["resize".into(), self::size(*size)]),
         Action::Back => list(["back".into()]),
         Action::Set(name, value) => list(["set".into(), name.as_str().into(), given(value)]),
@@ -246,6 +260,19 @@ fn read_action(json: &Json) -> Option<Action> {
         ("drag", [target, by]) => Action::Drag(read_target(target)?, read_point(by)?),
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("wait", [ms]) => Action::Wait(read_num(ms)?),
+        ("wait_for", [kind, text, within]) => {
+            let what = match (kind.as_str()?, text) {
+                ("idle", Json::Null) => Awaited::Idle,
+                ("text", text) => Awaited::Text(string(text)?),
+                ("gone", text) => Awaited::Gone(string(text)?),
+                _ => return None,
+            };
+            let within = match within {
+                Json::Null => None,
+                ms => Some(read_num(ms)?),
+            };
+            Action::WaitFor(what, within)
+        }
         ("resize", [size]) => Action::Resize(read_size(size)?),
         ("back", []) => Action::Back,
         ("set", [name, value]) => Action::Set(string(name)?, read_given(value)?),

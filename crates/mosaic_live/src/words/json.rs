@@ -10,8 +10,8 @@ use mosaic_base::json::{Json, Reader, write_text};
 
 use super::{
     Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys, Look,
-    Lost, Moment, Named, Paint, Pixels, Place, Problem, Question, Refused, STATES, Scrolled, Sent,
-    Spot, Stop, Until, View, WORDS, Wait, Window,
+    Lost, Moment, Named, Open, Paint, Pixels, Place, Problem, Question, Refused, STATES, Scrolled,
+    Sent, Spot, Stop, Until, View, WORDS, Wait, Waited, Window,
 };
 
 /// The largest number that JSON is sure to keep.
@@ -357,10 +357,12 @@ objects! {
     Keys { key, shift, control, alt, meta, command }
     Hello { words, number, name, folder, what, target, since }
     Look { inside, most, named }
-    Wait { until, within }
+    Wait { until, within, gives_up }
     Paint { scale, down_to }
     Window { number, name, title, size, scale, bottom }
     Refused { why, hit, is_gone }
+    Waited { time, came, view, open, open_left_out }
+    Open { kind, what, place, view, due, every, times, is_endless, more }
     Instance { name, path, cells }
     Cell { name, kind, ty, value, count }
     Problem { kind, message, view, place }
@@ -372,18 +374,27 @@ objects! {
 
 impl Word for Until {
     fn write(&self, out: &mut String) {
-        out.push_str(match self {
-            Self::Over => "\"over\"",
-            Self::Rest => "\"rest\"",
-        });
+        match self {
+            Self::Over => out.push_str("\"over\""),
+            Self::Idle => out.push_str("\"idle\""),
+            Self::Text(text) => object(out, |fields| fields.add("text", text)),
+            Self::Gone(text) => object(out, |fields| fields.add("gone", text)),
+        }
     }
 
     fn read(json: &Json) -> Option<Self> {
-        Some(match json.as_str()? {
-            "over" => Self::Over,
-            "rest" => Self::Rest,
-            _ => return None,
-        })
+        let Json::Obj(fields) = json else {
+            return Some(match json.as_str()? {
+                "over" => Self::Over,
+                "idle" => Self::Idle,
+                _ => return None,
+            });
+        };
+        match &fields[..] {
+            [(name, text)] if name == "text" => Word::read(text).map(Self::Text),
+            [(name, text)] if name == "gone" => Word::read(text).map(Self::Gone),
+            _ => None,
+        }
     }
 }
 
@@ -831,6 +842,7 @@ impl Moment {
             fields.add_if(self.is_still, "still", &true);
             fields.add_if(self.is_old, "old", &true);
             fields.add_some("refused", &self.refused);
+            fields.add_some("waited", &self.waited);
             fields.add_list("found", &self.found);
             if !self.views.is_empty() {
                 fields.out.push_str(",\"places\":");
@@ -895,6 +907,7 @@ impl Moment {
                 "still" => set(&mut out.is_still, value),
                 "old" => set(&mut out.is_old, value),
                 "refused" => set(&mut out.refused, value),
+                "waited" => set(&mut out.waited, value),
                 "found" => set(&mut out.found, value),
                 "places" => read_places(value).map(|all| places = all),
                 "left_out" => set(&mut out.left_out, value),

@@ -8,7 +8,7 @@ use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, obj};
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
-use mosaic_interp::tools::{Given, Session, Setup, Wrong};
+use mosaic_interp::tools::{Beside, Given, Lookout, Session, Setup, Waited, Wrong};
 use mosaic_interp::{Look, Options, Value};
 use mosaic_live::{Act, Moment, Pixels, Question, Refused};
 use mosaic_paint::{IRect, Painter};
@@ -353,6 +353,7 @@ impl Preview {
             }
         });
         for (image, picture) in self.desk.pictures() {
+            self.around.trace.arrived(image);
             self.session.runtime().set_picture(image, picture);
         }
         if self.around.dog.is_none() {
@@ -422,12 +423,38 @@ impl Preview {
         refused
     }
 
-    /// What a tool wants to know about the program as it is now.
-    pub fn tell(&mut self, journal: &Journal, question: &Question, now: f64) -> Moment {
-        // Everything has its place then.
+    /// Gives everything its place as of now. The next picture has it too.
+    fn arrange(&mut self, now: f64) {
         let frame = self.frame(now);
         let moved = frame.moves.iter().map(|moved| moved.area);
         self.unpainted.extend(moved.chain(frame.damage));
+    }
+
+    /// Looks whether something is there that a tool waits for.
+    pub fn look_out(&mut self, lookout: &mut Lookout, now: f64) -> Option<Waited> {
+        if lookout.is_due(now) {
+            // A window that nobody sees gets no frames, and what moves in it would never come to its end.
+            self.arrange(now);
+        }
+        let beside = Beside {
+            pictures: self.around.trace.pictures().len(),
+            ..Beside::default()
+        };
+        lookout.look(&mut self.session, now, beside)
+    }
+
+    /// What came of waiting, in the words of the tools.
+    pub fn waited(&mut self, waited: Waited) -> mosaic_live::Waited {
+        let trace = &self.around.trace;
+        let origin = origin(&self.session, &self.sources, self.is_touched());
+        let asked = |number| trace.request(OperationId(number));
+        live::waited(&mut self.session, origin, waited, &asked, trace.pictures())
+    }
+
+    /// What a tool wants to know about the program as it is now.
+    pub fn tell(&mut self, journal: &Journal, question: &Question, now: f64) -> Moment {
+        // Everything has its place then.
+        self.arrange(now);
         let title = self.title.clone();
         let title = title.unwrap_or_else(|| self.window().title);
         let origin = origin(&self.session, &self.sources, self.is_touched());
