@@ -17,7 +17,7 @@
 //! let why = Why::of(&workspace, &question, &Surroundings::default())?;
 //! let text = why.text(Default::default());
 //! assert!(text.contains("color of Text #hi \"Hi\" is #1f6feb"), "{text}");
-//! assert!(text.contains("decides  raw #1f6feb  argument of Text, a.mos:2:31"), "{text}");
+//! assert!(text.contains("decides  raw #1f6feb  root of A, a.mos:2:35"), "{text}");
 //! # Ok::<_, mosaic_tools::stage::Refusal>(())
 //! ```
 
