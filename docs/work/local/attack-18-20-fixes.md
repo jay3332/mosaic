@@ -1,6 +1,6 @@
 # Corrections: interop, tests, apps, chapter 1 and the appendices
 Status: working
-Updated: 2026-12-25 16:28 UTC
+Updated: 2026-12-25 16:30 UTC
 Paths: `spec/src/chapters` 01, 18, 19, 20 and the appendices C, D and E, single rows in 04, 07, 08, 11 and 15, `spec/diagnostics.py`, `docs/design/choices.md`, `crates/mosaic_check/src` in `apps/explore.rs`, `externs/border.rs`, `body/view/style.rs` and `codes`, `crates/mosaic_tools/src/test`, `std/core/services.mos` (`router`), and `expanded` in `std/ui`
 
 These are corrections of findings in [`chapter-18-20.md`](../findings/chapter-18-20.md), with the answers of the board. "18-20.21" is finding 21 of that file. The parser's (18-20.22, 23, 65, 66, 67 and half of 68) are on `local/attack-18-20-syntax`, which starts from `local/attack-fix-syntax`.
@@ -53,3 +53,28 @@ Not run yet: the tests of the crates.
 None.
 
 ## For others
+**Whoever joins this.** `spec/src/generated/codes.typ` and `properties.typ` are made (`make -C spec tables`). In the table of the services in chapter 19, `local/library-4` and this branch change the row of `share`: take mine, it is also right for `ask`. In chapter 18, `local/foreign` and this branch change the sentences about `wasm` and about structs; both belong there.
+
+**Rows for `choices.md`**, when these are joined, because each adds a `#choice`: `local/attack-12-13-fixes` (13, scroll bars), `local/attack-fix-layout` (11, for which programs an error is found), `local/look-syntax-2` (2, the version of Unicode for warnings), `local/space` (21, the colors of a picture).
+
+**`attack`** (`local/attack-fix-syntax`):
+
+- 18-20.21. A certain `?` in place of `try` is right only in a function whose result is a `Result`. So the parser has to know what the function around it gives: a field `failure` that a function sets from its written type and that a test, a handler and the body of a lambda take away. In a function with an optional result the fix is likely. Where nothing takes an error, it is "remove `try`", also likely, with a note that shows `match`. A draft that nothing has compiled is in `~/mosaic-work/scratch/attack-18-20-fixes/18-20.21-try.patch`.
+- 18-20.64. `test("adds", () => { … })`, `it("adds", …)` and `test("adds") { … }` at the top level can be read as `test "adds" { … }`: the text, then the block of the function or the one behind the `)`. The fix is certain without parameters and further arguments, and likely with them and for `test.skip` and `test.only`, with the note that `mosaic test adds` runs only what has this in its name. For `describe("a list") { … }`: tests don't stand in groups, a likely fix that takes the wrapper away, and what is inside is read as declarations.
+
+**`attack-fix`** (`body/meant.rs`), 18-20.68: for `route "/e/:x" => Place(a: route)`, `meant_in_route` should propose `route.x` and not `router`. In `render { … }`, the parser's half is on `local/attack-18-20-syntax`.
+
+**`attack-14-15`**: `router` in `std/core/services.mos` and one word in chapter 15 are changed here (18-20.60, and "out of date").
+
+**`pages-*`**: the rule for `asset.constant`, and joining the paragraph "Pictures" of chapter 7 with the section about the files of a package.
+
+**`library-2-core`**: 18-20.50 gets a code of its own, `test.inside`, for what only the body of a test can do. `runtime/tests.rs` is yours.
+
+**After `local/foreign`**: 18-20.43, which the board has decided. An `async` function value in an `extern` block is `extern.type`: three lines in `externs/block.rs`, where the parameters of a function value are looked at.
+
+**`mosaic_js`**, two things that I found on the way, in Chrome:
+
+- Calls that go too deep end with the browser's `RangeError: Maximum call stack size exceeded` and not with `program.too_deep` (14-execution.typ, "Stopping"). `func deep(n: int) -> int = if n == 0 { 0 } else { 1 + deep(n - 1) }` with 10,000,000 in a handler shows it.
+- A page that stops writes the code and the message, but not the place, which the same section asks for: `Error: list.index: 7 is outside of a list with 2 items`.
+
+**Not corrected, because they weren't part of this task**: 18-20.1, 2, 4, 6, 9, 11, 12, 15, 16, 17, 26, 27, 32, 47 and 61.
