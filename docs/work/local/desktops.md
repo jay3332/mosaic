@@ -1,12 +1,13 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-25 04:44 UTC
+Updated: 2026-12-25 05:57 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 `mosaic_shell` now runs in the real GNOME and KDE, with tests that start both without a display. For a merge you need to know:
 
-- **The shared branch already has the code up to `d4a8a027`.** Newer are this report and the workflow.
-- **`.github/workflows/shell.yml` installs GNOME and KDE now** (`0b1e7b54`). GitHub's `ubuntu-latest` is Ubuntu 26.04 meanwhile, with GNOME 50.1, KWin 6.6.4 and sway 1.11. The test that failed there, `devices_and_displays_come_and_go`, is corrected by `2190da76` of the shared branch, which is taken in here.
+- **The shared branch already has most of the code.** Newer are the tests for GNOME 50, KWin 6.6 and sway 1.11, the packages in `.github/workflows/shell.yml`, and this report.
+- **Two mistakes of `e670bbe8` (keys of layers) are corrected here**, which all systems had in `cbee0959`: `mosaic_shell` didn't compile for Android (a missing `Error` in `src/android/natives.rs`), and the tests of keys on Linux, macOS and Windows didn't know `Key::base`. One expectation in `src/key.rs` contradicted the function next to it: a Thai character on the 0 of the number pad counts as "0", as in every layout without Latin letters.
+- **GitHub starts GNOME and KDE now.** `ubuntu-latest` is Ubuntu 26.04 meanwhile, with GNOME 50.1, KWin 6.6.4 and sway 1.11.
 - **Outside of the paths** are two changes: the README of the crate, and the documentation of `WindowState::maximized` in `src/event.rs`.
 - **`WindowState::maximized` is only true for a window that is maximized**, and no longer for one that is tiled, such as in a half of the screen.
 - **Programs for Linux are about 75 kB larger**: 891,760 bytes with everything, 713,536 without accessibility, 620,936 with Wayland alone, 549,896 with X11 alone.
