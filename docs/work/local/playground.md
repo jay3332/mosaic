@@ -1,6 +1,6 @@
 # Playground
 Status: working
-Updated: 2026-12-25 04:23 UTC
+Updated: 2026-12-25 05:03 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: small commits in `mosaic_check`, `mosaic_tools` and `mosaic_locale`, see *For others*
 
 ## Done
@@ -20,7 +20,7 @@ The compiler for the page, how the page asks it, the page, and **a second module
 
 **Memory:** 16.6 MB at first, 22.3 MB after 200 checks, and the same after 1000 different ones.
 
-**The generator:** with `--web`, `compile` makes a page out of a function without parameters, and `run` says which. For a program with views it says "not yet" with a reason, because `mosaic_js::generate` answers "an app with views". The module then has 6924 kB, **with brotli 1604 kB, which is above the 1.5 MB**, before the generator can do any view. Most of it isn't the generator itself: it needs the drawings of the icons and the tables of all languages. In `show.wasm`, where both are already, it costs 242 kB in place of 448. So it should go there, see question 1.
+**The generator:** with `--web`, `compile` makes a page out of a function without parameters, and `run` says which. For a program with views it says "not yet" with a reason, because `mosaic_js::generate` answers "an app with views". The module then has 6924 kB, **with brotli 1604 kB, which is above the 1.5 MB**, before the generator can do any view. Nearly half of the 448 kB isn't the generator itself, but the drawings of the icons and the tables of all languages, which it needs. In `show.wasm`, where both are already, it costs 242 kB in place of 448. So it should go there, see question 1.
 
 ### Programs that run
 
@@ -52,6 +52,27 @@ Plain HTML, CSS and JavaScript in `playground/`, without packages. [`playground/
 **Size of the page without the module:** 26 files, 234 kB, with gzip 79 kB, with brotli 67 kB. The programs are a fifth of it.
 
 **Is a text field good enough for 2,000 lines?** Yes. What wasn't: the undo of the browser, which took 5.2 s to replace 2,000 lines, and a copy with all lines, which cost 19 ms for each key. So undo is our own, and the copy only has the lines that can be seen. With 10,000 lines Enter becomes slow (about 0.1 s). Long lines don't wrap.
+
+## To go on
+
+For whoever takes over. Nothing is half done: everything that is said under *Done* is on the branch, and was tested as it says. No test is red because of this branch.
+
+**What comes next, in this order:**
+
+1. **The generator into `show.wasm`**, as the board has decided. `node playground/build.mjs --web --show` makes that module already, and it answers `compile` and `show`. What is left: `--show` always takes `web` too, and the page asks the second module for `compile`. In `playground/page/` that is where `compile` is called and `preview.js`.
+2. **`Stage` into the page**, in place of the frame in `preview.js`, with a line that says once how much is loaded (2.5 to 2.7 MB with brotli). [`playground/README.md`](../../../playground/README.md#programs-that-run) says how a page uses it, and `playground/test/stage.test.mjs` has small examples of everything.
+3. **The page at `/mosaic/play/`.** It works from any folder. `node playground/page.mjs <folder>` copies what a server needs, and takes `show.wasm` along if it is there.
+4. `mosaic_tools::stage`, which `seeing` has made, in place of the choice of component, size and theme in `crates/mosaic_play/src/show.rs`.
+5. When `mosaic_js::generate` can do views, `crates/mosaic_play/src/compile.rs` needs nothing new, except that `Page::html` has to be filled when the generator gives a first screen.
+
+**What one has to know:**
+
+- After each change in the compiler: `node playground/build.mjs && node playground/build.mjs --show`, then `NODE_PATH=<where playwright is> node --test playground/test/*.test.mjs`. Tests for a module that isn't there are skipped, so look at the number.
+- **The stack.** `crates/mosaic_play/build.rs` gives the module 4 MB of its own. The stack of the browser is another one and nobody can set it. `mosaic_syntax` has to stay at `opt-level` s in `build.mjs`: with z it needs twice as much of it.
+- **`diagnose`** (`crates/mosaic_check/src/used.rs`) leaves out what the program doesn't use of the library. `golden` compares it with `check` in every case. If that fails with "`check` and `diagnose` differ", a new pass reads something in the library that nobody has checked: `uses` and `uses_comp` say what is used.
+- In a browser `thread::spawn` fails, and `Instant::now` and `env::temp_dir` stop the module.
+
+**Tried without success:** `wasm-opt` (nothing off the size with brotli), `opt-level` z for everything (checks take twice as long, and too much of the browser's stack), and running what `diagnose` gives (defaults of the library are missing in it).
 
 ## Where the bytes went
 
@@ -109,7 +130,7 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 
 ### The same answers as natively
 
-The module gives the same answers as the crate on this machine: **22,352 programs with 111,310 problems and 45,220 fixes, and not one other answer.** They are all files in `examples/` and `std/`, all cases in the tests of the checker, each also with CRLF, with tabs, and with characters that have other lengths in UTF-8 and UTF-16, and 20,000 programs with random mistakes. For each one, every fix is made by the script at the places it was given and compared with the text that the crate makes. The slowest check took 0.2 s. Nothing stopped, nothing hung. After the first of the two merges 10,040 of them were compared again, with other mistakes, 48,895 problems and 16,287 fixes: again no other answer. After the second one that is still running.
+The module gives the same answers as the crate on this machine: **22,352 programs with 111,310 problems and 45,220 fixes, and not one other answer.** They are all files in `examples/` and `std/`, all cases in the tests of the checker, each also with CRLF, with tabs, and with characters that have other lengths in UTF-8 and UTF-16, and 20,000 programs with random mistakes. For each one, every fix is made by the script at the places it was given and compared with the text that the crate makes. The slowest check took 0.2 s. Nothing stopped, nothing hung. After each of the two merges they were compared again with other random mistakes: 10,040 programs with 48,895 problems and 16,287 fixes, and with the final module 10,548 programs with 50,087 problems and 17,034 fixes. Again not one other answer, and the slowest check took 0.4 s.
 
 Random programs found four mistakes in the checker. Three are corrected here, each with a test:
 
@@ -152,10 +173,10 @@ One of them took longer than 20 s: it shows 200,000 buttons, where a random chan
 
 ## Questions
 
-1. **Where does the generator go?** You said one module, as long as there is room. There isn't any more: with it the module has 1604 kB. My recommendation is `show.wasm`, which is only loaded for *Run*: there it costs 242 kB, and `mosaic.wasm` stays at 1156. `node playground/build.mjs --web --show` makes such a module already, and it can do both. The page only has to ask it for `compile`.
+1. *Answered:* the generator goes into `show.wasm`, and `mosaic.wasm` stays the compiler alone. The page asks the other one for `compile`.
 2. *Answered:* programs of strangers wait for *Run*, as they do.
 3. *Answered:* the address is `/mosaic/play/`. The page works from any folder.
-4. May the page load 2.5 MB more when somebody runs a program? The board's 1.5 MB are for the compiler, and this is a second file that only comes when it is wanted. My guess is yes, with a line that says how much is loaded.
+4. *Answered:* the page may load 2.5 MB more when somebody runs a program, with a line that says once how much.
 5. Who puts `Stage` into the page? Everything behind it is there and tested, and the README says how. In the page it takes the place of the frame in `preview.js`. As the page is my colleague's, I didn't touch it.
 
 ## For others
