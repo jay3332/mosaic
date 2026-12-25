@@ -6,7 +6,7 @@ import { arch, cpus, release, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { build, command, folder, jobs, missing, programs, toolkits } from './build.mjs';
+import { build, command, folder, jobs, missing, programs, toolkits, version } from './build.mjs';
 import { check, matching, scrolled } from './check.mjs';
 import { prepare, Program, renderer, tidy, usage } from './probe.mjs';
 import { mean, median, quantile, report } from './report.mjs';
@@ -70,15 +70,15 @@ const wanted = choose('programs', Object.keys(programs));
 
 const problems = [];
 const skipped = {}, versions = {};
+const together = names => [...new Set(names.filter(Boolean))].join(', ');
 const runs = [];
 for (const name of choose('toolkits', Object.keys(toolkits), usual)) {
-  const { title, has = () => true, version } = toolkits[name], reason = missing(name);
+  const { title, has = () => true } = toolkits[name], reason = missing(name);
   if (reason) {
     skipped[name] = reason;
     console.log(`${title}: skipped, ${reason}`);
     continue;
   }
-  versions[name] = version.call(toolkits[name]);
   for (const program of wanted.filter(has)) {
     try {
       const start = performance.now();
@@ -94,6 +94,7 @@ for (const name of choose('toolkits', Object.keys(toolkits), usual)) {
       console.error(error.message);
     }
   }
+  versions[name] = together(runs.filter(run => run.toolkit === name).map(run => version(name, run.program)));
 }
 
 // ---- Size
@@ -344,7 +345,9 @@ if (earlier) {
     for (const session of all) for (const part in session) put(now, part, session[part]);
     for (const what of ['size', 'libraries', 'right']) now[what] ??= run[what];
   }
-  for (const what of ['versions', 'skipped']) results[what] = { ...earlier[what], ...results[what] };
+  results.skipped = { ...earlier.skipped, ...results.skipped };
+  // Rounds with another version count too, but the report has to say so.
+  for (const [name, all] of Object.entries(earlier.versions)) versions[name] = together([...all.split(', '), ...(versions[name] ?? '').split(', ')]);
   for (const what of ['display', 'renderer', 'scale', 'note']) results[what] ??= earlier[what];
   const others = [...earlier.others?.values ?? [], ...results.others?.values ?? []];
   if (others.length) results.others = summed(others);

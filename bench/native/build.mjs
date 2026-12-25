@@ -89,7 +89,7 @@ function mosaic(title, optimize) {
     title,
     systems: ['linux', 'darwin'],
     needs: [needs.cargo, needs.python],
-    version: () => existsSync(own('version')) ? read(own('version')).trim() : ask('git', '-C', here, 'rev-parse', '--short', 'HEAD') ?? 'unknown',
+    version: () => existsSync(own('version')) ? read(own('version')).trim() : ask('git', '-C', join(here, '../..'), 'log', '-1', '--format=%h', '--', 'crates', 'std', 'Cargo.lock') || 'unknown',
     build(program, to) {
       if (existsSync(own(program))) return cpSync(own(program), to, { recursive: true, verbatimSymlinks: true });
       const at = join(work, 'mosaic'), out = join(at, optimize, program);
@@ -316,12 +316,19 @@ export function missing(name) {
 
 export const folder = (toolkit, program) => join(here, 'dist', toolkit, program);
 
-/** Builds a program into its folder. */
+/** Builds a program into its folder, and notes beside it which version of the toolkit it is made with. */
 export async function build(toolkit, program) {
   const to = folder(toolkit, program);
   rmSync(to, { recursive: true, force: true });
   mkdirSync(to, { recursive: true });
   await toolkits[toolkit].build(program, to);
+  writeFileSync(`${to}.version`, `${toolkits[toolkit].version() ?? 'unknown'}\n`);
+}
+
+/** The version that a program was built with, which can be older than the one that is here now. */
+export function version(toolkit, program) {
+  const at = `${folder(toolkit, program)}.version`;
+  return existsSync(at) ? read(at).trim() : toolkits[toolkit].version();
 }
 
 /** The command that starts a program that was built, or null. */
