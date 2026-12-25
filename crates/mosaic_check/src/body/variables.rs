@@ -174,6 +174,7 @@ impl<'a> Body<'_, 'a> {
             ty,
             kind: VarKind::Param,
             used: true,
+            opened: false,
             mentions: Vec::new(),
             instead: None,
             like_case: false,

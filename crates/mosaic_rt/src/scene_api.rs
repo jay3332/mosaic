@@ -191,7 +191,7 @@ pub unsafe extern "C" fn mos_node_watch_size(
 ) {
     // SAFETY: as above.
     let knows = unsafe { knows.as_ref() };
-    let knows = knows.map(|size| Size::new(size.width as f32, size.height as f32));
+    let knows = knows.map(|size| mosaic_scene::Size::new(size.width as f32, size.height as f32));
     with(|rt| {
         let is_told = rt.told.contains(&cx);
         if let Some(more) = rt.nodes.more(node) {
