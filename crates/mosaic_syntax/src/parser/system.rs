@@ -369,6 +369,7 @@ impl Parser<'_> {
             routes: Vec::new(),
             provides: Vec::new(),
             windows: Vec::new(),
+            handlers: Vec::new(),
         };
         self.members(
             "a setting such as `title = \"…\"`, `route`, `window` or `}`",
@@ -441,6 +442,12 @@ impl Parser<'_> {
                 };
                 let body = self.block();
                 app.windows.push(Window { name, args, body });
+            }
+            T::On => {
+                let start = self.tok.span.start;
+                self.bump();
+                let handler = self.handler(start);
+                app.handlers.push(handler);
             }
             kind if kind.is_name() && !matches!(next, T::LParen | T::LBrace | T::Dot) => {
                 let name = self.ident();

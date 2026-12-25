@@ -238,7 +238,9 @@ impl Host {
             wake: Arc::new(move || waker.wake()),
         };
         let system = System::new(around, &program, self.desk.clone());
+        let sources = self.sources.clone();
         let options = Options {
+            places: Some(Rc::new(move |span| sources.locate(span))),
             fonts: self.fonts.clone(),
             cancel: self.watchdog.leash(),
             stack_limit: STACK_LIMIT,

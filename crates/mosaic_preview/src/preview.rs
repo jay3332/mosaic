@@ -72,7 +72,9 @@ impl Preview {
             ..Setup::default()
         };
         let language = around.language.clone();
+        let sources = loaded.sources.clone();
         let options = Options {
+            places: Some(Rc::new(move |span| sources.locate(span))),
             fonts: Rc::new(move || {
                 let mut fonts = FontDb::system();
                 fonts.set_loader(fonts::load);

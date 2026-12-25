@@ -462,3 +462,35 @@ app Small {
 >>   note: it shows what a route shows; say it there, or put `Router()` into a `Column`
 >> component.root 4:28 `Router()`: `Router` has no root view of its own, and a component has one
 >>   fix (likely): put it all into a `Column`: 4:28 `Router()` -> `Column { Router() }`
+
+## the last moment of an app
+service drafts {
+  state text = ""
+  func write(new: string) { text = new }
+}
+func note(problem: Problem) -> string = "${problem.code} ${problem.place} ${problem.message}"
+component App { consume drafts; Button(on click => drafts.write("a")) { drafts.text } }
+app Notes {
+  window Main { App() }
+  on stop(problem) {
+    storage.set("draft", drafts.text)
+    files.write("log.txt", note(problem))
+    print(problem.code)
+  }
+}
+
+## what isn't a last moment
+service cloud { func save(text: string) }
+component App { "a" }
+app Notes {
+  window Main { App() }
+  on crash(problem) { print(problem.code) }
+  on start { print("a") }
+  on stop(problem, more) {
+    await files.write("log.txt", problem.reason)
+    expect problem.code == "a"
+    let view = render App()
+    cloud.save("a")
+  }
+  on stop => print("b")
+}

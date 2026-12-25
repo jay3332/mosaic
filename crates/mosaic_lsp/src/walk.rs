@@ -448,6 +448,7 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             routes,
             provides,
             windows,
+            handlers,
         }) => {
             v(Node::Ident(name));
             let settings = settings.iter();
@@ -463,6 +464,8 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
                 window.args.iter().for_each(|arg| v(Node::Arg(arg)));
                 v(Node::Block(&window.body));
             }
+            let handlers = handlers.iter();
+            handlers.for_each(|handler| v(Node::Handler(handler)));
         }
     }
 }

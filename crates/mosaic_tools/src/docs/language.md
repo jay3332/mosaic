@@ -582,8 +582,11 @@ app Shop {
   route "/" => Text("Home")
   route "/product/:id" => Text("Product ${route.id}")
   window Main(width: 960px, min_width: 320px) { Router() }
+  on stop(problem) { storage.set("problem", problem.message) }
 }
 ```
+
+`on stop` runs once when the program has stopped, to save something. Nothing goes on afterwards.
 
 ## test, render, expect, with, at
 

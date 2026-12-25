@@ -316,13 +316,47 @@ A program #t("stop")[stops] when code of the program does something that #sec("a
 
 In words: wherever the program is, it ends with a code $k$, a message $m$ and a place $p$ in the source. There is no step from there.
 
-- Nothing of the program runs any more: no `defer`, no `disappear`, no other task. Files and connections are closed by the platform.
+- Nothing of the program runs any more: no `defer`, no `disappear`, no other task. Only `on stop` of the app follows (#sec("execution-last-moment")). Files and connections are closed by the platform.
 - What the code had done before in the same turn stays done, such as requests that were sent. No other frame of the program is painted.
 - In a development build, the message, the place and the cause of the turn are shown. In a test, the test fails (#sec("tests-running")).
 
 #choice[What a release build shows after a stop is up to the platform: it may end the process or show a message. It must report the code, the message and the place where the platform keeps such reports, such as the console or the standard error output.]
 
 Too many active calls and full memory are stops like the others (#sec("statements-functions")). They are the only ones that can happen at different places on different targets.
+
+=== The last moment <execution-last-moment>
+
+An `app` can have a block `on stop(p) { … }`. It isn't a way back: the program has stopped, and stays so. It can save what would be lost, and note what has happened.
+
+```mosaic
+service drafts {
+  state text = ""
+  func write(new: string) { text = new }
+}
+component Editor {
+  consume drafts
+  TextArea(label: "Text", value: drafts.text, on change(new) => drafts.write(new))
+}
+app Notes {
+  window Main { Editor() }
+  on stop(problem) {
+    storage.set("draft", drafts.text)
+    storage.set("problem", "${problem.code} at ${problem.place}: ${problem.message}")
+  }
+}
+```
+
+#algorithm("The last moment", takes: [a stop $(k, m, p)$ of a program whose app has `on stop`])[
+  + Run the block once, before a window closes. Its parameter has the type `Problem` of the library, with the code $k$, the message $m$ and the place $p$ as texts. The place is empty where a build doesn't know it.
+  + If it stops too, it ends there, and nothing is reported about that.
+  + What it has started with calls of the functions of `files` that write or remove is finished by the platform. Nothing else that it has started goes on.
+]
+
+The block reads services by their names, without a declaration. They are those of the app: what its `provide` gives, or their defaults. A service that the program hasn't used until then is made now. States are as the code that stopped has left them, also in the middle of a function that wanted to change two of them.
+The block can call functions with effects. No `watch` and no view follows what it changes. It isn't `async`: there is nothing left that could wait.
+It doesn't run in tests, which have no app, and not when somebody ends the program from outside.
+
+An `on` for something else than `stop` in an `app` is the error #code-ref("event.unknown"), and a second one for `stop` is #code-ref("event.duplicate").
 
 == What can be observed <execution-observable>
 

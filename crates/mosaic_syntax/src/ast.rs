@@ -739,6 +739,8 @@ pub struct App {
     pub provides: Vec<(Path, Expr)>,
     /// `window Main(…) { … }`
     pub windows: Vec<Window>,
+    /// `on stop(problem) { … }`
+    pub handlers: Vec<Handler>,
 }
 
 /// `window Main(title: …) { … }`

@@ -216,7 +216,7 @@ func label(load: Load<int, HttpError>) -> string = match load {
   The values that a function type takes can have names for those who read it: `cell: (left: T, right: T, at: int) -> R`. They are no part of the type.
   One that takes a `Canvas` must be pure too, also if it gives nothing: `(Canvas) -> void` only paints.
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
-- Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
+- Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught. `on stop(problem) { … }` in the `app` (18) is a last moment to save something, not a way back.
 - `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `i` can have any whole number type, such as `uint32`, and so can the positions of `slice`, `insert` and `remove`. `map[key]` gives `V?`. `map[key] = v` adds or replaces, keeping the position of an existing key; there is no `map[key] += 1`, since the entry may be missing. `map[key]?.n += 1` changes a part of an entry that is there.
 - `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic, as members of all whole numbers: `h.wrapping_mul(31)`.
 
@@ -803,6 +803,17 @@ app Notes {
 
 A file with no `app` runs its only exported component, or the one called `App`.
 `terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the first is for both.
+
+**The last moment.** `on stop(problem) { … }` in an `app` runs once after the program has stopped, before the window closes, with all states as the stopped code left them:
+
+```mosaic
+app Notes {
+  window Main { Editor() }
+  on stop(problem) { storage.set("problem", "${problem.code} at ${problem.place}: ${problem.message}") }
+}
+```
+
+It reads the services of the app by their names, can write with `storage` and `files`, and nothing else of the program runs any more. It isn't `async`: a write that it has started is finished. If it stops too, that is the end. It doesn't run in tests.
 
 Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history.
 

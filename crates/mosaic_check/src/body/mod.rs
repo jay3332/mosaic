@@ -302,6 +302,8 @@ pub(crate) struct Body<'c, 'a> {
     contexts: Vec<(ContextId, VarId)>,
     /// The code belongs to a test, which has this after `with`.
     test: Option<test::InTest>,
+    /// The code is `on stop` of an app. It asks for services as a test does, and has nothing else of one.
+    is_last_moment: bool,
     /// An entry after a `with` stands for nothing, which was reported.
     is_with_unclear: bool,
     /// The code belongs to a route with these names.
@@ -376,6 +378,7 @@ impl<'c, 'a> Body<'c, 'a> {
             default_of: None,
             contexts: Vec::new(),
             test: None,
+            is_last_moment: false,
             is_with_unclear: false,
             route: None,
             stating: None,

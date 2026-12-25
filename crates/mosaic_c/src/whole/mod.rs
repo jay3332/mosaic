@@ -166,6 +166,7 @@ fn translate_tests(
     let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
     app.windows.clear();
     app.provides.clear();
+    app.on_stop = None;
     program.app = Some(app);
     let only = mono::MonoOptions {
         tests: true,
@@ -232,6 +233,7 @@ fn usual_app(program: &Program) -> App {
         windows: Vec::new(),
         routes: Vec::new(),
         provides: Vec::new(),
+        on_stop: None,
         span: Span::default(),
     }
 }
@@ -255,6 +257,7 @@ pub fn translate_library(
     let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
     app.windows.clear();
     app.routes.clear();
+    app.on_stop = None;
     program.app = Some(app);
     crate::exports::keep(&mut program, &exports.funcs);
     let paths: Vec<Symbol> = exports

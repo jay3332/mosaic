@@ -335,7 +335,7 @@ Vary        = ("vary" | "across") Range "in" Expr
 Judge       = "judge" Expr
 
 App         = "app" <same-line> name "{"
-                (";" | Setting | Targets | Route | AppProvide | Window)* "}"
+                (";" | Setting | Targets | Route | AppProvide | Window | Handler)* "}"
 Setting     = name "=" Expr
 Targets     = "targets" "{" (name ("," name)* ","?)? "}"
 Route       = "route" string "=>" Expr

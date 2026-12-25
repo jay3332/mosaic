@@ -500,7 +500,7 @@ export default grammar({
       field('name', $.type_identifier),
       '{',
       repeat(seq(
-        choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window),
+        choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window, $.event_handler),
         optional($._end),
       )),
       '}',

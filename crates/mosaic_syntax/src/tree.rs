@@ -660,6 +660,7 @@ impl From<&App> for Tree {
                     .group("args", &w.args)
                     .with(&w.body)
             }))
+            .all(&item.handlers)
     }
 }
 

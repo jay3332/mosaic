@@ -38,6 +38,7 @@ Settings have the form `name = e`, with a constant expression:
 )
 
 `provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
+`on stop(p) { … }` runs when the program has stopped (#sec("execution-last-moment")).
 
 #error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have.]
 #error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]

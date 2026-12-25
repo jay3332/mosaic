@@ -579,6 +579,11 @@ impl<'a> Printer<'a> {
             put!(self, "provide {} = ", program.services[*service].name);
             self.provided(provided);
         }
+        if let Some(func) = app.on_stop {
+            self.line();
+            self.out.push_str("on stop ");
+            self.func_name(func);
+        }
         self.indent -= 1;
         self.line();
         self.out.push_str("}\n");

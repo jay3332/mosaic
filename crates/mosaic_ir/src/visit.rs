@@ -701,6 +701,7 @@ macro_rules! visitor {
                         v.service_id(service);
                         v.provided(provided);
                     }
+                    if let Some(func) = &$($m)? app.on_stop { v.func_id(func, None) }
                 }
             }
 

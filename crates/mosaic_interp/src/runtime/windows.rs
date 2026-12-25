@@ -108,6 +108,7 @@ impl Runtime {
             let entry = Entry::Service(*service, Provided::new(How::App(at)));
             self.root.entries.borrow_mut().push(entry);
         }
+        self.on_stop = app.on_stop;
         for (at, window) in app.windows.iter().enumerate() {
             if let Some(number) = self.open(window.comp, Vec::new()) {
                 self.windows[number as usize].of_app = Some(at);
