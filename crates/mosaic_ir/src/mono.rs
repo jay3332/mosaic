@@ -769,6 +769,7 @@ impl<'a> Mono<'a> {
             } else {
                 Vec::new()
             },
+            uses_size: source.uses_size,
             span: source.span,
         };
         let members = source.funcs.clone();
@@ -840,6 +841,7 @@ pub(crate) fn empty_component(of: &Component) -> Component {
         blocks: IndexVec::new(),
         implements: None,
         specs: Vec::new(),
+        uses_size: of.uses_size,
         span: of.span,
     }
 }

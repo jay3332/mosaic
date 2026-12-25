@@ -4,8 +4,8 @@ use std::ops::Range;
 
 use mosaic_abi::EventId;
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Picture, Point, Scene,
-    Size, Value,
+    ArrangeCx, Canvas, EventData, Frame, Heard, Host, ImageRef, Input, NodeId, Picture, Point,
+    Scene, Size, Value,
 };
 use mosaic_tui::{CELL_HEIGHT, CELL_WIDTH, Capabilities, Depth, Screen};
 
@@ -41,7 +41,9 @@ impl Host for Fake {
             draw(node, canvas, size);
         }
     }
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
+        Heard::once(again)
+    }
     fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
         if let Some(mut items) = self.items.take() {
             items(scene, node, range);

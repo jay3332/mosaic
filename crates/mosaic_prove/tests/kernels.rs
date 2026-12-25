@@ -506,6 +506,7 @@ fn runs_agree_with_constants() {
                     locals: Default::default(),
                     expr: call.clone(),
                     deps: Default::default(),
+                    needs_size: false,
                 };
                 let global = program.globals.push(Global {
                     name: func.name,

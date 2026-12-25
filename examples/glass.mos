@@ -42,24 +42,38 @@ func soft(behind: Layer, at: Point, slope: float) -> Color {
   return across.mix(down)
 }
 
-/// Evening at the sea, at an hour from 0 to 1.
+/// Evening over the hills, at an hour from 0 to 1.
 draw Evening(hour: float) {
   func pixel(at: Point, size: Size) -> Color {
     let (x, y) = (at.x / size.width, at.y / size.height)
-    let sky = oklch(0.42 + y * 0.5, 0.12 + 0.04 * hour, 290.0 + y * 120.0 - hour * 30.0)
-    let sun = Point(size.width * 0.68, size.height * (0.26 + hour * 0.26))
-    let from_sun = length(Point(at.x - sun.x, at.y - sun.y)) / size.shortest
-    var color = sky.mix(#ffd9a0, 100% * (1.0 - from_sun * 1.6).clamp(0.0, 0.8))
-    color = color.mix(#fff6dc, 100% * ((0.115 - from_sun) * 200.0).clamp(0.0, 1.0))
-    for i in 0..5 {
-      let depth = float(i) / 5.0
-      let wave =
-        (x * (5.0 + depth * 9.0) + depth * 7.0).sin() * 0.022 + (x * 23.0 + depth * 31.0).sin() * 0.004
-      let top = 0.56 + depth * 0.32 + wave
-      let hill = oklch(0.52 - depth * 0.3, 0.1, 300.0 - depth * 60.0)
-      color = color.mix(hill, 100% * ((y - top) * 400.0).clamp(0.0, 1.0))
+    // The nearest hill that is higher than this place, and where it begins.
+    var hill = -1
+    var top = 0.0
+    for i in 0..<6 {
+      let near = float(i)
+      let ridge = 0.56 + 0.064 * near + 0.022 * (x * (5.0 + 1.8 * near) + 1.4 * near).sin()
+      if y > ridge {
+        hill = i
+        top = ridge
+      }
     }
-    return color
+    if hill < 0 { return sky(at, size) }
+    let inside = (y - top) * size.height
+    if inside >= 1px { return ground(hill) }
+    let behind = if hill == 0 { sky(at, size) } else { ground(hill - 1) }
+    return behind.mix(ground(hill), 100% * (inside / 1px))
+  }
+
+  func ground(hill: int) -> Color = oklch(0.52 - 0.06 * float(hill), 0.1, 300.0 - 12.0 * float(hill))
+
+  func sky(at: Point, size: Size) -> Color {
+    let y = at.y / size.height
+    let air = oklch(0.36 + y * 0.6, 0.12 + 0.04 * hour, 290.0 + y * 120.0 - hour * 30.0)
+    let sun = Point(size.width * 0.6, size.height * (0.4 + hour * 0.18))
+    let away = length(Point(at.x - sun.x, at.y - sun.y)) - size.shortest * 0.09
+    if away < 0px { return #fff6dc }
+    let glow = (0.85 - away / size.shortest * 2.0).clamp(0.0, 1.0)
+    return air.mix(#fff0c8, 100% * (glow * glow + (1.0 - away / 1px).clamp(0.0, 1.0) * (1.0 - glow * glow)))
   }
 }
 
@@ -78,29 +92,47 @@ const songs = [
 export component App {
   state chosen = 0
   state playing = false
-  state lens = Point(56px, 72px)
+  state lens = Point(0px, 60px)
   computed song = songs[chosen]
 
   func skip(by: int) { chosen = (chosen + songs.count + by) % songs.count }
 
-  Box(width: .fill, height: .fill, clip: true, color: raw #ffffff) {
+  Box(width: .fill, height: .fill, color: raw #ffffff) {
     Evening(hour: song.hour, width: .fill, height: .fill)
     Column(pad: space.xxl, gap: space.xs, align_self: .top_start) {
-      Text("Evening Radio", opacity: 80%)
+      Text("Evening Radio")
       Text(song.title, font: font.display, role: .heading, level: 1, live: .polite)
-      Text(song.artist, font: font.lead, opacity: 85%)
+      Text(song.artist, font: font.lead)
     }
     Glass(
       zoom: 1.5,
       curve: 40px,
       size: 180px,
-      align_self: .top_start,
+      align_self: .center,
       offset_x: lens.x,
       offset_y: lens.y,
+      radius: radius.full,
       cursor: .grab,
+      focusable: true,
       role: .image,
       label: "Magnifying glass",
+      hint: "Arrow keys move it",
       on drag(d) => lens = lens.plus(d.delta),
+      on key(k) {
+        let by = if k.is(.left) {
+          Point(-16px, 0px)
+        } else if k.is(.right) {
+          Point(16px, 0px)
+        } else if k.is(.up) {
+          Point(0px, -16px)
+        } else if k.is(.down) {
+          Point(0px, 16px)
+        } else {
+          return false
+        }
+        lens = lens.plus(by)
+        return true
+      },
     )
     Box(align_self: .bottom, pad: space.xxl) {
       Box(width: 320px, height: 76px, align: .center) {
@@ -134,6 +166,17 @@ component Knob {
     when hovered { set background = raw #ffffff33 },
     on click => press(),
   ) { Icon(icon, size: 26px) }
+}
+
+test "the round glass can be moved" {
+  let view = render App()
+  let glass = view.find(.image, "Magnifying glass")
+  let before = glass.bounds.x
+  glass.drag(Point(100px, -40px))
+  expect glass.bounds.x == before + 100px
+  glass.focus()
+  view.press(.right)
+  expect glass.bounds.x == before + 116px
 }
 
 test "goes around the songs" {

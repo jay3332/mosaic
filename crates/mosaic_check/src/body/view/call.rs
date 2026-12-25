@@ -465,6 +465,7 @@ impl<'a> Body<'_, 'a> {
             locals,
             expr: Expr::new(kind, ty, span),
             deps: Default::default(),
+            needs_size: false,
         })
     }
 
