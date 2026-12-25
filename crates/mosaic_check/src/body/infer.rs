@@ -178,6 +178,7 @@ impl<'a> Body<'_, 'a> {
             .collect();
         let ret = self.c.subst(sig.ret, &unknowns, callee.this);
 
+        let marks = self.c.diagnostics.len();
         let from_want = self.use_expected(ret, want, &mut known);
         self.plain_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         let mut without_none = None;
@@ -189,10 +190,10 @@ impl<'a> Body<'_, 'a> {
             }
         }
         self.flexible_arguments(&mut args, &types, &mut known, &mut failed);
-        let marks = self.c.diagnostics.len();
+        let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         if let Some(want) = without_none {
-            self.result_without_none(&sig, want, given, marks);
+            self.result_without_none(&sig, want, given, marks_of_lambdas);
         }
 
         for arg in &args {
@@ -212,6 +213,11 @@ impl<'a> Body<'_, 'a> {
         let found: Vec<Option<TyId>> = type_args.iter().map(|t| Some(*t)).collect();
         if !failed {
             self.check_bounds(&sig, &type_args, given);
+        }
+
+        if self.c.diagnostics.len() >= marks + 2 {
+            let types: Vec<TyId> = types.iter().map(|t| self.c.fill(*t, &found)).collect();
+            self.other_order(&sig, &args, &types, marks);
         }
 
         // Everything has its final type now.

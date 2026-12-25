@@ -470,3 +470,33 @@ func f(xs: List<int?>) -> int? = run(() => { return xs[0] + 1 })
 >> type.operator 13:53 `xs[0] + 1`: `+` doesn't work between an `int?` and a number
 >>   13:53 `xs[0]`: this can be `none`
 >>   note: `??` gives another value in that case, and `if let` tests it
+
+## arguments in the order of another language
+func area(name: string, size: px, count: int, on: bool) -> px = size
+func other(a: string, b: string, c: int) -> int = c
+func many<T>(value: T, name: string, count: int) -> T = value
+const a = area(3, "a", 2px, true)
+const b = other("a", 1, "b")
+const c = many(true, 3, "a")
+const d = area("a", 3, 2px, "a")
+component B {
+  Column {
+    Text("a", border: Border(2px, color.text))
+    Text("b", border: Border("solid", 2px, color.text))
+  }
+}
+>> type.mismatch 4:16 `3`: `area` takes `name`, `size`, `count` in this order
+>>   fix (certain): put them in this order: 4:16 `3` -> `"a"`, 4:19 `"a"` -> `2px`, 4:24 `2px` -> `3`
+>> type.mismatch 5:22 `1`: `other` takes `b` before `c`
+>>   fix (certain): put them in this order: 5:22 `1` -> `"b"`, 5:25 `"b"` -> `1`
+>> type.mismatch 6:22 `3`: `many` takes `name` before `count`
+>>   fix (certain): put them in this order: 6:22 `3` -> `"a"`, 6:25 `"a"` -> `3`
+>> type.mismatch 7:21 `3`: this is an `int`, and a `px` is expected
+>>   fix (likely): give it the unit `px`: 7:22 `` -> `px`
+>> type.mismatch 7:24 `2px`: this is a `px`, and an `int` is expected
+>>   fix (likely): divide by `1px`, and round: 7:24 `2px` -> `((2px) / 1px).round()`
+>> type.mismatch 7:29 `"a"`: this is a `string`, and a `bool` is expected
+>> type.mismatch 10:30 `2px`: `Border` takes `color` before `width`
+>>   fix (certain): put them in this order: 10:30 `2px` -> `color.text`, 10:35 `color.text` -> `2px`
+>> type.mismatch 11:30 `"solid"`: this is a `string`, and a `Color` is expected
+>> type.mismatch 11:44 `color.text`: this is a `Color`, and a `LineStyle` is expected
