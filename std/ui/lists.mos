@@ -319,7 +319,7 @@ export component TileList<T> {
   /// What stands in a tile: an `Image`, or a `Column` of a picture and its name. It gets round corners, and no padding. With `chosen`, a box
   /// lies over its upper corner, so begin with a picture or an icon, and not with words.
   property tile: (T) -> View
-  /// Tiles are at least this wide, and share the room that is left.
+  /// Tiles are at least this wide, and share the room that is left. With `chosen` there is always room for the box.
   property least: px = 160px
   property gap: px = space.md
   /// Shown when there are no items, usually an `EmptyState`.
@@ -341,7 +341,8 @@ export component TileList<T> {
   state left: int? = none
   state by_one = false
   computed pressable = selectable || chosen != none
-  computed columns = if width > 0px { max(((width + gap) / (max(least, 1px) + gap)).floor(), 1) } else { 1 }
+  computed narrowest = max(least, if chosen == none { 1px } else { 44px })
+  computed columns = if width > 0px { max(((width + gap) / (narrowest + gap)).floor(), 1) } else { 1 }
   computed some = if let keys_of = chosen { items.any(item => keys_of.contains(key(item))) } else { false }
   computed shown = some || touched || system.platform() is "ios" | "android"
 
@@ -382,7 +383,7 @@ export component TileList<T> {
     Grid(
       role: if pressable { .list_box } else { .list },
       focus_group: if pressable { .both } else { none },
-      columns: .fit(min: least),
+      columns: .fit(min: narrowest),
       gap: gap,
       on resize(size) => width = size.width,
     ) {
@@ -953,7 +954,9 @@ export component Timeline {
 
 component TimelineMark {
   property item: TimelineItem
+  /// How wide and high its place is. An icon needs 14px, and a dot 10px.
   property place: px
+  computed side = max(place, if item.icon == none { 10px } else { 14px })
   computed tint = match item.tone {
     case neutral => color.text_muted
     case accent => color.accent
@@ -963,7 +966,7 @@ component TimelineMark {
   }
   if let icon = item.icon {
     Box(
-      size: place,
+      size: side,
       radius: radius.full,
       align: .center,
       background: if item.to_come { color.fill } else { tint.faded(16%) },
@@ -976,7 +979,7 @@ component TimelineMark {
       },
     ) { Icon(icon, size: 14px) }
   } else {
-    Box(size: place, align: .center) {
+    Box(size: side, align: .center) {
       Box(
         size: 10px,
         radius: radius.full,
@@ -1484,6 +1487,9 @@ export component Tree {
   computed rows: List<TreeRow> = visible(items, "", level: 1)
   /// Without anything to open, titles begin at the edge.
   computed has_folders = items.any(i => !i.children.is_empty)
+  /// How far the place of an arrow goes beyond the 16px of a level, at both sides.
+  computed reach = if has_folders { (control.target - 16px) / 2 } else { 0px }
+  computed after_arrow = if has_folders { max(space.xs - reach, 0px) } else { 0px }
 
   func visible(items: List<TreeItem>, parent: string, level: int) -> List<TreeRow> = items.flat_map(item => {
     var out = [TreeRow(item, parent: parent, level: level)]
@@ -1537,7 +1543,8 @@ export component Tree {
         checked: if chosen == none { .unset } else { is_chosen },
         expanded: if is_folder { is_open } else { .unset },
         height: control.entry,
-        pad_x: space.sm,
+        pad_start: space.sm - reach,
+        pad_end: space.sm,
         radius: radius.md,
         cursor: .pointer,
         background: ground,
@@ -1573,7 +1580,7 @@ export component Tree {
         if has_folders {
           // Below the middle of each arrow that it belongs to, but not across the ground of a chosen one.
           for _ in 1..<row.level {
-            Box(width: 16px, height: .fill, align: .center) {
+            Box(width: 16px, height: .fill, pad_start: reach * 2, align: .center) {
               Box(
                 width: 1px,
                 height: .fill,
@@ -1581,7 +1588,7 @@ export component Tree {
               )
             }
           }
-          Box(width: 16px, height: .fill, align: .center) {
+          Box(width: control.target, height: .fill, align: .center) {
             if is_folder {
               Box(
                 size: control.target,
@@ -1605,7 +1612,7 @@ export component Tree {
           }
         }
         if chosen != none {
-          Box(pad_start: if has_folders { space.xs } else { 0px }, pad_end: space.xs) {
+          Box(pad_start: after_arrow, pad_end: space.xs) {
             Checkbox(
               label: "Choose ${item.title}",
               hide_label: true,
@@ -1619,7 +1626,11 @@ export component Tree {
             )
           }
         }
-        Row(fill: true, gap: space.sm, pad_start: if has_folders { space.xs } else { 0px }) {
+        Row(
+          fill: true,
+          gap: space.sm,
+          pad_start: if has_folders && chosen != none { space.xs } else { after_arrow },
+        ) {
           if let mark = item.icon {
             Icon(
               mark,
