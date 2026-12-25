@@ -44,7 +44,7 @@ def main():
             (copies / name).write_bytes(text)
 
     version = re.search(r'^version = "(.+)"$', (ROOT / "Cargo.toml").read_text(), re.M)[1]
-    for name in ["plugin.json"]:
+    for name in ["plugin.json", "../vscode/agents/mosaic/.cursor-plugin/plugin.json", "../../gemini-extension.json"]:
         file = HERE / name
         text = file.read_text()
         new = re.sub(r'"version": "[^"]*"', f'"version": "{version}"', text)

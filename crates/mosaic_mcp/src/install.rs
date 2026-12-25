@@ -403,9 +403,15 @@ mod tests {
         }
         let copies = fs::read_dir(agents.join("skills")).unwrap().count();
         assert_eq!(copies, SKILLS.len(), "{how}");
-        let about = fs::read_to_string(agents.join("plugin.json")).unwrap();
         let version = format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"));
-        assert!(about.contains(&version), "{how}");
+        for file in [
+            "plugin.json",
+            "../vscode/agents/mosaic/.cursor-plugin/plugin.json",
+            "../../gemini-extension.json",
+        ] {
+            let about = fs::read_to_string(agents.join(file)).unwrap();
+            assert!(about.contains(&version), "{file}: {how}");
+        }
     }
 
     #[test]

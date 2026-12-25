@@ -7,5 +7,8 @@
   "homepage": "https://github.com/jay3332/mosaic",
   "repository": "https://github.com/jay3332/mosaic",
   "license": "MIT",
-  "keywords": ["mosaic", "ui", "user interface", "components"]
+  "keywords": ["mosaic", "ui", "user interface", "components"],
+  "extensions": {
+    "com.openai": { "hooks": "./com.openai/hooks.json" }
+  }
 }
