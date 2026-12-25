@@ -15,7 +15,7 @@ use mosaic_check::Project;
 use mosaic_ir::visit::VisitorMut;
 use mosaic_ir::visit::write::{walk_comp_use, walk_component, walk_node};
 use mosaic_ir::{Attr, BlockId, CompUse, Node, Program, Rule, StyleCond, Ty, TypeTable};
-use mosaic_syntax::ast::{Arg, ArgKind, ItemKind, Style, StyleKind, TypeKind};
+use mosaic_syntax::ast::{self, Arg, ArgKind, ItemKind, MemberKind, Style, StyleKind, TypeKind};
 
 use crate::source::{self, Edit, Tokens};
 use crate::{Result, wrong};
@@ -30,11 +30,14 @@ struct Template {
     /// The component, or `View`.
     of: String,
     /// Names of the parameters, with what they are if nothing is given.
-    params: Vec<(String, Option<String>)>,
+    params: Vec<Param>,
     /// Templates that it uses with what it gives them, and its rules.
     uses: Vec<(String, Vec<Given>)>,
     rules: Vec<Said>,
 }
+
+/// A name and what it is if nothing is given.
+type Param = (String, Option<String>);
 
 /// An argument for a template: its label, if it has one, and its value.
 type Given = (Option<String>, String);
@@ -48,6 +51,8 @@ enum Said {
 pub struct Templates {
     all: Vec<Template>,
     gestures: Vec<String>,
+    /// The properties of each component, with what they are if nothing is given.
+    props: Vec<(String, Vec<Param>)>,
     marks: usize,
     /// Names of states that the program has for something else. See [`taken`].
     taken: Vec<(String, String)>,
@@ -55,8 +60,9 @@ pub struct Templates {
 
 impl Templates {
     pub fn read(project: &Project) -> Result<Self> {
-        let (mut all, mut gestures) = (Vec::new(), Vec::new());
+        let (mut all, mut gestures, mut props) = (Vec::new(), Vec::new(), Vec::new());
         for file in project.files() {
+            let text = |span| on_one_line(project, span);
             for item in &project.parsed(file).module.items {
                 let template = match &item.kind {
                     ItemKind::Template(template) => template,
@@ -64,12 +70,20 @@ impl Templates {
                         gestures.push(gesture.name.name.to_string());
                         continue;
                     }
+                    ItemKind::Component(component) => {
+                        let members = component.members.iter();
+                        let own = members.filter_map(|member| match &member.kind {
+                            MemberKind::Property(property) => Some(param(property, text)),
+                            _ => None,
+                        });
+                        props.push((component.name.name.to_string(), own.collect()));
+                        continue;
+                    }
                     _ => continue,
                 };
                 let TypeKind::Named(of, _) = &template.target.kind else {
                     continue;
                 };
-                let text = |span| on_one_line(project, span);
                 let mut uses = Vec::new();
                 for style in &template.rules {
                     if let StyleKind::Use(used) = &style.kind {
@@ -83,17 +97,10 @@ impl Templates {
                         uses.push((name, given(used.args.as_deref().unwrap_or(&[]), text)));
                     }
                 }
-                let params = template.params.iter();
-                let params = params.map(|param| {
-                    (
-                        param.name.name.to_string(),
-                        param.default.as_ref().map(|value| text(value.span)),
-                    )
-                });
                 all.push(Template {
                     name: template.name.name.to_string(),
                     of: of.parts.last().expect("a path has a part").name.to_string(),
-                    params: params.collect(),
+                    params: template.params.iter().map(|p| param(p, text)).collect(),
                     uses,
                     rules: read(project, &template.rules, true)?,
                 });
@@ -102,6 +109,7 @@ impl Templates {
         Ok(Self {
             all,
             gestures,
+            props,
             taken: Vec::new(),
             marks: 0,
         })
@@ -112,13 +120,31 @@ impl Templates {
         named(of).or_else(|| named("View"))
     }
 
-    /// The rules that a template stands for, the weakest first. `set` has the properties that the call itself sets.
+    /// What the properties of a component are in a call with these arguments.
+    fn own(&self, of: &str, given: &[Given]) -> Vec<(String, String)> {
+        let props = self.props.iter().find(|(name, _)| name == of);
+        let props = props.map_or(&[][..], |(_, props)| props).iter();
+        let value = |name: &String| {
+            let given = given
+                .iter()
+                .find(|(label, _)| label.as_ref() == Some(name))?;
+            Some(given.1.strip_prefix("bind ").unwrap_or(&given.1).to_owned())
+        };
+        props
+            .filter(|(name, _)| Interaction::ALL.iter().all(|fact| fact.name() != name))
+            .filter_map(|(name, usual)| {
+                Some((name.clone(), value(name).or_else(|| usual.clone())?))
+            })
+            .collect()
+    }
+
+    /// The rules that a template stands for, the weakest first. `call` has the arguments of the call itself.
     fn rules(
         &self,
         name: &str,
         of: &str,
         given: &[Given],
-        set: &[String],
+        call: &[Given],
         depth: usize,
         out: &mut Vec<String>,
     ) -> Result<()> {
@@ -148,11 +174,20 @@ impl Templates {
                 .iter()
                 .map(|(label, value)| (label.clone(), source::substituted(value, &values)))
                 .collect();
-            self.rules(used, of, &given, set, depth + 1, out)?;
+            self.rules(used, of, &given, call, depth + 1, out)?;
         }
-        let is_own = |name: &str| values.iter().any(|(param, _)| param == name);
-        let taken = self.taken.iter().filter(|(name, _)| !is_own(name));
-        let said = write(&template.rules, set, &taken.cloned().collect::<Vec<_>>());
+        let is_param = |name: &str| values.iter().any(|(param, _)| param == name);
+        let set: Vec<&str> = call
+            .iter()
+            .filter_map(|(label, _)| label.as_deref())
+            .collect();
+        let mut said = Conditions {
+            taken: self.taken.clone(),
+            own: self.own(of, call),
+        };
+        said.taken.retain(|(name, _)| !is_param(name));
+        said.own.retain(|(name, _)| !is_param(name));
+        let said = write(&template.rules, &set, &said);
         out.push(source::substituted(&said, &values));
         Ok(())
     }
@@ -198,12 +233,9 @@ impl Templates {
                     }
                     // An argument of the call wins over all that a template says.
                     let close = tokens.end_of(call);
-                    let set: Vec<String> = arguments(&tokens, call, close, text)
-                        .into_iter()
-                        .filter_map(|(label, _)| label)
-                        .collect();
+                    let call = arguments(&tokens, call, close, text);
                     let mut rules = Vec::new();
-                    self.rules(name, of, &given, &set, 0, &mut rules)?;
+                    self.rules(name, of, &given, &call, 0, &mut rules)?;
                     let first = FIRST as usize + self.marks;
                     self.marks += rules.len();
                     let rules = rules.iter().enumerate();
@@ -257,6 +289,11 @@ fn given(args: &[Arg], text: impl Fn(Span) -> String) -> Vec<Given> {
         _ => None,
     });
     values.collect()
+}
+
+fn param(param: &ast::Param, text: impl Fn(Span) -> String) -> Param {
+    let usual = param.default.as_ref().map(|value| text(value.span));
+    (param.name.name.to_string(), usual)
 }
 
 /// A part of a program without line ends, so that lines keep their numbers where it is put.
@@ -330,26 +367,34 @@ fn read(project: &Project, styles: &[Style], is_top: bool) -> Result<Vec<Said>> 
     Ok(out)
 }
 
-/// Rules as text again. `taken` has the names that mean something else where the text is put.
-///
-/// With such names, each part of a condition gets a `when` of its own. The checker makes one piece of code out of a stand-in and a
-/// parameter, and then nobody finds the stand-in again.
-fn write(rules: &[Said], given: &[String], taken: &[(String, String)]) -> String {
+/// What stands in the conditions of a template for names that mean nothing, or something else, where the text is put.
+struct Conditions {
+    /// States of the view. Each part of a condition gets a `when` of its own then: the checker makes one piece of code out of a stand-in and
+    /// a parameter, and then nobody finds the stand-in again.
+    taken: Vec<(String, String)>,
+    /// Properties of the component, with their values.
+    own: Vec<(String, String)>,
+}
+
+/// Rules as text again.
+fn write(rules: &[Said], given: &[&str], names: &Conditions) -> String {
     let mut out = Vec::new();
     for rule in rules {
         match rule {
-            Said::Set(name, _) if given.contains(name) => {}
+            Said::Set(name, _) if given.contains(&name.as_str()) => {}
             Said::Set(name, value) => out.push(format!("set {name} = {value}")),
             Said::When(cond, inner) => {
-                let inner = write(inner, given, taken);
-                let parts = if taken.is_empty() {
+                let inner = write(inner, given, names);
+                let parts = if names.taken.is_empty() {
                     vec![cond.as_str()]
                 } else {
                     parts(cond)
                 };
                 let nested = parts.iter().rev();
                 out.push(nested.fold(inner, |inner, part| {
-                    format!("when {} {{ {inner} }}", source::substituted(part, taken))
+                    let part = source::substituted(part, &names.taken);
+                    let part = source::substituted(&part, &names.own);
+                    format!("when {part} {{ {inner} }}")
                 }));
             }
         }
