@@ -178,3 +178,22 @@ const a = asset.text("${names[0]}.txt")
 const b = asset.text("${1 / names.count}.txt")
 >> const.stops 2:25 `names[0]`: the constant `a` can't be computed, because an index isn't in its list
 >> const.stops 3:25 `1 / names.count`: the constant `b` can't be computed, because it divides by zero
+
+## a function that is called while compiling opens a path from its parameter
+// file: main.mos
+const func photo(name: string) -> image = asset("photos/$name")
+const func note(name: string) -> int = asset.text("notes/$name.md").count
+component Page {
+  property name: string
+  Column {
+    Image(photo("cat.png"), label: "A cat")
+    Image(photo("dog.png"), label: "A dog")
+    Image(photo(name), label: "Any")
+    Text("${note("one")}")
+    Text("${10 / note("none")}")
+  }
+}
+// file: photos/cat.png
+// file: notes/one.md
+One.
+// file: notes/none.md
