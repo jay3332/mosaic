@@ -5,8 +5,8 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::{compile, find};
-use mosaic_ir::Optimize;
 use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_ir::{Optimize, intrinsics};
 use mosaic_shader::{
     Language, OnStop, Pixel, Stop, check, is_exact_with_cuda, translate, translate_pixel,
 };
@@ -484,6 +484,39 @@ fn text_of_a_pixel_for_cuda_is_almost_c() {
             let head = line.strip_prefix("__device__ static inline ");
             let name = head.and_then(|head| head.split('(').next());
             assert!(name.is_some() && names.insert(name), "{line}");
+        }
+    }
+}
+
+/// `fma` only where the language promises that it rounds once. In a program for C the function has no body any more.
+#[test]
+fn multiply_add_is_rounded_once() {
+    let program = compile(
+        "export func short(a: float32, b: float32) -> float32 = a.multiply_add(b, 0.5)
+export func long(a: float, b: float) -> float = a.multiply_add(b, 0.5)
+",
+    );
+    let funcs = ["short", "long"].map(|name| find(&program, name));
+    let mut for_c = program.clone();
+    intrinsics::leave_to_machine(&mut for_c);
+    for (language, instruction) in [
+        (Language::Glsl, None),
+        (Language::Wgsl, None),
+        (Language::Hlsl, None),
+        (Language::Metal, Some("return fma(a, b, c);")),
+        (Language::Cuda, Some("return fmaf(a, b, c);")),
+    ] {
+        let text = |program| {
+            translate(program, &funcs, language)
+                .expect("both can be")
+                .text
+        };
+        let found = text(&program);
+        assert_eq!(found, text(&for_c));
+        assert_eq!(found.matches("mo_multiply_add(").count(), 3, "{found}");
+        match instruction {
+            Some(call) => assert!(found.contains(call), "{found}"),
+            None => assert!(!found.contains("fma"), "{found}"),
         }
     }
 }

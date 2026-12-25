@@ -77,7 +77,6 @@ impl<'a> Body<'a, '_> {
         let program = self.cx.program;
         let decl = &program.funcs[func];
         let func = match decl.body {
-            FuncBody::Intrinsic(name) => return self.intrinsic(name.as_str(), args),
             FuncBody::Kernel(kernel) => program.kernels[kernel].reference,
             _ => func,
         };
@@ -94,6 +93,9 @@ impl<'a> Body<'a, '_> {
             }
             let all: Vec<_> = args.iter().collect();
             return Val::of(call_text(native, &args), Shape::Float, &all);
+        }
+        if let FuncBody::Intrinsic(name) = decl.body {
+            return self.intrinsic(name.as_str(), args);
         }
         let shapes = args.iter().map(|a| a.shape).collect();
         match self.cx.instance(What::Func(func), shapes, span) {
