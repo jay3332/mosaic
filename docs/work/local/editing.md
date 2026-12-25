@@ -1,6 +1,6 @@
 # Typing, its first steps
 Status: working
-Updated: 2026-12-25 09:05 UTC
+Updated: 2026-12-25 08:43 UTC
 Paths: this report, `std/core/editing.mos`, `examples` (what uses a history), the tests of the library; `mosaic_shell`, `mosaic_rt`, `mosaic_scene`, `mosaic_play` and the codec of `mosaic_interp` (step 3); chapters 12 and 13; then step 2a
 
 On [the third machine](machine-3.md). It builds steps 1, 3 and 2a of [`typing.md`](../../design/typing.md#16-in-which-order-it-is-built).

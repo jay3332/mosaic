@@ -49,6 +49,7 @@ mod position;
 mod private;
 mod proof;
 mod range;
+mod shortcuts;
 mod simple;
 mod spec;
 mod stmt;

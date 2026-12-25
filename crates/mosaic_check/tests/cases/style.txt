@@ -619,3 +619,22 @@ component A {
 >> style.condition 5:14 `false == pressed`: `pressed` is a condition itself, and nothing can be compared with it
 >>   fix (certain): write `!pressed`: 5:14 `false == pressed` -> `!pressed`
 >> style.condition 6:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
+
+## shortcuts that are texts
+component Page {
+  Column {
+    Tooltip("Save", keys: "⌘S")
+    Tooltip("Redo", keys: "Ctrl+Shift+Z")
+    Tooltip("Add", keys: "N")
+    Tooltip("Reload", keys: "F5")
+    Tooltip("Zoom", keys: "Ctrl+Click")
+    Keys(shortcut: Shortcut("S"))
+    Keys(shortcut: Shortcut("Ctrl+Shift+Z"))
+    Keys(shortcut: Shortcut("s"))
+    Keys(shortcut: Shortcut.types("N"))
+    Keys(shortcut: Shortcut.types("?"))
+    Keys(shortcut: Shortcut("Enter", shift: true))
+    Keys(shortcut: Shortcut(""))
+  }
+}
+func shown(text: string) -> Shortcut = Shortcut(text)
