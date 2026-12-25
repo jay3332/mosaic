@@ -278,10 +278,15 @@ impl Project {
 
     /// The name that a file of a package has in the program.
     pub(crate) fn asset_name(&self, package: PackageId, path: &str) -> String {
-        if self.root().is_none_or(|root| root == package) {
+        let Some(root) = self.root().filter(|root| *root != package) else {
             return path.to_owned();
+        };
+        // The package that is built can have a folder with the name of one that it uses.
+        let mut folder = self.packages[package].name.to_string();
+        while self.what_is_at(root, &folder) != There::Nothing {
+            folder.insert_str(0, "packages/");
         }
-        format!("{}/{path}", self.packages[package].name)
+        format!("{folder}/{path}")
     }
 
     /// Whether a package has a file, and not a folder, at a path.
@@ -485,8 +490,9 @@ impl Written<'_> {
                 let endings = KINDS.iter().flat_map(|(_, endings)| endings.iter());
                 let endings = crate::text::list_of_names(endings.map(|e| format!(".{e}")));
                 let mut diagnostic = error(message).note(format!("pictures end with {endings}"));
+                // Only code can ask for the text or the bytes, and not a file with data.
                 let is_there = self.project.what_is_at(self.package, self.path) == There::File;
-                if is_there {
+                if is_there && self.seen_from.is_none() {
                     diagnostic = diagnostic.note(match self.text() {
                         Ok(_) => format!("`asset.text({:?})` is the text of a file", self.path),
                         Err(_) => format!("`asset.bytes({:?})` are the bytes of a file", self.path),

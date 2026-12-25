@@ -687,6 +687,66 @@ fn json() {
     });
 }
 
+/// A struct of the library that is a text in JSON.
+fn moment(b: &mut Builder, name: &str, parts: &[(&str, TyId)]) -> TyId {
+    let id = b.strukt(name, &[], parts);
+    b.program.lang.structs.push((name.into(), id));
+    b.struct_ty(id)
+}
+
+fn instant(b: &mut Builder) -> TyId {
+    moment(b, "Instant", &[("ms", T::FLOAT)])
+}
+
+fn date(b: &mut Builder) -> TyId {
+    let parts = [("year", T::INT), ("month", T::INT), ("day", T::INT)];
+    moment(b, "Date", &parts)
+}
+
+fn time(b: &mut Builder) -> TyId {
+    let parts = [("hour", T::INT), ("minute", T::INT), ("second", T::INT)];
+    moment(b, "Time", &parts)
+}
+
+/// `Json` of the library.
+fn any(b: &mut Builder) -> TyId {
+    let id = b.enumeration("Json", &[], &[("null", &[])]);
+    let ty = b.enum_ty(id);
+    let (list, map) = (b.list(ty), b.ty(Ty::Map(T::STR, ty)));
+    let cases = [
+        ("bool", T::BOOL),
+        ("number", T::FLOAT),
+        ("text", T::STR),
+        ("list", list),
+        ("object", map),
+    ];
+    let cases = cases.map(|(name, ty)| Case {
+        name: name.into(),
+        payload: vec![(None, ty)],
+        ..b.program.enums[id].cases[0].clone()
+    });
+    b.program.enums[id].cases.extend(cases);
+    b.program.lang.enums.push(("Json".into(), id));
+    ty
+}
+
+/// What stands in JSON in a way of its own does that in a constant too.
+#[test]
+fn json_of_moments() {
+    let made = |ty: fn(&mut Builder) -> TyId, parts: Vec<Expr>| {
+        move |b: &mut Builder| {
+            let ty = ty(b);
+            encoded(b, make(ExprKind::Struct(parts), ty), false)
+        }
+    };
+    let day = made(date, vec![int(2024), int(2), int(29)]);
+    gives(r#""\"2024-02-29\"""#, day);
+    let at = made(time, vec![int(9), int(30), int(0)]);
+    gives(r#""\"09:30:00\"""#, at);
+    let moment = made(instant, vec![float(-1.0)]);
+    gives(r#""\"1969-12-31T23:59:59.999Z\"""#, moment);
+}
+
 /// The `Result` that decoding gives.
 fn result_of(b: &mut Builder, ty: TyId) -> TyId {
     let id = b.enumeration("Result", &[], &[("ok", &[ty]), ("error", &[T::STR])]);
@@ -753,6 +813,16 @@ fn json_is_read() {
     gives_again(r#"{"one": 1, "x": 2, "one": 3}"#, kind, r#"{"one":3}"#);
     let two = r#"{"two":{"0":1,"name":"n"}}"#;
     gives_again(r#"{"two": {"name": "n", "0": 1}}"#, kind, two);
+    // The default of a part, also of one that could be `none`.
+    let with_default: fn(&mut Builder) -> TyId = |b| {
+        let maybe = b.optional(T::INT);
+        let id = b.enumeration("Kind", &[], &[("one", &[T::STR, maybe])]);
+        let default = make(ExprKind::Some(Box::new(int(7))), maybe);
+        b.program.enums[id].cases[0].defaults = vec![None, Some(Code::constant(default))];
+        b.enum_ty(id)
+    };
+    let whole = r#"{"one":{"0":"a","1":7}}"#;
+    gives_again(r#"{"one": {"0": "a"}}"#, with_default, whole);
     let thing: fn(&mut Builder) -> TyId = |b| {
         let maybe = b.optional(T::INT);
         let fields = [("a", T::INT), ("b", maybe), ("c", T::INT)];
@@ -761,6 +831,31 @@ fn json_is_read() {
         b.struct_ty(id)
     };
     gives_again(r#"{"x": [{}], "a": 1}"#, thing, r#"{"a":1,"c":7}"#);
+
+    // What stands in JSON in a way of its own. A text is never the name of a case of `Json`.
+    gives_again(r#""2024-02-29""#, date, r#""2024-02-29""#);
+    gives_again(r#""09:30""#, time, r#""09:30:00""#);
+    let moment = r#""2026-12-25T10:30:00.250+01:00""#;
+    gives_again(moment, instant, r#""2026-12-25T09:30:00.250Z""#);
+    for text in [
+        "null",
+        r#""null""#,
+        r#"{"bool":true}"#,
+        r#"[1,"text",{"list":[],"b":null}]"#,
+    ] {
+        gives_again(text, any, text);
+    }
+    // `null` for a `Json?` is a value, which is written again.
+    let with_any: fn(&mut Builder) -> TyId = |b| {
+        let any = any(b);
+        let fields = [("a", b.optional(any)), ("b", b.optional(any))];
+        let id = b.strukt("Thing", &[], &fields);
+        b.struct_ty(id)
+    };
+    gives_again(r#"{"a": null}"#, with_any, r#"{"a":null}"#);
+    is_left(r#""2024-02-30""#, date);
+    is_left(r#"{"year": 2024, "month": 2, "day": 29}"#, date);
+    is_left(r#"["\ud83d"]"#, any);
 
     // How errors are worded is up to the program that runs.
     for text in [

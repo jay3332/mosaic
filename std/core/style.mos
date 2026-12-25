@@ -803,6 +803,8 @@ export intrinsic type image
 /// A picture that comes with the program: a PNG, JPEG, WebP, GIF or SVG file of the package. `path` starts at the folder of `mosaic.toml`, and is
 /// known while the program is built: it is made of constants, and of what a `for` around it gives that goes through a constant. Files that aren't
 /// pictures are read by `asset.text`, `asset.bytes` and `asset.value`, and `asset.names` are the files in a folder.
+///
+/// A folder outside of the package gets a name in `mosaic.toml`: with `guide = "../docs/guide"` below `[assets]`, a path can begin with `guide/`.
 export intrinsic func asset(path: string) -> image
 
 export extend image {

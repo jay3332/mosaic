@@ -367,6 +367,7 @@ impl<'a> Checker<'a> {
                 _ => {}
             }
         }
+        let mut refused = Vec::new();
         for proof in proofs {
             let mut holds = true;
             let mut otherwise = proof.otherwise;
@@ -382,9 +383,10 @@ impl<'a> Checker<'a> {
                 }
             }
             if !holds {
-                found.push(otherwise);
+                refused.push(otherwise);
             }
         }
+        found.extend(crate::body::limited(refused));
         drop(evaluator);
         self.put_files_in(&unknown);
         let is_right = found.is_empty() && !self.diagnostics.iter().any(Diagnostic::is_error);

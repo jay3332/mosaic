@@ -7,6 +7,6 @@
     "by_side": { "right": 1 }, "sides": ["left", "right", "left"], "wait": 1500, "large": 100000, "data": [0, 255, 7],
     "any": { "deep": [1, "a", true, {}] }
   },
-  { "title": "", "price": null, "kind": { "mixed": { "with": "rice", "share": 0.5 } }, "size": [-7, 1e-7], "any": [null, { "a": null }] },
+  { "title": "", "price": null, "kind": { "mixed": { "with": "rice" } }, "size": [-7, 1e-7], "any": [null, { "a": null }] },
   { "title": "Pair", "price": 1.0, "count": 1.0, "kind": { "pair": { "0": 1, "1": 2 } } }
 ]

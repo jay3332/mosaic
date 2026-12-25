@@ -5,7 +5,7 @@
 
 use std::borrow::Cow;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, FileId, FixStatus, SourceMap, Span, Symbol};
 use mosaic_ir::const_intrinsics::{
     parse_color, parse_date, parse_float, parse_instant, parse_int, parse_time, parse_whole,
 };
@@ -19,6 +19,7 @@ use crate::assets::Written;
 use crate::assets::data::{Data, Entry, Format, Kind};
 use crate::consts::PendingProof;
 use crate::decl::DefaultOf;
+use crate::hash::Map;
 
 /// How many mistakes and warnings of one file are reported.
 const MOST_PROBLEMS: usize = 20;
@@ -60,6 +61,38 @@ impl std::fmt::Display for Subject<'_> {
             Self::Item(None) => f.write_str("an item"),
         }
     }
+}
+
+fn tell_of_more(last: &mut Diagnostic, more: usize) {
+    match more {
+        0 => {}
+        1 => last.notes.push("there is one more in this file".into()),
+        _ => (last.notes).push(format!("there are {more} more in this file")),
+    }
+}
+
+/// Leaves out values of files that a refinement type refuses, when one call has found too many of them. They are only found when constants are
+/// evaluated, which is later than everything else, so they are counted by themselves.
+pub(crate) fn limited(refused: Vec<Diagnostic>) -> Vec<Diagnostic> {
+    let mut kept: Vec<Diagnostic> = Vec::with_capacity(refused.len().min(MOST_PROBLEMS));
+    // How many a call has found, and the last one that is kept.
+    let mut calls: Map<(FileId, Span), (usize, usize)> = Map::default();
+    for one in refused {
+        let file = one.span.file;
+        if SourceMap::is_found(file) {
+            let (count, last) = calls.entry((file, one.place_in_code())).or_default();
+            *count += 1;
+            if *count > MOST_PROBLEMS {
+                continue;
+            }
+            *last = kept.len();
+        }
+        kept.push(one);
+    }
+    for (count, last) in calls.into_values() {
+        tell_of_more(&mut kept[last], count.saturating_sub(MOST_PROBLEMS));
+    }
+    kept
 }
 
 /// Reads one file.
@@ -114,13 +147,8 @@ impl<'a> Body<'_, 'a> {
         problems.sort_by_key(|problem| problem.span.start);
         let more = more + problems.len().saturating_sub(MOST_PROBLEMS);
         problems.truncate(MOST_PROBLEMS);
-        if more > 0
-            && let Some(last) = problems.last_mut()
-        {
-            last.notes.push(match more {
-                1 => "there is one more in this file".into(),
-                _ => format!("there are {more} more in this file"),
-            });
+        if let Some(last) = problems.last_mut() {
+            tell_of_more(last, more);
         }
         let read_as = format!("read as a `{}` here", self.show(ty));
         for problem in problems {
@@ -277,7 +305,7 @@ impl Reader<'_, '_, '_, '_> {
             }
             Kind::Bool(_) => JsonCase::Bool,
             Kind::Number(_) => JsonCase::Number,
-            Kind::Text(_) | Kind::HalfText | Kind::Plain(_) => JsonCase::Text,
+            Kind::Text(_) | Kind::Plain(_) => JsonCase::Text,
             Kind::List(_) => JsonCase::List,
             Kind::Object(_) => JsonCase::Object,
         } as u32;
@@ -344,7 +372,6 @@ impl Reader<'_, '_, '_, '_> {
     fn string<'d>(&mut self, data: &'d Data<'_>, subject: Subject<'_>) -> Read<&'d str> {
         match &data.kind {
             Kind::Text(text) | Kind::Plain(text) => Ok(text),
-            Kind::HalfText => self.wrong(data.span, "the text has half of a character in it"),
             _ => self.expected("a text", data, subject),
         }
     }
@@ -509,7 +536,7 @@ impl Reader<'_, '_, '_, '_> {
 
     /// Warns of entries that don't count, because there is another one with their name.
     fn look_for_twice(&mut self, entries: &[Entry<'_>], is_known: impl Fn(&str) -> bool) {
-        let mut last = crate::hash::Map::default();
+        let mut last = Map::default();
         for entry in entries {
             if let Some(first) = last.insert(&*entry.name, entry.span)
                 && is_known(&entry.name)
@@ -699,7 +726,6 @@ impl Reader<'_, '_, '_, '_> {
                 }
                 return Ok(self.make(ExprKind::Variant(case, Vec::new()), ty));
             }
-            Kind::HalfText => return self.string(data, subject).and(Err(Wrong)),
             Kind::Object(entries) => entries,
             _ => {
                 let mut cases = self.body.c.program.enums[id].cases.iter();
@@ -744,7 +770,13 @@ impl Reader<'_, '_, '_, '_> {
                     None => (at.to_string().into(), *ty),
                 });
                 let fields: Vec<(Cow<'static, str>, TyId)> = fields.collect();
-                self.parts(value, entries, &fields, name, depth + 1, |_, _, _| None)?
+                let default = |reader: &mut Self, part: usize, ty| {
+                    let of = &reader.body.c.enums[id].ast?.cases[case as usize].payload;
+                    of[part].default.as_ref()?;
+                    let of = DefaultOf::Part(id, case, part as u32);
+                    Some(reader.body.use_default(of, args, ty, reader.call))
+                };
+                self.parts(value, entries, &fields, name, depth + 1, default)?
             }
         };
         Ok(self.make(ExprKind::Variant(case, parts), ty))

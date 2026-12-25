@@ -372,6 +372,96 @@ const numbers: List<int> = asset.value("numbers.json")
 >>   1:34 `value("numbers.json")`: read as a `List<int>` here
 >>   note: there are 3 more in this file
 
+## defaults of the parts of a case
+// file: main.mos
+enum Kind { case plain; case mixed(with: string, share: float = 0.5); case twice(int, int = 7) }
+const kinds: List<Kind> = asset.value("kinds.json")
+// file: kinds.json
+[
+  { "mixed": { "with": "rice" } },
+  { "twice": { "0": 1 } },
+  { "mixed": {} }
+]
+>> asset.content kinds.json:4:14 `{`: there is no `with` here, which a `mixed` needs
+>>   2:33 `value("kinds.json")`: read as a `List<Kind>` here
+
+## many values that a type refuses
+// file: main.mos
+type Stars = int where self >= 1 && self <= 5
+const all: List<Stars> = asset.value("stars.json")
+const other: Map<string, Stars> = asset.value("stars.toml")
+// file: stars.json
+[9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9]
+// file: stars.toml
+soup = 0
+rice = 3
+>> asset.content stars.json:1:2 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:5 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:8 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:11 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:14 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:17 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:20 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:23 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:26 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:29 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:32 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:35 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:38 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:41 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:44 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:47 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:50 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:53 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:56 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>> asset.content stars.json:1:59 `9`: an item has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   2:32 `value("stars.json")`: read here
+>>   note: there are 2 more in this file
+>> asset.content stars.toml:1:8 `0`: `soup` has to be a `Stars`, which is only for `self >= 1 && self <= 5`
+>>   3:41 `value("stars.toml")`: read here
+
+## half of a character
+// file: main.mos
+struct Dish { name: string; emoji: string = "" }
+const dishes: List<Dish> = asset.value("dishes.json")
+const all: Map<string, int> = asset.value("names.json")
+const json: Json = asset.value("json.json")
+// file: dishes.json
+[{ "name": "Soup \ud83c" }, { "name": "Tea \ud83c\udf75", "emoji": "\udf75" }]
+// file: names.json
+{ "a\ud83c": 1, "b": 2 }
+// file: json.json
+[{ "\udf75": 1 }, "\ud83c\ud83c"]
+>> asset.content dishes.json:1:12 `"Soup \ud83c"`: the text has half of a character in it
+>>   2:34 `value("dishes.json")`: read as a `List<Dish>` here
+>> asset.content dishes.json:1:68 `"\udf75"`: the text has half of a character in it
+>>   2:34 `value("dishes.json")`: read as a `List<Dish>` here
+>> asset.content names.json:1:3 `"a\ud83c"`: the text has half of a character in it
+>>   3:37 `value("names.json")`: read as a `Map<string, int>` here
+>> asset.content json.json:1:4 `"\udf75"`: the text has half of a character in it
+>>   4:26 `value("json.json")`: read as a `Json` here
+>> asset.content json.json:1:19 `"\ud83c\ud83c"`: the text has half of a character in it
+>>   4:26 `value("json.json")`: read as a `Json` here
+
 ## pictures in a file
 // file: main.mos
 struct Dish { name: string; photo: image; more: List<image> = [] }
@@ -414,7 +504,6 @@ small = "logo.png"
 >> asset.kind wrong.json:5:29 `"dishes.json"`: no kind of asset has the ending `.json`
 >>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
->>   note: `asset.text("menu/dishes.json")` is the text of a file
 >> asset.missing wrong.json:6:29 `"..\\logo.png"`: an asset is a file inside of the package
 >>   6:33 `value("menu/wrong.json")`: read as a `List<Dish>` here
 >>   note: the path is seen from this file, and can't lead out of the folder of `mosaic.toml`

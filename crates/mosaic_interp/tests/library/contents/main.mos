@@ -5,7 +5,7 @@ type Stars = int where self >= 1 && self <= 5
 type Size = (int, float)
 
 enum Side { case left; case right }
-enum Kind { case plain; case spicy(int); case mixed(with: string, share: float); case pair(int, int) }
+enum Kind { case plain; case spicy(int); case mixed(with: string, share: float = 0.5); case pair(int, int) }
 
 struct Author { name: string; site: string? }
 
@@ -79,6 +79,7 @@ test "values and defaults" {
   expect second.sides.count == 2 && second.data == [0, 255, 7] && second.by_number[-4] == true
   expect second.letter == 'é' && second.color == #00ff00 && second.day == Date(2026, 12, 25)
   expect articles[2].price.is_nan() && articles[3].kind == .pair(1, 2)
+  expect articles[2].kind == .mixed(with: "rice", share: 0.5)
 }
 
 test "it can be changed like any other value" {

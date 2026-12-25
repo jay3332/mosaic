@@ -2,13 +2,16 @@
 //!
 //! A path starts at the folder of `mosaic.toml`, and is known while the program is built: it is made of constants, and of what a `for` around it
 //! gives that goes through a constant. What is read is part of the program, so nobody waits for it and nothing is read while the program runs.
-//! `mosaic run` makes the program again when one of the files changes.
+//! `mosaic run` shows the change when one of the files is saved.
 //!
 //! ```mosaic
 //! const photos = asset.names("photos").map(name => asset("photos/$name"))
 //! ```
 //!
 //! Every path that can come out is read, also one that an `if` leaves out. To leave files out, `filter` the list.
+//!
+//! A folder that isn't in the package gets a name in `mosaic.toml`: with `guide = "../docs/guide"` below `[assets]`, `asset.text("guide/start.md")` is a
+//! file in there. Only the program itself can do that, and not a package that it uses.
 
 /// The text of a file, in UTF-8 and at most 1 MB long.
 ///
