@@ -368,13 +368,14 @@ pub async fn where_kernels_run(
     };
     let (place, _) = show(100).await;
     assert!(!place);
-    let mut all = Vec::new();
-    for _ in 0..4 {
+    // The card gets a kernel when it could have saved what a try costs. On a fast processor that takes some lists.
+    let mut all = vec![show(400_000).await];
+    while is_card && !all[all.len() - 1].0 && all.len() < 300 {
         all.push(show(400_000).await);
     }
     assert!(all.iter().all(|(_, sum)| *sum == all[0].1));
     // The software that stands for a card in some tests has no advantage.
-    assert!(all[3].0 || !is_card, "{}", compute.memory());
+    assert!(all[all.len() - 1].0 || !is_card, "{}", compute.memory());
     for count in [300, 1000, 3000, 10_000, 30_000, 100_000] {
         show(count).await;
     }

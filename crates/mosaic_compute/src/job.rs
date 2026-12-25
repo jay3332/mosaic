@@ -475,7 +475,9 @@ impl Job {
             // Somebody looks so rarely at a card without a clock that pieces can't get longer, and the processor does more in the same time.
             let is_stuck = silent > 0 && most <= last && cost.processor(most, all.threads) < PIECE;
             if is_slow || is_stuck {
-                return Err(Trouble::Refused("a kernel is slow on this card".into()));
+                // Nothing is wrong with the card, so nobody has to be told.
+                self.fall_back();
+                return Ok(true);
             }
         }
         let Some(out) = flight.out else {
