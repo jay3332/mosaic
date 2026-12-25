@@ -426,7 +426,8 @@ fn a_line_that_is_begun_hides_nothing_around_it() {
                 .iter()
                 .enumerate()
                 .filter(|(_, line)| line.starts_with("  "));
-            for (new, line) in inside.step_by(4) {
+            // Every line, because a single one can hide a whole component, and a few of them would count too much then.
+            for (new, line) in inside {
                 let indent = &line[..line.len() - line.trim_start().len()];
                 let mut changed = lines.clone();
                 let typed = format!("{indent}{begun}");
