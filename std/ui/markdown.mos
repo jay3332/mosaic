@@ -337,7 +337,8 @@ export struct File<T> {
 /// with `.md`, while the program is built.
 ///
 /// ```mosaic
-/// import markdown.{File, Markdown}
+/// import markdown
+/// import markdown.{File}
 ///
 /// struct Post { day: Date; tags: List<string> = [] }
 /// const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name")
@@ -425,7 +426,7 @@ func first_title(lines: string, rest: List<string>) -> string? {
 func page_of(to: string, file: string, addresses: Map<string, string>) -> string? {
   let end = min(to.index_of("#") ?? to.count, to.index_of("?") ?? to.count)
   let path = decoded(to.slice(0, end))
-  if !path.ends_with(".md") { return none }
+  if path.slice(path.count - 3).lower() != ".md" { return none }
   var parts = file.split("/")
   parts.pop()
   for part in path.split("/") {

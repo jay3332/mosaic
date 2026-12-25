@@ -108,7 +108,7 @@ struct Work<'a> {
 }
 
 impl Work<'_> {
-    /// Evaluates a constant or a token.
+    /// Evaluates a constant, or a token if others are given.
     fn constant(
         &self,
         program: &Program,
@@ -124,7 +124,10 @@ impl Work<'_> {
             program,
             globals,
             MOST_WORK,
-            |eval| eval.tokens = tokens,
+            |eval| {
+                eval.tokens = tokens;
+                eval.has_pictures = tokens.is_none();
+            },
             |eval| eval.run(e, &mut vec![None; locals]),
         );
         result.ok()
@@ -141,6 +144,7 @@ impl Work<'_> {
         let fuel = self.steps.min(self.left.get());
         let mut eval = Eval::new(program, globals, fuel);
         eval.tokens = tokens;
+        eval.has_pictures = tokens.is_none();
         let value = eval.run(e, &mut vec![None; locals]).ok();
         self.left
             .set(self.left.get().saturating_sub(fuel - eval.fuel));
@@ -170,6 +174,11 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
         if value.is_data() {
             values[id.index()] = Some(value);
         }
+    }
+    // Only constants can have pictures in them: a token that is made of one couldn't be a variable of a page.
+    for value in &mut values {
+        let has_picture = |value: &Value| value.has(&mut |part| matches!(part, Value::File(..)));
+        *value = value.take().filter(|value| !has_picture(value));
     }
     values
 }

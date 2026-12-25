@@ -680,6 +680,39 @@ fn constants_wait_for_those_they_need() {
     assert!(text.contains("state @s: int = 43"), "{text}");
 }
 
+/// A picture is written as the call that gives it, and is no reason to compute a constant only when the program runs.
+#[test]
+fn constants_with_pictures() {
+    let mut b = Builder::new();
+    let image = b.program.opaques.push(Opaque {
+        name: "image".into(),
+        foreign: None,
+        close: None,
+    });
+    let image = b.ty(Ty::Opaque(image));
+    let asset = b.intrinsic("asset", &[("path", T::STR)], image);
+    let titled = b.ty(Ty::Tuple(vec![T::STR, image]));
+    let name = make(ExprKind::Concat(vec![string("a"), string(".png")]), T::STR);
+    let title = b.global("title", name);
+    let title = || make(ExprKind::Global(title), T::STR);
+    let picture = b.code(|f| f.call(asset, vec![string("a.png")])).expr;
+    let both = make(ExprKind::Tuple(vec![title(), picture]), titled);
+    let both = b.global("both", both);
+    let pick = make(
+        ExprKind::Field(Box::new(make(ExprKind::Global(both), titled)), 1),
+        image,
+    );
+    let again = make(ExprKind::Tuple(vec![title(), pick]), titled);
+    let again = b.global("again", again);
+    let comp = b.component("A");
+    b.state(comp, "s", make(ExprKind::Global(again), titled));
+    let text = print::program(&run(b.finish(), &OptOptions::default()));
+    assert!(
+        text.contains("again#2: (string, image) = (\"a.png\", asset#0(\"a.png\"))"),
+        "{text}"
+    );
+}
+
 #[test]
 fn a_large_constant_is_data_if_it_was_as_large_before() {
     let mut b = Builder::new();

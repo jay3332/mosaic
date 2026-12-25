@@ -117,6 +117,7 @@ summary: |
   Two lines
   of text
 	day: 1
+draft: true # soon
 ---
 >> asset.content a.md:2:1 `day 2026-12-25`: a line of the head is `name: value`
 >>   3:24 `files<Post>("posts")`: read as a `Post` here
@@ -136,6 +137,10 @@ summary: |
 >>   3:24 `files<Post>("posts")`: read as a `Post` here
 >> asset.content b.md:9:1 `	`: a tab can't be in front of a line, only spaces
 >>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content b.md:10:8 `true # soon`: this text needs quotes: "true # soon"
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>>   note: a head has no comments
+>>   fix (likely): write the quotes: b.md:10:8 `true # soon` -> `"true # soon"`
 
 ## a head has something else than its type
 // file: main.mos
@@ -318,7 +323,9 @@ cover: "/rice.jpg"
 `![A pot](none.jpg)` ![A pot][pot]
 
 [pot]: pot.jpg
-[text]: a.md
+[text]: b.md
+[up]: ../
+[site]: www.example.com
 // file: posts/b.md
 ---
 cover: ric.jpg

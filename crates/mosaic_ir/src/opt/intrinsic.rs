@@ -13,14 +13,47 @@ use crate::{IntTy, Ty, const_intrinsics as c, intrinsics::normalized};
 /// Longest text and list made while compiling. Whoever has less time stops before that, because every item is work.
 pub(super) const LONGEST: usize = 10_000_000;
 
-fn i32_of(value: i128) -> Result<i32> {
-    i32::try_from(value).map_err(|_| Stop::Unknown)
+/// Characters of which every version of Unicode from 10 to 17 says the same: whether they are letters, and their case. Those of most languages are
+/// here, with the signs and pictures that people write between them. What is missing is rare, or has changed.
+const SETTLED: [(char, char); 29] = [
+    ('\0', '\u{19a}'),
+    ('\u{19c}', '\u{263}'),
+    ('\u{296}', '\u{362}'),
+    ('\u{370}', '\u{55e}'),
+    ('\u{561}', '\u{587}'),
+    ('\u{589}', '\u{5ee}'),
+    ('\u{5f0}', '\u{7fc}'),
+    ('\u{8d4}', '\u{9fd}'),
+    ('\u{9ff}', '\u{b54}'),
+    ('\u{b56}', '\u{c03}'),
+    ('\u{c05}', '\u{c3b}'),
+    ('\u{c3d}', '\u{c5b}'),
+    ('\u{c5e}', '\u{cdb}'),
+    ('\u{cde}', '\u{cf2}'),
+    ('\u{cf4}', '\u{d03}'),
+    ('\u{d05}', '\u{d80}'),
+    ('\u{d82}', '\u{e85}'),
+    ('\u{ecf}', '\u{f81}'),
+    ('\u{f84}', '\u{1062}'),
+    ('\u{1100}', '\u{135e}'),
+    ('\u{1735}', '\u{180e}'),
+    ('\u{1e00}', '\u{2c2e}'),
+    ('\u{2c60}', '\u{312e}'),
+    ('\u{3130}', '\u{31ba}'),
+    ('\u{31c0}', '\u{4db5}'),
+    ('\u{4dc0}', '\u{9fea}'),
+    ('\u{ac00}', '\u{fbc1}'),
+    ('\u{fbc3}', '\u{ffff}'),
+    ('\u{1f000}', '\u{1faff}'),
+];
+
+fn is_settled(c: char) -> bool {
+    let mut ranges = SETTLED.iter();
+    ranges.any(|(first, last)| (*first..=*last).contains(&c))
 }
 
-/// Whether every version of Unicode that is in use says that this is a letter, or that it isn't: Latin with the accents of most languages in
-/// Europe, and Cyrillic.
-fn is_settled(c: char) -> bool {
-    matches!(c, '\0'..='\u{17f}' | '\u{400}'..='\u{45f}')
+fn i32_of(value: i128) -> Result<i32> {
+    i32::try_from(value).map_err(|_| Stop::Unknown)
 }
 
 /// Whether the upper and lower case of each character are the same in Unicode 12.1, which is from 2019, and in 17. They are for all but 196,
@@ -204,6 +237,23 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             Ok(Value::list(pieces.into_iter().map(Value::text).collect()))
         }
         ("string.trim", [Str(s)]) => Ok(Value::text(c::trim(s))),
+        ("string.to_bytes", [Str(s)]) => {
+            eval.go_through(s.len())?;
+            Ok(Value::bytes(s.as_bytes()))
+        }
+        ("string.from_bytes", [List(bytes)]) => {
+            eval.go_through(bytes.len())?;
+            let byte = |v: &Value| {
+                if let Int(b) = v {
+                    u8::try_from(*b).ok()
+                } else {
+                    None
+                }
+            };
+            let all: Option<Vec<u8>> = bytes.iter().map(byte).collect();
+            let found = String::from_utf8(all.ok_or(Stop::Unknown)?);
+            Ok(Value::option(found.ok().map(Value::text)))
+        }
 
         ("list.count", [List(items)]) => int(items.len()),
         ("set.count", [Set(items)]) => int(items.len()),
