@@ -26,6 +26,7 @@
 
 pub mod background;
 pub mod builder;
+pub mod card;
 pub mod const_intrinsics;
 pub mod effects;
 pub mod expr;

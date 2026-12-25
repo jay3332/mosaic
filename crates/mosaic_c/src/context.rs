@@ -45,10 +45,24 @@ pub struct Options {
     pub tests: bool,
     /// What is made when it isn't a program.
     pub library: Option<Linked>,
+    /// What a program with a window is painted with.
+    pub renderer: Renderer,
     /// Names that nothing in the C gets.
     pub reserved: Vec<String>,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
     pub show_results: bool,
+}
+
+/// What a program with a window is painted with: `renderer` in `mosaic.toml`.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Renderer {
+    /// The graphics card if [`crate::whole::Card`] has a reason for it.
+    #[default]
+    Auto,
+    /// The graphics card, and the processor on computers that have none.
+    Gpu,
+    /// The processor alone. The program doesn't have the renderer for cards.
+    Software,
 }
 
 impl Options {
@@ -65,6 +79,7 @@ impl Options {
             page: false,
             tests: false,
             library: None,
+            renderer: Renderer::Auto,
             reserved: Vec::new(),
             show_results: false,
         }

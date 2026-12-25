@@ -7,8 +7,8 @@ use mosaic_base::{Diagnostic, Symbol};
 use mosaic_bundle::Kind;
 use mosaic_c::driver::{self, Compiler, Link, Links};
 use mosaic_c::target::{Arch, System};
-use mosaic_c::whole::{self, Front, Library, Whole};
-use mosaic_c::{Options as How, Target};
+use mosaic_c::whole::{self, Card, Front, Library, Whole};
+use mosaic_c::{Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::FuncBody;
@@ -82,6 +82,7 @@ pub fn build(
         env::temp_dir().join(name)
     });
     let mut programs = Vec::new();
+    let mut card = None;
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -93,6 +94,10 @@ pub fn build(
             How::develop(*goal)
         } else {
             How::release(*goal, optimize)
+        };
+        let how = How {
+            renderer: renderer(workspace),
+            ..how
         };
         let ready = ready_library(*goal);
         let wanted = list.iter().filter(|_| programs.is_empty());
@@ -111,9 +116,12 @@ pub fn build(
             program: &program,
         };
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
-        if let Err(error) = built {
-            _ = list.iter().try_for_each(fs::remove_file);
-            return wrong(error).map(Err);
+        match built {
+            Ok(built) => card = card.or(built.card),
+            Err(error) => {
+                _ = list.iter().try_for_each(fs::remove_file);
+                return wrong(error).map(Err);
+            }
         }
         programs.push(program);
     }
@@ -129,6 +137,7 @@ pub fn build(
             let note = "The linker here doesn't say what takes the space.";
             content.notes.push(note.to_owned());
         }
+        content.notes.extend(card.map(|card| why(card, workspace)));
     }
     if let Some(work) = work {
         let programs = programs
@@ -164,6 +173,34 @@ pub fn build(
     }
     content.files = folder.finish()?;
     Ok(Ok(content))
+}
+
+/// What `mosaic.toml` wants the program to be painted with.
+fn renderer(workspace: &Workspace) -> Renderer {
+    match workspace.package().renderer.as_deref() {
+        Some("gpu") => Renderer::Gpu,
+        Some("software") => Renderer::Software,
+        _ => Renderer::Auto,
+    }
+}
+
+/// Why the program has the renderer for graphics cards, and how it gets rid of it.
+fn why(card: Card, workspace: &Workspace) -> String {
+    let what = "The program has the renderer for graphics cards";
+    let without = "`renderer = \"software\"` in `mosaic.toml` leaves it out.";
+    match card {
+        Card::Asked => {
+            format!("{what}, because `mosaic.toml` has `renderer = \"gpu\"`.")
+        }
+        Card::Speed => format!("{what}, because it is built for speed. {without}"),
+        Card::Shows(shown, span) => {
+            let place = workspace.sources().locate(span);
+            format!(
+                "{what}, because of `{}` in {place}. {without}",
+                shown.name()
+            )
+        }
+    }
 }
 
 /// The systems and processors that a program is built for. A phone that is simulated has the processor of this computer, and is the only one that
