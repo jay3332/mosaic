@@ -451,6 +451,10 @@ component App {
     Button(on click => shelf.save("a")) { "${shelf.next()}" }
   }
 }
+>> effect.not_pure 19:14 `next`: `shelf.next` has effects, so it can't be called in pure code
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
+>> effect.not_pure 20:52 `next`: `shelf.next` has effects, so it can't be called in pure code
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
 
 ## an implementation that does more than its service says
 service shelf {
@@ -462,4 +466,12 @@ service Counting for shelf {
   func is_demo() -> bool { asked += 1; return true }
   func size() -> int { asked += 1; return 2 }
 }
-app a { window main { "a" } }
+app Main { window Main { "a" } }
+>> effect.not_pure 7:28 `asked`: this changes `asked`, which pure code can't do
+>>   2:8 `is_demo`: this has no effects
+>>   note: whoever calls `shelf.is_demo` relies on what the service says about it
+>>   note: a function that gives a value has effects if the service says so with `needs { }`
+>>   fix (likely): let `shelf.is_demo` have effects: 2:25 `` -> ` needs { }`
+>> effect.not_pure 8:24 `asked`: this changes `asked`, which pure code can't do
+>>   3:8 `size`: this has no effects
+>>   note: whoever calls `shelf.size` relies on what the service says about it

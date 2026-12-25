@@ -533,3 +533,15 @@ func same(cell: (int, int, int) -> string) -> Cell = cell
 func f(all: List<int>) -> string = shown((a, b, at) => "$a $b $at", all, async (value, _) => print("$value"))
 func g(cell: Cell) -> string = cell(left: 1, right: 2, at: 3)
 struct Pair { both: (left: int, right: int) }
+>> call.unknown_name 5:37 `left`: `cell` has no parameter `left`
+>>   note: its parameters: `int`, `int`, `int`
+>> call.unknown_name 5:46 `right`: `cell` has no parameter `right`
+>>   note: its parameters: `int`, `int`, `int`
+>> call.unknown_name 5:56 `at`: `cell` has no parameter `at`
+>>   note: its parameters: `int`, `int`, `int`
+>> syntax.type 6:22 `left:`: parts of a tuple have no names, so `left:` can't be here
+>>   note: a `struct` has names for its fields
+>>   fix (certain): remove the name: 6:22 `left: ` -> ``
+>> syntax.type 6:33 `right:`: parts of a tuple have no names, so `right:` can't be here
+>>   note: a `struct` has names for its fields
+>>   fix (certain): remove the name: 6:33 `right: ` -> ``

@@ -863,6 +863,13 @@ component Watching {
   watch twice { print("$twice") }
 }
 component App { Column { Background()  Watching(count: 1, padding: 3)  "a" } }
+>> warning name.unused 7:7 `twice`: nothing uses the name `twice`
+>>   fix (likely): use `_` where a value isn't needed: 7:7 `twice` -> `_`
+>> name.unknown 8:9 `twice`: there is no name `twice` here
+>> name.unknown 8:25 `twice`: there is no name `twice` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>> component.unknown_argument 10:59 `padding`: `Watching` has no property `padding`
+>>   fix (certain): use `pad`: 10:59 `padding` -> `pad`
 
 ## a component that works and shows none of its views
 component Other {
@@ -871,6 +878,13 @@ component Other {
   func render() -> View = Text("$count")
 }
 component Two { mount { print("a") }  "a"  "b" }
+>> component.root 1:11 `Other`: `Other` shows nothing
+>>   note: nothing calls `render`: write its view directly among the members
+>> warning name.unused 4:8 `render`: nothing in `Other` uses the function `render`
+>>   fix (likely): remove it: 4:3 `func render() -> View = Text("$count")…` -> ``
+>> component.root 6:44 `"b"`: a component has one root view, and this is another one
+>>   6:39 `"a"`: the first one is here
+>>   fix (likely): put it all into a `Column`: 6:39 `"a"  "b"` -> `Column { "a"  "b" }`
 
 ## several views with something between them
 component A {

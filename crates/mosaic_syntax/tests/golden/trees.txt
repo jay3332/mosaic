@@ -1426,3 +1426,4 @@ enum Block { case heading(words: string, number: string = "", int = 2,)  case li
 === names in a function type
 type G = (a: int, string) -> (b: int) -> void
 ---
+(module (type G (-> (name a int) string (-> (name b int) void))))
