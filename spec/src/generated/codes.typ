@@ -144,7 +144,6 @@
   ("syntax.set", false, [Styles set a property with #raw("set name = value").]),
   ("syntax.spread", false, [There is no #raw("..."). Lists are joined with #raw("a.concat(b)"), and #raw("a.with(name: value)") changes parts of a struct.]),
   ("syntax.struct", false, [A type with fields is #raw("struct Name { field: T }").]),
-  ("syntax.ternary", false, [A choice between two values is written #raw("if c { a } else { b }").]),
   ("syntax.try", false, [There are no exceptions. Functions that can fail return a #raw("Result"), and postfix #raw("?") passes the error on.]),
   ("syntax.unwrap", false, [There is no #raw("!") after a value; #raw("if let"), #raw("??") and #raw("?") deal with #raw("none").]),
   ("syntax.watch", false, [Several values are watched together as #raw("watch (a, b) { … }").]),

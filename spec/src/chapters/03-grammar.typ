@@ -507,6 +507,7 @@ f(b<c, d>(e))
 
 #error-rule("syntax.type_args")[Type arguments are followed by something other than `(` or `{`, as in `List<int>.empty`.]
 #error-rule("syntax.lambda")[A lambda follows an operator without parentheses, as in `a ?? x => b`, or its parameters aren't names.]
+#error-rule("syntax.ternary")[A `?` has something behind it on its line that can begin a value, and a `:` after that, as in `[b? -1: 2]`: this is how other languages choose between two values. It is the suffix, and no error, if a `-` with a space behind it follows, as in `[b? - 1: 2]`, or if the `?` touches the value in front of it and either `(` or `[` touches the `?` or a `.` follows.]
 #error-rule("syntax.map")[A collection in `[ ]` has both plain values and `key: value` pairs, or a list, a set or a map stands in `{ }`.]
 #error-rule("syntax.none")[A word that other languages use for `none` is used without being declared: `null`, `nil`, `undefined`.]
 
