@@ -1,0 +1,13 @@
+//! paint 354 fit
+
+export component Preview {
+  Timeline(
+    label: "Parcel to Oslo",
+    items: [
+      TimelineItem("Handed over in Porto", time: "Mon 16:20"),
+      TimelineItem("Left the country", time: "Tue 03:05", text: "By air, 2.4 kg"),
+      TimelineItem("Held at the customs", time: "Wed 11:40", text: "The invoice was missing", tone: .warning),
+      TimelineItem("At your door", time: "Fri", to_come: true),
+    ],
+  )
+}
