@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use mosaic_ir::Optimize;
+use std::sync::{Mutex, PoisonError};
 
 use super::Error;
 use crate::context::Options;
@@ -147,6 +148,12 @@ impl Library<'_> {
             stamps_in(root.join("crates/mosaic_interp/src/testing"), &mut parts);
         }
         let library = driver::kept(cache, &parts, "library.a")?;
+        if library.exists() {
+            return Ok(library);
+        }
+        // Two at once would write into the same file, and the second mostly wants what the first one makes.
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         if library.exists() {
             return Ok(library);
         }
