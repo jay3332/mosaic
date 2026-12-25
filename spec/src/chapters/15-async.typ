@@ -337,12 +337,12 @@ A service can have properties, `state`, `computed`, `async computed`, `consume`,
 - `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. A function without a body is left open. If there is one, the service can also leave values open, which then have a type and no `=`: `state token: string?`, `computed signed_in: bool`.
   If nothing is left open and each of its properties has a default, it is also its own _default implementation_.
 - `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function and value that $s$ leaves open, and can't leave anything open itself.
-  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it, and a computed value can become a `state`.
+  A function must have the same parameters, with names and defaults, the same type parameters without further bounds, the same result, and `async` where the one in $s$ has it. Defaults are the same if they have the same value, or where that can't be known, if the same is written. A `state`, computed value or property of $s$ must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it. The other two can become any kind of value.
   What it has besides isn't visible to those who use $s$, nor to the code of $s$: a name there means what it means in $s$ alone. Its `watch`es and `mount`s come after those of $s$.
 - A function of $s$ that calls another function of $s$ calls the one that the implementation has.
 - #Sec("declarations-private") says who can use and implement members with `private`.
 
-#error-rule("service.incomplete")[An implementation lacks a function or value that the service leaves open.]
+#error-rule("service.incomplete")[An implementation lacks a function or value that the service leaves open, or has a function without a body.]
 #error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service, or is private although the one in the service isn't.]
 #error-rule("service.not_a_service")[What stands after `for`, or before `=` in a `provide` with a call of a service, isn't a service that the call implements.]
 
@@ -379,6 +379,7 @@ Code always uses the scope of its own instance, wherever its views are shown. So
 When an instance is made, it finds each service that it uses in this way, in the order in which the names occur in its declaration, before its first `state` gets a value. It keeps them until it is removed.
 
 - An implementation exists once for each level, not once for each use. One that nobody uses is never made.
+- A call of an implementation that nothing provides, as in `let clock = TestClock()`, makes an instance without a place in the program. This is for tests and the functions that they call. In a component, a service or a constant it is the error #code-ref("name.not_a_value").
 - An implementation of $s$ that uses $s$ gets the one outside of it. It can pass calls on, for example to write them into a log.
 - All entries of one `app` or `with` see each other, whatever their order. A default implementation sees them too.
 - An instance made for a `provide` is in the tree inside the `provide`, before its views, and is removed after them. All others live as long as the program.

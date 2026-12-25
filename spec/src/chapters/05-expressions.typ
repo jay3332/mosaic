@@ -137,7 +137,7 @@ The name of a theme is a value of the type `Theme` (#sec("style-parts")).
 
 A function that is named without being called is a function value (#sec("types-functions")). This works for functions of a module and functions of a component or service, for `value.function`, which keeps the value that `value` has now, and for `Type.function`. It doesn't work for a generic function whose type arguments don't follow from the expected type, or for cases, types, components and `mutating` functions.
 
-#error-rule("name.not_a_value")[A name is used as a value that isn't one: a type, a module, a component without `( )`, a trait, a template, a gesture, a group of tokens, or a case with a payload.]
+#error-rule("name.not_a_value")[A name is used as a value that isn't one: a type, a module, a component without `( )`, a trait, a template, a gesture, a group of tokens, an implementation of a service, or a case with a payload. Or a component, a service or a constant calls an implementation of a service that it doesn't provide (#sec("async-provide")).]
 
 *Members.* `e.m` is found by these steps, where $T$ is the type of `e`:
 
@@ -228,12 +228,12 @@ A function whose result is `never` doesn't return. What follows it in the same b
 
 Here $plus.o$ is any of the five operators, and a refinement type counts as its base.
 
-*Literals as operands.* An operand made only of integer literals, or of a float literal next to a `float32`, takes on a type:
+*Literals as operands.* An operand made only of integer literals, or of a float literal next to a `float32`, takes on a type. `&`, `|`, `^` and `!` count like the five operators here (#sec("expressions-bits")). `<<` and `>>` do too, if their left side is made only of integer literals: that side takes on the type.
 
 #algorithm("Types of the operands of a binary operator", takes: [$a plus.o b$ and perhaps an expected type $E$], gives: [types for $a$ and $b$])[
   + If neither $a$ nor $b$ is flexible (#sec("types-inference")), find both by themselves.
   + If one is flexible, find the type $T$ of the other. Check the flexible one against $T$ if $T$ is a number type. If $T$ is a dimension, check it against `float`.
-  + If both are flexible, check both against $E$ without its `?` and refinement if this is a number type, and otherwise against `int`.
+  + If both are flexible, check both against $E$ without its `?` and refinement if this is a number type, and otherwise against `int`. With an operator on bits, only an integer type counts.
 ]
 
 #example[

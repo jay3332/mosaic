@@ -237,10 +237,10 @@ component Names {
 - An assignment takes effect at once. Code that runs later in the same turn sees the new value. The views follow at the end of the turn (#sec("execution-turns")).
 - A state holds a value, not a reference. After `let before = items`, a change to `items` doesn't change `before`.
 
-The type of a state can't contain `View`, because a view belongs to the place that shows it. Functions are allowed.
+The type of a state can't contain `View`, because a view belongs to the place that shows it. Functions are allowed. Where a type parameter is a part of the type of a state, a call can't give it a type that contains `View`.
 
 #error-rule("state.order")[The first value of a state uses a state that is declared later, directly, through a computed value or through a function.]
-#error-rule("state.view")[The type of a state, a context or a service's state contains `View`.]
+#error-rule("state.view")[The type of a state, a context or a service's state contains `View`, or a call gives a type parameter a type that brings one into a state.]
 #error-rule("state.not_owner")[Code assigns to a state of another component or of a service.]
 #error-rule("state.in_view")[A state is assigned to, or an event is called, while a value is computed or views are made.]
 

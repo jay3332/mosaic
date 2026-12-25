@@ -518,7 +518,7 @@ Type arguments that are written are used. Otherwise they are inferred from the c
 
 *Unification.* $P tilde.equiv A$ makes a type $P$ with unknowns equal to a type $A$: an unknown gets the type it meets, or must equal the one it already has. Two types with the same head and number of arguments are compared argument by argument. Anything else fails.
 
-*Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
+*Flexible arguments.* These have no type of their own, or take on another easily: integer literals and arithmetic made only of them, also with operators on bits, `none`, `[]`, `[:]`, and implied members such as `.done`. An `if`, a `match`, a tuple and a collection are flexible if all their branches or items are.
 
 *What follows from a trait.* Let $X$ be a type parameter with the bound $B#code("<")Q_1, …, Q_k#code(">")$, where $X$ is known. If the type of $X$ has the trait $B$ with exactly one list of type arguments $A_1, …, A_k$, then $Q_1 tilde.equiv A_1, …, Q_k tilde.equiv A_k$. What an unknown gets in this way replaces what arguments or $E$ said about it, because no other type has the bound, and the arguments for it are checked against the new type. Only a written type argument stays. This is repeated until nothing changes, at most once for each type parameter.
 
