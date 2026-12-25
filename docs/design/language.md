@@ -37,7 +37,8 @@ comment can't hold a carriage return, U+0085, U+2028 or U+2029.
 
 **Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, plus Unicode XID. Types, traits, enums, components, themes,
 templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Case matters to the parser in
-exactly one place: a name starting with an upper-case letter may be followed by a children block.
+exactly one place: a name starting with an upper-case letter may be followed by a children block, except
+behind `self.`, because `self.Card` is a view that somebody gave and not a component.
 
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
 import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.

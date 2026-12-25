@@ -361,3 +361,9 @@ service s { private watch a { } }
 private func f() {}
 ---
 struct A { private private a: int }
+---
+component C { self.Card { } }
+---
+component C { self.Card(1) { "a" } }
+---
+component C { self.a.Card { } }
