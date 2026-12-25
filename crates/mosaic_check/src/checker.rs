@@ -297,6 +297,7 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.component_rules();
             self.primitives();
+            self.languages();
         }
         self.index.finish();
         self.finish_diagnostics();
