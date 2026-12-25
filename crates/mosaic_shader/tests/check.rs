@@ -428,18 +428,16 @@ export func angle(a: float) -> deg = a.asin()";
         module.expect("both only compute").text
     };
     let (cuda, metal) = (text(Language::Cuda), text(Language::Metal));
-    for (in_cuda, in_metal) in [
-        ("0.4166666666666667", "0.41666666f"),
-        ("(-0.1)", "(-0.1f)"),
-        ("0.5f", "0.5f"),
-    ] {
-        for (text, exponent) in [(&cuda, in_cuda), (&metal, in_metal)] {
-            let call = format!("mo_pow_float32(a_l0, {exponent})");
-            assert!(text.contains(&call), "{call} isn't in\n{text}");
-        }
+    for exponent in ["0.4166666666666667", "(-0.1)", "0.5f"] {
+        let call = format!("mo_pow_float32(a_l0, {exponent})");
+        assert!(cuda.contains(&call), "{call} isn't in\n{cuda}");
     }
     assert!(cuda.contains("return mo_asin(a_l0);"), "{cuda}");
-    assert!(!metal.contains("mo_asin"), "{metal}");
+    assert!(metal.contains("mo_pow(a_l0, 0.5f)"), "{metal}");
+    assert!(
+        !metal.contains("_float32") && !metal.contains("mo_asin"),
+        "{metal}"
+    );
 }
 
 /// `mosaic_c` makes C of the text for CUDA of a pixel. It knows these words, and none else that C doesn't have.

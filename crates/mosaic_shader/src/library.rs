@@ -102,9 +102,6 @@ mod tests {
     #[test]
     fn cuda_has_its_own_functions_for_float32() {
         let call = "mo_exp_float32(x)";
-        assert!(
-            needed(call, Language::Metal, 9, false).contains("\nfloat mo_exp_float32(float x)")
-        );
         assert_eq!(needed(call, Language::Cuda, 9, true).trim(), "");
         let text = own(call);
         assert!(text.starts_with("struct mo_Pair {"), "{text}");
