@@ -3,7 +3,7 @@ Status: ready
 Updated: 2026-12-25 12:20 UTC
 Paths: this report; in `crates/mosaic_check`: `src/problems`, `src/body/meant.rs`, `src/codes/components.rs` and `tests/cases/apps.txt`; the rows about controls in chapter 16 and `docs/design/proving.md`
 
-On [the third machine](machine-3.md). It has the two answers to [`messages-4`](messages-4.md), and its proposal about the table in `proving.md`.
+It is built on [`hunt`](hunt.md) and holds all of it, so please take in `hunt` first. On [the third machine](machine-3.md). It has the two answers to [`messages-4`](messages-4.md), and its proposal about the table in `proving.md`.
 
 ## Done
 

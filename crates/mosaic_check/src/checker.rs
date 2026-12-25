@@ -441,20 +441,6 @@ impl<'a> Checker<'a> {
         self.diagnostics.push(diagnostic);
     }
 
-    /// Gives errors since `reported` about a value as a whole, which has another type, the code of the rule for its place.
-    pub fn unfit_value(&mut self, value: &ast::Expr, reported: usize, code: &'static str) {
-        let mut inner = value;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        for diagnostic in &mut self.diagnostics[reported..] {
-            let is_it = [value.span, inner.span].contains(&diagnostic.span);
-            if is_it && diagnostic.code == "type.mismatch" {
-                diagnostic.code = code;
-            }
-        }
-    }
-
     /// The text of a place in the program.
     pub fn text(&self, span: Span) -> &'a str {
         let file = self.project.sources.file(span.file);
