@@ -1,9 +1,13 @@
 # Corrections for chapters 9 and 10
 Status: working
-Updated: 2026-12-25 15:10 UTC
+Updated: 2026-12-25 15:25 UTC
 Paths: `spec/src/chapters/08-components.typ` (one step of "Remove an instance"), `09-views.typ`, `10-style.typ`, `b-properties.typ`, two lines of `docs/design/language.md`, one of `docs/guide/13-motion.md`, `crates/mosaic_check/src/body/view/{dead,sheet,call,template}.rs`, `codes/style.rs`, `tests/cases/style.txt`, `tests/precedence.rs`, `crates/mosaic_interp/tests/components/looks.rs`, and this report
 
 It goes on from [`attack-9-10.md`](attack-9-10.md) on `local/attack-9-10`, whose [`chapter-9-10.md`](../findings/chapter-9-10.md) has 91 findings about chapters 9 and 10. My list had 34 of them: 24 about sentences and 10 messages of the parser. This branch corrects 17. The other 17 belong to files that other branches are correcting now. I left them alone, and what I know about them is under *For others*.
+
+The board calls this branch `local/attack-fix-views`. It has the 17 findings under *Done* and no others: what the board wants first, 9-10.2, 9-10.3, 9-10.10 to 9-10.16 and 9-10.24, isn't begun here.
+
+**For `language-4`:** none of the findings in `comps/rules/keys.rs` is taken here, so you can have all seven: 9-10.10 to 9-10.13, 9-10.31, 9-10.32 and 9-10.66. `local/attack-7-8-fixes` and the branches after it change `keys.rs` and `walk.rs` as well.
 
 ## Done
 
