@@ -66,8 +66,12 @@ impl Parser<'_> {
         if self.at(T::When) && !self.when_has_styles() {
             // `when`, a conditional in other languages.
             let start = self.tok.span.start;
-            self.read_as(T::If);
-            let expr = self.if_expr();
+            let has_arms = self.when_has_arms();
+            self.read_as(if has_arms { T::Match } else { T::If });
+            let expr = match has_arms {
+                true => self.match_expr(),
+                false => self.if_expr(),
+            };
             return Some(Stmt {
                 span: self.span_from(start),
                 kind: StmtKind::Expr(expr),
@@ -137,6 +141,20 @@ impl Parser<'_> {
             .skip_while(|t| t.kind != T::LBrace)
             .nth(1)
             .is_none_or(|t| matches!(t.kind, T::Set | T::Use | T::When | T::RBrace | T::Eof))
+    }
+
+    /// At `when`: whether an arrow stands in the first line between its braces.
+    fn when_has_arms(&self) -> bool {
+        self.tokens[self.pos..]
+            .iter()
+            .take(256)
+            .skip_while(|t| t.kind != T::LBrace)
+            .skip(1)
+            .enumerate()
+            .take_while(|(i, t)| {
+                !(*i > 0 && t.newline_before || matches!(t.kind, T::LBrace | T::RBrace))
+            })
+            .any(|(_, t)| t.kind == T::Arrow)
     }
 
     /// True right after [`Self::stray_arg`].

@@ -2457,3 +2457,45 @@ const f = List<>()
     fix (Likely): compare twice
 6:17 error syntax.expected at `()`: `()` is not a value; an expression is missing
     note: A function without parameters is written `() => …`.
+
+=== `when` with arrows, from Kotlin
+func f(n: int, s: Load) -> int {
+  when n { 1 -> return 2  else -> return 3 }
+  when (s) {
+    .idle -> g()
+    else -> h()
+  }
+  when n > 1 { return 4 }
+  return 5
+}
+---
+2:3 error syntax.keyword at `when`: `when` is written `match`
+    fix (Certain): write `match`
+2:12 error syntax.arm at `1`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+2:14 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
+    fix (Certain): write `=>`
+2:27 error syntax.arm at `else`: `else` is written `case _`
+    fix (Certain): write `case _`
+3:3 error syntax.keyword at `when`: `when` is written `match`
+    fix (Certain): write `match`
+4:5 error syntax.arm at `.`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+4:11 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
+    fix (Certain): write `=>`
+5:5 error syntax.arm at `else`: `else` is written `case _`
+    fix (Certain): write `case _`
+7:3 error syntax.keyword at `when`: `when` is written `if`
+    fix (Certain): write `if`
+---
+func f(n: int, s: Load) -> int {
+  match n { case 1 => return 2  case _ => return 3 }
+  match (s) {
+    case .idle => g()
+    case _ => h()
+  }
+  if n > 1 { return 4 }
+  return 5
+}
+3:9 warning syntax.parens at `(`: the value of a `match` needs no parentheses
+    fix (Certain): remove them
