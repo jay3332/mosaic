@@ -210,4 +210,6 @@ What it can't do: assistive technology sees only one field with a name in it, an
 
 `crates/mosaic_play` has the documentation of its requests, which are the functions above in JSON, and of its exports. It imports nothing, has no thread, no clock and no files, and works in every browser with WebAssembly of 2022 or later.
 
+`mosaic.wasm` can be started anywhere. `show.wasm` has more than 8 MB, and Chromium starts such a module on the thread of the page only with `WebAssembly.instantiate`, which `open` in `compiler/module.js` doesn't use. `Stage` has a thread for it.
+
 New requests and new fields can come at any time, and `ready` lists the requests that there are. `interface` only grows when something that is there changes, and then `compiler/index.js` says that page and module don't fit.

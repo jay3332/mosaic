@@ -15,7 +15,7 @@ use mosaic_interp::tools::{Lost, Session, Setup};
 use mosaic_interp::{Look, Options, Trap};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{CompKind, Program};
+use mosaic_ir::{CompId, CompKind, Program};
 use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_scene::{Ask, Input, Size};
 use mosaic_text::{FontData, FontDb, Generic, assets};
@@ -199,12 +199,21 @@ impl Play {
     fn components(&self) -> Vec<String> {
         let own: Vec<_> = self.workspace.files().collect();
         let program = &self.workspace.checked().program;
-        // The first window is what the app shows. Others can only be seen by their names.
-        let app = program.app.as_ref().and_then(|app| app.windows.first());
+        // The first window is what the app shows, and with it its routes. Other windows can only be seen by their names.
+        let of_app: Vec<CompId> = program
+            .app
+            .iter()
+            .flat_map(|app| {
+                let window = app.windows.first().map(|window| window.comp);
+                window
+                    .into_iter()
+                    .chain(app.routes.iter().map(|(_, comp)| *comp))
+            })
+            .collect();
         let mut all: Vec<_> = program
             .comps
             .iter_enumerated()
-            .filter(|(id, _)| app.is_none_or(|window| window.comp != *id))
+            .filter(|(id, _)| !of_app.contains(id))
             .map(|(_, comp)| comp)
             .filter(|comp| own.contains(&comp.span.file) && comp.generics.is_empty())
             .filter(|comp| {

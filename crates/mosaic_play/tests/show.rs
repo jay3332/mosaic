@@ -201,7 +201,9 @@ component Main {{
 app Harbour {{
   theme = Sea
   provide greeter = Loud()
-  window Home {{ Main() }}
+  route "/" => Main()
+  route "/card" => Card()
+  window Home {{ Router() }}
 }}
 "##
         )
