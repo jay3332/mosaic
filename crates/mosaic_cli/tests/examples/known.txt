@@ -5,4 +5,4 @@ ports-jetsnack * canvas.clip_rect
 ports-puzzles web panic in uses/last.rs
 ports-syncups web panic in css/selector.rs
 ports-uptime web panic in css/selector.rs
-ports-ray_weekend web the page is empty
+ports-sqlime windows SQLite isn't a part of Windows, and nothing says where it is
