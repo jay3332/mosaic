@@ -1,6 +1,6 @@
 # Kernels through CUDA
 Status: working
-Updated: 2026-12-25 14:53 UTC
+Updated: 2026-12-25 14:58 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 
 ## Done
@@ -93,6 +93,7 @@ nothing else.
   whole or half numbers up to 40, because those results are often exact. The card computes 32 items together, and all wait for one that isn't sure. If that cost
   nothing, the sine would reach 419, the exponential 593 and the powers 224 and 241 alone.
 - An exact root takes 1.8 times as long alone as `-prec-sqrt=false` would, and no longer in a kernel that reads and writes lists.
+- Tried, and no faster: positions in lists with 64 bits, and fewer comparisons where a float becomes an `int` or may be NaN.
 - The card's own functions against what we wrote before: `asin`, `acos` and `atan` are 9 to 11 times as fast, `cbrt` 5, `atan2` 2.3, `hypot` 1.7, and those that
   only lost the checks around them 1.1 to 2.2 times.
 
@@ -100,8 +101,9 @@ nothing else.
 On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux: `machine-8.md` on the branch `local/machine-8`. NVRTC 12.8 makes PTX for
 `compute_52`, which is what it does if nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
 
-All of this was before `local/nvidia` was taken in at 14:52 UTC, with the shared branch and the comparisons of `local/nvidia-negations`. That state is being
-built.
+All of this was before `local/nvidia` was taken in at 14:52 UTC, with the shared branch and the comparisons of `local/nvidia-negations`. That state has passed
+GitHub's `Try` for `mosaic_shader` and `mosaic_compute` under Linux, with clippy: all tests that need no card, also those that run the text for CUDA as C++
+on the processor. The tests on the card wait for a build.
 
 | What | What came out |
 | --- | --- |
