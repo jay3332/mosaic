@@ -235,8 +235,9 @@ impl<'a> Body<'_, 'a> {
         }
         if let Some(comp) = self.comp() {
             let info = &self.c.comps[comp];
-            known.extend(info.members.keys());
-            known.extend(info.consumed.iter().map(|c| c.name.name));
+            let names = info.members.keys().copied();
+            let names = names.chain(info.consumed.iter().map(|c| c.name.name));
+            known.extend(names.filter(|name| self.is_in_sight(*name)));
             known.extend(self.c.known_groups(self.env.module));
         }
         if self.in_rule {

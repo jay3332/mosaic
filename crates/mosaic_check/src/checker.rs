@@ -454,6 +454,12 @@ impl<'a> Checker<'a> {
             .unwrap_or("")
     }
 
+    /// The `}` or `)` at the end of something. It is an empty place where nobody has written it yet.
+    pub fn closing(&self, whole: Span, close: char) -> Span {
+        let is_there = self.text(whole).ends_with(close);
+        Span::new(whole.file, whole.end - u32::from(is_there), whole.end)
+    }
+
     /// A type as it is written.
     pub fn show(&self, ty: TyId) -> String {
         print::ty(&self.program, ty)

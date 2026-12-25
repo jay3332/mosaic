@@ -413,7 +413,19 @@ draw Below(time: float) {
   func pixel(at: Point, size: Size, behind: Layer) -> Color = Color.from_channels(behind.depth, 0, 0, 255)
 }
 >> layout.function 7:8 `pixel`: `Below` needs `func pixel(at: Point, size: Size, behind: Layer) -> Color`, and this one is different
->>   note: `Layer` is a type of the program here, and not what is behind the effect: give the type another name
+>>   note: `Layer` is a type of the program here, and not the one of the library: give the type another name
+
+## types of the program that are called like those of the library
+struct Size { a: int }
+struct Canvas { a: int }
+layout Own() {
+  func arrange(children: Children, limits: Limits) -> Size { return Size(1) }
+}
+draw Dots() { func paint(canvas: Canvas, size: Size) { } }
+>> layout.function 4:8 `arrange`: `Own` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
+>>   note: `Size` is a type of the program here, and not the one of the library: give the type another name
+>> layout.function 6:20 `paint`: `Dots` needs `func paint(canvas: Canvas, size: Size)`, and this one is different
+>>   note: `Canvas` is a type of the program here, and not the one of the library: give the type another name
 
 ## a color of the theme, and a function of the library that a graphics card can't run
 draw Themed(name: string) {

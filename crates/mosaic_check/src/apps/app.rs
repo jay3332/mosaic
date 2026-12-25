@@ -130,6 +130,7 @@ impl<'a> Checker<'a> {
                 args: Vec::new(),
                 titles: Vec::new(),
             });
+            self.uses_comp(comp);
         }
     }
 

@@ -120,6 +120,7 @@ impl<'a> Body<'_, 'a> {
         for consumed in consumed.iter().filter(|c| c.is_everywhere) {
             found.extend(self.needed(consumed.what, consumed.name.name, Origin::Instance));
         }
+        found.retain(|choice| self.is_in_sight(choice.name));
         if self.has_facts() {
             for name in FACTS {
                 let direction = (name == "direction").then(|| self.c.enum_called("TextDirection"));

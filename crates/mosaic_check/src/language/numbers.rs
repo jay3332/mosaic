@@ -266,14 +266,20 @@ impl Made {
 pub(super) struct Library(Map<&'static str, FuncId>);
 
 impl Library {
+    /// The ones that are called here.
+    const NAMES: [&str; 4] = [
+        "float.abs",
+        "float.rounded",
+        "float.floored",
+        "string.slice",
+    ];
+
+    pub fn has(name: &str) -> bool {
+        Self::NAMES.contains(&name)
+    }
+
     pub fn add(&mut self, name: &str, id: FuncId) {
-        const NAMES: [&str; 4] = [
-            "float.abs",
-            "float.rounded",
-            "float.floored",
-            "string.slice",
-        ];
-        if let Some(name) = NAMES.iter().find(|own| **own == name) {
+        if let Some(name) = Self::NAMES.iter().find(|own| **own == name) {
             self.0.entry(name).or_insert(id);
         }
     }

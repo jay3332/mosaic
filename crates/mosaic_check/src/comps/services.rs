@@ -16,7 +16,7 @@ use crate::functions::intrinsic_name;
 use crate::hash::Set;
 use crate::index::{DefinitionId, Meaning};
 use crate::members::Env;
-use crate::text::{has_word, list_of_names};
+use crate::text::{has_word, is_inside, list_of_names};
 
 impl<'a> Checker<'a> {
     /// Declares the implementations of all services: those that services have themselves, and those with `for`.
@@ -210,6 +210,21 @@ impl<'a> Checker<'a> {
         }
         let sig = service_sig(ast.name, comp, declared, def);
         self.views.insert(other, Arc::new(sig));
+    }
+
+    /// The service in whose text some code stands that an implementation has taken over. A service whose own code is its
+    /// implementation has nothing else.
+    pub fn taken_from(&self, comp: CompId, code: Span) -> Option<ServiceId> {
+        let Sort::Service(service) = self.comps[comp].sort else {
+            return None;
+        };
+        let info = &self.services[service];
+        if info.shape == Some(comp) || self.program.services[service].default == Some(comp) {
+            return None;
+        }
+        let members = &info.place.ast.members;
+        let whole = members.first()?.span.to(members.last()?.span);
+        is_inside(code, whole).then_some(service)
     }
 
     /// Makes something with instances that implements a service.

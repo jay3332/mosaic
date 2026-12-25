@@ -74,8 +74,8 @@ mod view;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
-    BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, StmtKind,
-    ThemeId, Ty, TyId, TypeTable,
+    BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
+    ServiceId, StmtKind, ThemeId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -285,6 +285,8 @@ pub(crate) struct Body<'c, 'a> {
     needs: Vec<Need>,
     /// The component that the code belongs to, and the innermost of its blocks around the code.
     inside: Option<(CompId, BlockId)>,
+    /// The service that the code is written in, where an implementation has taken it over.
+    of_service: Option<ServiceId>,
     /// What the code is for, if it isn't in a function.
     role: Option<CodeRole>,
     /// Mistakes in the code are reported elsewhere.
@@ -371,6 +373,7 @@ impl<'c, 'a> Body<'c, 'a> {
             self_var: None,
             needs: Vec::new(),
             inside: None,
+            of_service: None,
             role: None,
             quiet: false,
             shown: Vec::new(),

@@ -207,7 +207,9 @@ impl<'a> Body<'_, 'a> {
             {
                 return Some(Named::Instance(param));
             }
-            if sort != Sort::Made && self.c.knows_group(module, name) {
+            // A service has no tokens, so nothing hides its own names there.
+            let has_tokens = !matches!(sort, Sort::Made | Sort::Service(_));
+            if has_tokens && self.c.knows_group(module, name) {
                 return Some(Named::Group(name));
             }
             if !is_default && let Some(found) = self.instance_name(name) {
@@ -226,7 +228,8 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Member(var, found));
             }
         }
-        if self.has_facts() {
+        let own = self.c.lookup_own(module, name);
+        if own.is_none() && self.has_facts() {
             if let Some(fact) = FACTS.iter().find(|f| name == **f) {
                 return Some(Named::Fact(fact));
             }
@@ -234,7 +237,7 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Window);
             }
         }
-        if let Some(entry) = self.c.lookup(module, name) {
+        if let Some(entry) = own.or_else(|| self.c.prelude.get(&name).copied()) {
             return Some(Named::Entry(entry));
         }
         // Functions see the tokens of the place that calls them.
@@ -455,7 +458,9 @@ impl<'a> Body<'_, 'a> {
             }
             InstanceKind::Func(func) => {
                 // It has the type parameters of the component. Those of the function around the call are others.
-                let shared = self.comp().map(|comp| self.c.comps[comp].env.generics.len());
+                let shared = self
+                    .comp()
+                    .map(|comp| self.c.comps[comp].env.generics.len());
                 let own = self.env.generics.iter().take(shared.unwrap_or(0));
                 let own = own.enumerate();
                 let own: Vec<_> = own

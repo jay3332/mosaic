@@ -158,7 +158,10 @@ impl<'a> Checker<'a> {
                 }
                 body.needs = needs;
                 match owner {
-                    Owner::Component(comp) => body.inside = Some((comp, mosaic_ir::BlockId(0))),
+                    Owner::Component(comp) => {
+                        body.inside = Some((comp, mosaic_ir::BlockId(0)));
+                        body.of_service = body.c.taken_from(comp, ast.name.span);
+                    }
                     Owner::Theme(theme) => body.theme = Some(theme),
                     _ => {}
                 }

@@ -26,8 +26,8 @@ pub(crate) struct Used {
     open_comps: Vec<CompId>,
     /// Names of components and functions of the library that count as used.
     wanted: Set<Symbol>,
-    /// What the themes of the program need was looked for.
-    has_shaded: bool,
+    /// What the themes and the translations of the program need was looked for.
+    has_begun: bool,
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
@@ -109,8 +109,9 @@ impl Checker<'_> {
 
     /// Checks the code of the library that was used so far, and what that uses in turn.
     pub fn used_code(&mut self) {
-        if self.used.is_on && !std::mem::replace(&mut self.used.has_shaded, true) {
+        if self.used.is_on && !std::mem::replace(&mut self.used.has_begun, true) {
             self.uses_shaded();
+            self.uses_forms();
         }
         let wanted = std::mem::take(&mut self.used.wanted);
         if !wanted.is_empty() {

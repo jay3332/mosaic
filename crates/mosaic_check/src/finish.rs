@@ -350,19 +350,19 @@ impl<'a> Checker<'a> {
 fn in_braces<'t>(fix: &mut Fix, text_of: impl Fn(FileId) -> &'t str) {
     let mut names: Vec<Span> = Vec::new();
     for edit in &fix.edits {
-        if let Some(name) = name_in_text(text_of(edit.span.file), edit.span)
+        if let Some(name) = name_in_text(text_of(edit.span.file), edit)
             && !names.contains(&name)
         {
             names.push(name);
         }
     }
     for name in names {
-        let edits = std::mem::take(&mut fix.edits);
+        let text = text_of(name.file);
+        let is_own = |edit: &Edit| name_in_text(text_of(edit.span.file), edit) == Some(name);
         let (mut own, others): (Vec<Edit>, Vec<Edit>) =
-            edits.into_iter().partition(|edit| is_inside(edit.span, name));
+            std::mem::take(&mut fix.edits).into_iter().partition(is_own);
         fix.edits = others;
         own.sort_by_key(|edit| edit.span.start);
-        let text = text_of(name.file);
         let mut new = String::new();
         let mut at = name.start;
         for edit in &own {
@@ -386,19 +386,25 @@ fn is_in_name(c: char) -> bool {
 
 /// Whether a text is a name that can stand behind a `$` without `{ }`.
 fn is_plain_name(text: &str) -> bool {
-    text.chars().all(is_in_name) && !text.starts_with(|c: char| c.is_numeric()) && !is_keyword(text)
+    text.chars().all(is_in_name)
+        && !text.starts_with(char::is_numeric)
+        && TokenKind::of_word(text).is_name()
 }
 
-/// The name directly behind the `$` of a text that a place is in, or stands at the beginning or end of.
-fn name_in_text(text: &str, at: Span) -> Option<Span> {
-    let (start, end) = (at.start as usize, at.end as usize);
+/// The name directly behind the `$` of a text that an edit changes, or adds something to.
+fn name_in_text(text: &str, edit: &Edit) -> Option<Span> {
+    let (start, end) = (edit.span.start as usize, edit.span.end as usize);
     let before = text.get(..start)?.trim_end_matches(is_in_name);
+    if !before.ends_with('$') {
+        return None;
+    }
     let after = text.get(end..)?.trim_start_matches(is_in_name);
     let (start, end) = (before.len(), text.len() - after.len());
-    let is_name = !text[start..end].is_empty() && text[start..end].chars().all(is_in_name);
-    let slashes = before.strip_suffix('$')?;
-    let is_escaped = (slashes.len() - slashes.trim_end_matches('\\').len()) % 2 == 1;
-    (is_name && !is_escaped).then(|| Span::new(at.file, start as u32, end as u32))
+    let name = Span::new(edit.span.file, start as u32, end as u32);
+    let is_name = start < end && text[start..end].chars().all(is_in_name);
+    // What is added after the name belongs to it only if it goes on there.
+    let is_more = edit.text.starts_with(['.', '(', ')', '[', '?', ' ']);
+    (is_name && (edit.span.start < name.end || is_more)).then_some(name)
 }
 
 /// Writes "an" before types and names that need it, which are put into messages in many places.
@@ -434,6 +440,52 @@ fn with_articles(diagnostic: &mut Diagnostic) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A text after a fix with these edits, each from the first byte to the second one.
+    fn after(text: &str, edits: &[(usize, usize, &str)]) -> String {
+        let edit = |(start, end, text): &(usize, usize, &str)| Edit {
+            span: Span::new(FileId(0), *start as u32, *end as u32),
+            text: (*text).to_owned(),
+        };
+        let mut fix = Fix {
+            title: String::new(),
+            edits: edits.iter().map(edit).collect(),
+            status: FixStatus::Certain,
+        };
+        in_braces(&mut fix, |_| text);
+        fix.edits
+            .sort_by_key(|edit| std::cmp::Reverse(edit.span.start));
+        let mut text = text.to_owned();
+        for edit in fix.edits {
+            text.replace_range(edit.span.start as usize..edit.span.end as usize, &edit.text);
+        }
+        text
+    }
+
+    #[test]
+    fn more_than_a_name_stands_in_braces() {
+        assert_eq!(
+            after("\"half: $half\"", &[(8, 8, "self.")]),
+            "\"half: ${self.half}\""
+        );
+        assert_eq!(
+            after("\"$width px\"", &[(2, 7, "self.width")]),
+            "\"${self.width} px\""
+        );
+        assert_eq!(after("\"$a$b\"", &[(3, 3, ".name")]), "\"${a.name}$b\"");
+        assert_eq!(after("\"$a\"", &[(2, 2, "f("), (3, 3, ")")]), "\"${f(a)}\"");
+        assert_eq!(after("\"$yes\"", &[(2, 5, "true")]), "\"${true}\"");
+        assert_eq!(after("\"$zero\"", &[(2, 6, "0")]), "\"${0}\"");
+        assert_eq!(after("\"$a\"", &[(2, 3, "{a.name}")]), "\"${a.name}\"");
+    }
+
+    #[test]
+    fn a_name_stays_without_braces() {
+        assert_eq!(after("\"$dya\"", &[(2, 5, "day")]), "\"$day\"");
+        assert_eq!(after("\"${half}\"", &[(3, 3, "self.")]), "\"${self.half}\"");
+        assert_eq!(after("\"$a$HOME\"", &[(3, 3, "\\")]), "\"$a\\$HOME\"");
+        assert_eq!(after("a + half", &[(4, 4, "self.")]), "a + self.half");
+    }
 
     #[test]
     fn articles_fit_the_word_after_them() {

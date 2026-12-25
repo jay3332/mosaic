@@ -27,7 +27,7 @@ use mosaic_syntax::ast::StrPart;
 use super::choice::{Choice, Test};
 use super::numbers::{Known, Library, Made, Plural, number_in, number_mut};
 use super::tag::language_index;
-use crate::checker::Checker;
+use crate::checker::{Checker, Mention};
 use crate::hash::Map;
 use crate::project::PackageId;
 
@@ -38,6 +38,18 @@ pub(super) struct Plan {
 }
 
 impl Checker<'_> {
+    /// Notes what the translations are going to call of the library. They are made when all code is checked already.
+    pub fn uses_forms(&mut self) {
+        if !self.notes.is_on {
+            return;
+        }
+        let funcs = self.program.funcs.iter_enumerated();
+        let called = funcs.filter(|(_, func)| Library::has(func.name.as_str()));
+        for id in called.map(|(id, _)| id).collect::<Vec<_>>() {
+            self.uses(Mention::Func(id));
+        }
+    }
+
     /// Puts the translations of all texts into the program. `files` are those of each package.
     pub(super) fn speak(&mut self, texts: &Texts, files: &IndexVec<PackageId, Vec<File>>) {
         let plans = self.plans(texts, files);

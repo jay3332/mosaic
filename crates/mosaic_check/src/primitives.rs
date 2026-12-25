@@ -123,31 +123,52 @@ impl<'a> Checker<'a> {
     fn fits(&self, func: FuncId, wanted: &Wanted) -> bool {
         let (params, ret) = self.takes_and_gives(func);
         let is = |ty: TyId, name: &str| {
-            let name = match name {
-                "Children" => "List<Child>",
-                _ => name,
-            };
-            ty == TypeTable::ERROR || self.show(ty) == name
+            ty == TypeTable::ERROR || self.is_called(ty, name) && self.is_of_library(ty)
         };
         let ret_fits = match wanted.ret {
             Some(name) => is(ret, name),
             None => ret == TypeTable::VOID,
         };
         let types = wanted.params.iter().map(|(_, ty)| *ty);
-        let behind = self
-            .lang
-            .layer
-            .and_then(|layer| self.opaque_ids.get(&(layer, Vec::new())));
-        let is_behind = |ty: TyId| match self.kind(ty) {
-            Ty::Opaque(id) => Some(id) == behind,
-            _ => ty == TypeTable::ERROR,
-        };
         let ast = self.funcs[func].source.func();
         ret_fits
             && ast.is_none_or(|ast| ast.generics.is_empty())
-            && params.get(2).is_none_or(|ty| is_behind(*ty))
             && params.len() == wanted.params.len()
             && params.iter().zip(types).all(|(ty, name)| is(*ty, name))
+    }
+
+    /// Whether a type has the name of one that a layout or drawing needs. It can still be another one.
+    fn is_called(&self, ty: TyId, name: &str) -> bool {
+        let name = match name {
+            "Children" => "List<Child>",
+            _ => name,
+        };
+        self.show(ty) == name
+    }
+
+    /// Whether a type isn't one that the program has declared itself.
+    fn is_of_library(&self, ty: TyId) -> bool {
+        let module = match self.kind(ty) {
+            Ty::List(item) => return self.is_of_library(*item),
+            Ty::Struct(id, _) => self.structs[*id].module,
+            Ty::Enum(id, _) => self.enums[*id].module,
+            Ty::Refined(id) => self.refined[*id].module,
+            Ty::Opaque(id) => self.opaque_decls[self.opaques[*id].0].module,
+            _ => return true,
+        };
+        self.modules[module].is_std
+    }
+
+    /// The name of a type of the program in the place of one of the library that has the same name.
+    fn other_type(&self, func: FuncId, wanted: &Wanted) -> Option<&'static str> {
+        let (params, ret) = self.takes_and_gives(func);
+        let types = wanted.params.iter().map(|(_, ty)| *ty);
+        let mut pairs = params
+            .into_iter()
+            .zip(types)
+            .chain(wanted.ret.map(|name| (ret, name)));
+        let found = pairs.find(|(ty, name)| self.is_called(*ty, name) && !self.is_of_library(*ty));
+        found.map(|(_, name)| name)
     }
 
     fn has_shape(&mut self, func: FuncId, ast: &'a ast::Primitive, wanted: &Wanted) {
@@ -161,8 +182,10 @@ impl<'a> Checker<'a> {
             ast.name.name
         );
         let mut diagnostic = Diagnostic::error("layout.function", span, message);
-        if self.has_other_layer(func, wanted) {
-            diagnostic = diagnostic.note("`Layer` is a type of the program here, and not what is behind the effect: give the type another name");
+        if let Some(name) = self.other_type(func, wanted) {
+            diagnostic = diagnostic.note(format!(
+                "`{name}` is a type of the program here, and not the one of the library: give the type another name"
+            ));
         }
         if let Some(edits) = self.in_order(func, wanted) {
             let title = "put them in this order";
@@ -241,21 +264,6 @@ impl<'a> Checker<'a> {
         (!edits.is_empty()).then_some(edits)
     }
 
-    /// Whether `Layer` in the function of a shader is a type of the program.
-    fn has_other_layer(&self, func: FuncId, wanted: &Wanted) -> bool {
-        let last = self.program.funcs[func]
-            .locals
-            .raw
-            .get(2)
-            .map(|local| local.ty);
-        wanted.params.len() == 3
-            && last.is_some_and(|ty| {
-                !self.fits(func, wanted)
-                    && self.show(ty) == "Layer"
-                    && !matches!(self.kind(ty), Ty::Opaque(_))
-            })
-    }
-
     fn no_function(
         &mut self,
         comp: CompId,
@@ -299,7 +307,7 @@ impl<'a> Checker<'a> {
                 "if `{name}` is meant, it needs this name and these parameters"
             ))
         } else {
-            let end = Span::new(item.span.file, item.span.end - 1, item.span.end - 1);
+            let end = self.closing(item.span, '}').at_start();
             let text = &self.project.sources.file(end.file).text[..end.start as usize];
             let new = match text.ends_with('\n') {
                 true => format!("  {head} {{ … }}\n"),

@@ -494,14 +494,20 @@ impl<'a> Checker<'a> {
 
     /// Looks up a name in a module and the prelude. An import with this name counts as used.
     pub fn lookup(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
-        let is_reserved = crate::collect::is_reserved(name);
-        if !is_reserved && let Some(entry) = self.modules[module].names.get(&name).copied() {
-            if let Some(import) = entry.import {
-                self.modules[module].imports[import as usize].used = true;
-            }
-            return Some(entry);
+        let own = self.lookup_own(module, name);
+        own.or_else(|| self.prelude.get(&name).copied())
+    }
+
+    /// Looks up a name among what a module declares and imports.
+    pub fn lookup_own(&mut self, module: ModuleId, name: Symbol) -> Option<Entry> {
+        if crate::collect::is_reserved(name) {
+            return None;
         }
-        self.prelude.get(&name).copied()
+        let entry = self.modules[module].names.get(&name).copied()?;
+        if let Some(import) = entry.import {
+            self.modules[module].imports[import as usize].used = true;
+        }
+        Some(entry)
     }
 
     /// What something is, for messages: `a trait`.
