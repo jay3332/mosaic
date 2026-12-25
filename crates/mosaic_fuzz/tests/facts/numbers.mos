@@ -94,6 +94,12 @@ func by_pattern(n: int) -> string = match n {
   case _ => "less than none"
 }
 
+func after_other_arms(n: int) -> int = match n {
+  case 0 => 0
+  case -2147483648..-1 => -1
+  case _ => positive(n)
+}
+
 func by_name(n: int, is_wanted: bool) -> int {
   let fits = n >= 0 && n < 10
   if !fits || !is_wanted { return 0 }
@@ -144,6 +150,7 @@ test "conditions" {
     let _ = "${by_pattern(n)} ${to_the_right(n)}"
     for m in -3..3 { let _ = with_more(n, m) + same_product(n, m) }
   }
+  expect after_other_arms(-7) + after_other_arms(7) == 6
   expect letters('b') == 1
   expect letters('B') == 0
 }
@@ -285,4 +292,11 @@ test "lambdas" {
   expect called(3) == 6
   expect filtered([5, 50]) == [5, 0]
   expect applied([1, 2], d => 9 - d) == [8, 7]
+}
+
+test "what a test has shown" {
+  let n = 3 * 3
+  expect n >= 0 && n < 10
+  expect digit(n) == 9
+  expect forall x in [1, 20, -1] where x > 0 { positive(x) > 0 }
 }

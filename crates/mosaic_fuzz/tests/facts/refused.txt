@@ -158,3 +158,9 @@ func f(n: int) -> int {
   return 1
 }
 test "0" { let _ = f(5) }
+
+=== 4.40 the same `forall` twice is the same unknown
+type Small = List<int> where forall x in self { x < 10 }
+func need(it: Small) -> int = it.count
+func f(xs: List<int>) -> int = if forall x in xs { x < 10 } { need(xs) } else { 0 }
+test "0" { let _ = f([5]) }
