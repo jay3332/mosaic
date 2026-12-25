@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 13:56 UTC
+Updated: 2026-12-25 13:58 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
@@ -22,6 +22,18 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 - **The specification** has chapter 21 as far as this step goes, a table in appendix B that `spec/properties.py` makes from `std/ui/scene3d.mos`, and the sentences in the chapters 7, 8, 9, 11, 14 and 19.
 
 **Not in step 1:** everything about hands, hits, pins, labels of things, motion, light, models, and a graphics card.
+
+**Where it is**, for the steps that add to it:
+
+| To add | Change |
+| --- | --- |
+| A property of things or of a scene | `PropId` in `mosaic_abi/src/lib.rs`, at the end and as `Numbers`; a property with the same name in `std/ui/scene3d.mos`, in `ScenePart` if all things take it; `describe` in `mosaic_space/src/lib.rs`. Then `python3 spec/properties.py`, and `python3 -I crates/mosaic_c/runtime/tools/abi.py` for the header, with `--names` for `runtime/tests/names.h` |
+| Another thing, such as `Light` or `Model` | A `NodeKind` that `is_thing` in `mosaic_abi`, an `intrinsic component` with its name in the library, and what it is in `One` of `mosaic_space`. Layout, input, accessibility and the prover ask `is_thing` or don't look into a scene |
+| A shape, or a light from all around | A case at the end of its enum in the library, and its name in `mosaic_space/src/made.rs`, where a test compares the two |
+| Something that a scene tells the program | `Seen` in `mosaic_scene/src/event.rs`, `tell` in `src/space.rs` beside it, and `arguments` in `mosaic_interp/src/runtime/events.rs` |
+| Another moment for a picture, or somebody else who paints it | `Step` and `paint` in `mosaic_scene/src/space.rs`. All of `mosaic_scene` goes through `in_space` there |
+| What somebody writes who knows another library | `INSTEAD` in `mosaic_check/src/body/view/space.rs`, and `mosaic_tools/src/docs/words.rs` |
+| Another kind of views, such as `TextPart` | `Ty` and `ViewKind` in `mosaic_ir`, and an `intrinsic component` with its name for what all of them take. `Holds` in `body/view/space.rs` says what can stand where, and `comps/kinds.rs` finds the kind of a component |
 
 **Decided while building, so that somebody can object:**
 
@@ -104,9 +116,11 @@ All other findings are in the design, or in the plan below.
 | --- | --- | --- | --- |
 | 51793107798, arm64 | `mosaic_check`, `lsp`, `ir`, `interp`, `scene`, `space`, `layout`, `tools`, with `de9f80a08` taken in | 1,626 | `golden` (nine cases, none of `space.txt`), `json` in `interp`, `an_example_is_of_the_thing_itself`, `what_is_offered_is_proved` |
 | 51794209003, arm64 | `mosaic_prove`, `shader`, `preview`, the same state. Left out: `everything_in_the_library_fits` and `examples_do_what_they_say`, which need more memory than such a machine has | 127 | `problems_are_told_in_these_words` and the five of `checkout.rs` |
+| 51794211944, x64 | `mosaic_cli`, `tools`, `lsp`, `play`, the same state | 482 | `an_example_is_of_the_thing_itself`, `what_is_offered_is_proved` |
+| 51795226984, arm64 | `mosaic_interp`, `scene`, `space`, `play`, the same state | 880 | `json` in `interp` |
 | 51791507917, x64 | `mosaic_c`, `rt`, `abi`, `play`, `fuzz`, with `dde639423` taken in | 186 | `apps`, `blocks_of_the_library`, `every_mistake_of_the_tables_is_found`, `old_mistakes_stay_away` |
 
-`cargo fmt --check` and clippy find nothing in the crates of the first run. In the others, clippy stops at lines that this branch hasn't changed: `mosaic_prove/src/states/plan.rs:175`, and six in `mosaic_c`.
+`cargo fmt --check` and clippy find nothing, except in two crates, where clippy stops at lines that this branch hasn't changed: `mosaic_prove/src/states/plan.rs:175`, and six in `mosaic_c`.
 
 **A program without a scene**
 
@@ -115,7 +129,7 @@ All other findings are in the design, or in the plan below.
 - The command itself has 36.55 MB instead of 36.08, because it can show scenes.
 - Native programs and terminals: not measured yet. The library of each state waits for a place to build.
 
-**The specification**: `check_grammar.py` accepts all programs, `properties.py --check` and `diagnostics.py --check` find their files up to date, and `git apply --check docs/work/local/space-spec.patch` says that the rest still fits.
+**The specification**: `spec/build.py --check` with Typst finds no reference that leads nowhere, and I looked at the two pages of chapter 21. `check_grammar.py` accepts all programs, `properties.py --check` and `diagnostics.py --check` find their files up to date, and `git apply --check docs/work/local/space-spec.patch` says that the rest still fits.
 
 **Not tried:** a window. None may be opened on this machine, so `mosaic run` of a scene was only tested up to there. Neither a scene in the playground of a real browser, nor Windows.
 
@@ -157,6 +171,8 @@ Steps 1 to 3 first, joined one by one; 2 can go on beside 1. Lines are those of 
 With each step come its cases in `check/tests/cases`, what the skill and the guide say about it, the sections of the patch that it makes true, and the playground, where a scene is painted with `LOW` and 150,000 pixels.
 
 ### Step 1: a thin way through everything (1,500 to 2,000 lines with tests)
+**Built**, as [above](#step-1-a-thin-way-through-everything), with about 6,300 new lines, of which 1,900 are tests, cases and documents in files of their own. This was the plan:
+
 - **The type**, first of all. `ScenePart` is a type of its own beside `Ty::View` (`ir/src/types.rs:39`), and `mono` turns it into `Ty::View` (`ir/src/mono/types.rs:34`). The interpreter, the generators and the prover get programs after `mono`, so only the checker, the language server and the validator (`ir/src/validate/code.rs:566`, `validate/views.rs:491`) know it. As with `View`, its name means the type (`check/src/collect.rs:92, 347`). The checker and the language server ask for the type of a view in about 40 places; where that means a slot, it has to be both.
 - **Kinds of views.** Which kind a component is gets found right after `component_signatures` (`check/src/signatures.rs:65`): the results of functions are known then, and no body was read yet. The pass goes through `if`, `match`, `provide` and calls to the root view, with the same rules as `body/view/root.rs:131`. A branch without a view says nothing, a circle is flat, two kinds are `space.mixed`. The kind is a field in `ViewSig` (`check/src/comps/mod.rs:38`), and in `Component` (`ir/src/view.rs:13`) for the validator.
 - **The second list.** `intrinsic_component` (`check/src/comps/signature.rs:178`) takes each built-in component whose name isn't a kind of node for the list `View`, and the last one counts. So `ScenePart` needs a place beside `every_view` in `lang.rs:41`, and all others a kind of node with their name. `every_of` (`body/view/native.rs:29`) gives the list that fits. It is used in `args.rs:110, 456`, `root.rs:495`, `text.rs:70`, `template.rs:41`, `gesture.rs:177, 205`, `templates.rs:211, 306, 393`, `comps/gesture.rs:178`, `comps/platform.rs:137`, `themes/uses.rs:47`, `body/better.rs:413`.
