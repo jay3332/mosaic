@@ -6,6 +6,7 @@ mod common;
 
 use common::orders::{cards, compare};
 use common::shader::random::{random_cases, seeds};
+use common::shader::rounds::random_loops;
 use common::shader::{Judge, cases};
 
 #[test]
@@ -31,6 +32,20 @@ fn random_functions_do_the_same() {
         for (name, strict, compute) in &mut cards {
             // Without arithmetic of floating-point numbers where a language leaves open how it rounds.
             let (program, cases) = random_cases(seed, 60, *strict);
+            let mut judge = Judge::new(name, *strict);
+            compare(compute, &mut judge, &program, &cases);
+            judge.finish();
+        }
+    }
+}
+
+#[test]
+fn loops_stop_after_so_many_rounds() {
+    let mut cards = cards();
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = random_loops(seed, 60);
+        for (name, strict, compute) in &mut cards {
             let mut judge = Judge::new(name, *strict);
             compare(compute, &mut judge, &program, &cases);
             judge.finish();

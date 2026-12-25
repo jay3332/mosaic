@@ -3,7 +3,7 @@
 use mosaic_compute::{Compute, Shader};
 use mosaic_ir::Program;
 
-use super::shader::{Case, End, Judge, compile, find};
+use super::shader::{Case, End, Judge, compile, find, limited};
 use super::{Order, Outcome, STOP, lists};
 
 /// What the runtime needs of a kernel.
@@ -74,6 +74,15 @@ impl<'a> Tasks<'a> {
             Some((made, same))
         });
         let (made, same) = made.unwrap_or_else(|| panic!("{} is no kernel", case.name));
+        let mut shader = shader_of(&made);
+        for text in [
+            &mut shader.metal,
+            &mut shader.compute,
+            &mut shader.wgsl,
+            &mut shader.pixels,
+        ] {
+            *text = limited(text, case.most).into();
+        }
         let widths: Vec<_> = made.params.iter().map(|p| p.words()).collect();
         let first = &case.inputs[0];
         let split: usize = widths[..count - same].iter().sum();
@@ -94,7 +103,7 @@ impl<'a> Tasks<'a> {
                 }
             });
             self.orders.push(Order {
-                shader: shader_of(&made),
+                shader: shader.clone(),
                 args: args.collect(),
                 stops: rows.iter().position(is_stop),
             });
