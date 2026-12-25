@@ -22,9 +22,12 @@ use mosaic_compute::Shader;
 use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 
-/// For numbers with a point that follow their standard: without it, products and sums are joined, and comparisons with NaN turned around. It warns
-/// where a type isn't clear, and then often takes another one than C does.
-const ALWAYS: [&str; 6] = ["-Gis", "-WX", "-T", "cs_6_0", "-E", "mo_main"];
+/// For numbers with a point that follow their standard. Without `-Gis`, products and sums are joined, and comparisons with NaN turned around. Without
+/// the next one, a card of NVIDIA takes numbers near zero for 0, also when it compares them. The compiler warns where a type isn't clear, and then
+/// often takes another one than C does.
+const ALWAYS: [&str; 8] = [
+    "-Gis", "-denorm", "preserve", "-WX", "-T", "cs_6_2", "-E", "mo_main",
+];
 /// The bindings of `mosaic_compute`: `b0`, then `u0` and `u1`, and then `t0` and so on. Vulkan 1.1 can't be asked for NaN without an extension, which
 /// this compiler forgets.
 const FOR_VULKAN: [&str; 8] = [
