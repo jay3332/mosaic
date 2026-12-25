@@ -20,6 +20,8 @@ pub(crate) enum Shape {
     Color,
     /// An enum without payloads.
     Case,
+    /// What is behind an effect. There is only one, so the value says nothing.
+    Layer,
     /// A structure, by its number in [`Shapes`].
     Made(u32),
 }
@@ -146,7 +148,7 @@ impl Shapes {
         match shape {
             Shape::Error | Shape::Never | Shape::Void => "void",
             Shape::Bool => "bool",
-            Shape::Int(IntTy::U32) | Shape::Color | Shape::Case => "uint",
+            Shape::Int(IntTy::U32) | Shape::Color | Shape::Case | Shape::Layer => "uint",
             Shape::Int(_) => "int",
             Shape::Float => "float",
             Shape::Made(number) => &self.made[number as usize].name,
@@ -158,7 +160,7 @@ impl Shapes {
         match shape {
             Shape::Error | Shape::Never | Shape::Void => String::new(),
             Shape::Bool => "false".into(),
-            Shape::Int(IntTy::U32) | Shape::Color | Shape::Case => "0u".into(),
+            Shape::Int(IntTy::U32) | Shape::Color | Shape::Case | Shape::Layer => "0u".into(),
             Shape::Int(_) => "0".into(),
             Shape::Float => "0.0".into(),
             Shape::Made(number) => {
@@ -238,6 +240,7 @@ impl Shapes {
             Shape::Float => Type::Float,
             Shape::Color => Type::Color,
             Shape::Case => Type::Case,
+            Shape::Layer => Type::Layer,
             Shape::Made(number) => {
                 let made = &self.made[number as usize];
                 let name = made.name.clone();

@@ -1,8 +1,8 @@
 //! What a `Canvas` paints: lines as braille dots, eight in a cell, and areas as blocks.
 
 use mosaic_paint::{
-    Affine, Border, Canvas, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap, PlacedGlyph,
-    Point, RRect, Rect, Renderer, Shadow, Stroke,
+    Affine, Border, Canvas, Computed, FillRule, IRect, Layer, Paint, Painter, Path, Pixmap,
+    PlacedGlyph, Point, RRect, Rect, Renderer, Shadow, Stroke,
 };
 use mosaic_scene::{CellPainter, CellsDrawing, CellsText};
 
@@ -143,6 +143,10 @@ impl Painter for Split<'_> {
             }
             None => self.lines.stroke_path(path, &stroke, paint),
         }
+    }
+
+    fn computed(&mut self, computed: &Computed<'_>) {
+        self.of(&computed.rect).computed(computed);
     }
 
     // Letters are characters, and come separately.
