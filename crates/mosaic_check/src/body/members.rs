@@ -230,8 +230,32 @@ impl<'a> Body<'_, 'a> {
         let member = self.value_member(value, object, name);
         if let ast::ExprKind::Name(group) = object.kind {
             self.tokens_beside(name.span, group);
+            self.token_meant(group, name);
         }
         member
+    }
+
+    /// Adds to an error about `color.accnt` which token may be meant, if `color` is a member with the name of a group.
+    fn token_meant(&mut self, group: Symbol, name: Ident) {
+        let is_new = self
+            .c
+            .diagnostics
+            .last()
+            .is_some_and(|d| d.code == "type.unknown_member" && d.span == name.span);
+        if !is_new
+            || !self.c.knows_group(self.env.module, group)
+            || self.member_here(group).is_none()
+        {
+            return;
+        }
+        if let Some(better) = self.c.token_like(group, name.name.as_str())
+            && let Some(error) = self.c.diagnostics.pop()
+        {
+            let title = format!("use the token `{group}.{better}`");
+            self.c
+                .diagnostics
+                .push(error.fix(FixStatus::Likely, title, name.span, better));
+        }
     }
 
     /// `Button.name`: a component has nothing but the type of its events.
