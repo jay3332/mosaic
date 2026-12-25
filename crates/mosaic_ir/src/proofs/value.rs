@@ -11,7 +11,8 @@ use crate::{Dim, EnumId, IntTy, Program, RefinedId, StructId, Ty, TyId, types_ut
 /// Most items of a list, map or set, and characters of a string.
 pub(super) const MOST_ITEMS: i128 = i32::MAX as i128;
 
-/// Most parts of a value that is put into another one, counting shared ones each time. No example loses anything with 200.
+/// Most parts of a value that is put into another one, counting shared ones each time. The largest that made a difference for the code of an example
+/// had between 60 and 70.
 const MOST_PARTS: usize = 200;
 
 /// A value at hand: a variable's, or what an expression gave.
