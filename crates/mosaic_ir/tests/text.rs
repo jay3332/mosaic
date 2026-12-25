@@ -282,3 +282,40 @@ fn what_a_view_as_a_value_gets_can_wait_for_a_size() {
     assert!(usage.props[0].1.needs_size);
     assert!(!views[1].waits());
 }
+
+/// `if is_so(wide) { … }` has the name of `wide` in it, which needs the size. A lambda is code of its own.
+#[test]
+fn a_function_that_is_given_away_counts() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let ty = b.func_ty(&[], T::BOOL);
+    let is_so = b.func("is_so", &[("test", ty)], T::BOOL, |f| {
+        f.call_value(f.param(0), vec![])
+    });
+    for name in ["wide", "lambda"] {
+        let func = b.method(page, ROOT, name, &[], T::BOOL, |_| {
+            lt(px(100.0), cell(width, T::PX))
+        });
+        if name == "wide" {
+            b.program.comps[page].funcs.push((name.into(), func));
+        }
+        let cond = b.code(|f| {
+            let given = f.closure(func, vec![]);
+            f.call(is_so, vec![given])
+        });
+        let then = b.block(page, ROOT);
+        b.view(page, then, text(name));
+        let view = View::If {
+            cond,
+            then,
+            or_else: None,
+            span: Span::default(),
+        };
+        b.view(page, ROOT, view);
+    }
+    let program = mono(b.finish()).expect("nothing is generic");
+    assert_valid(&program, Stage::Mono);
+    let views = &comp(&program, "Page").blocks[ROOT].views;
+    assert_eq!([views[0].waits(), views[1].waits()], [true, false]);
+}

@@ -247,7 +247,7 @@ impl Preview {
             }
             Event::Ime(event) => {
                 let text = self.field.as_ref().map_or("", |field| &*field.text);
-                keys::ime(&event, text)
+                vec![keys::ime(&event, text)]
             }
             Event::Drop(Drop::Over(position)) => vec![Input::DragOver(Some(point(position)))],
             Event::Drop(Drop::Left) => vec![Input::DragOver(None)],

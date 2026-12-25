@@ -15,11 +15,12 @@ mod targets;
 use std::cell::RefCell;
 
 use mosaic_abi::PropId;
-use mosaic_base::{Diagnostic, FixStatus, SourceMap, Span};
+use mosaic_base::{Diagnostic, FixStatus, SourceMap, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, Outcome, TokenValues};
 use mosaic_ir::visit::each_expr;
 use mosaic_ir::{Attr, CompId, CompUse, Const, Expr, ExprKind, Node, Program, Rule};
 
+use crate::apps::targets::TARGETS;
 use crate::checker::Checker;
 use crate::consts::STEPS;
 use around::{Each, Facts, Step, each_view};
@@ -35,13 +36,38 @@ struct Look<'c> {
     evaluator: &'c RefCell<Evaluator<'c>>,
     is_library: &'c dyn Fn(CompId) -> bool,
     sources: &'c SourceMap,
-    /// The app says that it is also for terminals, where everything is made of cells.
-    has_terminal: bool,
+    terminal: &'c InTerminal,
     of: CompId,
     found: Vec<Diagnostic>,
 }
 
+/// Whether the app says that it runs in terminals, where everything is made of cells.
+enum InTerminal {
+    No,
+    /// And nowhere else.
+    Only,
+    /// And on these targets.
+    Beside(Vec<Symbol>),
+}
+
 impl Checker<'_> {
+    fn in_terminal(&self) -> InTerminal {
+        let has_terminal = self.themes.app.as_ref().is_some_and(|app| app.has_terminal);
+        let Some(app) = self.program.app.as_ref().filter(|_| has_terminal) else {
+            return InTerminal::No;
+        };
+        let mut others = app.targets.clone();
+        if others.is_empty() {
+            others.extend(TARGETS.map(Symbol::new));
+        }
+        others.retain(|target| *target != "terminal");
+        if others.is_empty() {
+            InTerminal::Only
+        } else {
+            InTerminal::Beside(others)
+        }
+    }
+
     /// Finds what can't be hit, seen or found. `themes` are the values of all tokens in each theme of the program.
     pub fn problems(&mut self, themes: &[TokenValues]) {
         let mut found = Vec::new();
@@ -49,6 +75,7 @@ impl Checker<'_> {
             let facts = Facts::of(&self.program);
             let is_library = |comp: CompId| self.project.is_std(self.program.comps[comp].span.file);
             let evaluator = RefCell::new(Evaluator::new(&self.program, STEPS));
+            let terminal = self.in_terminal();
             let none = [evaluator.borrow_mut().tokens(|_| None)];
             for comp in self.program.comps.indices().filter(|c| !is_library(*c)) {
                 let mut look = Look {
@@ -58,7 +85,7 @@ impl Checker<'_> {
                     evaluator: &evaluator,
                     is_library: &is_library,
                     sources: &self.project.sources,
-                    has_terminal: self.themes.app.as_ref().is_some_and(|app| app.has_terminal),
+                    terminal: &terminal,
                     of: comp,
                     found: Vec::new(),
                 };
