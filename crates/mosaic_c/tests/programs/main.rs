@@ -9,6 +9,7 @@ mod blocks;
 mod monkey;
 mod native;
 mod person;
+mod pixels;
 mod source;
 
 use std::path::{Path, PathBuf};
@@ -64,8 +65,18 @@ fn difference(expected: &str, found: &str) -> String {
     )
 }
 
+/// How far apart two pictures can be and still count as the same.
+#[derive(Clone, Copy, Default)]
+struct Close {
+    /// By how much each part of a color can be different. Functions `pixel` compute with 32 bits, as on a graphics card, and the interpreter
+    /// with 64.
+    most: u8,
+    /// Leaves out the pixels whose function stopped, which are magenta in the interpreter.
+    leaves_out_stops: bool,
+}
+
 /// What is different between two pictures.
-fn other_pixels(expected: &Pixmap, found: &Pixmap) -> Option<String> {
+fn other_pixels(expected: &Pixmap, found: &Pixmap, close: Close) -> Option<String> {
     let size = |picture: &Pixmap| (picture.width(), picture.height());
     if size(expected) != size(found) {
         return Some(format!(
@@ -76,13 +87,17 @@ fn other_pixels(expected: &Pixmap, found: &Pixmap) -> Option<String> {
     }
     let width = expected.width() as usize;
     let both = expected.pixels().iter().zip(found.pixels());
-    let other = both.enumerate().filter(|(_, (a, b))| a != b);
+    let stopped = u32::from_le_bytes([255, 0, 255, 255]);
     let (mut many, mut most, mut first) = (0, 0, None);
-    for (at, (a, b)) in other {
+    for (at, (a, b)) in both.enumerate() {
+        let parts = a.to_ne_bytes().into_iter().zip(b.to_ne_bytes());
+        let off = parts.map(|(a, b)| a.abs_diff(b)).fold(0, u8::max);
+        if off <= close.most || (close.leaves_out_stops && *a == stopped) {
+            continue;
+        }
         many += 1;
+        most = most.max(off);
         first = first.or(Some((at % width, at / width)));
-        let channels = a.to_ne_bytes().into_iter().zip(b.to_ne_bytes());
-        most = channels.map(|(a, b)| a.abs_diff(b)).fold(most, u8::max);
     }
     let (x, y) = first?;
     Some(format!(
@@ -90,7 +105,13 @@ fn other_pixels(expected: &Pixmap, found: &Pixmap) -> Option<String> {
     ))
 }
 
-fn compare(expected: &[Step], found: &[Step], end: &str, folder: &Path) -> Result<(), String> {
+fn compare(
+    expected: &[Step],
+    found: &[Step],
+    end: &str,
+    folder: &Path,
+    close: Close,
+) -> Result<(), String> {
     for (at, step) in expected.iter().enumerate() {
         let lines: Vec<&str> = expected[..=at].iter().map(|s| s.line.as_str()).collect();
         let place = format!("after step {at}\n  {}", lines.join("\n  "));
@@ -129,7 +150,7 @@ fn compare(expected: &[Step], found: &[Step], end: &str, folder: &Path) -> Resul
         let Some(found) = &other.picture else {
             return Err(format!("{place}\nthere is no picture"));
         };
-        if let Some(what) = other_pixels(picture, found) {
+        if let Some(what) = other_pixels(picture, found, close) {
             for (name, picture) in [("interpreter.png", picture), ("program.png", found)] {
                 std::fs::write(folder.join(name), png::encode(picture))
                     .map_err(|e| e.to_string())?;
@@ -153,7 +174,15 @@ fn try_one(case: &Case, native: &Native, seed: u64, steps: usize) -> Result<(), 
         (made, _) => made?,
     };
     let (found, end) = made.run(&expected)?;
-    compare(&expected, &found, &end, made.folder())?;
+    let close = Close {
+        most: if source.program.comps.iter().any(|c| c.pixel.is_some()) {
+            2
+        } else {
+            0
+        },
+        ..Close::default()
+    };
+    compare(&expected, &found, &end, made.folder(), close)?;
     if !end.is_empty() {
         return Err(end);
     }
