@@ -13,6 +13,8 @@ const LEFT: u32 = 0x110;
 const RIGHT: u32 = 0x111;
 
 // Numbers of requests.
+/// `xdg_activation_token_v1.set_serial`
+const SERIAL: u16 = 0;
 /// `wl_seat.get_keyboard`
 const KEYBOARD: u16 = 1;
 /// `wl_pointer.set_cursor`
@@ -263,4 +265,41 @@ fn a_title_bar_has_only_buttons_that_work() {
     server.wait_for("xdg_surface", GEOMETRY);
     click(&server);
     server.wait_for("xdg_toplevel", MINIMIZE);
+}
+
+#[test]
+fn a_window_stays_sharp_when_its_scale_changes() {
+    let _alone = alone();
+    const MORE: [(&str, u32); 2] = [("wp_viewporter", 1), ("wp_fractional_scale_manager_v1", 1)];
+    let server = Server::start_with("rare-scale", &MORE);
+    let mut probe = server.probe(&[("PROBE_SIZE", "481x321")]);
+    let scale = server.last("wp_fractional_scale_v1");
+    // In parts of 120. It takes a size near its own that is a whole number of pixels.
+    server.send(scale, 0, &[Number(150)]);
+    probe.wait_for(&[
+        "Resized",
+        "width: 480.0, height: 320.0",
+        "width: 600, height: 400",
+    ]);
+}
+
+/// Mutter forgets a key soon, and knows for how long a window has the keyboard. Others want to hear of the key.
+#[test]
+fn a_window_is_raised_with_what_the_server_remembers() {
+    let _alone = alone();
+    const MUTTER: [(&str, u32); 2] = [("xdg_activation_v1", 1), ("gtk_shell1", 5)];
+    const PHOC: [(&str, u32); 3] = [MUTTER[0], MUTTER[1], ("zwlr_layer_shell_v1", 4)];
+    for (offers, by_key) in [(&MUTTER[..], false), (&PHOC[..], true)] {
+        let mut server = Server::start_with("rare-raise", offers);
+        let mut probe = server.probe(&[("PROBE_TOLD", "1")]);
+        let Number(before) = server.serial() else {
+            return;
+        };
+        let keyboard = server.keyboard_enters();
+        server.press(keyboard, A, true, 0);
+        probe.wait_for(&["physical: KeyA"]);
+        probe.tell("g");
+        let serial = server.wait_for("xdg_activation_token_v1", SERIAL).words[0];
+        assert_eq!(serial, before + 1 + u32::from(by_key));
+    }
 }
