@@ -1,7 +1,7 @@
 # Values that NVIDIA's compiler for Vulkan mixes up in short branches
 
 Status: working
-Updated: 2026-12-25 14:52 UTC
+Updated: 2026-12-25 15:06 UTC
 Paths: crates/mosaic_shader, docs/work/findings/nvidia-vulkan-branch.md
 
 ## Done
@@ -42,9 +42,24 @@ such branches now, and a third of them give back everything that the branches ch
 
 ## How it was tested
 
-RTX PRO 6000 Blackwell, driver 580.159.04. Every program runs for 416 rows, and `numpy` says what is right.
+RTX PRO 6000 Blackwell Max-Q, driver 580.159.04. Each program is computed for 416 rows of random numbers, and `numpy` says what is right. The programs are random ones in a small language that a script
+writes as GLSL and WGSL, with the rule of `branches.rs` written a second time in Python. So these runs show that the rule is right. That the crate follows it is shown by its own tests.
 
-TABLE
+| Programs that are wrong | Before | With the rule |
+| --- | --- | --- |
+| glslang: 600 with one branch, as in the hand-over | 14 | 0 |
+| glslang: 1,200 each of 11 kinds: more variables, nested, in loops, long, with `break` and `continue` | 80 | 2 of these 80, both the other mistake below. All 1,200 of `plain` were run again: 0 |
+| glslang: 1,200 with `float` | 14 | 0 |
+| glslang: 1,200 each of 7 kinds with other seeds | not run | 0 |
+| glslang: 4,800 with branches that ask the same | 11 | 0 |
+| glslang: 4,800 where one branch asks what another one sets | 5 | 0 |
+| naga 31: 600 with one branch | 13 | 0 |
+| naga 31: 1,200 each of 6 kinds | 49 | 0, with the rule before the last case was added |
+| Chrome's WebGPU: 1,200 each, one after the other and in loops | 20 | 0 |
+| CUDA, with the driver's compiler and with `ptxas` of 12.8: 6,606 | 0 | not needed |
+
+`cargo test`, `cargo fmt --check` and `cargo clippy -D warnings` of `mosaic_shader` and `mosaic_compute` pass on GitHub (Linux) for `26e80be31`. That includes the unit tests of the rule and the random functions through `naga` and in the
+interpreter. No card takes part there.
 
 ## Should mosaic_compute compare a few items with the processor?
 
@@ -61,10 +76,18 @@ before the rest, and both results have to be the same, bit for bit. If not, the 
 
 So it's a net below the tests, not in place of them. I haven't written it.
 
+## What is left
+
+- **Products that the compiler takes for 0** (`((x * x) & 255) + x` with `x = b * c + 8`) are another mistake of the same compiler, without a branch. This branch doesn't cure it; `local/nvidia-products` does.
+- **The text of the crate itself** hasn't been on the card with the last form of the rule yet, neither the functions of the hand-over nor seeds 67 and 70. The same goes for the cost.
+- The random functions of the crate make such branches with whole numbers. Those with `float` were only in my own programs.
+- No program that `mosaic build` makes runs kernels on a card yet: only `mosaic_compute` uses `Kernel`, and nothing uses `mosaic_compute`. Effects don't change, because they are GLSL and Metal.
+
 ## Questions
 
 None.
 
 ## For others
 
-Not ready: don't take it in yet.
+- `local/vulkan`: native kernels are made from the WGSL text, so they get `mo_keep` as well as the barriers of `mosaic_spirv`. One of them is enough.
+- Not ready: don't take it in yet.
