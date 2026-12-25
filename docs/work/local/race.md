@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 09:20 UTC
+Updated: 2026-12-25 09:21 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -21,7 +21,7 @@ Paths: `bench/large` (new), `bench/native`
 There are numbers, but they aren't here: first somebody checks whether the comparison is fair.
 
 ## How it was tested
-Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,000 and 5,000 components. `mosaic check` finds no problem, and `slint-viewer --check` says nothing with 100 and 1,000. With 5,000 it needs more than the 4 GB that one program may have on this computer. The pictures of the previews and of the built programs with 100 components were looked at: they are the same interface. Mosaic's built program is the same as its preview, pixel by pixel. `node bench/large/measure.mjs <folder>` was tried with all three numbers.
+Large projects: `node bench/large/generate.mjs <number> <folder>` with 100, 1,000 and 5,000 components. `mosaic check` finds no problem, and `slint-viewer --check` says nothing with 100 and 1,000. With 5,000 it needs more than the 4 GB that one program may have on this computer. With 100 components, all seven pages of both previews were looked at beside each other, also after the same clicks and keys: choosing, filtering, searching, adding, editing, saving and removing. Both show the same at every step, apart from what the README names. Mosaic's built program is the same as its preview, pixel by pixel. `node bench/large/measure.mjs <folder>` was tried with all three numbers.
 
 Small programs: `node run.mjs --virtual --only check --toolkits …` uses each program like a person and reads its window. Right are the three of Mosaic at `balanced`, and those of Slint with its default and with the software renderer at every level, also with X11 alone and without support for screen readers. The other renderers and the styles are being built.
 
