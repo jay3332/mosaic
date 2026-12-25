@@ -450,3 +450,14 @@ fn high_and_wide_views_in_a_grid_take_no_longer_than_others() {
         .collect();
     assert!(time(&all) < 1.0);
 }
+
+#[test]
+fn more_columns_than_can_be_counted() {
+    let arena = grid_of(65_600, &[(1, 1); 65_600]);
+    arena.layout(0, WINDOW, false);
+    // Those that are left over go to the next row, and not on top of the first ones.
+    let (first, over) = (arena.rect(1), arena.rect(65_536));
+    assert_eq!((first.x, first.y), (0.0, 0.0));
+    assert_eq!((over.x, over.y), (0.0, 10.0));
+    assert_eq!(arena.rect(65_535).x, 655_340.0);
+}

@@ -176,6 +176,8 @@ impl<I: Copy + Eq> Layout<I> {
                     .resize((count as usize).clamp(1, usize::from(u16::MAX)), shared);
             }
             Tracks::List(list) => {
+                // The number of a column has 16 bits.
+                let list = &list[..list.len().min(usize::from(u16::MAX))];
                 self.tracks.extend(list.iter().map(|e| match e {
                     Extent::Px(v) => Track {
                         size: length(*v),
