@@ -253,8 +253,8 @@ fn a_window_that_is_resized_early() {
     }
 }
 
-/// OpenGL that isn't ES paints on another buffer of the window, or on none, if nobody chooses. It is used where a driver has no OpenGL ES 3.0, which Mesa
-/// can be told, but only before it starts: so this is a program of its own.
+/// OpenGL that isn't ES paints on another buffer of the window, or on none, if nobody chooses. It is used where a driver
+/// has no OpenGL ES 3.0, which Mesa can be told, but only before it starts: so this is a program of its own.
 #[test]
 fn a_window_without_es() {
     let out = Command::new(std::env::current_exe().unwrap())

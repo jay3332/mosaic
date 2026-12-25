@@ -579,8 +579,8 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
 
     /// Makes sure that painting on a window changes the picture that is shown next.
     ///
-    /// OpenGL that isn't ES decides that when a context becomes current for the first time, which ours do without any window. Then it is nothing, or the
-    /// picture that is shown already, and stays so with every window.
+    /// OpenGL that isn't ES decides that when a context becomes current for the first time, which ours do without any
+    /// window. Then it is nothing, or the picture that is shown already, and stays so with every window.
     fn choose_buffer(&mut self) {
         if self.embedded || std::mem::replace(&mut self.state.window, true) {
             return;

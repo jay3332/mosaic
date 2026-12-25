@@ -52,8 +52,8 @@ fn kind(mask: &[u8], width: usize, x: usize, rows: std::ops::Range<usize>) -> Ki
     }
 }
 
-/// Cuts a mask of `width` and `height` pixels. Nothing if that isn't worth it, or if the pieces would be higher together than `limit`: rows of
-/// tiles are narrow, so that happens to large masks with many edges, although they fit themselves.
+/// Cuts a mask of `width` and `height` pixels. Nothing if that isn't worth it, or if the pieces would be higher together
+/// than `limit`: rows of tiles are narrow, so that happens to large masks with many edges, although they fit themselves.
 pub(crate) fn cut(mask: &[u8], width: usize, height: usize, limit: usize) -> Option<Cut> {
     if width * height <= SMALL {
         return None;
