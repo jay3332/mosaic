@@ -13,6 +13,7 @@ use crate::color::{Depth, OWN, is_dark};
 use crate::draw::{Drawer, Look, Pictures};
 use crate::grid::{Cell, Grid, Names, text};
 
+pub(crate) use out::is_same_behind;
 use out::{Out, reduce};
 use scroll::Scroll;
 

@@ -1,6 +1,6 @@
 // Runs a program in a browser, uses it, and compares it with the picture that the native program makes of the same.
 //
-//   node tests/web.mjs todo.wasm todo.png [browser]
+//   node tests/web.mjs todo.wasm todo.png [browser [title]]
 //
 // The program is examples/todo.c of mosaic_c, built for wasm32 with `bundled-fonts`. README.md says how. The picture comes from the native one:
 //   MOSAIC_FONTS=assets/fonts MOSAIC_SCRIPT=tests/scripts/web.txt MOSAIC_PICTURE=todo.png ./todo
@@ -12,7 +12,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [wasm, picture, browser = process.env.BROWSER ?? "chromium"] = process.argv.slice(2);
+const [wasm, picture, browser = process.env.BROWSER ?? "chromium", title = "todo"] = process.argv.slice(2);
 const page = `<!DOCTYPE html><meta charset="utf-8"><style>body { margin: 0 } canvas { width: 800px; height: 600px; display: block }</style><canvas></canvas>
 <script type="module">
   import { start } from "/mosaic.js";
@@ -90,7 +90,7 @@ try {
   };
 
   await until("the program", "window.isReady");
-  assert.equal(await ask("document.title"), "todo");
+  assert.equal(await ask("document.title"), title);
   // The same as in tests/scripts/web.txt.
   await click(300, 135);
   await until("the text field", "document.activeElement.tagName === 'TEXTAREA'");

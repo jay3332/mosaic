@@ -2,7 +2,7 @@
 
 use mosaic_abi::EventId;
 use mosaic_base::Span;
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, Ty};
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent};
 
 use super::html::NodeRef;
 use crate::code::{Gen, Want};
@@ -353,13 +353,8 @@ impl<'p> Gen<'p> {
     }
 
     /// The function that somebody listens to an event with.
-    pub(in crate::code) fn event_handler(&mut self, event: u32, _: &str) -> js::Expr {
+    pub(in crate::code) fn event_handler(&mut self, event: u32) -> js::Expr {
         self.body.cells.event(event)
-    }
-
-    /// Whether nobody would notice if a value was computed again.
-    pub(super) fn is_harmless(&self, e: &Expr) -> bool {
-        self.changes(e).is_nothing() && !matches!(self.types.get(e.ty), Ty::Func { .. })
     }
 
     /// The value of an expression that views read.

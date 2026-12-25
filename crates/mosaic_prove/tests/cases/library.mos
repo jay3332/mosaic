@@ -302,7 +302,8 @@ component RowList {
   }
   spec {
     given self.width in 320px..7680px
-    assert fits(self)  // proved
+    // It is cut in a window that is lower than its rows.
+    assert fits(self)  // refuted
     assert self.children.count >= 1  // proved
     assert forall a, b in self.children where b.index == a.index + 1 { a.bottom == b.top }  // proved
   }
@@ -649,7 +650,8 @@ component EmptyState {
   }
   spec {
     given self.width in 320px..7680px
-    assert fits(self)  // refuted
+    // Long words are broken.
+    assert fits(self)  // proved
     assert forall v in self.children { v.left - 32px == self.width - 32px - v.right }  // proved
     assert self.children[0].top == 32px  // proved
   }

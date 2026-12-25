@@ -93,7 +93,7 @@ impl<'p> Fun<'_, 'p> {
                     scope.ends.push(End::Defer(body));
                 }
             }
-            StmtKind::Expect(e) => self.problem(e.span, "tests don't run in a compiled program"),
+            StmtKind::Expect(e) => self.expect(e),
         }
     }
 
