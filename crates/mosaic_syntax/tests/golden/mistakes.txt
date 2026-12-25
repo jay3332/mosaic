@@ -3043,7 +3043,7 @@ var c = 0
 1:30 error syntax.modifier at `static`: only functions can be `static`
     fix (Certain): remove `static`
 1:50 error syntax.modifier at `static`: only functions can be `static`
-    fix (Certain): remove `static`
+    fix (Likely): remove `static`
 1:57 error syntax.keyword at `var`: `var` is written `const`
     note: What changes is the `state` of a component or service.
     fix (Likely): write `const`

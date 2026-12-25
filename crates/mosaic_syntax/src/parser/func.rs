@@ -74,8 +74,8 @@ impl Parser<'_> {
             .collect();
         let word = self.slice(first);
         // What all values have in common is something else than what each one has.
-        let is_shared =
-            self.tok.kind == T::Computed && words.iter().any(|w| self.slice(*w) == "static");
+        let is_static = words.iter().any(|w| self.slice(*w) == "static");
+        let is_shared = is_static && matches!(self.slice(self.tok.span), "computed" | "var");
         let status = if is_shared {
             FixStatus::Likely
         } else {
