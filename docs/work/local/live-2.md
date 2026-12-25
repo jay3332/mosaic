@@ -11,7 +11,7 @@ Only speed until now. Nothing that a command prints is different.
 - **The views of an answer are read one by one from its text.** `mosaic_base::json` has a `Reader` now, which reads objects and arrays part by part, and `Json::parse` is made of it. So a tool no longer makes a `Json` of the whole answer first. The first words, questions and answers all read their own text (`Question::read(&str)`, `Lost::read(&str)`, …).
 - **Whether a view has a place is asked once.** `Scene::is_placed` walks up to the layer once, where `rect` had walked three times. Names of views are found faster by that, in `mosaic test` too.
 - **`tree` doesn't ask how names find each view** any more, because only `try` has a use for that: it says what there is instead of a button that isn't there. A question has a word for it, `named`.
-- **Contrasts are measured on two pictures instead of three.** The third one shows where letters are when something is in front of them, or when they have nearly the color of what is behind them. It is painted only if the first two can't tell that at some place (`crates/mosaic_scene/src/dump/contrast.rs`). A test goes through 400,000 pairs of colors to show that the first two never say something else than the third would.
+- **Contrasts are measured on two pictures instead of three.** The third one shows where letters are when something is in front of them, or when they have nearly the color of what is behind them. It is painted only if the first two can't tell that at some place (`crates/mosaic_scene/src/dump/contrast.rs`). A test goes through 400,000 colors with what is behind them and how much of it shows through: where the first two pictures are clearly different, the third one is, too.
 
 ## Next
 In this order, because each needs the one before it or less than the one after it:
@@ -38,4 +38,4 @@ Commands that GitHub built from `e0d794b9` (the first part) and `703fcec5` (this
 - What could come next, not tried: keep the memory of the pictures from one question to the next, make the tree of assistive technology only once, and paint only where letters are.
 
 ## How it was tested
-- **What commands print is the same.** `tree`, `render` and `try` for 41 programs of `examples`, in text and JSON, light and dark, two sizes, from right to left, with `--source`, and with four lists of actions each: 486 answers with both commands. 483 were the same, byte for byte. The other three took longer than the 120 s that a command had, and are being repeated.
+- **What commands print is the same** as with the first part, byte for byte: `tree`, `render` and `try` for 41 programs of `examples`, in text and JSON, light and dark, two sizes, from right to left, with `--source`, and with four lists of actions each. That is 486 answers and 40 pictures, with the commands that GitHub built from `e0d794b9` and `703fcec5`.
