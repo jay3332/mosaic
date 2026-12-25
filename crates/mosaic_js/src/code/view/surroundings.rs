@@ -18,6 +18,8 @@ pub(in crate::code) struct Size {
     pub width: Var,
     pub height: Var,
     pub bits: u32,
+    /// The function that hears of it.
+    pub told: Var,
 }
 
 /// A fact, with the bit that `surroundings()` has for it and the name of its value there.
@@ -118,6 +120,7 @@ impl<'p> Gen<'p> {
             width,
             height,
             bits,
+            told: self.var("told"),
         });
     }
 
@@ -181,8 +184,9 @@ impl<'p> Gen<'p> {
         (size.known, size.width.into(), size.bits)
     }
 
-    /// `watchSize(owner, node, (w, h) => { … }, 1)` for a root of the instance.
-    pub(super) fn watch_root(&mut self, owner: Var, node: js::Expr) -> Option<Stmt> {
+    /// `const told = (w, h) => { … }`, which hears of the size. All roots of the instance share it, so another root is no reason to hear of more than one
+    /// size in a frame.
+    pub(super) fn told_size(&mut self) -> Option<Stmt> {
         let size = self.body.cells.size()?;
         let o = self.owner();
         let (w, h) = (self.var("w"), self.var("h"));
@@ -203,7 +207,19 @@ impl<'p> Gen<'p> {
             body.push(Stmt::expr(remember));
         }
         let f = js::Func::arrow(vec![w, h], body).into();
-        let args = vec![owner.into(), node, f, js::Expr::int(1)];
+        Some(Stmt::constant(size.told, f))
+    }
+
+    /// `watchSize(owner, node, told, 1, sides)` for a root of the instance.
+    pub(super) fn watch_root(&mut self, owner: Var, node: js::Expr) -> Option<Stmt> {
+        let size = self.body.cells.size()?;
+        let mut args = vec![owner.into(), node, size.told.into(), js::Expr::int(1)];
+        let comp = &self.program.comps[self.current_comp()];
+        let sides = comp.uses_size.unwrap_or_default();
+        // Without this argument it is both.
+        if sides.width != sides.height {
+            args.push(js::Expr::int(if sides.width { 1 } else { 2 }));
+        }
         Some(Stmt::expr(self.call("watchSize", args, Span::default())))
     }
 

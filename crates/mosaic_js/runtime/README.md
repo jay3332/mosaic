@@ -357,14 +357,15 @@ In `_scope` the name `theme` belongs to this, so a context or service can't have
 
 ```js
 let known = 0, width = innerWidth;
-watchSize(o, n0, w => { known = 1, width = w, mark(o, 1), remember(w0) }, 1);
+const told = w => { known = 1, width = w, mark(o, 1), remember(w0) };
+watchSize(o, n0, told, 1, 1);                                // 1: only the width is used
 choose(r0, known ? width > 500 ? 0 : 1 : 9, d);              // no block until it is known
 if (known) each(r1, columns(), d);
 const w0 = watch(o, () => known ? width : unknown, …);       // `remember` takes the first size as the value to compare with
 load(o, 2, false, () => known ? columns() : unknown, …);     // starts when the size is known
 ```
 
-If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, …, 1)` for its own root.
+If the root statement itself waits, an empty box (`<div class=m>` with the size properties of the root view) stands in its place and is measured: it is one more block of the place, and each branch calls `watchSize(b, b._n, told, 1, 1)` for its own root, with the same function.
 `resize` is `watchSize(o, n, (w, h) => …, 2)`.
 
 ## 9. Events
