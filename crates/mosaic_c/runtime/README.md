@@ -331,7 +331,7 @@ A `mos_style` is static data: properties in order of their number, then rules wi
 
 Handlers are tables: `static const mos_handler Row_12_on[] = {{MOS_ON_CLICK, Row_12_click}};` and `mos_node_on(node, Row_12_on, 1, cx)`, where `cx` is the innermost frame whose variables they read. `block.self` of an item is the frame around it. They give true, except key handlers, whose result says whether the key was used.
 
-Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own has the case `MOS_NO_CASE` there, and takes that of `mos_app.enter_motion` or `exit_motion`.
+Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own has the case `MOS_NO_CASE` there, and takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. All four are the number of the token plus 1, so that 0 is none.
 
 `draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. Both do nothing after removing.
 

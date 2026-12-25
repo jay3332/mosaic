@@ -191,6 +191,15 @@ fn http() {
     assert_eq!(send(), Ok(Value::error(case(3, vec!["why".into()]))));
     let other = wait_for(&mut world, "http.send", &mut request(0, url));
     assert_eq!(stop(other), Code::TestOutside, "GET has no answer");
+    // The program gave the text no type.
+    let Request::Http { headers, .. } = &memory(&mut world).requests[0] else {
+        panic!("another request")
+    };
+    let sent = [
+        ("accept", "text/plain"),
+        ("content-type", "text/plain;charset=UTF-8"),
+    ];
+    assert_eq!(headers[..], sent.map(|(n, v)| (Str::new(n), Str::new(v))));
 }
 
 /// Calls a function that gives its result at once.
