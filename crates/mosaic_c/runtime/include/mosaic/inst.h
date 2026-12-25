@@ -312,6 +312,9 @@ const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id);
 // A default implementation, made when first needed. `slot` is the address of the global of the
 // program that points to it, which is null again after mos_end. It can be null.
 void mos_global_add(mos_inst *service, void *slot);
+#if defined(MOS_TESTS)
+void mos_global_end(mos_inst *service); // before all others, when a test closes a window. It has no slot
+#endif
 // Facts about the window that a frame is in: window.width and so on. The cells of `source` are numbered MOS_AROUND_….
 // A view with a theme of its own has other ones for all that is in it, where only the theme is different.
 typedef struct mos_around {

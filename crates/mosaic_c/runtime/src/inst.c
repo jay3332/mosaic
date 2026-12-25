@@ -226,6 +226,14 @@ void mos_global_add(mos_inst *service, void *slot) {
   globals[global_count].inst = service, globals[global_count++].slot = slot;
 }
 
+#if defined(MOS_TESTS)
+void mos_global_end(mos_inst *service) {
+  global_count--;
+  for (uint32_t i = service->frame.index; i < global_count; i++) (globals[i] = globals[i + 1]).inst->frame.index = i;
+  mos_frame_remove(&service->frame, false);
+}
+#endif
+
 mos_node mos_node_after(mos_frame *f, uint32_t pos) {
   uint32_t index = 0;
   for (pos++; f; f = f->up) {
