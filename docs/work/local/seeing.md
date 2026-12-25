@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 05:47 UTC
+Updated: 2026-12-25 06:18 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -10,9 +10,10 @@ Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new command
 - **`mosaic tree`**, with `--source`, `--json`, several sizes, `--dark both` and the other options of tools.md, help and completion.
 - Of what the library makes, a tree has only what people can read or use. Lists of more than 30 rows from one place in the source have 20 and a line that says how many more there are; `--json` has all.
 - **Only as much of the library is checked as the program uses.** This was taken over from `local/playground` (`77b1fea` to `8146680`, only `mosaic_check` and `mosaic_tools`), and extended by functions that a tool names and by what services do by themselves. It was joined with themes, templates and apps in the checker, and also looks at the backgrounds of the library if the program has a theme of its own.
+- **`mosaic try examples/todo.mos 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"'`**, with all actions of tools.md, `focus` and `back`. Actions also come from a file (`--from`) or standard input (`-`). `--go-on` goes on after one that can't be done, `--tree` shows everything at the end, `--render end` or `each` makes a picture or a sheet with all steps, `--json` is for programs. Without actions it says what there is to use.
+- After each action, `try` says what is different about states (`todos.items[0].done: false -> true` and not the whole list), which events were sent, what went out (requests, stored values, printed lines, a new place of the `router`), what is different on the screen by view and not by line, what has the focus, new problems, and when the program goes on by itself.
+- An action that can't be done says why: nothing has this name, with the nearest names; several have it, with how to say each; the view is disabled, behind a dialog, or covered, by what and where that is made; there is nothing to go back to; the program has ended. If nothing changed, it says why where that is plain.
 - `mosaic_scene` gives a dump as lines with fields, and `mosaic_interp::tools::Session` has `lines`, `token` and `window`.
-
-Not begun by this half: `render`, `try`, `run`.
 
 ### What it costs
 Release build with symbols, 25 Dec, 03:27. Others compiled at the same time (load 19 on 4 cores), so the time of the processor and the instructions (`valgrind --tool=callgrind`) say more than the clock. Best of 60 runs, from the start of the process:
@@ -61,12 +62,9 @@ Where the instructions go, in percent:
 - `--target web` says that it isn't there yet: `mosaic_js` can't make views.
 
 ### `try`
-- **Finished**: `mosaic try examples/todo.mos 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"'`, with `--from <file>` or `-`, `--go-on`, `--tree`, `--json`, and pictures with `--render end` or `each` and `--out`. All actions of tools.md, and `focus` and `back`.
-- After each action it says what is different about states (`todos.items[0].done: false -> true` and not the whole list), which events were sent, what went out (requests, stored values, printed lines, a new place of the `router`), what is different on the screen by view and not by line, what has the focus, new problems, and when the program goes on by itself.
-- An action that can't be done says why: nothing has this name, with the nearest names; several have it, with how to say each; it is disabled; it is covered, by what and where that is made; it is behind a dialog; there is nothing to go back to. If nothing changed, it says why where that is plain.
-- **Where**: `crates/mosaic_tools/src/stage/trying/` (`mod.rs` has `Attempt`, which does the actions and can go on later, and `Tried`, the answer; `changes.rs` compares two trees; `outside.rs` says what went out; `steps.rs` reads actions; `refusal.rs` says why not; `answer.rs` writes text and JSON), `stage/render/film.rs` for one picture of all steps, `mosaic_interp/src/value/differs.rs` for what is different between two values, and `crates/mosaic_cli/src/commands/trying.rs`.
-- **For the tool `try` of `mosaic mcp`** all is there: `Steps::read`, `Attempt::begin`, `act_all`, `picture(None).png()` or `begin_film` and `end_film` for an image, and `end()`, whose `text` is the answer. A server can keep the `Attempt` and go on with it in the next call.
-- There are no sounds in the language yet, so there are none in the answer. Windows only come from the `app`, and an action goes to the one that has its view.
+- **Finished.** Where: `crates/mosaic_tools/src/stage/trying/` (`mod.rs` has `Attempt`, which does the actions and can go on later, and `Tried`, the answer; `steps.rs` reads actions; `refusal.rs` says why not; `changes.rs` compares two trees; `outside.rs` says what went out; `answer.rs` writes text and JSON), `stage/render/film.rs` for one picture of all steps, `differs.rs` in `mosaic_interp/src/value` for what is different between two values, and `crates/mosaic_cli/src/commands/trying.rs`.
+- **Next, for the tool `try` of `mosaic mcp`**: all that it needs is there. `Subject::find`, `Surroundings::read` and `Steps::read` take the arguments, then come `Attempt::begin`, `act_all`, `picture(None).png()` for an image, or `begin_film` before and `end_film` after it for a sheet with all steps, and `end()`, whose `text` is the answer. A server can also keep the `Attempt` and go on with it in the next call: `tried()` is what was done until then.
+- Later: sounds, when the language has them, and windows that a program opens. Until now windows only come from the `app`.
 
 ## How it was tested
 - `mosaic_tools`: 126 tests and 7 examples in the documentation pass, among them those of the stage. Each exported component of `std` without type parameters is shown without a stop.
@@ -98,4 +96,5 @@ Not tested: macOS and Windows. Not made: values from a test's `sample`; they com
   ```
 - **`mosaic_ir`**: `split_dark` in `opt` needs an `app`. Without one, values of the light theme are written into the program, and `dark` changes no colors. The stage gives each program an app for this.
 - **`playground`**: the joined `used.rs` is here. The merge is the same work there: `checker.rs`, `comps/members.rs`, `look.rs`, `templates.rs`, `themes/shades.rs`.
+- **tools.md**, to propose for `try`: the actions `focus` and `back`; `--from`, `--go-on`, `--tree`, `--render end` or `each`, `--out`.
 - **tools.md**, to propose: `--touch`, `--reduced-motion`, `--time`, `--source`; `--size 390` without a height; whole px in trees; the lines "made up", "waits for" and "left out"; long lists shortened as text.
