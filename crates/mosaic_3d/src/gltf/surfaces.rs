@@ -456,16 +456,18 @@ fn numbers_of(j: &Json) -> Material {
     // What isn't lit has its color and nothing else. The light is for those who don't know the extension.
     let plain = extension(j, "KHR_materials_unlit").is_some();
     let glow = if plain { [0.0; 3] } else { glow };
+    // With more than all of it, there would be less than no light.
+    let part = |j: &Json, name: &str, or: f32| number(j, name, or).clamp(0.0, 1.0);
     Material {
         color: numbers(pbr, "baseColorFactor", [1.0; 4]),
         roughness: number(pbr, "roughnessFactor", 1.0),
         metal: number(pbr, "metallicFactor", 1.0),
         reflection: reflection * number(of("KHR_materials_specular"), "specularFactor", 1.0),
-        coat: number(coat, "clearcoatFactor", 0.0),
-        coat_roughness: number(coat, "clearcoatRoughnessFactor", 0.0),
+        coat: part(coat, "clearcoatFactor", 0.0),
+        coat_roughness: part(coat, "clearcoatRoughnessFactor", 0.0),
         glow: glow.into(),
         relief: number(object(j, "normalTexture"), "scale", 1.0),
-        occlusion: number(object(j, "occlusionTexture"), "strength", 1.0),
+        occlusion: part(object(j, "occlusionTexture"), "strength", 1.0),
         cover,
         both_sides: flag(j, "doubleSided"),
         plain,
