@@ -63,7 +63,8 @@ pub struct MemoryPackage {
     pub language: Option<String>,
     /// The packages that its imports find: their names there, and their folders.
     pub uses: Vec<(String, String)>,
-    /// The pictures in it, such as `images/logo.png`. Of others, `asset` says that they aren't there.
+    /// The pictures in it, such as `images/logo.png`. Of others, `asset` says that they aren't there. Only their names are known, so a text
+    /// or bytes from one are empty.
     pub assets: Vec<String>,
 }
 
