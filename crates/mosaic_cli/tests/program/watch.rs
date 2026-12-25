@@ -1,4 +1,4 @@
-//! `check --watch`, as a person and as an editor see it.
+//! `check --watch` and `test --watch`, as a person and as an editor see it.
 
 use std::io::{BufRead, BufReader};
 use std::process::{Child, ChildStdout, Stdio};
@@ -84,4 +84,18 @@ fn says_that_it_waits() {
     folder.write("mosaic.toml", "name = 1\n");
     watching.until("mosaic.toml:1:");
     watching.until("Ctrl+C");
+}
+
+#[test]
+fn tests_run_again() {
+    let code = |sum: i32| format!("test \"sums\" {{\n  expect 1 + 1 == {sum}\n}}\n");
+    let folder = Folder::package(&code(2));
+    let watching = Watching::start(&folder, &["test", "--watch"]);
+    watching.until("1 test passed");
+    watching.until("Tests again when a file changes");
+    folder.write("src/main.mos", code(3));
+    watching.until("failed: sums");
+    watching.until("1 test failed");
+    folder.write("src/main.mos", code(2));
+    watching.until("1 test passed");
 }

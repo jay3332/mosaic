@@ -172,11 +172,17 @@ impl<'a> Body<'_, 'a> {
                     // Nothing was evaluated to find it.
                     self.leave();
                     self.c.index.types.push((e.span, TypeTable::VIEW));
+                    let marks = self.c.diagnostics.len();
                     self.use_component(id, given, out);
+                    self.is_for_package(id, given, marks);
                     return;
                 }
-                let value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
+                let marks = self.c.diagnostics.len();
+                let mut value = self.apart(|b| b.call_target(target, given, Some(TypeTable::VIEW)));
                 self.c.index.types.push((e.span, value.ty));
+                if self.hides_component(call, value.ty, marks) {
+                    value = self.error(e.span);
+                }
                 self.shown_value(value, e, out);
             }
             _ => {

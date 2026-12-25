@@ -62,8 +62,7 @@
 //! # For what comes later
 //!
 //! - `mosaic run` has windows and a world outside of its own, so it takes the [`Play`] and not the stage.
-//! - `mosaic test` and `mosaic approve` run the tests of a program with `mosaic_interp::tools::run_tests`. They need the checked
-//!   program like a stage does, and are to be the third thing that `script.rs` makes of it.
+//! - `mosaic approve` needs what [`crate::test`] finds. Tests make a program of their own, because they need no subject.
 //! - A test called `sample` is to give values for properties, in place of those made from types.
 
 mod notes;
