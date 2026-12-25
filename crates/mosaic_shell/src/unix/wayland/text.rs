@@ -30,6 +30,8 @@ pub(super) struct Text {
     sent: Option<TextInput>,
     pending: Pending,
     composing: bool,
+    /// The server says in characters instead of bytes where the caret of a composition ends. GNOME 46 does, which shows after the first longer one.
+    counts_characters: bool,
     /// The last change came from the input method.
     answered: bool,
 }
@@ -124,12 +126,17 @@ impl Text {
         }
         match pending.preedit {
             Some((text, begin, end)) if !text.is_empty() => {
-                let at = |i: i32| {
-                    usize::try_from(i)
-                        .ok()
-                        .filter(|&i| text.is_char_boundary(i))
+                let number = |i: i32| usize::try_from(i).ok();
+                let at = |i: i32| number(i).filter(|&i| text.is_char_boundary(i));
+                let mut ends = text.char_indices().map(|(i, _)| i).chain([text.len()]);
+                let after = number(end).and_then(|n| ends.nth(n));
+                self.counts_characters |= at(end).is_none() && after.is_some();
+                let end = if self.counts_characters {
+                    after
+                } else {
+                    at(end)
                 };
-                let cursor = at(begin).zip(at(end)).map(|(a, b)| a.min(b)..a.max(b));
+                let cursor = at(begin).zip(end).map(|(a, b)| a.min(b)..a.max(b));
                 events.push(Ime::Preedit { text, cursor });
                 self.composing = true;
             }
@@ -326,5 +333,19 @@ mod tests {
         // Nothing new means that the composition is over.
         assert_eq!(t.finish(), [preedit("", None)]);
         assert_eq!(t.finish(), []);
+        // The words of a sentence, as they come from a server that counts right, and from GNOME.
+        for (preedits, right) in [
+            ([("に", 3, 3), ("にほん", 3, 9)], 3..9),
+            ([("に", 3, 1), ("にほん", 3, 3)], 3..9),
+            ([("に", 3, 1), ("にほん", 9, 3)], 9..9),
+        ] {
+            let mut t = Text::default();
+            let [first, second] = preedits.map(|(text, begin, end)| {
+                t.pending.preedit = Some((text.into(), begin, end));
+                t.finish()
+            });
+            assert_eq!(first, [preedit("に", Some(3..3))]);
+            assert_eq!(second, [preedit("にほん", Some(right))]);
+        }
     }
 }
