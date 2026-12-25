@@ -93,6 +93,8 @@ struct Ctx {
     free: bool,
     /// In the guard of a match arm, where `=>` starts the arm's body and never a lambda's.
     guard: bool,
+    /// Where a `:` ends the key of a map.
+    key: bool,
 }
 
 impl Ctx {
@@ -100,6 +102,7 @@ impl Ctx {
         head: false,
         free: false,
         guard: false,
+        key: false,
     };
     const PAREN: Self = Self {
         free: true,
@@ -335,6 +338,7 @@ impl<'a> Parser<'a> {
         let ctx = Ctx {
             head: true,
             guard: false,
+            key: false,
             ..self.ctx
         };
         self.within(ctx, f)

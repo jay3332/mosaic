@@ -10,6 +10,7 @@ use mosaic_syntax::ast;
 use super::behind::{Held, Link};
 use super::call::after;
 use super::ops::is_test;
+use super::proof::has_errors;
 use super::{Body, Ret, Want};
 
 const VALUE_OF: &str = "use the value, which is `none` after an error";
@@ -509,6 +510,10 @@ impl<'a> Body<'_, 'a> {
             inner
         };
         let mut right = self.value(b, Some(first));
+        // What is wrong there says nothing about the type of all.
+        if has_errors(&right) {
+            return Expr::new(ExprKind::Error, inner, span);
+        }
         if let Some(tested) = tested_first(b)
             && self.c.underlying(right.ty) == TypeTable::BOOL
             && !self.fits(right.ty, inner)

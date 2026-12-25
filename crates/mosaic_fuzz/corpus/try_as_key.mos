@@ -1,0 +1,16 @@
+// Chapter 3, `Collection`: a key can end with a `?`. The parser took `?:` for the operator of Kotlin.
+
+func half(n: int) -> Result<int, string> = if n % 2 == 0 { .ok(n / 2) } else { .error("$n") }
+
+func halves() -> Result<Map<int, string>, string> {
+  return .ok([half(4)?: "a", 7: "b", (half(6)?): "c", half(8)?
+    : "d"])
+}
+
+component App {
+  mount {
+    print("${halves()}")
+  }
+}
+
+// ends

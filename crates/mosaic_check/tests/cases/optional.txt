@@ -302,3 +302,15 @@ func tests(mode: Mode, count: int?, text: string) -> bool {
   let e = !(mode is .dark) && (count ?? 0) > 3 && !a == b
   return a && b && c && d && e
 }
+
+## a mistake on the right side of `??` says nothing about the left side
+func a(n: int?, on: bool) -> int = n ?? (if on { 1 })
+func b(n: int?, on: bool) -> int = n ?? (if on {} else {})
+func c(n: int?) -> string { return "${n ?? unknown}" }
+>> type.missing_else 1:41 `(if on { 1 })`: without `else`, this `if` has no value when its condition is false
+>>   note: add `else { … }` with the value for that case
+>> type.void 2:48 `{}`: this block has no value, because its last statement has none
+>>   note: an `int?` is expected
+>> type.void 2:56 `{}`: this block has no value, because its last statement has none
+>>   note: an `int?` is expected
+>> name.unknown 3:44 `unknown`: there is no name `unknown` here

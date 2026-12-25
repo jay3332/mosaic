@@ -362,7 +362,11 @@ impl Parser<'_> {
             if !p.starts_operand() {
                 return None;
             }
-            let first = p.expr();
+            let ctx = super::Ctx {
+                key: true,
+                ..p.ctx
+            };
+            let first = p.within(ctx, Self::expr);
             if p.at(T::Colon) {
                 p.bump();
                 let value = p.expr_after("`:`");
@@ -686,8 +690,8 @@ impl Parser<'_> {
             self.bump();
             let ctx = super::Ctx {
                 head: true,
-                free: false,
                 guard: true,
+                ..super::Ctx::BLOCK
             };
             Some(self.beside(|p| p.within(ctx, |p| p.expr_after("`if`"))))
         } else {

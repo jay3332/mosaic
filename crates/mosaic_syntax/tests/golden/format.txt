@@ -1015,3 +1015,8 @@ service s {
   /// Doc.
   private func e()
 }
+
+=== a try at the end of a key
+func f() -> int? { let a = [ b? :1,c()?:2 ] }
+---
+func f() -> int? { let a = [b?: 1, c()?: 2] }
