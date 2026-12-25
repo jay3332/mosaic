@@ -79,6 +79,8 @@ pub(super) struct State {
     pub(super) type_edits: Option<Vec<Edit>>,
     /// Token of the `)` after a view that was returned in parentheses.
     pub(super) view_end: Option<usize>,
+    /// A loop with a label was reported, so `break` and `continue` can name it.
+    pub(super) labels: bool,
     /// How many tags could not be converted to views.
     pub(super) broken_tags: u32,
     /// Words of other languages that the file declares or imports, once somebody asked.
@@ -842,6 +844,19 @@ impl Parser<'_> {
                 self.report(diagnostic);
                 let index = self.diagnostics.len() - 1;
                 self.recovery.groups.push((group, code, index));
+            }
+        }
+    }
+
+    /// Makes the fix of the diagnostic with this group and code one that somebody has to look at.
+    #[cold]
+    pub(super) fn only_likely(&mut self, group: usize, code: &str) {
+        let mut groups = self.recovery.groups.iter().rev();
+        if let Some((_, _, index)) = groups.find(|(g, c, _)| *g == group && *c == code)
+            && let Some(diagnostic) = self.diagnostics.get_mut(*index)
+        {
+            for fix in &mut diagnostic.fixes {
+                fix.status = FixStatus::Likely;
             }
         }
     }

@@ -31,6 +31,7 @@ const WORDS: &[&str] = &[
     "throw",
     "try",
     "undefined",
+    "unless",
 ];
 
 /// Those that stand for a value, which is what they mean in a pattern.

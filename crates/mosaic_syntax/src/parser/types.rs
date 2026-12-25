@@ -45,6 +45,9 @@ impl Parser<'_> {
 
     fn ty_here(&mut self) -> Type {
         if self.at(T::Ident) && self.nth(1).is_name() {
+            if let Some(ty) = self.type_with_trait() {
+                return ty;
+            }
             self.type_words();
         }
         let start = self.tok.span.start;
@@ -181,6 +184,9 @@ impl Parser<'_> {
             let name = p.ident();
             p.declare(name, Case::Upper, "type parameter");
             let mut bounds = Vec::new();
+            if p.at(T::Ident) && p.word_in(&["extends", "implements"]) {
+                p.bounds_word();
+            }
             if p.eat(T::Colon) {
                 bounds.push(p.ty_after("`:`"));
                 while p.eat(T::Plus) {
