@@ -144,6 +144,8 @@ features! {
     services,
     /// Tasks, and `async computed`.
     tasks,
+    /// Work in the background. The targets that make programs don't have it yet, so it is left out where they are asked for.
+    works,
     /// Views in slots.
     slots,
     /// Text fields and checkboxes with `bind`.

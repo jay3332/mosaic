@@ -547,6 +547,11 @@ impl<'p> Printer<'p> {
                 self.expr(time, 0);
                 self.put(")");
             }
+            Kind::Background(work) => {
+                self.put("in_background(");
+                self.expr(work, 0);
+                self.put(")");
+            }
         }
     }
 
