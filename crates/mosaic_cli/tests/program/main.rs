@@ -10,5 +10,6 @@ mod languages;
 mod lsp;
 mod seeing;
 mod shells;
+mod tests;
 mod usage;
 mod watch;

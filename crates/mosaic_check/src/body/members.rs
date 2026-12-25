@@ -18,7 +18,7 @@ use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName, Written};
-use crate::suggest::{Use, font_weight, foreign, look_value};
+use crate::suggest::{TIME, Use, font_weight, foreign, look_value};
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
 
@@ -359,6 +359,8 @@ impl<'a> Body<'_, 'a> {
                         name.span,
                         better,
                     );
+                } else if service == "clock" && self.test.is_some() {
+                    diagnostic = diagnostic.note(TIME);
                 } else if !names.is_empty() {
                     let list = crate::text::list_of_names(names.iter());
                     diagnostic = diagnostic.note(format!("it has {list}"));
