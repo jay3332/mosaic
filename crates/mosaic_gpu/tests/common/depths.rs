@@ -43,7 +43,7 @@ pub fn compare(d: &mut dyn Device) {
             filter: Filter::Nearest,
             ..TextureInfo::new(SIZE, SIZE, Format::Depth)
         });
-        let mut pipeline = |format, depth, mix| {
+        let mut pipeline = |format: Option<Format>, depth, mix| {
             let info = PipelineInfo {
                 shader: Shader {
                     // Without colors, nothing has to compute them.
