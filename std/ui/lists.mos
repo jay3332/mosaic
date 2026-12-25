@@ -1,7 +1,8 @@
 //! Lists and tables.
 
-/// Rows draw a line above themselves, because nobody else can know where one begins.
-context row_lined: bool = false
+/// Whether something stands straight in a `RowGroup`, and so is one of its rows: from edge to edge, with the room that a `ListRow` has, and
+/// with a line above it, which the group hides for the first. `Switch` asks for it, and components of your own can, too.
+export context in_row_group: bool = false
 
 /// What a list or a table is on: a surface of its own, or the one of the `Card` around it.
 component ListSurface {
@@ -48,14 +49,17 @@ template RowLook(pressable: bool, chosen: bool) for View {
 
 /// Things of one kind, each in a row of its own, with lines between them on one surface. Rows that come and go make room and close it
 /// again gradually. For rows that are written one by one, use a `RowGroup`.
+///
+/// It doesn't scroll by itself, and makes all rows at once. For more than a thousand, show pages with `Pagination`.
 export component RowList<T> {
   property items: List<T>
   property key: (T) -> string
-  /// What stands in a row, usually a `ListRow`.
+  /// What stands in a row, usually a `ListRow`. The list adds no padding, so a row of your own brings it:
+  /// `Row(pad_x: space.lg, pad_y: space.row) { … }`.
   property row: (T) -> View
   /// Shown when there are no items, usually an `EmptyState`.
   property empty: View? = none
-  /// Makes rows pressable, and sends `select`.
+  /// Makes rows pressable, and sends `select`. A button in a row still does only what it does.
   property selectable: bool = false
   /// The key of the chosen row, which stands out.
   property selected: string = ""
@@ -76,7 +80,7 @@ export component RowList<T> {
           animate: motion.settle,
           border_top: if i > 0 && look.ruled { Border(color.line) } else { .off },
         ) {
-          provide row_lined = false {
+          provide in_row_group = false {
             if selectable {
               Box(
                 use RowLook(pressable: true, chosen: key(item) == selected),
@@ -96,14 +100,21 @@ export component RowList<T> {
   }
 }
 
-/// Rows that are written one by one, such as those on a page of settings, with lines between them on one surface.
+/// Rows that are written one by one, such as those on a page of settings or of a bill, with lines between them on one surface.
 ///
-/// `RowGroup { ListRow(title: "Language", href: "/language") { "English" }  ListRow(title: "Sounds") { Switch(…) } }`
+/// ```mosaic
+/// RowGroup {
+///   ListRow(title: "Language", href: "/language") { "English" }
+///   Switch(label: "Sounds", hint: "Only while the app is open", value: bind sounds)
+///   ListRow(title: "Total") { Text(total, font: font.label.semibold.numeric, color: color.text) }
+/// }
+/// ```
 export component RowGroup {
-  /// `ListRow`s.
+  /// `ListRow`s, and each `Switch` as it is, with its label and its hint. A row of your own brings its padding and the line
+  /// above it: `Row(pad_x: space.lg, pad_y: space.row, border_top: Border(color.line)) { … }`.
   property children: View
   ListSurface(role: .group) {
-    provide row_lined = look.ruled {
+    provide in_row_group = true {
       RowStack(line: if look.ruled { 1px } else { 0px }, clip: true) { children }
     }
   }
@@ -141,7 +152,8 @@ component Nothing {
 
 /// One thing in a list: a picture or icon, a title, more about it, and something at the end.
 ///
-/// Rows that can be pressed have an `href`, or stand in a `RowList` with `selectable`. Then they answer to the pointer, too.
+/// Rows that can be pressed have an `href`, or stand in a `RowList` with `selectable`. Then they answer to the pointer, too. A row
+/// brings its own padding.
 export component ListRow {
   property title: string
   property text: string = ""
@@ -149,10 +161,13 @@ export component ListRow {
   property lead: View? = none
   /// Where it leads: a route of the app such as `/settings`, or a web address. It is a link then, with an arrow at the end.
   property href: string = ""
-  /// At the end: a value, a `Badge`, a `Switch`, buttons. A long value wraps, unless it is a `Text` with `overflow: .ellipsis`. Controls
-  /// whose name is the title have `hide_label: true`.
+  /// How many lines the title may have, and the text as many again. What is longer ends with "…". 1 keeps all rows equally high, and 0 is
+  /// unlimited.
+  property max_lines: int = 2
+  /// At the end: a value, a `Badge`, a `Select`, buttons. A long value wraps, unless it is a `Text` with `overflow: .ellipsis`. Controls
+  /// whose name is the title have `hide_label: true`. A `Switch` needs no `ListRow` around it in a `RowGroup`.
   property children: View? = none
-  consume row_lined, card_pad
+  consume in_row_group, card_pad
   computed leads = href != ""
 
   if let pad = card_pad {
@@ -167,59 +182,104 @@ export component ListRow {
       role: if leads { .link } else { .generic },
       href: href,
       pad_x: space.lg,
-      gap: space.md,
-      border_top: if row_lined { Border(color.line) } else { .off },
+      border_top: if in_row_group && look.ruled { Border(color.line) } else { .off },
     ) {
-      // The texts decide how high a row is. What stands beside them needs less room, so that rows with a button or a switch are as high as
-      // the others.
-      if let start = lead {
-        Box(pad_y: space.sm, color: color.text_muted, when disabled { set opacity = 50% }) { start }
-      }
-      TitleAndEnd(gap: space.md, fill: true, min_width: 0px) {
-        Column(align: .start, gap: space.xxs, pad_y: space.row, when disabled { set opacity = 50% }) {
-          Text(title, font: font.label, overflow: .ellipsis)
-          if text != "" {
-            Text(text, font: font.small, color: color.text_muted, overflow: .ellipsis)
+      // What stands in a row is no row itself.
+      provide in_row_group = false {
+        // The words decide how high a row is. What stands beside them needs less room, so that rows with a button or a switch are as high
+        // as the others.
+        RowParts(gap: space.md, end_top: max(space.row - space.xs, 0px), fill: true, min_width: 0px) {
+          Box(when disabled { set opacity = 50% }) {
+            if let start = lead {
+              Box(pad_y: space.sm, color: color.text_muted) { start }
+            }
           }
-        }
-        if leads || children != none {
-          SideBySide(
-            gap: space.sm,
-            pad_y: space.xs,
-            font: font.small.numeric,
-            color: color.text_muted,
-            text_align: .end,
-            // Controls get paler by themselves, so only the words and icons do it here.
-            when disabled { set color = color.text_muted.faded(50%) },
+          Column(
+            // A text that is never cut breaks its longest word only in a width that is given.
+            align: if max_lines == 0 { .stretch } else { .start },
+            gap: space.xxs,
+            pad_y: space.row,
+            min_width: 0px,
+            text_align: .start,
+            when disabled { set opacity = 50% },
           ) {
-            if let end = children { end }
-            if leads { Icon(.chevron_right, size: control.icon) }
+            Text(
+              title,
+              font: font.label,
+              overflow: if max_lines == 0 { .wrap } else { .ellipsis },
+              max_lines: max_lines,
+            )
+            if text != "" {
+              Text(
+                text,
+                font: font.small,
+                color: color.text_muted,
+                overflow: if max_lines == 0 { .wrap } else { .ellipsis },
+                max_lines: max_lines,
+              )
+            }
+          }
+          if leads || children != none {
+            SideBySide(
+              gap: space.sm,
+              pad_y: space.xs,
+              font: font.small.numeric,
+              color: color.text_muted,
+              text_align: .end,
+              // Controls get paler by themselves, so only the words and icons do it here.
+              when disabled { set color = color.text_muted.faded(50%) },
+            ) {
+              if let end = children { end }
+              if leads { Icon(.chevron_right, size: control.icon) }
+            }
           }
         }
       }
     }
 }
 
-/// The end is as wide as it wants to be, and the title gets the rest. Where both don't fit, a short title stays whole, and a long one
-/// keeps a part that can be recognized: a third, or about ten letters where that isn't more than half.
-layout TitleAndEnd(gap: px) {
+/// What is at the start, the words, and what is at the end.
+///
+/// The end is as wide as it wants to be, and the words get the rest. Where both don't fit, a short title stays whole, and a long one
+/// keeps a part that can be recognized: a third, or about eight letters where that is not more than half.
+///
+/// All share the middle that they have as long as nothing wraps. What wraps and gets higher than that begins at the top, so that the first
+/// lines stand side by side, and the icons and buttons of all rows at the same place.
+layout RowParts(gap: px, end_top: px) {
   func arrange(children: Children, limits: Limits) -> Size {
-    let title = children[0]
-    let ends = children.count > 1 && children[1].natural_width > 0px
+    let start = children[0]
+    let words = children[1]
+    let begin = if start.natural_width > 0px { start.natural_width + gap } else { 0px }
+    let ends = children.count > 2 && children[2].natural_width > 0px
     let between = if ends { gap } else { 0px }
-    let wish = if ends { children[1].natural_width } else { 0px }
-    let room = min(limits.width, title.natural_width + between + wish) - between
-    let least = min(title.natural_width, max(room / 3, min(96px, room / 2)))
+    let wish = if ends { children[2].natural_width } else { 0px }
+    let room = min(limits.width - begin, words.natural_width + between + wish) - between
+    let least = min(words.natural_width, max(room / 3, min(80px, room / 2)))
     let taken = max(min(wish, room - least), 0px)
-    let rest = if limits.width == px.unlimited { room - taken } else { limits.width - between - taken }
-    let title_height = title.measure(width: rest).height
-    let end_height = if ends { children[1].measure(width: taken).height } else { 0px }
-    let height = max(title_height, end_height)
-    title.place(x: 0px, y: (height - title_height) / 2, width: min(title.natural_width, rest))
-    if ends {
-      children[1].place(x: rest + between, y: (height - end_height) / 2, width: taken)
+    let rest =
+      if limits.width == px.unlimited { room - taken } else { limits.width - begin - between - taken }
+
+    let start_height = start.measure(width: start.natural_width).height
+    let words_height = words.measure(width: rest).height
+    let end_height = if ends { children[2].measure(width: taken).height } else { 0px }
+    let unwrapped = max(
+      start_height,
+      max(
+        words.measure(width: words.natural_width).height,
+        if ends { children[2].measure(width: wish).height } else { 0px },
+      ),
+    )
+    if begin > 0px {
+      start.place(x: 0px, y: (unwrapped - start_height) / 2, width: start.natural_width)
     }
-    return Size(rest + between + taken, height)
+    words.place(x: begin, y: max((unwrapped - words_height) / 2, 0px), width: min(words.natural_width, rest))
+    var height = max(unwrapped, words_height)
+    if ends {
+      let top = if end_height > unwrapped { end_top } else { (unwrapped - end_height) / 2 }
+      children[2].place(x: begin + rest + between, y: top, width: taken)
+      if end_height > unwrapped { height = max(height, end_height + end_top * 2) }
+    }
+    return Size(begin + rest + between + taken, height)
   }
 }
 
@@ -249,49 +309,117 @@ layout SideBySide(gap: px) {
 
 /// A column of a `Table`.
 export struct TableColumn<T> {
+  /// Above the column. `sorted_by` and `sort` of the `Table` call it by this name.
   title: string
   /// `.fill` or `2fr` for a share of the width, or a fixed size.
   width: Extent = .fill
-  /// `.end` for numbers, so that they can be compared.
+  /// `.end` for numbers: their digits are equally wide then and stand below each other, so that they can be compared.
   align: TextAlign = .start
-  /// The words in a cell.
+  /// The words in a cell. They have one line, and end with "…" where there is no more room.
   text: (T) -> string
-  /// Something else than words in a cell.
+  /// Something else than words in a cell, such as a `Badge`. A `Text` in it wraps, and makes the row higher. `text` is still said to
+  /// assistive technology for rows that can be pressed.
   view: ((T) -> View)? = none
-  /// Lets people sort by this column.
+  /// Lets people sort by this column, with a press on its title: `(a, b) => a.name.compare(b.name)`.
   order: ((T, T) -> Order)? = none
 }
 
-/// Things with the same facts, compared line by line.
+/// Things with the same facts, compared line by line. Its cells have their padding, and all rows are made at once.
+///
+/// It sorts the rows that it was given. With `Pagination` these are one page, so when somebody presses a title, sort the whole list, too:
+///
+/// ```mosaic
+/// Table(
+///   rows: invoices.slice((page - 1) * 25, page * 25),
+///   on sort(_, _, order) {
+///     invoices = invoices.sorted_with(order)
+///     page = 1
+///   },
+///   …
+/// )
+/// Pagination(page: bind page, count: (invoices.count + 24) / 25)
+/// ```
 export component Table<T> {
   property label: string
   property rows: List<T>
   property key: (T) -> string
   property columns: List<TableColumn<T>>
-  /// Least width before it scrolls sideways.
+  /// Where there is less room than this, it scrolls sideways, or becomes a list if there is a `row`.
   property least_width: px = 112px * columns.count
+  /// How one of the rows looks where there is less room than `least_width`, as on a phone: usually a `ListRow`. The table is a `RowList` of
+  /// these then, in the same order. There are no titles to press in it, so if the order matters, offer a `Select` that sets `sorted_by`.
+  property row: ((T) -> View)? = none
   /// Shown when there are no rows, usually an `EmptyState`.
   property empty: View? = none
-  /// Makes rows pressable, and sends `select`.
+  /// Makes rows pressable, and sends `select`. A button in a row still does only what it does.
   property selectable: bool = false
   /// The key of the chosen row, which stands out.
   property selected: string = ""
+  /// The title of the column by which it is sorted at first. When this changes, the table is sorted anew.
+  property sorted_by: string = ""
+  /// Whether `sorted_by` begins with the greatest.
+  property descending: bool = false
   event select?(row: T)
-  state sorted_by: int? = none
-  state descending = false
+  /// The title of a column was pressed. The table has sorted its rows already. This is for a list that has more of them, here or on a
+  /// server. `order` is what `sorted_with` takes, and goes in the right direction.
+  event sort?(column: string, descending: bool, order: (T, T) -> Order)
+  consume card_pad
+  /// The last one counts most. Those before it decide where that one makes no difference.
+  state orders: List<Sorting> = [Sorting(sorted_by, descending: descending)]
 
-  computed shown: List<T> = run(() => {
-    let index = sorted_by else { return rows }
-    let order = columns[index].order else { return rows }
-    return rows.sorted_with((a, b) => if descending { order(b, a) } else { order(a, b) })
-  })
+  watch (sorted_by, descending) { put(Sorting(sorted_by, descending: descending)) }
 
-  func sort(index: int) {
-    if sorted_by == index { descending = !descending } else { descending = false }
-    sorted_by = index
+  computed shown: List<T> = orders.fold(
+    rows,
+    (list, by) => run(() => {
+      let order = order_of(by) else { return list }
+      return list.sorted_with(order)
+    }),
+  )
+
+  func order_of(by: Sorting) -> ((T, T) -> Order)? {
+    let order = columns.find(c => c.title == by.column)?.order else { return none }
+    return if by.descending { (a, b) => order(b, a) } else { order }
   }
 
-  ListSurface {
+  func direction(column: string) -> Direction? {
+    if orders.last?.column != column { return none }
+    return if orders.last?.descending == true { .descending } else { .ascending }
+  }
+
+  func put(by: Sorting) {
+    if orders.last != by {
+      orders = orders.filter(o => o.column != by.column).concat([by])
+    }
+  }
+
+  func press(column: string) {
+    let by = Sorting(column, descending: orders.last == Sorting(column, descending: false))
+    let order = order_of(by) else { return }
+    put(by)
+    sort(column, by.descending, order)
+  }
+
+  if let row = row {
+    ByWidth(
+      // The surface has an edge, or reaches out of a card.
+      least: if let pad = card_pad { least_width - min(pad, space.lg) * 2 } else { least_width + 2px },
+      narrow: RowList(
+        label: label,
+        items: shown,
+        key: key,
+        row: row,
+        empty: empty,
+        selectable: selectable,
+        selected: selected,
+        on select(item) => select(item),
+      ),
+    ) { table() }
+  } else {
+    table()
+  }
+
+  func table() -> View = ListSurface {
     Scroll(axis: .horizontal) {
       Column(role: .table, label: label, min_width: least_width, width: .fill, font: font.small) {
         Row(
@@ -308,8 +436,8 @@ export component Table<T> {
               width: column.width,
               align: column.align,
               sortable: column.order != none,
-              sorted: if sorted_by != i { none } else if descending { .descending } else { .ascending },
-              on sort => sort(i),
+              sorted: direction(column.title),
+              on sort => press(column.title),
             )
           }
         }
@@ -328,6 +456,18 @@ export component Table<T> {
         }
       }
     }
+  }
+}
+
+struct Sorting { column: string, descending: bool }
+
+/// Asks for its own width, which is that of what is around it, so that neither of the two can change the answer.
+component ByWidth {
+  property least: px
+  property narrow: View
+  property children: View
+  Box(width: .fill) {
+    if self.width < least { narrow } else { children }
   }
 }
 

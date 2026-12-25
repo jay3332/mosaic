@@ -377,7 +377,8 @@ export component Checkbox {
   }
 }
 
-/// Something that turns on or off at once, such as a setting.
+/// Something that turns on or off at once, such as a setting. In a `RowGroup` it is a row by itself, as high as a `ListRow` and pressed
+/// anywhere, so nothing has to be around it.
 export component Switch {
   property label: string
   property value: bool
@@ -385,50 +386,93 @@ export component Switch {
   /// Keeps the label for assistive technology only, for where it can be read already, such as in a `ListRow`.
   property hide_label: bool = false
   event change(value: bool)
+  consume in_row_group
   state over = false
   state held = false
-  computed knob = control.track - space.xxs * 2
 
-  Row(
-    role: .switch,
-    label: label,
-    checked: value,
-    width: if hide_label { .hug } else { .auto },
-    gap: space.lg,
-    radius: if hide_label { radius.full } else { radius.xs },
-    color: color.text,
-    cursor: .pointer,
-    when disabled { set opacity = 50%  set cursor = .not_allowed },
-    on hover(inside) => over = inside,
-    on pointer_down => held = true,
-    on pointer_up => held = false,
-    on pointer_cancel => held = false,
-    on click => change(!value),
-  ) {
-    if !hide_label { Words(label, hint: hint, face: font.label, fill: true) }
-    Box(
-      width: control.track + 16px,
-      height: control.track,
-      pad: space.xxs,
-      radius: radius.full,
-      animate: motion.quick,
-      background: if value { color.accent } else { color.line_strong },
-      when over && !disabled {
-        set background = if value { color.accent_strong } else { color.line_strong.covered(color.hover) }
-      },
+  if in_row_group && !hide_label {
+    ListRow(
+      title: label,
+      text: hint,
+      // What a setting does is never cut.
+      max_lines: 0,
+      role: .switch,
+      label: label,
+      hint: hint,
+      checked: value,
+      cursor: .pointer,
+      when hovered && !disabled { set background = color.hover },
+      when pressed && !disabled { set background = color.press },
+      when disabled { set cursor = .not_allowed },
+      on hover(inside) => over = inside,
+      on pointer_down => held = true,
+      on pointer_up => held = false,
+      on pointer_cancel => held = false,
+      on click => change(!value),
+    ) { SwitchTrack(on: value, over: over, held: held) }
+  } else {
+    Row(
+      role: .switch,
+      label: label,
+      hint: hint,
+      checked: value,
+      width: if hide_label { .hug } else { .auto },
+      gap: space.lg,
+      radius: if hide_label { radius.full } else { radius.xs },
+      color: color.text,
+      cursor: .pointer,
+      when disabled { set cursor = .not_allowed },
+      on hover(inside) => over = inside,
+      on pointer_down => held = true,
+      on pointer_up => held = false,
+      on pointer_cancel => held = false,
+      on click => change(!value),
     ) {
-      Box(
-        // It gets wider under the finger, toward the other side.
-        width: if held { knob + 4px } else { knob },
-        height: knob,
-        align_self: .top_start,
-        radius: radius.full,
-        background: color.on_accent,
-        shadow: shadow.sm,
-        animate: motion.settle,
-        offset_x: if !value { 0px } else if held { 12px } else { 16px },
-      )
+      if !hide_label {
+        Words(
+          label,
+          hint: hint,
+          face: font.label,
+          fill: true,
+          min_width: 0px,
+          when disabled { set opacity = 50% },
+        )
+      }
+      SwitchTrack(on: value, over: over, held: held)
     }
+  }
+}
+
+component SwitchTrack {
+  property on: bool
+  /// The pointer is over the control.
+  property over: bool
+  /// The control is being pressed.
+  property held: bool
+  computed knob = control.track - space.xxs * 2
+  Box(
+    width: control.track + 16px,
+    height: control.track,
+    pad: space.xxs,
+    radius: radius.full,
+    animate: motion.quick,
+    background: if on { color.accent } else { color.line_strong },
+    when over && !disabled {
+      set background = if on { color.accent_strong } else { color.line_strong.covered(color.hover) }
+    },
+    when disabled { set opacity = 50% },
+  ) {
+    Box(
+      // It gets wider under the finger, toward the other side.
+      width: if held { knob + 4px } else { knob },
+      height: knob,
+      align_self: .top_start,
+      radius: radius.full,
+      background: color.on_accent,
+      shadow: shadow.sm,
+      animate: motion.settle,
+      offset_x: if !on { 0px } else if held { 12px } else { 16px },
+    )
   }
 }
 
