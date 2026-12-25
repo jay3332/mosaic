@@ -803,7 +803,8 @@ pub fn exp2(x: f32) -> f32 {
         return x;
     }
     let x = x.clamp(-126.0, 127.999);
-    let whole = floor(x + 0.5);
+    // The next one is too large for a number, while the result isn't yet.
+    let whole = floor(x + 0.5).min(127.0);
     let f = x - whole;
     // Within half a unit in the last place of a series for e^(f ln 2), for |f| <= 0.5.
     let p = 1.0
