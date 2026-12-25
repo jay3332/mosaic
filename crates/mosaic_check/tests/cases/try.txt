@@ -38,6 +38,21 @@ func b(xs: List<string>) -> List<int?> = xs.map(s => int.parse(s)?)
 >> try.type 2:34 `?`: nothing says what this lambda returns, so `?` can't return the error
 >>   note: write the type where the lambda goes: `let load: () -> Result<int, string> = …`
 
+## in lambdas without a result
+component App {
+  mount {
+    let block = (x: int?) => { print("got ${x?}") }
+    let short = (x: int?) => print("got ${x?}")
+    let two = (x: int?) => { let y = x?; print("$y ${x?}") }
+    let early = (x: int?) => { if x == 1 { return } print("${x?}") }
+    let known: (int?) -> void = x => { print("${x?}") }
+    let right = (x: int?) => { print("${x?}"); return x? + 1 }
+    block(none); short(none); two(none); early(none); known(none)
+    print("${right(none) ?? 0}")
+  }
+  Text("x")
+}
+
 ## a question mark in a chain
 struct Address { city: string? }
 struct User { address: Address? }

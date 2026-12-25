@@ -498,18 +498,22 @@ impl<'a> Body<'_, 'a> {
 
     // Results that nobody has said
 
-    fn maybe_none(&mut self, ty: TyId, returns_none: bool) -> (TyId, bool) {
-        if !returns_none || ty == TypeTable::ERROR || matches!(self.c.kind(ty), Ty::Optional(_)) {
+    fn maybe_none(&mut self, ty: TyId, returns_none: Option<Span>) -> (TyId, bool) {
+        let Some(mark) = returns_none else {
+            return (ty, false);
+        };
+        if ty == TypeTable::ERROR || matches!(self.c.kind(ty), Ty::Optional(_)) {
             return (ty, false);
         }
         if ty == TypeTable::VOID {
+            self.nothing_to_leave_with(mark);
             return (ty, false);
         }
         (self.c.optional(ty), true)
     }
 
     /// The type of what is returned, and whether the code has to be checked again now that it is known.
-    fn result_of(&mut self, returned: &[Returned], returns_none: bool) -> (TyId, bool) {
+    fn result_of(&mut self, returned: &[Returned], returns_none: Option<Span>) -> (TyId, bool) {
         let parts = |is_wanted: fn(&Returned) -> bool| -> Vec<Part> {
             let fixed = returned.iter().filter(|r| r.has_type && !r.is_flexible);
             fixed.filter(|r| is_wanted(r)).map(|r| r.part).collect()
@@ -553,7 +557,11 @@ impl<'a> Body<'_, 'a> {
         if ty == TypeTable::ERROR {
             return (ty, false);
         }
-        if (returns_none || returned.iter().any(|r| r.can_be_none))
+        if let Some(mark) = returns_none
+            && ty == TypeTable::VOID
+        {
+            self.nothing_to_leave_with(mark);
+        } else if (returns_none.is_some() || returned.iter().any(|r| r.can_be_none))
             && ty != TypeTable::VOID
             && !matches!(self.c.kind(ty), Ty::Optional(_))
         {
