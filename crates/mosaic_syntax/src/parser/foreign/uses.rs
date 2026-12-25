@@ -12,11 +12,11 @@ const CONDITION: usize = 32;
 impl Parser<'_> {
     /// At `use`: whether `if c { A } else { B }` or `c ? A : B` follows.
     pub(in super::super) fn at_use_with_choice(&self) -> bool {
-        let first = self.nth_token(1);
-        if first.newline_before {
+        // `use?` and `use.a?` are values of something called `use`.
+        if !self.at_prefix() {
             return false;
         }
-        if first.kind == T::If {
+        if self.nth(1) == T::If {
             return true;
         }
         let mut depth = 0u32;
@@ -43,9 +43,7 @@ impl Parser<'_> {
         let known = self.diagnostics.len();
         let value = self.expr();
         // The same mistake.
-        let others = self.diagnostics.split_off(known);
-        let is_other = |d: &Diagnostic| d.code != "syntax.ternary";
-        self.diagnostics.extend(others.into_iter().filter(is_other));
+        self.drop_since(known, |d| d.code == "syntax.ternary");
         let span = self.span_from(start);
         let mut diagnostic = Diagnostic::error(
             "syntax.expected",

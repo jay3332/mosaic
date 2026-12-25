@@ -1114,7 +1114,7 @@ static mos_frame *L_open(mos_node parent) {
   mos_frame *p = &panel->inst.frame;
   panel->width_seen = -1, p->stale = SIZES_COLUMNS;
   p->root = mos_node_new(self->box, 0, MOS_NODE_BOX, &whole_box);
-  mos_node_watch_size(p->root, panel, true, false);
+  mos_node_watch_size(p->root, panel, true, false, NULL);
   panel->last = Cell_new(p, 4, p->root, 0, 99);
   return f;
 }
@@ -1149,7 +1149,7 @@ static void M_App_update(mos_frame *f, uint32_t dirty) {
   if (branch == self->branch && self->box) return;
   if (self->box) mos_node_remove(self->box), mos_frame_remove((mos_frame *)self->page, false), self->page = NULL;
   self->box = mos_node_new(f->parent, mos_node_after(f, 0), MOS_NODE_BOX, &whole_box);
-  mos_node_watch_size(self->box, self, true, false);
+  mos_node_watch_size(self->box, self, true, false, NULL);
   self->branch = branch;
   if (!branch) return;
   Width_Page *page = self->page = mos_frame_new(&Width_Page_kind, MOS_FRAME_INST, f, branch + 1u, self->box);
@@ -1654,7 +1654,7 @@ static void W_App_update(mos_frame *f, uint32_t dirty) {
   if (!self->ready || self->panel) return;
   W_Panel *panel = self->panel = mos_frame_new(&W_Panel_kind, MOS_FRAME_INST, f, 2, f->root);
   panel->inst.frame.root = mos_node_new(f->root, 0, MOS_NODE_BOX, &W_style);
-  mos_node_watch_size(panel->inst.frame.root, panel, true, false);
+  mos_node_watch_size(panel->inst.frame.root, panel, true, false, NULL);
 }
 static void W_App_remove(mos_frame *f) { mos_frame_remove((mos_frame *)((W_App *)f)->panel, false); }
 static const mos_kind W_App_kind = {.size = sizeof(W_App), .update = W_App_update, .mounted = W_App_mounted, .remove = W_App_remove};
@@ -1892,7 +1892,7 @@ static AA_Part *AA_Part_new(mos_frame *up, mos_node parent, const char *names) {
   mos_frame *f = &self->inst.frame;
   self->name = names;
   f->root = mos_node_new(parent, 0, MOS_NODE_BOX, &AA_style);
-  mos_node_watch_size(f->root, self, true, false);
+  mos_node_watch_size(f->root, self, true, false, NULL);
   return self;
 }
 static bool AA_shrink(void *cx, const void *data) {
@@ -2307,7 +2307,7 @@ int main(int argc, char **argv) {
   printf("%s\n", programs[number].name);
   mos_window windows[] = {{.name = "App", .open = programs[number].open}};
   mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1};
-  static const mos_surroundings around = {800, 600, false, false, false, 0};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true};
   mos_start(&app);
   main_frame = mos_window_open(0, fake_window(), &around);
   mos_settle();

@@ -47,6 +47,7 @@ mod names;
 mod operands;
 mod ops;
 mod optional;
+mod own_size;
 mod pattern;
 mod pattern_values;
 mod place;
@@ -124,6 +125,8 @@ struct Variable {
     instead: Option<(Span, String)>,
     /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
     like_case: bool,
+    /// It is the whole pattern of an arm, for the value in an optional: `_` would match `none`, too.
+    opened: bool,
     /// The list that it is a copy of an item of, in a loop.
     item_of: Option<ItemOf>,
     /// The whole number that it starts with, which alone says that it is an `int`.
@@ -309,6 +312,8 @@ pub(crate) struct Body<'c, 'a> {
     contexts: Vec<(ContextId, VarId)>,
     /// The code belongs to a test, which has this after `with`.
     test: Option<test::InTest>,
+    /// The code is `on stop` of an app. It asks for services as a test does, and has nothing else of one.
+    is_last_moment: bool,
     /// An entry after a `with` stands for nothing, which was reported.
     is_with_unclear: bool,
     /// The code belongs to a route with these names.
@@ -383,6 +388,7 @@ impl<'c, 'a> Body<'c, 'a> {
             default_of: None,
             contexts: Vec::new(),
             test: None,
+            is_last_moment: false,
             is_with_unclear: false,
             route: None,
             stating: None,

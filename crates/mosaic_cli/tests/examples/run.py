@@ -139,19 +139,27 @@ def pages(names, out):
     node = shutil.which("node")
     if not node or not names:
         return {}
-    try:
-        ran = subprocess.run([node, HERE / "pages.mjs", out, *names], capture_output=True, text=True, encoding="utf-8", timeout=PATIENCE)
-    except subprocess.TimeoutExpired as slow:
-        # It says which ones are finished.
-        there = dict(json.loads(line) for line in (slow.stdout or b"").decode("utf-8").splitlines())
+    # Files here too: on Windows a browser that is left alone keeps pipes open, and then the time limit has no end.
+    with tempfile.TemporaryFile() as said, tempfile.TemporaryFile() as complained:
+        try:
+            command = [node, HERE / "pages.mjs", out, *names]
+            code = subprocess.run(command, stdout=said, stderr=complained, stdin=subprocess.DEVNULL, timeout=PATIENCE).returncode
+        except subprocess.TimeoutExpired:
+            code = None
+        said.seek(0)
+        complained.seek(0)
+        # Each page is a line as soon as it is finished.
+        there = dict(json.loads(line) for line in said.read().decode("utf-8").splitlines() if line.endswith("]"))
+        wrong = complained.read().decode("utf-8", "replace")
+    if code is None:
         return {name: there.get(name, "the browser doesn't answer") for name in names}
-    if ran.returncode:
-        reason = (ran.stderr.strip().splitlines() or ["?"])[-1]
-        if "playwright" in ran.stderr and "Cannot find" in ran.stderr:
+    if code:
+        if "playwright" in wrong and "Cannot find" in wrong:
             print("The pages weren't opened, because `playwright` isn't there for Node.")
             return {}
-        return {name: f"no browser: {reason}" for name in names}
-    return dict(json.loads(line) for line in ran.stdout.splitlines())
+        reason = (wrong.strip().splitlines() or ["?"])[-1]
+        return {name: there.get(name, f"no browser: {reason}") for name in names}
+    return there
 
 
 def from_elsewhere(out):
