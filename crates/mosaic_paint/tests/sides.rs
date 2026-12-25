@@ -79,7 +79,7 @@ fn belongs(shape: &RRect, widths: [f32; 4], side: usize, p: Point) -> bool {
     } else {
         after
     }];
-    let curve = if side % 2 == 0 { corner.y } else { corner.x };
+    let curve = if side.is_multiple_of(2) { corner.y } else { corner.x };
     deep[side] <= curve.max(widths[side])
         && [before, after]
             .iter()
