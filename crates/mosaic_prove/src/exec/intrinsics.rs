@@ -215,8 +215,8 @@ impl Machine<'_> {
             }
             "float.fixed" => {
                 let digits = self.num(&args[1]);
-                let inside = self.g.cx.le(&Term::zero(), &digits)
-                    & self.g.cx.le(&digits, &100.into());
+                let inside =
+                    self.g.cx.le(&Term::zero(), &digits) & self.g.cx.le(&digits, &100.into());
                 self.stop_if(!inside, "this many digits aren't possible");
                 self.any("a number with its digits", func.ret)
             }

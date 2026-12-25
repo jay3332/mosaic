@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use mosaic_abi::Address;
 use mosaic_scene::{Ask, Frame, Input, Point, Scene, Size as PxSize};
 use mosaic_text::{Cells, FontDb};
 
@@ -317,9 +318,12 @@ impl Shell {
     }
 
     /// Opens an address in the program that the person prefers for it. Only `http`, `https`, `mailto`, `tel` and `sms`
-    /// are allowed, because content may choose the address. False when it isn't or nothing can open it, as through SSH.
+    /// are allowed, because content may choose the address: see [`Address`]. False when it isn't or nothing can open it, as through SSH.
     pub fn open_url(&mut self, url: &str) -> bool {
-        is_harmless_url(url) && sys::open_url(url)
+        let Some(Address::Outside(url)) = Address::read(url) else {
+            return false;
+        };
+        sys::open_url(&url.replace(' ', "%20"))
     }
 
     /// What the person prefers. [`Notice::Appearance`] tells when it changes.
@@ -369,17 +373,6 @@ fn language(var: impl Fn(&str) -> Option<String>) -> String {
     }
 }
 
-/// Whether an address that content chose may be opened.
-pub(crate) fn is_harmless_url(url: &str) -> bool {
-    let Some((scheme, rest)) = url.split_once(':') else {
-        return false;
-    };
-    let is_known = ["http", "https", "mailto", "tel", "sms"]
-        .iter()
-        .any(|s| scheme.eq_ignore_ascii_case(s));
-    is_known && !rest.is_empty() && !url.chars().any(char::is_control)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,22 +386,6 @@ mod tests {
         assert_eq!(of("LC_ALL", "C.UTF-8"), "en");
         assert_eq!(of("LC_ALL", ""), "en");
         assert_eq!(of("LC_MESSAGES", "de_DE@euro"), "de-DE");
-    }
-
-    #[test]
-    fn urls() {
-        assert!(is_harmless_url("https://example.com/a?b=c"));
-        assert!(is_harmless_url("MAILTO:someone@example.com"));
-        for url in [
-            "file:///etc/passwd",
-            "javascript:x",
-            "-x",
-            "",
-            "https:",
-            "http://a\nb",
-        ] {
-            assert!(!is_harmless_url(url), "{url}");
-        }
     }
 
     #[test]

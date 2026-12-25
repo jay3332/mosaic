@@ -121,6 +121,17 @@ fn links() {
     assert!(!stage.asks().iter().any(|ask| matches!(ask, Ask::Open(_))));
 }
 
+/// `mosaic_abi` tests which addresses lead somewhere.
+#[test]
+fn links_that_lead_nowhere() {
+    let link = |to: &str| block(40.0, 40.0, RED).p(PropId::Href, string(to));
+    let mut stage = Stage::new(row().with([link("javascript:alert(1)"), link(" /about ")]));
+    stage.click(10.0, 10.0);
+    assert_eq!(stage.asks(), [Ask::Cursor(Cursor::Pointer)]);
+    stage.click(50.0, 10.0);
+    assert_eq!(stage.asks(), [Ask::Open("/about".into())]);
+}
+
 #[test]
 fn clicks_that_follow_each_other() {
     let events = [EventId::Click, EventId::DoubleClick, EventId::PointerDown];

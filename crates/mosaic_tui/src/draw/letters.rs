@@ -1,9 +1,9 @@
 //! Text, which can be anything: it comes from people, files and networks. Nothing in it may do something to the terminal.
 
+use mosaic_abi::Address;
 use mosaic_scene::{CellsText, Underline};
 
 use super::Drawer;
-use crate::app::is_harmless_url;
 use crate::color::{OWN, alpha, mix};
 use crate::grid::{Cell, attr, text};
 
@@ -33,9 +33,9 @@ fn is_tag(c: char) -> bool {
 /// Where a link leads, as terminals want it: anything but plain letters as `%` and two digits. None if nobody should go
 /// there with a click, just as with [`Shell::open_url`](crate::Shell::open_url).
 fn address(to: &str) -> Option<String> {
-    if !is_harmless_url(to) {
+    let Some(Address::Outside(to)) = Address::read(to) else {
         return None;
-    }
+    };
     let mut out = String::with_capacity(to.len());
     for byte in to.bytes() {
         if matches!(byte, b'!'..=b'~') {

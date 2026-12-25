@@ -649,6 +649,7 @@ dependencies = [
  "block2",
  "jni",
  "libc",
+ "mosaic_abi",
  "mosaic_gpu",
  "objc2",
  "objc2-app-kit",

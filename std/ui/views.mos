@@ -82,7 +82,7 @@ export intrinsic component View {
   property live: Live = .off
   /// Skipped by assistive technology.
   property hidden: bool = false
-  /// Makes it a link to a route or web address.
+  /// Makes it a link to a route like "/notes" or an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. Any other leads nowhere.
   property href: string = ""
   // Focus
   property focusable: bool = false

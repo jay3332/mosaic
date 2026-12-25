@@ -47,7 +47,7 @@ export const onClick = e => {
   if (link && link !== n) e.preventDefault();                   //?LINK
   else if (link?._go) {                                         //?ROUTER
     e.preventDefault();                                         //?ROUTER
-    turn(link._go, link.getAttribute('href'));                  //?ROUTER
+    turn(link._go, link.getAttribute('href').trim());           //?ROUTER
   }                                                             //?ROUTER
 };
 export const onDoubleClick = e => {

@@ -1,10 +1,10 @@
 //! What the end of a press does: clicks, links and closing layers.
 
-use mosaic_abi::{EventId, PropId};
+use mosaic_abi::{Address, EventId, PropId};
 
 use super::Moment;
 use super::press::Press;
-use crate::{Ask, Button, EventData, Host, Modifiers, NodeId, PointerKind, Scene, Str, Value};
+use crate::{Ask, Button, EventData, Host, Modifiers, NodeId, PointerKind, Scene, Value};
 
 impl Scene {
     /// A press has ended that nobody has claimed.
@@ -61,16 +61,10 @@ impl Scene {
         let id = self.nodes.id(ix);
         self.tell_with(id, EventId::Click, data, host);
         if let Some(ix) = self.there(id)
-            && let Some(to) = self.link(ix)
+            && let Value::Str(to) = self.value(ix, PropId::Href)
+            && let Some(Address::Inside(to) | Address::Outside(to)) = Address::read(&to)
         {
-            self.asks.push(Ask::Open(to));
-        }
-    }
-
-    fn link(&self, ix: u32) -> Option<Str> {
-        match self.value(ix, PropId::Href) {
-            Value::Str(to) if !to.is_empty() => Some(to),
-            _ => None,
+            self.asks.push(Ask::Open(to.into()));
         }
     }
 

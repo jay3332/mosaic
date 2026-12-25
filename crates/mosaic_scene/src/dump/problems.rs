@@ -37,6 +37,8 @@ pub enum ProblemKind {
     Empty,
     /// The focus ring can't be seen, or not all of it.
     FocusRing,
+    /// The address of a link leads nowhere.
+    Link,
 }
 
 impl ProblemKind {
@@ -52,6 +54,7 @@ impl ProblemKind {
             Self::Keyboard => "keyboard",
             Self::Empty => "empty",
             Self::FocusRing => "focus ring",
+            Self::Link => "link",
         }
     }
 }
@@ -197,6 +200,7 @@ impl Scene {
         boxes::empty(&sight, &mut found);
         controls::small(&sight, checks.touch, &mut found);
         controls::nameless(&sight, &mut found);
+        controls::lost_links(&sight, &mut found);
         controls::unreachable(&sight, &mut found);
         controls::rings(&sight, &pictures, &mut found);
         contrast::faint(&sight, &pictures, &mut found);
@@ -373,6 +377,16 @@ fn message(sight: &Sight<'_>, found: &Found) -> String {
             write!(
                 out,
                 "{me} listens to `{event}`, but can't be reached with the keyboard. Put a button for the same into it, or make it `focusable` and listen to `key`."
+            )
+        }
+        ProblemKind::Link => {
+            let ix = found.span.unwrap_or(sight.all[found.at].ix);
+            if let crate::Value::Str(to) = sight.scene.value(ix, mosaic_abi::PropId::Href) {
+                quote(&mut out, "", &cut(&to));
+            }
+            write!(
+                out,
+                " in {me} leads nowhere. A link is a place in the program, like \"/notes\", or an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`."
             )
         }
         ProblemKind::Empty => {

@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use mosaic_abi::Address;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
 use crate::event::{Appearance, RequestId, WindowState};
@@ -247,9 +248,12 @@ impl Shell {
     }
 
     /// Opens an address in the program the user prefers for it. Only `http`, `https`, `mailto`, `tel` and `sms` are allowed, because content may
-    /// choose the address. False when it isn't or nothing can open it.
+    /// choose the address: see [`mosaic_abi::Address`]. False when it isn't or nothing can open it.
     pub fn open_url(&mut self, url: &str) -> bool {
-        is_harmless_url(url) && self.backend.open_url(url)
+        let Some(Address::Outside(url)) = Address::read(url) else {
+            return false;
+        };
+        self.backend.open_url(&url.replace(' ', "%20"))
     }
 
     /// Lets the user choose files. The answer is [`Notice::Dialog`](crate::Notice::Dialog).
@@ -279,37 +283,6 @@ impl Shell {
     ) {
         if self.backend.accessibility_active(window) {
             self.backend.update_accessibility(window, build());
-        }
-    }
-}
-
-fn is_harmless_url(url: &str) -> bool {
-    url.split_once(':').is_some_and(|(scheme, rest)| {
-        ["http", "https", "mailto", "tel", "sms"]
-            .iter()
-            .any(|s| scheme.eq_ignore_ascii_case(s))
-            && !rest.is_empty()
-    }) && !url.chars().any(|c| c.is_control() || c == ' ')
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_harmless_addresses_are_opened() {
-        assert!(is_harmless_url("https://example.org/a?b=c#d"));
-        assert!(is_harmless_url("MAILTO:someone@example.org"));
-        for bad in [
-            "file:///etc/passwd",
-            "javascript:alert(1)",
-            "/bin/sh",
-            "https:",
-            "",
-            "http://a b",
-            "http://a\n",
-        ] {
-            assert!(!is_harmless_url(bad), "{bad:?}");
         }
     }
 }
