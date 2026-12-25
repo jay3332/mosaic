@@ -34,6 +34,7 @@ impl Runtime {
             look: self.look,
             shaders: self.shader_runner,
             checks_proofs: self.facts.checks_proofs,
+            places: self.places.clone(),
         };
         let mut next = Self::new(program, self.take_platform(), options);
         next.usual = std::mem::take(&mut self.usual);

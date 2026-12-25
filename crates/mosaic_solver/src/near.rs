@@ -187,6 +187,9 @@ impl Solver {
         }
         chosen.sort_unstable();
         chosen.dedup();
+        if chosen.len() > self.fact_limit {
+            return None;
+        }
         let count = chosen.len() as u64;
         let mut engine = Engine::default();
         for fact in chosen {

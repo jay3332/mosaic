@@ -159,6 +159,7 @@ impl Runtime {
                 look: Look::default(),
                 shaders: None,
                 checks_proofs: self.facts.checks_proofs,
+                places: None,
             };
             let platform = Box::new(Memory::default());
             let mut runtime = Self::new(self.program.clone(), platform, options);

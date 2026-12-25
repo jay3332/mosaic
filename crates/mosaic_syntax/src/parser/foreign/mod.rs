@@ -10,6 +10,7 @@ mod expr;
 mod func;
 mod import;
 mod loops;
+mod own;
 mod stmt;
 mod suffix;
 mod types;
@@ -143,8 +144,7 @@ impl Parser<'_> {
             return self.ident();
         }
         let word = self.word();
-        self.grouped(
-            kind as usize,
+        self.report(
             Diagnostic::error(
                 "syntax.reserved",
                 span,
@@ -157,6 +157,8 @@ impl Parser<'_> {
                 "_",
             ),
         );
+        let reserved = (kind, self.diagnostics.len() - 1);
+        self.naming.reserved.push(reserved);
         self.read_as_names();
         self.ident()
     }
@@ -183,7 +185,7 @@ impl Parser<'_> {
                 | T::Const
                 | T::Defer
         );
-        if !is_clear {
+        if !is_clear || !self.naming.may_look(kind, false) {
             return;
         }
         let mut found = Vec::new();
@@ -206,6 +208,9 @@ impl Parser<'_> {
     pub(super) fn reserved_field(&mut self) -> crate::ast::Ident {
         let kind = self.tok.kind;
         let name = self.reserved_name();
+        if !self.naming.may_look(kind, true) {
+            return name;
+        }
         for i in 2..self.tokens.len() {
             let is_member = self.tokens[i].kind == kind
                 && matches!(self.tokens[i - 1].kind, T::Dot | T::QuestionDot)
@@ -219,17 +224,18 @@ impl Parser<'_> {
     }
 
     /// Whether a keyword was reported because it is used as a name.
-    pub(super) fn is_reserved_name(&mut self, kind: T) -> bool {
-        self.first_of(kind as usize, "syntax.reserved").is_some()
+    pub(super) fn is_reserved_name(&self, kind: T) -> bool {
+        self.naming.reserved.iter().any(|(known, _)| *known == kind)
     }
 
     /// Adds a place to the message about a keyword that is used as a name.
     #[cold]
     pub(super) fn also_reserved(&mut self, kind: T, span: Span) {
         let edit = self.edit(span.end, span.end, "_");
-        if let Some(first) = self.first_of(kind as usize, "syntax.reserved")
-            && let Some(fix) = first.fixes.first_mut()
-            && !fix.edits.contains(&edit)
+        let mut reserved = self.naming.reserved.iter();
+        if let Some((_, first)) = reserved.find(|(known, _)| *known == kind)
+            && let Some(diagnostic) = self.diagnostics.get_mut(*first)
+            && let Some(fix) = diagnostic.fixes.first_mut()
         {
             fix.edits.push(edit);
         }
@@ -239,6 +245,14 @@ impl Parser<'_> {
     pub(super) fn restore_keywords(&mut self) {
         for (i, kind) in std::mem::take(&mut self.naming.keywords) {
             self.tokens[i].kind = kind;
+        }
+        // Some places were found in two ways.
+        for (_, first) in std::mem::take(&mut self.naming.reserved) {
+            let fixes = self.diagnostics.get_mut(first).map(|d| &mut d.fixes);
+            for fix in fixes.into_iter().flatten() {
+                fix.edits.sort_by_key(|e| e.span.start);
+                fix.edits.dedup();
+            }
         }
     }
 
