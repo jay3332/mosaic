@@ -521,6 +521,19 @@ func main() {
 >> name.reserved 3:7 `string`: `string` always means the built-in type, so nothing else can have this name
 >>   fix (likely): give it another name: 3:7 `string` -> `string_value`, 4:48 `string` -> `string_value`
 
+## the static members of a type whose name a variable has taken
+func main() {
+  let int = 1
+  print("${int.parse("red") ?? int} ${int.from(2.0) ?? 0} ${int.abs()}")
+  if let float = float.parse("1.5") {
+    print("${float} ${float.infinity} ${float.round()}")
+  }
+}
+>> name.reserved 2:7 `int`: `int` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 2:7 `int` -> `int_value`, 3:32 `int` -> `int_value`, 3:61 `int` -> `int_value`
+>> name.reserved 4:10 `float`: `float` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 4:10 `float` -> `float_value`, 5:14 `float` -> `float_value`, 5:41 `float` -> `float_value`
+
 ## a function of a type with the name of a built-in type
 struct Layout {
   func all() -> List<int> = image(2)

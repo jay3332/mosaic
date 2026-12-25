@@ -260,6 +260,40 @@ impl<'a> Body<'_, 'a> {
         self.named(name)
     }
 
+    /// The type before the `.` in `int.parse(text)` after `let int = 1`, if only the type has the member.
+    pub(super) fn type_with_taken_name(
+        &mut self,
+        object: &ast::Expr,
+        name: Ident,
+    ) -> Option<TypeOrName> {
+        let ast::ExprKind::Name(symbol) = object.kind else {
+            return None;
+        };
+        if !crate::collect::is_reserved(symbol) {
+            return None;
+        }
+        let Some(Named::Var(var)) = self.find(symbol) else {
+            return None;
+        };
+        let ty = self.vars[var].ty;
+        if !self.c.value_members(ty, name.name, &self.env).is_empty() {
+            return None;
+        }
+        let entry = self.c.lookup(self.env.module, symbol)?;
+        let Def::Type(def) = entry.def else {
+            return None;
+        };
+        let of = self.type_named(def);
+        let found = self.c.type_members(of, name.name, &self.env);
+        if found.is_empty() {
+            return None;
+        }
+        if let Some(def) = self.c.definition_of(entry.def) {
+            self.c.index.refer(object.span, def);
+        }
+        Some(of)
+    }
+
     /// What a name by itself stands for.
     pub(super) fn named(&mut self, name: Ident) -> Target<'a> {
         if name.name == Symbol::EMPTY {

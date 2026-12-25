@@ -120,6 +120,9 @@ impl<'a> Body<'_, 'a> {
         if let Some(target) = self.speedup(object, name) {
             return target;
         }
+        if let Some(of) = self.type_with_taken_name(object, name) {
+            return self.type_member(of, name);
+        }
         match self.prefix(object) {
             Some(Prefix::Module(module)) => {
                 return match self.c.module_item(module, name, self.env.module) {
