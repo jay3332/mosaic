@@ -1,6 +1,6 @@
 # Agents see and use a program that is running, second part
 Status: working
-Updated: 2026-12-25 15:12 UTC
+Updated: 2026-12-25 15:21 UTC
 Paths: as [`live`](live.md)
 
 This goes on from `local/live`, which is handed in by itself. Its report has the design, how everything was tested, the questions, and what others should know. This branch has all of it.
@@ -24,17 +24,18 @@ In this order, because each needs the one before it or less than the one after i
 7. `mosaic mcp`, native programs, pages (the server of `mosaic run --target web` is there), `record`, the attack, and the comparison with Slint.
 
 ## Speed
-Commands that GitHub built from `e0d794b9` (the first part) and `703fcec5` (this one) in the same way, on a Xeon w5-2465X, measured under limits. A column of 248 rows with a text and a button each, 999 views, in a window of 960x640 of `mosaic run --hidden`. The middle of 30 whole commands under `strace`, two rounds:
+Commands that GitHub built in the same way from `e0d794b9`, the first part, and from `703fcec5`, this one. They were measured in turn on a Xeon w5-2465X, under limits, so times vary. The program is `mosaic run --hidden` with a column of rows, each with a text and a button, in a window of 960x640.
 
-| | First part | Now |
+| Middle of each round | First part | Now |
 | --- | --- | --- |
-| **`tree 1`: from the question until the answer begins** | 8.4 and 7.9 ms | **4.9 and 5.0 ms** |
-| `tree 1`, the whole command with the start of its process | 14.3 and 13.9 ms | 9.3 and 9.6 ms |
-| `try 1 'click button "Add"'`: from the click until the answer with all views after it begins | 2.9 and 2.7 ms | 1.9 and 1.9 ms |
-| `try 1 'click button "Add"'`, the whole command | 17.3 and 16.5 ms | 11.6 and 12.6 ms |
+| **1,335 views with problems, as `tree` asks for them**, 200 times | 12.8, 8.6 and 8.0 ms | **5.9, 6.1 and 3.4 ms** |
+| `mosaic tree 1` for them, with the start of its process, 60 times | 21.7, 16.0 and 15.8 ms | 12.7, 12.8 and 11.3 ms |
+| `mosaic try 1 'click button "Add"'` there, 60 times | 29.0, 19.3 and 19.2 ms | 20.3, 15.2 and 17.1 ms |
+| `mosaic tree 1` for 999 views, from its question until the answer begins, 30 times under `strace` | 8.4 and 7.9 ms | 4.9 and 5.0 ms |
+| The same for `mosaic try 1 'click button "Add"'`, from the click until the answer begins, with all views after it | 2.9 and 2.7 ms | 1.9 and 1.9 ms |
 
-- So `tree` of 1,000 views is just at the 5 ms that the task asks for. What is left of it: two pictures, the lines, the tree of assistive technology (made once for the lines and once for the problems), and 150 KB of JSON.
-- With 1,335 views, `tree` has its answer after 6.3 to 6.4 ms, where the first part needed 9.3 to 9.4 ms.
+- **The task asks for `tree` of 1,000 views in under 5 ms. It is 2.5 to 4.6 ms** when a tool asks several times, and 5 ms for a command that asks a program that did nothing before.
+- What is left of it: two pictures, the lines, the tree of assistive technology (made once for the lines and once for the problems), and 150 KB of JSON.
 - What could come next, not tried: keep the memory of the pictures from one question to the next, make the tree of assistive technology only once, and paint only where letters are.
 
 ## How it was tested
