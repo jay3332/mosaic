@@ -50,6 +50,8 @@ A fix that is certain is made without asking. These were certain and wrong:
 - `a &&= b || c` became `a = a && b || c`, and `a |= b == c` became `a = a | b == c` (new, `fbe130f6`). There are parentheses now.
 - `E::a` in a pattern (C12, `58e09adc`), `f"{x:.2f}"` (`b9354640`), `if (a := b())` (`a9f02f8d`) and `int f(int a) { … }` (`3a180c32`), all C13.
 - `1e308em` became `infpx`, and `"\uD83D\uDE00"`, as JSON writes 😀, became two halves (A15, `362505f3`). It is `\u{1F600}` now, and a number that isn't a character has a message that says why.
+- **`let a = 1,` with `b = 2` in the next line**, as JavaScript writes it, became `let a = 1; let` and a line break, which can't be read (new, `a32f9bad`). It becomes two declarations if the next line is indented further, or loses its comma. One `)` too many made `let end: h(2)` of the arguments below; now it asks.
+- `try return 1` became `?return 1` (new, `e2952956`). `try` is only taken away there, and that asks.
 - `xs.map { it * 2 }` became `xs.Map { … }` (C10, `3a55df67`). It becomes `xs.map(it => it * 2)`. Without `it` the fix asks.
 
 ### While somebody types
@@ -152,5 +154,5 @@ About half of what the lexer needs more is the look for characters that nobody s
 ## To go on
 
 - **Finished**: everything under *Done*, each with a test.
-- **Next**: take in the shared branch (the last merge collided in `crates/mosaic_syntax/src/parser/foreign/stmt.rs` only); run all tests of `mosaic_syntax`, `mosaic_check`, `mosaic_tools` and `mosaic_play`; then somebody who hasn't written this should read `src/parser/` and `src/format/` once more, because about fifty corrections have touched them.
+- **Next**: when an integration branch takes this in, `standard_library` in `tests/format/corpus.rs` says which programs are to be formatted again. Then the two mistakes for `mosaic_lsp` under *For others*: B1 loses code.
 - **Waits for an answer**: the questions above. What is built does what stands behind "Meanwhile" or "Proposal".
