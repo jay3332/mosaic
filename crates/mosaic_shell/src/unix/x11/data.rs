@@ -3,17 +3,29 @@
 use std::collections::VecDeque;
 use std::ffi::c_long;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use super::connection::Connection;
 use super::ffi::*;
+use crate::clipboard::MAX_BYTES;
 use crate::event::{Drop, Event, Notice, RequestId};
 use crate::geometry::Point;
 use crate::options::WindowId;
-use crate::platform::portal::{self, Keyed};
-use crate::platform::{Item, Place, now, uri};
+use crate::platform::exchange::{
+    self, Arrived, Copied, Done, FILE_TRANSFER, FILES, Keyed, Piece, Plain, TEXT, TypesDone,
+};
+use crate::platform::{Item, Place, now};
 
 /// How long another program may take to answer, in milliseconds.
 const PATIENCE: f64 = 3000.0;
+/// The same when it may have to make what we want first.
+pub(super) const MORE_PATIENCE: f64 = 20_000.0;
+/// How long it may take for everything, however often it says something.
+const LONGEST: f64 = 120_000.0;
+/// How many programs may read what we have copied at the same time. Some never do.
+const MOST_READERS: usize = 64;
+/// How many types something may have.
+const MOST_TYPES: usize = 256;
 
 /// Something being received: at once, or in pieces when it is large.
 struct Transfer {
@@ -21,7 +33,9 @@ struct Transfer {
     target: Atom,
     data: Vec<u8>,
     in_pieces: bool,
+    patience: f64,
     deadline: f64,
+    end: f64,
 }
 
 /// Something large being sent in pieces.
@@ -29,9 +43,44 @@ struct Sending {
     to: Window,
     property: Atom,
     target: Atom,
-    data: Rc<[u8]>,
+    data: Bytes,
     sent: usize,
     deadline: f64,
+}
+
+/// What another program gets of something that we have copied.
+enum Bytes {
+    Shared(Arc<Piece>),
+    /// In the letters of Western Europe, for very old programs.
+    Latin(Vec<u8>),
+}
+
+impl Bytes {
+    /// None when it is still being made, or couldn't be.
+    fn get(&self) -> Option<&[u8]> {
+        match self {
+            Self::Shared(piece) => piece.get()?.as_deref(),
+            Self::Latin(bytes) => Some(bytes),
+        }
+    }
+}
+
+/// Another program that wants something that is still being made.
+struct Waiting {
+    reply: XSelectionEvent,
+    /// What has to go where: a type, a property, and the content.
+    parts: Vec<(Atom, Atom, Arc<Piece>)>,
+    /// All types and properties, when it has asked for several at once.
+    pairs: Option<Vec<Atom>>,
+    deadline: f64,
+}
+
+/// What we can say to a program that asks.
+enum Answer {
+    Given,
+    Refused,
+    /// It is being made.
+    Later(Arc<Piece>),
 }
 
 /// Something being dragged over one of our windows.
@@ -40,20 +89,41 @@ struct Drag {
     version: c_long,
     window: Window,
     id: WindowId,
-    target: Option<Atom>,
+    /// The type that we want, and its name.
+    target: Option<(Atom, &'static str)>,
     position: Point,
     dropped: Option<Time>,
 }
 
-/// A place that text is pasted from.
+/// Something that we have copied.
+struct Copy {
+    what: Rc<dyn Copied>,
+    /// Its types as numbers.
+    types: Vec<Atom>,
+}
+
+/// What the program wants to know of a place.
+enum Ask {
+    Types(TypesDone),
+    /// The first of these types that is there. Those before `next` aren't.
+    Content {
+        types: Vec<Atom>,
+        next: usize,
+        patience: f64,
+        done: Done,
+    },
+}
+
+/// A place that something is pasted from.
 struct Board {
     selection: Atom,
-    /// Where others put their text for us.
+    /// Where others put their content for us.
     property: Atom,
     /// What is there, if it is ours.
-    text: Option<Rc<[u8]>>,
+    copy: Option<Copy>,
     owned_since: Time,
-    reads: VecDeque<RequestId>,
+    /// The first is being asked at the moment.
+    asked: VecDeque<Ask>,
     read: Option<Transfer>,
 }
 
@@ -78,6 +148,7 @@ pub(super) struct Data {
     drag: Option<Drag>,
     drop: Option<Transfer>,
     sending: Vec<Sending>,
+    waiting: Vec<Waiting>,
     /// Dropped files that the portal has to give us.
     pub(super) keyed: Vec<Keyed>,
 }
@@ -87,9 +158,9 @@ impl Board {
         Self {
             selection,
             property,
-            text: None,
+            copy: None,
             owned_since: 0,
-            reads: VecDeque::new(),
+            asked: VecDeque::new(),
             read: None,
         }
     }
@@ -126,13 +197,35 @@ impl Data {
             drag: None,
             drop: None,
             sending: Vec::new(),
+            waiting: Vec::new(),
             keyed: Vec::new(),
         }
     }
 
     pub(super) fn write(&mut self, c: &Connection, place: Place, text: &str, time: Time) {
+        // These are known, so that copying text asks the server nothing.
+        let a = &c.atoms;
+        let types = [
+            a.TEXT_PLAIN_UTF8,
+            a.UTF8_STRING,
+            a.TEXT_PLAIN,
+            a.TEXT,
+            XA_STRING,
+        ];
+        self.copy(c, place, Plain::new(text), types.to_vec(), time);
+    }
+
+    /// Puts something of ours there. `types` are the numbers of its types.
+    pub(super) fn copy(
+        &mut self,
+        c: &Connection,
+        place: Place,
+        what: Rc<dyn Copied>,
+        types: Vec<Atom>,
+        time: Time,
+    ) {
         let board = &mut self.boards[place as usize];
-        board.text = Some(text.as_bytes().into());
+        board.copy = Some(Copy { what, types });
         board.owned_since = time;
         // SAFETY: the window exists.
         unsafe { (c.x.XSetSelectionOwner)(c.display, board.selection, self.helper, time) };
@@ -146,24 +239,64 @@ impl Data {
         queue: &mut VecDeque<Item>,
     ) {
         let board = &mut self.boards[place as usize];
-        if let Some(text) = &board.text {
-            let text = String::from_utf8_lossy(text).into_owned();
-            queue.push_back(Item::Notice(Notice::Clipboard(request, Some(text))));
+        if let Some(text) = board.copy.as_ref().and_then(|copy| copy.what.text()) {
+            let text = Some(text.to_owned());
+            queue.push_back(Item::Notice(Notice::Clipboard(request, text)));
             return;
         }
-        board.reads.push_back(request);
+        // Very old programs only know Latin-1.
+        let types = vec![c.atoms.UTF8_STRING, XA_STRING];
+        self.read_as(c, place, types, PATIENCE, exchange::read_text(request));
+    }
+
+    /// Asks for the first of these types that is there, also this program itself.
+    pub(super) fn read_as(
+        &mut self,
+        c: &Connection,
+        place: Place,
+        types: Vec<Atom>,
+        patience: f64,
+        done: Done,
+    ) {
+        self.ask(
+            c,
+            place,
+            Ask::Content {
+                types,
+                next: 0,
+                patience,
+                done,
+            },
+        );
+    }
+
+    pub(super) fn read_types(&mut self, c: &Connection, place: Place, done: TypesDone) {
+        self.ask(c, place, Ask::Types(done));
+    }
+
+    fn ask(&mut self, c: &Connection, place: Place, ask: Ask) {
+        let board = &mut self.boards[place as usize];
+        board.asked.push_back(ask);
         if board.read.is_none() {
-            self.start_read(c, place, c.atoms.UTF8_STRING);
+            self.start_read(c, place);
         }
     }
 
-    fn start_read(&mut self, c: &Connection, place: Place, target: Atom) {
-        let Board {
-            selection,
-            property,
-            ..
-        } = self.boards[place as usize];
-        let transfer = self.convert(c, selection, target, property, 0);
+    /// Asks the owner for what the program wants next.
+    fn start_read(&mut self, c: &Connection, place: Place) {
+        let board = &self.boards[place as usize];
+        let (target, patience) = match board.asked.front() {
+            Some(Ask::Types(_)) => (c.atoms.TARGETS, PATIENCE),
+            Some(Ask::Content {
+                types,
+                next,
+                patience,
+                ..
+            }) => (types[*next], *patience),
+            None => return,
+        };
+        let (selection, property) = (board.selection, board.property);
+        let transfer = self.convert(c, selection, target, property, 0, patience);
         self.boards[place as usize].read = Some(transfer);
     }
 
@@ -174,10 +307,15 @@ impl Data {
         }
     }
 
-    /// Ends what waits for an answer, with nothing.
+    /// Nobody answers. What was asked for meanwhile would wait for the same program.
     fn fail(&mut self, c: &Connection, what: For, queue: &mut VecDeque<Item>) {
         match what {
-            For::Paste(place) => self.finish_read(c, place, None, queue),
+            For::Paste(place) => {
+                for ask in std::mem::take(&mut self.boards[place as usize].asked) {
+                    self.told(c, ask, None, queue);
+                }
+                self.finish_read(c, place);
+            }
             For::Drop => self.finish_drop(c, None, queue),
         }
     }
@@ -189,36 +327,59 @@ impl Data {
         target: Atom,
         property: Atom,
         time: Time,
+        patience: f64,
     ) -> Transfer {
         // SAFETY: the window exists.
         unsafe {
             (c.x.XDeleteProperty)(c.display, self.helper, property);
             (c.x.XConvertSelection)(c.display, selection, target, property, self.helper, time);
         }
+        let now = now();
         Transfer {
             property,
             target,
             data: Vec::new(),
             in_pieces: false,
-            deadline: now() + PATIENCE,
+            patience,
+            deadline: now + patience,
+            end: now + LONGEST,
         }
     }
 
-    fn finish_read(
+    /// Tells the program what was there.
+    fn told(
         &mut self,
         c: &Connection,
-        place: Place,
-        text: Option<String>,
+        ask: Ask,
+        bytes: Option<Vec<u8>>,
         queue: &mut VecDeque<Item>,
     ) {
+        match ask {
+            Ask::Types(done) => {
+                let atoms = bytes.as_deref().map(longs).unwrap_or_default();
+                let atoms = &atoms[..atoms.len().min(MOST_TYPES)];
+                queue.push_back(done(c.atom_names(atoms)));
+            }
+            Ask::Content { next, done, .. } => {
+                self.arrived(done(bytes.map(|bytes| (next, bytes))), queue);
+            }
+        }
+    }
+
+    fn arrived(&mut self, what: Arrived, queue: &mut VecDeque<Item>) {
+        match what {
+            Arrived::Told(item) => queue.push_back(item),
+            Arrived::Keyed(files) => self.keyed.push(files),
+        }
+    }
+
+    /// The program has its answer, and the next question can be asked.
+    fn finish_read(&mut self, c: &Connection, place: Place) {
         let board = &mut self.boards[place as usize];
         board.read = None;
-        // Everyone who asked meanwhile gets the same answer.
-        for request in board.reads.drain(..) {
-            queue.push_back(Item::Notice(Notice::Clipboard(request, text.clone())));
-        }
         // SAFETY: the window exists.
         unsafe { (c.x.XDeleteProperty)(c.display, self.helper, board.property) };
+        self.start_read(c, place);
     }
 
     /// The next time to give up on somebody.
@@ -228,6 +389,7 @@ impl Data {
             .chain(&self.drop)
             .map(|t| t.deadline)
             .chain(self.sending.iter().map(|s| s.deadline))
+            .chain(self.waiting.iter().map(|w| w.deadline))
             .reduce(f64::min)
     }
 
@@ -239,6 +401,7 @@ impl Data {
             }
         }
         self.sending.retain(|s| s.deadline > now);
+        self.give_waiting(c, now);
     }
 
     /// An answer to `XConvertSelection`.
@@ -266,39 +429,54 @@ impl Data {
             return;
         }
         if event.property == 0 {
-            match what {
-                // Very old programs only know Latin-1.
-                For::Paste(place) if event.target == c.atoms.UTF8_STRING => {
-                    self.start_read(c, place, XA_STRING);
-                }
-                _ => self.fail(c, what, queue),
-            }
-            return;
+            return self.refused(c, what, queue);
         }
         let (kind, data) = c.property(helper, transfer.property, true);
         if kind == c.atoms.INCR {
             // Reading it deleted it, which asks for the first piece.
             transfer.in_pieces = true;
-            transfer.deadline = now() + PATIENCE;
+            transfer.deadline = now() + transfer.patience;
+        } else if data.len() > MAX_BYTES {
+            self.fail(c, what, queue);
         } else {
             transfer.data = data;
             self.received(c, what, queue);
         }
     }
 
-    fn received(&mut self, c: &Connection, what: For, queue: &mut VecDeque<Item>) {
-        let transfer = self.slot(what).take();
+    /// It isn't there as this type, or not at all.
+    fn refused(&mut self, c: &Connection, what: For, queue: &mut VecDeque<Item>) {
         let For::Paste(place) = what else {
-            return self.finish_drop(c, transfer, queue);
+            return self.finish_drop(c, None, queue);
         };
-        if let Some(transfer) = transfer {
-            let text = if transfer.target == XA_STRING {
-                transfer.data.iter().map(|&b| char::from(b)).collect()
-            } else {
-                String::from_utf8_lossy(&transfer.data).into_owned()
-            };
-            self.finish_read(c, place, Some(text), queue);
+        let board = &mut self.boards[place as usize];
+        if let Some(Ask::Content { types, next, .. }) = board.asked.front_mut()
+            && *next + 1 < types.len()
+        {
+            *next += 1;
+            return self.start_read(c, place);
         }
+        if let Some(ask) = board.asked.pop_front() {
+            self.told(c, ask, None, queue);
+        }
+        self.finish_read(c, place);
+    }
+
+    fn received(&mut self, c: &Connection, what: For, queue: &mut VecDeque<Item>) {
+        let Some(mut transfer) = self.slot(what).take() else {
+            return;
+        };
+        if transfer.target == XA_STRING {
+            let letters = transfer.data.iter().map(|&b| char::from(b));
+            transfer.data = letters.collect::<String>().into_bytes();
+        }
+        let For::Paste(place) = what else {
+            return self.finish_drop(c, Some(transfer.data), queue);
+        };
+        if let Some(ask) = self.boards[place as usize].asked.pop_front() {
+            self.told(c, ask, Some(transfer.data), queue);
+        }
+        self.finish_read(c, place);
     }
 
     /// A property changed, here or in a window that receives something large from us.
@@ -317,9 +495,11 @@ impl Data {
                     && transfer.property == event.atom
                 {
                     let (_, piece) = c.property(helper, event.atom, true);
-                    transfer.deadline = now() + PATIENCE;
+                    transfer.deadline = (now() + transfer.patience).min(transfer.end);
                     if piece.is_empty() {
                         self.received(c, what, queue);
+                    } else if transfer.data.len() + piece.len() > MAX_BYTES {
+                        self.fail(c, what, queue);
                     } else {
                         transfer.data.extend_from_slice(&piece);
                     }
@@ -340,8 +520,9 @@ impl Data {
             return;
         };
         let s = &mut self.sending[i];
-        let end = (s.sent + largest_piece(c)).min(s.data.len());
-        c.set_bytes(to, property, s.target, &s.data[s.sent..end]);
+        let data = s.data.get().unwrap_or_default();
+        let end = (s.sent + largest_piece(c)).min(data.len());
+        c.set_bytes(to, property, s.target, &data[s.sent..end]);
         s.deadline = now() + PATIENCE;
         // An empty piece says that it was the last.
         if s.sent == end {
@@ -355,7 +536,7 @@ impl Data {
     pub(super) fn on_clear(&mut self, selection: Atom) {
         for board in &mut self.boards {
             if board.selection == selection {
-                board.text = None;
+                board.copy = None;
             }
         }
     }
@@ -372,10 +553,7 @@ impl Data {
             .boards
             .iter()
             .position(|b| b.selection == request.selection);
-        let ok =
-            board.is_some_and(|i| self.answer(c, i, request.requestor, request.target, property));
-        let mut event = XEvent { pad: [0; 24] };
-        event.selection = XSelectionEvent {
+        let mut reply = XSelectionEvent {
             any: XAnyEvent {
                 type_: SelectionNotify,
                 serial: 0,
@@ -385,11 +563,77 @@ impl Data {
             },
             selection: request.selection,
             target: request.target,
-            property: if ok { property } else { 0 },
+            property,
             time: request.time,
         };
-        // SAFETY: the event is complete. An error because the window is gone is ignored.
-        unsafe { (c.x.XSendEvent)(c.display, request.requestor, 0, 0, &raw mut event) };
+        let (to, target) = (request.requestor, request.target);
+        let mut parts = Vec::new();
+        let mut pairs = None;
+        let answer = match board {
+            None => Answer::Refused,
+            Some(i) if target == c.atoms.MULTIPLE => {
+                let mut all = c.property_longs(to, property);
+                all.truncate(2 * MOST_TYPES);
+                for pair in all.as_chunks_mut::<2>().0 {
+                    match self.answer(c, i, to, pair[0], pair[1]) {
+                        Answer::Given => {}
+                        Answer::Refused => pair[1] = 0,
+                        Answer::Later(piece) => parts.push((pair[0], pair[1], piece)),
+                    }
+                }
+                pairs = Some(all);
+                Answer::Given
+            }
+            Some(i) => self.answer(c, i, to, target, property),
+        };
+        match answer {
+            Answer::Given => {}
+            Answer::Refused => reply.property = 0,
+            Answer::Later(piece) => parts.push((target, property, piece)),
+        }
+        let waiting = Waiting {
+            reply,
+            parts,
+            pairs,
+            deadline: now() + LONGEST,
+        };
+        if waiting.parts.is_empty() {
+            return waiting.reply(c);
+        }
+        if self.waiting.len() == MOST_READERS {
+            self.waiting.remove(0);
+        }
+        self.waiting.push(waiting);
+    }
+
+    /// Gives others what has been made meanwhile.
+    fn give_waiting(&mut self, c: &Connection, now: f64) {
+        let mut i = 0;
+        while i < self.waiting.len() {
+            let waiting = &mut self.waiting[i];
+            let is_late = waiting.deadline <= now;
+            let to = waiting.reply.any.window;
+            let is_done = |part: &mut (Atom, Atom, Arc<Piece>)| is_late || part.2.get().is_some();
+            let made: Vec<_> = waiting.parts.extract_if(.., is_done).collect();
+            for (target, property, piece) in made {
+                if piece.get().is_some_and(Option::is_some) {
+                    self.give(c, to, property, target, piece);
+                } else if let Some(pairs) = &mut self.waiting[i].pairs {
+                    for pair in pairs.as_chunks_mut::<2>().0 {
+                        if *pair == [target, property] {
+                            pair[1] = 0;
+                        }
+                    }
+                } else {
+                    self.waiting[i].reply.property = 0;
+                }
+            }
+            if self.waiting[i].parts.is_empty() {
+                self.waiting.remove(i).reply(c);
+            } else {
+                i += 1;
+            }
+        }
     }
 
     fn answer(
@@ -399,20 +643,14 @@ impl Data {
         to: Window,
         target: Atom,
         property: Atom,
-    ) -> bool {
+    ) -> Answer {
         let a = &c.atoms;
-        let Some(text) = &self.boards[board].text else {
-            return false;
+        let Some(copy) = &self.boards[board].copy else {
+            return Answer::Refused;
         };
-        let texts = [a.UTF8_STRING, a.TEXT_PLAIN_UTF8, a.TEXT_PLAIN, a.TEXT];
         if target == a.TARGETS {
-            let all = texts.into_iter().chain([
-                XA_STRING,
-                a.TARGETS,
-                a.MULTIPLE,
-                a.TIMESTAMP,
-                a.SAVE_TARGETS,
-            ]);
+            let own = [a.TARGETS, a.MULTIPLE, a.TIMESTAMP, a.SAVE_TARGETS];
+            let all = copy.types.iter().copied().chain(own);
             let list: Vec<c_long> = all.map(|t| t as c_long).collect();
             c.set_property(to, property, XA_ATOM, &list);
         } else if target == a.TIMESTAMP {
@@ -422,44 +660,53 @@ impl Data {
                 XA_INTEGER,
                 &[self.boards[board].owned_since as c_long],
             );
-        } else if target == a.MULTIPLE {
-            let mut pairs = c.property_longs(to, property);
-            for pair in pairs.as_chunks_mut::<2>().0 {
-                if pair[0] == a.MULTIPLE || !self.answer(c, board, to, pair[0], pair[1]) {
-                    pair[1] = 0;
-                }
+        } else if let Some(i) = copy.types.iter().position(|&t| t == target) {
+            let piece = copy.what.give(i);
+            match piece.get() {
+                None => return Answer::Later(piece),
+                Some(None) => return Answer::Refused,
+                Some(Some(_)) => self.give(c, to, property, target, piece),
             }
-            let list: Vec<c_long> = pairs.into_iter().map(|t| t as c_long).collect();
-            c.set_property(to, property, a.ATOM_PAIR, &list);
-        } else if texts.contains(&target) {
-            // TEXT lets the owner choose.
-            let kind = if target == a.TEXT {
-                a.UTF8_STRING
-            } else {
-                target
-            };
-            let text = text.clone();
-            self.give(c, to, property, kind, text);
-        } else if target == XA_STRING {
-            let latin: Rc<[u8]> = String::from_utf8_lossy(text)
-                .chars()
-                .map(|ch| u8::try_from(u32::from(ch)).unwrap_or(b'?'))
-                .collect();
-            self.give(c, to, property, target, latin);
         } else {
-            return false;
+            return Answer::Refused;
         }
-        true
+        Answer::Given
     }
 
-    fn give(&mut self, c: &Connection, to: Window, property: Atom, target: Atom, data: Rc<[u8]>) {
-        if data.len() <= largest_piece(c) {
-            c.set_bytes(to, property, target, &data);
+    /// Gives another program something that is made.
+    fn give(
+        &mut self,
+        c: &Connection,
+        to: Window,
+        property: Atom,
+        target: Atom,
+        piece: Arc<Piece>,
+    ) {
+        let data = if target == XA_STRING {
+            let bytes = piece.get().and_then(Option::as_deref).unwrap_or_default();
+            let text = String::from_utf8_lossy(bytes);
+            let letters = text.chars().map(|ch| u8::try_from(ch).unwrap_or(b'?'));
+            Bytes::Latin(letters.collect())
+        } else {
+            Bytes::Shared(piece)
+        };
+        // TEXT lets the owner choose.
+        let target = if target == c.atoms.TEXT {
+            c.atoms.UTF8_STRING
+        } else {
+            target
+        };
+        let bytes = data.get().unwrap_or_default();
+        if bytes.len() <= largest_piece(c) {
+            c.set_bytes(to, property, target, bytes);
             return;
         }
         // SAFETY: an error because the window is gone is ignored.
         unsafe { (c.x.XSelectInput)(c.display, to, PropertyChangeMask) };
-        c.set_property(to, property, c.atoms.INCR, &[data.len() as c_long]);
+        c.set_property(to, property, c.atoms.INCR, &[bytes.len() as c_long]);
+        if self.sending.len() == MOST_READERS {
+            self.sending.remove(0);
+        }
         self.sending.push(Sending {
             to,
             property,
@@ -472,7 +719,7 @@ impl Data {
 
     /// Whether what is on the clipboard should be handed to the desktop, because we are about to end.
     pub(super) fn hand_over(&mut self, c: &Connection) -> bool {
-        if self.boards[Place::Clipboard as usize].text.is_none() {
+        if self.boards[Place::Clipboard as usize].copy.is_none() {
             return false;
         }
         // SAFETY: the window exists.
@@ -486,6 +733,7 @@ impl Data {
             c.atoms.SAVE_TARGETS,
             c.atoms.MOSAIC_CLIPBOARD,
             0,
+            PATIENCE,
         );
         self.boards[Place::Clipboard as usize].read = Some(transfer);
         true
@@ -494,6 +742,11 @@ impl Data {
     /// Whether the desktop has taken it, or refused.
     pub(super) fn is_handed_over(&self) -> bool {
         self.boards.iter().all(|b| b.read.is_none()) && self.sending.is_empty()
+    }
+
+    /// Whether somebody waits for something that is still being made.
+    pub(super) fn is_making(&self) -> bool {
+        !self.waiting.is_empty()
     }
 
     // Dragging, after the specification "Drag-and-Drop Protocol for the X Window System", version 5.
@@ -517,24 +770,24 @@ impl Data {
             } else {
                 event.data[2..5].iter().map(|&t| t as Atom).collect()
             };
-            // The best first.
-            let transfer = portal::is_sandboxed().then_some(a.FILE_TRANSFER);
-            let known = [
-                a.TEXT_URI_LIST,
-                a.TEXT_PLAIN_UTF8,
-                a.UTF8_STRING,
-                a.TEXT_PLAIN,
-                XA_STRING,
-            ];
+            let find = |name| {
+                let atom = match name {
+                    FILE_TRANSFER => a.FILE_TRANSFER,
+                    FILES => a.TEXT_URI_LIST,
+                    "text/plain;charset=utf-8" => a.TEXT_PLAIN_UTF8,
+                    "UTF8_STRING" => a.UTF8_STRING,
+                    "text/plain" => a.TEXT_PLAIN,
+                    "STRING" => XA_STRING,
+                    _ => return None,
+                };
+                offered.contains(&atom).then_some((atom, name))
+            };
             self.drag = Some(Drag {
                 source,
                 version,
                 window: event.any.window,
                 id,
-                target: transfer
-                    .into_iter()
-                    .chain(known)
-                    .find(|t| offered.contains(t)),
+                target: exchange::files().chain(TEXT).find_map(find),
                 position: Point::default(),
                 dropped: None,
             });
@@ -573,8 +826,9 @@ impl Data {
             };
             drag.dropped = Some(time);
             match drag.target {
-                Some(target) => {
-                    self.drop = Some(self.convert(c, a.XdndSelection, target, a.MOSAIC_DROP, time));
+                Some((target, _)) => {
+                    let (from, to) = (a.XdndSelection, a.MOSAIC_DROP);
+                    self.drop = Some(self.convert(c, from, target, to, time, PATIENCE));
                 }
                 None => self.finish_drop(c, None, queue),
             }
@@ -584,16 +838,11 @@ impl Data {
         true
     }
 
-    fn finish_drop(
-        &mut self,
-        c: &Connection,
-        transfer: Option<Transfer>,
-        queue: &mut VecDeque<Item>,
-    ) {
+    fn finish_drop(&mut self, c: &Connection, bytes: Option<Vec<u8>>, queue: &mut VecDeque<Item>) {
         self.drop = None;
         let Some(drag) = self.drag.take() else { return };
         let a = &c.atoms;
-        let ok = transfer.is_some();
+        let ok = bytes.is_some();
         let action = if ok { a.XdndActionCopy } else { 0 };
         let data = [
             drag.window as c_long,
@@ -603,24 +852,31 @@ impl Data {
             0,
         ];
         c.send(drag.source, drag.source, a.XdndFinished, data, 0);
-        let event = match transfer {
-            None => Drop::Left,
-            Some(t) if t.target == a.TEXT_URI_LIST => uri::dropped(drag.position, &t.data),
-            Some(t) => {
-                let text = String::from_utf8_lossy(&t.data).into_owned();
-                if t.target == a.FILE_TRANSFER {
-                    self.keyed.push(Keyed {
-                        window: drag.id,
-                        position: drag.position,
-                        key: text,
-                    });
-                    return;
-                }
-                uri::text_dropped(drag.position, text)
-            }
-        };
-        queue.push_back(Item::Event(drag.id, Event::Drop(event)));
+        let name = drag.target.map_or("", |(_, name)| name);
+        let done = exchange::dropped(drag.id, drag.position, name);
+        self.arrived(done(bytes.map(|bytes| (0, bytes))), queue);
     }
+}
+
+impl Waiting {
+    /// Tells the other program that its answer is there.
+    fn reply(self, c: &Connection) {
+        let to = self.reply.any.window;
+        if let Some(pairs) = self.pairs {
+            let list: Vec<c_long> = pairs.into_iter().map(|t| t as c_long).collect();
+            c.set_property(to, self.reply.property, c.atoms.ATOM_PAIR, &list);
+        }
+        let mut event = XEvent { pad: [0; 24] };
+        event.selection = self.reply;
+        // SAFETY: the event is complete. An error because the window is gone is ignored.
+        unsafe { (c.x.XSendEvent)(c.display, to, 0, 0, &raw mut event) };
+    }
+}
+
+/// The numbers in a property, which Xlib gives as longs.
+fn longs(bytes: &[u8]) -> Vec<Atom> {
+    let (longs, _) = bytes.as_chunks::<{ size_of::<Atom>() }>();
+    longs.iter().map(|b| Atom::from_ne_bytes(*b)).collect()
 }
 
 /// Bytes that fit into one request.

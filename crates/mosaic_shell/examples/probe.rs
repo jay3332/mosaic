@@ -18,7 +18,9 @@
 //! - `PROBE_SESSION=1`: hear of sleep and of the end of the session. `PROBE_SESSION=300` also takes that long to save, in milliseconds.
 //! - `PROBE_FOLDER=path`: where dialogs start.
 //! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `select text` for the middle button of others, `selected` to read
-//!   what they have selected, `title text`, `write text` into the text field, `choose title` for a dialog,
+//!   what they have selected, `offer html=<b>a</b>|text=a|png=64x48|files=/a;/b|application/x-own=@file` for the clipboard in these forms at once,
+//!   where `later:500:png=64x48` makes one when it is wanted and takes 500 ms for it, `forms` for those that are there, `read png` for one of them,
+//!   `title text`, `write text` into the text field, `choose title` for a dialog,
 //!   `limits 300x200 400x300`, `notify title|text|button|button` for a notification, `renotify 3 title|text` for another one in the place of
 //!   number 3, `withdraw 3`, or one of the letters below. `\0` stands for a zero byte. On macOS `play sleep`, `play wake` and `play logout` do what
 //!   the system does. On phones these lines are addresses: `mosaic:tell/notify+title%7Ctext%0Awithdraw+1`.
@@ -141,6 +143,66 @@ fn notification(text: &str) -> Notification {
 }
 
 /// `400x300`.
+fn form(name: &str) -> Form {
+    match name {
+        "text" => Form::Text,
+        "html" => Form::Html,
+        "png" => Form::Png,
+        "files" => Form::Files,
+        other => Form::Other(other.to_owned()),
+    }
+}
+
+/// A form and its content: `text=a`, or `later:500:text=a`.
+fn offer(what: &str) -> Offer {
+    if let Some(rest) = what.strip_prefix("later:") {
+        let (pause, rest) = rest.split_once(':').unwrap();
+        let pause = std::time::Duration::from_millis(pause.parse().unwrap());
+        let (window, rest) = (std::thread::current().id(), rest.to_owned());
+        let name = rest.split('=').next().unwrap().to_owned();
+        return Offer::later(form(&name), move || {
+            let here = std::thread::current().id() == window;
+            let place = if here { "the" } else { "another" };
+            log!("makes {name} on {place} thread");
+            std::thread::sleep(pause);
+            Some(content(&rest))
+        });
+    }
+    content(what).into()
+}
+
+fn content(what: &str) -> Content {
+    let (name, value) = what.split_once('=').unwrap();
+    let bytes = || match value.strip_prefix('@') {
+        Some(file) => std::fs::read(file).unwrap(),
+        None => value.as_bytes().to_vec(),
+    };
+    let text = || String::from_utf8(bytes()).unwrap();
+    match form(name) {
+        Form::Text => Content::Text(text()),
+        Form::Html => Content::Html(text()),
+        Form::Png => Content::Png(size(value).map_or_else(bytes, picture)),
+        Form::Files => Content::Files(value.split(';').map(Into::into).collect()),
+        Form::Other(name) => Content::Other(name, bytes()),
+    }
+}
+
+/// A PNG with the pattern of the windows.
+fn picture(size: Size) -> Vec<u8> {
+    let (width, height) = (size.width as u32, size.height as u32);
+    let color = |i| color(i % width, i / width, width, height);
+    let rgb: Vec<u8> = (0..width * height).flat_map(color).collect();
+    let mut png = Vec::new();
+    write_png(&mut png, width, height, &rgb).unwrap();
+    png
+}
+
+/// A number that says whether two programs have the same bytes, as `Arrays.hashCode` in Java.
+fn sum(bytes: &[u8]) -> u32 {
+    let add = |sum: u32, &b: &u8| sum.wrapping_mul(31).wrapping_add(b as i8 as u32);
+    bytes.iter().fold(1, add)
+}
+
 fn size(text: &str) -> Option<Size> {
     let (width, height) = text.split_once('x')?;
     Some(Size::new(width.parse().ok()?, height.parse().ok()?))
@@ -390,6 +452,9 @@ impl Probe {
             "copy" => cx.write_clipboard(&text),
             "select" => cx.write_primary_selection(&text),
             "selected" => log!("paste {:?}", cx.read_primary_selection()),
+            "offer" => cx.offer_clipboard(text.split('|').map(offer).collect()),
+            "forms" => log!("forms {:?}", cx.clipboard_forms()),
+            "read" => log!("read {:?}", cx.read_clipboard_as(form(rest))),
             "title" => cx.set_title(id, &text),
             // `notify title|text|a button|…`
             "notify" => {
@@ -771,6 +836,9 @@ impl App for Probe {
         log!("notice {notice:?}");
         match notice {
             Notice::Appearance => log!("appearance {:?}", cx.appearance()),
+            Notice::ClipboardContent(_, Some(Content::Png(bytes) | Content::Other(_, bytes))) => {
+                log!("content {} bytes, sum {}", bytes.len(), sum(&bytes));
+            }
             // Into the text field, where tests see it that can't read the log.
             Notice::Open(addresses) => {
                 // Phones have no standard input, so there these come as addresses.

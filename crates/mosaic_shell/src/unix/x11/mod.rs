@@ -17,6 +17,7 @@ use std::rc::Rc;
 
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
 
+use super::exchange::{Copied, Done, TypesDone};
 use super::{Canvas, Common, Desktop, Place, Settings};
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Point, Size};
@@ -512,6 +513,22 @@ impl Desktop for X11 {
         }
     }
 
+    fn copy(&mut self, what: Rc<dyn Copied>) {
+        let types = self.c.atoms(&what.types());
+        self.data
+            .copy(&self.c, Place::Clipboard, what, types, self.time);
+    }
+
+    fn read_types(&mut self, done: TypesDone) {
+        self.data.read_types(&self.c, Place::Clipboard, done);
+    }
+
+    fn read_as(&mut self, names: Vec<String>, done: Done) {
+        let types = self.c.atoms(&names);
+        self.data
+            .read_as(&self.c, Place::Clipboard, types, data::MORE_PATIENCE, done);
+    }
+
     fn descriptor(&self) -> i32 {
         // SAFETY: the connection is open.
         unsafe { (self.c.x.XConnectionNumber)(self.c.display) }
@@ -656,8 +673,19 @@ impl Desktop for X11 {
         self.im.finish(&self.c);
         // Without this the text on the clipboard would end with us.
         if self.data.hand_over(&self.c) {
-            let end = super::now() + 1000.0;
-            while !self.data.is_handed_over() && super::now() < end && self.pump().is_ok() {
+            let start = super::now();
+            while !self.data.is_handed_over() && self.pump().is_ok() {
+                // Also gives others what is made at last.
+                let now = super::now();
+                self.data.give_up(&self.c, now, &mut self.common.queue);
+                let patience = if self.data.is_making() {
+                    10_000.0
+                } else {
+                    1000.0
+                };
+                if now >= start + patience {
+                    break;
+                }
                 if !self.flush() {
                     let mut fd = libc::pollfd {
                         fd: self.descriptor(),
@@ -665,7 +693,7 @@ impl Desktop for X11 {
                         revents: 0,
                     };
                     // SAFETY: one valid entry.
-                    unsafe { libc::poll(&raw mut fd, 1, 100) };
+                    unsafe { libc::poll(&raw mut fd, 1, 50) };
                 }
             }
         }

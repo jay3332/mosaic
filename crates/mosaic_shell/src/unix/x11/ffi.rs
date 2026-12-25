@@ -394,6 +394,7 @@ library! {
         fn XMaxRequestSize(*mut Display) -> c_long;
         fn XSetErrorHandler(Option<XErrorHandler>) -> Option<XErrorHandler>;
         fn XInternAtoms(*mut Display, *const *const c_char, c_int, Bool, *mut Atom) -> c_int;
+        fn XGetAtomNames(*mut Display, *mut Atom, c_int, *mut *mut c_char) -> c_int;
         fn XMatchVisualInfo(*mut Display, c_int, c_int, c_int, *mut XVisualInfo) -> c_int;
         fn XCreateColormap(*mut Display, Window, *mut Visual, c_int) -> Colormap;
         fn XCreateWindow(*mut Display, Window, c_int, c_int, c_uint, c_uint, c_uint, c_int, c_uint, *mut Visual, c_ulong, *mut XSetWindowAttributes) -> Window;

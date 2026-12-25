@@ -18,11 +18,13 @@ mod touch;
 mod window;
 
 use std::ptr::NonNull;
+use std::rc::Rc;
 
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
 };
 
+use super::exchange::{Copied, Done, TypesDone};
 use super::{Canvas, Common, Desktop, Place, Settings, event_time, now};
 use crate::app::App;
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
@@ -519,6 +521,18 @@ impl Desktop for Wayland {
         self.blocked = !self.c.flush();
         let now = now();
         self.c.has_events() || self.ready(now).is_some()
+    }
+
+    fn copy(&mut self, what: Rc<dyn Copied>) {
+        self.write(Place::Clipboard, what);
+    }
+
+    fn read_types(&mut self, done: TypesDone) {
+        self.read_clipboard_types(done);
+    }
+
+    fn read_as(&mut self, names: Vec<String>, done: Done) {
+        self.read_clipboard_as(names, done);
     }
 
     fn transfers(&self) -> Vec<libc::pollfd> {

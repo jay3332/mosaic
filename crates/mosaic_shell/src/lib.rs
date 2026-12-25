@@ -38,6 +38,7 @@ mod app;
     any(windows, target_os = "macos", target_os = "ios", target_os = "android")
 ))]
 mod assist;
+mod clipboard;
 mod event;
 #[cfg(any(target_vendor = "apple", target_os = "android", test))]
 mod field;
@@ -68,6 +69,7 @@ mod platform;
 mod platform;
 
 pub use app::{App, PixelFormat, Shift, Target};
+pub use clipboard::{Content, Form, Offer};
 pub use event::{
     Appearance, Button, Buttons, Drop, Event, Ime, Key, Notice, NotificationEvent, Pointer,
     PointerKind, PointerPhase, RequestId, Wheel, WheelPhase, WheelUnit, WindowState,

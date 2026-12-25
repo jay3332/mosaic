@@ -6,16 +6,9 @@ use std::rc::Rc;
 use super::ffi::{Arg, Connection, Incoming, Interface, Proxy};
 use super::protocol::*;
 use super::window::text as c_text;
-use crate::platform::now;
+use crate::platform::exchange::Copied;
+use crate::platform::{MARK, now};
 
-/// Names for text, the best first. Some programs write them in capitals.
-const TEXT: [&str; 5] = [
-    "text/plain;charset=utf-8",
-    "UTF8_STRING",
-    "text/plain",
-    "TEXT",
-    "STRING",
-];
 /// How long the program lives on when it ends just after copying, so that a clipboard manager gets it, in milliseconds.
 const LINGER: f64 = 500.0;
 
@@ -74,7 +67,7 @@ struct Offer {
 /// What we have copied.
 pub(super) struct Copy {
     pub(super) source: Proxy,
-    pub(super) text: Rc<str>,
+    pub(super) what: Rc<dyn Copied>,
     /// A name among its types that no other copy has.
     mark: String,
     /// Comes when the server has taken or refused it.
@@ -94,7 +87,7 @@ pub(super) struct Board {
     pub(super) selection: Option<Proxy>,
     pub(super) copy: Option<Copy>,
     /// The server only takes it as the answer to a key or a button, and there was none yet.
-    pub(super) waiting: Option<Rc<str>>,
+    pub(super) waiting: Option<Rc<dyn Copied>>,
     /// Until when somebody may want what we copied.
     pub(super) wanted: f64,
 }
@@ -145,11 +138,17 @@ impl Board {
         known.map_or(&[], |o| &o.types)
     }
 
-    /// The best name for text that is offered.
-    pub(super) fn text_type(&self, offer: Option<Proxy>) -> Option<&str> {
+    /// The first of these names that is offered: its place, and how it is written there.
+    pub(super) fn find(
+        &self,
+        offer: Option<Proxy>,
+        names: impl IntoIterator<Item = impl AsRef<str>>,
+    ) -> Option<(usize, &str)> {
         let types = self.types(offer);
-        let offered = |t: &str| types.iter().find(|o| o.eq_ignore_ascii_case(t));
-        TEXT.into_iter().find_map(offered).map(String::as_str)
+        names.into_iter().enumerate().find_map(|(i, name)| {
+            let same = |t: &&String| t.eq_ignore_ascii_case(name.as_ref());
+            types.iter().find(same).map(|t| (i, &**t))
+        })
     }
 
     /// Destroys an offer, unless something is still read from it.
@@ -159,31 +158,30 @@ impl Board {
         }
     }
 
-    /// The text there, if it is ours. The server doesn't say so when it refuses a copy, because somebody has copied something else after our last
+    /// What is there, if it is ours. The server doesn't say so when it refuses a copy, because somebody has copied something else after our last
     /// key or button.
-    pub(super) fn own_text(&self) -> Option<&Rc<str>> {
+    pub(super) fn own(&self) -> Option<&Rc<dyn Copied>> {
         let copied = self
             .copy
             .as_ref()
             .filter(|copy| !copy.settled || self.types(self.selection).contains(&copy.mark));
-        self.waiting.as_ref().or(copied.map(|copy| &copy.text))
+        self.waiting.as_ref().or(copied.map(|copy| &copy.what))
     }
 
-    /// Offers text. `serial` is that of the last key or button.
-    pub(super) fn write(&mut self, c: &Connection, text: &str, serial: u32) {
+    /// Offers something of ours. `serial` is that of the last key or button.
+    pub(super) fn write(&mut self, c: &Connection, what: Rc<dyn Copied>, serial: u32) {
         let (Some(manager), Some(device)) = (self.manager, self.device) else {
             return;
         };
-        let text: Rc<str> = text.into();
         if serial == 0 {
-            self.waiting = Some(text);
+            self.waiting = Some(what);
             return;
         }
         self.waiting = None;
         let m = self.messages;
         let source = c.create(manager, m.create_source, m.source, &[Arg::New]);
-        let mark = format!("application/x-mosaic-copy-{:x}", now().to_bits());
-        for kind in TEXT.into_iter().chain([&*mark]) {
+        let mark = format!("{MARK}{:x}", now().to_bits());
+        for kind in what.types().into_iter().chain([&*mark]) {
             c.call(source, m.offer, &[Arg::Text(&c_text(kind))]);
         }
         let args = [Arg::Object(source), Arg::Uint(serial)];
@@ -192,7 +190,7 @@ impl Board {
         self.drop_copy(c);
         self.copy = Some(Copy {
             source,
-            text,
+            what,
             mark,
             asked: Some(c.sync()),
             settled: false,

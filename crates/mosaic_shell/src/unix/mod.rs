@@ -5,6 +5,8 @@
 
 mod bus;
 mod dl;
+mod exchange;
+mod forms;
 mod locale;
 mod memory;
 mod notes;
@@ -35,6 +37,8 @@ use crate::event::{Appearance, Event, Notice, RequestId};
 use crate::geometry::Damage;
 use crate::options::{Notification, Options, WindowId};
 use crate::shell::{Backend, Error, Shell};
+use exchange::{Copied, Done, TypesDone};
+pub(crate) use forms::{clipboard_forms, offer_clipboard, read_clipboard_as};
 use memory::Memory;
 use notes::Notes;
 use portal::Portal;
@@ -76,6 +80,9 @@ fn restore_time(low: u32, now: f64) -> f64 {
         now
     }
 }
+
+/// What the name of a type begins with that says that a copy is ours.
+const MARK: &str = "application/x-mosaic-copy-";
 
 /// Where text is pasted from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -271,9 +278,9 @@ impl Common {
             .chain(self.notes.as_deref().map(|n| n as &dyn Service))
     }
 
-    /// Gets files that were dropped as keys.
-    fn retrieve(&mut self, dropped: &mut Vec<portal::Keyed>) {
-        for files in dropped.drain(..) {
+    /// Gets files that came as keys.
+    fn retrieve(&mut self, keyed: &mut Vec<exchange::Keyed>) {
+        for files in keyed.drain(..) {
             self.portal.retrieve_files(files, &mut self.queue);
         }
     }
@@ -342,6 +349,15 @@ pub(crate) trait Desktop: Backend {
 
     /// Sends what was requested. True when events are already waiting in memory, so that `poll` wouldn't notice them.
     fn flush(&mut self) -> bool;
+
+    /// Puts something of ours on the clipboard.
+    fn copy(&mut self, what: Rc<dyn Copied>);
+
+    /// Asks which types are on the clipboard.
+    fn read_types(&mut self, done: TypesDone);
+
+    /// Asks for the first of these types that is on the clipboard.
+    fn read_as(&mut self, names: Vec<String>, done: Done);
 
     /// Pipes to other programs that text goes through.
     fn transfers(&self) -> Vec<libc::pollfd> {

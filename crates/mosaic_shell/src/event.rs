@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use crate::clipboard::{Content, Form};
 use crate::geometry::{Metrics, Point};
 use crate::key::{Modifiers, NamedKey, Physical};
 
@@ -267,6 +268,11 @@ pub enum Notice {
     /// The answer to [`Shell::read_clipboard`](crate::Shell::read_clipboard) or
     /// [`Shell::read_primary_selection`](crate::Shell::read_primary_selection): text, or none when there is none.
     Clipboard(RequestId, Option<String>),
+    /// The answer to [`Shell::clipboard_forms`](crate::Shell::clipboard_forms): the forms that are there, none when the clipboard is empty.
+    ClipboardForms(RequestId, Vec<Form>),
+    /// The answer to [`Shell::read_clipboard_as`](crate::Shell::read_clipboard_as). None when it isn't there in this form any more, or when the other
+    /// program hasn't given it. It comes from another program, so it may be anything: a picture that is broken, or HTML that wants to do harm.
+    ClipboardContent(RequestId, Option<Content>),
     /// The answer to [`Shell::open_dialog`](crate::Shell::open_dialog): empty when it was cancelled.
     Dialog(RequestId, Vec<PathBuf>),
     /// Something happened to the notification with this number, from [`Shell::show_notification`](crate::Shell::show_notification).

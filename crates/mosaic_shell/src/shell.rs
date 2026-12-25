@@ -5,6 +5,7 @@ use std::fmt;
 use mosaic_abi::Address;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+use crate::clipboard::{Form, Offer};
 #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
 use crate::event::Notice;
 use crate::event::{Appearance, RequestId, WindowState};
@@ -262,6 +263,45 @@ impl Shell {
     /// Puts text on the clipboard.
     pub fn write_clipboard(&mut self, text: &str) {
         self.backend.write_clipboard(text);
+    }
+
+    /// Puts something on the clipboard in several forms at once, the best first. Each program takes the one that it can use, so text is usually one of
+    /// them. What is large can be made when somebody wants it: see [`Offer::later`]. An empty list does nothing.
+    ///
+    /// ```
+    /// use mosaic_shell::{Content, Form, Offer, Shell};
+    ///
+    /// fn copy(cx: &mut Shell, cells: Vec<String>, draw: fn(&[String]) -> Vec<u8>) {
+    ///     cx.offer_clipboard(vec![
+    ///         Content::Html(format!("<td>{}</td>", cells.join("</td><td>"))).into(),
+    ///         Content::Text(cells.join("\t")).into(),
+    ///         Offer::later(Form::Png, move || Some(Content::Png(draw(&cells)))),
+    ///     ]);
+    /// }
+    /// ```
+    ///
+    /// On Android, forms other than text and HTML need an entry in the manifest of the program, which the README of this crate has.
+    pub fn offer_clipboard(&mut self, mut offers: Vec<Offer>) {
+        offers.retain(|offer| offer.form.is_usable());
+        if !offers.is_empty() {
+            platform::offer_clipboard(&mut *self.backend, offers);
+        }
+    }
+
+    /// Asks in which forms something is on the clipboard, the best first. The answer is [`Notice::ClipboardForms`](crate::Notice::ClipboardForms). This
+    /// doesn't read what is there, so phones show nothing to the user.
+    pub fn clipboard_forms(&mut self) -> RequestId {
+        let request = self.request();
+        platform::clipboard_forms(&mut *self.backend, request);
+        request
+    }
+
+    /// Asks for what is on the clipboard in this form. It arrives as [`Notice::ClipboardContent`](crate::Notice::ClipboardContent), at the latest when
+    /// the patience with the other program ends. Phones tell the user that the program reads it, or ask first, so do this only when the user pastes.
+    pub fn read_clipboard_as(&mut self, form: Form) -> RequestId {
+        let request = self.request();
+        platform::read_clipboard_as(&mut *self.backend, request, form);
+        request
     }
 
     /// Asks for the text that was selected last, in this program or another one: what the middle button of the mouse pastes on Linux, for programs

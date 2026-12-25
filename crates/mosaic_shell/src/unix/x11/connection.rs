@@ -5,6 +5,7 @@ use std::ffi::{CStr, CString, c_char, c_int, c_long, c_uchar, c_ulong, c_void};
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use super::ffi::*;
+use crate::clipboard::MAX_BYTES;
 use crate::platform::dl::missing;
 use crate::shell::Error;
 
@@ -298,7 +299,7 @@ impl Connection {
                 (self.x.XFree)(data.cast());
                 offset += (items as usize * format as usize / 32) as c_long;
             }
-            if left == 0 || self.is_broken() {
+            if left == 0 || out.len() > MAX_BYTES || self.is_broken() {
                 return (kind, out);
             }
         }
@@ -309,6 +310,46 @@ impl Connection {
         let (_, bytes) = self.property(window, name, false);
         let (longs, _) = bytes.as_chunks::<{ size_of::<c_ulong>() }>();
         longs.iter().map(|b| c_ulong::from_ne_bytes(*b)).collect()
+    }
+
+    /// The numbers of these names.
+    pub(super) fn atoms(&self, names: &[impl AsRef<str>]) -> Vec<Atom> {
+        let names = names.iter().map(|name| CString::new(name.as_ref()));
+        let names: Vec<_> = names.map(Result::unwrap_or_default).collect();
+        let pointers: Vec<_> = names.iter().map(|name| name.as_ptr()).collect();
+        let mut atoms = vec![0; names.len()];
+        let count = names.len() as c_int;
+        // SAFETY: both arrays have as many entries as passed, and the names are C strings.
+        unsafe {
+            (self.x.XInternAtoms)(
+                self.display,
+                pointers.as_ptr(),
+                count,
+                0,
+                atoms.as_mut_ptr(),
+            );
+        }
+        atoms
+    }
+
+    /// The names of these numbers. What isn't one has none.
+    pub(super) fn atom_names(&self, atoms: &[Atom]) -> Vec<String> {
+        let mut atoms: Vec<_> = atoms.iter().copied().filter(|&a| a != 0).collect();
+        let mut names = vec![std::ptr::null_mut(); atoms.len()];
+        // SAFETY: both arrays have as many entries as passed. The names are C strings that are ours, or null for numbers that the server doesn't know,
+        // whose error is ignored.
+        unsafe {
+            let count = atoms.len() as c_int;
+            (self.x.XGetAtomNames)(self.display, atoms.as_mut_ptr(), count, names.as_mut_ptr());
+            let names = names.into_iter().filter(|name| !name.is_null());
+            names
+                .map(|name| {
+                    let text = CStr::from_ptr(name).to_string_lossy().into_owned();
+                    (self.x.XFree)(name.cast());
+                    text
+                })
+                .collect()
+        }
     }
 
     /// Sends a client message with 32 bit items.
