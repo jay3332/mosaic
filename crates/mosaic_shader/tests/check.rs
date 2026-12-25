@@ -403,6 +403,12 @@ fn what_is_exact_with_cuda_stays_so_when_optimized() {
         calls.push(module.text.matches("_sqrt(").count());
     }
     assert!(calls.contains(&0), "`sqrt` is a call everywhere: {calls:?}");
+    let (program, mut cases) = common::cases();
+    let before: Vec<_> = cases.iter().map(|case| case.exact_with_cuda).collect();
+    common::optimized(program, &mut cases);
+    for (case, was_exact) in cases.iter().zip(before) {
+        assert!(case.exact_with_cuda || !was_exact, "{} isn't", case.name);
+    }
 }
 
 /// On the processor, the exponent of `float32.pow` has 64 bits, and the function for CUDA takes all of them. Angles are those of the card there.

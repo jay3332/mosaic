@@ -1,6 +1,6 @@
 # Kernels through CUDA
-Status: ready
-Updated: 2026-12-25 14:35 UTC
+Status: working
+Updated: 2026-12-25 14:53 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 
 ## Done
@@ -100,10 +100,13 @@ nothing else.
 On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux: `machine-8.md` on the branch `local/machine-8`. NVRTC 12.8 makes PTX for
 `compute_52`, which is what it does if nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
 
+All of this was before `local/nvidia` was taken in at 14:52 UTC, with the shared branch and the comparisons of `local/nvidia-negations`. That state is being
+built.
+
 | What | What came out |
 | --- | --- |
 | `MOSAIC_CLANG=…/clang++ cargo test -p mosaic_shader`, 13:12 UTC | All tests pass. With each of the three compilers 67,600 runs with random arguments, and 397,669 at the edges |
-| `MOSAIC_NVCC=/none cargo test -p mosaic_shader`, 14:32 UTC, and clippy, after the last change to `src/exact.rs` | Passes. `tests/processor.rs` is still running |
+| `MOSAIC_NVCC=/none cargo test -p mosaic_shader`, 14:50 UTC, and clippy, after the last change to `src/exact.rs` | Passes: 36 tests, 8 of them on the card |
 | `MOSAIC_NVRTC=…/libnvrtc.so.13` with `--test cuda`, and so on | 8 passed with NVRTC 11.7, 12.0, 13.0 and 13.5 |
 | `MOSAIC_CASES=20000 MOSAIC_SEED=77` with `--test cuda functions_do` | Passes: 3,380,000 runs, only with NVRTC |
 | `MOSAIC_SEED=9000 MOSAIC_SEEDS=60 MOSAIC_CASES=400` with `--test cuda random`, and 20000, 80 and 300 | Passes: 2,880,000 runs of random functions, only with NVRTC |
@@ -117,9 +120,7 @@ it looks for a second library there. Not tried: other cards, older drivers, Wind
 
 ## What comes next
 - `mosaic_compute` can't run `Kernel::cuda` yet. `tests/common/cuda.rs` has all that is needed to load and start one, with the functions of the driver.
-- `local/nvidia-negations` and `local/nvidia-rounds` change the same places in this crate as this branch. In `needed` in `library.rs`, both conditions
-  belong together: what a language has in `SPECIAL`, and what is in `cuda.txt`. In `translate_for`, `is_cuda` has to be set wherever a `Lower` is made.
-- When the optimizer leaves `sin`, `exp` and `pow` alone, as on the shared branch, all of `cases.mos` can be run on the card after the optimizer as well.
+- `local/nvidia-rounds` changes the same places in this crate as this branch. In `translate_for`, `is_cuda` has to be set wherever a `Lower` is made.
 
 ## Questions
 None. What I would like somebody to decide is under *For others*.
@@ -130,11 +131,12 @@ None. What I would like somebody to decide is under *For others*.
   arguments in a billion". `src/math.rs` in `mosaic_ir` does the same, and so does `mo_wide_turns` in `cuda.txt`, on purpose: whoever corrects one corrects
   all three.
 - **`docs/design/gpu.md`, line 45** says that `sin`, `pow` and the like are the graphics card's. With CUDA that isn't so any more for `float32`.
-- **Counting rounds costs up to half of a tight loop.** `local/nvidia-rounds` is changing how that is done. `repeat` in `lower/stmt.rs` counts each round
-  by itself. Results are the same if an innermost loop takes all of its rounds when it begins: it runs to `last`, which is its end or as far as rounds are left, and stops with `TooLong` after that if `last` isn't the end.
-  At `break` and `return` it gives back what it didn't run. A loop around others has to go on counting each round, or a `return` in it could come too late for
-  them. I changed texts for CUDA by hand to measure that: loops of 7 to 31 rounds in another loop take 0.46 to 0.69 of the time, one long loop that only adds 0.6,
-  the kernel for blurring in `whole.mos` 0.88 to 0.98, and loops of 0 to 3 rounds as long as before.
+- **Counting rounds costs up to half of a tight loop.** `local/nvidia-rounds` is changing how that is done. `repeat` in `lower/stmt.rs` counts each round by
+  itself. Results are the same if an innermost loop takes all of its rounds when it begins: it runs to `last`, which is its end or as far as rounds are left,
+  and stops with `TooLong` after that if `last` isn't the end. At `break` and `return` it gives back what it didn't run. A loop around others has to go on
+  counting each round, or a `return` in it could come too late for them. I changed texts for CUDA by hand to measure that: loops of 7 to 31 rounds in another
+  loop take 0.46 to 0.69 of the time, one long loop that only adds 0.6, the kernel for blurring in `whole.mos` 0.88 to 0.98, and loops of 0 to 3 rounds as
+  long as before.
 - **A sum that is checked by one comparison**, `(r < a) != (b < 0)`, and `/` and `%` without the ways around Metal's compiler may be faster in the other languages
   as well: `mo_add_int`, `mo_quotient` and `mo_left` in `cuda.txt`. Only measured with CUDA.
 - **The language has no fused multiply-add.** All of `-fmad=false` is a price for that: a polynomial takes 1.6 times as long. A function `float32.multiply_add`
@@ -144,7 +146,7 @@ None. What I would like somebody to decide is under *For others*.
   the exponent of `float32.pow`. Every sum, product and quotient of constants could ask it too, and that costs nothing when a program runs. Of ten such
   functions that I tried, six gave other bits. `is_exact_with_cuda` doesn't take them for exact.
 - The quick ways with pairs of 32 bits in `cuda.txt` would work with Metal too, but where they aren't sure they need 64 bits, which Metal doesn't have.
-- **`intrinsics::ON_CARDS` in `mosaic_ir`**, which is on the shared branch, has the functions that the optimizer leaves to shaders. With CUDA, `float.asin`,
+- **`intrinsics::ON_CARDS` in `mosaic_ir`** has the functions that the optimizer leaves to shaders. With CUDA, `float.asin`,
   `acos`, `atan` and `atan2` are such functions as well: `NATIVE_CUDA` in `lower/call.rs`. If the optimizer puts one of them into a kernel, the kernel computes
   it like `math.mos`, with 32 bits. That isn't wrong, but `asin` takes 9 times as long.
 - `small_near_vectors` and `small_near_mixed` in `tests/cases.mos` failed for every language with `MOSAIC_CASES=20000`, because the test measured in units of the

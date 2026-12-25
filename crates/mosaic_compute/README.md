@@ -45,9 +45,10 @@ program has returned: `poll` and `poll_read` do.
 
 `cargo run --release -p mosaic_compute --example speed` runs four kernels on the processor and on the card in turns, compares the results, and says what the
 crate chooses. Middle values of ten runs in milliseconds: the processor; the card, with sending the lists and reading the result; the card, if the lists are
-there and the result stays. OpenGL, an RTX PRO 6000 Blackwell Max-Q (driver 580.159.04) and a Xeon w5-2465X, 25 December 2026. The program had 12 threads of
-low priority and at most a third of the card. In one run the card was awake all the time (2,272 MHz, PCIe 5.0). In the other one it slept most of the time, as
-cards do that have little to do (675 MHz in the middle, PCIe 1.0):
+there and the result stays. OpenGL, an RTX PRO 6000 Blackwell Max-Q (driver 580.159.04) and a Xeon w5-2465X, 25 December 2026. The program had 12 threads of low
+priority and at most a third of the card. Mosaic was at `d80be639`: since then pieces of work on the card are shorter, and jobs with a million items or more
+that are sent and read take about two thirds of these times. In one run the card was awake all the time (2,272 MHz, PCIe 5.0). In the other one it slept most of
+the time, as cards do that have little to do (675 MHz in the middle, PCIe 1.0):
 
 | Kernel, and the card | 1,000 items | 10,000 items | 100,000 items | 1,000,000 items | 10,000,000 items |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -73,10 +74,14 @@ For so many items the card is faster, if the lists are sent and the result is re
   computing there: 20 µs, or 30 if the card sleeps.
 - Sending a word takes 0.2 to 0.6 ns, and reading one 0.6. If the card sleeps, that is 1.5 to 3.3 and 1.7. After 17 ms without work, as between two pictures,
   the first answer takes 0.2 to 0.6 ms. Reading 10 million words takes 5.5 ns for each, mostly for memory that is new to the program.
-- **What the crate chooses** takes at most 2.2 times as long as the best in all of these runs, also for a kernel that the card has never run. A test of `costs.rs`
-  watches that. But if the lists are here and the processor needs less than 0.2 ms, the crate doesn't ask. With an awake card, sending such a kernel would be up to
-  3.9 times faster. Short lists that are only on the card are computed there, for the first time as soon as one run saves 25 µs.
-- The first run of a kernel on a card takes 2 to 3 ms if the driver has kept it, and 7 to 31 if not (`speed start`), on the thread that asks.
+- **What the crate chooses** takes at most 2.2 times as long as the best in all of these runs, if it knows what a kernel costs. A test of `costs.rs` watches that.
+  But it learns the costs while the kernel runs, and a pause of the system at the wrong moment makes one too high. In one of the three runs that sent one addition
+  to the card from 2,000 items on, where it took 0.044 ms instead of 0.0029. Results stay right, only the place is wrong.
+- If the lists are here and the processor needs less than 0.2 ms, the crate doesn't ask. With an awake card, sending such a kernel would be up to 3.9 times faster.
+  A kernel whose lists never take longer than about 0.65 ms isn't measured, and always runs on one thread. Short lists that are only on the card are computed
+  there, for the first time as soon as one run saves 25 µs.
+- The first run of a kernel on a card takes 2 to 3 ms if the driver has kept it, and 7 to 31 if not (`speed start`), on the thread that asks. The crate doesn't count
+  that when it chooses, so a kernel that runs only a few times can be slower with a card.
 
 ## Size
 

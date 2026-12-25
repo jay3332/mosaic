@@ -19,7 +19,7 @@ use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{FuncBody, FuncId, IntTy, Kernel, Program, Verify};
+use mosaic_ir::{FuncBody, FuncId, IntTy, Kernel, Optimize, Program, Verify};
 use mosaic_shader::{Language, Module, Stop, Type, is_exact_with_cuda, translate};
 
 /// xorshift64*
@@ -412,6 +412,20 @@ pub fn cases() -> (Program, Vec<Case>) {
     let (program, names) = source();
     let names: Vec<_> = names.iter().map(String::as_str).collect();
     with_arguments(program, &names)
+}
+
+/// What the optimizer leaves of a program with these functions, which is what release builds make shaders of. What they give stays the same.
+pub fn optimized(program: Program, cases: &mut [Case]) -> Program {
+    let options = OptOptions {
+        keep_unused: true,
+        ..OptOptions::release(Optimize::Balanced)
+    };
+    let program = opt(program, &options);
+    for case in cases {
+        case.func = find(&program, &case.name);
+        case.exact_with_cuda = is_exact_with_cuda(&program, case.func);
+    }
+    program
 }
 
 /// Chooses arguments, as words and as values, for parameters of these types. It is told whether numbers have to be small.
