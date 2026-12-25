@@ -195,10 +195,26 @@ impl Diagnostic {
 pub fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let mut limit = (name.chars().count() / 3).max(1);
     let wanted: Vec<char> = name.to_lowercase().chars().collect();
+    let wanted_kinds = kinds(name);
     let mut letters = Vec::new();
     let mut rows = Default::default();
     let mut best: Option<(usize, &str)> = None;
     for candidate in candidates {
+        // One that comes later in the alphabet has to be closer than the best so far.
+        let limit_here = match best {
+            Some((distance, best)) if candidate > best => match distance.checked_sub(1) {
+                Some(less) => less,
+                None => continue,
+            },
+            _ => limit,
+        };
+        if let (Some(a), Some(b)) = (wanted_kinds, kinds(candidate)) {
+            // Every step takes away at most one letter and brings at most one.
+            let is_far = |from: u64, to: u64| (from & !to).count_ones() as usize > limit_here;
+            if name.len().abs_diff(candidate.len()) > limit_here || is_far(a, b) || is_far(b, a) {
+                continue;
+            }
+        }
         if candidate == name {
             continue;
         }
@@ -208,7 +224,7 @@ pub fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
         } else {
             letters.extend(candidate.to_lowercase().chars());
         }
-        if let Some(distance) = distance(&wanted, &letters, limit, &mut rows)
+        if let Some(distance) = distance(&wanted, &letters, limit_here, &mut rows)
             && best.is_none_or(|best| (distance, candidate) < best)
         {
             best = Some((distance, candidate));
@@ -216,6 +232,14 @@ pub fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
         }
     }
     best.map(|(_, name)| name)
+}
+
+/// Which letters, digits and signs a name has, as one bit for each, or for a few that share it. Lower and upper case are the same.
+/// Nothing for names with other letters, whose lower case can be longer.
+fn kinds(name: &str) -> Option<u64> {
+    let bit = |byte: u8| 1 << (byte & 31 | if byte < 64 { 32 } else { 0 });
+    let all = |kinds: u64, byte: u8| byte.is_ascii().then(|| kinds | bit(byte));
+    name.bytes().try_fold(0, all)
 }
 
 /// Edit distance counting a swap of neighbors as one step, if it is at most `limit`. `rows` is room to work in.
@@ -266,6 +290,33 @@ mod tests {
         // Of two that are as close, the first by the alphabet, in any order.
         assert_eq!(closest("lina", ["lisa", "line"]), Some("line"));
         assert_eq!(closest("lina", ["line", "lisa"]), Some("line"));
+    }
+
+    /// Leaving out candidates must not change what is found.
+    #[test]
+    fn the_closest_of_all() {
+        let parts = ["", "a", "A", "b", "_", "1", "9", "ß", "İ", "ab", "ba"];
+        let names: Vec<String> = parts
+            .iter()
+            .flat_map(|a| parts.map(|b| format!("{a}{b}")))
+            .flat_map(|name| [format!("{name}cd"), name])
+            .collect();
+        let letters = |name: &str| name.to_lowercase().chars().collect::<Vec<char>>();
+        for name in &names {
+            let limit = (name.chars().count() / 3).max(1);
+            let compared = names.iter().filter(|other| *other != name).map(|other| {
+                let found = distance(
+                    &letters(name),
+                    &letters(other),
+                    limit,
+                    &mut Default::default(),
+                );
+                (found, other.as_str())
+            });
+            let first = compared.filter(|(found, _)| found.is_some()).min();
+            let found = closest(name, names.iter().map(String::as_str));
+            assert_eq!(found, first.map(|(_, other)| other), "for {name}");
+        }
     }
 
     /// Stopping early must not change what is found.

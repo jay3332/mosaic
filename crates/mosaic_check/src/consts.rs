@@ -333,7 +333,7 @@ impl<'a> Checker<'a> {
         if own.is_empty() && proofs.is_empty() {
             return;
         }
-        let mut found = Vec::new();
+        let (mut found, mut slow) = (Vec::new(), Vec::new());
         let mut is_generic = false;
         let mut evaluator = Evaluator::new(&self.program, STEPS);
         let everything = !proofs.is_empty();
@@ -344,9 +344,16 @@ impl<'a> Checker<'a> {
         let roots: Vec<GlobalId> = if everything { all.collect() } else { own };
         for (id, outcome) in evaluator.globals(roots) {
             is_generic |= outcome == Outcome::Generic;
-            if let Outcome::Stops(places, why) = outcome {
-                let value = &self.program.globals[id];
-                found.push(self.stops(value.name, value.value.expr.span, &places, &why));
+            let value = &self.program.globals[id];
+            let span = value.value.expr.span;
+            match outcome {
+                Outcome::Stops(places, why) => {
+                    found.push(self.stops(value.name, span, &places, &why));
+                }
+                Outcome::TooMuch if !self.project.is_std(span.file) => {
+                    slow.push(too_much(value.name, span));
+                }
+                _ => {}
             }
         }
         for proof in proofs {
@@ -370,30 +377,34 @@ impl<'a> Checker<'a> {
         drop(evaluator);
         let is_right = found.is_empty() && !self.diagnostics.iter().any(Diagnostic::is_error);
         if is_generic && is_right {
+            // All of them again, with those that were too much work.
             found = self.evaluate_generic();
+        } else {
+            found.append(&mut slow);
         }
         self.diagnostics.extend(found);
     }
 
     /// The same for constants that call functions of traits, which are known when all type arguments are put in.
     fn evaluate_generic(&self) -> Vec<Diagnostic> {
-        let options = mosaic_ir::mono::MonoOptions {
-            keep_all: true,
-            ..Default::default()
-        };
-        // A program that this can't handle has a mistake that is reported elsewhere.
-        let Ok(program) = mosaic_ir::mono::mono_with(self.program.clone(), &options) else {
-            return Vec::new();
+        let program = match self.specialized() {
+            Ok(program) => program,
+            Err(problem) => return vec![*problem],
         };
         let mut found = Vec::new();
         let mut evaluator = Evaluator::new(&program, STEPS);
         for (id, outcome) in evaluator.globals(program.globals.indices()) {
             let value = &program.globals[id];
             let span = value.value.expr.span;
-            if let Outcome::Stops(places, why) = outcome
-                && !self.project.is_std(span.file)
-            {
-                found.push(self.stops(value.name, span, &places, &why));
+            if self.project.is_std(span.file) {
+                continue;
+            }
+            match outcome {
+                Outcome::Stops(places, why) => {
+                    found.push(self.stops(value.name, span, &places, &why));
+                }
+                Outcome::TooMuch => found.push(too_much(value.name, span)),
+                _ => {}
             }
         }
         found
@@ -433,4 +444,18 @@ impl<'a> Checker<'a> {
         }
         diagnostic
     }
+}
+
+/// The warning for a constant that takes too long.
+fn too_much(name: Symbol, value: Span) -> Diagnostic {
+    let diagnostic = Diagnostic::warning(
+        "const.too_much",
+        value,
+        format!(
+            "the constant `{name}` is too much work to compute before the program runs, so it is computed when it is first used"
+        ),
+    );
+    diagnostic.note(format!(
+        "up to {STEPS_SHOWN} calls and rounds of loops are tried at every check"
+    ))
 }

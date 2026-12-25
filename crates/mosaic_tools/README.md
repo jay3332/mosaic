@@ -24,7 +24,8 @@ std::process::exit(report.exit().code().into());
 | `style` | Colors and widths of terminals, wrapping, tables |
 | `files` | Finding modules, writing files in one step without losing links or permissions |
 | `watch` | Waiting for changes |
-| `stage` | `Stage`: a component or a whole app that runs without a window, for everything that shows or uses a program |
+| `stage` | `Stage`: a component or a whole app that runs without a window, and what `tree`, `render`, `try` and `state` say about one or about a program that is running |
+| `live` | What a program that the interpreter runs answers to tools, and finding the program that somebody means |
 | `test` | Running the `test` blocks of a package, and saying what a failed one has seen |
 | `prove` | What `spec` blocks and kernels say, and whether that is so |
 | `fix` | Making the fixes that are certain, until none is left |
@@ -50,7 +51,7 @@ Files of packages from repositories are never changed. `FixReport::limit` says h
 **Watching** compares times and sizes of files a few times per second. That works on every system, in containers and on network folders. A
 change counts when nothing else has changed for a moment, so saving many files at once gives one answer.
 
-**Running.** `run::in_terminal` shows a program with `mosaic_tui`: its `terminal_theme`, or `terminal_dark_theme` in a dark terminal, and the color of its
+**Running.** `mosaic_preview` shows a program in a terminal with `mosaic_tui`: its `terminal_theme`, or `terminal_dark_theme` in a dark terminal, and the color of its
 surface behind everything. When a file changes and the program can still be checked, it goes on with the state that it has. Otherwise it stays as it
 is, under a sheet with the first problem, which Escape closes. What a program prints is shown after it has ended, since the screen is in use. Its data
 is in a folder of its own, or in that of `MOSAIC_DATA`.
@@ -63,6 +64,11 @@ as an argument of its own type or after a value, because a word alone also stand
 checked that the program uses. The workspace keeps the checked program, so another component, size or theme takes only what it takes to start.
 Files with errors are left out if nothing that is shown needs them. Clocks, chance and made-up values are the same every time, and nothing
 reaches the network or files.
+
+**One interface.** Everything that looks at a program or uses it asks a `mosaic_live::Program`: a `Stage` here, or a connection to a program that is
+running. The program finds views by their names and gives them numbers, and says what is on the window at one moment. Which view is meant, why
+something can't be done and what is different is found out here, so it is the same for both. In the tests of the stage, a program is asked through
+the words as they are sent too, which shows that nothing gets lost.
 
 **Trees** say of the library's components only what people can read or use: a text field is one line, not the five views that it is made of. The
 same views in a row are one line too. What the program makes itself is always there.

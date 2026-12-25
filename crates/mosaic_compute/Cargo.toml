@@ -7,6 +7,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Graphics cards without a window on Linux, Windows and Android.
+vulkan = ["dep:mosaic_vulkan"]
+
+# Browsers have no Vulkan.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+mosaic_vulkan = { path = "../mosaic_vulkan", optional = true }
+
 # The versions of `mosaic_gpu`, so that they aren't there twice.
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2 = { version = "0.5", features = ["relax-sign-encoding"] }
@@ -28,11 +36,15 @@ objc2-metal = { version = "0.2", features = [
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 mosaic_base.workspace = true
 mosaic_check.workspace = true
+# All cards that there are.
+mosaic_compute = { path = ".", features = ["vulkan"] }
 mosaic_gpu = { path = "../mosaic_gpu" }
 mosaic_interp = { path = "../mosaic_interp" }
 mosaic_ir.workspace = true
 mosaic_paint.workspace = true
 mosaic_shader = { path = "../mosaic_shader" }
+mosaic_spirv = { path = "../mosaic_spirv" }
+mosaic_vulkan = { path = "../mosaic_vulkan", features = ["check"] }
 
 # The tests in a browser.
 [[example]]

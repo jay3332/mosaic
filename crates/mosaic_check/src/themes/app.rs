@@ -1,9 +1,9 @@
 //! The themes of the app, and which others the program uses.
 
-use mosaic_base::{Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::{Const, Expr, ExprKind, GlobalId, ThemeId};
-use mosaic_syntax::ast::{self, ItemKind};
+use mosaic_syntax::ast::{self, ItemKind, ThemeEntry};
 
 use crate::checker::Checker;
 use crate::consts::STEPS;
@@ -76,12 +76,25 @@ impl<'a> Checker<'a> {
         let light = setting("theme").map(|value| (value.span, self.theme_setting(id, value)));
         let dark = setting("dark_theme").and_then(|value| self.theme_setting(id, value));
         let terminal = setting("terminal_theme");
-        let terminal_dark = setting("terminal_dark_theme");
         let has_terminal = terminal.is_some()
-            || terminal_dark.is_some()
+            || setting("terminal_dark_theme").is_some()
             || ast.targets.iter().any(|t| t.name == "terminal");
         let terminal = terminal.and_then(|value| self.theme_setting(id, value));
+        let terminal_dark = setting("terminal_dark_theme");
         let terminal_dark = terminal_dark.and_then(|value| self.theme_setting(id, value));
+        let pairs = [
+            ("dark_theme", dark, light.and_then(|(_, theme)| theme)),
+            ("terminal_dark_theme", terminal_dark, terminal),
+        ];
+        for (name, dark, light) in pairs {
+            // The same theme for both is meant to be the same in the dark.
+            if let (Some(theme), Some(value)) = (dark, setting(name))
+                && dark != light
+                && !self.says_dark(theme)
+            {
+                self.light_as_dark(name, value.span, theme);
+            }
+        }
         let of_app = light.and_then(|(_, theme)| theme).unwrap_or(base);
         let dark = dark.or_else(|| self.says_dark(of_app).then_some(of_app));
         let terminal = match terminal {
@@ -116,6 +129,86 @@ impl<'a> Checker<'a> {
             info = &self.themes.infos[base];
         }
         false
+    }
+
+    /// Whether a theme is there for the dark, and has the light form of all that it doesn't set itself.
+    pub fn is_light_in_the_dark(&self, theme: ThemeId) -> bool {
+        self.themes.app.as_ref().is_some_and(|app| {
+            let is_dark = theme == app.dark && theme != app.light;
+            (is_dark || theme == app.terminal_dark && theme != app.terminal)
+                && !self.says_dark(theme)
+        })
+    }
+
+    /// Warns about such a theme.
+    fn light_as_dark(&mut self, setting: &str, place: Span, theme: ThemeId) {
+        let name = self.program.themes[theme].name;
+        let info = &self.themes.infos[theme];
+        let mut diagnostic = Diagnostic::warning(
+            "theme.not_dark",
+            place,
+            format!("nothing in `{name}` says that it is dark, so it is a light theme"),
+        )
+        .note(format!(
+            "`{setting}` is shown where dark colors are asked for, and `look.dark` decides which form the colors have that `{name}` doesn't set"
+        ));
+        let declared = info.item.map(|item| self.others[item].item);
+        if let Some(ast::Item {
+            kind: ItemKind::Theme(ast),
+            ..
+        }) = declared
+            && self.is_own_theme(theme)
+        {
+            let (at, text) = self.with_dark(ast);
+            diagnostic = diagnostic.label(ast.name.span, "declared here").fix(
+                FixStatus::Likely,
+                "say that it is dark",
+                at,
+                text,
+            );
+        }
+        self.report(diagnostic);
+    }
+
+    /// Where `dark = true` goes in a theme, and how it is written there.
+    fn with_dark(&self, theme: &ast::Theme) -> (Span, String) {
+        let file = theme.name.span.file;
+        let text = &self.project.sources.file(file).text;
+        let after = |at: u32, what: char| {
+            let found = text[at as usize..].find(what);
+            found.map_or(at, |found| at + found as u32 + 1)
+        };
+        // As the entry that it stands in front of: on a line of its own, or beside it.
+        let before = |from: u32, first: Option<u32>, new: &str| {
+            let inside = after(from, '{');
+            let space = first.and_then(|first| text.get(inside as usize..first as usize));
+            let space = space.filter(|space| space.trim().is_empty());
+            let new = match space {
+                Some(space) if space.contains('\n') => format!("{space}{new}"),
+                Some(_) => format!(" {new} "),
+                None => format!(" {new}"),
+            };
+            (Span::new(file, inside, inside), new)
+        };
+        let start = |entry: &ThemeEntry| match entry {
+            ThemeEntry::Group(name, _) => Some(name.span.start),
+            ThemeEntry::Token(token) if token.docs.is_none() => Some(token.name.span.start),
+            _ => None,
+        };
+        let look = theme.entries.iter().find_map(|entry| match entry {
+            ThemeEntry::Group(name, tokens) if name.name == "look" => Some((name, tokens)),
+            _ => None,
+        });
+        match look {
+            Some((name, tokens)) => {
+                before(name.span.end, tokens.first().and_then(start), "dark = true")
+            }
+            None => before(
+                theme.name.span.end,
+                theme.entries.first().and_then(start),
+                "look { dark = true }",
+            ),
+        }
     }
 
     /// A theme of the library.
