@@ -100,6 +100,7 @@ A name with the type of a task, as in `let t = spawn f()`, can be awaited, any n
 
 #error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a `key` handler that gives a value, after `defer`, or where code must be pure.]
 #error-rule("async.forgotten")[In code that waits, an async function is called without `await` and `spawn`. The compiler offers both as fixes.]
+#error-rule("async.no_pause", severity: "warning")[In code that doesn't wait, a function of `clock` that only waits stands alone. Or a `while true` that no `break`, `return` or `?` leaves starts tasks and has no `await`. The compiler offers `await` as a fix.]
 #error-rule("async.operand")[`await` stands before something that isn't a task or a tuple of tasks, or `spawn` before something else than a call of an async function.]
 #error-rule("async.task_value")[A task is used as an argument, a result, a part of a value, or for an operator.]
 
@@ -429,7 +430,7 @@ These services are part of every target. Their functions without a body are call
   columns: (auto, 1.35fr, 1fr),
   table.header[Service][What it does][Results, and what can fail],
   [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far the clocks of this place are from UTC at that moment. It is a value and not an effect. When the person is in another time zone or its rules have changed, that is a cause, and everything that has read it is worked out again], [Never fail],
-  [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
+  [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict. `int(low, high)`: a whole number from `low` to `high`, each equally likely. If `high` is less than `low`, it is `low`. `id()`: 12 letters and digits], [Never fail],
   [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step. With `overwrite: false` it only makes a file that isn't there, also if others try the same at that moment. `changed(path)` waits until somebody else has changed the file (see below)], [`not_found`, `denied`, `failed`, and `already_exists` with `overwrite: false`. `read` of bytes that aren't UTF-8 is `failed`],

@@ -524,10 +524,16 @@ impl<'a> Body<'_, 'a> {
     /// The call of an async function stands alone. Its result, of the type given, is lost, and with it whether it has failed.
     fn start_and_forget(&mut self, call: Expr, result: TyId) -> Expr {
         let span = call.span;
+        let only_waits = self.only_waits(&call);
         let started = self.start(call);
-        if started.ty != TypeTable::ERROR
-            && let Some(lost) = self.lost_error(span, result, true)
-        {
+        if started.ty == TypeTable::ERROR {
+            return started;
+        }
+        if only_waits {
+            let message =
+                "this only lets time pass, and nothing waits for it, so the code goes on at once";
+            self.report(self.no_pause(span, message));
+        } else if let Some(lost) = self.lost_error(span, result, true) {
             self.report(lost);
         }
         started
@@ -747,6 +753,7 @@ impl<'a> Body<'_, 'a> {
             self.forget_assigned(&assigned);
         }
         let before = self.flow.fork();
+        let block = body;
         let (condition, body, broke) = self.scoped(|b| {
             let condition = b.condition_list(condition, None);
             b.frame().loops.push(false);
@@ -756,6 +763,9 @@ impl<'a> Body<'_, 'a> {
         });
         self.flow.back(before);
         let is_endless = matches!(condition.kind, ExprKind::Const(Const::Bool(true))) && !broke;
+        if is_endless {
+            self.starts_without_end(span, block);
+        }
         out.push(Stmt {
             kind: StmtKind::While(condition, body),
             span,

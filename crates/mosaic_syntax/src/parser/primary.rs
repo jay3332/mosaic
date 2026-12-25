@@ -467,6 +467,9 @@ impl Parser<'_> {
     /// `{ … }` where a value is expected: a map from another language, or a misplaced block.
     #[cold]
     fn block_value(&mut self) -> Expr {
+        if self.prev.kind == T::Spawn {
+            return self.spawned_block();
+        }
         if let Some(fields) = self.object_pattern() {
             return fields;
         }
@@ -478,6 +481,35 @@ impl Parser<'_> {
         let message = "a block is not a value here";
         let diagnostic = Diagnostic::error("syntax.block_value", open, message);
         self.block_instead(diagnostic, "")
+    }
+
+    /// `spawn { … }`, as other languages start several statements together.
+    #[cold]
+    fn spawned_block(&mut self) -> Expr {
+        let open = self.tok.span;
+        let block = self.beside(Self::block);
+        self.report_spawned_block(open, block.span);
+        Expr {
+            span: block.span,
+            kind: ExprKind::Block(block),
+        }
+    }
+
+    /// Not a part of [`Self::spawned_block`], because blocks nest, as in [`Self::report_block_instead`].
+    #[cold]
+    #[inline(never)]
+    fn report_spawned_block(&mut self, open: Span, block: Span) {
+        let edits = vec![
+            self.edit(block.start, block.start, "(async () => "),
+            self.edit(block.end, block.end, ")()"),
+        ];
+        let message = "`spawn` starts a call, and this is a block";
+        let diagnostic = Diagnostic::error("syntax.block_value", open, message);
+        self.report(diagnostic.fix_edits(
+            FixStatus::Likely,
+            "start it as an `async` lambda",
+            edits,
+        ));
     }
 
     /// `computed total: int { return a + b }`, at the brace. `word` is `computed` with its backticks.
