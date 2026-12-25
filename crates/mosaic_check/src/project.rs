@@ -8,6 +8,8 @@ use mosaic_base::{Diagnostic, FileId, IndexVec, SourceMap, Span, Symbol, Text, d
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::Module;
 
+use crate::library::{Reach, reach};
+
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
 
 define_index! {
@@ -323,13 +325,19 @@ impl Project {
     }
 
     /// How a file is written in the imports of another one: `cards.track_row`, or `charts.axis` in a package that is found
-    /// under the name `charts`. `None` if it can't be imported there, and for the standard library, which needs no import.
+    /// under the name `charts`. `None` if it can't be imported there, and for what needs no import, as most of the standard library.
     pub fn import_path(&self, file: FileId, from: FileId) -> Option<String> {
         let (to, from) = (&self.files[FileIx(file.0)], &self.files[FileIx(from.0)]);
         let path = without_ending(&to.path).unwrap_or(&to.path);
         let path = path.replace('/', ".");
         if to.package == from.package {
             return Some(path);
+        }
+        if to.package == STD_PACKAGE {
+            return match reach(&path) {
+                Reach::Import(name) => Some(name.to_owned()),
+                Reach::Everywhere | Reach::Inside => None,
+            };
         }
         let mut dependencies = self.packages[from.package].dependencies.iter();
         let (name, _) = dependencies.find(|(_, on)| *on == to.package)?;

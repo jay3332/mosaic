@@ -243,7 +243,8 @@ impl Graphics {
             cfg!(all(unix, not(target_os = "android")))
         };
         let wanted = match self.choice {
-            Choice::Best => window::has_processor(),
+            // An emulated one needs no card.
+            Choice::Best => self.emulated || window::has_processor(),
             Choice::Cpu => false,
             Choice::Gpu => true,
         };

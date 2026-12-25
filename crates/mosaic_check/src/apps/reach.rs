@@ -222,6 +222,9 @@ impl<'p> Reach<'p> {
         for func in &of.mounts {
             self.visit(Item::Func(*func), self.at);
         }
+        for (_, code) in &of.page {
+            self.code(code);
+        }
         match &of.kind {
             CompKind::View | CompKind::Service | CompKind::Platform(_) => {}
             CompKind::Gesture { phases, .. } => {
@@ -230,7 +233,10 @@ impl<'p> Reach<'p> {
                 }
             }
             CompKind::Layout(func) | CompKind::Draw(func) => {
-                self.visit(Item::Func(*func), self.at);
+                // That it has no `arrange` or `paint` is said where it is declared.
+                if self.program.funcs.get(*func).is_some() {
+                    self.visit(Item::Func(*func), self.at);
+                }
             }
         }
         if let Some(pixel) = &of.pixel {

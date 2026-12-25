@@ -21,6 +21,9 @@ use mosaic_ir::{Program, TyId, TypeTable};
 /// How many changes are made to a package, one after the other.
 const STEPS: u64 = 50;
 
+/// What panicked last, and where. That can be on another thread than the one that hears of it.
+static PANIC: Mutex<String> = Mutex::new(String::new());
+
 /// A package that somebody works on.
 struct Work {
     project: Project,
@@ -436,11 +439,7 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
         let problem = match std::panic::catch_unwind(compared) {
             Ok(Ok(())) => continue,
             Ok(Err(problem)) => problem,
-            Err(panic) => {
-                let text = panic.downcast_ref::<String>().cloned();
-                let text = text.or_else(|| panic.downcast_ref::<&str>().map(|s| (*s).to_owned()));
-                format!("panic: {}", text.unwrap_or_default())
-            }
+            Err(_) => PANIC.lock().unwrap().clone(),
         };
         let package = package.display();
         return Some(format!(
@@ -460,7 +459,7 @@ fn nothing_shows_what_is_kept() {
     let next = AtomicU64::new(runs.start);
     let failed: Mutex<Vec<String>> = Mutex::default();
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
-    std::panic::set_hook(Box::new(|_| {}));
+    std::panic::set_hook(Box::new(|panic| *PANIC.lock().unwrap() = panic.to_string()));
     std::thread::scope(|scope| {
         for _ in 0..threads.min(8) {
             scope.spawn(|| {

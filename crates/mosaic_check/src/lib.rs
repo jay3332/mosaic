@@ -5,6 +5,7 @@ mod again;
 mod ahead;
 mod apps;
 mod assets;
+mod background;
 mod body;
 mod bounds;
 mod checker;
@@ -48,6 +49,7 @@ mod project;
 pub mod refine;
 pub mod services;
 mod shaders;
+mod shared;
 mod signatures;
 pub mod suggest;
 mod syms;
@@ -65,7 +67,7 @@ pub use apps::{Exports, exports, start};
 pub use assets::Asset;
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
-pub use library::get_ready;
+pub use library::{Reach, reach};
 pub use look::{
     Begun, Called, Choice, ChoiceKind, Here, LOOK_STACK, LibraryCode, Look, Looked, Origin,
     Parameter, begin_on_this_thread, look, look_on_this_thread,
@@ -73,5 +75,6 @@ pub use look::{
 pub use needed::{importers, is_same_outside};
 pub use package::load;
 pub use project::{PackageId, Project};
+pub use shared::get_ready;
 pub use themes::list::{TokenEntry, TokenValue, token_values};
 pub use used::{check_for, diagnose};

@@ -55,6 +55,7 @@ impl<'a> Checker<'a> {
     /// The type that is written, or [`TypeTable::ERROR`] after a report.
     pub fn written(&mut self, ty: &'a ast::Type, scope: &TypeScope) -> TyId {
         let id = self.written_kind(ty, scope);
+        self.report_too_large(ty.span);
         self.notes.written(ty, scope.module, &scope.names);
         id
     }

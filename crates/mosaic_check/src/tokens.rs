@@ -11,7 +11,7 @@ use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId};
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
-use crate::library::added;
+use crate::shared::added;
 use crate::types::TypeScope;
 
 /// All tokens of the program.
@@ -202,24 +202,34 @@ impl<'a> Checker<'a> {
         ty
     }
 
-    /// A name after a group that has no such token.
-    pub fn unknown_token(&mut self, group: Symbol, name: Ident) {
+    /// The names in a group. The ones that are used most are declared first.
+    fn names_in(&self, group: Symbol) -> Vec<&'static str> {
         let tokens = self.tokens.groups[&group].iter();
         let mut tokens: Vec<_> = (tokens.map(|(name, id)| (*id, name.as_str())))
             .filter(|(id, _)| Some(*id) != self.tokens.made)
             .collect();
         // The ones that are used most are declared first.
         tokens.sort_unstable();
-        let names: Vec<&str> = tokens.into_iter().map(|(_, name)| name).collect();
+        tokens.into_iter().map(|(_, name)| name).collect()
+    }
+
+    /// The token that is meant by a name that no token of the group has.
+    pub fn token_like(&self, group: Symbol, word: &str) -> Option<String> {
+        let names = self.names_in(group);
+        crate::suggest::look_token(word, |meant| names.contains(&meant))
+            .or_else(|| crate::text::similar(word, names.iter().copied()))
+            .map(|name| name.to_string())
+    }
+
+    /// A name after a group that has no such token.
+    pub fn unknown_token(&mut self, group: Symbol, name: Ident) {
+        let names = self.names_in(group);
         let mut diagnostic = Diagnostic::error(
             "token.unknown",
             name.span,
             format!("there is no token `{}` in the group `{group}`", name.name),
         );
-        let word = name.name.as_str();
-        let better = crate::suggest::look_token(word, |meant| names.contains(&meant))
-            .or_else(|| crate::text::similar(word, names.iter().copied()));
-        if let Some(better) = better {
+        if let Some(better) = self.token_like(group, name.name.as_str()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `{better}`"),

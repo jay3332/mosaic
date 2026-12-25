@@ -3,6 +3,7 @@
 use std::hash::Hash;
 
 use mosaic_base::diagnostic::Edit;
+use mosaic_base::source::without_ending;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
@@ -10,6 +11,8 @@ use crate::checker::Checker;
 use crate::decl::{Def, Entry, ModuleId};
 use crate::hash::Map;
 use crate::index::DefinitionId;
+use crate::library::{Reach, reach};
+use crate::project::FileIx;
 use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
@@ -100,6 +103,26 @@ impl<'a> Checker<'a> {
                     .note(format!("`{path}` is a module, which can be imported"))
                     .fix_edits(FixStatus::Certain, format!("import `{path}`"), vec![edit]),
             );
+            return;
+        }
+
+        let after = &self.project.sources.file(name.span.file).text[name.span.end as usize..];
+        let is_called = after.starts_with(['(', '{']) || after.starts_with(" {");
+        if let Some((path, def)) = self.in_library(name.name, module, wanted)
+            && (is_called || text.starts_with(char::is_uppercase))
+        {
+            if !self.reports_import(module, name) {
+                return;
+            }
+            // Many programs have an `Item` of their own, and nobody calls something else `Markdown`.
+            let status = match def {
+                Def::Other(_) => FixStatus::Certain,
+                _ => FixStatus::Likely,
+            };
+            let edit = self.add_import(module, &path, text);
+            let note = format!("the module `{path}` of the library exports it");
+            let title = format!("import it from `{path}`");
+            self.report(diagnostic.note(note).fix_edits(status, title, vec![edit]));
             return;
         }
 
@@ -386,6 +409,34 @@ impl<'a> Checker<'a> {
         true
     }
 
+    /// The part of the library with this name, if it has to be imported.
+    fn in_library(&self, name: Symbol, from: ModuleId, wanted: Wanted) -> Option<(String, Def)> {
+        self.modules.iter().find_map(|module| {
+            let Reach::Import(path) = reach(&module.path) else {
+                return None;
+            };
+            let entry = module.names.get(&name)?;
+            let is_meant = module.is_std
+                && entry.exported
+                && entry.import.is_none()
+                && wanted.accepts(entry.def)
+                && !self.has_own(path, from);
+            is_meant.then(|| (path.to_owned(), entry.def))
+        })
+    }
+
+    /// Whether the package has a module of its own with the name of one of the library, which an import would find first.
+    fn has_own(&self, path: &str, from: ModuleId) -> bool {
+        let from = &self.modules[from];
+        // Not only the modules that a look at a few files knows.
+        let mut files = self.project.files().filter(|file| *file != from.file);
+        files.any(|file| {
+            let of = &self.project.files[FileIx(file.0)];
+            let own = without_ending(&of.path).unwrap_or(&of.path);
+            of.package == from.package && own.split('/').eq(path.split('.'))
+        })
+    }
+
     /// How a module is imported whose last name is this one.
     fn module_called(&self, name: Symbol, from: ModuleId) -> Option<String> {
         let paths = self.modules.iter_enumerated().filter_map(|(id, module)| {
@@ -393,7 +444,13 @@ impl<'a> Checker<'a> {
             let matches = id != from && !module.is_std && last == Some(name.as_str());
             matches.then(|| self.path_from(id, from)).flatten()
         });
-        paths.min_by_key(|path| (path.len(), path.clone()))
+        let own = paths.min_by_key(|path| (path.len(), path.clone()));
+        own.or_else(|| {
+            let mut library = self.modules.iter().filter(|module| module.is_std);
+            library
+                .any(|module| reach(&module.path) == Reach::Import(name.as_str()))
+                .then(|| name.as_str().to_owned())
+        })
     }
 
     /// How a module is written in the imports of another one, if it can be.

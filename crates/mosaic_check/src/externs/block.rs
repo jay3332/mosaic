@@ -14,7 +14,7 @@ use super::{Declared, ExternInfo, Lang, word_at};
 use crate::checker::Checker;
 use crate::decl::{Def, FuncInfo, ModuleId, OpaqueDecl, OpaqueDeclId, Owner, Place, Sig, TypeDef};
 use crate::index::{DefinitionKind, Meaning};
-use crate::library::added;
+use crate::shared::added;
 use crate::text::similar;
 use crate::types::TypeScope;
 

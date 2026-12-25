@@ -13,9 +13,9 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
-use crate::library::added;
 use crate::members::Env;
 use crate::project::STD_PACKAGE;
+use crate::shared::added;
 use crate::syms::sym;
 use crate::text::list_of_names;
 use crate::types::{Duty, Obligation};
