@@ -222,7 +222,10 @@ const MOVES: &str = "export component App {
     Button(\"Add\", on click => count += 1)
     Button(\"Take away\", disabled: count == 0, on click => count -= 1)
     for i in 0..<count key i {
-      Box(width: 40px, height: if count == 1 { 10px } else { 30px }, animate: motion.settle, enter: .slide_up, exit: .fade)
+      Box(
+        width: 40px, height: if count == 1 { 10px } else { 30px }, background: color.accent,
+        animate: motion.settle, enter: .slide_up, exit: .fade,
+      )
     }
     if is_open {
       Dialog(\"Really?\", on close => is_open = false) { Button(\"Yes\", on click => is_open = false) }
@@ -274,19 +277,32 @@ fn a_picture_doesnt_depend_on_when_it_is_asked_for() {
     let mut screen = Screen::new(&folder.0, &folder.0);
     screen.resize(300, 300);
     let mut wrong = String::new();
+    // The last of some comes while what the one before it has closed or taken away can still be seen.
+    let presses = [
+        &["Add"][..],
+        &["Add"],
+        &["Take away", "Add"],
+        &["Open"],
+        &["Yes", "Open"],
+        &["Yes"],
+        &["Take away"],
+        &["Take away"],
+    ];
     for frames in [0, 1, 2, 4, 8, 16] {
-        for label in ["Add", "Add", "Open", "Yes", "Take away", "Take away"] {
-            let before = screen.pixels.clone();
-            screen.press(Role::Button, label);
-            screen.pass(f64::from(frames) * 1000.0 / 60.0);
+        for labels in presses {
+            for label in labels {
+                screen.press(Role::Button, label);
+                screen.pass(f64::from(frames) * 1000.0 / 60.0);
+            }
+            let moving = screen.pixels.clone();
             let program = screen.shown.program.as_mut().expect("it runs");
             let picture = program.session.picture_down_to(300.0);
             screen.pass(1000.0);
             if let Some(others) = difference(&picture, &screen.pixels) {
-                wrong += &format!("{frames} frames after \"{label}\": {others}\n");
+                wrong += &format!("{frames} frames after {labels:?}: {others}\n");
             }
-            if difference(&before, &screen.pixels).is_none() {
-                wrong += &format!("\"{label}\" does nothing\n");
+            if frames <= 4 && difference(&moving, &screen.pixels).is_none() {
+                wrong += &format!("nothing moves {frames} frames after {labels:?}\n");
             }
         }
     }

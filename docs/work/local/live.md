@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 14:20 UTC
+Updated: 2026-12-25 14:24 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts, and **this branch is the first**: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window, in a terminal and hidden. It can be merged by itself. What comes next goes onto `local/live-2`: `log`, `wait` for something, passwords, the title while a tool is there, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -23,6 +23,7 @@ What using it by hand showed, and what is corrected since, each with a test:
 What the tests on macOS and thinking about them showed, corrected with a test each:
 - A tool that a program refuses, because there are eight already or because it isn't the user's, didn't always hear why. If the program had closed its side already, the tool said that nobody is there.
 - What a tool did at the moment when a frame was being made was in the program, but that frame didn't paint it. It was on the screen one frame later, or not before something else moved.
+- Pictures at rest still had what fades away: a dialog with all that it makes darker around it, or a hint that closes. If the next dialog had been opened meanwhile, the picture was darker than the window ever is, and contrasts were measured on such pictures, too. Neither is there now, from the first moment on.
 
 ## The design, and where it is from
 Two designs were written without knowing each other: A from the side of the program, B from the side of the agent. They agree on most: the program says what is there and the tool says what it means; actions take the number of a view; nothing is sent unasked; JSON; a socket for each program in a folder of the user, with a check of who is at the other end; at most 8 tools, 2,000 views, 1 MB in and 64 MB out.
@@ -45,26 +46,28 @@ Two designs were written without knowing each other: A from the side of the prog
 ## How it was tested
 On GitHub's computers with `gh workflow run try.yml --ref local/live -f crates='…'`, which also runs `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` for the same crates on Linux.
 
-After taking in the shared branch of 13:45 UTC, at `be67be47`:
+After taking in the shared branch of 14:01 UTC (`ab4539ea`), at `328d479a`:
 
 | Passed | Linux | Windows |
 | --- | --- | --- |
 | `mosaic_live` | 27 | 24, with named pipes |
 | `mosaic_preview` | 26, and 1 left out that measures | 26, and 1 left out |
-| `mosaic_cli` | 144, and 2 left out. 32 of them in a pseudo terminal | 107, and 1 left out |
-| `mosaic_tools` | 220, and **2 failed** | 215, and the same **2 failed** |
-| `mosaic_interp`, with `check` | 324, and 1 left out, and **1 failed** | |
-| `mosaic_scene` | 514 | |
-| `mosaic_mcp` | 63, and **1 failed** | |
-| `mosaic_lsp`, `mosaic_play`, `mosaic_base` | 107, 20, 13 | |
+| `mosaic_cli` | 146, and 3 left out, and **1 failed**. 32 of them in a pseudo terminal | 110, and 2 left out |
+| `mosaic_tools` | 226, and **4 failed** | 221, and the same **4 failed** |
+| `mosaic_interp` | 325, and 1 left out | |
+| `mosaic_scene` | 517 | |
+| `mosaic_mcp`, `mosaic_lsp`, `mosaic_play` | 64, 107, 20 | |
 
-- `install::tests::the_plugin_is_up_to_date` in `mosaic_mcp` was ours: the copy of `skills/mosaic/SKILL.md` for programs with plugins was old. Corrected since.
-- `json` in `mosaic_interp` had two things with the name `Settings` in one file, from two branches. The shared branch has corrected it since.
-- `docs::tests::an_example_is_of_the_thing_itself` and `prove::tests::what_is_offered_is_proved` in `mosaic_tools` test what this branch doesn't touch. The first fails without it too: the command of the shared branch has no example for `Border.color` either.
+None of the five that failed is about something that this branch changes, and the jobs `Command` and `Tools` of the shared branch fail at the same commit, too:
+- `prove::tests::what_is_offered_is_proved` gets one of two corrections.
+- `stage::tests::problems_are_told_where_they_are_written` uses a `padding` that `Button` doesn't have.
+- `stage::tests::what_is_shown` has a component with type parameters in its program since 13:50 UTC and waits for the message without one.
+- `test::tests::closed_layers_are_not_on_the_screen` has an `IconButton` with a mistake.
+- `gallery::choices` of `mosaic_cli` looks for `[]` in the gallery in a terminal.
 
-After taking in the shared branch of 14:01 UTC, the same crates are being tested again on both systems.
+The correction of pictures at rest came after that and is being tested.
 
-**macOS**: `mosaic_live` and `mosaic_preview` pass at `8bb6aee2`. Of `mosaic_cli`, all five tests of a running program passed at `7f77bac0`; the others are under *For others*. One test failed there once and never again, on any system: `what_moves_is_told_where_it_comes_to_rest` said that a picture wasn't what the window shows at rest. Why isn't known. It has run since with tools that ask at once, late, and while a frame is made, another test compares pictures 0 to 16 frames after a click, and both would now say which pixels are different.
+**macOS**: `mosaic_live` and `mosaic_preview` passed at `8bb6aee2`. Of `mosaic_cli`, all five tests of a running program passed at `7f77bac0`; what failed of the others is under *For others*. Later `what_moves_is_told_where_it_comes_to_rest` failed there once: the picture that a tool got was darker than the window at rest. That was the dialog that fades away. The slow computer asked at a moment that the others never met; `mosaic_scene` has a test now that looks at every such moment.
 
 **`tree` and `try` print the same as before for a component.** Before anything was changed, their answers for 41 programs of `examples` were written down (text and JSON, light and dark, two sizes, from right to left, `--source`, and four lists of actions for each program): 486 answers.
 - With `a4e0a5a1`, before the shared branch was taken in again, all 486 were the same, byte for byte.
@@ -102,14 +105,15 @@ Both are about what comes after this part. Until there is an answer, the parts t
    - `mosaic_c`: a new file `src/views/inspect.rs`, about 250 lines, which writes a table with the names of components and states and the places in the source, and in `views/app.rs` one call in `main`. Both only with `--inspect`.
    - `mosaic_tools/src/live`: `views.rs` and `act.rs` ask a `Session` today. What they ask becomes a small trait, about 60 lines, so that the words exist once.
    - Without an answer: we begin on a branch of its own, `local/live-native`, with the two new files and what they need in `mosaic_tools`, and leave the changed lines in `front` and `views/app.rs` to the end, in one small commit.
-2. **Pages.** A page connects to the server of `mosaic run --target web`, which isn't there yet. Who makes the file for the page, somebody who knows `mosaic_js/runtime`, or we?
+2. **Pages.** The server of `mosaic run --target web` is there now (`crates/mosaic_preview/src/browser.rs`), and tools can't look at a page yet. Who makes the file for the page, somebody who knows `mosaic_js/runtime`, or we?
    - `mosaic_js/runtime/src/live.js` would be new, about 350 lines: it takes questions from the server and answers from the elements of the page. `test.js` and `event.js` have most of what it needs to find and to use something. Only the page that `mosaic run` serves loads it. `mosaic build` never mentions it, so a page that is published gets not a byte of it.
    - `mosaic_js` gives views the names of their components and their places in the source, about 50 lines, only with that option.
    - The server opens a door for each page and passes questions on over a WebSocket at an address with a random word in it, about 200 lines in a file of its own next to the server.
-   - Without an answer: we make it after the native programs, and leave the server to whoever builds `mosaic run --target web`. The words are fixed and written down, so both sides can be built apart.
+   - Without an answer: we make it after the native programs. The words are fixed and written down, so both sides can be built apart.
 
 ## For others
 - **`editor-preview`, for `mosaic run --follow`.** The door can carry that with one more action: `{"act": {"show": "src/card.mos", "at": [12, 3], "text": "…"}}`. `text` is the file as the editor has it, if it isn't saved. In `mosaic_preview`, the thread that reads the files gets it as an order, next to the one for fixes, looks for the component or `preview` around this place, and shows it as after an edit. The answer is what is shown then, with its name, or why nothing new is: mistakes, or no component there. The language server finds the window with `mosaic_live::apps`, by the folder of the package and a new field `follows` in the first words of the program. It sends a place only when the last one was answered, and always the newest, so fast typing can't pile up. A program that was started without `--follow` refuses. That is about 30 lines in `mosaic_live`, 100 in `mosaic_preview` and 60 in `mosaic_lsp`. The way back, a click in the window that leads to the line in the editor, needs a question that waits until something was chosen; `wait` is built for that.
+- **On macOS, 6 tests of `mosaic_cli` failed at `7f77bac0`** that have nothing to do with this branch: `shells::in_bash` (`_mosaic: command not found`) and `shells::in_zsh`, and in `tests/terminal` `a_mistake_lies_over_the_program_until_it_is_corrected`, `a_program_that_begins_with_a_mistake_waits_for_its_correction`, `a_program_that_stops_says_why_and_starts_again` and `code_without_an_end_is_stopped`. Why isn't known: `gh run view 51782726439 --log-failed` has what they said.
 - **On Windows, 7 tests of `mosaic_cli` and 13 of `mosaic_tools` failed** before anybody had run them there. Messages wrote whole paths, because Windows gives a folder in two forms; that is corrected with the same lines as on `local/build-4`, so that both can be merged. The tests of the tools gave Git a folder in the form that it can't read.
 - Changed outside of the paths, each in a commit of its own: `mosaic_scene` (what is behind a dialog that fades away, no small buttons and cut rings in terminals, `at_rest` may paint, the contrast of the same two colors is computed once), `mosaic_interp` (see *Done*), `mosaic_base` (`json::write_text`), and a sentence each in `README.md` and `skills/mosaic/SKILL.md`.
 - With Cargo 1.101, test programs are in `target/debug/build/<crate>/<hash>/out` and no longer in `target/debug/deps`. `mosaic_shell` and `mosaic_rt` know that already, `mosaic_tui` does now.
