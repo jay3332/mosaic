@@ -1,6 +1,9 @@
 //! Functions with arguments, and what the interpreter gives for them.
 #![allow(dead_code)]
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod chrome;
+pub mod effect;
 pub mod entries;
 pub mod pictures;
 pub mod random;
@@ -97,6 +100,11 @@ pub struct Case {
     /// Words of each set of arguments.
     pub inputs: Vec<Vec<u32>>,
     pub expected: Vec<End>,
+}
+
+/// How many words the arguments take.
+pub fn size_of_arguments(case: &Case) -> usize {
+    case.kinds.len()
 }
 
 /// How many words a value takes.
@@ -203,7 +211,7 @@ pub fn random(rng: &mut Rng, ty: &Type, small: bool, words: &mut Vec<u32>) -> Va
                 .collect();
             Value::Struct(parts.into())
         }
-        Type::Case | Type::List { .. } => panic!("no arguments of this type"),
+        Type::Case | Type::Layer | Type::List { .. } => panic!("no arguments of this type"),
     }
 }
 
@@ -372,7 +380,7 @@ fn put(
         *next += 1;
     };
     match ty {
-        Type::Void => {}
+        Type::Void | Type::Layer => {}
         Type::Bool => {
             *out += &format!("uint w{next} = 0u;\nif ({value}) {{ w{next} = 1u; }}\n");
             *out += &write(*next, &format!("w{next}"));
@@ -489,6 +497,33 @@ impl Judge {
         }
     }
 
+    /// Compares only results: the words of some runs, none of which stops.
+    pub fn compare_words(&mut self, case: &Case, runs: &[usize], result: &Type, words: &[u32]) {
+        let kinds = kinds(result);
+        assert_eq!(words.len(), kinds.len() * runs.len(), "{}", case.name);
+        for (words, run) in words.chunks(kinds.len()).zip(runs) {
+            self.runs += 1;
+            let End::Words(expected) = &case.expected[*run] else {
+                panic!("it stops");
+            };
+            if !self.strict && unpromised(case, &case.inputs[*run], &kinds) {
+                self.unpromised += 1;
+                continue;
+            }
+            let parts = expected.iter().zip(words).zip(&kinds);
+            for ((expected, found), kind) in parts {
+                let off = self.off(*expected, *found, kind, case.alike);
+                if off != 0.0 && off > self.limit(*expected, kind, case) {
+                    self.problems.push(format!(
+                        "{}: {:x?} gives {found:#x} and not {expected:#x}",
+                        case.name, case.inputs[*run]
+                    ));
+                    return;
+                }
+            }
+        }
+    }
+
     /// How far off a value may be: in units in the last place, or in this part of 1 if the value is small.
     fn limit(&self, expected: u32, kind: &Type, case: &Case) -> f64 {
         match (kind, case.alike) {
@@ -590,7 +625,11 @@ fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
     // Except for what looks at the bits, a number can be equal to NaN.
     let compares =
         results.contains(&Type::Bool) && !matches!(case.name.as_str(), "is_nan" | "is_itself");
-    near || compares && has(&|x| x.is_nan())
+    // These choose by comparing. Mesa makes the machine's minimum of it, which gives NaN if one of both is that.
+    let chooses = matches!(case.name.as_str(), "smallest" | "greatest" | "clamp_float");
+    // So do colors, and there infinity becomes NaN on the way.
+    let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
+    near || mixes || (compares || chooses) && has(&|x| x.is_nan())
 }
 
 /// The types of the words of a value.

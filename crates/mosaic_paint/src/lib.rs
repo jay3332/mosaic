@@ -28,6 +28,7 @@ mod border;
 mod canvas;
 mod color;
 mod compose;
+mod computed;
 mod coverage;
 mod fingerprint;
 mod geom;
@@ -54,6 +55,7 @@ mod wide;
 
 pub use canvas::{Canvas, Renderer};
 pub use color::Color;
+pub use computed::{Backdrop, Computed, PixelShader, Reference};
 pub use coverage::{BlurredBox, Coverage, Part, Span};
 pub use fingerprint::Fingerprint;
 pub use geom::{Affine, IRect, Point, RRect, Rect};

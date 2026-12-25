@@ -185,10 +185,11 @@ impl Driver {
             >(create)
         };
         let mut name: Pointer = null_mut();
-        for robust in [true, false] {
+        // Painting needs 3.3 and kernels 4.3. Some drivers give exactly what they are asked for.
+        for (major, robust) in [(4, true), (4, false), (3, true), (3, false)] {
             let mut attributes = [
                 CONTEXT_MAJOR_VERSION,
-                3,
+                major,
                 CONTEXT_MINOR_VERSION,
                 3,
                 CONTEXT_PROFILE_MASK,

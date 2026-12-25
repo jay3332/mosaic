@@ -3,6 +3,7 @@
 use crate::blur::{self, Beyond, Blur};
 use crate::border::{self, Limits};
 use crate::compose::{Compose, Scratch, Shader, Surface};
+use crate::computed::Computed;
 use crate::geom::{Affine, IRect, RRect, Rect};
 use crate::glyph::PlacedGlyph;
 use crate::kernels::{Blend, Kernels, Ramp};
@@ -29,6 +30,9 @@ pub struct Renderer {
     shadows: Shadows,
     /// Pixels of finished layers, all transparent.
     pool: Vec<Vec<u32>>,
+    computed: Vec<u32>,
+    /// How many may compute pixels.
+    pub(crate) threads: usize,
 }
 
 /// What turns shapes into coverage.
@@ -63,6 +67,8 @@ impl Renderer {
             blur: Blur::default(),
             shadows: Shadows::default(),
             pool: Vec::new(),
+            computed: Vec::new(),
+            threads: 1,
         }
     }
 
@@ -96,6 +102,17 @@ impl Renderer {
             saved: Vec::new(),
         }
     }
+}
+
+/// Where the colors for a shape come from.
+enum Ink<'a> {
+    Paint(&'a Paint<'a>),
+    /// Pixels that are in place already, for a part of the picture. They can take the place of what is there.
+    Pixels {
+        pixels: &'a [u32],
+        bounds: IRect,
+        replace: bool,
+    },
 }
 
 #[derive(Clone)]
@@ -151,7 +168,7 @@ impl Canvas<'_> {
     /// Paints the coverage that `draw` passes on. Nothing outside `area` may be covered.
     fn compose(
         &mut self,
-        paint: &Paint,
+        ink: &Ink,
         area: IRect,
         draw: impl FnOnce(&mut Tools, &Kernels, &mut dyn Sink),
     ) {
@@ -163,17 +180,23 @@ impl Canvas<'_> {
             ramp,
             ..
         } = &mut *self.r;
-        let shader = match paint {
-            Paint::Color(color) if color.a == 0 => None,
-            Paint::Color(color) => Some(Shader::solid(self.order.pixel(*color))),
-            Paint::Gradient(gradient) => {
+        let shader = match *ink {
+            Ink::Paint(Paint::Color(color)) if color.a == 0 => None,
+            Ink::Paint(Paint::Color(color)) => Some(Shader::solid(self.order.pixel(*color))),
+            Ink::Paint(Paint::Gradient(gradient)) => {
                 let opaque = gradient.ramp(ramp);
                 if self.order == Order::Bgra {
                     ramp.swap_rb();
                 }
                 Shader::gradient(&gradient.shape, ramp, opaque, &m)
             }
-            Paint::Image(image) => Shader::image(image, &m, &area, self.order),
+            Ink::Paint(Paint::Image(image)) => Shader::image(image, &m, &area, self.order),
+            Ink::Pixels {
+                pixels,
+                bounds,
+                replace: true,
+            } => Some(Shader::replacement(pixels, bounds)),
+            Ink::Pixels { pixels, bounds, .. } => Some(Shader::pixels(pixels, bounds, false, 255)),
         };
         let Some(shader) = shader else { return };
         let (mut surface, touched) = target(&mut self.base, &mut self.touched, &mut self.layers);
@@ -194,10 +217,53 @@ impl Canvas<'_> {
         area.intersect(&self.state.clip.bounds)
     }
 
+    /// What [`Painter::computed`] does.
+    pub(crate) fn paint_computed(&mut self, computed: &Computed) {
+        let visible = self.visible(&computed.rect);
+        if visible.is_empty() {
+            return;
+        }
+        let m = self.state.m;
+        let mut pixels = std::mem::take(&mut self.r.computed);
+        let threads = self.r.threads;
+        // Functions read and write red first.
+        let is_turned = self.order == Order::Bgra;
+        if computed.is_effect {
+            let area = self.behind(&computed.rect);
+            if is_turned {
+                self.r.k.swap_rb(&mut self.r.blur.pixels);
+            }
+            let behind = Some((&self.r.blur.pixels[..], area));
+            computed.pixels(&m, visible, behind, threads, &mut pixels);
+        } else {
+            computed.pixels(&m, visible, None, threads, &mut pixels);
+        }
+        if is_turned {
+            self.r.k.swap_rb(&mut pixels);
+        }
+        let ink = Ink::Pixels {
+            pixels: &pixels,
+            bounds: visible,
+            replace: computed.is_effect,
+        };
+        self.fill_shape(&computed.rect.into(), &ink);
+        self.r.computed = pixels;
+    }
+
+    /// Copies what has been painted behind a rectangle to the pixels in `self.r.blur`, and gives the part of the picture that they are. It doesn't
+    /// depend on the part that is painted.
+    fn behind(&mut self, rect: &Rect) -> IRect {
+        let area = self.state.m.pixels(rect);
+        let area = area.intersect(&self.state.clip.outer);
+        let (surface, _) = target(&mut self.base, &mut self.touched, &mut self.layers);
+        gather(&surface, area, &mut self.r.blur.pixels);
+        area
+    }
+
     /// Fills whatever `outline` draws, by the non-zero rule.
     fn fill(
         &mut self,
-        paint: &Paint,
+        ink: &Ink,
         area: IRect,
         outline: impl FnOnce(&mut Raster, &mut Arc, &mut StrokeBuf, &Affine),
     ) {
@@ -205,10 +271,32 @@ impl Canvas<'_> {
             return;
         }
         let m = self.state.m;
-        self.compose(paint, area, |tools, _, sink| {
+        self.compose(ink, area, |tools, _, sink| {
             tools.raster.begin(area, &m);
             outline(&mut tools.raster, &mut tools.arc, &mut tools.stroke, &m);
             tools.raster.finish(FillRule::NonZero, sink);
+        });
+    }
+
+    /// Fills a rounded rectangle.
+    fn fill_shape(&mut self, shape: &RRect, ink: &Ink) {
+        if let Some(r) = self.whole_pixels(shape) {
+            let area = r.intersect(&self.state.clip.bounds);
+            if !area.is_empty() {
+                let run = Run {
+                    x0: area.left,
+                    x1: area.right,
+                    cover: Cover::Even(255),
+                };
+                self.compose(ink, area, |_, _, sink| {
+                    sink.rows(area.top, area.bottom, &[run], &[]);
+                });
+            }
+            return;
+        }
+        let area = self.visible(&shape.rect);
+        self.fill(ink, area, |raster, arc, _, m| {
+            outline_rrect(shape, Map::new(m).scale(), false, arc, raster);
         });
     }
 
@@ -485,24 +573,7 @@ impl Painter for Canvas<'_> {
     }
 
     fn fill_rrect(&mut self, shape: &RRect, paint: &Paint) {
-        if let Some(r) = self.whole_pixels(shape) {
-            let area = r.intersect(&self.state.clip.bounds);
-            if !area.is_empty() {
-                let run = Run {
-                    x0: area.left,
-                    x1: area.right,
-                    cover: Cover::Even(255),
-                };
-                self.compose(paint, area, |_, _, sink| {
-                    sink.rows(area.top, area.bottom, &[run], &[]);
-                });
-            }
-            return;
-        }
-        let area = self.visible(&shape.rect);
-        self.fill(paint, area, |raster, arc, _, m| {
-            outline_rrect(shape, Map::new(m).scale(), false, arc, raster);
-        });
+        self.fill_shape(shape, &Ink::Paint(paint));
     }
 
     fn border(&mut self, shape: &RRect, border: &Border, paint: &Paint) {
@@ -511,14 +582,14 @@ impl Painter for Canvas<'_> {
         };
         let area = self.visible(&shape.rect);
         if border.style == LineStyle::Solid {
-            self.fill(paint, area, |raster, arc, _, m| {
+            self.fill(&Ink::Paint(paint), area, |raster, arc, _, m| {
                 border::outline_ring(shape, widths, Map::new(m).scale(), arc, raster);
             });
             return;
         }
         let dashes = |canvas: &mut Self, width: f32| {
             let area = area.intersect(&canvas.state.clip.bounds);
-            canvas.fill(paint, area, |raster, _, buf, m| {
+            canvas.fill(&Ink::Paint(paint), area, |raster, _, buf, m| {
                 border::outline_dashes(shape, widths, width, border.style, m, &area, buf, raster);
             });
         };
@@ -617,9 +688,13 @@ impl Painter for Canvas<'_> {
             inset: shadow.inset,
         };
         let mut shadows = std::mem::take(&mut self.r.shadows);
-        self.compose(&Paint::Color(shadow.color), area, |tools, k, sink| {
-            shape.draw(&mut shadows, k, tools, sink);
-        });
+        self.compose(
+            &Ink::Paint(&Paint::Color(shadow.color)),
+            area,
+            |tools, k, sink| {
+                shape.draw(&mut shadows, k, tools, sink);
+            },
+        );
         self.r.shadows = shadows;
     }
 
@@ -629,7 +704,7 @@ impl Painter for Canvas<'_> {
             return;
         }
         let m = self.state.m;
-        self.compose(paint, area, |tools, _, sink| {
+        self.compose(&Ink::Paint(paint), area, |tools, _, sink| {
             tools.raster.begin(area, &m);
             path.flatten(&Map::new(&m), &mut tools.raster);
             tools.raster.finish(rule, sink);
@@ -640,7 +715,7 @@ impl Painter for Canvas<'_> {
         let r = stroke::reach(stroke);
         let bounds = path.bounds().inset(-r, -r, -r, -r);
         let area = self.visible(&bounds);
-        self.fill(paint, area, |raster, _, buf, m| {
+        self.fill(&Ink::Paint(paint), area, |raster, _, buf, m| {
             let mut stroker = Stroker::new(stroke, m, &area, buf, raster);
             path.flatten(&Map::new(m), &mut stroker);
         });
@@ -667,7 +742,7 @@ impl Painter for Canvas<'_> {
             }
             return;
         }
-        self.compose(paint, area, |_, _, sink| {
+        self.compose(&Ink::Paint(paint), area, |_, _, sink| {
             for g in glyphs {
                 let all = g.bounds();
                 let part = all.intersect(&area);
@@ -690,13 +765,13 @@ impl Painter for Canvas<'_> {
         if !blur::visible(sigma) || visible.is_empty() {
             return;
         }
-        let area = self.state.m.pixels(&shape.rect);
-        let area = area.intersect(&self.state.clip.outer);
-        let (surface, _) = target(&mut self.base, &mut self.touched, &mut self.layers);
-        let blur = &mut self.r.blur;
-        gather(&surface, area, &mut blur.pixels);
-        blur.run(self.r.k, area, sigma, Beyond::Mirror);
+        let area = self.behind(&shape.rect);
+        self.r.blur.run(self.r.k, area, sigma, Beyond::Mirror);
         self.copy(None, area, visible, Some(shape));
+    }
+
+    fn computed(&mut self, computed: &Computed) {
+        computed.paint(self);
     }
 
     fn push_layer(&mut self, layer: &Layer) {

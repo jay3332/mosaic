@@ -60,6 +60,9 @@ impl Device for Nothing {
     fn texture(&mut self, _: &TextureInfo) -> Texture {
         Texture(self.name())
     }
+    fn size(&mut self, _: Texture) -> Option<(u32, u32)> {
+        None
+    }
     fn write_texture(&mut self, _: Texture, _: u32, _: IRect, _: &[u8]) {}
     fn make_mipmaps(&mut self, _: Texture) {}
     fn free_texture(&mut self, _: Texture) {}
