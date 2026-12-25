@@ -75,7 +75,7 @@ kernel tone_map(pixel: Pixel, exposure: float32) -> Pixel {
 }
 ```
 
-- `await tone_map.over(pixels, exposure: 1.2)` runs it for every item. The runtime picks the CPU version, the portable GPU version or a vendor version by data size and hardware, and data stays on the GPU between kernels.
+- `tone_map.over(pixels, exposure: 1.2)` runs it for every item, on the CPU and at once. `await in_background(() => tone_map.over(blur.over(pixels), exposure: 1.2))` doesn't hold up the window ([cores.md](cores.md#3-many-at-once)). There the runtime picks the CPU version, the portable GPU version or a vendor version by data size and hardware, and data stays on the GPU between kernels. [How programs do it](#in-finished-programs).
 - A list that is one value for all items is a buffer: `blurred.over(places, field)` lets each item read `field[at - 1]`. An index outside of it stops the program for the first such item, as everywhere. The card reads 0 there and notes the stop. WebGL 2 has no such buffers, so the processor computes these.
 - `impl gpu` without a body is generated from the reference and works on every GPU (WebGPU, Vulkan, Metal, Direct3D 12). With a body it is hand-written portable compute code with workgroups and shared memory.
 - `impl cuda`, `impl metal`, `impl vulkan`, `impl d3d12` are for one kind of GPU, written in Mosaic with that platform's operations or given as a source file. They are chosen only where they exist, match and win.
@@ -88,3 +88,103 @@ kernel tone_map(pixel: Pixel, exposure: float32) -> Pixel {
 2. Shader subset checker, and translation to GLSL and WGSL, with CPU execution by the interpreter and the C backend.
 3. `Scene3D` on the same device layer, with the CPU rasterizer.
 4. Data-parallel kernels, `impl gpu`, then vendor versions.
+
+## In finished programs
+
+What `mosaic build` makes of kernels and of `Scene3D`, natively and for the web. `pixel` and effects are built already. Nothing here is, except where it says so.
+A program does the same as in the interpreter: that goes before everything else. One without a kernel for a card and without a scene stays the same to the byte. Then come size and speed, and then how little the generators have to change.
+
+### Kernels
+
+**Which ones.** A kernel gets to a card if it says `impl gpu` and a work uses it: `await in_background(() => …)`. In a turn, `over` runs on the processor and gives its list at once. So a program shows what is in it, and where `impl gpu` can't work, the checker says why.
+Results with whole numbers, `bool`, `Color` and enums without parts are the same bits on every card. With `float32` or `float`, a kernel needs `verify … within n`, because cards round in another way. The parser knows neither `impl gpu` without a body nor `within` yet (step 4).
+
+**A work is the kernels that it begins with, and what is left.** A pass, `mosaic_ir::chain`, takes each `over` out of a work whose arguments are known at the call: what the work reads, constants, results of earlier ones, and arithmetic with these that can't stop. It ends at the first thing that isn't such a step.
+
+```mosaic
+total = await in_background(() => {
+  let light = tone.over(blur.over(pixels), exposure)      // two steps: on another thread, or on the card
+  return light.filter(l => l.is_bright).count             // what is left: in the turn in which the value arrives
+})
+```
+
+Both generators run the steps outside of the program's turns, and give their results to what is left. So every work runs: one without kernels is nothing but "what is left", and one of kernels alone has nothing left. When works get threads of their own (step 11 of [cores.md](cores.md#19-order-of-building)), what is left moves there too.
+A step touches only numbers. If a function of it makes a list or a text, prints, reads a list of lists or calls itself, it stays with what is left, because memory, lines and the depth of calls belong to the program's thread.
+
+**Kernels in a row become one.** `b.over(a.over(xs))` is one loop over `b(a(x))` if nothing else reads the list in between, neither has other versions, and at most one of them can stop. Otherwise another item could stop first. This needs no card and helps in turns too: six kernels over 1.7 million pixels took 19 ms instead of 51 with `-O2`, and 5.7 instead of 46 with AVX2.
+
+**Natively**, a work is what an async function of a C library is today: a block, `run` on another thread, `done` in a turn. `mosaic_c` writes a constant for each kernel: its loop for a part of a list, how many words an item has, and the text for the card of this system.
+
+| | Place | In the program | What the library gets more |
+|---|---|---|---|
+| macOS, iOS | Metal | Metal's text | 73 kB |
+| Linux, Windows | Vulkan | SPIR-V, 2 to 4 kB for a small kernel | 153 kB. It opens the driver by its name |
+| Android, Linux with musl | The processor | Nothing | Nothing |
+| Web | WebGPU | WGSL | About 3 kB, compressed |
+
+A thread of `mosaic_rt`, "kernels", owns the card with a device of its own. It waits for the card, so nobody has to ask again, and a window, a terminal and a program without either work in the same way. The processor computes until the card is open, and whenever it is faster or there is no card.
+- *Opening.* If a card paints the windows, the thread opens its device before they change over to that card. Otherwise it does so when the kernels have run for as long as opening takes.
+- *Nobody waits any more.* The thread looks at a flag between two pieces of 6 ms. Nothing arrives, and what is left never runs.
+- *A stop.* A card only says that an item stopped. The processor computes the steps again, finds the first one that stops and its first item, and calls the kernel with it in the turn in which the value would have come: the same code, message and place. If nothing stops there, that is the result, because only cards count the rounds of loops.
+- *A lost card.* `mosaic_compute` makes the lists again, on the card or on the processor.
+- *The end.* The program tells the thread to close the card, waits for at most 1 s, and then ends without the driver's own cleaning up (`_exit`).
+
+**Lists.** In C, a list whose items have only fields with 32 bits is what a card reads, so it is sent as it lies there. Others are written word by word (step 7). In a page, each `List` of numbers or of structs of numbers becomes one typed array, by its type (step 12 of `cores.md`): a kernel over a million structs then takes 31 ms on the processor instead of 224.
+**What stays on the card.** Between two steps there is no list, so nothing comes back. Between two works the thread keeps what it has sent and got, as one more owner of these lists. Whoever changes one of them gets a copy, as always, and nothing else in the program pays. It gives a list up when nobody else has it, and all of them after a second without work. For loops around kernels, a later pass finds lists that only kernels read.
+**What was learned about speed** isn't kept. A kernel is measured while it runs, and a try on the card never costs more than the card could have saved until then.
+
+**In pages**, `yield* chain(…)` runs the loops in slices of 8 ms. If the first slice shows that the rest takes longer than 30 ms, WebGPU gets the work. A slice goes on with a message, because timers and frames stand still while another tab is in front. A page without WebGPU stays with the loops. A lost card starts the work again: nobody has seen anything of it.
+
+**While developing**, 1,000 items of each list are computed on the processor too, and a difference that `verify` doesn't allow stops the program with the kernel, the item and both values. `MOSAIC_KERNELS=processor`, `card` or `both` is for tests: `both` compares every item. `mosaic run` and `mosaic test` compute the references, which is what a kernel means.
+
+### Scenes
+
+[`mosaic_3d`](../../crates/mosaic_3d/README.md) paints scenes everywhere, behind the trait `Space` of [space.md](space.md).
+
+**Natively** it is a feature of `mosaic_rt`, `space`, with another one for models. A program with a scene calls `mos_use_space()` first. `mosaic_c` writes a function for each type of the kind `Numbers`, which puts its fields into an array for `mos_set_numbers(node, property, numbers, count)`. The painter for the processor comes first, on a thread beside the program, and then the one for the card that paints the window, on the same device. With `opt-level = "s"` a scene takes 307 kB, models 218 more, and the card 164 more.
+
+**In pages** it is WebAssembly: 89 kB compressed, or 141 with models. It is built with Mosaic, and loaded with 3 kB of `gl.js` when a scene is less than a screen away. The page itself doesn't wait for it.
+- One WebGL 2 context paints all scenes, and each has a `<canvas>` with a copy of its picture. One that is more than a screen away gives its picture back, so a list with 1,000 scenes needs no more memory than one that fits on the screen.
+- Screen readers get an image with the label, or a group with hidden buttons for things that can be used, at the places of their pictures. Before a page is printed, all scenes are painted, with fewer pixels if they would take more than 100 MB together.
+- Until the renderer is there, the canvas has its size, its background and the label. Later the build paints the first picture with the interpreter, for a narrow and a wide window, light and dark. It is there without scripts too. Browsers without WebGL 2 get a third file with the painter for the processor.
+
+**Tests.** A `Space` that writes down its calls gives the same text in the interpreter, a native program and a page. That finds what a generator does wrong, without a card. Beside it, one native picture is equal to the last bit, and those of a card and of a browser stay within the limits of `mosaic_3d/tests/same.rs`.
+
+### What was chosen
+
+Two designs were made independently. Where they differed or measured something else, it was tried again. The numbers are from the eighth machine, beside other work, so they compare two ways and promise nothing.
+
+| Chosen | Why | Not chosen |
+|---|---|---|
+| `impl gpu` decides | The text shows what a program contains, and nobody wonders why a kernel stays on the processor | Every kernel that can |
+| Kernels at the beginning, and what is left | Right for every work from the first step on, with one mechanism. In C, by hand: 120 works, stops in both halves, lists that change meanwhile, no race and no leak | Only works of nothing but kernels: `.count` behind one would be `unsupported`. Or `over` that waits inside of any work: it needs step 11 of `cores.md`, or holds up the window |
+| Vulkan alone on Linux and Windows | One text for each system. Compiling a new kernel held up no picture | OpenGL, where each new kernel held one up for 38 to 302 ms. HLSL: Windows has Vulkan |
+| The card is opened before the windows are painted with one | Opened later, it held up a picture of OpenGL for 103 to 225 ms, 6 of 6 times | Always at the first need: 100 MB less for programs that never compute much |
+| It is closed before the program ends | With OpenGL and Vulkan open in one process, 10 of 10 programs were aborted at their end, and none of 8 that closed it or used `_exit` | Leaving it to the driver |
+| One more owner for lists on the card | No access pays anything | Lists that aren't here until somebody reads them: 4 to 20 % in C, and a page can't wait in a turn. Protected memory. A type `Buffer<T>` |
+| The WebGPU part of `compute.js`, as a file of its own | 2.0 kB, tested, and as fast as a new script with 1.1 kB | All of it with the crate as WebAssembly: 23 kB. WebGL 2, which can't read whole lists |
+| Slices that go on with messages | Behind another tab, 20 slices took 166 ms. With a timer 13 took 6.8 s, and frames stood still | Workers, which copy every list. They come for works in general |
+| Our renderer as WebAssembly | The same pictures and hits, by the same code | One in JavaScript: smaller, but a second renderer that has to stay the same. Three.js has 173 kB and other pictures |
+| Pictures far from the screen are given back | 200 scenes: 1.3 GB for the whole browser, as with one, and 2.2 without it | Keeping them |
+
+### Steps
+
+After each one everything works. Lines are estimates without tests, first those in new files, then those in files that are there. *Cloud* and *Mac* own the files by the board. Whoever changes `mosaic.h` first takes `MOS_INTERFACE` 20.
+
+| | Then this works | Files and lines | Whose files |
+|---|---|---|---|
+| 1 | Every `in_background`, natively and in pages, in a turn of its own. Needs `local/background-2` | `mosaic_c`: `code/work.rs` 170 new; `code/task.rs`, `code/expr.rs`, `runtime/{inst,test}.c` 95. `mosaic_js`: `code/work.rs` 60 new; `code/tasks.rs`, `runtime/src/{task,watch,test}.js` 75 | Cloud |
+| 2 | Kernels don't hold up a window or a page any more | `mosaic_ir/src/chain.rs` 260 new. `mosaic_c`: `code/chain.rs`, `runtime/{include/mosaic/kernel.h,src/chain.c}` 270 new; `code/kernel.rs`, `base.{h,c}` 64. `mosaic_js`: `code/chain.rs`, `runtime/src/chain.js` 180 new | Cloud, `mosaic_ir` Mac |
+| 3 | Kernels in a row are one. Can be built at any time | `mosaic_ir/src/opt/fuse.rs` 350 new; `opt.rs` 10 | Mac |
+| 4 | `impl gpu` and `within` can be written | `mosaic_syntax`, `mosaic_check/src/kernels.rs`, `mosaic_ir`, `mosaic_prove`, `editors` 330; chapter 17 | Mac, `mosaic_prove` cloud |
+| 5 | Native programs compute on the card. Needs 2, 4, `local/vulkan` and `local/effects-6` | `mosaic_rt/src/kernels.rs` 280 new; its `Cargo.toml` and `stop.rs`, `mosaic.h`, `mosaic_c/src/whole/{card,library}.rs`, `code/chain.rs` 130; `mosaic_shell/src/gpu.rs`, `mosaic_ir/src/card.rs` 30; `mosaic_compute` 120 | Cloud, Mac, `mosaic_compute` ours |
+| 6 | Pages do, with lists of numbers and colors | `mosaic_compute/web/webgpu.js`, only moved; `runtime/src/chain.js` 110; `mosaic_js/src/{output,code/chain}.rs` 50 | Ours, cloud |
+| 7 | Items with `uint8`, `bool` and enums get to the card | `mosaic_c/src/code/chain.rs` 80; `mosaic_compute` 60 | Cloud, ours |
+| 8 | A list is sent once for many works | `mosaic_rt/src/kernels.rs` 80; `chain.js` 30 | Cloud |
+| 9 | Pages are fast with lists of structs, on the processor and on the card | `mosaic_js` with its runtime, large: step 12 of `cores.md`, with structs | Cloud |
+| 10 | Native programs show scenes. Needs `local/space` | `mosaic_c/src/views/numbers.rs`, `mosaic_rt/src/space.rs` 280 new; `views/{nodes,style}.rs`, `whole/library.rs`, `mosaic_rt/src/{scene_api,convert,events}.rs`, `mosaic.h` 170 | Cloud |
+| 11 | Pages show them | `mosaic_space_web` (a new crate), `runtime/src/space.js`, `mosaic_js/src/code/view/numbers.rs` 570 new; `css/{form,layout,web}.rs`, `code/view/element.rs` 100; `mosaic_tools/src/build/web.rs` 60 | Ours, cloud, tools the seventh |
+| 12 | The card of the window paints them: step 6 of `space.md` | `mosaic_space`, `mosaic_gpu`, `mosaic_shell/src/gpu.rs` | Ours, Mac |
+| 13 | The first picture is in the page, and browsers without WebGL 2 have scenes | `build/web.rs`, `space.js`, `mosaic_js/src/first` 250 | The seventh, ours, cloud |
+
+Later: loops around kernels stay on the card (after step 11 of `cores.md`; `ports/fluid` is the measure), `impl cuda`, Android, and models that the build has read already.
