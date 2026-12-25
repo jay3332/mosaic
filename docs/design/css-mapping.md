@@ -252,8 +252,8 @@ Words used in the tables:
 | `column_span: n` above 1 | `sp` | `--span: n` |
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
-| It goes by its width | | `contain: inline-size`, which `container-type: inline-size` brings along. A `Grid` also has `contain-intrinsic-inline-size: 0`, or the lengths among its `columns` would still count. Not for a `<canvas>`: the style sheet gives it `contain: size` |
-| It goes by its height and is in a `Column` | | `flex-basis: 0px`, because without a height around it the `0%` of the style sheet is the height of the content |
+| It goes by its width | | `contain: inline-size`, which `container-type: inline-size` brings along. A `Grid` also has `contain-intrinsic-inline-size: 0px`, or the lengths among its `columns` would still count. Not for a `<canvas>`: the style sheet gives it `contain: size` |
+| It goes by its height and is in a `Column` or `Scroll` | | `flex-basis: 0px`, because the `0%` of the style sheet is the height of the content where nothing around has a height, and `min-height: 0px` without a `min_height` |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
 | Borders | | `border-block-width: top bottom; border-inline-width: start end`. Colors and styles of single edges are logical too: `border-block-start-color`, `border-inline-end-style` and so on. Browsers divide a corner between two edges along the line from its outer to its inner corner |
 

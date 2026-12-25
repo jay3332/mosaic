@@ -66,7 +66,8 @@ pub(crate) fn as_child(kind: NodeKind, state: &State<'_, '_>, main: Main) -> Ins
     let by_ratio = has_ratio && height.is_own() && !filled_y;
     let is_px = matches!(height, Size::Px(_));
     let inside = state.inside;
-    let fills_x = fills_width || width == Size::Auto && inside.fills_x && !(has_ratio && is_px && !state.by_width);
+    let fills_x = fills_width
+        || width == Size::Auto && inside.fills_x && !(has_ratio && is_px && !state.by_width);
     let fills_y = fills_height || height == Size::Auto && inside.fills_y && !by_ratio;
     let bends = !by_ratio && (filled_y || !matches!(height, Size::Px(_) | Size::Part(..)));
     let holds_scroll = inside.holds_scroll && bends;

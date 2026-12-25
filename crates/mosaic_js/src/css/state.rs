@@ -185,6 +185,8 @@ pub(crate) struct State<'a, 'p> {
     pub by_width: bool,
     /// The same for the height.
     pub by_height: bool,
+    /// Whether this is a `Box` with nothing in it.
+    pub is_empty: bool,
     pub place: Place,
     /// Whether the view is directly in a `Scroll`.
     pub in_scroll: bool,
@@ -200,6 +202,7 @@ impl<'a, 'p> State<'a, 'p> {
             children_cut_stretched: false,
             by_width: false,
             by_height: false,
+            is_empty: false,
             place: Place::default(),
             in_scroll: false,
         }

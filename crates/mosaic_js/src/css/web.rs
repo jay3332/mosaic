@@ -306,6 +306,7 @@ impl<'a, 'p> Web<'a, 'p> {
         state.by_width = width.contains(&self.node(view));
         state.inside.fills_x |= state.by_width;
         state.by_height = height.contains(&self.node(view));
+        state.is_empty = self.kind(view) == NodeKind::Box && self.children_of(view).is_empty();
         state.inside.cut_short |= state.by_height;
         state
     }

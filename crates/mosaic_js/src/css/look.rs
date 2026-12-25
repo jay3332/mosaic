@@ -257,16 +257,19 @@ pub(crate) fn add(
         } else {
             look.set("container", format!("{container}/inline-size"));
         }
-    } else if state.by_width && kind != NodeKind::Canvas {
+    } else if state.by_width && !state.is_empty && kind != NodeKind::Canvas {
         look.set("contain", "inline-size");
     }
-    // Without a height around it, `0%` of the style sheet would be that of the content.
+    // The style sheet would let the content count: `0%` is its height where nothing around has one, and it is the least height in a scroll.
     if state.by_height && state.place.parent.has(Classes::COLUMN) {
         look.set("flex-basis", "0px");
+        if state.limit(PropId::MinHeight).is_none() {
+            look.set("min-height", "0px");
+        }
     }
     // The lengths among its columns would count without this.
     if state.by_width && kind == NodeKind::Grid {
-        look.set("contain-intrinsic-inline-size", "0");
+        look.set("contain-intrinsic-inline-size", "0px");
     }
     let selects = match state.test(PropId::Selectable) {
         Some(Test::True) => Some("text"),

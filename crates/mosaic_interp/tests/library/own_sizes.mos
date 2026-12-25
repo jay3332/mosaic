@@ -201,3 +201,43 @@ test "a list of what fits gets shorter again" {
   expect v.by_id("bar").bounds.y == 160px
   expect v.by_id("row 7").bounds.y == 140px
 }
+
+/// Something that is only as high as its content.
+component InHug {
+  property part: View
+  Column(height: .hug) {
+    part
+    Box(size: 10px, id: "after")
+  }
+}
+
+/// The same with a least height.
+component Least {
+  Box(height: .fill, min_height: 30px, id: "least") { Box(width: 10px, height: self.height * 4) }
+}
+
+test "what is as high as its content gets nothing from what goes by its height" {
+  let v = render InHug(part: Tall()) at (300px, 200px)
+  expect v.by_id("after").bounds.y == 0px
+  let w = render InHug(part: Least()) at (300px, 200px)
+  expect w.by_id("after").bounds.y == 30px
+}
+
+/// The lengths of columns are content too.
+component Columns {
+  Grid(columns: [200px, 100px], width: .fill, id: "grid") {
+    Box(height: 10px)
+    if self.width > 250px { Box(height: 10px) }
+  }
+}
+
+component Padded {
+  Row(width: .fill, pad_x: raw 7px, id: "padded") { Box(width: self.width * 2, height: 10px) }
+}
+
+test "padding counts, and the columns of a grid don't" {
+  let v = render Row { Columns(); Box(size: 10px, id: "after") } at (150px, 100px)
+  expect v.by_id("grid").bounds.width == 140px
+  let w = render Row { Padded(); Box(width: 1000px, height: 10px, id: "after") } at (150px, 100px)
+  expect w.by_id("padded").bounds.width == 14px
+}

@@ -859,6 +859,7 @@ fn initial(name: &str) -> &'static str {
         "transform-origin" => "50%",
         "object-fit" => "cover",
         "container-type" => "normal",
+        "contain-intrinsic-inline-size" => "none",
         "box-sizing" => "content-box",
         "flex-direction" => "row",
         "flex-wrap" => "nowrap",

@@ -85,7 +85,14 @@ Until now they were as wide there as their content, for the width that they had 
 
 ## How it was tested
 
-TO BE WRITTEN
+On the fourth machine (4 cores, Linux, other builds beside it), with the shared branch of 17:55 UTC taken in:
+
+- `cargo test -p mosaic_layout -p mosaic_scene -p mosaic_prove -p mosaic_interp --features mosaic_interp/check,mosaic_prove/check`: all green, but `everything_in_the_library_fits`, `examples_do_what_they_say` (three examples took longer than allowed beside other builds) and `problems_are_told_in_these_words` of the prover. The three are red on the shared branch too, in `Whole` 51827584302. `library-4` corrects the first.
+- `cargo test -p mosaic_js` in Chromium: see below.
+
+**What tests what.** `mosaic_layout/tests/own_size.rs` compares random trees, some of whose views go by their own size, with a layout from nothing. `mosaic_interp/tests/library/own_sizes.mos` has a program for each finding with its place, and `scrolls.mos` those about scrolling. `cases/sizes.txt` has the messages. `spec/model/layout.py` has the same rule and is compared with the layout in `check_layout.py`.
+
+**In pages.** `own_sizes.mos` runs in the browser too, in `test_blocks` of `mosaic_js/tests/views.rs`, with three more tests for what CSS does by rules of its own: a parent that hugs, a least height, and the columns of a grid. All of it is the same there as in a window.
 
 ## Questions
 
@@ -105,11 +112,12 @@ TO BE WRITTEN
 
 ## For others
 
-- **`mosaic_js`** (not touched): the root view of every component that uses `self.width` needs `contain: inline-size` and `contain-intrinsic-inline-size: 0`, also where the size is only used in code. `src/css/look.rs:237` sets `container-type` only where a query needs it. For `self.height` it is `flex: 1 1 0px; min-height: 0` in a `Column` and `contain: size` where the height comes from elsewhere, not tried in a browser. Children of a scroll with `align_self` need `safe center` and `safe end` (11.24). Both stand in `css-mapping.md`.
+- **`mosaic_js`** has the rule now, in `src/css/web.rs` (`by_size`, `State::by_width`, `State::by_height`) and `look.rs`: `contain: inline-size` for the root of every component that uses `self.width`, also only in code, and `flex-basis: 0px; min-height: 0px` for one that uses `self.height` in a `Column` or `Scroll`. Queries for `self.width` don't need `has_given_width` any longer, so more conditions are CSS instead of script. **Left out:** an `Image` or `Icon` that is such a root itself, and a root with `self.height` in a `Row` that hugs, whose content still counts there. Neither is in the library or an example. All of it stands in `css-mapping.md`.
 - **`library-2-fits`, `library-2-grid`, `direction` and `space`** change `mosaic_layout`, `mosaic_scene` or `mosaic_prove` in the same places. What to keep: `Tree::uses_width` and `Tree::uses_height` are asked before anything goes by the content, and `N` and `L` of such a view are its frame.
 - **Limits that aren't lengths** (`MinWidthSize` and the others of `language-4`): the scene doesn't look at them yet. When it does, they count for such a view too, as its limits in px do.
 - **`examples/apps/stack`** is outside of my files: one line, in a commit of its own.
 - **`spec/model/layout.py`** needs more than 2 GB for a `Grid` with `columns: .fit(…)` in a `layout` that measures it at 1000000000px, because it makes a set of all cells. That was so before.
 - **Not mine any longer, and not begun:** 11.33 (`local/attack-fix-syntax`); 11.32, 11.38, 11.39, 11.43 and 11.47 (attack-9-10); 11.15 to 11.17 (`local/attack-9-10-fixes`); 11.42 (attack-12-13); 11.49 (attack-7-8). 11.21 needs nothing more: with the rule, its two programs are accepted and right, and no file of the library changes.
-- **On my next branch:** 11.20, 9-10.42 and 12-13.36.
+- **Not begun:** 11.20, 9-10.42 and 12-13.36.
+- **How the merge was resolved:** `sticky_shift` in `mosaic_layout/src/scroll.rs` had changed on both sides. Sticky views in sticky ones are from here, and each side goes by the direction of the view that it belongs to, from `direction`.
 - The branch `local/attack-11-fixes` holds only the first commit of this one and can go.
