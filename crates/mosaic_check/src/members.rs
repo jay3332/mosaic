@@ -463,6 +463,10 @@ impl<'a> Checker<'a> {
             Candidate::Member { id, .. } => {
                 matches!(self.members[*id].kind, MemberKind::Mutating(_))
             }
+            Candidate::Trait { of, method, .. } => {
+                let func = self.program.traits[*of].methods[*method as usize];
+                self.program.funcs[func].inout_self
+            }
             _ => false,
         }
     }
