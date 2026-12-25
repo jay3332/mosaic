@@ -250,18 +250,13 @@ export struct Transition {
 export enum Tracks {
   /// This many equal columns. Write a number.
   case count(int)
-  /// What `.fit` makes.
-  case fitting(min: px, most: int)
+  /// As many equal columns as fit, each at least `min` wide, and never more than `most` if that is above 0. Cards keep
+  /// the size of a column, also when there are few: the others stay empty.
+  case fit(min: px, most: int = 0)
   /// One extent per column: `px`, `fr` or `.hug`. Write a list.
   case list(List<Extent>)
-  /// What `.fill` makes.
-  case filling(min: px, most: int)
-
-  /// As many equal columns as fit, each at least `min` wide, and never more than `most` if that is given. Cards keep
-  /// the size of a column, also when there are few: the others stay empty.
-  static func fit(min: px, most: int = 0) -> Tracks = .fitting(min, most)
-  /// The same without columns in which nothing stands: a few cards share the whole line.
-  static func fill(min: px, most: int = 0) -> Tracks = .filling(min, most)
+  /// The same as `.fit` without columns in which nothing stands: a few cards share the whole line.
+  case fill(min: px, most: int = 0)
 }
 
 /// How many columns of a `Grid` a view covers.
