@@ -65,7 +65,7 @@ impl<'a> Checker<'a> {
     /// Whether something isn't allowed in constants although it is no effect.
     fn prints_or_reads(&self, effect: &Effect) -> bool {
         match effect.kind {
-            EffectKind::Print | EffectKind::Read(_) => true,
+            EffectKind::Print | EffectKind::Read(_) | EffectKind::Token(_) => true,
             EffectKind::Call(func) | EffectKind::Closure(func) => {
                 let does = self.does[func.0 as usize];
                 does.prints || does.reads
@@ -79,7 +79,9 @@ impl<'a> Checker<'a> {
             EffectKind::Call(func) | EffectKind::Closure(func) => {
                 self.does[func.0 as usize].effects
             }
-            EffectKind::Print | EffectKind::Read(_) | EffectKind::Local => false,
+            EffectKind::Print | EffectKind::Read(_) | EffectKind::Token(_) | EffectKind::Local => {
+                false
+            }
             _ => true,
         }
     }

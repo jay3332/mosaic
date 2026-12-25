@@ -132,6 +132,75 @@ fn a_sound_that_comes_too_late_is_left_out() {
 }
 
 #[test]
+fn sounds_begin_at_their_moment() {
+    let (sound, memory, ..) = desk();
+    let click = part("click", RATE, 0, 2000);
+    let start = memory.now();
+    // The last one comes after the device was closed.
+    let moments = [3037, 37, 537, 20_037];
+    for moment in moments {
+        let at = Some(start + Duration::from_millis(moment));
+        sound.play(
+            &click,
+            How {
+                at,
+                ..How::default()
+            },
+        );
+    }
+    let mut heard = memory.hear(10 * RATE as usize);
+    assert!(!memory.is_open());
+    heard.extend(memory.hear(11 * RATE as usize));
+    for moment in moments {
+        let at = moment as usize * 48;
+        assert_eq!(heard[at - 1000..at], [[0.0; 2]; 1000], "{moment}");
+        assert!(error(&heard[at..at + 1900], 0) < 1e-4, "{moment}");
+    }
+    assert_eq!(memory.now(), start + Duration::from_secs(21));
+}
+
+#[test]
+fn a_short_sound_can_be_ended() {
+    let (sound, memory, ..) = desk();
+    let long = part("long", RATE, 0, 48_000);
+    // One that is heard.
+    let playing = sound.play(&long, How::default());
+    let mut heard = memory.hear(5000);
+    sound.stop(playing, Duration::from_millis(20));
+    heard.extend(memory.hear(2000));
+    assert!(error(&heard[..5000], 0) < 1e-4 && jump(&heard) < 0.03);
+    assert!(heard[5970..].iter().all(|frame| *frame == [0.0; 2]));
+    memory.hear(6 * RATE as usize);
+    wait(|| !memory.is_open());
+
+    // One that waits, for which not even the device is opened.
+    let at = Some(memory.now() + Duration::from_secs(3));
+    let how = How {
+        at,
+        ..How::default()
+    };
+    let playing = sound.play(&long, how);
+    assert!(!memory.is_open());
+    sound.stop(playing, Duration::ZERO);
+    assert_eq!(
+        memory.hear(4 * RATE as usize),
+        vec![[0.0; 2]; 4 * RATE as usize]
+    );
+    assert!(!memory.is_open());
+
+    // One that is still being loaded.
+    let bytes = file(RATE, (0..4000).map(|at| tone(at, RATE)));
+    let slow = Source::new("slow", move || {
+        std::thread::sleep(Duration::from_millis(50));
+        Ok(Box::new(Arc::clone(&bytes)) as Box<dyn Input>)
+    });
+    let playing = sound.play(&slow, How::default());
+    sound.stop(playing, Duration::ZERO);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(memory.hear(5000), vec![[0.0; 2]; 5000]);
+}
+
+#[test]
 fn a_sound_that_comes_after_the_device_was_closed_is_left_out() {
     let (sound, memory, ..) = desk();
     let bytes = file(RATE, (0..4000).map(|at| tone(at, RATE)));

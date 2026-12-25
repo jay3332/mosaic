@@ -31,7 +31,7 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let Some(fact) = PageFact::named(name.name.as_str()) else {
-                body.no_such_fact(*name);
+                body.no_such_fact(*name, args);
                 body.code(|b| b.expr(value, Some(TypeTable::ERROR)));
                 continue;
             };
@@ -70,13 +70,23 @@ impl<'a> Checker<'a> {
 }
 
 impl Body<'_, '_> {
-    fn no_such_fact(&mut self, name: Ident) {
+    fn no_such_fact(&mut self, name: Ident, args: &[ast::Arg]) {
         let diagnostic = Diagnostic::error(
             "component.page",
             name.span,
             format!("a page says nothing with the name `{}`", name.name),
         );
+        // One that is given already is not what was meant.
+        let is_given = |fact: &str| {
+            args.iter().any(|arg| match &arg.kind {
+                ArgKind::Value {
+                    name: Some(given), ..
+                } => given.name.as_str() == fact,
+                _ => false,
+            })
+        };
         let names = PageFact::ALL.map(PageFact::name);
+        let names = names.into_iter().filter(|fact| !is_given(fact));
         self.report(match similar(name.name.as_str(), names) {
             Some(better) => diagnostic.fix(
                 FixStatus::Likely,

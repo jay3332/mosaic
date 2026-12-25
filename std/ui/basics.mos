@@ -104,7 +104,11 @@ export component Code {
       radius: radius.md,
       pad: space.lg,
       role: .group,
-      label: if language == "" || language_name(language) == "" { "Code" } else { "Code in ${language_name(language)}" },
+      label: if language == "" || language_name(language) == "" {
+        "Code"
+      } else {
+        "Code in ${language_name(language)}"
+      },
       // With the focus, the arrow keys move it. Without anything to move, the focus would stop here for nothing.
       focusable: length > room,
       on resize(size) => room = size.width - 2 * space.lg,

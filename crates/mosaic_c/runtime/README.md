@@ -423,8 +423,13 @@ Calls with the same handle run one after the other. A function that isn't async,
 
 **Function values** go to Rust and JavaScript as a `mos_callback *`. The library can keep it, call it on every thread with packed arguments, and must end it. During the call that it was given to and on the thread of the program, it runs at once. Otherwise `mos_work_post` brings the arguments to the program, and it runs in a turn of its own; then it can't give a result, and the program stops with `extern.callback` if it should. `T_called` takes the arguments out of their bytes, checks them, and calls the function.
 
-## 16. Not here
+## 16. Tests and libraries
+
+**`test` blocks.** With `MOS_TESTS` the program has a table of tests instead of windows. `mosaic/test.h` and `src/test.c` run them, and the library built with the feature `test` finds nodes, presses, types and moves the time. Generated code only fills the table.
+
+**Libraries.** With `MOS_LIBRARY` there is no `main`. `mosaic/library.h` has what generated code needs for a component that C holds, a `mos_guest`: a bit for each property that was set, a bit for each that is still needed, and functions that make, update and drop its frame. `mos_guests_do` does what waits, before anything else happens. `mosaic/view.h` is copied into the header of each library, so it includes nothing of the core. `tests/library/use.c` of the generator uses all of it.
+
+## 17. Not here
 
 - An engine for JavaScript.
-- `test` blocks and what `std/core/test.mos` offers (`render`, the clock of tests). The interpreter runs them; `tests/order.c` and `tests/fake_scene.c` show what a build that runs them natively would need.
 - Text that isn't ASCII in `upper`, `lower`, `graphemes` and `is_letter`, colors as people see them, and everything of the scene and platform: the library provides them. `tests/fake_scene.c` has simple ones that aren't right for all languages.

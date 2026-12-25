@@ -183,7 +183,7 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) -> ViewSig {
         if !self.modules[module].is_std {
-            self.modifier_place(ast.name.span, "intrinsic", "the standard library");
+            self.is_reserved(ast.name.span);
         }
         let scope = TypeScope::module(module);
         let target = match NodeKind::from_name(ast.name.name.as_str()) {

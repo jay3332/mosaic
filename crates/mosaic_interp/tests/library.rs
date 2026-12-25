@@ -223,8 +223,8 @@ fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
 
-/// What is left of the module `code` in a finished program that shows this.
-fn left_of_code(shown: &str) -> String {
+/// A finished program that shows this, printed.
+fn finished(shown: &str) -> String {
     let source = format!(
         "export component App {{\n  state name = \"js\"\n  Column {{\n    TextField(label: \"Name\", value: bind name)\n    {shown}\n  }}\n}}\n"
     );
@@ -236,30 +236,27 @@ fn left_of_code(shown: &str) -> String {
         level: OptLevel::Release,
         ..Default::default()
     };
-    let program = opt(program, &options);
-    let of_code = program.funcs.iter_enumerated().filter(|(_, func)| {
-        let at = project.sources().locate(func.span);
-        at.contains("ui/code.mos")
-    });
-    let of_code: Vec<String> = of_code
-        .map(|(id, _)| mosaic_ir::print::func(&program, id))
-        .collect();
-    of_code.join("\n")
+    mosaic_ir::print::program(&opt(program, &options))
 }
 
 /// The tables for the languages are only in programs that show one, and only that of the one if its name is constant. Each has a word that no other
 /// has. Where they stand is up to the optimizer.
 #[test]
 fn code_brings_only_the_languages_that_it_shows() {
-    let none = left_of_code("Code(\"x\", block: true)");
-    assert!(none.is_empty(), "{none}");
-    let one = left_of_code("Code(\"x\", block: true, language: \"python\")");
-    assert!(one.contains("nonlocal"), "{one}");
-    let any = left_of_code("Code(\"x\", block: true, language: name)");
-    for word in ["judge", "esac", "fileprivate", "ilike", "nonlocal"] {
-        assert!(word == "nonlocal" || !one.contains(word), "{word}");
-        assert!(any.contains(word), "no {word}");
-    }
+    let words = ["judge", "esac", "fileprivate", "ilike", "nonlocal"];
+    let brought = |shown: &str| {
+        let program = finished(shown);
+        words.map(|word| program.contains(word))
+    };
+    assert_eq!(brought("Code(name, block: true)"), [false; 5]);
+    assert_eq!(
+        brought("Code(name, block: true, language: \"python\")"),
+        [false, false, false, false, true]
+    );
+    assert_eq!(
+        brought("Code(name, block: true, language: name)"),
+        [true; 5]
+    );
 }
 
 /// A component of a program in a window without a display.
@@ -448,11 +445,18 @@ fn views() {
 
 #[test]
 fn moments() {
+    // What the first two tests have rendered goes when they end.
     check(
         "moments.mos",
         include_str!("library/moments.mos"),
-        "gone\nsettled",
+        // At the end of a test, everything in it goes too.
+        "gone\ngone\ngone\nsettled",
     );
+}
+
+#[test]
+fn rest() {
+    check("rest.mos", include_str!("library/rest.mos"), "");
 }
 
 #[test]

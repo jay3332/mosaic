@@ -34,8 +34,8 @@ fn names() {
     assert!(find("List.at").is_some() && find("nothing").is_none());
 }
 
-/// What the compiler has its own instructions for.
-const BUILT_IN: &[&str] = &["list.map_async", mosaic_ir::locale::CURRENT];
+/// What the compiler has its own instructions for, and the functions of `asset.mos`, which it puts a constant in place of.
+const BUILT_IN: &[&str] = &["list.map_async", mosaic_ir::locale::CURRENT, "names", "text"];
 
 /// Every `intrinsic func` and `intrinsic computed` of the standard library has an implementation, and there are no others.
 #[test]

@@ -528,7 +528,11 @@ component Tile {
     // Over the picture, so that it is seen on any.
     if chosen == true {
       Box(radius: radius.lg, border: Border(color.accent, 3px), enter: .fade, exit: .fade) {
-        Box(radius: radius.lg, border: if look.ruled { Border(color.surface_raised) } else { .off })
+        // Rounder by the edge around it, or the picture would show between the two in the corners.
+        Box(
+          radius: max(radius.lg - 3px, 0px),
+          border: if look.ruled { Border(color.surface_raised) } else { .off },
+        )
       }
     }
     if let on = chosen {

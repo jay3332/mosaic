@@ -37,6 +37,103 @@ component Save {
 }
 "#,
     ),
+    warning(
+        "access.small_view",
+        "What can be pressed is too small to hit",
+        "A view with `on click` is as hard to hit as a small button. Make it at least 24px wide and high. What is painted inside may be smaller.",
+        r#"
+component Mark {
+  event change()
+  Box(width: 12px, height: 12px, role: .button, label: "Mark", background: color.accent, on click => change())
+}
+"#,
+        r#"
+component Mark {
+  event change()
+  Box(width: 24px, height: 24px, role: .button, label: "Mark", align: .center, on click => change()) {
+    Box(width: 12px, height: 12px, background: color.accent)
+  }
+}
+"#,
+    ),
+    warning(
+        "access.in_picture",
+        "The control is inside of a picture",
+        "People who only hear the program are told what a picture shows, and nothing about what is inside. Give the role `.image` only to the part that shows something, and put the controls next to it.",
+        r#"
+component Map {
+  event zoom()
+  Box(role: .image, label: "The way to the station", width: 300px, height: 200px) {
+    Button("Closer", on click => zoom())
+  }
+}
+"#,
+        r#"
+component Map {
+  event zoom()
+  Box(width: 300px, height: 200px) {
+    Box(role: .image, label: "The way to the station", fill: true)
+    Button("Closer", on click => zoom())
+  }
+}
+"#,
+    ),
+    warning(
+        "access.focus_ring",
+        "Nothing shows who has the keyboard focus",
+        "Whoever uses the keyboard has to see which view the next key is for. If the ring of the focus doesn't fit, change the view `when focus_visible` instead.",
+        r#"
+component Tile {
+  event open()
+  Box(label: "Open", width: 80px, height: 80px, focus_ring: .clear, on click => open())
+}
+"#,
+        r#"
+component Tile {
+  event open()
+  Box(
+    label: "Open",
+    width: 80px,
+    height: 80px,
+    focus_ring: .clear,
+    when focus_visible { set background = color.accent },
+    on click => open(),
+  )
+}
+"#,
+    ),
+    warning(
+        "access.contrast",
+        "The text can't be read well",
+        "A text needs a contrast of 4.5 to what is behind it, and one that is large at least 3. The colors of a theme are looked at in the theme, so they are the easier way.",
+        r#"
+component Note {
+  Box(background: raw #ffffff) { Text("Closed on Monday", color: raw #dddddd) }
+}
+"#,
+        r#"
+component Note {
+  Box(background: color.surface) { Text("Closed on Monday", color: color.text_muted) }
+}
+"#,
+    ),
+    warning(
+        "access.no_effect",
+        "Nobody hears what is said here",
+        "A button is called by its own `label`, or by the texts in it, and people who only hear the program aren't told more about what is inside. The value of a field is always the text in it.",
+        r#"
+component Save {
+  event save()
+  Button(on click => save()) { Row(label: "Save the letter") { "Save" } }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  Button(label: "Save the letter", on click => save()) { "Save" }
+}
+"#,
+    ),
     error(
         "bind.property",
         "The property can't be bound",
@@ -415,6 +512,32 @@ component Page {
 }
 "#,
     ),
+    warning(
+        "event.unheard",
+        "Nobody hears this event",
+        "A `defer` in `mount` and a handler of `disappear` run when the component is removed already, and then its events do nothing. Tell a service instead, or let the parent do it where it removes the component.",
+        r#"
+component Editor {
+  event closed()
+  "Text"
+  mount { defer closed() }
+}
+"#,
+        r#"
+service desk {
+  state is_open = false
+  func set_open(open: bool) { is_open = open }
+}
+component Editor {
+  consume desk
+  "Text"
+  mount {
+    desk.set_open(true)
+    defer desk.set_open(false)
+  }
+}
+"#,
+    ),
     error(
         "event.unknown",
         "There is no such event",
@@ -463,6 +586,21 @@ draw Bar(part: Ratio, tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
   }
+}
+"#,
+    ),
+    warning(
+        "layout.no_size",
+        "The line has no length",
+        "A `Divider` is as long as the view around it lets it be. In a `Row` that is nothing, unless it stands upright with `axis: .vertical`, or takes the free space with `fill: true`. In a `Column` it lies, and is as wide as the `Column` if that stretches it.",
+        r#"
+component Tools {
+  Row(gap: space.sm) { "Pen"  Divider()  "Paper" }
+}
+"#,
+        r#"
+component Tools {
+  Row(gap: space.sm) { "Pen"  Divider(axis: .vertical)  "Paper" }
 }
 "#,
     ),

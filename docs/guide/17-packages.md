@@ -85,24 +85,25 @@ A program can have texts and pictures of its own. They lie anywhere beside `src`
 
 The files are read when the program is built. So they are part of it, and nobody has to wait for them or load them from anywhere. A path that is wrong is a mistake that `mosaic check` finds.
 
-Because of that, Mosaic has to know every path before the program runs. A path can be made of constants, and of what a `for` gives that goes through a constant. So this shows every picture in a folder, also the ones that you put there tomorrow:
+Because of that, Mosaic has to know every path before the program runs. A path can be made of constants, and of what a `for` gives that goes through a constant. So the shelf can have a folder with a note for each book, such as `notes/dune.md`:
 
-```mosaic
-const covers = asset.names("covers")
+```md notes/dune.md
+A desert, two moons, and a boy who learns to ride a worm.
+```
 
-component Covers {
-  Grid(columns: .fit(min: 120px), gap: 12px) {
-    for name in covers key name { Image(asset("covers/$name"), label: name) }
+And `src/notes.mos` shows all of them, also those that you write tomorrow:
+
+```mosaic src/notes.mos
+const names = asset.names("notes")
+
+export component Notes {
+  Column(gap: 8px) {
+    for name in names key name { Text(asset.text("notes/$name")) }
   }
 }
 ```
 
-It can't be made of a `state` or a property, because these only have a value when the program runs. Give a component the picture instead of its name: `property cover: image`. To choose one while the program runs, make a constant with all of them:
-
-```mosaic
-const names = ["dune", "emma"]
-const all: List<image> = names.map(name => asset("covers/$name.jpg"))
-```
+A path can't be made of a `state` or a property, because these only have a value when the program runs. Give a component the text instead of its name, or the picture: `property cover: image`. To choose one while the program runs, make a constant with all of them: `const all = names.map(name => asset.text("notes/$name"))`.
 
 ## Use what others have made
 

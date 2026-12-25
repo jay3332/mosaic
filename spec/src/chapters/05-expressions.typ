@@ -216,7 +216,7 @@ In words: a call has the result type of the function if every argument fits its 
 
 *Evaluation.* First the value before the `.`, or the function value that is called. Then the arguments, in the order in which they are written, whatever the order of the parameters. Then the defaults that are needed, in the order of the parameters. Then the body.
 
-*Defaults.* The default of a parameter or a field is evaluated anew for each call that needs it. It is an expression of the module where it is written, and sees only names of that module: no other parameters, no fields and no `self`. It must be pure.
+*Defaults.* The default of a parameter or a field is evaluated anew for each call that needs it. It is an expression of the module where it is written, and sees only names of that module: no other parameters, no fields and no `self`. It must be pure. Like the body of a function it can use tokens, which then have the values that they have for the caller.
 
 #error-rule("call.default")[A default uses a parameter, a field or `self`.]
 

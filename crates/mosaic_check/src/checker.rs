@@ -391,6 +391,7 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.check_themes();
             self.idle_watches();
+            self.unheard_events();
             self.type_circles();
             self.component_rules();
             self.primitives();
