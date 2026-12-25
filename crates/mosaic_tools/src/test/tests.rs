@@ -47,3 +47,41 @@ fn texts_cant_change_the_terminal() {
         "{text}"
     );
 }
+
+#[test]
+fn tests_have_a_clock_that_nobody_names() {
+    let mut workspace = Workspace::in_memory("app");
+    let code = "\
+component Late {
+  consume clock
+  state is_there = false
+  watch is_there {
+    await clock.sleep(1s)
+    is_there = true
+  }
+  Text(if is_there { \"there\" } else { \"not yet\" })
+}
+
+test \"waits\" {
+  let clock = TestClock()
+  let view = render Late() with { clock }
+  expect view.text == \"not yet\"
+  clock.advance(1s)
+  expect view.text == \"there\"
+}
+
+component Now {
+  consume clock
+  Text(\"${clock.now().seconds}\")
+}
+
+test \"begins at 0\" {
+  let view = render Now()
+  expect view.text == \"0\"
+}
+";
+    workspace.set_modules(&[("a.mos", code)]);
+    let tested = run(&workspace, None, None).expect("it has no errors");
+    let text = tested.text(Style::default());
+    assert_eq!((tested.passed, tested.failed), (2, 0), "{text}");
+}

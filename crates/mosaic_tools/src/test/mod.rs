@@ -31,12 +31,17 @@ use crate::workspace::{Workspace, one_path};
 const STEPS: u64 = 500_000_000;
 /// The same in time, for what isn't counted in steps.
 const TIME: Duration = Duration::from_secs(60);
+/// What every test has in place of `clock` and `random`, whether the program names them or not.
+const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
 /// As many lines of a window as a text shows.
 const LINES: usize = 40;
 /// As many characters of a value as a text shows.
 const VALUE: usize = 300;
 /// As many names as a message lists.
 const LISTED: usize = 8;
+
+/// The name of the threads that tests run in. If the interpreter breaks in one of them, only that test has failed.
+pub const THREADS: &str = "tests";
 
 /// What came of the tests of a package.
 #[derive(Clone, Debug)]
@@ -175,7 +180,7 @@ fn program(workspace: &Workspace, files: &[FileId]) -> Result<Program, Refusal> 
     if of_package.any(Diagnostic::is_error) {
         return Err(errors());
     }
-    let checked = mosaic_check::check_for(workspace.project(), &[]);
+    let checked = mosaic_check::check_for(workspace.project(), &GIVEN);
     if checked.diagnostics.iter().any(Diagnostic::is_error) {
         return Err(errors());
     }
