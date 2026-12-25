@@ -59,7 +59,8 @@ impl Camera {
         };
         let direction = direction.normalized_or(-Vec3::Z);
         let turn = Turn::looking(direction, Vec3::Y);
-        let half = tan(degrees.clamp(1.0, 170.0) * 0.5);
+        // The same limits as those of the lens.
+        let half = tan(degrees.clamp(0.1, 179.0) * 0.5);
         // Every corner has to be within the picture: how far away that is for each of them.
         let (right, up) = (turn.apply(Vec3::X), turn.apply(Vec3::Y));
         let far = bounds.corners().iter().fold(1e-3_f32, |far, &c| {
