@@ -268,11 +268,11 @@ The first letter of a name tells types from values.
   [everything else: modules, constants, functions, fields, cases, parameters, properties, events, states, contexts, services that are consumed, groups of tokens and tokens, kernels], [`snake_case`], [`max_items`, `share`, `payments`],
 )
 
-A name counts as upper-case if its first character is, as for #nt("upper-name"), and as lower-case otherwise.
+A name counts as upper-case if its first character is, as for #nt("upper-name"), and as lower-case otherwise. `_` at its beginning doesn't count here, and a name from a script without upper-case letters fits both rows.
 
 #error-rule("naming.case")[A name in the first row starts with a lower-case letter, or one in the second row with an upper-case one.]
 
-Under the same code, but only as a warning, a diagnostic reports a name in the first row that contains `_`, and one in the second row with an upper-case letter after the first character.
+Under the same code, but only as a warning, a diagnostic reports a name in the first row that contains `_`, a component whose name begins with `_`, because `{` can't follow it, and a name in the second row with an upper-case letter after the first character.
 Both are about the place where a name is given. An `as` in an import gives a name; without it, the name keeps the form that it has. The names inside of `extern` blocks are given by others, so nothing is reported there.
 
 A service with `for` is made with a call, so its name is upper-case. One without `for` may have either form: `consume` needs a lower-case name, and a call an upper-case one.

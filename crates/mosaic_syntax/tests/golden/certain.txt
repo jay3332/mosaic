@@ -1785,7 +1785,6 @@ component App {
 ---
 1:11 warning naming.case at `_Row`: component names are written in UpperCamelCase, unlike `_Row`
     fix (Likely): rename it to `Row`
-5:11 warning naming.case at `名`: component names are written in UpperCamelCase, unlike `名`
 7:8 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `_Row`
 8:5 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `名`
 
