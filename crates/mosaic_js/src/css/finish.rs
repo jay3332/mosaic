@@ -372,7 +372,7 @@ impl Page<'_, '_, '_> {
         };
         if prop == PropId::Animate {
             return Some(Played::Script {
-                text: super::motion::Motion::new(constant.expr()).script(),
+                text: super::motion::Motions::new(constant.expr(), None).script(),
                 with_parent: false,
             });
         }

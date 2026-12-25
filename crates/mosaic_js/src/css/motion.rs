@@ -1,5 +1,6 @@
 //! Motions as easings of CSS, transitions, and animations that repeat.
 
+use mosaic_abi::Part;
 use mosaic_ir::{Expr, ExprKind};
 
 use super::text::{number, px, seconds};
@@ -18,8 +19,6 @@ pub(crate) struct Motion {
 
 impl Motion {
     pub fn new(e: &Expr) -> Self {
-        // The parts of `Motions` don't move by themselves yet: all have the motion for `all`, or else the first one that there is.
-        let e = parts(e).iter().find(|part| is_some(part)).unwrap_or(e);
         let (case, parts) = case(e).unwrap_or((0, &[]));
         let part = |i: usize| parts.get(i).map_or(0.0, float);
         let delay = part(if case == 2 { 3 } else { 5 });
@@ -86,6 +85,47 @@ impl Motion {
             self.easing,
             number(self.time),
             number(self.delay),
+        )
+    }
+}
+
+/// The motion of each part, in the order of [`Part::ALL`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Motions(pub [Motion; Part::ALL.len()]);
+
+impl Motions {
+    /// From `Motions`, or from a `Motion` for all parts. `usual` is for the parts without any. If there is none, they change at once.
+    pub fn new(e: &Expr, usual: Option<&Expr>) -> Self {
+        let (all, own) = parts(e).split_first().unwrap_or((e, &[]));
+        Self(std::array::from_fn(|i| {
+            let mut given = own.get(i).into_iter().chain([all]);
+            match given.find(|e| is_some(e)).or(usual) {
+                Some(e) => Motion::new(e),
+                None => Motion {
+                    easing: "linear".into(),
+                    time: 0.0,
+                    delay: 0.0,
+                    spring: None,
+                },
+            }
+        }))
+    }
+
+    pub fn of(&self, part: Part) -> &Motion {
+        &self.0[part as usize]
+    }
+
+    /// As the runtime has it: that for the place, which has those of all parts if they aren't the same.
+    pub fn script(&self) -> String {
+        let place = self.of(Part::Place).script();
+        if self.0.iter().all(|motion| motion == self.of(Part::Place)) {
+            return place;
+        }
+        let each = self.0.each_ref().map(Motion::script);
+        format!(
+            "{},_parts:[{}]}}",
+            &place[..place.len() - 1],
+            each.join(",")
         )
     }
 }
@@ -178,7 +218,7 @@ pub(crate) struct Transition {
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,
-    pub motion: Motion,
+    pub motion: Motions,
     /// 0 for once, 1 forever, 2 back and forth.
     pub repeats: u32,
     pub with_parent: bool,
@@ -202,23 +242,11 @@ impl Transition {
         else {
             return None;
         };
-        // One with parts that leaves out `all` leaves the others to the theme, but there is only one for all of them here.
-        let own = match parts(motion).first() {
-            Some(all) => is_some(all) || usual.is_none(),
-            None => false,
-        };
-        let mut motion = match (own, usual) {
-            (true, _) => Motion::new(motion),
-            (false, Some(usual)) => Motion::new(usual),
-            (false, None) => Motion {
-                easing: "linear".into(),
-                time: 0.0,
-                delay: 0.0,
-                spring: None,
-            },
-        };
+        let mut motion = Motions::new(motion, usual);
         let delay = float(delay);
-        motion.delay += if delay > 0.0 { delay } else { 0.0 };
+        for part in &mut motion.0 {
+            part.delay += if delay > 0.0 { delay } else { 0.0 };
+        }
         let number = |e: &Expr, usual: f64| {
             let v = float(e);
             if v.is_finite() { v } else { usual }
@@ -321,10 +349,22 @@ impl Transition {
         )
     }
 
-    /// The inside of `@keyframes`. `None` where nothing changes. `sideways` says that the views next to it are beside it, which make room when it
-    /// grows.
-    pub fn keyframes(&self, normal: &Normal, mirrored: bool, sideways: bool) -> Option<String> {
-        let mut out = Vec::new();
+    /// The inside of `@keyframes`, with the value of `animation` for it but for the name: several, if parts have motions of their own. None
+    /// where nothing changes. `sideways` says that the views next to it are beside it, which make room when it grows.
+    pub fn keyframes(
+        &self,
+        normal: &Normal,
+        mirrored: bool,
+        sideways: bool,
+    ) -> Vec<(String, String)> {
+        let mut out: Vec<(Vec<String>, String)> = Vec::new();
+        let mut add = |part: Part, look: String| {
+            let animation = self.animation(part);
+            match out.iter_mut().find(|(_, other)| *other == animation) {
+                Some((looks, _)) => looks.push(look),
+                None => out.push((vec![look], animation)),
+            }
+        };
         if self.collapse {
             let sides = if sideways {
                 ["width", "inline"]
@@ -332,30 +372,35 @@ impl Transition {
                 ["height", "block"]
             };
             let [size, axis] = sides;
-            out.push(format!(
-                "{size}:0;min-{size}:0;padding-{axis}:0;border-{axis}-width:0;overflow:clip"
-            ));
+            add(
+                Part::Size,
+                format!(
+                    "{size}:0;min-{size}:0;padding-{axis}:0;border-{axis}-width:0;overflow:clip"
+                ),
+            );
         }
-        out.extend(
-            self.opacity(normal)
-                .map(|opacity| format!("opacity:{opacity}")),
-        );
+        if let Some(opacity) = self.opacity(normal) {
+            add(Part::Opacity, format!("opacity:{opacity}"));
+        }
         if let Some(transform) = self.transform(normal, mirrored) {
-            out.push(format!("transform:{transform}"));
+            add(Part::Place, format!("transform:{transform}"));
         }
-        (!out.is_empty()).then(|| format!("0%{{{}}}", out.join(";")))
+        out.into_iter()
+            .map(|(looks, animation)| (format!("0%{{{}}}", looks.join(";")), animation))
+            .collect()
     }
 
-    /// The value of `animation` without the name of the keyframes.
-    pub fn animation(&self) -> String {
-        let mut text = self.motion.text();
+    /// The value of `animation` for a part, without the name of the keyframes.
+    pub fn animation(&self, part: Part) -> String {
+        let motion = self.motion.of(part);
+        let mut text = motion.text();
         match self.repeats {
             0 => {}
             1 => text += " infinite",
             _ => text += " infinite alternate",
         }
         // What waits looks as at the start.
-        if self.motion.delay > 0.0 {
+        if motion.delay > 0.0 {
             text += " backwards";
         }
         text
@@ -428,7 +473,8 @@ mod tests {
         let none = || make(ExprKind::None, TypeTable::VOID);
         let usual = ease_out(220.0, 0.0);
         let up = Transition::new(&of(0.0, 1.0, 0, none()), Some(&usual)).expect("a transition");
-        assert_eq!((up.motion.time, up.motion.delay), (220.0, 30.0));
+        let moves = up.motion.of(Part::Place);
+        assert_eq!((moves.time, moves.delay), (220.0, 30.0));
         assert!(!up.is_animation());
         assert_eq!(
             up.script(&Normal::default(), true),
@@ -437,13 +483,36 @@ mod tests {
         let own = of(4.0, 0.5, 2, ease_out(500.0, 0.0));
         let pulse = Transition::new(&own, Some(&usual)).expect("a transition");
         assert!(pulse.is_animation());
+        let text = |look: &str, animation: &str| (look.to_owned(), animation.to_owned());
         assert_eq!(
-            pulse.keyframes(&Normal::default(), true, false).as_deref(),
-            Some("0%{opacity:0;transform:translate(calc(4px*var(--dir,1)),12px) scale(.5)}")
+            pulse.keyframes(&Normal::default(), true, false),
+            [text(
+                "0%{opacity:0;transform:translate(calc(4px*var(--dir,1)),12px) scale(.5)}",
+                ".5s cubic-bezier(.16,1,.3,1) .03s infinite alternate backwards"
+            )]
         );
+        // A motion for the opacity alone. The theme's is for the rest.
+        let parts = [none(), none(), none(), none(), ease_out(100.0, 0.0)];
+        let own = of(0.0, 0.5, 1, structure(parts.into()));
+        let split = Transition::new(&own, Some(&usual)).expect("a transition");
         assert_eq!(
-            pulse.animation(),
-            ".5s cubic-bezier(.16,1,.3,1) .03s infinite alternate backwards"
+            split.keyframes(&Normal::default(), true, false),
+            [
+                text(
+                    "0%{opacity:0}",
+                    ".1s cubic-bezier(.16,1,.3,1) .03s infinite backwards"
+                ),
+                text(
+                    "0%{transform:translateY(12px) scale(.5)}",
+                    ".22s cubic-bezier(.16,1,.3,1) .03s infinite backwards"
+                )
+            ]
+        );
+        assert!(
+            split
+                .motion
+                .script()
+                .contains("_ms:220,_wait:30,_spring:void 0,_parts:[{")
         );
         // What the view has by itself. The way of a view that is twice as large and turned is half as long and turned back.
         let mut faint = pulse;

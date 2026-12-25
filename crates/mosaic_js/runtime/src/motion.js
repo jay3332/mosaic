@@ -24,6 +24,15 @@ export const play = (el, from, to, m, options) => {
   return el.animate([less ? { ...to, opacity: from.opacity } : from, to], { easing: m._ease, duration: still ? 0 : m._ms, delay: m._wait, ...options });
 };
 
+/** Which part of `Motions` moves something of CSS. */
+export const partIn = name => /color|background|shadow/i.test(name) ? 2 : /opacity|filter/i.test(name) ? 3 : /^(translate|transform|scale|rotate)$/.test(name) ? 0 : 1;
+/** The same with an animation for each part that has a motion of its own. */
+export const playParts = (el, from, to, m, options) => {
+  if (!m._parts) return [play(el, from, to, m, options)];
+  const only = (look, i) => Object.fromEntries(Object.entries(look).filter(([name]) => partIn(name) === i));
+  return m._parts.map((part, i) => [only(from, i), only(to, i), part]).filter(([a, b]) => Object.keys({ ...a, ...b })[0]).map(([a, b, part]) => play(el, a, b, part, options));
+};
+
 /** What a view looks like when it takes no space along the direction in which its parent places it, including the space before it. */
 export const collapsed = el => {
   const parent = getComputedStyle(el.parentNode), row = parent.display === 'flex' && !parent.flexDirection.indexOf('row'), side = row ? 'Inline' : 'Block';
@@ -183,7 +192,7 @@ export const playNow = () => {
   // One that came and went again leaves the old one alone.
   entering.forEach((old, el) => el.isConnected && old?.remove());
   entering.clear();
-  comes.forEach(args => play(...args));
+  comes.forEach(args => playParts(...args));
   // Where things are now, when those that come have no size yet.
   const starts = moves();                                       //?PLACES
   links.forEach(playLink);                                      //?SHARED
@@ -192,7 +201,7 @@ export const playNow = () => {
     if (!plays[0] || !el.isConnected) return over();            //?EXIT
     // Tests don't wait for the promise.                        //?EXIT
     el._over = over;                                            //?EXIT
-    Promise.all(plays.map(args => play(...args).finished)).then(over, over);   //?EXIT
+    Promise.all(plays.flatMap(args => playParts(...args)).map(a => a.finished)).then(over, over);   //?EXIT
   });                                                           //?EXIT
   stages.forEach((_, parent) => stages.set(parent, 0));         //?STAGE
   seen.clear();                                                 //?STAGE
@@ -242,11 +251,11 @@ export const easingOf = f => {
   for (let i = 0; i < n; i++) points.push(+f(end * i / n).toFixed(4));
   return { _ease: `linear(${points},1)`, _ms: Math.round(end * 1000) };
 };
-/** Of `Motions`, whose parts don't move by themselves yet, the one for `all`, or else the first one that there is. A `Motion` is itself. */
-export const oneMotion = m => m._tag >= 0 ? m : m.$all || m.$place || m.$size || m.$color || m.$opacity || { _tag: 0 };
-/** Turns a `Motion` or `Motions` that the program computed into the form above. One that makes no sense is `.instant`. */
-export const motionOf = given => {
-  const m = oneMotion(given);
+/** The motion of a part: 0 place, 1 size, 2 color, 3 opacity. A `Motion` is that of each. */
+export const partOf = (m, part) => m?._tag >= 0 ? m : m && [m.$place, m.$size, m.$color, m.$opacity][part] || m?.$all;
+/** Turns a `Motion`, or a part of `Motions`, that the program computed into the form above. One that makes no sense is `.instant`. */
+export const motionOf = (given, part) => {
+  const m = partOf(given, part) || { _tag: 0 };
   if (m._tag === 3) return { _ease: m._0 > 0 ? `steps(${m._0})` : 'linear', _ms: m._0 > 0 && m._1 > 0 && m._1 < Infinity ? m._1 : 0, _wait: Math.max(m._2, 0) || 0, _spring: undefined };
   const values = [m._0, m._1, m._2], wait = Math.max(m._tag === 2 ? m._3 : m._5, 0) || 0, usable = x => x > 0 && x < Infinity;
   if (m._tag === 2 && values.every(usable)) return { ...easingOf(spring(values, 0)), _wait: wait, _spring: values };
@@ -254,19 +263,30 @@ export const motionOf = given => {
     ? { _ease: `cubic-bezier(${unit(m._1)},${m._2},${unit(m._3)},${m._4})`, _ms: m._0, _wait: wait, _spring: undefined }
     : { _ease: 'linear', _ms: 0, _wait: wait, _spring: undefined };
 };
+/** The same for `animate`: that of the place, with those of all parts as `_parts`. `usual` is for the parts without any, and `wait` is added. */
+export const motionsOf = (given, usual, wait = 0) => {
+  if (!given || given._tag >= 0) {
+    const m = given || !usual ? motionOf(given) : usual;
+    return { ...m, _wait: m._wait + wait };
+  }
+  const parts = [0, 1, 2, 3].map(i => {
+    const m = usual && !partOf(given, i) ? usual : motionOf(given, i);
+    return { ...m, _wait: m._wait + wait };
+  });
+  return { ...parts[0], _parts: parts };
+};
 /** Turns a `Transition` that the program computed into the form above. `usual` is the theme's motion. A view with one has its opacity as `--fade`. */
 export const transitionOf = (t, usual) => {
-  const m = t.$motion?.$all ? motionOf(t.$motion) : usual;
   return {
     _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(${t.$rotate}deg)` },
-    _motion: { ...m, _wait: m._wait + t.$delay },
+    _motion: motionsOf(t.$motion, usual, t.$delay),
     _collapse: t.$collapse,
   };
 };
 
 /** For `transitionrun` on the document: a CSS transition of a view with a spring that starts while another is running goes on with its speed. */
 export const onTransition = e => {
-  const el = e.target, m = el._motion;
+  const el = e.target, m = el._motion?._parts?.[partIn(e.propertyName)] || el._motion;
   if (!m?._spring) return;
   const animation = el.getAnimations().find(a => a.transitionProperty === e.propertyName), runs = el._runs ||= {};
   if (!animation) return;

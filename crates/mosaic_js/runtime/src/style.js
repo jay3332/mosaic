@@ -64,8 +64,8 @@ export const columnsText = tracks => {
 export const columnCount = tracks => tracks._tag ? tracks._0.length || 1 : Math.min(Math.max(tracks._0, 1), 1e3);
 
 /** Time, easing and delay for `transition`. */
-export const motionText = motion => {
-  const m = motionOf(motion);
+export const motionText = (motion, part) => {
+  const m = motionOf(motion, part);
   return `${m._ms}ms ${m._ease} ${m._wait}ms`;
 };
 /** The drawing of an icon that can change. How its lines look is in the style sheet. */

@@ -232,7 +232,11 @@ fn known(program: &Program, e: &Expr) -> Option<Known> {
             let (l, c, h) = (lightness(*color), chroma(*color), hue(*color).to_radians());
             Some(Known::Color(*color, [l, c * h.cos(), c * h.sin()]))
         }
-        ExprKind::Some(inner) | ExprKind::Convert(Conversion::Wrap, inner) => known(program, inner),
+        ExprKind::Some(inner) => known(program, inner),
+        // The parts of `Motions` are optional.
+        ExprKind::Convert(Conversion::Wrap, inner) if is_enum(inner.ty, "Motion") => {
+            known(program, inner)
+        }
         ExprKind::Variant(0, parts) if is_enum(e.ty, "Paint") => known(program, parts.first()?),
         ExprKind::Variant(kind, parts) if is_enum(e.ty, "Motion") => {
             Some(Known::Motion(*kind, number(parts.first()?)?))

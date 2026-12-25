@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use mosaic_abi::PropId;
 use mosaic_ir::{Expr, ExprKind, Program, StmtKind, Ty, TyId};
 
-use super::motion::Motion;
+use super::motion::{Motion, Motions};
 use super::text::{color, number, percent, px};
 use super::value::{self, Longer, bare, case, float, int, positive};
 
@@ -52,6 +52,8 @@ pub enum Format {
     ColumnCount,
     /// Time, easing and delay.
     Motion,
+    /// The same of a part of `Motions`.
+    PartMotion(mosaic_abi::Part),
 }
 
 impl Format {
@@ -158,6 +160,7 @@ impl Reading {
             Format::Columns => value::columns(e).0,
             Format::ColumnCount => value::columns(e).1.unwrap_or(1).to_string(),
             Format::Motion => Motion::new(e).text(),
+            Format::PartMotion(part) => Motions::new(e, None).of(*part).text(),
         })
     }
 
@@ -200,6 +203,7 @@ impl Reading {
             Format::Columns => call("columnsText", ""),
             Format::ColumnCount => call("columnCount", ""),
             Format::Motion => call("motionText", ""),
+            Format::PartMotion(part) => call("motionText", &format!(",{}", *part as u8)),
         }
     }
 }

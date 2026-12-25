@@ -1,6 +1,6 @@
 //! What a view looks like, in CSS: everything that doesn't change where things are.
 
-use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, PropId, TextAlign};
+use mosaic_abi::{Blend, Cursor, Fit, LineStyle, NodeKind, Part as ViewPart, PropId, TextAlign};
 use mosaic_ir::Expr;
 
 use super::layout::Look;
@@ -402,14 +402,59 @@ fn offset(look: &mut Look, state: &State<'_, '_>, setting: &Setting) {
     }
 }
 
+/// The text of the motion that `animate` has for each part, if there is one.
+fn motions(state: &State<'_, '_>) -> Option<[String; ViewPart::ALL.len()]> {
+    let is_one = |e: &Expr| super::value::parts(e).is_empty();
+    let same = match state.get(PropId::Animate)? {
+        Val::Const(constant) => is_one(constant.expr()),
+        Val::Token(id) => state.read.themes.values(*id).iter().all(is_one),
+        // `Motion` is an enum, and `Motions` isn't.
+        Val::Slot { plain, .. } => !plain,
+    };
+    if same {
+        let text = state.text(PropId::Animate, Format::Motion)?;
+        return Some(ViewPart::ALL.map(|_| text.clone()));
+    }
+    let [place, size, color, opacity] =
+        ViewPart::ALL.map(|part| state.text(PropId::Animate, Format::PartMotion(part)));
+    Some([place?, size?, color?, opacity?])
+}
+
+/// The part that a property of CSS belongs to.
+fn part_of(name: &str) -> ViewPart {
+    let mut props = PropId::ALL.iter();
+    let prop = props.find(|prop| moved(**prop).contains(&name));
+    prop.and_then(|prop| prop.part()).unwrap_or(ViewPart::Size)
+}
+
 /// `animate`, and `enter` where it is an animation of the style sheet. Such a one isn't there for people who want less motion, but for a fade.
 fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Option<&Expr>) {
-    if let Some(motion) = state.text(PropId::Animate, Format::Motion) {
+    if let Some(motions) = motions(state) {
+        let of = |part: ViewPart| &motions[part as usize];
+        let rest = of(ViewPart::Size);
         let all = match &setting.moves {
-            None => motion,
+            // The names that come later win.
+            None => {
+                let own = PropId::ALL.iter().filter_map(|prop| {
+                    let motion = of(prop.part()?);
+                    (motion != rest).then_some((moved(*prop), motion))
+                });
+                let own =
+                    own.flat_map(|(names, motion)| names.iter().map(move |name| (name, motion)));
+                let mut each = vec![rest.clone()];
+                for (name, motion) in own {
+                    let text = format!("{name} {motion}");
+                    if !each.contains(&text) {
+                        each.push(text);
+                    }
+                }
+                each.join(",")
+            }
             Some(names) if names.is_empty() => "none".into(),
             Some(names) => {
-                let each = names.iter().map(|name| format!("{name} {motion}"));
+                let each = names
+                    .iter()
+                    .map(|name| format!("{name} {}", of(part_of(name))));
                 each.collect::<Vec<_>>().join(",")
             }
         };
@@ -424,9 +469,14 @@ fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Opti
     };
     let sideways = state.place.parent.has(Classes::ROW);
     let normal = &setting.normal;
-    if let Some(frames) = transition.keyframes(normal, setting.can_mirror, sideways) {
+    let frames = transition.keyframes(normal, setting.can_mirror, sideways);
+    let frames = frames.into_iter().map(|(frames, animation)| {
         let name = state.read.mark(Hole::Keyframes(frames));
-        look.set("animation", format!("{} {name}", transition.animation()));
+        format!("{animation} {name}")
+    });
+    let frames = frames.collect::<Vec<_>>().join(",");
+    if !frames.is_empty() {
+        look.set("animation", frames);
     }
     if let Some(opacity) = transition
         .opacity(normal)
@@ -435,7 +485,8 @@ fn motion(look: &mut Look, state: &State<'_, '_>, setting: &Setting, enter: Opti
         let name = state
             .read
             .mark(Hole::Keyframes(format!("0%{{opacity:{opacity}}}")));
-        look.set(LESS_MOTION, format!("{} {name}", transition.animation()));
+        let animation = transition.animation(ViewPart::Opacity);
+        look.set(LESS_MOTION, format!("{animation} {name}"));
     }
 }
 

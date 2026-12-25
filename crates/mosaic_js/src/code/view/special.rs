@@ -498,7 +498,7 @@ impl<'p> Gen<'p> {
                         }
                         None => {
                             self.views.listeners.insert(Listener::Springs);
-                            self.call("motionOf", vec![value], Span::default())
+                            self.call("motionsOf", vec![value], Span::default())
                         }
                     };
                     let value = js::Expr::cond(is_none, js::Expr::Undefined, made);
