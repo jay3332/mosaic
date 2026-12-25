@@ -1,7 +1,10 @@
 //! Files of the package that are read while it is compiled: `asset.text("notes.md")`. A picture is `asset("logo.png")`.
 //!
 //! A path is a string without computed parts, and starts at the folder of `mosaic.toml`. What is read is part of the program, so nobody waits for it
-//! and nothing is read while the program runs. `mosaic dev` makes the program again when one of the files changes.
+//! and nothing is read while the program runs. `mosaic run` shows the change when one of the files is saved.
+//!
+//! A folder that isn't in the package gets a name in `mosaic.toml`: with `guide = "../docs/guide"` below `[assets]`, `asset.text("guide/start.md")` is a
+//! file in there. Only the program itself can do that, and not a package that it uses.
 
 /// The text of a file, in UTF-8 and at most 1 MB long.
 ///
