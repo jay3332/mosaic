@@ -265,6 +265,29 @@ pub fn translate(
     translate_for(program, funcs, language, MOST_ROUNDS, None, false)
 }
 
+/// The function of a [`Pixel`] by itself, for whoever computes it without a graphics card.
+///
+/// Its text calls `mo_behind(RUN, x, y)`, `mo_picture(RUN, number, x, y, is_smooth)` and `mo_value`, which takes the same, where the function
+/// looks at what is behind it and at pictures. They have to be given. The inputs are those of the [`Pixel`], in the same order.
+///
+/// # Errors
+/// What [`check`] says about it.
+pub fn translate_pixel(
+    program: &Program,
+    func: FuncId,
+    language: Language,
+) -> Result<Module, Vec<Diagnostic>> {
+    let nothing = |_: &str, _: &[Input]| Default::default();
+    translate_for(
+        program,
+        &[func],
+        language,
+        MOST_ROUNDS,
+        Some(&nothing),
+        false,
+    )
+}
+
 /// Like `translate`, with another number of rounds for all loops together, and for shaders with what [`lower::Lower::text`] needs to see
 /// what is behind them and pictures. With `has_buffers`, parameters can be lists of any length.
 fn translate_for(

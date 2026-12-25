@@ -119,11 +119,24 @@ impl Parts {
     ///
     /// What a backend does is compared with what this crate knows about the program, or else with
     /// what the interpreter does.
+    ///
+    /// The programs are checked together, which is much faster, and what `extend` gives to types of the library is known in all of
+    /// them then. So what is wrong is looked at again alone.
     pub fn compare(&mut self, cases: &[Case]) -> Vec<Vec<Finding>> {
-        self.look(cases)
-            .into_iter()
-            .map(|seen| seen.found)
-            .collect()
+        let mut all = self.together(cases);
+        if cases.len() > 1 {
+            for (case, found) in cases.iter().zip(&mut all) {
+                if !found.is_empty() {
+                    *found = self.together(std::slice::from_ref(case)).remove(0);
+                }
+            }
+        }
+        all
+    }
+
+    fn together(&mut self, cases: &[Case]) -> Vec<Vec<Finding>> {
+        let seen = self.look(cases).into_iter();
+        seen.map(|seen| seen.found).collect()
     }
 
     fn look(&mut self, cases: &[Case]) -> Vec<Seen> {
@@ -142,7 +155,9 @@ impl Parts {
         (seen.right, seen.found)
     }
 
-    fn look_at(&mut self, jobs: &[Job], mut right: Vec<Option<Outcome>>) -> Vec<Seen> {
+    fn look_at(&mut self, jobs: &[Job], right: Vec<Option<Outcome>>) -> Vec<Seen> {
+        #[cfg(feature = "interp")]
+        let mut right = right;
         let mut found: Vec<Vec<Finding>> = vec![Vec::new(); jobs.len()];
         #[cfg(feature = "syntax")]
         if self.has("syntax") {
@@ -286,7 +301,7 @@ impl Parts {
                 .map(|(i, case)| with_own_traits(case, i))
                 .collect();
             let has = |found: &[Finding]| found.iter().any(|f| f.kind == kind);
-            match catch_unwind(AssertUnwindSafe(|| self.compare(&named))) {
+            match catch_unwind(AssertUnwindSafe(|| self.together(&named))) {
                 Ok(found) => found.iter().map(|found| has(found)).collect(),
                 Err(_) => (cases.iter())
                     .map(|case| {

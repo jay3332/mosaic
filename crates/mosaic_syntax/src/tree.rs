@@ -232,6 +232,7 @@ impl From<&Func> for Tree {
             .at(func.span)
             .flag(func.is_async, "async")
             .flag(func.is_static, "static")
+            .flag(func.is_const, "const")
             .flag(func.is_mutating, "mutating")
             .flag(func.is_private, "private")
             .flag(func.is_pure, "pure")

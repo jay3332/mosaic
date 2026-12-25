@@ -1,6 +1,6 @@
 # From right to left, and how lines break
 Status: working
-Updated: 2026-12-25 10:53 UTC
+Updated: 2026-12-25 11:29 UTC
 Paths: this report; `crates/mosaic_text`, `crates/mosaic_layout`, `crates/mosaic_scene` where it lays out texts, `std/icons`, `tools/icons.py`; the CSS of texts and icons in `crates/mosaic_js`; the texts in `crates/mosaic_prove`; chapters 11, 12 and one sentence of 13 of the specification, and `docs/design/css-mapping.md`
 
 On [the fourth machine](machine-4.md). It begins at `local/words`, which is ready, because both change `std/ui`.
@@ -33,7 +33,9 @@ All of this is the same in the interpreter, natively, in terminals where it make
 | The prover's proofs against random real layouts: `mosaic_prove --test agree` | Three new components in `tests/cases/text.mos`: long words, held lines, icons beside a field |
 | Unicode's own tests for directions and line breaks, in `mosaic_text` | Pass. Left out are the places beside a sign that begins a word, where our lines break on purpose and Unicode's don't |
 | The tests in `std/ui` for charts, dates, panes, pickers and lists | 1, 12, 22, 6 and 23 pass |
-| Everything in the crates that I changed, on this machine (Linux container, 4 cores) | FAILING |
+| All tests of the 16 crates that I changed, on this machine (Linux container, 4 cores, gcc and clang), and of `mosaic_c`, `mosaic_cli`, `mosaic_lsp`, `mosaic_mcp`, `mosaic_fuzz` and `mosaic_bind` on GitHub (`Try`, run 51773562381) | What is red is red on the shared branch at `dcc1c2a2`, too (`Whole`, run 51771277357) |
+
+Two of the red ones can't be seen in `Whole`, because its job `Web` has no browser. I looked at the first with the shared branch on this machine, and the second says it by itself: `mosaic_js --test seams`, where `self.width` of a component isn't followed if its root is another component, and `mosaic_js --test views scenarios`, where `a_root_that_is_replaced.mos` has the error `layout.cyclic`.
 
 **What pages cost**, release builds with this branch and with `c5450fdd`, compressed with `gzip -9`:
 
@@ -55,9 +57,11 @@ The 40 to 50 bytes are the reason that a text from a user in another direction i
 ## For others
 
 - **`wrap: .off`, not `.none`**: an `enum` can't have a case `none`. The enum is called `TextWrap`, like `TextAlign`, so that `mosaic docs Wrap` still leads to `Flow`.
-- **`MOS_INTERFACE` is 13**, since `moments-2` has 11 and `library-4` and `effects-3` have 12. `mos_app` has a new last field, `right_to_left`, a function that says in which direction the language runs. `Look.rtl` of the interpreter is an `Option`: `None` goes by the language.
+- **`MOS_INTERFACE` is 15**, since `effects-3` has 12, `library-2-grid` takes 13 and `moments-2` 14. `mos_app` has a new last field, `right_to_left`, a function that says in which direction the language runs. `Look.rtl` of the interpreter is an `Option`: `None` goes by the language.
 - **`mosaic_js`**: the rules for a text and its sides are in `css/look.rs`, `css/finish.rs` and `css/layout.rs`. `tests/views.rs` knows what Chromium doesn't list: `aria-current` and `aria-sort`. It leaves out `examples/apps/stack`, which draws its pieces at random.
 - **`site/shots/painter`**, `mosaic_preview`, `mosaic_play` and `mosaic_tools` give the interpreter the direction as an `Option`, too.
+- **`direction` for a single view**, which `pages` asked for, comes on a branch of its own, `local/direction`. It runs in the layout and the scene already.
+- **`mosaic_tui` and `mosaic_tools`** know the four new icons: a character in terminals, and the words with which people search.
 - **A defect in native tests that isn't corrected**: `test "…" with { locale: … }` reaches what the test itself writes, but not what it renders. `views/testing.rs` in `mosaic_c` doesn't look at `Test::contexts`. `locale_views.mos` shows it.
 - **`local/lib4-asset-whole`** changes `tools/icons.py`, too, and its `std/icons/all.mos` needs the four new names: `python3 -I tools/icons.py std/icons/lucide.mos` writes it.
 - **`mosaic_layout/tests/least.rs`** expects something else in one place, because a long word in a `Row` breaks now.

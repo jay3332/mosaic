@@ -266,17 +266,28 @@ impl<'a> Body<'_, 'a> {
         });
         let item = item.filter(|i| matches!(self.c.kind(*i), Ty::Int(_)));
         let both_flexible = self.is_flexible(start) && self.is_flexible(end);
+        let reported = self.c.diagnostics.len();
         let (mut values, ty) = match item {
             Some(item) if both_flexible => self.joined(&[start, end], Some(item)),
             _ => self.together(&[start, end]),
         };
-        if ty == TypeTable::ERROR {
+        let base = self.c.underlying(ty);
+        let is_int = matches!(self.c.kind(base), Ty::Int(_));
+        let is_wrong = values.iter().any(|v| matches!(v.kind, ExprKind::Error));
+        let only_differs = || {
+            let new = &self.c.diagnostics[reported..];
+            new.iter().all(|d| d.code == "type.mismatch")
+        };
+        if ty == TypeTable::ERROR || is_wrong && (is_int || !only_differs()) {
             return None;
+        }
+        if is_wrong {
+            // That one end isn't a `string` like the other doesn't matter where neither can be one.
+            self.c.diagnostics.truncate(reported);
         }
         let end_value = values.pop()?;
         let start_value = values.pop()?;
-        let base = self.c.underlying(ty);
-        if !matches!(self.c.kind(base), Ty::Int(_)) {
+        if !is_int {
             let shown = self.show(ty);
             self.report(
                 Diagnostic::error(
