@@ -6,11 +6,12 @@ import { turn } from './tree.js';
 
 /**
  * Files are bytes by their paths. `_done` has the operations that are finished, each as a function that makes the turn for it, and `_open` counts foreign ones.
+ * `_works` are those in the background, which arrive when nothing else is finished.
  * `_moves` is the setting `motion`, `_motion` has what the windows of a test do when time passes, `_clocks` are the `TestClock`s with the moment at which each
  * starts, and `_passed` is the time that has passed while there was none.
  */
 export const inside = {
-  _kept: new Map, _files: new Map, _copied: undefined, _done: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
+  _kept: new Map, _files: new Map, _copied: undefined, _done: [], _works: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
 };
 /** As it is when a test begins. */
 export const emptyInside = () => {
@@ -18,6 +19,7 @@ export const emptyInside = () => {
   inside._files = new Map;
   inside._copied = undefined;
   inside._done = [];
+  inside._works = [];
   inside._moves = false;
   inside._motion = undefined;
   inside._clocks = new Map;
@@ -26,17 +28,17 @@ export const emptyInside = () => {
 /** Lets the program go on with what is ready, one turn after the other. */
 export const untilIdle = () => {
   turn(idle);
-  for (let n = 0; inside._done.length;) {
+  for (let n = 0; inside._done.length || inside._works.length;) {
     if (n++ === 10000) stop('turn.endless', 'the program starts one operation after the other, without an end');
-    inside._done.shift()();
+    (inside._done.length ? inside._done : inside._works).shift()();
   }
 };
 export const idle = () => {};
-export const finish = f => {
-  inside._done.push(f);
+export const finish = (f, list = inside._done) => {
+  list.push(f);
   return () => {
-    const i = inside._done.indexOf(f);
-    if (i >= 0) inside._done.splice(i, 1);
+    const i = list.indexOf(f);
+    if (i >= 0) list.splice(i, 1);
   };
 };
 /** Gives a value in a turn of its own, like the outside. */

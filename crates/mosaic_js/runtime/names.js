@@ -2,7 +2,7 @@
 
 /** Every module. The names that they export are different from each other, so that all can be put into one scope. */
 export const modules = [
-  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale',
+  'stop', 'number', 'text', 'value', 'color', 'json', 'moment', 'tree', 'block', 'task', 'work', 'watch', 'env', 'event', 'focus', 'layer', 'field', 'scroll', 'motion', 'style', 'router', 'canvas', 'shader', 'effect', 'arrange', 'service', 'outside', 'test', 'hands', 'extern', 'locale',
 ];
 
 /**
@@ -18,7 +18,7 @@ export const parts = {
   SCOPE: 'contexts, services, or cells about the surroundings (`provide`, `service`, `follow`)',
   THEME: 'code that reads values of the theme in force (`startThemes`)',
   DIRECTION: 'texts in several languages, one of which is written from right to left',
-  TASKS: 'async functions (`start`)',
+  TASKS: 'async functions (`start`), or ASYNC',
   WATCH: '`watch`, or `followHistory`',
   ASYNC: '`async computed`',
   SETTLE: 'WATCH or ASYNC',
@@ -57,5 +57,6 @@ export const parts = {
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
+  LATE: 'an `async computed` that only computes, and so may arrive when it is outdated',
   DEV: 'development builds',
 };

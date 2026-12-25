@@ -69,7 +69,7 @@ impl<'p> Gen<'p> {
             .map(|(i, arg)| {
                 let keeps = matches!(
                     (name.as_str(), i),
-                    ("list.filled", 1) | ("list.map_async", 0)
+                    ("list.filled", 1) | ("list.map_async" | "func.once", 0)
                 );
                 (arg, if keeps { Want::Keep } else { Want::Read })
             })
@@ -182,6 +182,10 @@ impl<'p> Gen<'p> {
                 let owner = self.owner();
                 let args = vec![owner, next(), next(), next()];
                 self.call("mapAsync", args, at)
+            }
+            "func.once" => {
+                let args = vec![next()];
+                self.call("once", args, at)
             }
             // Maps and sets
             "map.count" | "set.count" => next().member("size"),

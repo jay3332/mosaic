@@ -14,7 +14,7 @@ macro_rules! modules {
     };
 }
 modules! {
-    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
+    "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "work" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
     "canvas" "shader" "effect" "arrange" "service" "outside" "test" "hands" "extern" "locale"
 }
 
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME DIRECTION TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME LATE DEV
 }
 
 /// Parts that follow from others.
@@ -59,7 +59,7 @@ const FOLLOW: &[(Part, &[Part])] = {
         (FIRST, &[AFTER]),
         (FOCUS, &[AFTER]),
         (WATCH, &[SETTLE, LOOP]),
-        (ASYNC, &[SETTLE, LOOP]),
+        (ASYNC, &[SETTLE, LOOP, TASKS]),
         (TASKS, &[LOOP]),
     ]
 };

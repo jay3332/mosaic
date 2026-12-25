@@ -4,6 +4,7 @@
 //! generated, `out` has the statements up to the current point: an expression that needs statements puts them there and gives an expression for
 //! its value. Who asks for several values uses [`Gen::values`], which keeps their order when a later one has statements.
 
+mod background;
 mod call;
 mod calls;
 mod constants;

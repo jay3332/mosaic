@@ -1,8 +1,8 @@
 // What the code of tests needs.
 import { stop } from './stop.js';
-import { emptyInside, idle, inside, standIn, untilIdle } from './outside.js';
+import { emptyInside, finish, idle, inside, standIn, untilIdle } from './outside.js';
 import { randomFrom } from './service.js';
-import { resume } from './task.js';
+import { resume, wait } from './task.js';
 import { child, kill, top, turn } from './tree.js';
 
 /**
@@ -69,6 +69,14 @@ export function* testSleep(o, at, ms, value) {
     };
   };
 }
+/** `in_background`: arrives when the action is done, or as much later as the `TestClock` says, if `o` is one. */
+export function* testWork(o, f) {
+  const takes = o?.$work?.() ?? 0;
+  yield* takes > 0 ? testSleep(o, o.$at().$ms, takes) : function* () { yield wait(done => finish(done, inside._works)) }();
+  return f();
+}
+/** Calls `f` in a turn when a `TestClock` has gone on by `ms`. Other clocks say nothing about time. Gives a function that drops it. */
+export const testLater = (o, ms, f) => o?.$work ? testSleep(o, o.$at().$ms, ms).next().value(standIn(f)) : idle;
 /**
  * Lets time pass. What waits for a moment on the way goes on in a turn of its own. While something moves in a window, that has a frame every 16 ms, and one at
  * the end. Not with `alone`, for the second clock when all of them go on.

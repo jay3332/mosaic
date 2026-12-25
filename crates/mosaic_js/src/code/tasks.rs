@@ -4,6 +4,7 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{Component, Expr, ExprKind, Func, FuncBody, FuncId, Program, ServiceId, Ty};
 
+use super::background::test_clock;
 use super::expr::Held;
 use super::{Defaults, Gen, Want};
 use crate::js;
@@ -184,6 +185,14 @@ impl Search<'_> {
                 self.uses(*id);
                 args.iter().for_each(|arg| self.expr(arg));
             }
+            ExprKind::Background(id, captures) => {
+                self.uses(*id);
+                captures.iter().for_each(|capture| self.expr(capture));
+                // The clock of a test says how long it takes.
+                if test_clock(self.program).is_some() {
+                    self.needs();
+                }
+            }
             _ => walk::walk_expr(self, e),
         }
         if let ExprKind::CallService(id, ..) = &e.kind
@@ -206,6 +215,7 @@ pub(super) fn is_async_call(program: &Program, e: &Expr) -> bool {
             let method = program.services[*service].methods[*method as usize];
             program.funcs[method].is_async
         }
+        ExprKind::Background(..) => true,
         _ => false,
     }
 }
@@ -260,6 +270,7 @@ impl<'p> Gen<'p> {
             ExprKind::CallMut(id, _, place, args) => g.call_mut(call, *id, place, args, true).0,
             ExprKind::CallValue(callee, args) => g.call_function_value(callee, args),
             ExprKind::CallService(service, method, args) => g.call_service(*service, *method, args),
+            ExprKind::Background(id, captures) => g.work(*id, captures),
             ExprKind::Block(stmts, Some(value)) => {
                 stmts.iter().for_each(|stmt| g.stmt(stmt));
                 g.steps(value)
@@ -294,8 +305,12 @@ impl<'p> Gen<'p> {
         let all = |e: js::Expr| js::Expr::YieldAll(Box::new(e));
         if is_async_call(self.program, task) {
             let steps = self.steps(task);
-            let is_operation = matches!(&task.kind, ExprKind::Call(id, ..)
-                if !matches!(self.program.funcs[*id].body, FuncBody::Expr(_)));
+            let is_operation = match &task.kind {
+                ExprKind::Call(id, ..) => {
+                    !matches!(self.program.funcs[*id].body, FuncBody::Expr(_))
+                }
+                other => matches!(other, ExprKind::Background(..)),
+            };
             // Of several tasks, one that has waited for a call goes on after the others.
             let steps = if self.tasks.several && !is_operation {
                 self.call("call", vec![steps], at)

@@ -455,6 +455,14 @@ fn background() {
     check("background.mos", source, BACKGROUND);
 }
 
+const ARRIVALS: &str = "";
+
+#[test]
+fn arrivals() {
+    let source = include_str!("library/arrivals.mos");
+    check("arrivals.mos", source, ARRIVALS);
+}
+
 /// A window keeps its pictures while a work runs that takes longer than one of them.
 #[test]
 fn a_long_work_leaves_time_for_pictures() {

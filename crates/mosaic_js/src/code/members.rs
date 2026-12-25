@@ -18,6 +18,7 @@ use mosaic_ir::{
     LoadText, Program, ServiceId, Ty,
 };
 
+use super::background::cells_of_test_clock;
 use super::calls::cells_of;
 use super::expr::Held;
 use super::view::plan::is_view;
@@ -37,6 +38,7 @@ pub(super) struct Facts {
     /// Functions and cells of instances that code holds in its hands.
     held_funcs: HashSet<FuncId>,
     held_cells: HashSet<(CompId, CellId)>,
+    has_works: bool,
 }
 
 impl Facts {
@@ -66,6 +68,7 @@ impl Facts {
                     ExprKind::ServiceCell(service, i) => {
                         self.1.read.insert((*service, *i));
                     }
+                    ExprKind::Background(..) => self.1.has_works = true,
                     ExprKind::Call(id, _, args) if is_member_call(self.0, *id, args) => {
                         self.1.held_funcs.insert(*id);
                     }
@@ -84,9 +87,13 @@ impl Facts {
             read: HashSet::new(),
             held_funcs: HashSet::new(),
             held_cells: HashSet::new(),
+            has_works: false,
         };
         let mut search = Search(program, facts);
         walk::walk_program(&mut search, program);
+        if search.1.has_works {
+            (search.1.held_cells).extend(cells_of_test_clock(program));
+        }
         search.1
     }
 }
@@ -319,7 +326,15 @@ impl<'p> Gen<'p> {
                 let owner = self.owner();
                 let bit = js::Expr::int(cells.bits(id).map_or(0, |(_, bits)| bits).into());
                 let mut args = vec![owner, bit, js::Expr::Bool(*fallible), inputs, func];
-                args.extend(same);
+                let mut wraps = program.comps[comp].cells.iter().filter(|last| {
+                    matches!(last.kind, CellKind::LastValue(of) if of == id)
+                        && self.types.is_wrapped(last.ty)
+                });
+                let wraps = wraps.next().map(|_| js::Expr::Bool(true));
+                let mut rest = [same, self.late(text), wraps];
+                let count = rest.iter().rposition(Option::is_some).map_or(0, |i| i + 1);
+                let rest = rest[..count].iter_mut();
+                args.extend(rest.map(|arg| arg.take().unwrap_or(js::Expr::Undefined)));
                 let load = self.call("load", args, cell.span);
                 self.declare_functions();
                 let js::Expr::Member(var, ..) = cells.read(id) else {

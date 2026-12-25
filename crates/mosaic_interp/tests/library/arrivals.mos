@@ -1,0 +1,143 @@
+//! Works in the background beside other things that take time, and those that nobody waits for any more. Every target runs it.
+
+func count_to(most: int) -> int {
+  var sum = 0
+  for i in 1..most { sum += i % 7 }
+  return sum
+}
+
+func told(name: string, n: int) -> int {
+  print("works for $name")
+  return count_to(n)
+}
+
+test "a test waits for works itself" {
+  let ten = 10
+  print("${await in_background(() => told("one", ten))}")
+  let (a, b) = await (in_background(() => told("two", 3)), in_background(() => told("three", ten)))
+  let work = spawn in_background(() => told("four", 4))
+  print("$a $b, and four was started")
+  print("${await work}")
+}
+
+component Gone {
+  state n = 3
+  async computed sum = in_background(() => told("the view", n))
+  Text("sum ${sum.value ?? -1}")
+}
+
+component Page {
+  state is_open = true
+  Column {
+    if is_open { Gone() }
+    Button("close", on click => is_open = false)
+  }
+}
+
+test "what a removed view has started doesn't arrive" {
+  let clock = TestClock(work: 100ms)
+  let view = render Page() with { clock }
+  clock.advance(50ms)
+  view.find(.button, "close").click()
+  clock.advance(1s)
+  print("nothing came")
+}
+
+component Beside {
+  consume clock
+  state lines: List<string> = []
+  async func wait(name: string, time: Duration) {
+    await clock.sleep(time)
+    lines.push(name)
+  }
+  async func compute(name: string, n: int) {
+    let sum = await in_background(() => count_to(n))
+    lines.push("$name $sum")
+  }
+  Column {
+    Button("start", on click {
+      let _ = spawn wait("early", 39ms)
+      let _ = spawn compute("first", 3)
+      let _ = spawn wait("at the same time", 40ms)
+      let _ = spawn compute("second", 4)
+    })
+    Text(lines.join(", "))
+  }
+}
+
+test "works and timers arrive in the order of their times" {
+  let clock = TestClock(work: 40ms)
+  let view = render Beside() with { clock }
+  view.find(.button, "start").click()
+  clock.advance(39ms)
+  expect view.text.contains("early")
+  expect !view.text.contains("first")
+  clock.advance(1ms)
+  expect view.text.contains("early, first 6, at the same time, second 10")
+}
+
+struct Row { name: string, size: int }
+
+component Rows {
+  state rows = [Row(name: "b", size: 2), Row(name: "a", size: 3)]
+  state found = ""
+  computed total = rows.map(r => r.size).sum()
+  computed names = rows.map(r => "${r.name} of $total")
+  async func sort() {
+    let work = spawn in_background(() => {
+      var mine = rows
+      mine.push(Row(name: "c", size: total))
+      mine[0].size = 100
+      return (mine.sorted(by: r => r.name), names)
+    })
+    rows[0].size = 7
+    rows.push(Row(name: "z", size: 1))
+    let (sorted, said) = await work
+    found = sorted.map(r => "${r.name}${r.size}").join(" ") + "; " + said.join(" ") + "; " + names.join(" ")
+  }
+  Column {
+    Button("sort", on click => sort())
+    Text(found)
+  }
+}
+
+test "a work changes only what is its own" {
+  let view = render Rows()
+  view.find(.button, "sort").click()
+  expect view.text.contains("a3 b100 c5; b of 5 a of 5; b of 11 a of 11 z of 11")
+}
+
+component Failing {
+  state n = 0
+  async computed half = in_background(() => halved(n))
+  Column {
+    Button("more", on click => n += 1)
+    Text(match half {
+      case .loading => "loading"
+      case .ready(x) => "ready $x"
+      case .failed(why) => "failed: $why"
+    } + ", last ${half.value ?? -1}")
+  }
+}
+
+func halved(n: int) -> Result<int, string> = if n % 2 == 0 { .ok(n / 2) } else { .error("$n is odd") }
+
+// 40 ms for each work. The change after 20 ms makes the first run outdated, whose value is seen as the last one.
+test "an outdated run can fail" {
+  let clock = TestClock(work: 40ms)
+  let view = render Failing() with { clock }
+  clock.advance(20ms)
+  view.find(.button, "more").click()
+  clock.advance(20ms)
+  expect view.text.contains("loading, last 0")
+  clock.advance(20ms)
+  view.find(.button, "more").click()
+  clock.advance(20ms)
+  expect view.text.contains("loading, last 0")
+  clock.advance(40ms)
+  expect view.text.contains("ready 1, last 1")
+  view.find(.button, "more").click()
+  clock.advance(40ms)
+  expect view.text.contains("failed: 3 is odd, last 1")
+}
+

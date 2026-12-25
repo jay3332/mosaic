@@ -106,6 +106,16 @@ impl<'p> Gen<'p> {
     }
 
     fn function_value(&mut self, e: &'p Expr, id: FuncId, captures: &'p [Expr]) -> js::Expr {
+        let outlives = self.body.uses.as_ref().is_none_or(|uses| uses.outlives(e));
+        self.function_with(id, captures, outlives)
+    }
+
+    /// A function value that somebody keeps for later.
+    pub(super) fn kept_function(&mut self, id: FuncId, captures: &'p [Expr]) -> js::Expr {
+        self.function_with(id, captures, true)
+    }
+
+    fn function_with(&mut self, id: FuncId, captures: &'p [Expr], outlives: bool) -> js::Expr {
         let func = &self.program.funcs[id];
         let needs_owner = self.tasks.needs_owner(id);
         if self.reads_block(id) {
@@ -130,7 +140,6 @@ impl<'p> Gen<'p> {
                 return self.wrapper(id).into();
             }
         }
-        let outlives = self.body.uses.as_ref().is_none_or(|uses| uses.outlives(e));
         let mut slots = Vec::with_capacity(captures.len());
         for (i, capture) in captures.iter().enumerate() {
             let is_own = matches!(capture.kind, ExprKind::Local(id)
