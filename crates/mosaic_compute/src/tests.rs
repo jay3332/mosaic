@@ -650,6 +650,32 @@ fn short_lists_get_measured() {
     SPEED.set((0.0, 1.0));
 }
 
+/// A program that paints looks once for each picture. It gets the first list of a kernel without waiting for each of the short pieces that only show how
+/// long it takes, on one thread and on all.
+#[test]
+fn the_first_pieces_need_one_call() {
+    SPEED.set((10_000.0, 8.0));
+    NOW.set(Some(1e9));
+    let (fate, kernel) = (Rc::new(Fate::default()), kernel());
+    let mut compute = compute(&fate);
+    compute.only(Some(Place::Processor));
+    compute.threads(12);
+    let args = vec![
+        Arg::Each(compute.list(1, inputs())),
+        Arg::Same(Rc::new([NEVER])),
+    ];
+    let mut job = compute.over(&kernel, args).unwrap();
+    let before = NOW.get().unwrap();
+    let mut calls = 1;
+    while compute.poll(&mut job).unwrap().is_none() {
+        calls += 1;
+    }
+    let time = (NOW.get().unwrap() - before) / 1e6;
+    assert!(calls <= 2 && time < 4.0, "{calls} calls, {time} ms");
+    NOW.set(None);
+    SPEED.set((0.0, 1.0));
+}
+
 /// A driver that computes on the processor is no card, unless a test wants it.
 #[test]
 fn a_card_made_of_software_is_only_for_tests() {

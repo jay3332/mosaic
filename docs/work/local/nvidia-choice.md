@@ -22,7 +22,7 @@ These are findings 4, 5, 6, 10 and 13 of the review of the numbers of `local/nvi
 | --- | ---: | ---: |
 | 21,312 programs: they lost more with the card than it could have saved | 9,612 | 0 (0.73 of it at most) |
 | One pause of 5 ms, at each of some 16,000 moments: cost besides the pause, at most | 13.7 s | 33 ms |
-| Pauses of 0.1 to 5 ms with a chance of 5 % at each step, 300 lists: more than the best place, in the middle | 134 ms | 12 ms |
+| Pauses of 0.1 to 5 ms with a chance of 5 % at each step, 300 lists: more than the best place, on average | 134 ms | 12 ms |
 | The same, at most | 13.4 s | 173 ms |
 
 The programs were combinations of four costs on the processor, cards of 64 to 100,000 lanes that are 5 to 50 times slower than a core, 2 to 30 ms for preparing, 100 to 5 million items, 1 to 300 lists, 1 and 12 threads, and lists here and on the card.

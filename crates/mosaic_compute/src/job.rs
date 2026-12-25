@@ -170,8 +170,9 @@ impl Job {
                     if self.try_card(all, left.1, wait)? {
                         continue;
                     }
-                    // The first items only show what each of them costs, which takes no time to speak of.
-                    if !wait && all.costs.get(self.kernel.key).one.known > 0.0 {
+                    // The first pieces of a kernel are short, because they only show how long it takes, so they don't wait for the next call.
+                    let cost = all.costs.get(self.kernel.key);
+                    if !wait && cost.is_measured(left.1, all.threads) {
                         return Ok(None);
                     }
                 }

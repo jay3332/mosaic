@@ -134,6 +134,13 @@ impl Cost {
         START + items * self.on_all(threads)
     }
 
+    /// Whether it was measured how long the processor takes for so many items, where it computes them: on one thread or on all.
+    pub fn is_measured(&self, items: usize, threads: usize) -> bool {
+        let one = self.one.known;
+        let is_short = one * (items as f64) < WORTH_THREADS;
+        one > 0.0 && (self.many.known > 0.0 || threads < 2 || is_short)
+    }
+
     /// Nanoseconds for each item on all threads. If nobody knows, the best that is possible, so that it gets known.
     pub fn on_all(&self, threads: usize) -> f64 {
         if self.many.known == 0.0 {
