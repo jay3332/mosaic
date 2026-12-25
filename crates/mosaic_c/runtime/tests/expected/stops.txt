@@ -75,9 +75,9 @@ stopped: program.out_of_memory: out of memory in turn 1
 # 37
 stopped: list.too_long: a list has too many items in turn 1
 # 38
-stopped: turn.endless: watches keep changing what other watches look at, at stops.mos:77 in turn 1
+stopped: turn.endless: what the program does in this turn leads to more of the same, without an end, at stops.mos:77 in turn 1
 # 39
-stopped: turn.endless: watches keep changing what other watches look at in turn 1
+stopped: turn.endless: what the program does in this turn leads to more of the same, without an end in turn 1
 # 40
 101 runs
 # 41

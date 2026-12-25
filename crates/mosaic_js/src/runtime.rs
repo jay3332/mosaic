@@ -94,6 +94,7 @@ const NEEDS: &[(&str, Part)] = {
         ("platformView", GONE),
         ("parked", PARK),
         ("mount", MOUNT),
+        ("runAdopted", ADOPT),
         ("readInt", LONG),
         ("readInt64", LONG),
     ]

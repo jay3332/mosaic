@@ -162,11 +162,15 @@ export function* withFile(path, create, f) {
   if (result._tag) result._0 = fileError(result._0);
   return result;
 }
-export const readBytes = path => withFile(path, false, async (folder, name) => {
-  const file = await (await folder.getFileHandle(name)).getFile();
-  knowFile(path, file);
-  return [...new Uint8Array(await file.arrayBuffer())];
-});
+export function* readBytes(path) {
+  const result = yield* withFile(path, false, async (folder, name) => {
+    const file = await (await folder.getFileHandle(name)).getFile();
+    knowFile(path, file);
+    return [...new Uint8Array(await file.arrayBuffer())];
+  });
+  if (result._tag && !result._0._tag) knowFile(path);
+  return result;
+}
 export function* readText(path) {
   const result = yield* readBytes(path);
   if (result._tag) return result;

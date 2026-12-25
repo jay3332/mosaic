@@ -106,6 +106,7 @@ void mos_appear(mos_frame *at, uint32_t pos, bool (*call)(void *cx, const void *
 bool mos_appeared(mos_frame **wait);
 
 // Handlers and functions can run after their component was removed, when the numbers of its nodes belong to others. `focus.to(id)` in a component:
+MOS_INLINE mos_node mos_window_in(const mos_inst *i) { return i->frame.flags & MOS_FRAME_REMOVED ? 0 : i->frame.root; } // for `window.close()`
 MOS_INLINE void mos_focus_in(const mos_inst *i, mos_str id) {
   if (!(i->frame.flags & MOS_FRAME_REMOVED)) mos_focus_to(i->frame.root, i->frame.kind->number, id);
 }

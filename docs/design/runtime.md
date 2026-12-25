@@ -15,7 +15,7 @@ A program at run time is a tree of **instances**. Each has a component from the 
 **Creating** an instance: (1) properties are set; (2) contexts and service cells are connected; (3) `state` cells get their first values in declaration order; (4) `async computed` cells start, in declaration order; (5) the root block is made: `let`s, then
 views from first to last, each completely before the next; (6) `watch`es remember their current value. `mount` and `appear` wait until after layout.
 
-**Removing** an instance, or a block instance. If an `if`, `match`, `for` or slot removes it, the code of `exit` of the views in it runs once more first, in tree order, with the cells as they are now. Then: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
+**Removing** an instance, or a block instance. If an `if`, `match`, `for` or slot removes it, the code of `exit` of the views in it runs once more first, in tree order, with the cells as they are now. Properties aren't set again for it, so they have their last values. Then: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
 as far as the program is concerned; the scene shows an `exit` transition from what it last painted.
 
 ## 2 Cells

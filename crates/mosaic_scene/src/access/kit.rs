@@ -77,6 +77,7 @@ fn role(item: &AccessNode) -> KitRole {
         Role::TabPanel => KitRole::TabPanel,
         Role::Menu => KitRole::Menu,
         Role::MenuBar => KitRole::MenuBar,
+        Role::MenuItem if item.checked != Tristate::Unset => KitRole::MenuItemCheckBox,
         Role::MenuItem => KitRole::MenuItem,
         Role::Dialog => KitRole::Dialog,
         Role::AlertDialog => KitRole::AlertDialog,

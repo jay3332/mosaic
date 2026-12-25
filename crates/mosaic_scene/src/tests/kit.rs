@@ -2,7 +2,7 @@
 
 use accesskit::{
     Action, ActionData, ActionRequest, NodeId as KitId, Role as KitRole, TextPosition,
-    TextSelection, TreeId, TreeUpdate,
+    TextSelection, Toggled, TreeId, TreeUpdate,
 };
 use accesskit_consumer::{FilterResult, NodeRef, Tree};
 use mosaic_abi::{EventId, NodeKind, PropId, Role, Tristate};
@@ -80,7 +80,7 @@ fn roles_and_states() {
     let mut world = shown(&LIGHT.form());
     let tree = Tree::new(world.scene.accesskit_tree(), true);
     let checkbox = find(&tree, KitRole::CheckBox, "Remember me");
-    assert_eq!(checkbox.toggled(), Some(accesskit::Toggled::False));
+    assert_eq!(checkbox.toggled(), Some(Toggled::False));
     assert!(checkbox.is_clickable(&everything));
     let name = find(&tree, KitRole::TextInput, "Name");
     assert_eq!(name.placeholder(), Some("Ana de Vries"));
@@ -99,6 +99,28 @@ fn roles_and_states() {
     assert_eq!(radio.size_of_set_from_container(&everything), Some(2));
     let off = find(&tree, KitRole::Button, "Not yet");
     assert!(off.is_disabled());
+}
+
+/// An entry of a menu has a role of its own if it can be checked, also while it isn't.
+#[test]
+fn checked_entries() {
+    let entry = |name: &str, checked: Tristate| {
+        view(NodeKind::Row)
+            .role(Role::MenuItem)
+            .label(name)
+            .p(PropId::Checked, Value::Enum(checked as u8))
+    };
+    let mut world = shown(&row().role(Role::Menu).with([
+        entry("Rename", Tristate::Unset),
+        entry("Wrap lines", Tristate::Off),
+        entry("Show hidden files", Tristate::On),
+    ]));
+    let tree = Tree::new(world.scene.accesskit_tree(), true);
+    let state = |role: KitRole, label: &str| find(&tree, role, label).toggled();
+    assert_eq!(state(KitRole::MenuItem, "Rename"), None);
+    let check = KitRole::MenuItemCheckBox;
+    assert_eq!(state(check, "Wrap lines"), Some(Toggled::False));
+    assert_eq!(state(check, "Show hidden files"), Some(Toggled::True));
 }
 
 /// Bounds are in pixels of the window, whatever its scale is.
