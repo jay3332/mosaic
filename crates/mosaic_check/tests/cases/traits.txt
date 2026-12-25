@@ -203,6 +203,9 @@ const d = P(1).to
 const e: (int) -> int = P(1).to
 const f = run(P(1).to)
 const g = run(n => P(1).to(y: n))
+extend P { static func of(x: int) -> P = P(x) }
+extend P { static func of(y: int) -> P = P(y) }
+const h = [P.of(5), P.of(y: 5)]
 >> call.arguments 4:16 `to`: there are `to(x: int)` and `to(y: int)`, so this needs a label that says which one is meant
 >>   fix (likely): call `to(x: int)`: 4:19 `` -> `x: `
 >>   fix (likely): call `to(y: int)`: 4:19 `` -> `y: `
@@ -212,6 +215,9 @@ const g = run(n => P(1).to(y: n))
 >>   note: a call says it with its arguments, and so does a lambda with such a call
 >> type.unknown 10:15 `P(1).to`: there are `to(x: int)` and `to(y: int)`, and nothing here says which one is meant
 >>   note: a call says it with its arguments, and so does a lambda with such a call
+>> call.arguments 14:14 `of`: there are `of(x: int)` and `of(y: int)`, so this needs a label that says which one is meant
+>>   fix (likely): call `of(x: int)`: 14:17 `` -> `x: `
+>>   fix (likely): call `of(y: int)`: 14:17 `` -> `y: `
 
 ## a label that is needed although only one function fits
 struct P { x: int }

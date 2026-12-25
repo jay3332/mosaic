@@ -626,7 +626,7 @@ impl<'a> Body<'_, 'a> {
         };
         let sigs: Vec<Rc<Sig>> = funcs.iter().map(|(f, _)| self.c.sig(*f)).collect();
         let found = sigs.iter().position(|sig| fits(sig));
-        if let Some(found) = found {
+        if let Some(found) = found.filter(|_| sigs.len() > 1) {
             let labels = given.args.iter().filter_map(|arg| match &arg.kind {
                 ast::ArgKind::Value { name, .. } => name.map(|name| name.name),
                 _ => None,
