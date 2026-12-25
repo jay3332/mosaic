@@ -6,6 +6,7 @@ use mosaic_abi::{Anchor, Extent, Interaction, NodeKind, PropId};
 use mosaic_paint::{Image, Pixmap};
 
 use super::{Spec, World, block, column, px, row, view};
+use crate::test_util::Random;
 use crate::{ImageRef, Input, NodeId, Paint, Picture, Point, Size, Value};
 
 const RED: u32 = 0xff00_00ff;
@@ -233,6 +234,97 @@ fn above_everything_in_the_order_they_came() {
     world.scene.insert(green, blue, None);
     world.check();
     assert_eq!(pixel(&world, 100, 50), 0x0000ff);
+}
+
+/// A layer as the test below knows it.
+struct Known {
+    node: NodeId,
+    z: i32,
+    around: Option<usize>,
+    /// When it came into its parent.
+    put: u32,
+    /// Larger for those that came later into the window.
+    came: u32,
+}
+
+/// One that is behind the layer around it counts as new, and so do those inside.
+fn bring_forward(all: &mut [Known], at: usize, last: &mut u32) {
+    if all[at].around.is_some_and(|a| all[a].came > all[at].came) {
+        *last += 1;
+        all[at].came = *last;
+    }
+    let inside = |&i: &usize| all[i].around == Some(at);
+    let mut inside: Vec<usize> = (0..all.len()).filter(inside).collect();
+    inside.sort_by_key(|&i| all[i].put);
+    for at in inside {
+        bring_forward(all, at, last);
+    }
+}
+
+/// By `z`, one inside of another at least with the `z` of that, and equal ones as they came.
+#[test]
+fn many_layers_are_in_order() {
+    let mut world = World::new(200.0, 100.0);
+    let root = world.scene.root();
+    let mut random = Random::new(7);
+    let mut all: Vec<Known> = Vec::new();
+    let mut last = 0;
+    for turn in 0..500 {
+        let z = random.below(5) as i32 - 2;
+        let count = all.len() as u32;
+        let around = random.below(2 * count + 1).checked_sub(count + 1);
+        let around = around.map(|at| at as usize);
+        let into = around.map_or(root, |at| all[at].node);
+        let at = random.below(30) as usize;
+        let mut inside_of = around;
+        while let Some(outer) = inside_of.filter(|&outer| outer != at) {
+            inside_of = all[outer].around;
+        }
+        if at >= all.len() {
+            let color = random.next() | 0xff;
+            let size = 10.0 + random.below(80) as f32;
+            let node = layer(Anchor::Window)
+                .slot(PropId::Z, 0)
+                .with([block(100.0 - size, size, color)])
+                .build(&mut world.scene);
+            world.set(node, 0, Value::I32(z));
+            world.scene.insert(into, node, None);
+            last += 1;
+            all.push(Known {
+                node,
+                z,
+                around,
+                put: turn,
+                came: last,
+            });
+        } else if random.below(2) == 0 {
+            world.set(all[at].node, 0, Value::I32(z));
+            all[at].z = z;
+        } else if inside_of.is_none() && all[at].around != around {
+            world.scene.insert(into, all[at].node, None);
+            all[at].around = around;
+            all[at].put = turn;
+            bring_forward(&mut all, at, &mut last);
+        }
+        if random.below(2) == 0 {
+            continue;
+        }
+        world.check();
+        let place = |known: &Known| {
+            let mut z = known.z;
+            let mut around = known.around;
+            while let Some(at) = around {
+                z = z.max(all[at].z);
+                around = all[at].around;
+            }
+            (z, known.came)
+        };
+        let mut wanted: Vec<&Known> = all.iter().collect();
+        wanted.sort_by_key(|known| place(known));
+        let wanted: Vec<NodeId> = wanted.iter().map(|known| known.node).collect();
+        assert_eq!(world.scene.open_layers().collect::<Vec<_>>(), wanted);
+    }
+    assert!(last > 40, "only {last} times something came");
 }
 
 #[test]

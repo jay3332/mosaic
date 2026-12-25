@@ -91,7 +91,7 @@ pub(super) fn queries(css: &Css<'_>, web: &Web<'_, '_>) -> HashMap<CompId, f32> 
             continue;
         };
         let is_same = frames.all(|frame| frame == Some(first));
-        if is_same && roots().all(|root| is_container(root) && web.has_given_width(root)) {
+        if is_same && roots().all(is_container) {
             out.insert(*comp, first);
         }
     }

@@ -32,8 +32,8 @@ function open() {
 // Runs in the page.
 function look(properties) {
   open();
-  // Where the program computes a value, there is no other text for one that does nothing.
-  const round = text => text.replace(/-?\d+\.\d+/g, n => +(+n).toFixed(2)).replace('blur(0px)', 'none').replace(/^span 1$/, 'auto').replace(/(?<=gradient\(.*) 0%(?=,)/, '').replace(/ 100%(?=\))/g, '');
+  // Where the program computes a value, there is no other text for one that does nothing. A look that is written down has no component that goes by its width.
+  const round = text => text.replace(/^inline-size$/, 'none').replace(/-?\d+\.\d+/g, n => +(+n).toFixed(2)).replace('blur(0px)', 'none').replace(/^span 1$/, 'auto').replace(/(?<=gradient\(.*) 0%(?=,)/, '').replace(/ 100%(?=\))/g, '');
   // The browser gives the text of a custom property as it was written.
   const probe = document.head.appendChild(document.createElement('i'));
   const colorOf = text => { probe.style.color = '', probe.style.color = text; return text && getComputedStyle(probe).color; };

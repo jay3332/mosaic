@@ -35,7 +35,7 @@ fn main() {
         .map(|s| s.parse().unwrap())
         .collect();
     for seed in a[0]..a[0] + a[1] {
-        let arena = random_tree(
+        let arena = random_tree_by_size(
             seed,
             Choices {
                 depth: 6,
@@ -71,11 +71,11 @@ fn main() {
                 Axis::Both => "b",
             };
             let rect = n.cache.rect();
-            write!(out, "{{\"kind\":\"{:?}\",\"width\":{},\"height\":{},\"min_width\":{},\"max_width\":{},\"min_height\":{},\"max_height\":{},\"fill\":{},\"aspect\":{},\"pad\":{},\"border\":{},\"gap\":{},\"line_gap\":{},\"columns\":{},\"column_span\":{},\"row_span\":{},\"align\":{},\"align_self\":{},\"justify\":\"{:?}\",\"axis\":\"{}\",\"children\":{:?},\"words\":{:?},\"lh\":{},\"ascent\":{},\"cut\":{},\"picture\":[{},{}],\"program\":\"{:?}\",\"clip\":{},\"one_line\":{},\"hidden\":{},\"rect\":[{},{},{},{}]}}",
+            write!(out, "{{\"kind\":\"{:?}\",\"width\":{},\"height\":{},\"min_width\":{},\"max_width\":{},\"min_height\":{},\"max_height\":{},\"fill\":{},\"aspect\":{},\"pad\":{},\"border\":{},\"gap\":{},\"line_gap\":{},\"columns\":{},\"column_span\":{},\"row_span\":{},\"align\":{},\"align_self\":{},\"justify\":\"{:?}\",\"axis\":\"{}\",\"children\":{:?},\"words\":{:?},\"lh\":{},\"ascent\":{},\"cut\":{},\"picture\":[{},{}],\"program\":\"{:?}\",\"clip\":{},\"one_line\":{},\"uses_width\":{},\"uses_height\":{},\"hidden\":{},\"rect\":[{},{},{},{}]}}",
                 n.kind.unwrap(), ext(s.width), ext(s.height), num(s.min_width), num(s.max_width), num(s.min_height), num(s.max_height), num(s.fill), num(s.aspect),
                 edges(s.pad), edges(s.border), s.gap, num(s.line_gap), columns, s.column_span, s.row_span,
                 s.align.map_or("null".into(), |a| format!("\"{a:?}\"")), s.align_self.map_or("null".into(), |a| format!("\"{a:?}\"")),
-                s.justify, axis, n.children, n.words.widths, n.words.height, n.words.ascent, n.words.cut, n.picture.width, n.picture.height, n.program, s.clip, num(n.one_line.unwrap_or(f32::NAN)), n.cache.is_hidden(),
+                s.justify, axis, n.children, n.words.widths, n.words.height, n.words.ascent, n.words.cut, n.picture.width, n.picture.height, n.program, s.clip, num(n.one_line.unwrap_or(f32::NAN)), n.uses_width, n.uses_height, n.cache.is_hidden(),
                 rect.x, rect.y, rect.width, rect.height).unwrap();
         }
         println!("{out}]}}");

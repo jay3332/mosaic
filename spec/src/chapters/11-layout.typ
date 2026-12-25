@@ -5,7 +5,7 @@
 Layout gives every view a box. This chapter defines the boxes by calculation, so that two implementations get the same ones.
 It depends on nothing but the tree of views with their properties, the size of the window, the writing directions, and what #sec("text") says about the size of text.
 
-#note[The calculation goes over the tree four times: content widths from the inside out, widths from the outside in, content heights from the inside out, then heights and positions from the outside in. A width never depends on a height, except on one given in `px` together with a ratio. So the time is linear in the number of views, and every box is a result of adding, comparing and dividing.]
+#note[The calculation goes over the tree four times: content widths from the inside out, widths from the outside in, content heights from the inside out, then heights and positions from the outside in. A width never depends on a height, except on one given in `px` together with a ratio, and in a `layout`, whose program can use the heights of its children for its width. So the time is linear in the number of views, and every box is a result of adding, comparing and dividing.]
 
 == Extents <layout-extents>
 
@@ -68,6 +68,7 @@ A view fills because something inside it does:
 - $v$ fills upright if it is a `Row`, `Column`, `Layer` or horizontal `Scroll`, and one of its children asks for a weight as $Y$.
 - A `Box` fills along an axis if it has children and all of them ask for a weight there. If only some do, the others say how large the box is, and those that fill are as large as that.
 - A `Layer` that belongs to a view (#sec("layout-layer")) never fills because of its children.
+- If a component uses its own size along an axis, its root view is _contained_ along it (#sec("layout-container")). A contained view always fills along that axis, whatever is in it.
 
 #example[`Spacer` is a `Box` with `fill: true`. In this row it asks for `1fr`. So the row fills sideways, and is as wide as its parent though nothing says so.
 ```mosaic
@@ -108,6 +109,8 @@ Here $c$ goes through the children that aren't a `Layer`, in all of this chapter
 
 If `clip` is true, $L(v) = "frame"_x (v)$ for every view but an `Image` or `Icon`: what doesn't fit is cut, so nothing sticks out.
 
+If $v$ is contained sideways (#sec("layout-container")), $N(v) = L(v) = "frame"_x (v)$, whatever it is and whatever is in it.
+
 If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise $n(c) = "limit"_x (c, N(c))$ and $l(c) = "limit"_x (c, L(c))$. There are three exceptions:
 
 - In a `Box`, if $X$ is a weight, and $X$ of another child isn't: $n(c) = l(c) = "limit"_x (c, 0)$. The content of a view that fills has no say in how large the box is, unless all children fill.
@@ -116,9 +119,10 @@ If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise 
 - In a horizontal `Scroll`, if $X$ is a weight, and in a `Scroll` both ways, if $X$ is neither a length nor a percentage: $n(c) = N(c)$, unless `min_width` is set. Where space is unlimited, nothing is narrower than its content.
 
 *Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, and for a `draw` it is $"inset"_y$.
+If $v$ is contained upright, $H(v) = "frame"_y (v)$, unless $Y$ is "by width".
 The #term[own height] of a view is what it has when nothing around it decides: $h(v) = "limit"_y (v, y)$ if $Y$ is the length $y$, and $h(v) = "limit"_y (v, H(v))$ otherwise.
 
-*Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.
+*Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, if it is contained upright (#sec("layout-container")), or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.
 
 A view _can be cut short_, which means that it can be less high than its content, if one of these is true:
 
@@ -257,7 +261,7 @@ It is at $x = 0$, at $(S - w) \/ 2$ if that part is "middle", and at $S - w$ if 
   [`fr`], [0 if the column's height is given, otherwise $H(c)$], [$q$], [its weight], [yes],
 )
 
-$q = min(h, M)$ if $c$ is a `TextInput` with `multiline`, where $h$ is the height of one line and $"inset"_y$. Otherwise $q = 0$ if $c$ can be cut short or is an `Icon`, and $q = min(H(c), M)$ for all others. If `min_height` is set, it is $m$.
+$q = min(h, M)$ if $c$ is a `TextInput` with `multiline` that isn't contained upright, where $h$ is the height of one line and $"inset"_y$. Otherwise $q = 0$ if $c$ can be cut short or is an `Icon`, and $q = min(H(c), M)$ for all others. If `min_height` is set, it is $m$.
 In words: in a column, only what scrolls or cuts something becomes less high than its content, and what has such a view inside.
 
 Positions follow from `justify` (#sec("layout-justify")). The default of `align` is `.center` for `Row` and `Flow`, and `.stretch` for everything else.
@@ -381,19 +385,20 @@ A flow fills sideways if a child does, but never upright, and it can't be cut sh
 
 == Scroll <layout-scroll>
 
-A `Scroll` lays its children out like a `Row` or a `Column` with unlimited space along its axis. It has no `gap`, `align` or `justify`: the gap is 0, children start at the start, and across the axis they are stretched.
+A `Scroll` lays its children out like a `Row` or a `Column` with unlimited space along its axis. It has no `gap`, `align` or `justify`: the gap is 0, children start at the start, and across the axis they are stretched. A child that is larger than the room for it begins at the start, whatever its `align_self` says, because nobody can scroll to what is before that.
 
 - *Vertical*: a column, with a height that counts as given and children that don't shrink. So $q = min(H(c), M)$ for all of them but icons, and a child that fills is at least as high as its content, and as high as the visible part if there is room.
 - *Horizontal*: a row in which nothing shrinks. $m$ of a child that fills is $N(c)$, for pictures too, unless `min_width` is set. Children are stretched up and down as in a row with `align: .stretch`.
 - *Both*: like vertical. But a child whose $X$ is neither a length nor a percentage is at least $N(c)$ wide, unless its `min_width` is set.
 
-*What can be scrolled.* The size of the content goes from the edges of the children at the start and the top to those farthest from them, with the scroll's padding around. It is at least the scroll's own box without the border. The visible part has the size of the box without the border.
-The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. When it becomes larger, the position stays, with one exception: with `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards.
+*What can be scrolled.* The size of the content goes from the edges of the children at the start and the top to those farthest from them, with the scroll's padding around. It is at least the scroll's own box without the border. Across its axis, a scroll that has only one has content of exactly that size, whatever sticks out. The visible part has the size of the box without the border.
+The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. When it becomes larger, the position stays, with one exception: with `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards. With `.both` that is the end at the bottom, however far the scroll is sideways.
+A scroll that a `layout` leaves out keeps its position, and it is limited when the scroll is placed again.
 
 Content outside the visible part isn't painted and can't be hit.
 
 *Sticky views.* A view with `sticky` is moved to stay in sight while the nearest `Scroll` around it is scrolled. The move is made when painting and hitting, and changes no box.
-Let the view reach from $a$ to $b$ along the axis, the content box of its parent from $p$ to $q$, and the visible part from $u$ to $v$, all in the coordinates of the content.
+Let the view reach from $a$ to $b$ along the axis, the content box of its parent from $p$ to $q$, and the visible part from $u$ to $v$, all in the coordinates of the content. If views around it have `sticky` too, all of these are where those have been moved to.
 
 - `.top` and `.start`: the view moves forward by $max(0, min(u - a, q - b))$.
 - `.bottom` and `.end`: it moves back by $max(0, min(b - v, a - p))$.
@@ -408,7 +413,7 @@ A `Layer` takes no part in the layout of its parent. It doesn't count as a child
 *Anchor.* The anchors `.window`, `.window_top` and so on refer to the window. All others except `.pointer` refer to the parent: the view that the layer is directly in, with its box as painted, after scrolling and offsets.
 A layer _belongs to a view_ if its anchor doesn't refer to the window, so also with `.pointer`. What fills in such a layer doesn't make the layer fill (#sec("layout-extents")): it is as wide as its content asks, at most the room, unless its own `width` is a weight.
 
-*Room.* The room for a layer is the size of the window. For `.window`, twice the `gap` is taken off its width and height. For the anchors that name an edge of the window, one `gap` is taken off along the axis of each edge that is named.
+*Room.* The room for a layer is the window without the parts that the system covers: the clock, rounded corners, the keyboard on the screen. Where a layer is placed, "the window" means this too. For `.window`, twice the `gap` is taken off its width and height. For the anchors that name an edge of the window, one `gap` is taken off along the axis of each edge that is named.
 
 *Size.* $X$ and $Y$ are found as in a parent with a vertical main axis.
 
@@ -432,7 +437,7 @@ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also w
   [`.pointer`], [its top start corner `gap` after the pointer sideways, and at the height of the pointer. The pointer counts where it was when the layer was made],
 )
 
-*Flipping.* For the anchors that refer to the parent, and sideways for `.pointer`, let $r$ be the space on the side that is asked for, from the parent to the edge of the window, less `gap`, and $r'$ the space on the opposite side. If the layer is larger than $r$ and $r' > r$, it goes to the opposite side.
+*Flipping.* For the anchors that refer to the parent, and sideways for `.pointer`, let $r$ be the space on the side that is asked for, from the parent to the edge of the window, less `gap`, and $r'$ the space on the opposite side, also less `gap`. If the layer is larger than $r$ and $r' > r$, it goes to the opposite side.
 
 *Staying inside.* At last $x$ becomes $max(0, min(x, W - w))$ for the width $W$ of the window, and $y$ likewise. If the layer is larger than the window, its top start corner is in sight.
 
@@ -457,10 +462,12 @@ Let $"wide"(h)$ be the width that goes with a height: $rho h$, or for the conten
 
 Then for an `Icon`: if $X$ is still `.auto` or `.hug`, it becomes the length of its own size and $"inset"_x$. And for an `Image`, with or without a ratio: if $Y$ is a weight or a percentage, the picture _covers_. If $X$ is `.auto` or `.hug` then, it becomes `1fr`.
 
+If the view is contained sideways (#sec("layout-container")), none of this changes $X$: it may need the width itself. And the ratio of a picture is part of what an `Image` shows. So if an `Image` without `aspect` is contained upright, a $Y$ that is `.auto` or `.hug` becomes `1fr` before all of this, also while the picture isn't known yet.
+
 A picture that covers takes the space that it is given and doesn't ask for any: $N = L = "inset"_x$ and $H = "inset"_y$. It doesn't make its parent fill (#sec("layout-extents")) across the parent's main axis, nor in a cell.
 
 *Sizes.* "By width" means $H = "high"(w)$ for the width $w$ that the view has. For an `Icon` whose $Y$ is something else, $H$ is its own size and $"inset"_y$.
-$N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the picture and 0, for an `Icon` its own size and 0, and for every other view what #sec("layout-intrinsic") says. Then:
+$N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the picture and 0, for an `Icon` its own size and 0, and for every other view what #sec("layout-intrinsic") says. If the view isn't contained sideways, the following then changes them:
 
 + For an `Image` with a ratio, if $Y$ is a length, $N = "wide"(h(v))$.
 + An `Image` or `Icon` _gives way_ if $X$ is a percentage, or $X$ is a weight and the parent's main axis isn't horizontal, or `max_width` is unset. If it doesn't, $L = N$.
@@ -477,7 +484,7 @@ An `Image` whose size isn't known yet is 0 by 0, without a ratio. When it is kno
 Layout doesn't round. When a frame is painted on a screen with $k$ device pixels to a `px`, each edge of a box is moved to the nearest device pixel: an edge at $e$, measured from the window, is painted at $floor(k e + 1\/2) \/ k$.
 Because edges are rounded and not sizes, two boxes that meet still meet. A border that is wider than 0 is painted at least one device pixel wide. Views with `scale` or `rotate` aren't rounded.
 
-`self.width`, `resize` and the boxes that tests see are not rounded.
+`self.width`, `resize` and the boxes that tests see are not rounded. One thing is: a scroll moves what is in it by whole device pixels, and tests see it there.
 
 *Terminal.* One cell is 8px wide and 16px high. Before layout, every length in the layout properties of a view is rounded to whole cells, along its axis: to the nearest one, and up from the middle.
 Widths, heights, limits, tracks and borders that are more than 0 become at least one cell. Padding and gaps can become 0. Percentages and shares can still end between cells. Their edges are rounded when painting, as on any screen.
@@ -493,21 +500,42 @@ A `draw`, a `layout` and a `gesture` have neither: `paint` and `pixel` get the s
 
 #error-rule("layout.no_component")[`self.width` or `self.height` stands in a `draw`, a `layout` or a `gesture`.]
 
-They can be used only if the size along that axis can't depend on what the component shows:
+A component may show something else for each size. So a size that it uses never depends on what it shows:
 
-+ For every root view that the root statement can show, $X$ is a length, a percentage or a weight, by its own arguments. For `self.height`, $Y$ is.
-+ A call of the component doesn't replace this extent by `.auto` or `.hug`. `fill: true` replaces it by a weight.
+*Contained views.* If a component uses `self.width` (#sec("execution-size")), its root view is #term[contained] sideways. If it uses `self.height`, its root view is contained upright. If the root view is a call, so is the root view of the component that is called.
+
+- A view that is contained sideways takes the width that there is, and asks for none: it fills sideways (#sec("layout-extents")), and for the widths of what is around it only its padding, its border and its limits count (#sec("layout-intrinsic")). The padding of a `Scroll` doesn't, because it is part of what scrolls.
+- A view that is contained upright does the same with its height. It also holds a scroll, so a column can make it less high than what it shows.
+
+#note[In CSS this is `contain: inline-size`, which `container-type: inline-size` brings along.]
+
+#example[In a `Row`, `Total` gets what the other views leave, and shares it with those that fill too. Neither text has a say in that. So the choice between them can't change the width by which it was made.
+```mosaic
+component Total {
+  property amount: string
+  computed words = if self.width > 240px { "All together: $amount" } else { amount }
+  Text(words, fill: true, overflow: .ellipsis)
+}
+```]
+
+*Conditions.* `self.width` and `self.height` can be used only if the root view says how large it is along that axis:
+
++ Every root view that the root statement can show says its `width` as a length, a percentage or a weight, or has a `fill` that is more than 0. For `self.height`, its `height`.
++ A call of the component doesn't replace this by `.auto`, by `.hug` or by a `fill` that is 0.
 + If the root view is a call of another component, this must hold for it, with these arguments.
-+ The arguments and rules that give the root view $X$, `min_width` or `max_width` don't need `self.width`, neither directly nor through `self.height`; likewise for the height.
-+ No limit of a root view along that axis, by its own arguments, its rules or those of a call around it, is `.hug`.
-+ If the condition or subject of the root statement needs the size, $X$, `min_width` and `max_width` are written in the same way for all root views that it can show; likewise for the height, if `self.height` is used.
-+ If the root view fills along the main axis of a `Row` or `Flow` that a call of the component stands in, and has no `min_width`, nothing that decides the least width of its content needs `self.width`: such a view is at least as wide as its content (#sec("layout-row")).
++ What gives the root view its `width`, `min_width`, `max_width` and `fill`, and what decides whether it does, doesn't need `self.width`: neither directly, nor through the other size, a property, a context or a theme. It is likewise for the height.
++ No limit of the root view along that axis, by its own arguments, its rules or those of a call around it, is `.hug`.
++ If the condition or subject of the root statement needs the size, `width`, `min_width`, `max_width` and `fill` are written in the same way for all root views that it can show; likewise for the height, if `self.height` is used. For a call, what its own root views say counts, with the arguments of the call on top.
 
-`fill: true` on the root view counts for both axes, because it is the parent that decides which one it is about; where it has no effect on an axis, that axis must be fixed in another way.
-
-If a view that fills shares a line of a `Row` or `Flow`, it is at least as wide as its content. So `self.width` may not decide the least width of the content there, unless the root view has a `min_width`.
+`fill: true` on the root view counts for both axes, because it is the parent that decides which one it is about. The view fills along the other one because it is contained.
 
 #error-rule("layout.cyclic")[`self.width` or `self.height` is used, in the component or in a `when` of a template for it, and one of these conditions doesn't hold.]
+
+A view that hugs is only as wide as what is in it asks to be. A component that is contained asks for nothing, so it gets nothing there either, unless something beside it does:
+
+#error-rule("layout.cyclic")[A component that uses `self.width` fills, but it is in a view with the `width` `.hug`, or in a `Layer` that belongs to a view and has no `width`, and gets no more than its own padding and border there, whatever values the program has. The error is at the call. Likewise for heights.]
+
+#choice[For which programs an implementation finds this. It must find it if there is nothing in the view that hugs but `Row`s, `Column`s, `Box`es, `Text`s and such calls, all written in the same component, and what they say about their size is constant.]
 
 After a layout, `self.width` and `self.height` are set for each component that uses them and whose root view has another size now. Everything that depends on them follows, and the tree is laid out again, all before anything is painted. #Sec("execution-layout") says how often this can happen in a frame.
 
@@ -545,7 +573,7 @@ At most 64 `layout`s can be inside each other. In a deeper one, `arrange` isn't 
 
 A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives each place of the content box its color: a device pixel gets that for its middle, as a place relative to the content box in `px`. `size` is the size of the content box. With a third parameter of the type `Layer`, the `draw` is a _visual effect_, or an effect for short in this section, and `pixel` also gets what is behind it:
 
-- `behind.at(p)` is the color at the place $p$ of the content box of what was painted before the effect. Between the middles of device pixels it is mixed from the four nearest ones. Outside of the content box it is that at the nearest place on its edge.
+- `behind.at(p)` is the color at the place $p$ of the content box of what was painted before the effect. Between the middles of device pixels it is mixed from the four nearest ones. Only pixels of the content box count, and beyond its edges the outermost ones go on, as for a picture.
 - The colors of an effect take the place of what is behind it. Those of other drawings are painted over it, as with `covered`. An `opacity` of the view mixes both with what was there.
 - Something around the effect that has an `opacity` below 100%, a `blur` or a `blend` is painted by itself first, and then as a whole. The effect only sees what is in the innermost such view, and nothing where that is empty yet. This is also so for the `blur` and `blend` of the effect itself, and for its `opacity` if the view paints something else too, such as a `background`. The same holds for `backdrop_blur`.
 - When something behind an effect changes, the effect is painted again.

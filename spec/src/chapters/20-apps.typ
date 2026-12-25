@@ -125,7 +125,7 @@ All rules of the language are the same on all targets, unless they name one. The
   table.header[Target][Differences],
   [`web`], [The place is the address (#sec("apps-routes")). The first screen comes as HTML (#sec("apps-first-screen")). `window.close()` works only where the browser allows it],
   [`macos`], [The shortcut key is Command, elsewhere it is Control (#sec("input-keyboard"))],
-  [`ios` `android`], [One window, without a mouse unless one is attached. The keyboard on the screen makes the window smaller. Going back on Android calls `router.back()` if `can_go_back`, and otherwise leaves the app],
+  [`ios` `android`], [One window, without a mouse unless one is attached. Going back on Android calls `router.back()` if `can_go_back`, and otherwise leaves the app],
   [`terminal`], [Lengths are whole cells (#sec("layout-rounding")). All fonts are the one of the terminal. Pictures, shadows, blur, `rotate` and `scale` can be left out or shown in a simpler way. Colors are the nearest ones that the terminal has],
 )
 

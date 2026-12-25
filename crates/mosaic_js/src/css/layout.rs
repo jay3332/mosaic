@@ -66,7 +66,8 @@ pub(crate) fn as_child(kind: NodeKind, state: &State<'_, '_>, main: Main) -> Ins
     let by_ratio = has_ratio && height.is_own() && !filled_y;
     let is_px = matches!(height, Size::Px(_));
     let inside = state.inside;
-    let fills_x = fills_width || width == Size::Auto && inside.fills_x && !(has_ratio && is_px);
+    let fills_x = fills_width
+        || width == Size::Auto && inside.fills_x && !(has_ratio && is_px && !state.by_width);
     let fills_y = fills_height || height == Size::Auto && inside.fills_y && !by_ratio;
     let bends = !by_ratio && (filled_y || !matches!(height, Size::Px(_) | Size::Part(..)));
     let holds_scroll = inside.holds_scroll && bends;
@@ -415,7 +416,7 @@ fn outside(kind: NodeKind, state: &State<'_, '_>) -> Look {
     let filled = state.is_positive(PropId::Fill);
 
     match (&width, &height) {
-        (Size::Auto | Size::Hug, Size::Px(h)) if has_ratio => {
+        (Size::Auto | Size::Hug, Size::Px(h)) if has_ratio && !state.by_width => {
             look.add(C::W.with(C::WR));
             let in_cell = state.place.parent.has(C::CELLS);
             if !image || given_aspect {
@@ -658,8 +659,14 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
             }
         }
         look.add(C::AM.when(matches!(align, Align::Start | Align::End)));
-        look.set("--ax", x);
-        look.set("--ay", y);
+        // Nobody can scroll to what is before the start of the content.
+        let within = |word| match word {
+            "center" if state.in_scroll => "safe center",
+            "end" if state.in_scroll => "safe end",
+            _ => word,
+        };
+        look.set("--ax", within(x));
+        look.set("--ay", within(y));
     }
     let span = |prop| state.text(prop, Format::Count).filter(|n| n != "1");
     if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {

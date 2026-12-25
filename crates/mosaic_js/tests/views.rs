@@ -91,6 +91,7 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
+    "crates/mosaic_interp/tests/library/own_sizes.mos",
     "crates/mosaic_js/tests/programs/defaults.mos",
     "examples/counter.mos",
     "examples/todo.mos",
@@ -145,7 +146,7 @@ fn test_blocks() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Tests that ask for exact places, for places in something that is rotated, or for what is on its way. Only a browser knows those.
+/// Tests that ask for exact places or for sizes in `%`, for places in something that is rotated, or for what is on its way. Only a browser knows those.
 const EXACT: &[&str] = &[
     "what a layout does with its children takes no time, also where they move",
     "the pointer in a view is where it is without what turns it, and arrows are steps",
@@ -154,6 +155,11 @@ const EXACT: &[&str] = &[
     "layers go beside a view by its direction, and have it inside",
     "children of a layout keep the widths that they have themselves",
     "a layout can make its children wider than they want to be",
+    "the days of a week have the same width, also in a window that was wider",
+    "whatever goes by the width, there is as much room beside it",
+    "in a scroll, which has no height of its own, there is none",
+    "padding counts, and the columns of a grid don't",
+    "what is as high as its content gets nothing from what goes by its height",
 ];
 
 /// The same without a browser, where nothing has an exact place.

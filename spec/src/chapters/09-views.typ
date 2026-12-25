@@ -157,7 +157,7 @@ These are implemented by each target. Everything else in the standard library is
   [`Layer`], [Children in front of everything else in the window], [#sec("layout-layer")],
 )
 
-Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer. The `z` of a `Layer` is compared with that of all layers of the window, also of those inside of other layers. Of layers with the same `z`, one that was made later is in front.
+Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer. The `z` of a `Layer` is compared with that of all layers of the window. A layer inside of another counts with the highest `z` of its own and of those around it, so it is never behind them. Of layers with the same `z`, one that was made later is in front.
 
 A `Span` can only stand directly in a `Text`. #Sec("text-spans") says what else can.
 

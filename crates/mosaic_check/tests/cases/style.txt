@@ -812,6 +812,8 @@ component Around {
 }
 >> layout.cyclic 2:49 `self.width`: `self.width` is only known if the width of `Half` doesn't depend on what it shows
 >>   2:33 `.hug`: the width depends on what is inside here
+>> layout.cyclic 8:19 `.hug`: the width of `Part` can't depend on what it shows
+>>   5:66 `self.width`: it uses `self.width` here
 
 ## shortcuts that are texts
 component Page {

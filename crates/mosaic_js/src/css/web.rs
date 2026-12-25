@@ -12,10 +12,13 @@ use super::form::{
 };
 use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
 use super::look::needs_helper;
+use super::rules::{Classes, Place};
 use super::shortest::shortest;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
 use super::when::{Beside, Marker, Set, When, choices, sets};
+
+type C = Classes;
 
 /// A view in another one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,6 +164,8 @@ pub(crate) struct Web<'a, 'p> {
     pub window: &'a [ViewId],
     /// The views that are the roots of components.
     pub roots: &'a [(CompId, ViewId)],
+    /// By node: the roots of components that use their own width, and those that use their own height. What is in them has no say in it.
+    pub by_size: [HashSet<ViewId>; 2],
     /// What each view adds to the one it is made of.
     pub blocks: Vec<Vec<Block>>,
     /// By node.
@@ -189,8 +194,13 @@ impl<'a, 'p> Web<'a, 'p> {
         children: &'a HashMap<ViewId, Vec<Child>>,
         window: &'a [ViewId],
         roots: &'a [(CompId, ViewId)],
+        uses_size: &dyn Fn(CompId) -> [bool; 2],
         blocks: Vec<Vec<Block>>,
     ) -> Self {
+        let by_size = [0, 1].map(|side| {
+            let by_it = roots.iter().filter(|(comp, _)| uses_size(*comp)[side]);
+            by_it.map(|(_, root)| views[*root].node).collect()
+        });
         let mut parents: HashMap<ViewId, Vec<ViewId>> = HashMap::new();
         for node in views.indices() {
             for child in children.get(&node).into_iter().flatten() {
@@ -210,6 +220,7 @@ impl<'a, 'p> Web<'a, 'p> {
             children,
             window,
             roots,
+            by_size,
             blocks,
             content: HashMap::new(),
             forms: HashMap::new(),
@@ -316,6 +327,12 @@ impl<'a, 'p> Web<'a, 'p> {
         state.children_fill_y = children.fills_y;
         state.children_cut_stretched = children.cut_stretched;
         state.inside = of_content(self.kind(view), &state, children);
+        let [width, height] = &self.by_size;
+        state.by_width = width.contains(&self.node(view));
+        state.inside.fills_x |= state.by_width;
+        state.by_height = height.contains(&self.node(view));
+        state.is_empty = self.kind(view) == NodeKind::Box && self.children_of(view).is_empty();
+        state.inside.cut_short |= state.by_height;
         state
     }
 
@@ -612,6 +629,13 @@ impl<'a, 'p> Web<'a, 'p> {
             }
         }
         kinds
+    }
+
+    /// Whether a view with this place is directly in a `Scroll`, and not in a column that stands for what holds the children of one.
+    pub fn is_in_scroll(&self, view: ViewId, place: Place) -> bool {
+        let is_scroll = |kind: &Option<NodeKind>| *kind == Some(NodeKind::Scroll);
+        let is_content = place.parent.has(C::X) || place.parent.has(C::Y);
+        is_content && self.around(self.node(view)).iter().any(is_scroll)
     }
 
     /// Whether a view can have `clip`.

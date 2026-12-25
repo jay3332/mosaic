@@ -30,6 +30,7 @@ impl Geometry {
                 }
                 _ => {
                     let free = g.room_x(parent) - g.width(id);
+                    let free = g.free_in(model, free);
                     lead + g.offset_x(id, free)
                 }
             }
@@ -57,7 +58,7 @@ impl Geometry {
                         Place::Stretch | Place::Start => Term::zero(),
                         place => {
                             let free = g.room_y(Some(parent)) - g.height(id);
-                            place.offset(free)
+                            place.offset(g.free_in(model, free))
                         }
                     });
                     lead + at
@@ -78,6 +79,16 @@ impl Geometry {
     fn anywhere(&mut self) -> Term {
         let why = self.cx.note("how a `layout` places its children");
         self.cx.loose_real(why, Range::ANY)
+    }
+
+    /// What is left over across the axis of a node. Everything in a scroll begins at its start at the earliest, because nobody can scroll to what
+    /// is before that.
+    fn free_in(&mut self, model: Model, free: Term) -> Term {
+        if model.scrolls() {
+            self.cx.positive(free)
+        } else {
+            free
+        }
     }
 
     /// Distance from the start of a column or cell that leaves `free` beside the node.
