@@ -24,6 +24,7 @@
 
 mod cond;
 mod constant;
+mod passed;
 mod show;
 mod width;
 
@@ -39,6 +40,7 @@ use crate::{
 
 pub use cond::{Cond, Widths};
 pub use constant::Constant;
+use passed::Passed;
 
 define_index! {
     /// A style in [`Styles`].
@@ -111,8 +113,8 @@ pub enum Source<'p> {
         /// The part of [`Code::expr`] to evaluate, which leaves out an optional around a value that is always there.
         expr: &'p Expr,
     },
-    /// Whether the width last given to the component that the code belongs to is in this range. Used for a call with a rule about `self.width`, when
-    /// the component that is called has a width of its own that the scene would take instead.
+    /// Whether the width last given to the component that the code belongs to is in this range. Used for a rule about `self.width` where the scene
+    /// would take another width: of a node that is given to a component with a width of its own, and of a call of such a component.
     SelfWidth(Widths),
 }
 
@@ -175,15 +177,29 @@ pub struct Styles {
     list: IndexVec<StyleId, Style>,
     ids: HashMap<Style, StyleId>,
     widths: width::Facts,
+    /// `None` if a condition can name the component whose width it is about.
+    passed: Option<Passed>,
 }
 
 impl Styles {
-    /// No styles yet, for a program after [`crate::mono`](mod@crate::mono).
+    /// No styles yet, for a program after [`crate::mono`](mod@crate::mono), and for a scene, where [`Cond::SelfWidth`] is about the nearest node
+    /// outward whose size is watched.
+    ///
+    /// The program has to stay as it is. A node that wasn't in it is taken for one that the scene can't know the width of.
     pub fn new(program: &Program) -> Self {
+        let mut styles = Self::for_queries(program);
+        styles.passed = Some(Passed::new(program, &styles.widths));
+        styles
+    }
+
+    /// The same for a backend that can say in a condition of a node whose width it means, as a container query with a name does.
+    /// [`Cond::SelfWidth`] in [`Styles::node`] is then always about the component in which the node is written.
+    pub fn for_queries(program: &Program) -> Self {
         Self {
             list: IndexVec::new(),
             ids: HashMap::new(),
             widths: width::Facts::new(program),
+            passed: None,
         }
     }
 
@@ -214,7 +230,8 @@ impl Styles {
         program: &'p Program,
         node: &'p Node,
     ) -> Result<Layer<'p>, TooManySlots> {
-        let mut split = Split::new(program, true, false);
+        let other_width = (self.passed.as_ref()).is_some_and(|passed| !passed.node_is_known(node));
+        let mut split = Split::new(program, true, other_width);
         split.attrs(&node.attrs);
         split.rules(&node.rules);
         split.handlers(&node.handlers);
@@ -235,7 +252,9 @@ impl Styles {
         if nothing {
             return Ok(None);
         }
-        let mut split = Split::new(program, false, self.widths.root_uses_size(usage.comp));
+        let other_width = self.widths.root_uses_size(usage.comp)
+            || (self.passed.as_ref()).is_some_and(|passed| !passed.use_is_known(usage));
+        let mut split = Split::new(program, false, other_width);
         split.attrs(&usage.outer);
         split.rules(&usage.outer_rules);
         split.handlers(&usage.outer_handlers);

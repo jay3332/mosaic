@@ -155,7 +155,7 @@ impl<'p> Plan<'p> {
             stand_ins: HashMap::new(),
             starts,
         };
-        let mut styles = Styles::new(program);
+        let mut styles = Styles::for_queries(program);
         plan.collect(&mut styles);
         for comp in program
             .comps
