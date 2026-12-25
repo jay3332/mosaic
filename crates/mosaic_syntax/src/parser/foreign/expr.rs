@@ -3,10 +3,11 @@
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::super::expr::starts_operand;
-use super::super::recover::is_closer;
+use super::super::recover::{indentation, is_closer};
 use super::super::{Ctx, Parser};
 use crate::ast::{
-    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Ident, Lambda, Param, Stmt, StmtKind,
+    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Ident, Lambda, Param, Pattern, PatternKind,
+    Stmt, StmtKind,
 };
 use crate::token::TokenKind as T;
 
@@ -219,6 +220,166 @@ impl Parser<'_> {
             kind: ExprKind::Tuple(names),
         })
     }
+    /// `let { id, name: other } = p`, from JavaScript, at the `{`: one declaration for each field.
+    #[cold]
+    pub(in super::super) fn fields_apart(
+        &mut self,
+        start: u32,
+        word: &str,
+        mutable: bool,
+    ) -> Option<Stmt> {
+        let between = match self.prev.newline_before {
+            true => format!("\n{}", indentation(self.indent(start))),
+            // Something else is on the line of the `let`.
+            false => "; ".to_owned(),
+        };
+        let close = self.pair(self.pos)?;
+        if !self.nth(1).is_name() || self.tokens[close + 1].kind != T::Eq {
+            return None;
+        }
+        let (braces, names, only_names) = self.names_of_fields(close);
+        self.bump();
+        let value = self.beside(|p| p.expr_after("`=`"));
+        let is_path = self.report_fields_apart(
+            word.trim_matches('`'),
+            braces,
+            &names,
+            only_names.then_some(between),
+            &value,
+        );
+        let (pattern, value) = self.fields_as_tuple(braces, &names, value, is_path);
+        Some(Stmt {
+            span: self.span_from(start),
+            kind: StmtKind::Let {
+                mutable,
+                pattern,
+                ty: None,
+                value,
+                or_else: None,
+            },
+        })
+    }
+
+    /// `{ id, name: other }`, which ends at the token `close`: where it is, each field with its new name, and whether
+    /// nothing else is in it.
+    fn names_of_fields(&mut self, close: usize) -> (Span, Vec<(Ident, Ident)>, bool) {
+        let open = self.tok.span;
+        self.bump();
+        let mut names = Vec::new();
+        let mut only_names = true;
+        while self.pos < close {
+            if self.tok.kind.is_name() {
+                let field = self.ident();
+                let mut name = field;
+                if self.at(T::Colon) && self.nth(1).is_name() {
+                    self.bump();
+                    name = self.ident();
+                }
+                names.push((field, name));
+            }
+            only_names &= matches!(self.tok.kind, T::Comma | T::RBrace);
+            if self.pos < close {
+                self.skip_one();
+            }
+        }
+        let braces = open.to(self.tok.span);
+        self.bump();
+        (braces, names, only_names)
+    }
+
+    /// Gives whether the value is only a name or a field, so that it can be written several times.
+    #[inline(never)]
+    fn report_fields_apart(
+        &mut self,
+        word: &str,
+        braces: Span,
+        names: &[(Ident, Ident)],
+        between: Option<String>,
+        value: &Expr,
+    ) -> bool {
+        let mut path = value;
+        while let ExprKind::Member {
+            object,
+            optional: false,
+            ..
+        } = &path.kind
+        {
+            path = object;
+        }
+        let is_path = matches!(path.kind, ExprKind::Name(_) | ExprKind::SelfValue);
+        let from = match is_path {
+            true => self.slice(value.span),
+            false => "value",
+        };
+        let lines: Vec<String> = names
+            .iter()
+            .map(|(field, name)| format!("{word} {} = {from}.{}", name.name, field.name))
+            .collect();
+        let message = format!("each `{word}` declares one name: `{}`", lines[0]);
+        let mut diagnostic = Diagnostic::error("syntax.declaration", braces, message);
+        if !is_path {
+            diagnostic = diagnostic.note("The value gets a name of its own first.");
+        } else if let Some(between) = between {
+            let text = lines.join(&between);
+            diagnostic = diagnostic.fix(
+                FixStatus::Certain,
+                "declare each by itself",
+                braces.to(value.span),
+                // The first word is there already.
+                &text[word.len() + 1..],
+            );
+        }
+        self.report(diagnostic);
+        is_path
+    }
+
+    /// The declarations of all fields in one, as a tuple.
+    fn fields_as_tuple(
+        &self,
+        braces: Span,
+        names: &[(Ident, Ident)],
+        value: Expr,
+        is_path: bool,
+    ) -> (Pattern, Expr) {
+        let span = value.span;
+        let of = |object: Expr, field: Ident| Expr {
+            span,
+            kind: ExprKind::Member {
+                object: Box::new(object),
+                name: Ident {
+                    name: field.name,
+                    span: span.at_end(),
+                },
+                optional: false,
+            },
+        };
+        let mut patterns = names.iter().map(|(_, name)| Pattern {
+            span: name.span,
+            kind: PatternKind::Name(name.name),
+        });
+        let path = is_path.then(|| value.clone());
+        let first = of(value, names[0].0);
+        if let (Some(pattern), 1) = (patterns.next(), names.len()) {
+            return (pattern, first);
+        }
+        // A copy of a longer value could have copies in it.
+        let others = names[1..].iter().map(|(field, _)| match &path {
+            Some(path) => of(path.clone(), *field),
+            None => self.missing_expr(),
+        });
+        let values = std::iter::once(first).chain(others).collect();
+        let patterns = names.iter().map(|(_, name)| Pattern {
+            span: name.span,
+            kind: PatternKind::Name(name.name),
+        });
+        let pattern = Pattern {
+            span: braces,
+            kind: PatternKind::Tuple(patterns.collect()),
+        };
+        let kind = ExprKind::Tuple(values);
+        (pattern, Expr { span, kind })
+    }
+
 
     /// At an identifier in an operand's place: reads words that mean something in other languages.
     pub(in super::super) fn foreign_operand(&mut self) -> Option<Expr> {

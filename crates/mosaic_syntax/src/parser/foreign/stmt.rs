@@ -42,7 +42,14 @@ impl Parser<'_> {
         let word_follows = next.kind.is_word() && !matches!(next.kind, T::In | T::Is)
             || next.kind == T::Underscore;
         match word {
-            "mut" | "val" | "auto" if word_follows => {
+            // `val (a, b) = pair`, from Kotlin
+            "mut" | "val" | "auto"
+                if word_follows
+                    || next.kind == T::LParen
+                        && self
+                            .pair(self.pos + 1)
+                            .is_some_and(|close| self.tokens[close + 1].kind == T::Eq) =>
+            {
                 self.read_as(if word == "mut" { T::Var } else { T::Let });
                 Some(self.add(Self::let_stmt))
             }

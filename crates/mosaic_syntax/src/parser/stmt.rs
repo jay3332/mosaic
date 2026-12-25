@@ -617,6 +617,11 @@ impl Parser<'_> {
         };
         if let Some(name) = Self::bound_name(&pattern) {
             let span = pattern.span;
+        } else if self.at(T::LBrace)
+            && here
+            && let Some(stmt) = self.fields_apart(start, word, mutable)
+        {
+            return stmt;
             self.declare(crate::ast::Ident { name, span }, Case::Snake, "variable");
         }
         let ty = if self.at(T::Colon) && self.nth(1) != T::Eq {

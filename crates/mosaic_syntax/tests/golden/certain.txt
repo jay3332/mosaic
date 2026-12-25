@@ -2238,3 +2238,48 @@ func f(price: float, n: int) -> string {
     note: Functions make the text, as in `${x.fixed(2)}`.
 4:15 error syntax.interpolation at `:`: a value has no format after `:`
     note: Functions make the text, as in `${x.fixed(2)}`.
+
+=== parts of a value from Kotlin, C++ and JavaScript
+func f(p: Point) -> int {
+  val (a, b) = pair()
+  auto (c, d) = pair()
+  let { y, x } = p
+  var { y: top } = p.corner
+  let { size = 1, ...rest } = p
+  let { z } = make()
+  xs.each(q => { let { x, y } = q; print("$x") })
+  return val(a, b) + c + d
+}
+---
+2:3 error syntax.keyword at `val`: `val` is written `let`
+    fix (Certain): write `let`
+3:3 error syntax.keyword at `auto`: `auto` is written `let`
+    fix (Certain): write `let`
+4:7 error syntax.declaration at `{ y, x }`: each `let` declares one name: `let y = p.y`
+    fix (Certain): declare each by itself
+5:7 error syntax.declaration at `{ y: top }`: each `var` declares one name: `var top = p.corner.y`
+    fix (Certain): declare each by itself
+6:7 error syntax.declaration at `{ size = 1, ...rest }`: each `let` declares one name: `let size = p.size`
+6:19 error syntax.spread at `...`: there is no spread operator
+    note: Join lists with `a.concat(b)`; change parts of a struct with `a.with(name: value)`.
+7:7 error syntax.declaration at `{ z }`: each `let` declares one name: `let z = value.z`
+    note: The value gets a name of its own first.
+8:22 error syntax.declaration at `{ x, y }`: each `let` declares one name: `let x = q.x`
+    fix (Certain): declare each by itself
+---
+func f(p: Point) -> int {
+  let (a, b) = pair()
+  let (c, d) = pair()
+  let y = p.y
+  let x = p.x
+  var top = p.corner.y
+  let { size = 1, ...rest } = p
+  let { z } = make()
+  xs.each(q => { let x = q.x; let y = q.y; print("$x") })
+  return val(a, b) + c + d
+}
+7:7 error syntax.declaration at `{ size = 1, ...rest }`: each `let` declares one name: `let size = p.size`
+7:19 error syntax.spread at `...`: there is no spread operator
+    note: Join lists with `a.concat(b)`; change parts of a struct with `a.with(name: value)`.
+8:7 error syntax.declaration at `{ z }`: each `let` declares one name: `let z = value.z`
+    note: The value gets a name of its own first.
