@@ -179,8 +179,6 @@ fn types_that_grow() {
         "struct S<T> { a: List<S<List<T>>>  b: List<S<Set<T>>>  c: T }",
         "enum S<T> { case a(x: S<List<T>>)  case b(x: S<T?>)  case c(x: T) }",
     ] {
-        let mut project = Project::new();
-        let package = project.add_package("example", "example/");
         let more =
             "func f(x: S<int>) -> bool = x == x\nfunc g(x: S<int>) -> Map<S<int>, int> = [x: 1]\n";
         let (checked, took) = timed_alone(format!("{text}\n{more}"));
