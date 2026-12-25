@@ -36,7 +36,7 @@ const MOST_MISTAKES: usize = 10;
 const MOST_DEPENDENCIES: usize = 50_000;
 const TOO_MANY: &str = "the program has too many dependencies";
 /// How many repositories can fail before no other one is asked. A server that says nothing takes two minutes.
-const MOST_FAILED: usize = 40;
+pub(crate) const MOST_FAILED: usize = 40;
 /// How many tags that aren't where the lock says are reported for each dependency of the user, and what it leads to. The
 /// owner of one could move a thousand, and nobody would find the one that matters among them.
 const MOST_MOVED: usize = 5;
@@ -638,6 +638,18 @@ impl Finding<'_> {
             }
         }
         wants
+    }
+
+    /// The repositories that only packages of others need, with a tag that isn't where the lock says.
+    pub fn moved(&self) -> Vec<String> {
+        let mut found = BTreeMap::new();
+        for ((repository, _), asked) in &self.versions {
+            let is_moved = asked.files.as_ref().is_some_and(|it| it.moved.is_some());
+            if is_moved && asked.by.is_some() {
+                found.entry(repository).or_insert(&asked.url);
+            }
+        }
+        found.into_values().cloned().collect()
     }
 
     /// Says how many tags that aren't where the lock says were left out.

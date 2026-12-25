@@ -396,6 +396,45 @@ fn many_tags_that_moved() {
     assert_eq!(folder.lock(), lock);
 }
 
+/// The repositories of packages that others need are asked again as well, or the message would stay for ever.
+#[test]
+fn a_tag_that_is_back_where_it_was() {
+    let folder = Folder::new("back");
+    folder.release("base", "1.0.0", "");
+    let base = folder.url("base");
+    let line = format!("[dependencies]\nbase = {{ git = \"{base}\", version = \"1\" }}\n");
+    folder.release("charts", "1.0.0", &line);
+    let charts = folder.url("charts");
+    folder.app(&format!(
+        "charts = {{ git = \"{charts}\", version = \"1\" }}\n"
+    ));
+    assert_eq!(messages(&folder.check()), [""; 0]);
+    folder.commit("base", &["v1.0.0"]);
+    folder.forget();
+    let names = |found: &Packages| {
+        let is_base = |text: &&str| text.contains("for `base` 1.0.0, but the tag");
+        messages(found).iter().filter(|text| is_base(text)).count()
+    };
+    assert_eq!(names(&folder.check()), 1);
+    assert_eq!(names(&folder.update(&[], false).unwrap().packages), 1);
+
+    folder.git("base", &["tag", "--force", "v1.0.0", "v1.0.0~"], b"");
+    // Only one dependency, and that is another one.
+    assert_eq!(
+        names(&folder.update(&["charts"], false).unwrap().packages),
+        1
+    );
+    // Nobody answers, so what was said last is still true.
+    fs::rename(folder.at("base"), folder.at("away")).unwrap();
+    assert_eq!(names(&folder.update(&[], false).unwrap().packages), 1);
+    fs::rename(folder.at("away"), folder.at("base")).unwrap();
+    let lock = folder.lock();
+    for found in [folder.update(&[], false).unwrap().packages, folder.check()] {
+        assert_eq!(messages(&found), [""; 0]);
+    }
+    assert_eq!(folder.lock(), lock);
+}
+
 /// Who has a newer `mosaic` shares the file with who has an older one, and that must not lose what the newer one wrote.
 #[test]
 fn a_lock_from_a_newer_mosaic() {
