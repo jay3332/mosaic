@@ -4,6 +4,7 @@ use std::hash::Hash;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::ViewKind;
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::Checker;
@@ -50,13 +51,14 @@ const SIGN: &str = "`$` puts a value into a text, and the character itself is wr
 
 impl<'a> Checker<'a> {
     /// Reports a name that isn't known in a module. `locals` are names that are known at this place besides those of the
-    /// module.
+    /// module, and `holds` is the kind of the views around it, if it can be one of them.
     pub fn unknown_name(
         &mut self,
         name: Ident,
         module: ModuleId,
         wanted: Wanted,
         locals: &[Symbol],
+        holds: Option<ViewKind>,
     ) {
         if name.name == Symbol::EMPTY {
             return;
@@ -104,23 +106,18 @@ impl<'a> Checker<'a> {
             return;
         }
 
-        let missing = self.not_imported(name.name, module);
-        if let Some((path, _)) = missing.filter(|(_, def)| wanted.accepts(*def)) {
-            let other = self.other_meaning(name.name, module, path);
+        if let Some((path, _)) = self.not_imported(name.name, module, wanted, holds) {
             if !self.reports_import(module, name) {
                 return;
             }
-            diagnostic = diagnostic.note(format!("the module `{path}` of the library exports it"));
-            let status = match other {
-                Some(other) => {
-                    diagnostic = diagnostic.note(other.hint);
-                    FixStatus::Likely
-                }
-                None => FixStatus::Certain,
-            };
             let edit = self.add_import(module, path, text);
+            let note = format!("the module `{path}` of the library exports it");
             let title = format!("import it from `{path}`");
-            self.report(diagnostic.fix_edits(status, title, vec![edit]));
+            self.report(
+                diagnostic
+                    .note(note)
+                    .fix_edits(FixStatus::Certain, title, vec![edit]),
+            );
             return;
         }
 
@@ -404,33 +401,31 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// What a name stands for in a part of the library that has to be imported, and how that is imported. Who forgets it
-    /// means it, and is told so.
-    pub fn not_imported(&self, name: Symbol, from: ModuleId) -> Option<(&'static str, Def)> {
+    /// What a name means that lacks nothing but an import from the library, and how that is imported. Who forgets it means
+    /// it, and is told so. Only among flat views, a name that other toolkits have for one of them isn't ours.
+    pub fn not_imported(
+        &self,
+        name: Symbol,
+        from: ModuleId,
+        wanted: Wanted,
+        holds: Option<ViewKind>,
+    ) -> Option<(&'static str, Def)> {
+        let (own, hidden) = self.elsewhere(name, from, wanted);
+        let is_flat = holds == Some(ViewKind::Flat) && is_view_elsewhere(name);
+        if is_flat || !own.is_empty() || hidden.is_some() {
+            return None;
+        }
         self.modules.iter().find_map(|module| {
             let Reach::Import(path) = reach(&module.path) else {
                 return None;
             };
             let entry = module.names.get(&name).filter(|_| module.is_std)?;
-            let is_meant = entry.exported && entry.import.is_none() && !self.has_own(path, from);
+            let is_meant = entry.exported
+                && entry.import.is_none()
+                && wanted.accepts(entry.def)
+                && !self.has_own(path, from);
             is_meant.then_some((path, entry.def))
         })
-    }
-
-    /// What else somebody can mean by such a name: elsewhere, a `Group` holds flat views. Nothing if more in the file is
-    /// about this part of the library.
-    pub fn other_meaning(
-        &self,
-        name: Symbol,
-        from: ModuleId,
-        path: &str,
-    ) -> Option<&'static Foreign> {
-        let is_of_it = |(module, other): &(ModuleId, Symbol)| {
-            let missing = || self.not_imported(*other, from);
-            *module == from && *other != name && missing().is_some_and(|(of, _)| of == path)
-        };
-        let is_about = self.names_of(from, path).is_some() || self.reported.keys().any(is_of_it);
-        foreign(name.as_str(), Use::Component).filter(|_| !is_about)
     }
 
     /// Whether the package has a module of its own with the name of one of the library, which an import would find first.
@@ -664,6 +659,11 @@ fn is_place_for<T: Eq + Hash>(
     }
     reported.insert(what, place);
     true
+}
+
+/// Whether other toolkits have a view with this name, as they have a `Group` for flat views.
+pub fn is_view_elsewhere(name: Symbol) -> bool {
+    foreign(name.as_str(), Use::Component).is_some()
 }
 
 /// The elements of HTML that people write out of habit, as far as they have a component here.

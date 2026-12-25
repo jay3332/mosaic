@@ -325,7 +325,7 @@ impl<'a> Body<'_, 'a> {
             });
             return self.error(span);
         }
-        if self.unknown.insert(crate::syms::sym().self_) {
+        if self.is_first_unknown(crate::syms::sym().self_) {
             let message = if self.scope.this.is_some() {
                 "there is no `self` here: static functions and constants belong to the type, not to a value"
             } else {

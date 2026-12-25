@@ -84,9 +84,9 @@ pub(crate) use view::{AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;
-use crate::decl::{DefaultOf, Need, TypeParams};
+use crate::decl::{DefaultOf, Entry, Need, TypeParams};
 use crate::effects::{Effect, EffectKind};
-use crate::hash::{Map, Set};
+use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::members::Env;
 use crate::refine::Term;
@@ -319,8 +319,8 @@ pub(crate) struct Body<'c, 'a> {
     theme: Option<ThemeId>,
     /// Something that isn't in `needs` was used and reported.
     needs_wrong: bool,
-    /// Names that were reported as unknown in this code.
-    unknown: Set<Symbol>,
+    /// Names that were reported as unknown in this code, and what they mean if they only lack an import from the library.
+    unknown: Map<Symbol, Option<Entry>>,
     /// The next expression can be a call that starts a task.
     task_ok: bool,
     /// Where an `await` or `spawn` starts that is a statement.
@@ -388,7 +388,7 @@ impl<'c, 'a> Body<'c, 'a> {
             is_constant: false,
             theme: None,
             needs_wrong: false,
-            unknown: Set::default(),
+            unknown: Map::default(),
             task_ok: false,
             statement: None,
             not_first: None,

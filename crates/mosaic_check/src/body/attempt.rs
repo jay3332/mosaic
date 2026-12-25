@@ -6,7 +6,8 @@ use mosaic_syntax::ast;
 
 use super::Body;
 use crate::again::{Before, keep};
-use crate::hash::Set;
+use crate::decl::Entry;
+use crate::hash::Map;
 use crate::refine::Facts;
 use crate::text::is_inside;
 
@@ -49,7 +50,7 @@ impl Attempts {
 /// What was there before some code was checked for the first time.
 pub(super) struct Mark {
     found: Before,
-    unknown: Set<Symbol>,
+    unknown: Map<Symbol, Option<Entry>>,
     needs_wrong: bool,
     comps: usize,
     /// In the component around the code: blocks, codes, loops and uses of its size.

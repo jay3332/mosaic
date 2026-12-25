@@ -130,6 +130,10 @@ component Page { Scene3D(label: "A tower") { Tower() } }
 ## a scene and a group without their imports
 component Page { Scene3D(label: "A tower") { Group { Mesh(.sphere(radius: 1)) } } }
 
+## what stands in something unknown
+import scene3d.{Mesh, Scene3D}
+component Page { Scene3D(label: "A tower") { Cluster { Mesh(.sphere(radius: 1)); Whirl() } } }
+
 ## flat views among things
 import scene3d.{Group, Mesh, Scene3D}
 component Label { property text: string; Text(text) }

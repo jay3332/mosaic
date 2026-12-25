@@ -420,7 +420,7 @@ impl<'a> Checker<'a> {
             self.names_here(first.span, module, wanted);
         }
         let Some(mut entry) = self.lookup(module, first.name) else {
-            self.unknown_name(*first, module, wanted, &[]);
+            self.unknown_name(*first, module, wanted, &[], None);
             return None;
         };
         if let Some(def) = self.definition_of(entry.def) {

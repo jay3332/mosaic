@@ -15,6 +15,8 @@ use super::{InstanceKind, ViewTarget};
 use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId};
 use crate::hash::{Map, Set};
+use crate::names::is_view_elsewhere;
+use crate::types::Wanted;
 
 /// What can be seen at one place.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -318,8 +320,8 @@ impl<'a> Finder<'_, 'a> {
             // `is_open && Panel()`, which is reported, but shows what is meant.
             ExprKind::Binary(BinaryOp::And | BinaryOp::Or, _, shown) => self.expr(shown),
             ExprKind::Str(_) | ExprKind::Raw(_) => self.add(Shown::Kind(ViewKind::Flat), e.span),
-            ExprKind::Call(call) => self.value(&call.callee, e.span),
-            _ => self.value(e, e.span),
+            ExprKind::Call(call) => self.value(&call.callee, call.children.as_ref(), e.span),
+            _ => self.value(e, None, e.span),
         }
     }
 
@@ -327,19 +329,21 @@ impl<'a> Finder<'_, 'a> {
         self.shown.push((shown, span));
     }
 
-    /// What a value shows, by the name that it has or that is called for it.
-    fn value(&mut self, e: &'a ast::Expr, span: Span) {
+    /// What a value shows, by the name that it has or that is called for it, there with what is in the braces.
+    fn value(&mut self, e: &'a ast::Expr, inside: Option<&'a ast::Block>, span: Span) {
         match &e.kind {
-            ExprKind::Paren(inner) => self.value(inner, span),
+            ExprKind::Paren(inner) => self.value(inner, inside, span),
             ExprKind::Name(name) => {
                 if let Some((_, shown)) = self.names.iter().rev().find(|(known, _)| known == name) {
                     self.shown.extend(shown.iter().map(|one| (*one, span)));
                 } else if !self.member(*name, span) {
-                    let entry = self.c.lookup(self.module, *name);
-                    let def = entry.map(|entry| entry.def);
-                    let def = def.or_else(|| self.not_imported(*name));
-                    self.is_unclear |= matches!(def, None | Some(Def::Error));
-                    self.def(def, span);
+                    match self.c.lookup(self.module, *name) {
+                        Some(entry) => {
+                            self.is_unclear |= entry.def == Def::Error;
+                            self.def(Some(entry.def), span);
+                        }
+                        None => self.unknown(*name, inside, span),
+                    }
                 }
             }
             ExprKind::Member { object, name, .. } => match &object.kind {
@@ -357,11 +361,21 @@ impl<'a> Finder<'_, 'a> {
         }
     }
 
-    /// What somebody means who has forgotten an import, if nothing else can be meant.
-    fn not_imported(&self, name: Symbol) -> Option<Def> {
-        let (path, def) = self.c.not_imported(name, self.module)?;
-        let other = self.c.other_meaning(name, self.module, path);
-        other.is_none().then_some(def)
+    /// A name that means nothing here. Who forgot an import means what it would bring.
+    fn unknown(&mut self, name: Symbol, inside: Option<&'a ast::Block>, span: Span) {
+        let missing = self.c.not_imported(name, self.module, Wanted::Value, None);
+        let from = self.shown.len();
+        match missing {
+            // Elsewhere, a `Group` holds flat views, so what is in it says which one is meant.
+            Some(_) if let Some(inside) = inside.filter(|_| is_view_elsewhere(name)) => {
+                self.block(inside);
+                self.shown.truncate(from + 1);
+                self.shown[from..].iter_mut().for_each(|one| one.1 = span);
+            }
+            Some((_, def)) => self.def(Some(def), span),
+            None => {}
+        }
+        self.is_unclear |= self.shown.len() == from;
     }
 
     /// The module that an expression names.
