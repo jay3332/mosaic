@@ -63,6 +63,7 @@ void mos_see(mos_visitor *v, const void *block, mos_visit *contents) {
 void mos_frame_visit(const void *frame, mos_visitor *v) {
   const mos_frame *f = frame;
   if (f->kind->visit && !(f->flags & MOS_FRAME_EMPTY)) f->kind->visit(f, v);
+  if (f->keeps_self) mos_see(v, ((const mos_block *)f)->self, mos_frame_visit);
 }
 
 void mos_circles_free(bool all) {

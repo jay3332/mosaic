@@ -526,3 +526,10 @@ component B {
 >>   fix (certain): put them in this order: 10:30 `2px` -> `color.text`, 10:35 `color.text` -> `2px`
 >> type.mismatch 11:30 `"solid"`: this is a `string`, and a `Color` is expected
 >> type.mismatch 11:44 `color.text`: this is a `Color`, and a `LineStyle` is expected
+
+## the smallest of more than two
+func main() {
+  let a = 3
+  print("${min(1, 2, a)}")
+  print("${max(1.5, 2.5, 0.5, 4.5) + 1.0}")
+}

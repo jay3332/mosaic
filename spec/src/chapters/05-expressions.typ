@@ -630,7 +630,7 @@ A string with interpolations is evaluated from left to right. Each `$name` and `
   [structs and enums with `Describable`], [what `describe()` gives],
 )
 
-*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
+*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$, and of two that are as near, the one whose last digit is even. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
 
 #table(
   columns: (auto, 1fr, auto),

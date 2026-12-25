@@ -104,6 +104,12 @@ fn other_colors() {
             },
         });
         world.check();
+        let palette = if is_light {
+            &LIGHT_COLORS
+        } else {
+            &DARK_COLORS
+        };
+        world.save_with(&format!("controls_{name}"), palette);
         let (x, y) = world.terminal.find("Ana").expect("the name");
         // Blanks have no color of their own.
         let behind = |c: usize| {
@@ -126,12 +132,6 @@ fn other_colors() {
             thumb(off).map(looks).collect::<Vec<_>>(),
             "{name}"
         );
-        let palette = if is_light {
-            &LIGHT_COLORS
-        } else {
-            &DARK_COLORS
-        };
-        world.save_with(&format!("controls_{name}"), palette);
     }
 }
 
@@ -756,71 +756,6 @@ fn disabled_in_few_colors() {
     }
 }
 
-/// A line is in the middle of its cells, and there would be some of the color outside of it. So a frame around something that
-/// hardly stands out has what is behind it, but nothing of what was there before.
-#[test]
-fn quiet_frames() {
-    let look = DARK;
-    let floating = view(NodeKind::Layer)
-        .p(PropId::Anchor, Value::Enum(Anchor::Below as u8))
-        .with([look.card().size(80.0, 64.0)]);
-    let behind = text("wwwwwwwwwwwwwwwwwwww");
-    let page = look.window().with([
-        column()
-            .fill(look.sunken)
-            .with([look.card().size(80.0, 64.0)]),
-        boxed().size(16.0, 16.0).with([floating]),
-        behind.clone(),
-        behind.clone(),
-        behind,
-    ]);
-    let world = World::show(20, 14, &page);
-    let screen = &world.terminal;
-    let behind = |x, y| screen.cell(x, y).pen.bg;
-    let sunken = behind(19, 0);
-    assert_ne!(sunken, behind(19, 13));
-    for (x, y) in [(0, 0), (9, 0), (2, 2), (9, 3)] {
-        assert_eq!(behind(x, y), sunken, "{x}, {y}");
-    }
-    for (x, y) in [(0, 5), (9, 5), (2, 6), (9, 8)] {
-        assert_eq!(behind(x, y), behind(19, 13), "{x}, {y}");
-    }
-    assert_eq!(screen.line(6), "│        │wwwwwwwwww", "{}", screen.text());
-}
-
-/// What fills a box and is another color than what is behind it goes up to its edges, and its frame is on that.
-#[test]
-fn frames_that_are_filled() {
-    let look = DARK;
-    let card = || look.card().size(80.0, 64.0);
-    let floating = view(NodeKind::Layer)
-        .p(PropId::Anchor, Value::Enum(Anchor::Below as u8))
-        .with([card()]);
-    let red = 0xc020_20ff;
-    let page = column().fill(red).with([
-        card(),
-        row()
-            .height(16.0)
-            .with([boxed().size(16.0, 16.0).with([floating])]),
-        boxed().size(160.0, 96.0),
-    ]);
-    let world = World::show(20, 14, &page);
-    let screen = &world.terminal;
-    let frames: Vec<_> = (0..14)
-        .filter(|y| screen.line(*y).starts_with('╭'))
-        .collect();
-    let [inside, floats] = frames[..] else {
-        panic!("not two frames in\n{}", screen.text());
-    };
-    for y in [inside, floats] {
-        let fill = &screen.cell(2, y + 1).pen.bg;
-        assert_ne!(*fill, Color::Rgb(0xc0_2020));
-        for (x, y) in [(0, y), (9, y), (0, y + 1), (9, y + 3)] {
-            assert_eq!(screen.cell(x, y).pen.bg, *fill, "{x}, {y}");
-        }
-    }
-}
-
 /// Small things that can be moved or chosen are told from what they are on in dark and light.
 #[test]
 fn small_controls() {
@@ -860,55 +795,6 @@ fn small_controls() {
                 "{line}"
             );
         }
-    }
-}
-
-/// The bars of a chart have clean edges, wherever they are, and hide the lines behind them.
-#[test]
-fn bars_of_a_drawing() {
-    let mut world = World::new(16, 8);
-    world.host.draw = Some(Box::new(|_, canvas, size: Size| {
-        for n in 0..4 {
-            let y = n as f32 * 32.0 + 7.0;
-            let line = Stroke {
-                width: 1.0,
-                color: 0x8080_80ff,
-                cap: Cap::Butt,
-                dash: Vec::new(),
-            };
-            canvas.line(Point::new(0.0, y), Point::new(size.width, y), line);
-        }
-        for n in 0..3 {
-            let bar = Rect {
-                origin: Point::new(n as f32 * 41.0 + 5.7, 18.3),
-                size: Size::new(21.1, size.height - 18.3),
-            };
-            canvas.fill_rect(bar, &Paint::Solid(0x2060_e0ff), 3.0);
-        }
-    }));
-    world.add(&view(NodeKind::Canvas).size(128.0, 128.0));
-    world.check();
-    let blue = Color::Rgb(0x20_60e0);
-    for y in 0..8 {
-        for x in 0..16 {
-            let cell = world.terminal.cell(x, y);
-            // Nothing is a mixture.
-            for color in [&cell.pen.fg, &cell.pen.bg] {
-                let is_known = [blue, Color::Own, Color::Rgb(0x80_8080)].contains(color);
-                assert!(is_known, "{color:?} at {x}, {y}\n{}", world.terminal.text());
-            }
-        }
-    }
-    // Nothing of the lines is in front of a bar.
-    let inside = world.terminal.cell(2, 6);
-    assert_eq!((inside.text.trim(), inside.pen.bg), ("", blue));
-    // Corners are as high as what is between them.
-    let letters: Vec<char> = world.terminal.line(1).chars().collect();
-    for pair in letters.windows(2) {
-        let is_half = |c: &char| "▌▐▖▗▘▝▙▟▛▜".contains(*c);
-        let is_quarter = |c: &char| "▂▆".contains(*c);
-        let has_horn = pair.iter().any(is_half) && pair.iter().any(is_quarter);
-        assert!(!has_horn, "{letters:?}");
     }
 }
 

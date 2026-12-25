@@ -263,6 +263,11 @@ fn digits(x: f64, shortest: &str) -> (String, i32) {
     } else {
         last
     });
+    let text = format!("0.{digits}e{point}");
+    debug_assert!(
+        text.parse() == Ok(x.abs()) || text.parse() == Ok(x.abs() as f32),
+        "{digits}"
+    );
     (digits, point)
 }
 
@@ -391,6 +396,14 @@ mod tests {
             (-0.5, "-0.5"),
         ] {
             assert_eq!(float_text(x), text);
+        }
+        for (x, text) in [
+            (0.1, "0.1"),
+            (-3.144_531_3, "-3.1445312"),
+            (3.144_531_7, "3.1445317"),
+            (f32::MAX, "3.4028235e+38"),
+        ] {
+            assert_eq!(Value::Float32(x).describe().unwrap(), text);
         }
         assert_eq!(Value::Dim(Dim::Ratio, 0.07).describe().unwrap(), "7%");
         assert_eq!(Value::Dim(Dim::Time, 1500.0).describe().unwrap(), "1500ms");

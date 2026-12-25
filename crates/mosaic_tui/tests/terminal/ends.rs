@@ -8,9 +8,8 @@ use std::time::{Duration, Instant};
 
 use super::emulator::{Color, Emulator};
 use super::picture;
+pub use super::session::PROMPT;
 use super::session::{Session, example};
-
-pub const PROMPT: &str = "$ ls\na  b  c\n$ program";
 
 #[test]
 fn quits() {

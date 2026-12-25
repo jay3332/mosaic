@@ -204,6 +204,7 @@ func use() -> int = a() + b([:]).0 + c()
 >> extern.language 8:8 `C`: `C` isn't a language that a program can call
 >>   fix (likely): use `c`: 8:8 `C` -> `c`
 >> effect.not_pure 12:21 `a`: `a` has effects, so it can't be called in pure code
+>>   note: if all that `a` does is to compute its result, it is a `pure func`
 >>   note: functions are pure unless they say otherwise, and `use` doesn't
 >>   fix (likely): let `use` have effects: 12:18 `` -> ` needs { }`
 
@@ -579,11 +580,14 @@ component Counter {
   Text("$n $m ${count()}")
 }
 >> effect.not_pure 7:23 `count`: `count` has effects, so it can't be called in pure code
+>>   note: if all that `count` does is to compute its result, it is a `pure func`
 >>   note: functions are pure unless they say otherwise, and `wrong` doesn't
 >>   fix (likely): let `wrong` have effects: 7:20 `` -> ` needs { }`
 >> effect.not_pure 11:16 `count`: `count` has effects, so it can't be called in pure code
+>>   note: if all that `count` does is to compute its result, it is a `pure func`
 >>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
 >> effect.not_pure 13:17 `count`: `count` has effects, so it can't be called in pure code
+>>   note: if all that `count` does is to compute its result, it is a `pure func`
 >>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
 
 ## exported names of libraries
