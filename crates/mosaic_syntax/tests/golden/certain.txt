@@ -1798,3 +1798,45 @@ component App {
 5:11 warning naming.case at `名`: component names are written in UpperCamelCase, unlike `名`
 7:8 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `_Row`
 8:5 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `名`
+
+=== local functions that say more than a lambda does
+func f(n: int) -> int {
+  func add(a: int, by: int = 1) -> int { return a + by }
+  func one() -> int? = none
+  func same(a) { return a }
+  async func all(a: int) -> List<int> { return [] }
+  func half() -> float = 1
+  func twice(a: int) -> int = a * 2
+  return add(n)
+}
+---
+2:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    note: Its parameters have no default values then.
+    fix (Likely): make it a value
+3:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Certain): make it a value
+4:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Likely): make it a value
+4:13 error syntax.missing_type at `a`: the parameter `a` needs its type: `a: T`
+5:3 error syntax.local_function at `async`: a function inside a function is a value: `let f = (x) => …`
+    fix (Certain): make it a value
+6:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Certain): make it a value
+7:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Certain): make it a value
+---
+func f(n: int) -> int {
+  func add(a: int, by: int = 1) -> int { return a + by }
+  let one: () -> int? = () => none
+  func same(a) { return a }
+  let all: async (int) -> List<int> = async (a: int) => { return [] }
+  let half: () -> float = () => 1
+  let twice = (a: int) => a * 2
+  return add(n)
+}
+2:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    note: Its parameters have no default values then.
+    fix (Likely): make it a value
+4:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
+    fix (Likely): make it a value
+4:13 error syntax.missing_type at `a`: the parameter `a` needs its type: `a: T`

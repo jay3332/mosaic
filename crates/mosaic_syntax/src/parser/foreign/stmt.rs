@@ -7,9 +7,9 @@ use super::super::expr::{COMPARISON, RANGE, starts_operand};
 use super::super::recover::is_closer;
 use crate::ast::{
     BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, FuncBody, If, Lambda, Pattern,
-    PatternKind, Stmt, StmtKind, UnaryOp,
+    PatternKind, Stmt, StmtKind, Type, TypeKind, UnaryOp,
 };
-use crate::token::TokenKind as T;
+use crate::token::{Token, TokenKind as T};
 
 /// Type names that start a declaration in C, Java and Dart.
 const C_TYPES: &[&str] = &[
@@ -513,23 +513,23 @@ impl Parser<'_> {
             let params: Vec<String> = func
                 .params
                 .iter()
-                .map(|p| {
-                    let ty = p.ty.as_ref().map_or("", |t| self.slice(t.span));
-                    format!("{}: {ty}", p.name.name)
+                .map(|p| match &p.ty {
+                    Some(ty) => format!("{}: {}", p.name.name, self.slice(ty.span)),
+                    None => p.name.name.to_string(),
                 })
                 .collect();
             let word = if func.is_async { "async " } else { "" };
-            let text = format!("let {} = {word}({}) => ", func.name.name, params.join(", "));
-            let edit = self.edit(start.start, body_start, text);
+            let first = self.tokens.partition_point(|t| t.span.start < body_start);
+            let inside = &self.tokens[first..self.pos];
             // A value isn't known inside of itself.
-            let tokens = self.tokens[..self.pos].iter().rev();
-            let mut inside = tokens.take_while(|t| t.span.start >= body_start);
-            let calls_itself =
-                inside.any(|t| t.kind.is_name() && self.slice(t.span) == func.name.name.as_str());
-            let status = if calls_itself {
-                FixStatus::Likely
-            } else {
-                FixStatus::Certain
+            let calls_itself = inside
+                .iter()
+                .any(|t| t.kind.is_name() && self.slice(t.span) == func.name.name.as_str());
+            let is_plain = calls_itself || func.params.iter().any(|p| p.is_out || p.ty.is_none());
+            let has_default = func.params.iter().any(|p| p.default.is_some());
+            let status = match is_plain || has_default {
+                true => FixStatus::Likely,
+                false => FixStatus::Certain,
             };
             diagnostic = diagnostic.fix_edits(status, "make it a value", vec![edit]);
         }
@@ -553,7 +553,22 @@ impl Parser<'_> {
         };
         Some(Stmt {
             span,
+            let ty = match &func.ret {
+                Some(ret) if self.says_type(ret, inside) => {
+                    let types: Vec<&str> = (func.params.iter())
+                        .filter_map(|p| p.ty.as_ref().map(|ty| self.slice(ty.span)))
+                        .collect();
+                    format!(": {word}({}) -> {}", types.join(", "), self.slice(ret.span))
+                }
+                _ => String::new(),
+            };
+            let name = func.name.name;
+            let text = format!("let {name}{ty} = {word}({}) => ", params.join(", "));
+            let edit = self.edit(start.start, body_start, text);
             kind: StmtKind::Let {
+            if has_default {
+                diagnostic = diagnostic.note("Its parameters have no default values then.");
+            }
                 mutable: false,
                 pattern: Pattern {
                     span: func.name.span,
@@ -588,6 +603,21 @@ impl Parser<'_> {
                 pattern: Pattern {
                     span,
                     kind: PatternKind::Any,
+    /// Whether the result type of a function says more than its body, whose tokens are `inside`: `none`, `.a`, `[]` and
+    /// `1` take their type from what is around them.
+    fn says_type(&self, ret: &Type, inside: &[Token]) -> bool {
+        let is_open = |kind: T| match kind {
+            T::None | T::Dot | T::LBracket => true,
+            T::Number => self.slice(ret.span) == "float",
+            _ => false,
+        };
+        matches!(ret.kind, TypeKind::Optional(_))
+            || inside.first().is_some_and(|t| is_open(t.kind))
+            || inside
+                .windows(2)
+                .any(|w| w[0].kind == T::Return && is_open(w[1].kind))
+    }
+
                 },
                 ty: None,
                 value,
