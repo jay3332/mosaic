@@ -122,3 +122,29 @@ test "a gesture moves the focus in the component that attaches it" {
   view.by_id("a").click()
   expect view.by_id("next").focused
 }
+
+component Terms {
+  state log = ""
+  Column {
+    Scroll(height: 100px, on scroll(p) => log = "${p.offset.y}") {
+      Text {
+        for i in 1..20 { "line $i\n" }
+        Span(text: "terms", on click => log += " click")
+      }
+    }
+    Text(log, id: "log")
+  }
+}
+
+test "a link with the focus is scrolled into sight" {
+  let view = render Terms()
+  view.press(.tab)
+  expect view.find(.button, "terms").focused
+  expect view.by_id("log").text != ""
+}
+
+test "a test clicks a link that is out of sight" {
+  let view = render Terms()
+  view.find(.button, "terms").click()
+  expect view.by_id("log").text.contains("click")
+}

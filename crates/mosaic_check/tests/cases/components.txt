@@ -581,6 +581,38 @@ component Page {
 >> access.no_label 32:5 `Box`: this can be used, and has no name for people who only hear the program
 >>   note: put a text inside, or say what it is with `label: "…"`
 
+## what isn't the name of a control
+component Page {
+  state name = ""
+  Column {
+    Box(size: 24px, on click => print("a")) {
+      Icon(.trash)
+      Layer(anchor: .above, hover_only: true) { Text("Delete") }
+    }
+    Box(on click => print("a")) { TextInput(label: "Name", value: bind name) }
+    Box(on click => print("a")) { Box(role: .image, label: "Dog", size: 24px) }
+    Box(size: 24px, label: .decorative, on click => print("a"))
+    Box(size: 24px, label: .decorative, tab_index: -1, on click => print("a"))
+    Box(on click => print("a")) { Icon(.trash, label: "Delete") }
+    Box(on click => print("a")) { Bin(label: "Delete") }
+    Box(on click => print("a")) { Dot(label: "Delete") }
+  }
+}
+component Bin { Icon(.trash) }
+component Dot { Box(size: 8px) }
+>> access.no_label 4:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 8:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 9:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> warning access.no_effect 9:60 `"Dog"`: nobody hears this label: the control around it is called by the texts in it
+>>   note: write `label` at the control, if it should be called this way
+>> access.no_label 10:5 `Box`: this can be used, so it isn't decorative: people who only hear the program would stop at it and hear nothing
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 14:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+
 ## the instance isn't a value
 component A {
   property name: string

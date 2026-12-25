@@ -1074,6 +1074,39 @@ impl Scene {
         Some((Point::new(r.x, r.y), Size::new(r.width, r.height)))
     }
 
+    /// The same, and for a `Span` around its letters.
+    pub fn rect_of_letters(&self, node: NodeId) -> Option<(Point, Size)> {
+        let ix = self.nodes.find(node)?;
+        if self.nodes[ix].kind != mosaic_abi::NodeKind::Span {
+            return self.rect(node);
+        }
+        self.rect(self.parent(node)?)?;
+        let around = self.geometry().window_of(self.nodes.parent(ix)?, When::Now);
+        let r = around.bounds(&self.own_rect(ix)?);
+        Some((
+            Point::new(r.left, r.top),
+            Size::new(r.right - r.left, r.bottom - r.top),
+        ))
+    }
+
+    /// Where a node is in its own box, and a `Span` in that of its text. Nothing for one without letters.
+    pub(crate) fn own_rect(&self, ix: u32) -> Option<mosaic_paint::Rect> {
+        let geometry = self.geometry();
+        let node = &self.nodes[ix];
+        if node.kind != mosaic_abi::NodeKind::Span {
+            let size = node.rect().size();
+            return Some(mosaic_paint::Rect::new(0.0, 0.0, size.width, size.height));
+        }
+        let [top, _, _, left] = geometry.insets(&self.nodes[self.nodes.parent(ix)?]);
+        let s = self.window.scale;
+        let at = crate::place::Place::corner(self.grid).step(left * s, top * s);
+        let lines = geometry.span_lines(ix, at, &mut self.fonts.borrow_mut());
+        let all = lines.into_iter().reduce(|all, line| all.union(&line))?;
+        let [left, top, right, bottom] =
+            [all.left, all.top, all.right, all.bottom].map(|v| v as f32 / s);
+        Some(mosaic_paint::Rect::new(left, top, right, bottom))
+    }
+
     /// The value of a property by the styles of a node, or its default. Values that are moving are the ones they move
     /// to.
     pub fn prop(&self, node: NodeId, prop: PropId) -> Value {

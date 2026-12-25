@@ -295,8 +295,11 @@ impl Scene {
     // Seeing what has the focus.
 
     /// Scrolls everything around a view as little as needed to see all of it, or its top start corner if it is too large.
-    pub(super) fn reveal(&mut self, ix: u32) {
-        let ix = self.box_of(ix);
+    pub(super) fn reveal(&mut self, view: u32) {
+        let ix = self.box_of(view);
+        let Some(part) = self.own_rect(view) else {
+            return;
+        };
         // How far scrolls on the way will have moved it.
         let mut moved = Point::default();
         let mut at = ix;
@@ -307,7 +310,7 @@ impl Scene {
             if self.nodes[at].kind != NodeKind::Scroll {
                 continue;
             }
-            let Some(to) = self.offset_to_see(at, ix, moved) else {
+            let Some(to) = self.offset_to_see(at, ix, &part, moved) else {
                 return;
             };
             self.glide_to(at, to);
@@ -325,18 +328,12 @@ impl Scene {
         })
     }
 
-    /// Where a scroll has to go so that a view inside it can be seen. That view will be `moved` further than now.
-    fn offset_to_see(&self, scroll: u32, view: u32, moved: Point) -> Option<Point> {
+    /// Where a scroll has to go so that a part of a view inside it can be seen. That view will be `moved` further than now.
+    fn offset_to_see(&self, scroll: u32, view: u32, part: &PxRect, moved: Point) -> Option<Point> {
         let geometry = self.geometry();
         let from = geometry.window_of(view, When::Now);
         let to = geometry.window_of(scroll, When::Now).invert()?;
-        let size = self.nodes[view].rect().size();
-        let r: PxRect = to.then_inner(&from).bounds(&PxRect {
-            left: 0.0,
-            top: 0.0,
-            right: size.width,
-            bottom: size.height,
-        });
+        let r: PxRect = to.then_inner(&from).bounds(part);
         let node = &self.nodes[scroll];
         let state = node.scroll()?;
         let s = self.window.scale;

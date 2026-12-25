@@ -65,6 +65,20 @@ struct Names<'p> {
     defaults: Vec<*const Code>,
 }
 
+/// Whether a component can be a picture for whoever uses it, so that its label is a part of a name around it.
+fn can_be_picture(program: &Program, id: CompId, seen: &mut Set<CompId>) -> bool {
+    if !seen.insert(id) {
+        return false;
+    }
+    roots(&program.comps[id])
+        .into_iter()
+        .any(|view| match view {
+            View::Node(node) => matches!(node.kind, NodeKind::Image | NodeKind::Icon),
+            View::Comp(usage) => can_be_picture(program, usage.comp, seen),
+            _ => true,
+        })
+}
+
 /// What a value of a text or label says.
 fn words(comp: &Component, e: &Expr) -> Name {
     match &e.kind {
@@ -95,6 +109,18 @@ fn is_control(kind: Option<NodeKind>, attrs: &[Attr], rules: &[Rule], on: &[Hand
             .iter()
             .any(|h| h.event == HandlerEvent::Scene(EventId::Click))
         || has_link.is_some_and(|code| !matches!(code.expr.kind, ExprKind::None))
+}
+
+/// Whether nobody hears of something that Tab still goes to.
+fn is_decorative(attrs: &[Attr]) -> bool {
+    let has = |prop, value: &dyn Fn(&Const) -> bool| {
+        let mut all = attrs.iter().filter(|a| a.prop == prop);
+        all.any(|a| matches!(&a.value.expr.kind, ExprKind::Const(c) if value(c)))
+    };
+    let yes = |c: &Const| *c == Const::Bool(true);
+    has(PropId::Hidden, &yes)
+        && !has(PropId::Inert, &yes)
+        && !has(PropId::TabIndex, &|c| matches!(c, Const::Int(n) if *n < 0))
 }
 
 /// Whether people who only hear the program never hear of it.
@@ -333,8 +359,11 @@ impl Names<'_> {
 
     fn view(&mut self, comp: &Component, view: &View) -> Name {
         match view {
-            View::Node(node) if is_hidden(&node.attrs) => Name::default(),
-            View::Node(node) => self.node(comp, node),
+            // What is in a layer, like a tooltip, isn't the name of what the layer is attached to.
+            View::Node(node) if is_hidden(&node.attrs) || node.kind == NodeKind::Layer => {
+                Name::default()
+            }
+            View::Node(node) => self.inside(comp, node),
             View::Comp(usage) => self.usage(comp, usage),
             View::Slot { value, .. } => self.shown(comp, &value.expr),
             _ => {
@@ -347,9 +376,21 @@ impl Names<'_> {
 
     /// The label of a node, or the text in it.
     fn node(&mut self, comp: &Component, node: &Node) -> Name {
+        let mut name = self.inside(comp, node);
+        if let Some(code) = attr(&node.attrs, &node.rules, PropId::Label) {
+            name.add(words(comp, &code.expr));
+        }
+        name
+    }
+
+    /// What a node adds to the name of a control around it: its text. The label counts for pictures alone.
+    fn inside(&mut self, comp: &Component, node: &Node) -> Name {
         let mut name = Name::default();
+        let is_picture = matches!(node.kind, NodeKind::Image | NodeKind::Icon);
         for prop in [PropId::Label, PropId::Text] {
-            if let Some(code) = attr(&node.attrs, &node.rules, prop) {
+            if (prop == PropId::Text || is_picture)
+                && let Some(code) = attr(&node.attrs, &node.rules, prop)
+            {
                 name.add(words(comp, &code.expr));
             }
         }
@@ -369,7 +410,9 @@ impl Names<'_> {
         if is_hidden(&usage.outer) {
             return Name::default();
         }
-        if let Some(label) = attr(&usage.outer, &usage.outer_rules, PropId::Label) {
+        if let Some(label) = attr(&usage.outer, &usage.outer_rules, PropId::Label)
+            && can_be_picture(self.program, usage.comp, &mut Set::default())
+        {
             return words(comp, &label.expr);
         }
         let inner = self.comp(usage.comp).text;
@@ -395,6 +438,7 @@ impl Checker<'_> {
             defaults: Vec::new(),
         };
         let mut wrong: Vec<Span> = Vec::new();
+        let mut decorative: Vec<Span> = Vec::new();
         // Controls at the root of a component can also get their label where it is used.
         let mut bare_roots: Vec<(CompId, Span)> = Vec::new();
         let mut bare: Vec<Bare> = Vec::new();
@@ -413,6 +457,12 @@ impl Checker<'_> {
             for node in all.nodes {
                 if node.is_root && attr(&node.attrs, &node.rules, PropId::Label).is_some() {
                     labeled.extend(copy_of);
+                }
+                if copy_of.is_none()
+                    && is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers)
+                    && is_decorative(&node.attrs)
+                {
+                    decorative.push(node.span);
                 }
                 if copy_of.is_some()
                     || !is_control(Some(node.kind), &node.attrs, &node.rules, &node.handlers)
@@ -486,14 +536,18 @@ impl Checker<'_> {
                 wrong.push(of.span);
             }
         }
-        for span in wrong {
+        let no_name = "this can be used, and has no name for people who only hear the program";
+        let not_heard = "this can be used, so it isn't decorative: people who only hear the program would stop at it and hear nothing";
+        let wrong = wrong.into_iter().map(|span| (span, no_name));
+        let decorative = decorative.into_iter().map(|span| (span, not_heard));
+        for (span, message) in wrong.chain(decorative) {
             let name = self.text(span).split(|c: char| !c.is_alphanumeric()).next();
             let name = name.unwrap_or("").to_string();
             self.report(
                 Diagnostic::error(
                     "access.no_label",
                     Span::new(span.file, span.start, span.start + name.len() as u32),
-                    "this can be used, and has no name for people who only hear the program",
+                    message,
                 )
                 .note("put a text inside, or say what it is with `label: \"…\"`"),
             );
