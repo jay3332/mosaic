@@ -88,12 +88,20 @@ test('what a test gives to itself', async () => {
   same(seen, ['other begins', 'other', 'other', 'other ends', 'usual begins', 'usual', 'usual', undefined, 'usual ends']);
 });
 test('a clock that only moves by hand', () => {
-  const clock = {}, o = {}, log = [], sleep = (ms, name) => start(o, function* () { log.push(yield* t.testSleep(clock, 1000, ms, name)), log.push(t.testTime(clock, 1000)) }());
+  const clock = {}, o = {}, log = [], sleep = (ms, name) => start(o, function* () { yield* t.testSleep(clock, 1000, ms), log.push(name, t.testTime(clock, 1000)) }());
   sleep(50, 'b'), sleep(20, 'a'), sleep(50, 'c'), sleep(-5, 'now');
   same(log, []), t.advance(clock, 1000, 20), same(log, ['now', 1000, 'a', 1020]);
   const gone = sleep(1, 'never');
   gone._drop(), t.advance(clock, 1000, 100), same(log.slice(4), ['b', 1050, 'c', 1050]), same(t.testTime(clock, 1000), 1120);
   start(o, function* () { for (;;) yield* t.testSleep(clock, 1000, 0) }()), stopsWith(() => t.advance(clock, 1000, 1), 'turn.endless');
+});
+test('a clock that has slept', () => {
+  const clock = {}, o = {}, log = [];
+  const every = (ms, name) => start(o, function* () { for (;;) yield* t.testSleep(clock, 0, ms), log.push(name, t.testTime(clock, 0)) }());
+  every(50, 'b'), every(20, 'a');
+  start(o, function* () { for (;;) log.push('frame', yield* t.testSleep(clock, 0, 16, 16)) }());
+  t.skip(clock, 0, 1000), same(log, ['frame', 1000, 'a', 1000, 'b', 1000]);
+  t.advance(clock, 0, 20), same(log.slice(6), ['frame', 16, 'a', 1020]), t.skip(clock, 0, -1), same(t.testTime(clock, 0), 1020);
 });
 test('services in tests', async () => {
   const seen = [], folder = path => ({ _tag: 1, _0: { _tag: 2, _0: `"${path}" is a folder` } }), none = { _tag: 1, _0: { _tag: 0 } };

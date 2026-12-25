@@ -110,9 +110,12 @@ fn direct(program: &Program, defaults: &Defaults) -> Direct {
         };
         let of = &program.comps[default];
         let keeps_nothing = of.cells.is_empty() && of.watches.is_empty() && of.mounts.is_empty();
+        // What a stand-in such as `TestClock` leaves to the runtime needs its state.
+        let is_own = program.services[id].default == Some(default);
         let methods = of.implements.iter().flat_map(|of| &of.methods);
         for (method, func) in (0..).zip(methods) {
-            if keeps_nothing || matches!(program.funcs[*func].body, FuncBody::Intrinsic(_)) {
+            let is_ours = matches!(program.funcs[*func].body, FuncBody::Intrinsic(_));
+            if keeps_nothing || is_own && is_ours {
                 direct.insert((id, method));
             }
         }
