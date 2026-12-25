@@ -1,0 +1,18 @@
+// Chapter 13: a scroll bar goes away a while after the last movement. At exactly this time the window asked for frames again and again.
+
+component App {
+  Scroll {
+    for n in 1..30 key n {
+      Button(on click {}) { "Save $n" }
+    }
+  }
+}
+
+test "script" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find_all(.button)[24].click()
+  clock.advance(1000ms)
+}
+
+// ends

@@ -66,6 +66,20 @@ fn they_come_and_go() {
 }
 
 #[test]
+fn without_motion_they_go_with_the_frame_that_they_ask_for() {
+    let mut stage = stage(Axis::Vertical, 200.0, 400.0);
+    stage.scene.set_reduced_motion(true);
+    stage.wheel(10.0, 10.0, 0.0, 30.0);
+    let frame = stage.check();
+    let moved = stage.now;
+    assert!(shown(&stage).is_some());
+    assert_eq!(frame.next, Some(moved + 800.0));
+    stage.now = moved + 784.0;
+    let frame = stage.check();
+    assert_eq!((shown(&stage), frame.next), (None, None));
+}
+
+#[test]
 fn nothing_to_scroll_has_no_bar() {
     let mut stage = stage(Axis::Both, 200.0, 100.0);
     stage.moved(195.0, 50.0);
