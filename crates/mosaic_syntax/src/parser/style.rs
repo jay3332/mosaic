@@ -15,6 +15,13 @@ impl Parser<'_> {
         let name = self.type_name("`template`", "template");
         self.no_type_params("a `template`");
         let params = self.optional_params();
+        let used = self.at(T::Colon)
+            && self.same_line()
+            && self.same_line_name(1)
+            && self.nth(2) == T::For;
+        if used {
+            self.used_template();
+        }
         let target = if self.at(T::For) {
             self.bump();
             self.ty_next("`for`")
@@ -148,10 +155,11 @@ impl Parser<'_> {
 
     fn when_rest(&mut self) -> StyleKind {
         let cond = self.head(|p| p.expr_after("`when`"));
-        StyleKind::When {
-            cond,
-            rules: self.style_block(),
+        let rules = self.style_block();
+        if self.at(T::Else) && self.same_line() {
+            self.else_of_rule(&cond, "; ");
         }
+        StyleKind::When { cond, rules }
     }
 
     /// `p = raw e`
