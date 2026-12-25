@@ -782,6 +782,7 @@ dependencies = [
  "mosaic_syntax",
  "mosaic_text",
  "mosaic_tui",
+ "mosaic_watch",
  "terminal_size",
  "unicode-width",
 ]
