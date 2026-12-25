@@ -154,7 +154,7 @@ td:first-child code{white-space:nowrap}
 .foot>*{padding:16px var(--pad)}
 
 @media(max-width:1023px){.brand .hub{display:none}}
-@media(max-width:599px){.table:not(.long) td:nth-child(n+3){min-width:11em}.long :is(table,thead,tbody){display:block}.long tr{display:grid;border-bottom:var(--g) solid var(--j)}.long :is(th,td){border:0;padding-block:0 6px}.long :is(th,td):first-child{padding-top:14px}.long :is(th,td):last-child{padding-bottom:14px}.long td:not(:last-child){color:var(--ink)}.long tr:last-child{border-bottom:0}.long thead tr{border-bottom:var(--g) solid var(--j);display:flex}.long thead :is(th:first-child,th:last-child){padding-block:0}.long thead tr{padding-block:11px}.long thead th{padding-block:0;padding-inline-end:0}.brand{min-height:52px}.links a{font-size:15px}}
+@media(max-width:599px){.table:not(.long) td:nth-child(n+3){min-width:11em}.long :is(table,thead,tbody){display:block}.long tr{display:grid;border-bottom:var(--g) solid var(--j)}.long :is(th,td){border:0;padding-block:0 6px}.long :is(th,td):first-child{padding-top:14px}.long :is(th,td):last-child{padding-bottom:14px}.long td:not(:last-child){color:var(--ink)}.long tbody tr:last-child{border-bottom:0}.long thead tr{border-bottom:var(--g) solid var(--j);display:flex}.long thead :is(th:first-child,th:last-child){padding-block:0}.long thead tr{padding-block:11px}.long thead th{padding-block:0;padding-inline-end:0}.brand{min-height:52px}.links a{font-size:15px}}
 @media(max-width:359px){.links a{font-size:13px;padding:0 2px}}
 @media(min-width:600px){
 .brand{grid-column:span 5}.links{grid-column:span 7}.links a{min-height:56px}
@@ -211,5 +211,5 @@ dialog.search::backdrop{background:#05060C99}
 /* What a component looks like, above its program. */
 .preview{padding:36px var(--pad);display:grid;justify-items:center}.preview img{max-width:100%;height:auto;vertical-align:top}.preview .wide{display:none}.window img{outline:var(--g) solid var(--j)}
 /* One program with several themes, a tile for each. */
-.looks{display:grid;gap:var(--g);grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));background:var(--j)}.look img{width:100%;height:auto;vertical-align:top}
+.looks{display:grid;gap:var(--g);grid-template-columns:minmax(0,1fr);background:var(--j)}@media(min-width:600px){.looks{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(min-width:1600px){.looks{grid-template-columns:repeat(4,minmax(0,1fr))}}.look img{width:100%;height:auto;vertical-align:top}
 @media(min-width:768px){.preview .narrow{display:none}.preview .wide{display:block}}

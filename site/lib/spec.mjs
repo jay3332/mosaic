@@ -58,6 +58,7 @@ export async function spec({ root, typst = 'typst', base = '../', codeLink }) {
   for (const chapter of chapters) nameRows(chapter, warnings);
   const places = findIds(chapters, warnings);
   linkTypes(chapters, places);
+  stackTables(chapters);
   const link = linker({ base, codeLink, places, warnings });
   for (const chapter of chapters) {
     walk(chapter.nodes, node => {
@@ -244,6 +245,19 @@ function linkTypes(chapters, places) {
       .split(/(\b[A-Z]\w*)/)
       .filter(Boolean)
       .map(word => (places.has(`type-${word}`) ? element('a', { href: `#type-${word}` }, word) : word));
+  });
+}
+
+/** Tables with much text in three or four columns stand below each other on phones, as those of the guide do. They say what they are, because not all browsers take something for a table that isn't laid out as one. */
+function stackTables(chapters) {
+  const role = { table: 'table', thead: 'rowgroup', tbody: 'rowgroup', tr: 'row', th: 'columnheader', td: 'cell' };
+  walk(chapters.flatMap(c => c.nodes), node => {
+    if (!is(node, 'div', 'scroll')) return;
+    const cells = [];
+    walk([node], child => is(child, 'tr') && cells.push(child.children.filter(c => is(c, 'td'))));
+    if (!cells.some(row => row.length > 2 && row.length < 5 && row.some(cell => text(cell).length > 60))) return;
+    node.attrs.class += ' long';
+    walk([node], child => { if (role[child.tag]) child.attrs.role = role[child.tag]; });
   });
 }
 

@@ -43,8 +43,12 @@ export component PartView {
       case preview(label, is_window, narrow, wide) =>
         Preview(label: label, is_window: is_window, narrow: narrow, wide: wide)
       case looks(says, all) {
-        // The last row may have room left, which has the color of the joints.
-        Grid(columns: .fit(min: 300px), gap: sizes.joint, background: color.line) {
+        // Four of them in one row, two rows or four, so that none has a hole beside it.
+        Grid(
+          columns: if window.width >= 1600px { 4 } else if window.width >= tablet { 2 } else { 1 },
+          gap: sizes.joint,
+          background: color.line,
+        ) {
           for look in all key look.theme { LookTile(look, says: says) }
         }
       }

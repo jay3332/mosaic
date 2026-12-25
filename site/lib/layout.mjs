@@ -112,7 +112,7 @@ ${foot(page, href)}
     const pictures = groups.some(gallery);
     const main = `<div class="f book">
 ${side(page, href)}
-${page.section ? `<button class="t menu" type=button popovertarget=the-pages>${escape(page.section.title)} <span>All pages</span></button>` : ''}
+${page.section ?? page.up?.section ? `<button class="t menu" type=button popovertarget=the-pages>${escape((page.section ?? page.up.section).title)} <span>All pages</span></button>` : ''}
 <main class="page${page.kind === 'program' ? ' program' : page.section && !pictures && !page.wide ? '' : ' wide'}" id=the-text>
 <div class="t title">${word ? `<p class=kicker>${escape(word[0].toUpperCase() + word.slice(1))}</p>` : ''}<h1${page.anchor ? ` id="${page.anchor}"` : ''}${long ? ' class=long' : ''}>${name(page)}</h1></div>
 ${piece(numberOf(page))}

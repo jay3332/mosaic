@@ -24,7 +24,7 @@ I took B. It is the only one that nobody could mistake for the site of something
 **The pages.** `node site/build.mjs` makes 633 pages in eight seconds, without installed packages. It needs the `mosaic` command and Typst.
 
 - The first page. Its programs are files that the check accepts, and the messages on it are what the command says while the site is built.
-- The guide from `docs/guide`, and five tutorials in `site/tutorials`: a timer, the weather, a list to share, a wizard and a game with cards.
+- The guide from `docs/guide`, and five tutorials in `site/tutorials`: a timer, the weather, the game Snake, stars for a rating, and a viewer for log files.
 - A reference: a page for each component, type and function from `mosaic docs --json`, the chapters of `docs/design/language.md`, the command, a page for each message with its programs, and all icons with a search.
 - The specification from `spec/`, with formulas, rules, terms and codes that lead to each other. The chapters are translated by Typst itself, with another notation in `site/spec`.
 - The examples and the translated programs with all their files, the skills for agents, and where things stand, from the README.
@@ -33,14 +33,14 @@ I took B. It is the only one that nobody could mistake for the site of something
 
 **The pictures.** Every component, example, port and tutorial is shown as Mosaic's own engine paints it, light and dark, wide and on a phone. The tool is in `site/shots/painter`: a program around the interpreter that compiles a program, paints it, and can click, type, wait and drag. It also lists what people would have trouble with: contrast, cut off words, rings that disappear, targets that are too small. `site/shots/paint.py` paints what `shots.json` lists, and `site/previews` has a program for each of the 77 components. When `mosaic render` exists, it can replace the tool.
 
-**The site in Mosaic.** `site/src`, 35 files with 3,700 lines, shows all pages of the site from the data that `node site/build.mjs --data` writes beside the HTML: 11 tests, no problems from the check. I laid its pictures beside those of Chromium, at 390, 768 and 1280 px, light and dark. On the first page, the pages of components, the guide and the examples, the lines break at the same words nearly everywhere, and no tile is further than 12 px from its place. In the specification, formulas move a tile by up to 96 px on a wide window and up to 415 px on a phone. It can't replace the HTML yet, because nothing generates web pages from Mosaic so far, and because of 61 below.
+**The site in Mosaic.** `site/src`, 35 files with 3,700 lines, shows all pages of the site from the data that `node site/build.mjs --data` writes beside the HTML: 11 tests, no problems from the check. I laid its pictures beside those of Chromium, at 390, 768 and 1280 px, light and dark. The lines break at the same words nearly everywhere. On the pages of components and the guide that I compared, no tile is further than 6 px from its place, and on the page of an app 12 px. In the specification, formulas move a tile by up to 96 px on a wide window and up to 415 px on a phone. It can't replace the HTML yet, because nothing generates web pages from Mosaic so far, and because of 61 below.
 
 ## How it was tested
 
 - `node site/check.mjs`: 93,000 links and their places, the structure of the HTML, one title and description each, nothing from other servers, the budgets.
-- `npm test` in `site`: 24 pages of all kinds at 320, 390, 768, 1280 and 1920 px in light and dark, axe on all of them, the search, the theme, without JavaScript, layout shift, and Lighthouse on four pages. On GitHub in Chromium, Firefox and WebKit, here only in Chromium.
-- I looked at the pictures of all kinds of pages at all five widths, light and dark.
-- Each program that a page shows is checked by the command while the site is built, or stands in the repository, where the check runs over it.
+- `npm test` in `site`: 28 pages of all kinds at 320, 390, 768, 1280 and 1920 px in light and dark, axe on all of them, the search, the theme, without JavaScript, layout shift, and Lighthouse on four pages. On GitHub in Chromium, Firefox and WebKit, here only in Chromium.
+- I looked at 24 kinds of pages at all five widths, at some in light and at the others in dark. The last time, that showed tables that were hard to read on a phone, and a row of four things that stood three and one.
+- The workflow also checks the tutorials, the previews and the site in Mosaic with the command.
 - The site in Mosaic was only painted by the interpreter. It hasn't run in a browser.
 
 What it weighs as it is sent: the first page 14 kB with style and script, a page in the middle 12 kB, the style 5 kB, the fonts 24 kB, and 22 kB more for formulas in the specification. On GitHub, Lighthouse gave 100 points for speed on all four pages, with the largest text of the first page after 0.6 s on its simulated phone.
