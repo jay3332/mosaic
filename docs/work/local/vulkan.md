@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 15:34 UTC
+Updated: 2026-12-25 16:28 UTC
 Paths: `crates/mosaic_vulkan`, `crates/mosaic_spirv` and `docs/work/findings/nvidia-vulkan-threads.md` (all new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -31,7 +31,9 @@ Paths: `crates/mosaic_vulkan`, `crates/mosaic_spirv` and `docs/work/findings/nvi
 - **Two threads that both used kernels could lose the card**, which came up at 14:13 UTC, when a second test began to run beside the first one. With the driver 580.159.04 the card can wait forever if one thread makes a pipeline while another one submits something to the same device, and after 5 seconds the driver says that the device is lost. A small program in C, without anything of ours, does it too. [`findings/nvidia-vulkan-threads.md`](../findings/nvidia-vulkan-threads.md) has it, with the numbers. So `Shared::queue` is held around `vkCreateComputePipelines` now: with that, 240 of 240 runs of the program in C are well. Painting and kernels have a device each, and don't disturb each other.
   - After one of the four losses in tests, opening the card again doesn't seem to have come back from the driver: that is what the names and states of the threads say. The program waited for that thread when it wanted to end. It waits 5 seconds at most now.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
-- **Painting without windows (step 2) and 3D (step 3) are written, but no compiler has seen them yet.** The device is `crates/mosaic_gpu/src/vulkan`, behind the feature `vulkan` of `mosaic_gpu`. `MOSAIC_RENDERER=vulkan` chooses it for pictures without a window. `ci/spirv.py` makes the fixed shaders, `tests/vulkan.rs` in `mosaic_gpu` and in `mosaic_3d` runs the other tests with it.
+- **Painting without windows (step 2) and 3D (step 3) work**, see *How it was tested*. The device is `crates/mosaic_gpu/src/vulkan`, behind the feature `vulkan` of `mosaic_gpu`. `MOSAIC_RENDERER=vulkan` chooses it for pictures without a window. `ci/spirv.py` makes the fixed shaders, `tests/vulkan.rs` in `mosaic_gpu` and in `mosaic_3d` runs the other tests with it.
+  - The first runs found one mistake, which only the validation layer saw: a copy between two textures wasn't waited for before something else was written to the same place.
+  - **Mesa's software of version 23.2.1 shows 3D wrong**: at the edges of triangles, surfaces have shadows of their own. The place that it computes for `centroid in vec3 v_at` in `scene.frag` is the reason: without the word `centroid` the pictures are right. Version 26.2.4 is right, too.
 
 ## How it was tested
 On the card that `machine-8.md` on the branch `local/machine-8` describes, with small programs in C, through `ci/share.py`. They lie in `~/mosaic-work/designs` and `~/mosaic-work/scratch/vulkan-design` on that computer, not in the repository.
@@ -93,6 +95,9 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | `all.sh` with the barriers and the layer, 14:12 UTC | On the card and on lavapipe: `mosaic_vulkan` 9 and 1, `modules` 6, the unit tests 22, `lists` 10, `whole` 2, `painting` 1, `context` 3, `hlsl` 1 pass. **`functions` lost the card, see above.** Without a loss both of its tests pass, as in 30 runs until 14:33 UTC: 53,077 runs of all functions, and 48,000 of 120 random ones with short branches |
 | `functions`, random ones, seeds 1 to 10 on the card with the barriers, 14:48 UTC | All pass, each in a process of its own |
 | `try.yml` for Linux and Windows with `mosaic_shader` too, 14:55 UTC, with the lock and with `local/nvidia` and the shared branch taken in | **All pass**: unit tests 38, `functions` 3, `lists` 10, `whole` 2, `context` 3, `painting` 1, `hlsl` 2 (without `dxc`, so they did nothing), `modules` 6, `mosaic_vulkan` 9 and 1, `mosaic_shader` 8, 8, 1 and 4. clippy and `cargo fmt` say nothing. With SwiftShader, not with a card |
+| **Painting**, `tests/vulkan.rs` of `mosaic_gpu` with the layer, 16:28 UTC: 61 tests, which are those of `device`, `frames`, `limits`, `pictures`, `programs`, `sessions` and `torture` | On lavapipe all pass. On the card all but `limits` pass, which hasn't run there yet. Each of `random_pictures_match`, `random_calls` and `random_functions` with its usual number of pictures |
+| **3D**, `tests/vulkan.rs` of `mosaic_3d` with the layer, 16:16 UTC: `same`, and whether the packed shaders are those of the texts | All 9 pass on the card and on lavapipe of Mesa 26.2.4. With Mesa 23.2.1, `flat_things`, `flat_things_have_no_shadow` and `pictures_are_the_same` fail, see above |
+| Both with SwiftShader | Fails in many tests. It needs more than 10 seconds for some pictures, and then counts as lost. The others aren't looked at yet |
 | Not run again with the barriers | Ten seeds on lavapipe and with HLSL, Mesa 26.2.4, and `short_branches_do_the_same` with more than seed 1 |
 | `mosaic_shader`: unit tests, `check`, `validate`, `processor`, 11:52 UTC | 7, 8, 4 and 1 pass. `processor` failed first, see `cases.mos` in *For others* |
 | `cargo check -p mosaic_vulkan -p mosaic_compute -p mosaic_spirv --all-targets --target x86_64-pc-windows-gnu`, 12:08 UTC | No error and no warning |
