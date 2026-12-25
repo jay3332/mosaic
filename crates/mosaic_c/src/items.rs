@@ -23,8 +23,11 @@ pub enum Op {
     Eq,
     /// Is the same key: like `==`, but NaN is the same as NaN.
     SameKey,
-    /// Is exactly the same, as cells are compared: the order in maps and the sign of zero count too.
+    /// Is exactly the same, as cells are compared: the order in maps and the sign of zero count too. A function is another one each time,
+    /// because what it reads can be different now.
     Same,
+    /// The same for what an `async computed` depends on, for which a function never counts as changed.
+    Unchanged,
     /// The hash of a key.
     Hash,
     /// Comes before or after: -1, 0, 1, or 2 when neither is true.
@@ -45,6 +48,10 @@ pub enum Op {
     Unpack,
     /// Writes a value for people who look for mistakes. For tests of this crate.
     Show,
+    /// Writes a value as a program would, for `expect` in tests.
+    Tell,
+    /// Shows what a value owns, for finding circles.
+    See,
 }
 
 impl Op {
@@ -56,6 +63,7 @@ impl Op {
             Self::Eq => "eq",
             Self::SameKey => "same_key",
             Self::Same => "same",
+            Self::Unchanged => "unchanged",
             Self::Hash => "hash",
             Self::Order => "order",
             Self::Write => "write",
@@ -66,6 +74,8 @@ impl Op {
             Self::Pack => "pack",
             Self::Unpack => "unpack",
             Self::Show => "show",
+            Self::Tell => "tell",
+            Self::See => "see",
         }
     }
 }
@@ -91,6 +101,8 @@ pub enum Item {
     MapList(TyId, MapPart, TyId),
     /// The value that a field gets when a JSON object doesn't have it.
     Default(StructId, u32),
+    /// The same for a part of a case, with the numbers of both.
+    PartDefault(EnumId, u32, u32),
     /// Constants for the cases of an enum.
     Cases(EnumId),
     /// A string that is written in the program.
@@ -135,12 +147,18 @@ pub enum Item {
     Computed(CompId, CellId),
     /// The function that gives a property of a component another value.
     Setter(CompId, CellId),
+    /// The function that gives the value which a property has when nobody says one, where that needs more than an expression.
+    Usual(CompId, CellId),
     /// How a block of the views of a component is shown as a view value: the names for the functions of the frame with this number.
     Shown(CompId, u32),
+    /// The same block, which has no parameters, as a function that gives the view.
+    Lazy(CompId, u32),
     /// The style of the box that stands in for the root view of a component while its size isn't known.
     StandIn(CompId),
     /// How a component is shown as a view value.
     Made(CompId),
+    /// The services that a test gives to this component, which was made for a `render` or a `with`.
+    Level(CompId),
     /// The function that finds a service for an instance, or makes the one of the whole program.
     Service(ServiceId),
     /// The functions of a service that has several implementations.

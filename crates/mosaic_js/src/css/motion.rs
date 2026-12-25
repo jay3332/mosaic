@@ -1,9 +1,21 @@
 //! Motions as easings of CSS, transitions, and animations that repeat.
 
-use mosaic_ir::Expr;
+use mosaic_ir::{Const, Expr, ExprKind};
 
+use super::slot::{each_result, icon_degrees};
 use super::text::{number, px, seconds};
-use super::value::{boolean, case, float, parts};
+use super::value::{bare, boolean, case, float, parts};
+
+/// Whether a transition that a program computes can run together with what is around the view.
+pub fn may_go_with_parent(e: &Expr) -> bool {
+    let is_alone = |e: &Expr| {
+        let with_parent = parts(e).last().map(|part| &bare(part).kind);
+        matches!(with_parent, Some(ExprKind::Const(Const::Bool(false))))
+    };
+    let mut may = false;
+    each_result(e, &mut |e| may |= !is_alone(e));
+    may
+}
 
 /// A `Motion` in the terms of CSS and of the runtime, which has the same calculation for those that a program computes.
 #[derive(Clone, Debug, PartialEq)]
@@ -138,6 +150,8 @@ pub(crate) struct Normal {
     pub scale: f64,
     /// In degrees.
     pub rotate: f64,
+    /// It is an icon that may be mirrored.
+    pub flips: bool,
 }
 
 impl Default for Normal {
@@ -146,6 +160,7 @@ impl Default for Normal {
             opacity: Opacity::Always(1.0),
             scale: 1.0,
             rotate: 0.0,
+            flips: false,
         }
     }
 }
@@ -270,7 +285,11 @@ impl Transition {
             text.push(format!("scale({})", number(self.scale)));
         }
         if self.rotate != 0.0 {
-            text.push(format!("rotate({}deg)", number(self.rotate)));
+            let angle = number(self.rotate);
+            text.push(match normal.flips {
+                true => format!("rotate({})", icon_degrees(&angle)),
+                false => format!("rotate({angle}deg)"),
+            });
         }
         (!text.is_empty()).then(|| text.join(" "))
     }
@@ -429,6 +448,7 @@ mod tests {
                 opacity,
                 scale,
                 rotate,
+                flips: false,
             };
             let transform = faint.transform(&normal, true).unwrap_or_default();
             (faint.opacity(&normal).unwrap_or_default(), transform)

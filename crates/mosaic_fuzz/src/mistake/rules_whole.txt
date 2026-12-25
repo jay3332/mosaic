@@ -22,7 +22,7 @@ async func alpha() -> int { return 1 }
 === async.no_wait
 async func alpha() -> int { return 1 }
 component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()» }; Button("$n", on click => { ‹spawn ¦›go_on() }) }
-=== async.forgotten open
+=== async.forgotten
 async func alpha() -> int { return 1 }
 async func bravo() -> int needs { } { let a = ‹await ¦›«alpha()»; return 2 }
 === async.old_value warning
@@ -66,14 +66,31 @@ component Alpha { state n = 0; "$n ${«‹n¦self.children.count›»}" }
 component Alpha { state a: int? = none; Button(if a is none { "a" } else { "b" }, on click => { a = 1 }); spec { assert exists s in self.states { «s is ‹none¦.nothing›» } } }
 === spec.fact
 component Alpha { "alpha"; spec { assert self.«‹texts¦words›».count == 1 } }
-=== access.small_target view prove
+=== access.small_target view
 Button("alpha", «‹min_width¦width›: 20px», on click => {})
+=== access.line_height warning
+component Alpha { Button("alpha", height: «‹control.target¦16px›», on click => {}) }
+app Bravo { targets { terminal, web }; window Main() { Alpha() } }
+=== access.small_view warning view
+Box(label: "alpha", role: .button, height: 30px, «‹min_width¦width›: 20px», on click => {})
+=== access.in_picture warning view
+Box(label: "alpha", role: ‹.group¦.image›) { «Button("bravo", on click => {})» }
+=== layout.no_size warning view
+‹Column¦Row› { "alpha"; «Divider()» }
+=== access.focus_ring warning view
+Box(label: "alpha", width: 40px, height: 40px, focus_ring: «‹color.focus¦.clear›», on click => {})
+=== access.contrast warning view
+Text("alpha", color: raw «‹#000000¦#eeeeee›», background: raw #ffffff)
+=== access.no_effect warning view
+Button(on click => {}) { Row(‹id¦label›: «"alpha"») { "bravo" } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.update_time <= 10ms on .‹mid_android¦no_such_device› } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.‹update_time¦texts.count› <= ‹10ms¦2› } }
+=== kernel.itself
+kernel alpha(n: int) -> int { reference = if n > 0 { ‹n¦alpha(n - 1)› } else { 0 } }
 === kernel.type
 kernel alpha(n: ‹int¦() -> int›) -> int { reference = ‹n¦n()› }
 === kernel.nothing_to_verify warning
@@ -161,7 +178,7 @@ component Alpha { property a: int = 1; "$a" }
 explore Alpha { judge ‹contrast¦beauty› }
 === app.setting
 app Alpha { ‹title¦colour› = "Alpha"; window Main() { "alpha" } }
-=== app.setting open
+=== type.mismatch
 app Alpha { title = ‹"Alpha"¦2›; window Main() { "alpha" } }
 === app.setting
 app Alpha { title = "Alpha"‹¦; title = "Bravo"›; window Main() { "alpha" } }
@@ -198,3 +215,53 @@ app Alpha { window Main(‹width¦depth›: 900px) { "alpha" } }
 app Alpha { targets { web, ‹macos¦beos› }; window Main() { "alpha" } }
 === app.target
 app Alpha { targets { web, ‹macos¦web› }; window Main() { "alpha" } }
+=== language.by package
+--- main.mos
+export enum Alpha { case bravo  case charlie }
+export func delta(name: string, alpha: Alpha, age: int) -> Words = "$name wrote".«by(‹alpha¦age›)»
+--- languages/en.toml
+=== language.form package
+--- main.mos
+export func alpha(count: int) -> Words = "$count files"
+--- languages/ru.toml
+"$count files" = «{ one = "$count файл", ‹few = "$count файла", many¦other› = "$count файлов" }»
+=== language.hole package
+--- main.mos
+export func alpha(name: string) -> Words = "Hello $name"
+--- languages/de.toml
+"Hello $name" = "Hallo ‹$name¦$nmae›"
+=== language.mark package
+--- main.mos
+export component Alpha { Text { "Read the " Span("terms", color: color.text_accent) } }
+--- languages/de.toml
+"Read the <1>terms</1>" = "«<1>»Bedingungen‹</1>¦› lesen"
+=== language.missing package warning
+--- main.mos
+export func alpha() -> List<Words> = ["Save", «"Cancel"»]
+--- languages/de.toml
+"Save" = "Sichern"
+‹"Cancel" = "Abbrechen"¦›
+=== language.unused package warning
+--- main.mos
+export func alpha() -> List<Words> = ["Save"]
+--- languages/de.toml
+"Save" = "Sichern"
+‹¦"Delete everything" = "Alles löschen"›
+=== language.number package warning
+--- main.mos
+export func alpha(kilos: float) -> Words = "‹${kilos.text()}¦$kilos› kg"
+--- languages/en.toml
+=== language.pieces package warning
+--- main.mos
+export func alpha(name: string) -> Words = ‹"Delete $name?"¦"Delete " + name + "?"›
+--- languages/en.toml
+=== language.plain package warning
+--- main.mos
+component Alpha { property title: ‹Words¦string›; Heading(title) }
+export component Bravo { Alpha(title: «"Photos"») }
+--- languages/en.toml
+=== language.unknown package
+--- main.mos
+export func alpha() -> Words = "Save"
+--- languages/‹de¦german›.toml
+«»"Save" = "Sichern"

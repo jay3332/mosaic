@@ -132,3 +132,12 @@ fn ends_with_its_editor() {
     editor.request(1, "initialize", obj! { "capabilities" => obj! {} });
     assert_eq!(editor.end(), (Some(1), String::new()));
 }
+
+#[test]
+fn says_why_it_gives_up() {
+    let folder = Folder::package("func f() {}\n");
+    let text = folder
+        .run_with(&["lsp"], "Content-Length: many\r\n\r\n{}")
+        .ended(3);
+    assert!(text.contains("`Content-Length: many`"), "{text}");
+}

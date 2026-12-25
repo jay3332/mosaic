@@ -226,7 +226,7 @@ fn around() -> (Input, Appearance) {
     let appearance = Appearance {
         dark: dark != 0.0,
         reduced_motion: less_motion != 0.0,
-        right_to_left: with(|rt| turns::is_rtl(&rt.language)),
+        right_to_left: turns::is_rtl(),
     };
     (size, appearance)
 }
@@ -240,7 +240,7 @@ pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
     let (size, appearance) = around();
     PAGE.turns.replace(Some(turns::Turns::new()));
     PAGE.surface.replace(Some(Surface::new()));
-    turns::open(0, super::new_scene(), size, appearance);
+    turns::open(super::new_scene(), size, appearance);
     PAGE.is_open.set(true);
     after();
     page!(ask_frame());
@@ -318,8 +318,8 @@ fn answer(ask: Ask) {
 
 fn fulfill(wish: Wish) {
     match wish {
-        Wish::Title(title) => page!(set_title(title.as_ptr(), title.len())),
-        Wish::Close => close(),
+        Wish::Title(_, title) => page!(set_title(title.as_ptr(), title.len())),
+        Wish::Close(_) => close(),
         Wish::OpenUrl(url) => page!(open_url(url.as_ptr(), url.len())),
         Wish::Copy(text) => page!(copy(text.as_ptr(), text.len())),
         Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
@@ -368,7 +368,7 @@ fn close() {
         turns::end();
         // What the end of the program still wants.
         for wish in services::wishes() {
-            if !matches!(wish, Wish::Close) {
+            if !matches!(wish, Wish::Close(_)) {
                 fulfill(wish);
             }
         }
@@ -620,6 +620,7 @@ extern "C" fn mos_page_text(text: *mut u8, length: usize) -> bool {
 extern "C" fn mos_page_compose(text: *mut u8, length: usize, from: u32, to: u32) -> bool {
     input(Input::Compose {
         text: Str::new(&taken_text(text, length)),
+        over: None,
         selection: Some((from, to)),
     })
 }
@@ -713,7 +714,7 @@ extern "C" fn mos_page_drop(x: f32, y: f32, text: *mut u8, length: usize) {
     let text = (!text.is_null()).then(|| taken_text(text, length));
     let files = PAGE.files.take();
     event(|| {
-        arrive(Arrival::Drop(Point::new(x, y), files, text));
+        arrive(Arrival::Drop(0, Point::new(x, y), files, text));
         turns::arrivals();
         page!(ask_frame());
         true

@@ -32,6 +32,34 @@ func other_order(row: List<uint8>, t: List<Weight>) -> List<uint8> = fade.over(t
 
 func apply(change: (uint8, uint8, Weight) -> uint8) -> uint8 = change(1, 2, 3)
 func as_value() -> uint8 = apply(fade)
+>> warning name.unused 24:6 `use`: nothing in this module uses the function `use`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 24:1 `func use() -> uint8 = fade(1, 2, 3)…` -> ``
+>>   fix (likely): export it: 24:1 `` -> `export `
+>> warning name.unused 25:6 `by_name`: nothing in this module uses the function `by_name`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 25:1 `func by_name() -> uint8 = fade(b: 1, a: 2)…` -> ``
+>>   fix (likely): export it: 25:1 `` -> `export `
+>> warning name.unused 27:6 `many`: nothing in this module uses the function `many`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 27:1 `func many(row: List<uint8>, below: List<uint8>) -> List<uint8> = fade.over(row, below, 128)…` -> ``
+>>   fix (likely): export it: 27:1 `` -> `export `
+>> warning name.unused 28:6 `with_default`: nothing in this module uses the function `with_default`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 28:1 `func with_default(row: List<uint8>) -> List<uint8> = fade.over(row, b: 0)…` -> ``
+>>   fix (likely): export it: 28:1 `` -> `export `
+>> warning name.unused 29:6 `literals`: nothing in this module uses the function `literals`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 29:1 `func literals() -> List<uint8> = fade.over([0, 100, 255], [255, 200, 0], [0, 128, 256])…` -> ``
+>>   fix (likely): export it: 29:1 `` -> `export `
+>> warning name.unused 30:6 `other_order`: nothing in this module uses the function `other_order`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 30:1 `func other_order(row: List<uint8>, t: List<Weight>) -> List<uint8> = fade.over(t: t, b: row, a: 4)…` -> ``
+>>   fix (likely): export it: 30:1 `` -> `export `
+>> warning name.unused 33:6 `as_value`: nothing in this module uses the function `as_value`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 33:1 `func as_value() -> uint8 = apply(fade)…` -> ``
+>>   fix (likely): export it: 33:1 `` -> `export `
 
 ## a kernel with only a reference
 
@@ -393,3 +421,135 @@ func use() -> int = by_default()
 >>   note: It says what the kernel computes; every `impl` has to give the same result.
 >> type.mismatch 9:28 `"a"`: this is a `string`, and an `int` is expected
 >>   note: `int.parse("a")` reads a number, and gives `none` for other texts
+
+## code for lanes that is written as for one value
+kernel add(a: uint8, b: uint8) -> uint8 {
+  reference = a.wrapping_add(b)
+  impl simd = a + b
+  verify exhaustive
+}
+kernel mul(a: float32, b: float32) -> float32 {
+  reference = a * b
+  impl simd = a * b
+  verify sampled(100)
+}
+kernel sel(a: int, b: int) -> int {
+  reference = if a < b { a } else { b }
+  impl simd = if a < b { a } else { b }
+  verify solver
+}
+kernel sel2(a: int, b: int) -> int {
+  reference = min(a, b)
+  impl simd = min(a, b)
+  verify solver
+}
+kernel sel3(a: int, b: int) -> bool {
+  reference = a == b
+  impl simd = a == b
+  verify solver
+}
+kernel sel4(a: bool, b: bool) -> bool {
+  reference = a && !b
+  impl simd = a && !b
+  verify exhaustive
+}
+>> type.operator 3:15 `a + b`: `+` doesn't work on a `Lanes<uint8>`
+>>   note: lanes have functions, and no operators, because each says what happens at the end of a type: `a.wrapping_add(b)`
+>>   fix (likely): use `wrapping_add`: 3:15 `a + b` -> `a.wrapping_add(b)`
+>> type.operator 8:15 `a * b`: `*` doesn't work on a `Lanes<float32>`
+>>   note: lanes have functions, and no operators
+>>   fix (likely): use `mul`: 8:15 `a * b` -> `a.mul(b)`
+>> type.mismatch 13:18 `a < b`: a condition is a `bool`, and this is a `Lanes<bool>`
+>>   note: `c.select(a, b)` has the value of `a` in each lane where `c` holds, and that of `b` in the others
+>>   fix (likely): use `select`: 13:15 `if a < b { a } else { b }` -> `a.is_less(b).select(a, b)`
+>> generic.bound 18:15 `min`: `min` needs a type with the trait `Comparable` for `T`, and `Lanes<int>` doesn't have it
+>>   note: lanes have functions of their own, which the functions for single values can't use: `a.min(b)`
+>> type.operator 23:15 `a == b`: `==` doesn't work on a `Lanes<int>`
+>>   note: lanes have functions, and no operators
+>>   fix (likely): write `a.equals(b)`: 23:15 `a == b` -> `a.equals(b)`
+>> type.operator 28:15 `a && !b`: `&&` doesn't work on a `Lanes<bool>`
+>>   note: lanes have functions, and no operators
+>>   fix (likely): write `a.and(b.not())`: 28:15 `a && !b` -> `a.and(b.not())`
+
+## operators, conversions and conditions of lanes
+kernel a1(a: float32, b: float32) -> float32 { reference = if a <= b && a >= 0.5 { a } else { -b }; impl simd = if a <= b && a >= 0.5 { a } else { -b }; verify sampled(100) }
+kernel a2(a: int, b: int) -> int { reference = if a > 3 { a } else { b }; impl simd = (3 < a).select(a, b); verify sampled(100) }
+kernel a3(a: int, b: int) -> bool { reference = a != b; impl simd = a != b; verify sampled(100) }
+kernel a4(a: uint8) -> float32 { reference = float32(a); impl simd = float32(a.to_int()); verify exhaustive }
+kernel a5(a: uint8) -> int16 { reference = int16(a); impl simd = int16(a); verify exhaustive }
+kernel a6(a: uint8) -> int { reference = int(a) + 1; impl simd { var sum = a.to_int(); sum += 1; return sum }; verify exhaustive }
+kernel a7(a: uint8) -> int { reference = int(a) + 1; impl simd { for i in 0..<3 { print("$a $i") }; return a.to_int().wrapping_add(.all(1)) }; verify exhaustive }
+kernel a8(a: int) -> int { reference = a >> 2; impl simd = a >> 2; verify solver }
+kernel a9(a: int) -> int { reference = a & 2; impl simd = a & 2; verify solver }
+>> type.mismatch 1:116 `a <= b && a >= 0.5`: a condition is a `bool`, and this is a `Lanes<bool>`
+>>   note: `c.select(a, b)` has the value of `a` in each lane where `c` holds, and that of `b` in the others
+>>   fix (likely): use `select`: 1:113 `if a <= b && a >= 0.5 { a } else { -b }` -> `a.is_less(b).or(a.equals(b)).and(Lanes.all(float32(0.5)).is_less(a).or(a.equals(.all(0.5)))).select(a, -b)`
+>> type.operator 1:148 `-b`: `-` doesn't work on a `Lanes<float32>`
+>>   note: lanes have functions, and no operators
+>>   fix (likely): write `b.mul(.all(-1.0))`: 1:148 `-b` -> `b.mul(.all(-1.0))`
+>> type.operator 2:88 `3 < a`: `<` doesn't work on a `Lanes<int>`
+>>   note: lanes have functions, and no operators
+>>   fix (likely): write `Lanes.all(3).is_less(a)`: 2:88 `3 < a` -> `Lanes.all(3).is_less(a)`
+>> type.operator 3:69 `a != b`: `!=` doesn't work on a `Lanes<int>`
+>>   note: lanes have functions, and no operators
+>>   fix (likely): write `a.equals(b).not()`: 3:69 `a != b` -> `a.equals(b).not()`
+>> type.conversion 4:70 `float32(a.to_int())`: a `Lanes<int>` isn't one number, so it can't become a `float32`
+>>   fix (likely): convert all lanes by `to_float32`: 4:70 `float32(a.to_int())` -> `a.to_int().to_float32()`
+>> type.conversion 5:66 `int16(a)`: a `Lanes<uint8>` isn't one number, so it can't become an `int16`
+>>   fix (likely): convert all lanes by `to_int16`: 5:66 `int16(a)` -> `a.to_int16()`
+>> type.operator 6:88 `sum += 1`: `+` doesn't work between a `Lanes<int>` and a number
+>> type.not_describable 7:91 `a`: a `Lanes<uint8>` has no text
+>> type.operator 8:60 `a >> 2`: `>>` doesn't work between a `Lanes<int>` and a number
+>>   note: lanes have functions, and no operators
+>>   fix (likely): use `shift_right`: 8:60 `a >> 2` -> `a.shift_right(2)`
+>> type.operator 9:59 `a & 2`: `&` doesn't work between a `Lanes<int>` and a number
+>>   note: lanes have functions, and no operators
+>>   fix (likely): use `bit_and`: 9:59 `a & 2` -> `a.bit_and(.all(2))`
+
+## numbers beside lanes
+kernel half(a: uint8) -> uint8 {
+  reference = a / 2
+  impl simd = a.to_int().shift_right(1).to_uint8_clamped()
+  verify exhaustive
+}
+kernel three(a: uint8) -> int {
+  reference = int(a) * 3
+  impl simd = a.to_int().wrapping_mul(3)
+  verify exhaustive
+}
+kernel three2(a: uint8) -> int {
+  reference = int(a) * 3
+  impl simd = int(a).wrapping_mul(.all(3))
+  verify exhaustive
+}
+kernel three3(a: uint8) -> int {
+  reference = int(a) * 3
+  impl simd = 3
+  verify exhaustive
+}
+kernel three4(a: uint8) -> int {
+  reference = int(a) * 3
+  impl simd { for lane in a { print("a") }; return a.to_int() }
+  verify exhaustive
+}
+>> type.mismatch 8:39 `3`: this is an `int`, and a `Lanes<int>` is expected
+>>   fix (likely): put it into all lanes: 8:39 `3` -> `.all(3)`
+>> type.conversion 13:15 `int(a)`: a `Lanes<uint8>` isn't one number, so it can't become an `int`
+>>   fix (likely): convert all lanes by `to_int`: 13:15 `int(a)` -> `a.to_int()`
+>> type.mismatch 18:15 `3`: this is an `int`, and a `Lanes<int>` is expected
+>>   fix (likely): put it into all lanes: 18:15 `3` -> `.all(3)`
+>> type.not_iterable 23:27 `a`: `for` can't go through a `Lanes<uint8>`
+>>   note: lists, sets, maps, texts and ranges of integers have items
+
+## over with something else than lists
+kernel twice(a: int, b: int = 2) -> int { reference = a * b }
+func f(n: int, xs: List<int>) -> int {
+  let one = twice.over(n)
+  let found = twice.over(xs, "a")
+  return twice.over(xs.map(x => x), n).count + found.count
+}
+>> kernel.over 3:19 `over`: `over` runs `twice` for every item of a list, and none is given
+>>   note: for one set of values, call `twice(…)` itself
+>>   fix (likely): remove `over`: 3:18 `.over` -> ``
+>> type.mismatch 4:30 `"a"`: `b` must be a `List<int>`, or an `int` for all of them, and this is a `string`
+>>   1:22 `b`: declared here

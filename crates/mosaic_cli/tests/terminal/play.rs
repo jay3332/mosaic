@@ -1,12 +1,13 @@
 //! A program that `mosaic run` shows, and what somebody does with it.
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::common::{Folder, MOSAIC};
 use super::emulator::Emulator;
 use super::picture::{self, DARK, LIGHT};
-use super::session::Session;
+use super::session::{PROMPT, Session};
 
 /// How a terminal looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,12 +74,25 @@ impl Play {
     /// With what it has left there before.
     pub fn with_data(program: &Path, kind: Kind, size: (u16, u16), data: Folder) -> Self {
         let program = program.to_str().expect("the path is text");
+        Self::with_words(&["run", program, "--target", "terminal"], kind, size, data)
+    }
+
+    /// The same with all words of the command.
+    pub fn with_words(words: &[&str], kind: Kind, size: (u16, u16), data: Folder) -> Self {
         // Another one is good for looking at things while this one is changed.
         let mosaic = std::env::var("MOSAIC").unwrap_or(MOSAIC.to_owned());
-        let session = Session::start_with(&mosaic, &["run", program], size, true, |command| {
+        Self::start(&mosaic, words, kind, size, data)
+    }
+
+    /// Any program for a terminal, such as a compiled one.
+    pub fn start(command: &str, args: &[&str], kind: Kind, size: (u16, u16), data: Folder) -> Self {
+        let session = Session::start_with(command, args, size, true, |command| {
             let colors = if kind.bits == 24 { "truecolor" } else { "" };
             command.env("COLORTERM", colors);
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");
+            command.env("MOSAIC_RUN", "terminal");
+            // This is for the test, and a compiled program would do it by itself.
+            command.env_remove("MOSAIC_SCRIPT");
             if kind.bits == 4 {
                 command.env("TERM", "xterm-16color");
             }
@@ -132,11 +146,12 @@ impl Play {
                 Some(text) => text.split_once('"').expect("the text ends"),
                 None => rest.split_once(' ').unwrap_or((rest, "")),
             };
-            if rest.starts_with('"') {
-                self.session.type_in(key.as_bytes());
-            } else {
-                self.session.type_in(&bytes_of(key));
-            }
+            let is_text = rest.starts_with('"');
+            let bytes = match is_text {
+                true => key.as_bytes().to_vec(),
+                false => bytes_of(key, !self.screen().keyboard.is_empty()),
+            };
+            self.session.type_in(&bytes);
             rest = after.trim_start();
         }
     }
@@ -172,13 +187,25 @@ impl Play {
         self.mouse(0, to, false);
     }
 
-    /// Whether the program has ended by itself.
+    /// Whether the program has ended by itself. While the terminal is as it was before, it is about to, or has only been
+    /// stopped for a moment.
+    #[track_caller]
     pub fn has_ended(&mut self) -> bool {
-        self.session
-            .child
-            .try_wait()
-            .expect("it is a child")
-            .is_some()
+        let start = Instant::now();
+        loop {
+            let child = &mut self.session.child;
+            if child.try_wait().expect("it is a child").is_some() {
+                return true;
+            }
+            if self.screen().is_on_other_page() {
+                return false;
+            }
+            assert!(
+                start.elapsed().as_secs() < 60,
+                "it neither ends nor goes on"
+            );
+            self.rest(20);
+        }
     }
 
     /// Moves the mouse to some words.
@@ -203,6 +230,8 @@ impl Play {
     }
 
     pub fn resize(&mut self, size: (u16, u16)) {
+        // What the program has written before it knows of it can be for more room, for as long as the machine is busy.
+        self.session.terminal.is_changing = true;
         self.session.resize(size.0, size.1);
         self.rest(300);
     }
@@ -219,7 +248,7 @@ impl Play {
         picture::save(&name, self.screen(), &palette);
     }
 
-    /// Ends the program as people do, and looks whether the terminal is as it was. Gives what the program wrote after that.
+    /// Ends the program as people do, and looks whether the terminal is as it was. Gives what there is below the prompt then.
     #[track_caller]
     pub fn quit(self) -> String {
         self.finish().0
@@ -234,21 +263,27 @@ impl Play {
     fn finish(mut self) -> (String, Folder) {
         for keys in [b"\x03".as_slice(), b"\x03\x03"] {
             if !self.has_ended() {
-                self.session.type_in(keys);
-                self.rest(50);
+                // It may have ended since. How it did is looked at below.
+                let _ = self.session.master.write_all(keys);
+                self.rest(150);
             }
         }
         let status = self.session.end();
         let text = self.screen().text();
         assert!(status.success(), "{status:?}\n{text}");
+        // What the program has told can have moved it away, and a smaller terminal cuts it off.
+        let after = text.strip_prefix(PROMPT).unwrap_or(&text);
         self.session.has_system_modes();
         let screen = self.screen();
-        assert!(!screen.is_on_other_page() && screen.title == "sh");
-        (text, self.data)
+        assert!(!screen.is_on_other_page(), "{text}");
+        assert_eq!(screen.title, "sh", "{text}");
+        (after.trim_start_matches('\n').to_owned(), self.data)
     }
 }
 
-fn bytes_of(name: &str) -> Vec<u8> {
+/// What a terminal sends for a key. With `is_modern` the program has asked for the protocol of Kitty, where an old code that
+/// is still sent means something else: 0x01 is Command with Left.
+fn bytes_of(name: &str, is_modern: bool) -> Vec<u8> {
     let mut parts: Vec<&str> = name.split('+').collect();
     if name.ends_with('+') {
         parts = vec!["+"];
@@ -268,6 +303,7 @@ fn bytes_of(name: &str) -> Vec<u8> {
         "Enter" => "\r".into(),
         "Tab" if held == 1 => "\x1b[Z".into(),
         "Tab" => "\t".into(),
+        "Escape" if is_modern => "\x1b[27u".into(),
         // It ends when nothing follows, as with a real key.
         "Escape" => "\x1b".into(),
         "Space" => " ".into(),
@@ -299,6 +335,7 @@ fn bytes_of(name: &str) -> Vec<u8> {
             assert_eq!(letter.chars().count(), 1, "there is no key {name:?}");
             match held {
                 0 => c.to_string(),
+                held if is_modern => format!("\x1b[{};{}u", u32::from(c), held + 1),
                 2 => format!("\x1b{c}"),
                 4 if c.is_ascii_alphabetic() => char::from(c as u8 & 0x1f).to_string(),
                 // As terminals say it that know more than the old codes.

@@ -14,7 +14,7 @@ Neither is part of a program that is built. A test has the same outcome on every
 
 #algorithm("Run a test", takes: [a test], gives: [_passed_ or _failed_])[
   + Make a new program without windows. Nothing from other tests is in it. Its services are those that the test has after `with`, and for all others the ones in the table below.
-  + Run the body from the top. What it calls of the things that it has rendered are causes, each with its own turns (#sec("execution-turns")). The body itself is outside of all turns.
+  + Run the body from the top. What it calls of the things that it has rendered are causes, each with its own turns (#sec("execution-turns")). The body itself is outside of all turns. If it changes something itself, such as through a function of a service, that is the cause of a turn before the next thing that it does with the program, and before the end.
   + If the body waits, let the program go on with what is ready, one turn after the other. If nothing is left to do and the body still waits, the test fails.
   + When the body ends, remove what the test has rendered, the last first, and then its services, like at the end of a program.
   + The test has passed if nothing in these steps failed.
@@ -220,8 +220,8 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
   [`f.hover()`], [The mouse goes there],
   [`f.focus()`], [The view gets the focus as from code. If it can't have it, that is `test.gone`],
   [`f.type(s)`], [For a text field: gives it the focus, selects all of its text, and types `s` over it. With `""` the text is deleted],
-  [`f.drag(by: p, over: d)`], [The mouse goes to the middle, presses, moves by `p` in ten equal steps, and lets go. With an `over` that isn't `0ms`, there is a step for each 16ms or part of that, and before each of them the clock goes on by an equal part of `d`],
-  [`f.scroll(by: p)`], [The wheel turns by `p` while the mouse is over the middle],
+  [`f.drag(by: p, over: d)`], [The mouse goes to the middle, presses, moves by `p` in ten equal steps, and lets go. As in events, `x` grows toward the end. With an `over` that isn't `0ms`, there is a step for each 16ms or part of that, and before each of them the clock goes on by an equal part of `d`],
+  [`f.scroll(by: p)`], [The wheel turns by `p` while the mouse is over the middle, and `x` grows toward the end too],
   [`f.find(r, l)` `f.find_all(r)`], [The same as for the whole screen, among the items inside this view. The view itself isn't one of them],
   [`f.text`], [All texts inside it, or its own],
   [`f.label` `f.value`], [As in the accessibility tree],

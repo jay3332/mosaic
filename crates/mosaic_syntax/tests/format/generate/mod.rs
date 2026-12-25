@@ -407,6 +407,7 @@ impl Generator<'_> {
         if self.one_in(4) {
             self.pick(&[
                 "static ",
+                "const static ",
                 "mutating ",
                 "static async ",
                 "pure static async ",
@@ -417,11 +418,11 @@ impl Generator<'_> {
     }
 
     fn func(&mut self) {
-        let has_modifier = ["static ", "mutating ", "async ", "pure "]
+        let has_modifier = ["static ", "mutating ", "async ", "pure ", "const "]
             .iter()
             .any(|word| self.out.ends_with(word));
         if !has_modifier && self.one_in(6) {
-            self.pick(&["async ", "pure "]);
+            self.pick(&["async ", "pure ", "const "]);
         }
         self.put("func ");
         self.name();

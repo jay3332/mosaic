@@ -326,3 +326,68 @@ type Odd = int where number % 2 == 1
 >>   fix (certain): use `self`: 3:26 `it` -> `self`
 >> name.unknown 4:22 `number`: there is no name `number` here
 >>   fix (certain): use `self`: 4:22 `number` -> `self`
+
+## the value of a branch with several lines
+type Small = int where self >= 1 && self <= 20
+
+func f(a: int) -> Small = if a >= 1 && a <= 20 {
+  print("x")
+  a
+} else {
+  let b = 2
+  b
+}
+
+func g(a: int) -> Small = match a {
+  case 1..20 => {
+    let b = a
+    b
+  }
+  case _ => {
+    let c = a + 1
+    c
+  }
+}
+>> refine.unproved 18:5 `c`: nothing here shows that this is a `Small`, which is only for `self >= 1 && self <= 20`
+>>   note: for example, 0 doesn't fit
+>>   note: `Small.from(c)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 1 to 20: 18:5 `c` -> `clamp(c, 1, 20)`
+
+## an example with floats
+type Percent = float where self >= 0 && self <= 100
+type Small = int where self >= 0 && self <= 50
+func up(p: Percent) -> Percent = p + 1.0
+func half(p: Percent) -> Percent = p * 0.5
+func apart(p: Percent, q: Percent) -> Percent = p - q
+func area(a: Small, b: Small) -> Small = a * b
+func bounded(a: Small, b: Small) -> Small { if a > 10 || b > 5 { return 0 } return a * b }
+func scaled(p: Percent, by: float) -> Percent = p * by
+func root(p: Percent, by: float) -> Percent = by.sqrt() * p
+>> refine.unproved 3:34 `p + 1.0`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
+>>   note: for example, it is 101 when `p` is 100
+>>   note: `Percent.from(p + 1.0)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0.0 to 100.0: 3:34 `p + 1.0` -> `clamp(p + 1.0, 0.0, 100.0)`
+>> refine.unproved 4:36 `p * 0.5`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
+>>   note: what a computation with fractions can give isn't worked out while compiling
+>>   note: `Percent.from(p * 0.5)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0.0 to 100.0: 4:36 `p * 0.5` -> `clamp(p * 0.5, 0.0, 100.0)`
+>> refine.unproved 5:49 `p - q`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
+>>   note: for example, it is -100 when `p` is 0 and `q` is 100
+>>   note: `Percent.from(p - q)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0.0 to 100.0: 5:49 `p - q` -> `clamp(p - q, 0.0, 100.0)`
+>> refine.unproved 6:42 `a * b`: nothing here shows that this is a `Small`, which is only for `self >= 0 && self <= 50`
+>>   note: for example, it is 2500 when `a` is 50 and `b` is 50
+>>   note: `Small.from(a * b)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 50: 6:42 `a * b` -> `clamp(a * b, 0, 50)`
+>> refine.unproved 7:84 `a * b`: nothing here shows that this is a `Small`, which is only for `self >= 0 && self <= 50`
+>>   note: what a product or quotient of two variables can give isn't worked out while compiling
+>>   note: `Small.from(a * b)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 50: 7:84 `a * b` -> `clamp(a * b, 0, 50)`
+>> refine.unproved 8:49 `p * by`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
+>>   note: for example, it is 200 when `p` is 100 and `by` is 2
+>>   note: `Percent.from(p * by)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0.0 to 100.0: 8:49 `p * by` -> `clamp(p * by, 0.0, 100.0)`
+>> refine.unproved 9:47 `by.sqrt() * p`: nothing here shows that this is a `Percent`, which is only for `self >= 0 && self <= 100`
+>>   note: what a computation with fractions can give isn't worked out while compiling
+>>   note: `Percent.from(by.sqrt() * p)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0.0 to 100.0: 9:47 `by.sqrt() * p` -> `clamp(by.sqrt() * p, 0.0, 100.0)`

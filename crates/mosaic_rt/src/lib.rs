@@ -21,9 +21,14 @@ mod canvas {
 mod convert;
 #[cfg(feature = "runtime")]
 mod core;
+#[cfg(feature = "embed")]
+mod embed;
 #[cfg(feature = "runtime")]
 mod events;
-#[cfg(all(any(feature = "desktop", feature = "headless"), any(unix, windows)))]
+#[cfg(all(
+    any(feature = "desktop", feature = "headless", feature = "embed"),
+    any(unix, windows)
+))]
 mod fonts;
 #[cfg(feature = "runtime")]
 mod foreign;
@@ -42,6 +47,8 @@ mod nodes;
 #[cfg(feature = "runtime")]
 mod ops;
 #[cfg(feature = "runtime")]
+mod pixels;
+#[cfg(feature = "runtime")]
 mod runtime;
 #[cfg(feature = "runtime")]
 mod scene_api;
@@ -53,5 +60,10 @@ mod stop;
 mod styles;
 #[cfg(feature = "test-host")]
 mod test_host;
+#[cfg(feature = "test")]
+mod testing;
+/// Files of the interpreter that `testing` has too look for them here.
+#[cfg(feature = "test")]
+use testing::{Code, Trap, intrinsics};
 #[cfg(feature = "runtime")]
 mod turns;

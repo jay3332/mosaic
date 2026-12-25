@@ -14,7 +14,7 @@ pub(crate) struct Literal {
     /// The property.
     pub name: Symbol,
     pub at: Span,
-    /// The whole argument, which `raw` is for.
+    /// What `raw` is for: the whole argument, or this one if another branch has `raw` already.
     pub whole: Span,
     /// What is written, if something came of it.
     pub value: Option<Expr>,

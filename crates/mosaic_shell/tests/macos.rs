@@ -133,8 +133,10 @@ fn animation_follows_the_display() {
     // Displays have 60 to 240 pictures a second. Virtual machines may be slower.
     let rate = rate(&lines);
     assert!((20.0..250.0).contains(&rate), "{rate} frames per second");
-    let last = lines.iter().rfind(|l| l.starts_with("frame 1 ")).unwrap();
-    assert!(!last.contains("age=0"), "{last}");
+    // Nearly all of them go into a picture that was there before. When the compositor is late, it can take another one at any time.
+    let frames: Vec<_> = lines.iter().filter(|l| l.starts_with("frame 1 ")).collect();
+    let new = frames.iter().filter(|l| l.contains("age=0")).count();
+    assert!(new * 4 < frames.len(), "{new} of {frames:#?}");
 }
 
 #[test]
@@ -585,6 +587,73 @@ fn the_appearance_changes() {
     }
     drop(dark);
     probe.wait_for(&["appearance", "dark: "]);
+}
+
+/// The accent color in the settings, which is the one of before again at the end.
+struct Accent(Option<String>);
+
+impl Accent {
+    /// Does what the settings do: they write the number of the color and tell all programs.
+    fn set(number: Option<&str>) {
+        let mut defaults = Command::new("defaults");
+        match number {
+            Some(number) => defaults.args(["write", "-g", "AppleAccentColor", "-int", number]),
+            None => defaults.args(["delete", "-g", "AppleAccentColor"]),
+        };
+        assert!(defaults.status().unwrap().success());
+        let tell = "ObjC.import('Foundation');
+            for (const name of ['AppleColorPreferencesChangedNotification', 'AppleAquaColorVariantChanged'])
+              $.NSDistributedNotificationCenter.defaultCenter
+                .postNotificationNameObjectUserInfoDeliverImmediately(name, $(), $(), true)";
+        let status = Command::new("osascript")
+            .args(["-l", "JavaScript", "-e", tell])
+            .status();
+        assert!(status.unwrap().success());
+    }
+
+    fn new(number: &str) -> Self {
+        let output = Command::new("defaults")
+            .args(["read", "-g", "AppleAccentColor"])
+            .output()
+            .unwrap();
+        let before = output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+        let this = Self(before);
+        Self::set(Some(number));
+        this
+    }
+}
+
+impl Drop for Accent {
+    fn drop(&mut self) {
+        Self::set(self.0.as_deref());
+    }
+}
+
+#[test]
+fn the_accent_color_changes() {
+    let _alone = alone();
+    let mut probe = probe(&[]);
+    let start = probe.lines()[0].clone();
+    assert!(start.contains("accent: Some(["), "{start}");
+    assert!(start.contains("text_scale: 1.0"), "{start}");
+    // Green, or red for somebody who has green.
+    let now = start.split("accent: Some([").nth(1).unwrap();
+    let parts: Vec<u8> = now[..now.find(']').unwrap()]
+        .split(", ")
+        .map(|part| part.parse().unwrap())
+        .collect();
+    let is_green = parts[1] > parts[0] && parts[1] > parts[2];
+    let accent = Accent::new(if is_green { "0" } else { "3" });
+    let line = probe.wait_for(&["appearance", "accent: Some(["]);
+    assert!(
+        !line.contains(&now[..now.find(']').unwrap()]),
+        "{start}\n{line}"
+    );
+    drop(accent);
+    probe.wait_for(&["appearance", &now[..now.find(']').unwrap()]]);
 }
 
 #[test]

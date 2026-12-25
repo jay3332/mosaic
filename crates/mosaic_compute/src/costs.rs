@@ -16,7 +16,7 @@ pub(crate) struct Cost {
     pub one: f64,
     /// On all threads.
     pub many: f64,
-    /// On the card.
+    /// On the card, besides the time that it works however few items there are.
     pub card: f64,
 }
 
@@ -60,15 +60,16 @@ impl Cost {
         one.min(START + items * many)
     }
 
-    /// Whether the card is faster. `latency` is its shortest way there and back. If nothing is known about the card, it gets a chance as soon as
-    /// it could be.
-    pub fn is_for_card(&self, load: &Load, latency: f64, threads: usize) -> bool {
+    /// Whether the card is faster. `latency` is its shortest way there and back, and `start` the time that it works however few items there are, or
+    /// 0. If nothing is known about the card, it gets a chance as soon as it could be.
+    pub fn is_for_card(&self, load: &Load, latency: f64, start: f64, threads: usize) -> bool {
         let back = if load.to_processor > 0 { latency } else { 0.0 };
         let here = self.processor(load.items, threads) + back + load.to_processor as f64 * COPY;
         // The result only starts on its way when it is clear that no item stopped.
-        let trips = if load.from_card > 0 { 2.0 } else { 1.0 };
-        let there = trips * latency + (load.to_card + load.from_card) as f64 * COPY;
-        if self.card == 0.0 {
+        let back = if load.from_card > 0 { latency } else { 0.0 };
+        // The way there and back leaves time for a little work.
+        let there = latency.max(start) + back + (load.to_card + load.from_card) as f64 * COPY;
+        if self.card == 0.0 && start == 0.0 {
             return here > there + SAVED;
         }
         there + load.items as f64 * self.card < here
@@ -217,7 +218,7 @@ mod tests {
                 from_card: items,
                 to_processor: 0,
             };
-            cost.is_for_card(&load, 200_000.0, 8)
+            cost.is_for_card(&load, 200_000.0, 0.0, 8)
         };
         assert!(!is_for_card(1000) && is_for_card(1_000_000));
         let least = (1..1_000_000).find(|n| is_for_card(*n)).unwrap();
@@ -228,7 +229,7 @@ mod tests {
             to_processor: least / 2,
             ..Load::default()
         };
-        assert!(!is_for_card(least / 2) && cost.is_for_card(&there, 200_000.0, 8));
+        assert!(!is_for_card(least / 2) && cost.is_for_card(&there, 200_000.0, 0.0, 8));
     }
 
     /// A kernel, how many lists it has, what is known about it (nanoseconds per item on one thread, on all, and on the card), and
@@ -315,12 +316,14 @@ mod tests {
                 // A card that is known, and one that has never run the kernel.
                 for card in [card, 0.0] {
                     let cost = Cost { one, many, card };
-                    if cost.processor(items, 12) < crate::processor::WORTH_THREADS / 2.0 {
-                        // Nobody asks for so little.
-                        continue;
-                    }
+                    let is_small =
+                        cost.processor(items, 12) < crate::processor::WORTH_THREADS / 2.0;
                     for (load, on_processor, on_card) in &choices {
-                        let is_for_card = cost.is_for_card(load, 10_500.0, 12);
+                        if is_small && (load.to_processor == 0 || cost.card == 0.0) {
+                            // Nobody asks for so little if it is here, or prepares a kernel for it.
+                            continue;
+                        }
+                        let is_for_card = cost.is_for_card(load, 10_500.0, 0.0, 12);
                         let time = if is_for_card { on_card } else { on_processor };
                         let times = time / on_card.min(*on_processor);
                         if times > worst.0 {

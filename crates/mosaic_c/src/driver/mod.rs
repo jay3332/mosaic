@@ -7,6 +7,8 @@ mod core;
 mod error;
 mod flags;
 mod hash;
+mod library;
+mod links;
 mod rust;
 
 use std::path::{Path, PathBuf};
@@ -16,8 +18,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use compiler::{Compiler, Kind};
 pub use error::Error;
+pub use links::{Link, Links};
 
-use crate::context::Options;
+use crate::context::{Linked, Options};
 use crate::file::File;
 use crate::{Library, Output};
 use cache::Cache;
@@ -34,20 +37,20 @@ pub struct Build<'a> {
     pub extra: &'a [File],
     /// Libraries and objects that are linked, and arguments for the linker such as `-lm`.
     pub link: &'a [String],
-    /// Folders with headers of C libraries: `include` of `[link.x]` in `mosaic.toml`. The `sources` there belong to `extra`.
-    pub include: &'a [PathBuf],
-    /// Folders with C libraries: `folders` of `[link.x]`.
-    pub folders: &'a [PathBuf],
+    /// Where C libraries are: `[link.x]` in `mosaic.toml`.
+    pub links: &'a Links,
     /// Where compiled files are kept, for all programs of a person.
     pub cache: &'a Path,
     /// The program that is made.
     pub program: &'a Path,
 }
 
-/// A file in the cache with a name that all these texts are a part of.
+/// A file in the cache with a name that all these texts are a part of. If it is there, it stays for some more time.
 pub(crate) fn kept(cache: &Path, parts: &[String], suffix: &str) -> Result<PathBuf, Error> {
     let key = Hash::new().all(parts.iter().map(String::as_bytes));
-    Ok(Cache::open(cache)?.path(key, suffix))
+    let file = Cache::open(cache)?.path(key, suffix);
+    cache::touch(&file);
+    Ok(file)
 }
 
 /// Changes when a file does.
@@ -131,7 +134,15 @@ impl Build<'_> {
         let mut core_flags = flags.clone();
         core_flags.extend(compiler.core_flags(self.options));
         let mut library_flags = flags.clone();
-        library_flags.extend(self.include.iter().map(|folder| compiler.include(folder)));
+        library_flags.extend(
+            self.links
+                .include
+                .iter()
+                .map(|folder| compiler.include(folder)),
+        );
+        // It is code of other people.
+        let mut source_flags = library_flags.clone();
+        source_flags.push(compiler.no_warnings().to_owned());
         let mut units: Vec<Unit> = Vec::new();
         units.extend(
             self.output
@@ -153,6 +164,16 @@ impl Build<'_> {
             library: Some(library),
             ..Unit::made(&library.file, &library_flags)
         }));
+        for path in &self.links.sources {
+            let name = path.file_name().and_then(|name| name.to_str());
+            units.push(Unit {
+                name: name.unwrap_or("source.c"),
+                text: Text::There(path.clone()),
+                flags: &source_flags,
+                library: None,
+                includes: true,
+            });
+        }
         for name in core::sources() {
             units.push(Unit {
                 name,
@@ -198,7 +219,7 @@ impl Build<'_> {
             .and(text);
         let object = cache.path(key, compiler.object_suffix());
         let needed = cache.path(key, "d");
-        if object.exists() && (!unit.includes || cache::is_current(&object, &needed, &unit.name)) {
+        if object.exists() && (!unit.includes || cache::is_current(&object, &needed, unit.name)) {
             cache::touch(&object);
             return Object::of(object, unit);
         }
@@ -272,7 +293,8 @@ impl Build<'_> {
             compiler.link_flags(self.options)
         };
         args.extend(
-            self.folders
+            self.links
+                .folders
                 .iter()
                 .map(|folder| compiler.link_folder(folder)),
         );
@@ -282,7 +304,7 @@ impl Build<'_> {
                     .options
                     .iter()
                     .filter(|(name, _)| name == "link")
-                    .map(|(_, name)| compiler.link_library(name)),
+                    .filter_map(|(_, name)| self.links.argument(compiler, name)),
             );
         }
         args.extend(
@@ -290,11 +312,20 @@ impl Build<'_> {
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned()),
         );
-        args.extend(self.link.iter().cloned());
-        args.extend(rust.needs.iter().cloned());
+        let needs = self.link.iter().chain(&rust.needs);
+        args.extend(needs.map(|arg| compiler.as_link_argument(arg)));
+        let is_shared = self.options.library == Some(Linked::Shared)
+            || (self.options.library.is_none() && args.iter().any(|arg| arg == "-shared"));
+        let names = self
+            .output
+            .header
+            .as_ref()
+            .map(|header| header.symbols.concat());
         let mut key = Hash::new()
             .and(compiler.identity().as_bytes())
-            .all(args.iter().map(String::as_bytes));
+            .all(args.iter().map(String::as_bytes))
+            .and(names.unwrap_or_default().as_bytes())
+            .and(format!("{:?}", self.options.library).as_bytes());
         key = key.all(
             objects
                 .iter()
@@ -310,20 +341,36 @@ impl Build<'_> {
             key = key.and(cache::stamp(file).as_bytes());
         }
         let kept = cache.path(key, "program");
-        let is_there = kept.exists();
+        // What Microsoft's linker reads instead of the library itself.
+        let for_linker = (self.options.library == Some(Linked::Shared)
+            && compiler.target.system == crate::target::System::Windows { gnu: false })
+        .then(|| kept.with_extension("lib"));
+        let is_there = kept.exists() && for_linker.as_ref().is_none_or(|file| file.exists());
         if !is_there {
-            let made = cache.temporary("program");
-            let mut command = compiler.command();
-            command
-                .args(objects.iter().map(|o| &o.path))
-                .args(compiler.link_to(&made))
-                .args(&args);
-            let done = output(&mut command)?;
+            let mut made = cache.temporary("program");
+            // Windows writes the name under which a library is linked into it, and into the file for its linker.
+            let own = cache.temporary("exports");
+            let done = match self.options.library {
+                Some(Linked::Static) => self.archive(compiler, cache, objects, rust, &made)?,
+                _ if is_shared => {
+                    std::fs::create_dir_all(&own).map_err(|e| Error::file(&own, &e))?;
+                    made = own.join(self.program.file_name().unwrap_or_default());
+                    self.share(compiler, &own, &made, &mut args)?;
+                    output(&mut link_command(compiler, objects, &made, &args))?
+                }
+                _ => output(&mut link_command(compiler, objects, &made, &args))?,
+            };
+            if done.is_fine {
+                if let Some(file) = &for_linker {
+                    cache::take(&made.with_extension("lib"), file)?;
+                }
+                cache::take(&made, &kept)?;
+            }
+            _ = std::fs::remove_file(&made);
+            _ = std::fs::remove_dir_all(&own);
             if !done.is_fine {
-                _ = std::fs::remove_file(&made);
                 return Err(Error::Link { message: done.text });
             }
-            cache::take(&made, &kept)?;
         }
         cache::touch(&kept);
         if let Some(folder) = self.program.parent() {
@@ -332,8 +379,22 @@ impl Build<'_> {
         // A program that is running can't be written to, but it can be replaced.
         _ = std::fs::remove_file(self.program);
         std::fs::copy(&kept, self.program).map_err(|e| Error::file(self.program, &e))?;
+        if let Some(file) = for_linker {
+            cache::touch(&file);
+            let to = self.program.with_extension("lib");
+            std::fs::copy(&file, &to).map_err(|e| Error::file(&to, &e))?;
+        }
         Ok(!is_there)
     }
+}
+
+fn link_command(compiler: &Compiler, objects: &[Object], made: &Path, args: &[String]) -> Command {
+    let mut command = compiler.command();
+    command
+        .args(objects.iter().map(|o| &o.path))
+        .args(compiler.link_to(made))
+        .args(args);
+    command
 }
 
 /// What a command said.

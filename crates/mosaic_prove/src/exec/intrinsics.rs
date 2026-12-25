@@ -16,11 +16,20 @@ use crate::value::{List, Value};
 
 type Changed = (Value, Option<Value>);
 
+/// A list of so many equal items at most is made for each number of them. So a number with zeros in front of it is exact.
+const MOST_FILLED: i64 = 8;
+
+/// Up to so many colors, or pairs of them, are looked at one by one.
+const MOST_COLORS: usize = 64;
+
 impl Machine<'_> {
     /// Calls an intrinsic. Also gives the last value of the first argument, if that changes.
     pub(super) fn intrinsic(&mut self, name: &str, func: &Func, args: Vec<Value>) -> Changed {
         let name = intrinsics::normalized(name);
         if let Some(value) = self.on_constants(&name, &args) {
+            return (value, None);
+        }
+        if let Some(value) = self.on_few_colors(&name, &args) {
             return (value, None);
         }
         if let Some(result) = self.on_collections(&name, func, &args) {
@@ -51,6 +60,47 @@ impl Machine<'_> {
         let ty = func.locals[mosaic_ir::LocalId(func.captures)].ty;
         let changed = func.inout_self.then(|| self.any(&what, ty));
         (value, changed)
+    }
+
+    /// The number that a function of colors gives for each of a few colors, such as those of the cases of an enum.
+    fn on_few_colors(&mut self, name: &str, args: &[Value]) -> Option<Value> {
+        if !name.starts_with("color.") {
+            return None;
+        }
+        let mut all = vec![(Formula::TRUE, Vec::new())];
+        for arg in args {
+            let Value::Num(number) = self.settle(arg) else {
+                return None;
+            };
+            let choices = self.g.cx.choices(&number)?;
+            if all.len() * choices.len() > MOST_COLORS {
+                return None;
+            }
+            let mut next = Vec::new();
+            for (when, before) in &all {
+                for (this, value) in &choices {
+                    let when = when.clone() & this;
+                    if !is_false(&when) {
+                        let mut args = before.clone();
+                        args.push(Value::Num(value.clone().into()));
+                        next.push((when, args));
+                    }
+                }
+            }
+            all = next;
+        }
+        // One of them always holds, so nothing has to be said about the last one.
+        let mut result: Option<Term> = None;
+        for (when, args) in all.iter().rev() {
+            let Value::Num(value) = self.on_constants(name, args)? else {
+                return None;
+            };
+            result = Some(match result {
+                Some(others) => self.g.cx.ite(when, value, others),
+                None => value,
+            });
+        }
+        result.map(Value::Num)
     }
 
     /// Text, colors and numbers that are known.
@@ -427,6 +477,11 @@ impl Machine<'_> {
                     }
                     _ => {
                         let count = self.g.cx.positive(count);
+                        let most = self.g.cx.range(&count).hi;
+                        let most = most.and_then(|most| most.floor().to_i64());
+                        if let Some(most) = most.filter(|most| (0..=MOST_FILLED).contains(most)) {
+                            return Some((self.few_alike(&args[1], &count, most), None));
+                        }
                         (self.some_items(&Value::Void, func.ret, count), None)
                     }
                 }
@@ -480,6 +535,15 @@ impl Machine<'_> {
                 (Value::Str(text), None)
             }
             _ => return None,
+        })
+    }
+
+    /// The same item `count` times, which is `most` times at most.
+    fn few_alike(&mut self, item: &Value, count: &Term, most: i64) -> Value {
+        let list = |count: i64| Value::list(vec![item.clone(); count as usize]);
+        (0..most).rev().fold(list(most), |more, fewer| {
+            let here = self.g.cx.eq(count, &fewer.into());
+            self.join(&here, list(fewer), more)
         })
     }
 

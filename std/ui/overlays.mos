@@ -6,8 +6,11 @@
 ///
 /// `Button(on click => save()) { "Save" Tooltip("Saves to this device") }`
 export component Tooltip {
+  /// A few words. Say the same with a `label`, because screen readers don't get this.
   property text: Words
-  property keys: string = ""
+  /// A shortcut for the same thing, such as `Shortcut("c")`.
+  property keys: Shortcut? = none
+  consume system
   Layer(
     anchor: .above_center,
     hover_only: true,
@@ -29,23 +32,41 @@ export component Tooltip {
       text_align: .start,
       shadow: shadow.md,
     ) {
-      Text(text)
-      if keys != "" { Text(keys, color: color.surface.faded(70%)) }
+      Text(text, max_lines: 8, overflow: .ellipsis)
+      if let shown = keys {
+        Text(shown.label(), overflow: .ellipsis, color: color.surface.faded(70%))
+      }
     }
   }
 }
 
+/// What a panel of this height keeps free around it in a window, because layers go up to its edges. Above and below only if it can get
+/// there: otherwise it belongs close to its button.
+func free_around(height: px, room: px) -> Insets {
+  let most = room - control.height - 2 * space.sm
+  return Insets(
+    top: if height > most { space.sm } else { 0px },
+    end: space.sm,
+    bottom: if height > room / 2 - control.height { space.sm } else { 0px },
+    start: 0px,
+  )
+}
+
 /// Anything attached to the view it is written in. Show it with `if`.
 export component Popover {
+  /// What stands in it, from top to bottom.
   property children: View
+  /// Escape, or a press beside it. Make the condition of the `if` false here, or it stays.
   event close()
+  /// Height of the panel.
+  state height = 0px
   Layer(
     role: .dialog,
     anchor: .below,
     gap: space.xs,
     width: .hug,
-    max_width: 400px,
-    pad_end: space.sm,
+    max_width: min(400px, window.width - space.sm),
+    pad: free_around(height, room: window.height),
     transform_origin: .top_start,
     enter: Transition(opacity: 0%, scale: 0.97),
     exit: .fade,
@@ -57,6 +78,7 @@ export component Popover {
       border: color.line,
       radius: radius.lg,
       shadow: shadow.lg,
+      on resize(size) => height = size.height,
     ) {
       // A layer takes over how texts look where it is written, such as in a `Primary` button.
       Column(
@@ -72,6 +94,21 @@ export component Popover {
       }
     }
   }
+}
+
+component HighPopover {
+  Box(pad_top: space.section) {
+    Popover(on close {}) {
+      for i in 1..100 { Box(height: 20px, role: .group, label: "Line $i") }
+    }
+  }
+}
+
+test "a popover that is as high as the window is in the middle of it" {
+  let view = render HighPopover()
+  view.resize(width: 800px, height: 600px)
+  // Behind the free space are a line and the padding.
+  expect view.find(.group, "Line 1").bounds.y == 8px + 1px + 16px
 }
 
 /// What a menu knows of one of its entries.
@@ -104,8 +141,13 @@ context menu: MenuHost = MenuHost()
 /// Commands attached to the view it is written in: `MenuItem`s, with a `MenuLine` between groups. Show it with `if`, or use
 /// `MenuButton`. For fields and other controls there is `Popover`.
 export component Menu {
+  /// What all of it is about, for screen readers.
   property label: Words = "Menu"
+  /// From here on it scrolls. Without it, it is as high as its entries, if the window has room for them.
+  property max_height: px = .unlimited
+  /// `MenuItem`s, and `MenuLine`s between groups of them.
   property children: View
+  /// Something was chosen, or Escape or a press beside it. Make the condition of the `if` false here, or it stays.
   event close()
   consume clock, focus
   state entries: List<MenuEntry> = []
@@ -113,6 +155,16 @@ export component Menu {
   state is_by_pointer = false
   state typed = ""
   state typed_at = Instant(0.0)
+  /// Height of all entries.
+  state length = 0px
+  computed room = min(max_height, window.height - 2 * space.sm)
+  /// Half an entry at the end shows that there are more.
+  computed highest = if length + 2px > room {
+    let fits = max(((room - space.xs) / control.entry - 0.5).floor(), 1)
+    space.xs + (float(fits) + 0.5) * control.entry
+  } else {
+    room
+  }
 
   /// Goes to the next entry that begins with what was typed.
   func seek(letter: string) {
@@ -137,8 +189,9 @@ export component Menu {
     anchor: .below,
     gap: space.xs,
     width: .hug,
-    max_width: 400px,
-    pad_end: space.sm,
+    // A menu that has room on neither side of its button lies over it.
+    max_width: min(400px, window.width - space.sm),
+    pad: free_around(min(length + 2px, highest), room: window.height),
     modal: true,
     focus_group: .vertical,
     transform_origin: .top_start,
@@ -147,8 +200,7 @@ export component Menu {
     on dismiss => close(),
   ) {
     Scroll(
-      // Half an entry at the end shows that there are more.
-      max_height: min(space.xs + 12.5 * control.entry, window.height - 2 * space.sm),
+      max_height: highest,
       background: color.surface_raised,
       border: color.line,
       radius: radius.lg,
@@ -160,12 +212,15 @@ export component Menu {
         label: label,
         pad: space.xs,
         min_width: 200px,
+        // As in a `Popover`: the text of a button is in the middle.
+        text_align: .start,
         // It has the keyboard until somebody goes to an entry, and shows that by being there.
         focusable: true,
         autofocus: true,
         tab_index: -1,
         when focus_visible { set focus_ring = .clear },
         on hover(inside) => if !inside { focus.to("menu") },
+        on resize(size) => length = size.height,
         on key(k) {
           is_by_pointer = false
           if k.named is .tab {
@@ -198,17 +253,23 @@ export component Menu {
 
 /// A command in a `Menu`.
 export component MenuItem {
+  /// What it does, beginning with a verb.
   property text: Words
+  /// Before the words.
   property icon: IconData? = none
-  /// Its shortcut, such as "⌘C". Handling the shortcut is up to the app.
-  property keys: string = ""
+  /// Its shortcut, such as `Shortcut("c")`. Handling the shortcut is up to the app.
+  property keys: Shortcut? = none
+  /// A few more words at the end, such as how many there are. They stand in front of the shortcut.
+  property detail: Words = ""
   /// Destroys something.
   property danger: bool = false
   /// For what can be switched on and off, or is one of several to choose from. `none` for everything else.
   property checked: bool? = none
+  /// Shown, but it can't be chosen now.
   property disabled: bool = false
+  /// It was chosen. The menu gets `close` before.
   event click()
-  consume menu, focus
+  consume menu, focus, system
   Row(
     id: "entry",
     role: .menu_item,
@@ -259,8 +320,11 @@ export component MenuItem {
     }
     Text(text, overflow: .ellipsis)
     Spacer()
-    if keys != "" {
-      Text(keys, pad_start: space.sm, font: font.caption, color: color.text_muted, hidden: true)
+    if detail != "" {
+      Text(detail, pad_start: space.sm, font: font.caption, color: color.text_muted)
+    }
+    if let shown = keys {
+      Text(shown.label(), pad_start: space.sm, font: font.caption, color: color.text_muted, hidden: true)
     }
     if menu.has_checks {
       Box(size: control.icon) {
@@ -268,6 +332,48 @@ export component MenuItem {
       }
     }
   }
+}
+
+component LongMenu {
+  property highest: px = .unlimited
+  property count: int = 16
+  Column(height: 100%, justify: .end) {
+    Box(height: control.height) {
+      Menu(id: "layer", max_height: highest, on close {}) {
+        for i in 1..count { MenuItem("Entry $i", on click {}) }
+      }
+    }
+  }
+}
+
+test "a menu is as high as its entries if there is room" {
+  let view = render LongMenu()
+  view.resize(width: 800px, height: 800px)
+  let last = view.find(.menu_item, "Entry 16").bounds
+  let menu = view.by_id("layer").bounds
+  expect last.y >= menu.y && last.y + last.height <= menu.y + menu.height
+  view.resize(width: 800px, height: 300px)
+  expect view.by_id("layer").bounds.height <= 300px
+  view.press(.end)
+  expect view.find(.menu_item, "Entry 16").focused
+  expect view.find(.menu_item, "Entry 16").bounds.y < 300px
+}
+
+test "a menu isn't higher than its `max_height`" {
+  let view = render LongMenu(highest: 200px, count: 40)
+  view.resize(width: 800px, height: 800px)
+  expect view.by_id("layer").bounds.height <= 200px
+  view.press(.end)
+  expect view.find(.menu_item, "Entry 40").focused
+}
+
+test "a menu that is as high as the window doesn't touch its edges" {
+  let view = render LongMenu(count: 40)
+  view.resize(width: 800px, height: 800px)
+  expect view.find(.menu_item, "Entry 1").bounds.y > 8px
+  view.press(.end)
+  let last = view.find(.menu_item, "Entry 40").bounds
+  expect last.y + last.height < 792px
 }
 
 /// A line between groups of a `Menu`.
@@ -281,6 +387,7 @@ export component MenuLine {
 export component MenuButton {
   /// What it says. With `shows`, only assistive technology says it.
   property label: Words
+  /// Before the words.
   property icon: IconData? = none
   /// Shows only the icon, for toolbars and rows.
   property hide_label: bool = false
@@ -292,6 +399,7 @@ export component MenuButton {
   property icon_size: px = control.icon
   /// As in a `Button`. `use Small` and `use Large` set it.
   property room: px = space.lg
+  /// What is in the menu: `MenuItem`s, and `MenuLine`s between groups of them.
   property children: View
   state open = false
   state width = 0px
@@ -354,13 +462,16 @@ export component MenuButton {
 /// }
 /// ```
 export component Dialog {
+  /// What it is about, or the question.
   property title: Words
+  /// What stands between the title and the buttons.
   property children: View
   /// Buttons at the end, the main one last. A way to cancel is added before them. Several go into a `Row`, or into a function that returns
   /// them, and then they stand below each other where the window is too narrow. Without any, there is a cross beside the title.
   property actions: View? = none
   /// The words on the button that closes it.
   property cancel: Words = "Cancel"
+  /// It was cancelled, with the button, the cross, Escape or a press beside it. Make the condition of the `if` false here.
   event close()
 
   Layer(
@@ -502,13 +613,16 @@ layout Endings(gap: px) {
 /// It is 420px wide, or as wide as you say with `width`, and leaves some of the window free. Between its children is `space.lg`, and they
 /// scroll while the title and the buttons stay.
 export component Sheet {
+  /// What it is about.
   property title: Words
+  /// What stands below the title.
   property children: View
   /// `.window_end`, `.window_start` or `.window_bottom`. Unless it is given, a sheet comes from the end, and from below where the window is
   /// too narrow for something beside it.
   property edge: Anchor? = none
   /// Buttons at the end, the main one last.
   property actions: View? = none
+  /// The cross, Escape or a press beside it. Make the condition of the `if` false here.
   event close()
 
   computed at: Anchor = edge ?? if window.width < 600px { .window_bottom } else { .window_end }
@@ -548,13 +662,17 @@ export component Sheet {
 
 /// A short message about something that just happened.
 export struct Toast {
+  /// Its number. `toasts.close(id)` takes it away.
   id: int
   /// One with the same key takes its place.
   key: string = ""
+  /// What happened, in one sentence.
   text: Words
+  /// Whether that is good or bad.
   tone: Tone = .neutral
   /// A button that undoes it or leads further.
   action: Words = ""
+  /// What the button does.
   run: () -> void = () => {}
 
   /// It stays for longer than a moment, so there is a cross.
@@ -563,7 +681,9 @@ export struct Toast {
 
 /// Shows messages from anywhere: `toasts.show("Saved")`. The app needs one `Toasts()` view.
 export service toasts {
+  /// The messages, the oldest first. `Toasts` shows the last four.
   state shown: List<Toast> = []
+  /// The number that the next message gets.
   state next_id = 1
   /// Somebody is at them, so none goes away.
   state held = false
@@ -594,6 +714,7 @@ export service toasts {
   }
   /// Keeps all messages until it is called with `false`.
   func hold(on: bool) { held = on }
+  /// Takes a message away after some time. `show` calls it.
   async func expire(id: int, after: Duration) {
     await clock.sleep(after)
     while held { await clock.sleep(1s) }

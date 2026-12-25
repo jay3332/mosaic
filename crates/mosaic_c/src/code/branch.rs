@@ -444,25 +444,36 @@ impl<'c, 'p> Fun<'c, 'p> {
                 other(f);
             }
         };
-        let same_level = ended.flag.is_none();
-        let ((), other) = if same_level {
+        let ((), other) = if ended.flag.is_none() {
             self.aside(write_else)
         } else {
             self.inside(write_else)
         };
+        if let Some(flag) = ended.flag {
+            // `body` is also left when one of the later tests fails. What only the end of `then` has to drop comes behind it.
+            let mut branches = [(Aside::default(), ended.alive), (other, self.alive())];
+            self.join(start.len(), &mut branches);
+            let [(end, _), (other, _)] = branches;
+            self.braces(&format!("if ({})", cond.text), &body);
+            match (end.is_empty(), other.is_empty()) {
+                (true, true) => {}
+                (true, false) => self.braces(&format!("if (!{flag})"), &other),
+                (false, _) => {
+                    self.braces(&format!("if ({flag})"), &end);
+                    if !other.is_empty() {
+                        self.braces("else", &other);
+                    }
+                }
+            }
+            self.leave();
+            return;
+        }
         let mut branches = [(body, ended.alive), (other, self.alive())];
         self.join(start.len(), &mut branches);
         let [(body, _), (mut other, _)] = branches;
-        if let Some(flag) = ended.flag {
-            self.braces(&format!("if ({})", cond.text), &body);
+        if body.is_empty() {
             if !other.is_empty() {
-                self.braces(&format!("if (!{flag})"), &other);
-            }
-        } else if body.is_empty() {
-            if !other.is_empty() {
-                if same_level {
-                    other.text = indent(&other.text);
-                }
+                other.text = indent(&other.text);
                 let not = self.not(&cond);
                 self.braces(&format!("if ({})", not.text), &other);
             } else if cond.fx.is_active() {
@@ -470,30 +481,28 @@ impl<'c, 'p> Fun<'c, 'p> {
             }
         } else {
             self.braces(&format!("if ({})", cond.text), &body);
-            self.write_else(other, same_level);
+            self.write_else(other);
         }
         self.leave();
     }
 
     /// `else { … }`, or `else if` when there is nothing else in it.
-    fn write_else(&mut self, mut other: Aside, same_level: bool) {
+    fn write_else(&mut self, mut other: Aside) {
         if other.is_empty() {
             return;
         }
-        if same_level {
-            if is_one_if(&other.text, self.indent) {
-                let space = "  ".repeat(self.indent);
-                let at = other.text.find(&format!("{space}if (")).unwrap_or(0);
-                let (marks, rest) = other.text.split_at(at);
-                self.out.push_str(marks);
-                self.out.push_str(&space);
-                self.out.push_str("else ");
-                self.out.push_str(&rest[space.len()..]);
-                self.fx = self.fx.and(other.fx);
-                return;
-            }
-            other.text = indent(&other.text);
+        if is_one_if(&other.text, self.indent) {
+            let space = "  ".repeat(self.indent);
+            let at = other.text.find(&format!("{space}if (")).unwrap_or(0);
+            let (marks, rest) = other.text.split_at(at);
+            self.out.push_str(marks);
+            self.out.push_str(&space);
+            self.out.push_str("else ");
+            self.out.push_str(&rest[space.len()..]);
+            self.fx = self.fx.and(other.fx);
+            return;
         }
+        other.text = indent(&other.text);
         self.braces("else", &other);
     }
 

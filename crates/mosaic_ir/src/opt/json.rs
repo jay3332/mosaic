@@ -1,12 +1,16 @@
-//! `json.encode` on known values, as chapter 4 of the specification describes it.
+//! `json.encode` and `json.decode` on known values, as chapter 4 of the specification describes them.
 //!
 //! The interpreter does the same with its own values.
+
+mod read;
 
 use std::fmt::Write;
 
 use super::value::Value;
 use crate::const_intrinsics::{color_hex, float_to_string, float32_to_string};
+use crate::json::JsonForms;
 use crate::{Program, Ty, TyId};
+pub(super) use read::decode;
 
 /// How deep lists and objects can be nested.
 pub(super) const DEEPEST: usize = 1000;
@@ -35,6 +39,7 @@ pub(super) fn encode(
 ) -> Result<String, Failure> {
     let mut writer = Writer {
         program,
+        forms: JsonForms::of(program),
         out: String::new(),
         depth: 0,
         pretty,
@@ -47,6 +52,7 @@ pub(super) fn encode(
 
 struct Writer<'p> {
     program: &'p Program,
+    forms: JsonForms,
     out: String,
     depth: usize,
     pretty: bool,
@@ -73,6 +79,9 @@ impl Writer<'_> {
             (Ty::Char, Value::Char(value)) => self.string(value.encode_utf8(&mut [0; 4])),
             (Ty::Str, Value::Str(value)) => self.string(value),
             (Ty::Color, Value::Color(value)) => self.string(&color_hex(*value)),
+            (Ty::Enum(id, _), Value::Variant(case, parts)) if parts.is_empty() => {
+                self.string(self.program.enums[*id].cases[*case as usize].name.as_str())
+            }
             _ => return self.nested(ty, value),
         }
         Ok(())
@@ -95,7 +104,10 @@ impl Writer<'_> {
             }
             (Ty::Struct(id, _), Value::Parts(parts)) => {
                 let fields = program.structs[*id].fields.iter().zip(parts.iter());
-                let fields = fields.filter(|(_, value)| !matches!(value, Value::None));
+                let forms = self.forms;
+                let fields = fields.filter(|(field, value)| {
+                    !matches!(value, Value::None) || !forms.leaves_out_none(program, field)
+                });
                 self.entries('{', '}', fields, |this, (field, value)| {
                     this.key(field.name.as_str());
                     this.value(field.ty, value)
@@ -103,10 +115,6 @@ impl Writer<'_> {
             }
             (Ty::Enum(id, _), Value::Variant(case, payload)) => {
                 let case = &program.enums[*id].cases[*case as usize];
-                if case.payload.is_empty() {
-                    self.string(case.name.as_str());
-                    return Ok(());
-                }
                 self.entries('{', '}', std::iter::once(()), |this, ()| {
                     this.key(case.name.as_str());
                     if let ([(None, ty)], [value]) = (&*case.payload, payload.as_slice()) {

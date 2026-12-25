@@ -66,7 +66,7 @@ Under `Orchard`, `color.surface` has the hue 140, though only `Base` says how it
 
 The name of a theme is a value of the type `Theme`. For a theme $T$, `T.dark` is a theme that extends $T$ and sets only `look.dark = true`. `T.light` does the same with `false`.
 
-A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second, and is `theme.dark` without it. The dark one is in force while the system or the user asks for dark colors.
+A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second, and is `theme.dark` without it, or `theme` itself if that or a theme that it extends says `look.dark`: `look { dark = false }` is a theme that is always light. The dark one is in force while the system or the user asks for dark colors.
 The value `dark`, in conditions and expressions, is `look.dark` of the theme in force.
 
 === The theme of a part <style-parts>
@@ -106,7 +106,7 @@ A theme that the program uses must have readable colors. The following pairs are
   table.header[Color in front][Color behind][At least],
   [`on_`$x$], [$x$], [4.5],
   [`text`, and each `text_`$x$], [`surface`, and each `surface_`$x$], [4.5],
-  [`line_strong`], [`surface`, and each `surface_`$x$], [3],
+  [`line_strong` and `focus`], [`surface`, and each `surface_`$x$], [3],
 )
 
 The contrast of two colors is defined as in WCAG 2.2. For a color with the channels $r$, $g$ and $b$ from 0 to 255, the luminance is
@@ -131,7 +131,7 @@ A #term[template] is a named list of settings for one component. `template Prima
 - A required property counts as given only if it is an argument of the call. A template can't replace that.
 
 #error-rule("template.unknown")[`use` names no template for the component or for `View`, and no gesture.]
-#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`, or its value doesn't fit.]
+#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or it names `theme`. A value that doesn't fit is a `type.mismatch`.]
 #error-rule("template.cycle")[A template uses itself, directly or through others.]
 #error-rule("template.duplicate")[A module declares two templates with the same name for the same component.]
 
@@ -157,7 +157,7 @@ $c$ is a pure expression of the type `bool`. These names mean something in it th
 All of these are about the built-in view that the rule ends up on. For something in a `Layer`, "in it" ends at the layer.
 They can be combined with `&&`, `||`, `!` and parentheses, among themselves and with other expressions of the type `bool`, but not used in any other way.
 
-`dark`, `reduced_motion`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction of the window. They can be used in conditions and in every other expression of a component.
+`dark`, `reduced_motion`, `direction`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. `direction` is a `TextDirection`, the writing direction of the window (#sec("layout-extents")). They can be used in conditions and in every other expression of a component.
 
 *Names.* In a rule in arguments, names mean the same as in the arguments around it: `self` is the component where the rule is written. In a template for $C$, `self` and the names of properties are those of $C$.
 A name is looked up in this order: a parameter, `let` or bound name, then a property or other member, then the names in the table. So a component with a property `selected` uses that one.
@@ -219,7 +219,7 @@ In words: outer before inner, arguments before templates, later before earlier, 
   table.header[Name][Stronger ones],
   [`size`], [`width`, `height`],
   [`pad`], [`pad_x` and `pad_y`, and before those `pad_start`, `pad_end`, `pad_top`, `pad_bottom`],
-  [`border`], [`border_top`, `border_end`, `border_bottom`, `border_start`],
+  [`border`], [`border_x` and `border_y`, and before those `border_start`, `border_end`, `border_top`, `border_bottom`],
 )
 
 Between two sources the order above counts, not how specific a name is: `pad` in a call wins over `pad_top` of the root view. A `pad` or `radius` gives a value to all four edges or corners.
@@ -259,5 +259,6 @@ The rule is about arguments and `set`s for `background`, `color`, `border` and i
 - An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
 - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
 - `raw e` has the value of `e`. The whole expression is then left alone. `raw` in front of something that isn't a literal value is allowed.
+- In an `if`, `match` or block that is the whole argument or value of a `set`, `raw` can also stand in front of the value of a branch, and of a branch in that one. Only that value is then left alone, so in `pad: if wide { raw 7px } else { 3px }` the `3px` is pointed out.
 
 `.clear`, `.off`, `0px`, and sizes such as `width: 320px` need no `raw`. Values in a theme don't either, because this is where they belong.

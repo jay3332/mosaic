@@ -2,16 +2,22 @@
 
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, Outcome, Why};
-use mosaic_ir::{Expr, FuncId, GlobalId, Ty, TyId, TypeTable};
+use mosaic_ir::{Expr, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable};
 
 use crate::checker::{Checker, GlobalState, Mention};
 use crate::decl::Owner;
-use crate::effects::{Effect, EffectKind, does_what};
-use crate::hash::Map;
+use crate::effects::{Does, Effect, EffectKind, does_what};
+use crate::hash::{Map, Set};
 
 /// How much work computing one constant can be, in calls and rounds of loops. A build does as much, so that a constant that stops is
 /// always reported here.
 pub(crate) const STEPS: u64 = MOST_WORK;
+
+/// Why a constant can't use a token.
+pub(crate) const CONSTANT: &str = "a constant has its value before there is a theme";
+
+/// Why the code of a service can't use one.
+pub(crate) const SERVICE: &str = "a service belongs to no place on the screen, so it has no theme";
 
 /// A constant value for a refinement type, whose condition couldn't be proved.
 pub(crate) struct PendingProof {
@@ -51,6 +57,7 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+        self.const_funcs();
         self.circles();
         self.evaluate();
         self.count_samples();
@@ -59,7 +66,7 @@ impl<'a> Checker<'a> {
     /// Whether something isn't allowed in constants although it is no effect.
     fn prints_or_reads(&self, effect: &Effect) -> bool {
         match effect.kind {
-            EffectKind::Print | EffectKind::Read(_) => true,
+            EffectKind::Print | EffectKind::Read(_) | EffectKind::Token(_) => true,
             EffectKind::Call(func) | EffectKind::Closure(func) => {
                 let does = self.does[func.0 as usize];
                 does.prints || does.reads
@@ -73,18 +80,29 @@ impl<'a> Checker<'a> {
             EffectKind::Call(func) | EffectKind::Closure(func) => {
                 self.does[func.0 as usize].effects
             }
-            EffectKind::Print | EffectKind::Read(_) | EffectKind::Local => false,
+            EffectKind::Print
+            | EffectKind::Read(_)
+            | EffectKind::Token(_)
+            | EffectKind::Local
+            | EffectKind::Refused => false,
             _ => true,
         }
     }
 
     pub fn constant_effects(&mut self, effects: &[Effect], of: &str) {
+        if effects.iter().any(|e| e.kind == EffectKind::Refused) {
+            return;
+        }
         let bad = effects
             .iter()
             .find(|e| self.has_effect(e) || self.prints_or_reads(e));
         let Some(effect) = bad else {
             return;
         };
+        if let Some(diagnostic) = self.token_through(effect, &self.does, CONSTANT) {
+            self.report(diagnostic);
+            return;
+        }
         let message = match effect.kind {
             EffectKind::Call(func) => {
                 let name = self.func_name(func);
@@ -115,6 +133,44 @@ impl<'a> Checker<'a> {
         }
         diagnostic = diagnostic.note("constants are evaluated while compiling");
         self.report(diagnostic);
+    }
+
+    /// Reports that a function uses a token, directly or through others, where there is no theme.
+    pub fn token_through(&self, effect: &Effect, does: &[Does], why: &str) -> Option<Diagnostic> {
+        let (EffectKind::Call(func) | EffectKind::Closure(func)) = effect.kind else {
+            return None;
+        };
+        let does = does[func.0 as usize];
+        if !does.reads || does.effects || does.prints {
+            return None;
+        }
+        let (token, at) = self.token_in(func, &mut Set::default())?;
+        let token = self.program.tokens[token].name;
+        let message = match effect.kind {
+            EffectKind::Call(_) => {
+                let name = self.func_name(func);
+                format!("`{name}` uses the token `{token}`, and {why}")
+            }
+            _ => format!("this uses the token `{token}`, and {why}"),
+        };
+        Some(
+            Diagnostic::error("token.no_theme", effect.span, message)
+                .label(at, "the token is used here")
+                .note("components, templates and functions that they call can use tokens"),
+        )
+    }
+
+    /// The first token that a function uses, and where.
+    fn token_in(&self, func: FuncId, seen: &mut Set<FuncId>) -> Option<(TokenId, Span)> {
+        if !seen.insert(func) {
+            return None;
+        }
+        let effects = &self.funcs[func].effects;
+        effects.iter().find_map(|effect| match effect.kind {
+            EffectKind::Token(token) => Some((token, effect.span)),
+            EffectKind::Call(next) | EffectKind::Closure(next) => self.token_in(next, seen),
+            _ => None,
+        })
     }
 
     fn default_is_pure(&mut self, effects: &[Effect]) {
@@ -155,7 +211,7 @@ impl<'a> Checker<'a> {
         ));
     }
 
-    fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
+    pub fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
         /// A generic type that contains itself with ever larger types never ends. That is reported elsewhere.
         const MOST: usize = 1000;
         if bad.is_some() || seen.contains(&ty) || seen.len() >= MOST {
@@ -342,6 +398,17 @@ impl<'a> Checker<'a> {
 
     /// A constant that can't be computed. `places` lead from where it stops to the constant.
     pub fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
+        self.cannot_compute(&format!("the constant `{name}`"), value, places, why)
+    }
+
+    /// The same for anything that is computed while the program is checked: `what` is its name in the message.
+    pub fn cannot_compute(
+        &self,
+        what: &str,
+        value: Span,
+        places: &[Span],
+        why: &Why,
+    ) -> Diagnostic {
         let inside =
             |s: &&Span| s.file == value.file && value.start <= s.start && s.end <= value.end;
         let at = places.iter().find(inside).copied().unwrap_or(value);
@@ -355,7 +422,7 @@ impl<'a> Checker<'a> {
         let mut diagnostic = Diagnostic::error(
             "const.stops",
             at,
-            format!("the constant `{name}` can't be computed, because {why}"),
+            format!("{what} can't be computed, because {why}"),
         );
         let outside = places.iter().find(|s| !self.project.is_std(s.file));
         if let Some(outside) = outside.filter(|s| !inside(s)) {

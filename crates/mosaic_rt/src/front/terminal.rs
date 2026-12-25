@@ -20,6 +20,8 @@ struct Program {
     app: &'static abi::App,
     is_open: bool,
     turns: Turns,
+    /// When the scene wants its next frame.
+    next_frame: Option<f64>,
     /// Operations that wait for the clipboard, and those requests that are for a text field.
     pastes: Vec<(RequestId, Option<ops::Ticket>)>,
     appearance: Appearance,
@@ -30,7 +32,7 @@ fn appearance_of(cx: &Shell) -> Appearance {
     Appearance {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
-        right_to_left: turns::is_rtl(&now.language),
+        right_to_left: turns::is_rtl(),
     }
 }
 
@@ -56,18 +58,19 @@ impl Program {
         if self.turns.have_passed() {
             cx.request_frame();
         }
-        match turns::wake_at() {
+        // There is only one time to wake up at, so it is the first of both.
+        let next = turns::wake_at().into_iter().chain(self.next_frame);
+        match next.reduce(f64::min) {
             // The frame does it.
             Some(time) if time <= cx.now() => cx.request_frame(),
-            Some(time) => cx.wake_at(Some(time)),
-            None => {}
+            next => cx.wake_at(next),
         }
     }
 
     fn fulfill(&mut self, cx: &mut Shell, wish: Wish) {
         match wish {
-            Wish::Title(title) => cx.set_title(&title),
-            Wish::Close => self.close(cx),
+            Wish::Title(_, title) => cx.set_title(&title),
+            Wish::Close(_) => self.close(cx),
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
@@ -97,7 +100,7 @@ impl Program {
             turns::end();
             // What the end of the program still wants, such as text for the clipboard.
             for wish in services::wishes() {
-                if !matches!(wish, Wish::Close) {
+                if !matches!(wish, Wish::Close(_)) {
                     self.fulfill(cx, wish);
                 }
             }
@@ -119,7 +122,8 @@ impl App for Program {
             Event::Input(size @ Input::Resize { .. }) if !self.is_open => {
                 self.appearance = appearance_of(cx);
                 self.is_open = true;
-                turns::open(0, Scene::new(cx.fonts()), size, self.appearance);
+                turns::open(Scene::new(cx.fonts()), size, self.appearance);
+                super::places::show();
                 cx.request_frame();
                 true
             }
@@ -152,7 +156,10 @@ impl App for Program {
             screen.set_surface(surface);
             target.show(scene, &frame);
         });
-        cx.follow(&frame, time);
+        self.next_frame = frame.next.filter(|next| *next > time);
+        if self.next_frame != frame.next {
+            cx.request_frame();
+        }
         self.after(cx);
     }
 
@@ -208,6 +215,7 @@ pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
         app,
         is_open: false,
         turns: Turns::new(),
+        next_frame: None,
         pastes: Vec::new(),
         appearance: Appearance::default(),
     };

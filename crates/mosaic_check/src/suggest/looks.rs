@@ -54,6 +54,12 @@ const VALUES: &[Look] = &[
     ("numeric", &["number"]),
     ("tel", &["phone"]),
     ("textbox", &["text_field"]),
+    ("input", &["text_field"]),
+    ("text_input", &["text_field"]),
+    ("select", &["combo_box"]),
+    ("dropdown", &["combo_box"]),
+    ("list_item", &["option"]),
+    ("spinner", &["progress"]),
     ("searchbox", &["search_field"]),
     ("toggle", &["switch"]),
     ("radio_button", &["radio"]),
@@ -137,6 +143,32 @@ const TOKENS: &[Look] = &[
     ("spring", &["settle"]),
 ];
 
+/// What designs call the groups of tokens.
+const GROUPS: &[(&str, &[&str])] = &[
+    ("colour", &["color"]),
+    ("colours", &["color"]),
+    ("colors", &["color"]),
+    ("palette", &["color"]),
+    ("spacing", &["space"]),
+    ("spaces", &["space"]),
+    ("padding", &["space"]),
+    ("gap", &["space"]),
+    ("typography", &["font"]),
+    ("text", &["font"]),
+    ("type", &["font"]),
+    ("fonts", &["font"]),
+    ("font_size", &["font"]),
+    ("radii", &["radius"]),
+    ("rounded", &["radius"]),
+    ("corners", &["radius"]),
+    ("border_radius", &["radius"]),
+    ("shadows", &["shadow"]),
+    ("elevation", &["shadow"]),
+    ("animation", &["motion"]),
+    ("transition", &["motion"]),
+    ("duration", &["motion"]),
+];
+
 fn find(all: &'static [Look], name: &str, known: impl Fn(&str) -> bool) -> Option<&'static str> {
     let (_, meant) = all.iter().find(|(other, _)| same_words(other, name))?;
     meant
@@ -153,6 +185,26 @@ pub fn look_value(name: &str, known: impl Fn(&str) -> bool) -> Option<&'static s
 /// What a token is called here, if the group has it.
 pub fn look_token(name: &str, known: impl Fn(&str) -> bool) -> Option<&'static str> {
     find(TOKENS, name, known)
+}
+
+/// What a group of tokens is called here.
+pub fn look_group(name: &str, known: impl Fn(&str) -> bool) -> Option<&'static str> {
+    find(GROUPS, name, known)
+}
+
+/// The number for `.bold` and the other names of weights.
+pub fn font_weight(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "thin" => "100",
+        "light" => "300",
+        "regular" | "normal" => "400",
+        "medium" => "500",
+        "semibold" | "semiBold" | "semi_bold" => "600",
+        "bold" => "700",
+        "heavy" | "extrabold" | "extraBold" => "800",
+        "black" => "900",
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

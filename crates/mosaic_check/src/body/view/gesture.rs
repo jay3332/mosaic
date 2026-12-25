@@ -91,6 +91,7 @@ impl<'a> Body<'_, 'a> {
     fn attached(&mut self, id: OtherId, one: &'a ast::Use, whole: Span) -> Option<CompUse> {
         let sig = self.c.view_sig(id)?;
         let comp = sig.comp()?;
+        self.c.uses_comp(comp);
         let name = span_of(&one.name);
         let args = one.args.as_deref();
         let given = Given {
@@ -123,6 +124,7 @@ impl<'a> Body<'_, 'a> {
         let handlers = self.handlers(&call, &bounds);
         self.must_have(&call, false);
         self.unhandled(&call, &handlers);
+        self.c.uses_comp(comp);
         Some(CompUse {
             comp,
             type_args: Vec::new(),

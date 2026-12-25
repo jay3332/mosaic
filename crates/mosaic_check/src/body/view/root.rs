@@ -1,6 +1,6 @@
 //! The root view of a component, which takes the size, the look and the events that are given to the component.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -69,7 +69,7 @@ impl<'a> Checker<'a> {
             body.c.comps[comp].is_broken = true;
         } else {
             let mut calls = Vec::new();
-            let found = body.mark_block(BlockId(0), &Rc::new(meaning), &mut calls);
+            let found = body.mark_block(BlockId(0), &Arc::new(meaning), &mut calls);
             if !(found && is_right) {
                 body.c.comps[comp].is_broken = true;
             }
@@ -88,7 +88,7 @@ impl<'a> Checker<'a> {
         let mut body = self.comp_body(comp, module);
         let reported = body.c.diagnostics.len();
         let count = body.c.program.comps[comp].blocks[BlockId(0)].views.len();
-        let found = count == 1 && body.mark_block(BlockId(0), &Rc::default(), &mut Vec::new());
+        let found = count == 1 && body.mark_block(BlockId(0), &Arc::default(), &mut Vec::new());
         // The place that needs one says so.
         self.diagnostics.truncate(reported);
         self.comps[comp].has_root = Some(found);
@@ -169,7 +169,13 @@ impl<'a> Body<'_, 'a> {
             }
             [one] => self.count_inside(one),
             [first, .., last] => {
-                self.several_roots(first.span, views[1].span, last.span);
+                let all = first.span.to(last.span);
+                self.several_roots(
+                    first.span,
+                    views[1].span,
+                    all,
+                    self.are_together(stmts, all),
+                );
                 false
             }
         }
@@ -229,14 +235,31 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn several_roots(&mut self, first: Span, second: Span, last: Span) {
+    /// Whether there is nothing but views in a part of a component, and no `state` or `watch` that can't go into a container.
+    fn are_together(&self, stmts: &[&'a ast::Stmt], all: Span) -> bool {
+        let text = |start, end| self.c.text(Span::new(all.file, start, end));
+        let mut end = all.start;
+        stmts
+            .iter()
+            .filter(|s| all.start <= s.span.start && s.span.end <= all.end)
+            .all(|stmt| {
+                let mut between = text(end, stmt.span.start).split(['\n', ';']).map(str::trim);
+                end = stmt.span.end;
+                between.all(|line| line.is_empty() || line.starts_with("//"))
+            })
+    }
+
+    fn several_roots(&mut self, first: Span, second: Span, all: Span, are_together: bool) {
         let diagnostic = Diagnostic::error(
             "component.root",
             second,
             "a component has one root view, and this is another one",
         )
         .label(first, "the first one is here");
-        let diagnostic = self.in_column(diagnostic, first.to(last), "Column");
+        let diagnostic = match are_together {
+            true => self.in_column(diagnostic, all, "Column"),
+            false => diagnostic.note("a `Column`, `Row` or `Box` around them makes them one"),
+        };
         self.report(diagnostic);
     }
 
@@ -267,7 +290,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Marks the root of a block, and gives it what the component says about its meaning. Whether there is one is only
     /// known for functions now.
-    fn mark_block(&mut self, id: BlockId, meaning: &Rc<Sheet>, calls: &mut Vec<FuncId>) -> bool {
+    fn mark_block(&mut self, id: BlockId, meaning: &Arc<Sheet>, calls: &mut Vec<FuncId>) -> bool {
         let (comp, _) = self.here();
         let views = std::mem::take(&mut self.c.program.comps[comp].blocks[id].views);
         let mut out = Vec::with_capacity(views.len());
@@ -283,7 +306,7 @@ impl<'a> Body<'_, 'a> {
         &mut self,
         id: BlockId,
         mut view: View,
-        meaning: &Rc<Sheet>,
+        meaning: &Arc<Sheet>,
         calls: &mut Vec<FuncId>,
         out: &mut Vec<View>,
     ) -> bool {
@@ -390,7 +413,7 @@ impl<'a> Body<'_, 'a> {
         func: FuncId,
         value: &Code,
         values: &[Expr],
-        meaning: &Rc<Sheet>,
+        meaning: &Arc<Sheet>,
         calls: &mut Vec<FuncId>,
         out: &mut Vec<View>,
     ) -> bool {

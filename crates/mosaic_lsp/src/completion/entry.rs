@@ -69,6 +69,8 @@ pub struct Entry {
     pub insert: String,
     /// The lower, the earlier.
     pub rank: i32,
+    /// It has a name in the place, but hardly anybody wants it there. It comes last, however well it fits what is typed.
+    pub is_unlikely: bool,
     /// Its documentation comes from here, when somebody looks at it.
     pub definition: Option<DefinitionId>,
     /// Documentation that is there already, as Markdown.
@@ -90,6 +92,7 @@ impl Entry {
             kind,
             detail: String::new(),
             rank,
+            is_unlikely: false,
             definition: None,
             docs: None,
             color: None,

@@ -3,20 +3,20 @@
 
 mod library;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::{error, fmt};
 
-use mosaic_base::{Diagnostic, SourceMap, Symbol};
-use mosaic_ir::{CompId, Optimize, Program, mono, opt};
+use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
+use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, ThemeId, Window, mono, opt};
 
 pub use library::{Front, Library};
 
-use crate::context::Options;
-use crate::driver::{self, Build, Built};
+use crate::context::{Linked, Options};
+use crate::driver::{self, Build, Built, Links};
 use crate::file::File;
 use crate::target::System;
 use crate::views::Roots;
-use crate::{Output, Problem, generate_program};
+use crate::{Exports, Output, Problem, generate_program};
 
 /// The script of a page that runs a program for the web: `await start(canvas, fetch("app.wasm"))`.
 pub const PAGE: &str = include_str!("../../../mosaic_rt/web/mosaic.js");
@@ -26,21 +26,19 @@ pub const PAGE: &str = include_str!("../../../mosaic_rt/web/mosaic.js");
 pub struct Whole<'a> {
     /// Where it runs, and what is important for it.
     pub options: &'a Options,
-    /// The path of the component that the window shows, such as `counter.Counter`. Without it a program shows the windows of its `app`, or the
-    /// component called `App`.
+    /// The path of the component that the window shows, such as `counter.Counter`. Without it a program shows the windows of its `app`, which
+    /// `mosaic_check::start` gives to those without one.
     pub component: Option<Symbol>,
     /// Where it can be seen.
     pub fronts: &'a [Front],
     /// Where the library with the windows comes from.
     pub library: Library<'a>,
-    /// More C files, such as `sources` of `[link.x]` in `mosaic.toml`.
+    /// More C files.
     pub extra: &'a [File],
     /// More arguments for the linker.
     pub link: &'a [String],
-    /// Folders with headers of C libraries.
-    pub include: &'a [PathBuf],
-    /// Folders with C libraries.
-    pub folders: &'a [PathBuf],
+    /// Where C libraries are: `[link.x]` in `mosaic.toml`.
+    pub links: &'a Links,
     /// Where compiled files are kept, for all programs of a person.
     pub cache: &'a Path,
     /// The program that is made.
@@ -56,6 +54,13 @@ pub enum Error {
     Problems(Vec<Problem>),
     /// Nothing says what the window shows.
     NothingToShow,
+    /// The component that the window shows needs something that nobody gives.
+    NeedsValue {
+        /// The component.
+        component: Symbol,
+        /// The property.
+        property: Symbol,
+    },
     /// The library with the windows can't be built.
     Library {
         /// What was run.
@@ -79,8 +84,12 @@ impl fmt::Display for Error {
                 Ok(())
             }
             Self::NothingToShow => {
-                f.write_str("the program has no `app` and no component called `App`, so there is nothing that a window could show")
+                f.write_str("the program has no `app` and no such component, so there is nothing that a window could show")
             }
+            Self::NeedsValue {
+                component,
+                property,
+            } => write!(f, "`{component}` needs a value for `{property}`"),
             Self::Library { command, message } => {
                 write!(f, "`{command}` didn't work:\n{message}")
             }
@@ -103,7 +112,15 @@ impl From<driver::Error> for Error {
 ///
 /// When the compiler or the library isn't there, or the program has something that can't be translated.
 pub fn build(program: Program, sources: &SourceMap, whole: &Whole) -> Result<Built, Error> {
-    let output = translate(program, sources, whole.options, whole.component)?;
+    let system = whole.options.target.system.name();
+    let platform = match whole.fronts {
+        [Front::Window] => Some(system),
+        [Front::Terminal] => Some("terminal"),
+        // It turns out when it runs, or a test compares it with something else.
+        _ => None,
+    };
+    let platform = platform.map(Symbol::new);
+    let output = translate_for(program, sources, whole.options, whole.component, platform)?;
     link(&output, whole)
 }
 
@@ -118,12 +135,39 @@ pub fn translate(
     options: &Options,
     component: Option<Symbol>,
 ) -> Result<Output, Error> {
-    let (program, main) = ready(program, options, component)?;
-    let mut roots = Roots::app_of(&program);
-    roots.main = main.or(roots.main);
-    if roots.main.is_none() && program.app.is_none() {
+    translate_for(program, sources, options, component, None)
+}
+
+/// The same for one platform, if it is known: then what only others need is left out.
+fn translate_for(
+    program: Program,
+    sources: &SourceMap,
+    options: &Options,
+    component: Option<Symbol>,
+    platform: Option<Symbol>,
+) -> Result<Output, Error> {
+    let mut program = program;
+    if options.tests {
+        return translate_tests(program, sources, options);
+    }
+    if let Some(path) = component {
+        let mut comps = program.comps.iter_enumerated();
+        let (comp, shown) = comps
+            .find(|(_, comp)| comp.path == path)
+            .ok_or(Error::NothingToShow)?;
+        if let Some(prop) = shown.props.iter().find(|p| p.default.is_none()) {
+            return Err(Error::NeedsValue {
+                component: shown.name,
+                property: shown.cells[prop.cell].name,
+            });
+        }
+        program.app = Some(app_of(&program, comp));
+    }
+    if program.app.is_none() {
         return Err(Error::NothingToShow);
     }
+    let program = ready(program, options, platform)?;
+    let roots = Roots::app_of(&program);
     let output = generate_program(&program, sources, options, roots);
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
@@ -131,28 +175,201 @@ pub fn translate(
     Ok(output)
 }
 
-/// Leaves what the program uses, improves it, and finds the component.
-fn ready(
-    program: Program,
+/// The C of a program that runs the `test` blocks: each one in a process of its own, or only one of them with `--run` and its number.
+fn translate_tests(
+    mut program: Program,
+    sources: &SourceMap,
     options: &Options,
-    component: Option<Symbol>,
-) -> Result<(Program, Option<CompId>), Error> {
-    let kept = mono::MonoOptions {
-        roots: component.into_iter().collect(),
-        ..mono::MonoOptions::default()
+) -> Result<Output, Error> {
+    // Tests open their own windows, and get only what they give themselves. The themes and the routes are those of the program.
+    let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
+    app.windows.clear();
+    app.provides.clear();
+    program.app = Some(app);
+    let only = mono::MonoOptions {
+        tests: true,
+        ..mono::MonoOptions::app()
     };
-    let program = mono::mono_with(program, &kept).map_err(Error::Program)?;
-    let level = if options.develop {
+    let program = mono::mono_with(program, &only).map_err(Error::Program)?;
+    let mut program = opt::opt(program, &level(options));
+    let tests = crate::testing::prepare(&mut program);
+    let output = generate_program(&program, sources, options, Roots::tests_of(tests));
+    if !output.problems.is_empty() {
+        return Err(Error::Problems(output.problems));
+    }
+    Ok(output)
+}
+
+/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays.
+pub fn app_of(program: &Program, comp: CompId) -> App {
+    let shown = &program.comps[comp];
+    let windows = vec![Window {
+        name: shown.name,
+        titles: Vec::new(),
+        comp,
+        args: Vec::new(),
+    }];
+    if let Some(app) = &program.app {
+        return App {
+            windows,
+            ..app.clone()
+        };
+    }
+    App {
+        name: shown.name,
+        id: shown.path.to_string(),
+        title: shown.name.to_string(),
+        windows,
+        span: shown.span,
+        ..usual_app(program)
+    }
+}
+
+/// An app without windows, with the usual themes.
+fn usual_app(program: &Program) -> App {
+    let named = |name: &str| {
+        let mut themes = program.themes.iter_enumerated();
+        themes
+            .find(|(_, theme)| theme.name == name)
+            .map(|(id, _)| id)
+    };
+    let theme = named("Base").unwrap_or(ThemeId(0));
+    App {
+        name: Symbol::new("app"),
+        id: "app".to_owned(),
+        title: "app".to_owned(),
+        titles: Vec::new(),
+        version: String::new(),
+        icon: None,
+        targets: Vec::new(),
+        theme,
+        dark_theme: named("BaseDark").unwrap_or(theme),
+        terminal_theme: named("TerminalTheme").unwrap_or(theme),
+        terminal_dark_theme: named("TerminalThemeDark").unwrap_or(theme),
+        fidelity: Fidelity::default(),
+        optimize: Optimize::default(),
+        windows: Vec::new(),
+        routes: Vec::new(),
+        provides: Vec::new(),
+        span: Span::default(),
+    }
+}
+
+/// The C of a library with these components and functions of a program that the checker has accepted, and its header.
+///
+/// # Errors
+///
+/// When the program has something that can't be translated, or an export has something that C has nothing like.
+pub fn translate_library(
+    program: Program,
+    sources: &SourceMap,
+    options: &Options,
+    exports: &Exports,
+) -> Result<Output, Error> {
+    if let Some(wrong) = exports.same_names(&program) {
+        return Err(Error::Program(Box::new(wrong)));
+    }
+    let mut program = program;
+    // The theme and the services are those of the program. Whoever has an instance is what is around it.
+    let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
+    app.windows.clear();
+    app.routes.clear();
+    program.app = Some(app);
+    crate::exports::keep(&mut program, &exports.funcs);
+    let paths: Vec<Symbol> = exports
+        .comps
+        .iter()
+        .map(|comp| program.comps[*comp].path)
+        .collect();
+    let only = mono::MonoOptions {
+        tests: true,
+        roots: paths.clone(),
+        ..mono::MonoOptions::app()
+    };
+    let program = mono::mono_with(program, &only).map_err(Error::Program)?;
+    let mut program = opt::opt(program, &level(options));
+    let find = |path: &Symbol| {
+        program
+            .comps
+            .iter_enumerated()
+            .find(|(_, comp)| comp.path == *path)
+    };
+    let comps = paths.iter().filter_map(find).map(|(id, _)| id).collect();
+    let exports = Exports {
+        name: exports.name.clone(),
+        comps,
+        funcs: crate::exports::take(&mut program),
+        has_windows: exports.has_windows,
+    };
+    let output = generate_program(&program, sources, options, Roots::library_of(exports));
+    if let Some(wrong) = output
+        .header
+        .as_ref()
+        .and_then(|header| header.wrong.first())
+    {
+        return Err(Error::Program(Box::new(wrong.clone())));
+    }
+    if !output.problems.is_empty() {
+        return Err(Error::Problems(output.problems));
+    }
+    Ok(output)
+}
+
+/// Builds a library for programs in C and everything that can call C. [`Options::library`] says of which kind, and [`Whole::program`] where it goes. The
+/// header stands beside it, with the name of the library.
+///
+/// # Errors
+///
+/// As [`translate_library`] and [`link`].
+pub fn build_library(
+    program: Program,
+    sources: &SourceMap,
+    whole: &Whole,
+    exports: &Exports,
+) -> Result<Built, Error> {
+    let exports = Exports {
+        has_windows: whole.fronts.contains(&Front::Window),
+        ..exports.clone()
+    };
+    let output = translate_library(program, sources, whole.options, &exports)?;
+    let built = link(&output, whole)?;
+    if let Some(header) = &output.header {
+        let path = whole.program.with_file_name(format!("{}.h", header.name));
+        let needs = library::needs(whole.options.target.system).join(" ");
+        let text = match whole.options.library {
+            Some(Linked::Static) => {
+                format!(
+                    "// A program that has it inside is linked with this too: {needs}\n{}",
+                    header.text
+                )
+            }
+            _ => header.text.clone(),
+        };
+        std::fs::write(&path, text).map_err(|e| driver::Error::file(&path, &e))?;
+    }
+    Ok(built)
+}
+
+/// Leaves what the program uses, and improves it.
+fn ready(program: Program, options: &Options, platform: Option<Symbol>) -> Result<Program, Error> {
+    // Who doesn't say the platform compares programs, and may look at everything that is exported.
+    let only = match platform {
+        Some(_) => mono::MonoOptions {
+            target: platform,
+            ..mono::MonoOptions::app()
+        },
+        None => mono::MonoOptions::default(),
+    };
+    let program = mono::mono_with(program, &only).map_err(Error::Program)?;
+    Ok(opt::opt(program, &level(options)))
+}
+
+fn level(options: &Options) -> opt::OptOptions {
+    if options.develop {
         opt::OptOptions::default()
     } else {
         opt::OptOptions::release(options.optimize)
-    };
-    let program = opt::opt(program, &level);
-    let main = component.and_then(|path| {
-        let mut comps = program.comps.iter_enumerated();
-        comps.find(|(_, comp)| comp.path == path).map(|(id, _)| id)
-    });
-    Ok((program, main))
+    }
 }
 
 /// Compiles the C and links it with the library.
@@ -166,9 +383,7 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
         _ if whole.options.develop => Optimize::Balanced,
         level => level,
     };
-    let library = whole
-        .library
-        .get(target, level, whole.fronts, whole.cache)?;
+    let library = (whole.library).get(target, level, whole.fronts, whole.options, whole.cache)?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
     link.extend(
@@ -185,8 +400,7 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
         output,
         extra: whole.extra,
         link: &link,
-        include: whole.include,
-        folders: whole.folders,
+        links: whole.links,
         cache: whole.cache,
         program: whole.program,
     };

@@ -1,71 +1,275 @@
 //! Dividing space, going through things, and taking files.
 
+/// What stays as it is when a [SplitPane] gets larger or smaller.
+export enum SplitKeep {
+  /// The first part keeps its size, such as a list beside what is chosen in it. The second one gets the rest.
+  case first
+  /// The second part keeps its size, such as messages below a text. The first one gets the rest.
+  case second
+  /// Each keeps its share.
+  case share
+}
+
 /// Two parts with a line between them that can be dragged. What is too large for a part is cut off at its edge, so put a `Scroll` into it.
 /// A phone has no room for two parts side by side: show one of them there, or use `.vertical`.
 export component SplitPane {
+  /// At the start of the row, or at the top. It keeps its size when the window gets another one.
   property first: View
+  /// At the end of the row, or at the bottom. It gets the rest.
   property second: View
   /// `.horizontal` puts them side by side.
   property axis: Axis = .horizontal
-  /// Size of the first part. A double click on the line goes back to it.
-  property size: px = 280px
-  /// The first part is never smaller, and never leaves less than this to the second.
+  /// Whose size stays when the window changes. `size`, `greatest` and `change` are about this part, and with `.share` about the first one.
+  property keep: SplitKeep = .first
+  /// Left out, it is 280px, and with `.share` half of the room. A double click on the line goes back to it.
+  property size: px? = none
+  /// Neither part gets smaller than this by dragging.
   property least: px = 120px
-  property greatest: px = 720px
-  /// The person let go of the line.
+  property greatest: px = if keep is .share { .unlimited } else { 720px }
+  /// The line was moved, and let go. A key and a double click move it, too.
   event change?(size: px)
-  state now = size
-  state before = size
+  state now = size ?? 280px
+  /// Of the first part.
+  state share: float? = none
+  state before = 0px
+  /// Without a border around both parts. Nobody knows it before the first layout.
+  state inner: Size? = none
   computed across = axis is .horizontal
-  computed limit = max(least, min(greatest, if across { self.width } else { self.height } - least - 1px))
+  /// For both parts.
+  computed room = inner.map(all => max(if across { all.width } else { all.height } - 1px, 0px))
+  computed limit = max(least, min(greatest, (room ?? .unlimited) - least))
+  computed kept = (if keep is .share { room.map(all => all * (share ?? 0.5)) ?? now } else { now })
+    .rounded()
+    .clamp(least, limit)
+  /// Where the line is.
+  computed at = if keep is .second { beside(kept) } else { kept }
 
-  func resize(to: px) { now = to.rounded().clamp(least, limit) }
+  /// What is left beside a part of this size.
+  func beside(part: px) -> px = max((room ?? 0px) - part, 0px)
 
-  PaneParts(size: now.clamp(least, limit), across: across, width: .fill, height: .fill) {
-    Box(clip: true) { first }
-    PaneLine(
-      axis: axis,
-      value: now.clamp(least, limit),
+  func share_of(part: px) -> float? {
+    let all = room ?? 0px
+    return if all > 0px { part / all } else { none }
+  }
+
+  func move(to: px) {
+    set_size(if keep is .second { beside(to) } else { to })
+  }
+
+  func set_size(to: px) {
+    now = to.rounded().clamp(least, limit)
+    share = share_of(now)
+  }
+
+  func start_over() {
+    if size == none && keep is .share {
+      share = 0.5
+    } else {
+      set_size(size ?? 280px)
+    }
+  }
+
+  func measured(all: Size) {
+    inner = all
+    if share == none {
+      share = if let start = size { share_of(start) } else { 0.5 }
+    }
+  }
+
+  // Without `min_height` it would be as high as the longest of what is in it, and nothing in it would scroll.
+  Box(width: .fill, height: .fill, min_height: least) {
+    PaneParts(
+      kept: kept,
+      keep: keep,
       least: least,
-      greatest: limit,
-      on start => before = now.clamp(least, limit),
-      on move(by) => resize(before + by),
-      on step(by) => resize(now.clamp(least, limit) + by),
-      on again => resize(size),
-      on done => change(now),
-    )
-    Box(clip: true) { second }
+      across: across,
+      width: .fill,
+      height: .fill,
+      on resize(all) => measured(all),
+    ) {
+      Box(clip: true) { first }
+      PaneLine(
+        axis: axis,
+        value: at,
+        least: if keep is .second { beside(limit) } else { least },
+        greatest: if keep is .second { beside(least) } else { limit },
+        on start => before = at,
+        on move(by) => move(before + by),
+        on step(by) => move(at + by),
+        on again => start_over(),
+        on done => change(kept),
+      )
+      Box(clip: true) { second }
+    }
   }
 }
 
+component TwoParts {
+  property keep: SplitKeep
+  property size: px? = none
+  property axis: Axis = .horizontal
+  event change(size: px)
+  SplitPane(
+    keep: keep,
+    size: size,
+    axis: axis,
+    width: .fill,
+    height: .fill,
+    first: Box(id: "first", width: 100%, height: 100%),
+    second: Box(id: "second", width: 100%, height: 100%),
+    on change(size) => change(size),
+  )
+}
+
+test "a split pane keeps the size of its first part, of its second one, or their share" {
+  let first = render TwoParts(keep: .first, size: 200px)
+  let second = render TwoParts(keep: .second, size: 200px)
+  let share = render TwoParts(keep: .share)
+  let given = render TwoParts(keep: .share, size: 200px)
+  for view in [first, second, share] { view.resize(width: 801px, height: 400px) }
+  expect first.by_id("first").bounds.width == 200px && first.by_id("second").bounds.width == 600px
+  expect second.by_id("first").bounds.width == 600px && second.by_id("second").bounds.width == 200px
+  expect share.by_id("first").bounds.width == 400px && share.by_id("second").bounds.width == 400px
+  for view in [first, second, share] { view.resize(width: 601px, height: 400px) }
+  expect first.by_id("first").bounds.width == 200px && first.by_id("second").bounds.width == 400px
+  expect second.by_id("first").bounds.width == 400px && second.by_id("second").bounds.width == 200px
+  expect share.by_id("first").bounds.width == 300px && share.by_id("second").bounds.width == 300px
+  // It has begun in a window of 1280px.
+  given.resize(width: 2559px, height: 400px)
+  expect given.by_id("first").bounds.width == 400px
+}
+
+test "dragging the line of a split pane changes what it keeps" {
+  let first = render TwoParts(keep: .first, size: 200px)
+  let second = render TwoParts(keep: .second, size: 200px, axis: .vertical)
+  let share = render TwoParts(keep: .share)
+  for view in [first, second, share] { view.resize(width: 801px, height: 601px) }
+  first.find(.separator).drag(by: Point(50px, 0px))
+  second.find(.separator).drag(by: Point(0px, 50px))
+  share.find(.separator).drag(by: Point(-200px, 0px))
+  expect first.events == [.change(250px)]
+  expect second.events == [.change(150px)]
+  expect share.events == [.change(200px)]
+  share.resize(width: 401px, height: 601px)
+  expect share.by_id("first").bounds.width == 120px
+  share.resize(width: 1001px, height: 601px)
+  expect share.by_id("first").bounds.width == 250px
+}
+
+test "the arrow keys move the line of a split pane to where they point" {
+  for direction in TextDirection.cases {
+    let view = render TwoParts(keep: .first, size: 200px) with { direction }
+    view.resize(width: 801px, height: 400px)
+    let line = view.find(.separator)
+    line.focus()
+    let before = line.bounds.x
+    view.press(.right)
+    expect line.bounds.x > before
+    view.press(.left)
+    view.press(.left)
+    expect line.bounds.x < before
+  }
+}
+
+test "a split pane goes back to its size, and no part gets too small" {
+  let view = render TwoParts(keep: .second, size: 200px)
+  view.resize(width: 801px, height: 400px)
+  view.find(.separator).focus()
+  view.press(.right)
+  expect view.by_id("second").bounds.width == 184px
+  view.press(.end)
+  expect view.by_id("second").bounds.width == 120px
+  view.press(.home)
+  expect view.by_id("second").bounds.width == 680px
+  view.find(.separator).double_click()
+  expect view.by_id("second").bounds.width == 200px
+}
+
+component Turning {
+  state axis: Axis = .horizontal
+  Box(width: 100%, height: 100%) {
+    TwoParts(keep: .second, size: 200px, axis: axis, on change {})
+    Button(align_self: .top_start, on click => axis = .vertical) { "Turn" }
+  }
+}
+
+test "a split pane that is turned leaves enough room to both parts" {
+  let view = render Turning()
+  view.resize(width: 801px, height: 301px)
+  view.find(.button, "Turn").click()
+  expect view.by_id("first").bounds.height == 120px
+}
+
+component LongParts {
+  property axis: Axis = .horizontal
+  Column(height: 100%) {
+    Box(height: 50px)
+    SplitPane(
+      id: "pane",
+      axis: axis,
+      first: Scroll(id: "first") {
+        for i in 1..100 { Text("$i") }
+      },
+      second: Text("Second"),
+    )
+  }
+}
+
+test "a split pane isn't higher than its room, so what is in it can scroll" {
+  let view = render LongParts()
+  view.resize(width: 801px, height: 400px)
+  expect view.by_id("pane").bounds.height == 350px
+  expect view.by_id("first").bounds.height == 350px
+}
+
+test "the line of a split pane stays inside where there is no room for both parts" {
+  let view = render TwoParts(keep: .first)
+  view.resize(width: 100px, height: 400px)
+  let line = view.find(.separator).bounds
+  expect line.x + line.width / 2 <= 100px
+}
+
 /// The line takes 1px, and lies in the middle of a wider part that can be grabbed.
-layout PaneParts(size: px, across: bool) {
+layout PaneParts(kept: px, keep: SplitKeep, least: px, across: bool) {
   func arrange(children: Children, limits: Limits) -> Size {
     let (first, second) = (children[0], children[2])
     let grip = 11px
-    // Without a limit, such as in a `Scroll`, it is as large as what is in it.
+
+    // Without a limit, such as in a `Scroll`, there is room for all that is in it.
+    let whole = (first: px, second: px) =>
+      1px
+      + match keep {
+        case first => kept + max(second, least)
+        case second => max(first, least) + kept
+        case share => 2 * max(max(first, second), least)
+      }
+    // The line stays inside where there is no room for `least`.
+    let line_in = (whole: px) =>
+      (if keep is .second { whole - 1px - kept } else { kept }).clamp(0px, max(whole - 1px, 0px))
     let width = if limits.width != px.unlimited {
       limits.width
     } else if across {
-      size + 1px + second.natural_width
+      whole(first.natural_width, second.natural_width)
     } else {
       max(first.natural_width, second.natural_width)
     }
     let height = if limits.height != px.unlimited {
       limits.height
     } else if across {
-      max(first.measure(width: size).height, second.measure(width: max(width - size - 1px, 0px)).height)
+      let line = line_in(width)
+      max(first.measure(width: line).height, second.measure(width: max(width - line - 1px, 0px)).height)
     } else {
-      size + 1px + second.measure(width: width).height
+      whole(first.measure(width: width).height, second.measure(width: width).height)
     }
+    let line = line_in(if across { width } else { height })
     if across {
-      first.place(x: 0px, y: 0px, width: size, height: height)
-      children[1].place(x: size - (grip - 1px) / 2, y: 0px, width: grip, height: height)
-      second.place(x: size + 1px, y: 0px, width: max(width - size - 1px, 0px), height: height)
+      first.place(x: 0px, y: 0px, width: line, height: height)
+      children[1].place(x: line - (grip - 1px) / 2, y: 0px, width: grip, height: height)
+      second.place(x: line + 1px, y: 0px, width: max(width - line - 1px, 0px), height: height)
     } else {
-      first.place(x: 0px, y: 0px, width: width, height: size)
-      children[1].place(x: 0px, y: size - (grip - 1px) / 2, width: width, height: grip)
-      second.place(x: 0px, y: size + 1px, width: width, height: max(height - size - 1px, 0px))
+      first.place(x: 0px, y: 0px, width: width, height: line)
+      children[1].place(x: 0px, y: line - (grip - 1px) / 2, width: width, height: grip)
+      second.place(x: 0px, y: line + 1px, width: width, height: max(height - line - 1px, 0px))
     }
     return Size(width, height)
   }
@@ -117,9 +321,9 @@ component PaneLine {
       done()
     },
     on key(k) {
-      if k.is(.left) || k.is(.up) {
+      if k.leads_back(direction) || k.is(.up) {
         step(-16px)
-      } else if k.is(.right) || k.is(.down) {
+      } else if k.leads_on(direction) || k.is(.down) {
         step(16px)
       } else if k.is(.home) {
         step(least - value)
@@ -147,152 +351,17 @@ component PaneLine {
   }
 }
 
-/// Something with things inside it, for a `Tree`.
-export struct TreeItem {
-  id: string
-  title: Words
-  icon: IconData? = none
-  children: List<TreeItem> = []
-}
-
-/// An item that is visible in a tree, and where it stands.
-struct TreeRow {
-  item: TreeItem
-  /// Of the item it is in. The outermost have none.
-  parent: string
-  level: int
-}
-
-/// Things inside things, such as folders and files. A press opens and closes what has something inside. The arrow does so without choosing it.
-export component Tree {
-  property label: Words
-  property items: List<TreeItem>
-  property selected: string = ""
-  /// Ids of the items that are open at first.
-  property open: Set<string> = []
-  event select(id: string)
-  consume focus
-  state opened = open
-  /// The one with the keyboard focus.
-  state at = ""
-  computed rows: List<TreeRow> = visible(items, "", level: 1)
-  /// Without anything to open, titles begin at the edge.
-  computed has_folders = items.any(i => !i.children.is_empty)
-
-  func visible(items: List<TreeItem>, parent: string, level: int) -> List<TreeRow> = items.flat_map(item => {
-    var out = [TreeRow(item, parent: parent, level: level)]
-    if opened.contains(item.id) {
-      out.append(visible(item.children, item.id, level: level + 1))
-    }
-    return out
-  })
-
-  Column(role: .tree, label: label, focus_group: .vertical, font: font.small) {
-    for row in rows key row.item.id {
-      let item = row.item
-      let chosen = selected == item.id
-      let is_folder = !item.children.is_empty
-      let is_open = opened.contains(item.id)
-      Row(
-        id: item.id,
-        role: .tree_item,
-        label: item.title,
-        level: row.level,
-        selected: chosen,
-        expanded: if is_folder { is_open } else { .unset },
-        height: control.entry,
-        pad_x: space.sm,
-        radius: radius.md,
-        cursor: .pointer,
-        background: if chosen { color.accent_soft } else { .clear },
-        color: if chosen { color.on_accent_soft } else { color.text },
-        when hovered && !disabled {
-          set background = if chosen { color.accent_soft.covered(color.hover) } else { color.hover }
-        },
-        when pressed && !disabled {
-          set background = if chosen { color.accent_soft.covered(color.press) } else { color.press }
-        },
-        // Rows touch each other, which leaves no room for a ring.
-        focus_ring: color.focus_edge,
-        when focus_visible { set shadow = shadow.focus },
-        when disabled { set opacity = 50%  set cursor = .not_allowed },
-        on focus => at = item.id,
-        on blur => at = "",
-        on click {
-          select(item.id)
-          if is_folder { opened.toggle(item.id) }
-        },
-        on key(k) {
-          if k.is(.right) && is_folder {
-            if is_open { focus.to(item.children[0].id) } else { opened.toggle(item.id) }
-          } else if k.is(.left) && is_open && is_folder {
-            opened.toggle(item.id)
-          } else if k.is(.left) && row.parent != "" {
-            focus.to(row.parent)
-          } else {
-            return false
-          }
-          return true
-        },
-      ) {
-        if has_folders {
-          // Below the middle of each arrow that it belongs to, but not across the ground of a chosen one.
-          for _ in 1..<row.level {
-            Box(width: 16px, height: .fill, align: .center) {
-              Box(
-                width: 1px,
-                height: .fill,
-                background: if chosen || at == item.id { .clear } else { color.line },
-              )
-            }
-          }
-          Box(width: 16px, height: .fill, align: .center) {
-            if is_folder {
-              Box(
-                size: control.target,
-                align: .center,
-                radius: radius.xs,
-                color: if chosen { color.on_accent_soft } else { color.text_muted },
-                // The arrow keys do the same in the row.
-                tab_index: -1,
-                hidden: true,
-                when hovered && !disabled { set background = color.hover },
-                on click => opened.toggle(item.id),
-              ) {
-                Icon(
-                  .chevron_right,
-                  size: 14px,
-                  rotate: if is_open { 90deg } else { 0deg },
-                  animate: motion.quick,
-                )
-              }
-            }
-          }
-        }
-        Row(fill: true, gap: space.sm, pad_start: if has_folders { space.xs } else { 0px }) {
-          if let mark = item.icon {
-            Icon(
-              mark,
-              size: control.icon,
-              color: if chosen { color.on_accent_soft } else { color.text_muted },
-            )
-          }
-          Text(item.title, fill: true, overflow: .ellipsis)
-        }
-      }
-    }
-  }
-}
-
 /// Goes through numbered pages. Where there is no room for the numbers, it says "160 of 1240".
 export component Pagination {
   /// The page shown, from 1.
   property page: int
+  /// How many pages there are.
   property count: int
+  /// Another page was chosen, from 1. `page: bind page` stores it.
   event change(page: int)
 
   PageRow(gap: space.xxs, role: .navigation, label: "Pages") {
-    IconButton(icon: .chevron_left, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
+    IconButton(icon: .chevron_back, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
     PageNumbers(page: page, shown: places(7), on change(n) => change(n))
     if count > 5 {
       PageNumbers(page: page, shown: places(5), on change(n) => change(n))
@@ -307,7 +376,7 @@ export component Pagination {
       ) { Text("$page of $count", overflow: .clip) }
     }
     IconButton(
-      icon: .chevron_right,
+      icon: .chevron_forward,
       label: "Next page",
       disabled: page >= count,
       on click => change(page + 1),
@@ -400,18 +469,74 @@ layout EqualCells(gap: px, count: int) {
 }
 
 /// Where someone is in a task of several steps. Where there is no room for all titles, only the one of the current step is shown.
+///
+/// With `numbered: true`, each step has its number, and a check when it is finished. They stand below each other where there is no room beside
+/// each other, so all titles can be read on a phone too. That is for a page of its own, and the plain ones for the top of a form.
 export component Steps {
+  /// One for each step, in order.
   property titles: List<Words>
   /// The step being done, from 0. The ones before it are finished.
   property current: int
+  property numbered: bool = false
+  /// Lets people go back: finished steps with numbers can be pressed, and send `select`.
+  property selectable: bool = false
+  event select?(step: int)
 
-  Column(gap: space.sm) {
+  if numbered { numbers() } else { bars() }
+
+  // The marks stand at the edge, and the ground behind a step that can be pressed goes beyond it.
+  func numbers() -> View = StepsFit(offset_x: -space.xs) {
+    Row(role: .list, label: "Steps") {
+      for (i, title) in titles.enumerated() {
+        if i > 0 {
+          Box(fill: true, min_width: space.xl, height: 2px, background: line(i), animate: motion.settle)
+        }
+        step(i, title, breaks: false)
+      }
+    }
+    Column(role: .list, label: "Steps", align: .start) {
+      for (i, title) in titles.enumerated() {
+        if i > 0 {
+          // Below the middle of the mark.
+          Box(
+            offset_x: space.xs + control.track / 2 - 1px,
+            width: 2px,
+            height: space.lg,
+            background: line(i),
+            animate: motion.settle,
+          )
+        }
+        step(i, title, breaks: true)
+      }
+    }
+  }
+
+  /// The line that leads to a step.
+  func line(i: int) -> Color = if i <= current { color.accent } else { color.line }
+
+  func step(i: int, title: Words, breaks: bool) -> View = NumberedStep(
+    role: .list_item,
+    label: "Step ${i + 1} of ${titles.count}: $title",
+    value_text: words(i),
+    number: i + 1,
+    title: title,
+    is_done: i < current,
+    is_now: i == current,
+    pressable: selectable && i < current,
+    breaks: breaks,
+    on press => select(i),
+  )
+
+  func words(i: int) -> Words =
+    if i < current { "Done" } else if i == current { "Current step" } else { "To do" }
+
+  func bars() -> View = Column(gap: space.sm) {
     Row(role: .list, label: "Steps", gap: space.xs) {
       for (i, title) in titles.enumerated() {
         Box(
           role: .list_item,
           label: "Step ${i + 1} of ${titles.count}: $title",
-          value_text: if i < current { "Done" } else if i == current { "Current step" } else { "To do" },
+          value_text: words(i),
           fill: true,
           height: 4px,
           radius: radius.xl,
@@ -439,6 +564,78 @@ export component Steps {
   }
 }
 
+/// The first child if there is room for it, and otherwise the second.
+layout StepsFit {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let across = limits.width == px.unlimited || children[0].natural_width <= limits.width
+    let shown = if across { children[0] } else { children[1] }
+    let width = if limits.width == px.unlimited { shown.natural_width } else { limits.width }
+    shown.place(x: 0px, y: 0px, width: width)
+    return Size(width, shown.height)
+  }
+}
+
+component NumberedStep {
+  property number: int
+  property title: Words
+  property is_done: bool
+  property is_now: bool
+  property pressable: bool
+  /// They stand below each other.
+  property breaks: bool
+  event press()
+  computed is_on = is_done || is_now
+
+  Box(align: .start) {
+    Row(
+      role: if pressable { .button } else { .generic },
+      label: if pressable { "Back to $title" } else { "" },
+      hidden: !pressable,
+      // What can't be pressed is no place for the keyboard.
+      disabled: !pressable,
+      gap: space.sm,
+      pad: space.xs,
+      pad_end: space.sm,
+      radius: radius.full,
+      cursor: if pressable { .pointer } else { .arrow },
+      when hovered && pressable { set background = color.hover },
+      when pressed && pressable { set background = color.press },
+      on click => press(),
+    ) {
+      Box(
+        size: control.track,
+        align: .center,
+        radius: radius.full,
+        background: if is_on { color.accent } else { color.surface_raised },
+        border: if is_on || !look.ruled { .off } else { Border(color.line_strong) },
+        shadow: if is_now {
+          Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.accent.faded(25%))])
+        } else {
+          .off
+        },
+        color: if is_on { color.on_accent } else { color.text_muted },
+        animate: motion.quick,
+      ) {
+        if is_done {
+          Icon(.check, size: 14px, stroke_width: 3.0)
+        } else {
+          Text(number.text(), font: font.caption.semibold.numeric)
+        }
+      }
+      // Below each other, words that are too long are broken.
+      Box(fill: breaks, min_width: 0px, align: .start) {
+        Text(
+          title,
+          overflow: if breaks { .ellipsis } else { .wrap },
+          max_lines: if breaks { 3 } else { 0 },
+          font: if is_now { font.label } else { font.small },
+          color: if is_on { color.text } else { color.text_muted },
+        )
+      }
+    }
+  }
+}
+
 /// All titles below their steps if each has enough room, and otherwise the last child alone.
 layout StepTitles(gap: px) {
   func arrange(children: Children, limits: Limits) -> Size {
@@ -456,14 +653,152 @@ layout StepTitles(gap: px) {
   }
 }
 
+/// How long it is until something: `Countdown(until: sale.ends)`, or `Countdown(from: 10min)` for a time that begins when it is first shown.
+/// For another size, keep the figures equally wide, or what stands beside it moves: `font: font.heading.numeric`.
+///
+/// With `tiles: true`, days, hours, minutes and seconds stand beside each other, for the opening of a shop or the start of a journey.
+///
+/// Assistive technology reads how much is left when somebody goes there, and by itself says only a few marks: an hour, ten minutes, one
+/// minute, the last ten seconds, and the end. For a timer that can be paused, keep the time that is left in a `state` of your own, and count
+/// it down with `clock`.
+export component Countdown {
+  /// What the time is for, for assistive technology: "The sale ends".
+  property label: Words = ""
+  property until: Instant? = none
+  /// Used if there is no `until`.
+  property from: Duration = 0s
+  property tiles: bool = false
+  /// The time is up. It also comes if it was up before this was shown.
+  event end?()
+  consume clock
+  state began = clock.now()
+  state now = clock.now()
+  state ready = false
+  /// What was said last.
+  state said = ""
+  computed goal = until ?? began.plus(from)
+  /// In whole seconds, and only 0 when it is over.
+  computed left: Duration = 1s * max((goal.since(now) / 1s).ceil(), 0)
+  computed run: Instant? = if ready { goal } else { none }
+  computed name = if label == "" { "" } else { "$label: " }
+
+  Column(align: .start, font: font.body.numeric) {
+    if tiles {
+      Row(role: .text, label: "$name${words_left(left)}", gap: space.sm) {
+        if left >= 24h { TimeTile(number: days(left), part: .day) }
+        if left >= 1h {
+          TimeTile(number: left.whole_seconds / 3600 % 24, part: .hour)
+        }
+        TimeTile(number: left.whole_seconds / 60 % 60, part: .minute)
+        TimeTile(number: left.whole_seconds % 60, part: .second)
+      }
+    } else {
+      Text(figures_left(left), label: "$name${words_left(left)}")
+    }
+    // Only heard.
+    Text(said, live: .polite, height: 0px, clip: true, opacity: 0%)
+  }
+
+  mount { ready = true }
+
+  watch run {
+    if run == none { return }
+    now = clock.now()
+    while left > 0s {
+      let before = left
+      await clock.until(goal.plus(1s - left))
+      now = clock.now()
+      if left > 0s && time_marks.any(m => before > m && left <= m) { said = "$name${words_left(left)}" }
+    }
+    said = "${name}The time is up"
+    end()
+  }
+}
+
+/// What is left is said at these.
+const time_marks: List<Duration> = [24h, 1h, 30min, 10min, 5min, 1min, 30s, 10s]
+
+func days(time: Duration) -> int = time.whole_seconds / 86_400
+
+enum TimePart {
+  case day
+  case hour
+  case minute
+  case second
+
+  /// Whole texts, because other languages have more forms than one and many.
+  func counted(number: int) -> Words = match self {
+    case day => if number == 1 { "1 day" } else { "${number.text()} days" }
+    case hour => if number == 1 { "1 hour" } else { "${number.text()} hours" }
+    case minute => if number == 1 { "1 minute" } else { "${number.text()} minutes" }
+    case second => if number == 1 { "1 second" } else { "${number.text()} seconds" }
+  }
+
+  /// Below a number that stands by itself.
+  func below(number: int) -> Words = match self {
+    case day => if number == 1 { "day" } else { "days" }
+    case hour => if number == 1 { "hour" } else { "hours" }
+    case minute => if number == 1 { "minute" } else { "minutes" }
+    case second => if number == 1 { "second" } else { "seconds" }
+  }
+}
+
+/// `4:05`, `2:04:05`, and `1 day 0:04:05`: after days, the hours are always there, or the minutes would be taken for them.
+func figures_left(time: Duration) -> Words {
+  if time < 24h { return time.clock_text() }
+  let all = time.whole_seconds
+  let (hours, minutes, seconds) = (all / 3600 % 24, all / 60 % 60, all % 60)
+  return "${TimePart.day.counted(days(time))} $hours:${minutes.padded(2)}:${seconds.padded(2)}"
+}
+
+/// The two largest parts of a time, such as "2 hours 5 minutes left".
+func words_left(time: Duration) -> Words {
+  let all = [
+    (days(time), TimePart.day),
+    (time.whole_seconds / 3600 % 24, TimePart.hour),
+    (time.whole_seconds / 60 % 60, TimePart.minute),
+    (time.whole_seconds % 60, TimePart.second),
+  ]
+  let first = all.find_index(part => part.0 > 0) ?? 3
+  let words = all.drop(first).take(2).filter(part => part.0 > 0).map(part => part.1.counted(part.0))
+  let time: Words = if words.is_empty { "0 seconds" } else { words.join(" ") }
+  return "$time left"
+}
+
+component TimeTile {
+  property number: int
+  property part: TimePart
+  // The row around it says it in words.
+  Column(
+    hidden: true,
+    align: .center,
+    fill: true,
+    // The letters of a terminal are wider than those of `font.caption` in a window.
+    min_width: if look.ruled { 56px } else { 72px },
+    max_width: 96px,
+    pad_x: space.xs,
+    pad_y: space.md,
+    radius: radius.lg,
+    background: color.fill,
+  ) {
+    Text(if number < 10 { "0$number" } else { number.text() }, font: font.title.numeric)
+    Text(part.below(number), font: font.caption, color: color.text_muted)
+  }
+}
+
 /// Stars from 1 to `high`.
 export component Rating {
+  /// What is rated, for screen readers.
   property label: Words = "Rating"
+  /// How many stars, or 0 for none yet. `value: bind stars` stores a press.
   property value: int = 0
   /// What all people gave together, such as 4.3. It is shown with parts of stars, and can only be read.
   property average: float? = none
+  /// How many stars there can be.
   property high: int = 5
+  /// Shows it only: nobody can change it.
   property read_only: bool = false
+  /// This many stars were chosen, with a press or an arrow key.
   event change?(value: int)
   consume focus
 
@@ -538,12 +873,460 @@ component RatingStar {
   }
 }
 
+/// A picture in a `PhotoViewer`.
+export struct Photo {
+  picture: image
+  /// What it shows, for people who can't see it.
+  label: Words
+  /// Words below it.
+  caption: Words = ""
+  /// The same in small for the strip, where many large ones would take long to load.
+  small: image? = none
+}
+
+/// Photos over the whole window, one large and all of them small in a strip below. Show it with `if`:
+/// `if let first = opened { PhotoViewer(photos: album, first: first, on close => opened = none) }`.
+///
+/// Arrow keys, Home and End, a finger to the side and the strip lead to other photos. Two fingers, a double click, the wheel and the keys
+/// `+`, `-` and `0` enlarge one, and then it can be moved. Escape, the cross and a finger down close it.
+///
+/// It has the look of the app. In a light one, `theme: BaseDark` makes it dark.
+export component PhotoViewer {
+  property photos: List<Photo>
+  /// The one that is shown at the beginning, counted from 0.
+  property first: int = 0
+  /// Another one is shown.
+  event change?(at: int)
+  event close()
+  consume focus
+  state chosen = first
+  state zoom = Zoom()
+  /// How far the photo is pulled away, as long as it isn't enlarged, and along which axis.
+  state pulled: Point = .zero
+  state axis: Axis? = none
+  state held = false
+  state stage: Size = .zero
+  state pointer: Point = .zero
+  /// The keyboard goes from one photo to the next, and not around the ends.
+  state by_one = false
+  computed at = chosen.clamp(0, max(photos.count - 1, 0))
+  computed wide = window.width >= 600px
+  computed low = window.height < 480px
+  /// Room for the buttons beside the photo, and height of the line above it.
+  computed side = if wide { space.group + space.lg } else { 0px }
+  computed bar = control.height + space.sm * 2
+  computed enlarged = zoom.times > 1.0
+  /// 0 when it is where it belongs, and 1 when it will close.
+  computed away = if axis is .vertical { (pulled.y / 160px).clamp(0.0, 1.0) } else { 0.0 }
+
+  func go(to: int) {
+    let next = to.clamp(0, max(photos.count - 1, 0))
+    if next != at {
+      zoom = Zoom()
+      chosen = next
+      change(next)
+    }
+    focus.to("photo-$next")
+  }
+
+  func arrive(to: int) {
+    if by_one && (to - at).abs() > 1 {
+      by_one = false
+      focus.to("photo-$at")
+    } else if to != at {
+      by_one = false
+      go(to)
+    }
+  }
+
+  func enlarge(times: float, around: Point) { zoom = zoom.at(times, point: around, stage: stage) }
+
+  func on_stage(point: Point) -> Point = Point(point.x, point.y - bar)
+
+  /// Two clicks. Those on the buttons beside and above the photo aren't meant for it.
+  func again(point: Point) {
+    if point.y < 0px || point.x < side || point.x > stage.width - side { return }
+    if enlarged { zoom = Zoom() } else { enlarge(2.5, around: point) }
+  }
+
+  func move(by: Point) {
+    held = true
+    if enlarged {
+      zoom = zoom.moved(by, stage: stage)
+      return
+    }
+    if axis == none {
+      axis = if by.x.abs() >= by.y.abs() { .horizontal } else { .vertical }
+    }
+    if axis is .horizontal {
+      // Behind the first and the last there is nothing, and it follows only a little.
+      let to = pulled.x + by.x
+      let ends = (at == 0 && to > 0px) || (at == photos.count - 1 && to < 0px)
+      pulled.x += if ends { by.x * 0.3 } else { by.x }
+    } else {
+      pulled.y = max(pulled.y + by.y, 0px)
+    }
+  }
+
+  func let_go(speed: Point) {
+    let step = turn_of(pulled.x, speed: speed.x, width: stage.width)
+    let closes = axis is .vertical && (pulled.y > 160px || (speed.y > 600px && pulled.y > 24px))
+    held = false
+    pulled = .zero
+    if closes {
+      close()
+    } else if axis is .horizontal {
+      go(at + step)
+    }
+    axis = none
+  }
+
+  Layer(
+    role: .dialog,
+    label: "Photos",
+    modal: true,
+    width: 100%,
+    height: 100%,
+    enter: .fade,
+    exit: .fade,
+    on dismiss => close(),
+    on key(k) {
+      match k.text {
+        case "+" | "=" => enlarge(zoom.times * 1.5, around: stage.center)
+        case "-" => enlarge(zoom.times / 1.5, around: stage.center)
+        case "0" => zoom = Zoom()
+        case _ => return false
+      }
+      return true
+    },
+  ) {
+    Column(height: .fill, background: color.surface.faded(100% - 60% * away)) {
+      Column(
+        height: .fill,
+        use Hand(
+          // Otherwise a press would take the keyboard away from the strip, and with it the arrow keys.
+          on begin => focus.to("photo-$at"),
+          on move(by) => move(by),
+          on pinch(times, middle) {
+            held = true
+            enlarge(zoom.times * times, around: on_stage(middle))
+          },
+          on end(speed) => let_go(speed),
+          on twice(point) => again(on_stage(point)),
+        ),
+      ) {
+        Row(align: .center, gap: space.xs, height: bar, pad_x: space.md, opacity: 100% * (1.0 - away)) {
+          Text(
+            if photos.count > 1 { "${(at + 1).text()} of ${photos.count.text()}" } else { "" },
+            font: font.small.numeric,
+            color: color.text_muted,
+            pad_x: space.xs,
+            width: .fill,
+          )
+          IconButton(
+            icon: if enlarged { .zoom_out } else { .zoom_in },
+            label: if enlarged { "Zoom out" } else { "Zoom in" },
+            on click => if enlarged { zoom = Zoom() } else { enlarge(2.5, around: stage.center) },
+          )
+          IconButton(icon: .x, label: "Close", on click => close())
+        }
+        Box(
+          role: .tab_panel,
+          height: .fill,
+          clip: true,
+          cursor: if enlarged {
+            if held { .grabbing } else { .grab }
+          } else {
+            .auto
+          },
+          on resize(size) {
+            stage = size
+            zoom = Zoom()
+          },
+          on pointer_move(p) => pointer = p.position,
+          on wheel(w) {
+            if w.delta.y.abs() > w.delta.x.abs() {
+              enlarge(zoom.times * 1.0025.pow(-w.delta.y / 1px), around: pointer)
+            }
+          },
+        ) {
+          for i in max(at - 1, 0)..<min(at + 2, photos.count) key i {
+            let photo = photos[i]
+            Box(
+              hidden: i != at,
+              size: 100%,
+              pad_x: side,
+              offset_x: (stage.width + space.lg) * (i - at) + pulled.x,
+              offset_y: if i == at { pulled.y } else { 0px },
+              animate: if held { .instant } else { motion.settle },
+            ) {
+              Image(
+                photo.picture,
+                label: photo.label,
+                fit: .contain,
+                size: 100%,
+                scale: if i == at { zoom.times * (1.0 - 0.15 * away) } else { 1.0 },
+                offset_x: if i == at { zoom.offset.x } else { 0px },
+                offset_y: if i == at { zoom.offset.y } else { 0px },
+                animate: if held { .instant } else { motion.quick },
+              )
+            }
+          }
+          if wide && photos.count > 1 {
+            Row(
+              justify: .between,
+              pad_x: space.md,
+              width: .fill,
+              align_self: .center,
+              opacity: 100% * (1.0 - away),
+            ) {
+              TurnButton(
+                icon: .chevron_back,
+                label: "Previous photo",
+                disabled: at == 0,
+                on click => go(at - 1),
+              )
+              TurnButton(
+                icon: .chevron_forward,
+                label: "Next photo",
+                disabled: at == photos.count - 1,
+                on click => go(at + 1),
+              )
+            }
+          }
+        }
+      }
+      if let photo = photos.get(at), photo.caption != "" {
+        Text(
+          photo.caption,
+          font: font.small,
+          text_align: .center,
+          align_self: .center,
+          max_width: 640px,
+          max_lines: if low { 1 } else { 3 },
+          overflow: .ellipsis,
+          pad_x: space.lg,
+          pad_top: space.md,
+          pad_bottom: if photos.count > 1 { 0px } else { space.lg },
+          opacity: 100% * (1.0 - away),
+        )
+      }
+      if photos.count > 1 {
+        Scroll(axis: .horizontal, align_self: .center, opacity: 100% * (1.0 - away)) {
+          Row(role: .tab_list, label: "Photos", gap: space.sm, pad: space.md, focus_group: .horizontal) {
+            for (i, photo) in photos.enumerated() key i {
+              PhotoTab(
+                id: "photo-$i",
+                photo: photo,
+                chosen: i == at,
+                edge: if low { 36px } else { 56px },
+                on click => go(i),
+                on leave => by_one = true,
+                on arrive => arrive(i),
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+
+  mount { focus.to("photo-$at") }
+}
+
+/// How large a photo is seen, and how far its middle is from the middle of the stage.
+struct Zoom {
+  times: float = 1.0
+  offset: Point = .zero
+
+  /// Enlarged so many times, with the same part of the photo at `point` of the stage.
+  func at(times: float, point: Point, stage: Size) -> Zoom {
+    let next = times.clamp(1.0, 8.0)
+    let from = point.minus(stage.center)
+    let by = next / self.times
+    let to = Point(from.x - (from.x - offset.x) * by, from.y - (from.y - offset.y) * by)
+    return Zoom(next).moved(to, stage: stage)
+  }
+
+  /// It stops where a photo that is as large as the stage meets its edge. One of another shape shows some of the ground there, because the
+  /// size of a picture isn't known here.
+  func moved(by: Point, stage: Size) -> Zoom {
+    let (most_x, most_y) = (stage.width * (times - 1.0) / 2, stage.height * (times - 1.0) / 2)
+    return Zoom(
+      times,
+      Point((offset.x + by.x).clamp(-most_x, most_x), (offset.y + by.y).clamp(-most_y, most_y)),
+    )
+  }
+}
+
+/// Whether a photo that was pulled so far and let go at this speed, in px per second, makes room for the one before (-1), the next one (1)
+/// or none.
+func turn_of(pulled: px, speed: px, width: px) -> int {
+  let far = pulled.abs() > width / 3
+  let fast = speed.abs() > 300px && speed * (pulled / 1px) > 0px
+  if !far && !fast { return 0 }
+  return if pulled > 0px { -1 } else { 1 }
+}
+
+/// One finger or a mouse that pulls, and two that also enlarge.
+gesture Hand {
+  event begin()
+  event move(by: Point)
+  /// Two fingers are so many times as far apart as at the last report.
+  event pinch(times: float, middle: Point)
+  /// In px per second.
+  event end(speed: Point)
+  /// A double click, or two taps.
+  event twice(point: Point)
+  consume clock
+  state start: Point = .zero
+  state places: Map<int, Point> = [:]
+  state track: List<(Instant, Point)> = []
+  /// The last press that didn't become a pull.
+  state tapped: (Instant, Point)? = none
+
+  /// The middle of all fingers, and how far the first two are apart.
+  func measured() -> (Point, px) {
+    let all = places.values
+    if all.count < 2 { return (all.first ?? .zero, 0px) }
+    return (Point((all[0].x + all[1].x) / 2, (all[0].y + all[1].y) / 2), max(all[0].distance(all[1]), 1px))
+  }
+
+  func speed() -> Point {
+    let now = clock.now()
+    let recent = track.filter(it => now.since(it.0) < 100ms)
+    let first = recent.first else { return .zero }
+    let last = recent.last else { return .zero }
+    let time = now.since(first.0) / 1s
+    if time <= 0.0 { return .zero }
+    return Point((last.1.x - first.1.x) / time, (last.1.y - first.1.y) / time)
+  }
+
+  when idle {
+    on pointer_down(p) {
+      start = p.position
+      places = [p.id: p.position]
+      track = []
+      begin()
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_down(p) {
+      places[p.id] = p.position
+      claim()
+      go pulling
+    }
+    on pointer_move(p) {
+      if places[p.id] != none && p.position.distance(start) > 8px {
+        places[p.id] = p.position
+        claim()
+        go pulling
+      }
+    }
+    on pointer_up(p) {
+      // Not `clicks`, which in a browser is 1 for each press.
+      let now = clock.now()
+      if let before = tapped, now.since(before.0) < 400ms && p.position.distance(before.1) < 24px {
+        tapped = none
+        twice(p.position)
+      } else {
+        tapped = (now, p.position)
+      }
+      go idle
+    }
+  }
+  when pulling {
+    on pointer_down(p) {
+      places[p.id] = p.position
+      claim()
+    }
+    on pointer_move(p) {
+      if places[p.id] == none { return }
+      let (from, before) = measured()
+      places[p.id] = p.position
+      let (to, after) = measured()
+      if before > 0px && after > 0px { pinch(after / before, to) }
+      track.push((clock.now(), to))
+      move(to.minus(from))
+    }
+    on pointer_up(p) {
+      let last = if places.count > 1 { Point.zero } else { speed() }
+      places.remove(p.id)
+      track = []
+      if places.is_empty {
+        end(last)
+        go idle
+      }
+    }
+    on pointer_cancel {
+      end(.zero)
+      go idle
+    }
+  }
+}
+
+component TurnButton {
+  property icon: IconData
+  property label: Words
+  event click()
+  Box(background: color.surface_raised, radius: radius.full, shadow: shadow.sm, border: color.line) {
+    IconButton(icon: icon, label: label, radius: radius.full, on click => click())
+  }
+}
+
+component PhotoTab {
+  property photo: Photo
+  property chosen: bool
+  property edge: px
+  event click()
+  /// An arrow key is about to take the keyboard to the one beside it.
+  event leave()
+  event arrive()
+  Box(
+    role: .tab,
+    label: photo.label,
+    selected: chosen,
+    pad: space.xxs,
+    radius: radius.md,
+    border: Border(if chosen { color.line_strong } else { .clear }, width: 2px),
+    // Who comes with the keyboard sees it at the frame.
+    focus_ring: .clear,
+    cursor: .pointer,
+    opacity: if chosen { 100% } else { 60% },
+    animate: motion.quick,
+    when hovered { set opacity = 100% },
+    when focused { set border = Border(color.accent, width: 2px) },
+    on click => click(),
+    on focus => arrive(),
+    on key(k) {
+      if k.is(.left) || k.is(.right) { leave() }
+      return false
+    },
+  ) {
+    Image(
+      photo.small ?? photo.picture,
+      label: .decorative,
+      size: edge,
+      radius: radius.sm,
+      background: color.fill,
+    )
+    // The edge of a picture that is as bright as the window.
+    if look.ruled {
+      Box(size: edge, radius: radius.sm, border: color.line.faded(60%), hidden: true)
+    }
+  }
+}
+
 /// Takes files that are dropped on it, or chosen with its button.
 export component DropZone {
+  /// What to do.
   property title: Words = "Drop files here"
+  /// More about it, such as which files are right.
   property text: Words = ""
   /// Below the words. Without it there is a button that opens the dialog for files, so that it works without a mouse too.
   property children: View? = none
+  /// Files were dropped or chosen, with all that is in them. Text that was dropped comes here, too.
   event files(items: List<DropItem>)
   /// The pointer is over it without files. Nothing happens then, but the view is `hovered`.
   state idle = false
@@ -594,4 +1377,184 @@ component ChooseFiles {
       if !items.is_empty { chosen(items) }
     },
   ) { "Choose files" }
+}
+
+test "steps with numbers say how far along somebody is" {
+  let view = render Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true)
+  expect view.find(.list_item, "Step 1 of 3: Dates").value == "Done"
+  expect view.find(.list_item, "Step 2 of 3: Bike").value == "Current step"
+  expect view.find(.list_item, "Step 3 of 3: Payment").value == "To do"
+  expect !view.has(.button, "Back to Dates")
+}
+
+test "a finished step leads back" {
+  let view = render Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, selectable: true)
+  expect !view.has(.button, "Back to Bike")
+  view.find(.button, "Back to Dates").click()
+  expect view.events == [.select(0)]
+}
+
+component Booking {
+  property leads_back: bool
+  Column {
+    Steps(titles: ["Dates", "Bike", "Payment"], current: 1, numbered: true, selectable: leads_back)
+    Button(on click {}) { "Continue" }
+  }
+}
+
+test "the keyboard goes only to steps that can be pressed" {
+  let view = render Booking(leads_back: false) at (600px, 400px)
+  view.press(.tab)
+  expect view.find(.button, "Continue").focused
+  let other = render Booking(leads_back: true) at (600px, 400px)
+  other.press(.tab)
+  expect other.find(.button, "Back to Dates").focused
+  other.press(.tab)
+  expect other.find(.button, "Continue").focused
+}
+
+test "counts down to a moment, and says when it is over" {
+  let clock = TestClock()
+  let view = render Countdown(label: "The sale ends", until: clock.now().plus(1min + 2s)) with { clock }
+  expect view.text.contains("1:02")
+  expect view.has(.text, "The sale ends: 1 minute 2 seconds left")
+  clock.advance(1s)
+  expect view.text.contains("1:01")
+  clock.advance(1s)
+  expect view.text.contains("The sale ends: 1 minute left")
+  clock.advance(59s)
+  expect view.text.contains("0:01")
+  expect view.events.is_empty
+  clock.advance(1s)
+  expect view.text.contains("0:00") && view.text.contains("The time is up")
+  clock.advance(1min)
+  expect view.events == [.end]
+}
+
+test "counts from a time in tiles" {
+  let clock = TestClock()
+  let view = render Countdown(from: 49h, tiles: true) with { clock }
+  expect view.has(.text, "2 days 1 hour left")
+  // The figures would be read out one by one.
+  expect !view.text.contains("02")
+  clock.advance(1s)
+  expect view.has(.text, "2 days left")
+}
+
+test "a time in figures has its hours after days" {
+  expect figures_left(4min + 5s) == "4:05"
+  expect figures_left(24h - 1s) == "23:59:59"
+  expect figures_left(24h + 5min) == "1 day 0:05:00"
+  expect figures_left(1000h) == "41 days 16:00:00"
+}
+
+test "a time in words has its two largest parts" {
+  expect words_left(26h + 5s) == "1 day 2 hours left"
+  expect words_left(24h + 5min) == "1 day left"
+  expect words_left(1h + 1min) == "1 hour 1 minute left"
+  expect words_left(12s) == "12 seconds left"
+  expect words_left(0s) == "0 seconds left"
+}
+
+component Walk {
+  property count: int
+  state opened: int? = 0
+  event change(at: int)
+  Column {
+    if let first = opened {
+      PhotoViewer(
+        photos: (0..<count).map(i => Photo(image.pixels([255, 0, 0, 255], width: 1), label: "Photo $i")),
+        first: first,
+        on change(at) => change(at),
+        on close => opened = none,
+      )
+    }
+  }
+}
+
+test "arrow keys lead from photo to photo, and not around the ends" {
+  let view = render Walk(3)
+  expect view.has(.dialog, "Photos") && view.has(.image, "Photo 0") && !view.has(.image, "Photo 1")
+  view.press(.right)
+  view.press(.right)
+  expect view.find(.tab, "Photo 2").selected && view.find(.tab, "Photo 2").focused
+  view.press(.right)
+  expect view.text.contains("3 of 3")
+  expect view.events == [.change(1), .change(2)]
+  view.press(.home)
+  expect view.has(.image, "Photo 0")
+  view.press(.left)
+  expect view.text.contains("1 of 3")
+  view.press(.escape)
+  expect !view.has(.dialog, "Photos")
+}
+
+test "buttons and the strip lead to other photos" {
+  let view = render Walk(3)
+  expect view.find(.button, "Previous photo").disabled
+  view.find(.button, "Next photo").click()
+  expect view.has(.image, "Photo 1")
+  view.find(.tab, "Photo 2").click()
+  expect view.has(.image, "Photo 2") && view.find(.button, "Next photo").disabled
+}
+
+test "a photo alone has no strip, and can be enlarged" {
+  let view = render Walk(1)
+  expect !view.has(.tab_list, "Photos") && !view.has(.button, "Next photo")
+  view.find(.button, "Zoom in").click()
+  view.find(.button, "Zoom out").click()
+  expect view.has(.button, "Zoom in")
+}
+
+test "two presses shortly after each other enlarge a photo and make it small again" {
+  let clock = TestClock()
+  let view = render Walk(3) with { clock }
+  let photo = view.find(.tab_panel)
+  photo.click()
+  clock.advance(1s)
+  photo.click()
+  expect view.has(.button, "Zoom in")
+  clock.advance(100ms)
+  photo.click()
+  expect view.has(.button, "Zoom out")
+  photo.double_click()
+  expect view.has(.button, "Zoom in")
+}
+
+test "a finger to the side brings the next photo, and one down closes" {
+  let view = render Walk(3)
+  view.find(.tab_panel).drag(by: Point(-600px, 0px))
+  expect view.has(.image, "Photo 1")
+  view.find(.tab_panel).drag(by: Point(0px, 300px))
+  expect !view.has(.dialog, "Photos")
+}
+
+test "what is under the pointer stays there when a photo is enlarged" {
+  let stage = Size(400px, 200px)
+  let near = Zoom().at(2.0, point: Point(300px, 100px), stage: stage)
+  expect near.times == 2.0 && near.offset == Point(-100px, 0px)
+  // It stops where its edge meets the edge of the stage.
+  expect near.moved(Point(-500px, 30px), stage: stage).offset == Point(-200px, 30px)
+  expect near.at(0.5, point: .zero, stage: stage) == Zoom()
+  expect near.at(100.0, point: .zero, stage: stage).times == 8.0
+}
+
+test "a photo that is let go goes on or comes back" {
+  expect turn_of(-20px, speed: 0px, width: 300px) == 0
+  expect turn_of(-20px, speed: -500px, width: 300px) == 1
+  // Pushed back at the end, it stays.
+  expect turn_of(-20px, speed: 500px, width: 300px) == 0
+  expect turn_of(150px, speed: 0px, width: 300px) == -1
+}
+
+test "the arrow keys move the line between two parts to where they point" {
+  let view =
+    render SplitPane(first: Text("One"), second: Text("Two"), size: 200px) with { direction: .right_to_left }
+  let line = view.find(.separator)
+  let before = line.value
+  line.focus()
+  view.press(.left)
+  expect line.value != before
+  view.press(.right)
+  expect line.value == before
 }

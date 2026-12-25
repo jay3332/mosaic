@@ -99,7 +99,7 @@ impl<'a> Body<'_, 'a> {
         let ty = value.ty;
         let errors = self.c.diagnostics.len();
         self.binding = binding;
-        let Lowered { ir, pat } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
+        let Lowered { ir, pat, .. } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
         self.binding = None;
         let span = pattern.span.to(value.span);
         if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
@@ -247,10 +247,7 @@ impl<'a> Body<'_, 'a> {
             let mut values = Vec::with_capacity(branches.len());
             let mut ends = Vec::with_capacity(branches.len());
             for branch in branches {
-                let (value, end) = self.branch(branch, |b, block| {
-                    let value = b.block_value(block, want);
-                    b.settle(value, ty, block)
-                });
+                let (value, end) = self.branch(branch, |b, block| b.block_as(block, ty));
                 values.push(value);
                 ends.push(end);
             }
@@ -337,10 +334,7 @@ impl<'a> Body<'_, 'a> {
                     self.settle(value, ty, branch.block)
                 }
                 None => {
-                    let (value, end) = self.branch(branch, |b, block| {
-                        let value = b.block_value(block, Some(ty));
-                        b.settle(value, ty, block)
-                    });
+                    let (value, end) = self.branch(branch, |b, block| b.block_as(block, ty));
                     ends[i] = end;
                     value
                 }
@@ -409,8 +403,24 @@ impl<'a> Body<'_, 'a> {
 
     // Blocks
 
+    /// The value of a block, converted to a type where it is made, so that what is known there counts.
+    fn block_as(&mut self, block: &'a ast::Block, ty: TyId) -> Expr {
+        let value = self.block_with(block, Some(ty), |b, value| b.settle(value, ty, block));
+        self.settle(value, ty, block)
+    }
+
     /// The value of a block: that of its last statement.
     pub(super) fn block_value(&mut self, block: &'a ast::Block, want: Want) -> Expr {
+        self.block_with(block, want, |_, value| value)
+    }
+
+    /// The value of a block, after something was done with that of its last statement.
+    fn block_with(
+        &mut self,
+        block: &'a ast::Block,
+        want: Want,
+        then: impl FnOnce(&mut Self, Expr) -> Expr,
+    ) -> Expr {
         let Some((last, before)) = block.stmts.split_last() else {
             return self.void(block.span);
         };
@@ -435,6 +445,7 @@ impl<'a> Body<'_, 'a> {
                 Ty::Task(_) => b.as_value(value, e),
                 _ => value,
             };
+            let value = then(b, value);
             b.after_defers(block);
             if stmts.is_empty() {
                 return value;
@@ -494,7 +505,16 @@ impl<'a> Body<'_, 'a> {
     /// An `if` whose value is used, or that is the value of a block.
     pub(super) fn if_value(&mut self, i: &'a ast::If, span: Span, want: Want) -> Expr {
         let Some(or_else) = &i.or_else else {
-            return self.if_statement(i, span);
+            return match want {
+                Some(TypeTable::VOID) => self.if_statement(i, span),
+                Some(_) => self.without_else(i, span, want),
+                None => self.first_right(
+                    span,
+                    &[&|b| b.if_statement(i, span), &|b| {
+                        b.without_else(i, span, None)
+                    }],
+                ),
+            };
         };
         let reported = self.c.diagnostics.len();
         let (condition, then, otherwise, before) = self.if_head(i);
@@ -505,6 +525,7 @@ impl<'a> Body<'_, 'a> {
         };
         let (values, ty) = self.branch_values(&[then, otherwise], before, want);
         self.after_test(i, reported);
+        self.lanes_chosen(i, or_else, span, reported);
         if ty == TypeTable::ERROR {
             return self.error(span);
         }
@@ -513,6 +534,18 @@ impl<'a> Body<'_, 'a> {
             return self.error(span);
         };
         Expr::new(ExprKind::If(Box::new(condition), then, otherwise), ty, span)
+    }
+
+    /// An `if` whose value is needed, although it has none if its condition is false.
+    fn without_else(&mut self, i: &'a ast::If, span: Span, want: Want) -> Expr {
+        let reported = self.c.diagnostics.len();
+        let (condition, then, otherwise, before) = self.if_head(i);
+        let (then, end) = self.branch(&then, |b, block| b.block_value(block, want));
+        self.after_test(i, reported);
+        self.meet(before, vec![end, Some(otherwise)]);
+        let then = Box::new(self.discarded(then));
+        let kind = ExprKind::If(Box::new(condition), then, None);
+        Expr::new(kind, TypeTable::VOID, span)
     }
 
     /// An `if` whose value nobody uses.
@@ -633,7 +666,7 @@ impl<'a> Body<'_, 'a> {
             let outer = std::mem::replace(&mut self.block, from);
             let reported = self.c.diagnostics.len();
             self.binding = blocks.map(|b| b[i]);
-            let Lowered { ir, pat } = self.pattern(&arm.pattern, ty, true, Role::Arm);
+            let Lowered { ir, pat, .. } = self.pattern(&arm.pattern, ty, true, Role::Arm);
             self.binding = None;
             all_right &= self.c.diagnostics.len() == reported;
             self.matched(value, &ir, true);
@@ -820,7 +853,7 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// The last expression of a block, if that is what its last statement is.
-fn last_value(block: &ast::Block) -> Option<&ast::Expr> {
+pub(super) fn last_value(block: &ast::Block) -> Option<&ast::Expr> {
     match block.stmts.last().map(|s| &s.kind) {
         Some(ast::StmtKind::Expr(e)) => Some(e),
         _ => None,

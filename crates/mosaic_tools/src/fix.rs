@@ -26,7 +26,7 @@ use mosaic_check::package::read_manifest;
 use crate::answer::{Answer, Exit, Failure};
 use crate::files::{describe, line_break, replace, with_breaks};
 use crate::position::line_col;
-use crate::report::{Report, View, count};
+use crate::report::{Report, View, count, thousands};
 use crate::style::{Style, printable};
 use crate::workspace::Workspace;
 
@@ -566,12 +566,21 @@ pub struct FixReport<'a> {
     pub fixes: Fixes,
     /// What is left.
     pub rest: Report<'a>,
+    /// How many of those that were made are listed.
+    pub limit: usize,
+}
+
+impl FixReport<'_> {
+    /// How many fixes aren't listed.
+    fn omitted(&self) -> usize {
+        self.fixes.applied.len().saturating_sub(self.limit)
+    }
 }
 
 impl Answer for FixReport<'_> {
     fn text(&self, style: Style) -> String {
         let mut out = String::new();
-        for fix in &self.fixes.applied {
+        for fix in self.fixes.applied.iter().take(self.limit) {
             let place = format!("{}:{}:{}", printable(&fix.file), fix.line, fix.column);
             let code = style.dim(&format!("({})", fix.code));
             out.push_str(&format!(
@@ -584,7 +593,12 @@ impl Answer for FixReport<'_> {
         if done > 0 {
             let problems = count(done, "problem");
             let files = count(self.fixes.changed.len(), "file");
-            out.push_str(&format!("{problems} fixed in {files}\n"));
+            out.push_str(&format!("{problems} fixed in {files}"));
+            if self.omitted() > 0 {
+                let omitted = thousands(self.omitted());
+                out.push_str(&format!(", {omitted} not shown"));
+            }
+            out.push('\n');
             if !self.rest.problems.is_empty() {
                 out.push('\n');
             }
@@ -598,7 +612,7 @@ impl Answer for FixReport<'_> {
     }
 
     fn json(&self) -> Json {
-        let applied = self.fixes.applied.iter().map(|fix| {
+        let applied = self.fixes.applied.iter().take(self.limit).map(|fix| {
             obj! {
                 "file" => fix.file.as_str(), "line" => fix.line, "column" => fix.column,
                 "code" => fix.code, "title" => fix.title.as_str(),
@@ -610,6 +624,11 @@ impl Answer for FixReport<'_> {
             "fixed" => Json::Arr(applied.collect()),
             "files" => Json::Arr(changed.collect()),
         };
+        if self.omitted() > 0
+            && let Json::Obj(fields) = &mut answer
+        {
+            fields.push(("fixed_omitted".into(), self.omitted().into()));
+        }
         if let (Json::Obj(fields), Json::Obj(rest)) = (&mut answer, self.rest.json()) {
             fields.extend(rest.into_iter().filter(|(key, _)| key != "ok"));
         }

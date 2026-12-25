@@ -53,6 +53,8 @@ pub struct Scene {
     pub stops: Vec<Formula>,
     /// What is passed to the component stays where it is put and is as high as it wants: nothing of it scrolls or fills the height.
     pub(crate) passed_is_plain: bool,
+    /// Names of what was passed, if that is so.
+    pub(crate) passed: Vec<Rc<str>>,
     /// The view is made to see whether it stops, so that it does isn't ruled out.
     pub(crate) may_stop: bool,
     /// The same, once they are known.
@@ -62,6 +64,9 @@ pub struct Scene {
     inside: Vec<CompId>,
 }
 
+/// The call of a component, the scope around it and the locals there.
+pub type Made = (Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>);
+
 /// An instance of a component in the view.
 #[derive(Clone, Debug)]
 pub struct Shown {
@@ -69,8 +74,8 @@ pub struct Shown {
     pub scope: Scope,
     /// When it is there.
     pub there: Formula,
-    /// How it was made: the call, the scope around it and the locals there. `None` for the component that is looked at.
-    pub made: Option<(Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>)>,
+    /// How it was made. `None` for the component that is looked at.
+    pub made: Option<Made>,
     /// How many nodes there were before it.
     pub nodes_before: usize,
 }

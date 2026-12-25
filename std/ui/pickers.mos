@@ -258,12 +258,15 @@ func jump(names: List<string>, typed: string, at: int) -> int? {
 export component ListBox<T: Equatable> {
   /// What is chosen here, for assistive technology.
   property label: Words
+  /// What can be chosen, in this order.
   property items: List<T>
   /// The words for an item.
   property name: (T) -> Words
+  /// The chosen one, or `none`.
   property value: T?
   /// Something else than words, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
+  /// Another one was chosen, with a press or an arrow key. `value: bind name` stores it.
   event change(value: T)
   /// Somebody has decided, with a press or with Enter. `change` comes first, and also with every arrow key.
   event choose?(item: T)
@@ -284,15 +287,21 @@ export component ListBox<T: Equatable> {
 ///
 /// `use Quiet` leaves the outline out until the pointer is over it, for one in each row of a table or a list. `use Small` makes it lower.
 export component Select<T: Equatable> {
+  /// What is chosen here, above it.
   property label: Words
+  /// What can be chosen, in this order.
   property options: List<T>
   /// The words for an option.
   property name: (T) -> Words
+  /// The chosen one, or `none`.
   property value: T?
   /// Something else than words, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
+  /// Shown while there is no value.
   property placeholder: Words = "Choose"
+  /// A line of help below it.
   property hint: Words = ""
+  /// What is wrong with the choice; empty when it is fine. It replaces the hint.
   property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
@@ -300,6 +309,7 @@ export component Select<T: Equatable> {
   property height: px = control.height
   /// `use Quiet` sets it.
   property quiet: bool = false
+  /// Another option was chosen. `value: bind city` stores it.
   event change(value: T)
   consume focus
   /// Where the open list begins.
@@ -418,10 +428,12 @@ export component Select<T: Equatable> {
   }
 }
 
+/// Without an outline, for places where many of them stand, such as rows and tables.
 export template Quiet for Select {
   set quiet = true
 }
 
+/// As high as a small `Button`.
 export template Small for Select {
   set height = control.small
 }
@@ -455,20 +467,27 @@ layout QuietPlace(by: px) {
 
 /// One choice out of many, found by typing.
 export component Combobox<T: Equatable> {
+  /// What is chosen here, above the field.
   property label: Words
+  /// What can be found and chosen.
   property options: List<T>
   /// The words for an option.
   property name: (T) -> Words
+  /// The chosen one, or `none`.
   property value: T?
   /// Something else than words in the list, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
+  /// Shown while there is no value.
   property placeholder: Words = "Search"
+  /// A line of help below it.
   property hint: Words = ""
+  /// What is wrong with the choice; empty when it is fine. It replaces the hint.
   property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   /// Most options shown at once.
   property limit: int = 50
+  /// Another option was chosen. `value: bind city` stores it.
   event change(value: T)
   consume focus
   /// What was typed while the list is open.
@@ -618,23 +637,13 @@ export component Combobox<T: Equatable> {
   }
 }
 
-/// Something a `CommandPalette` can do.
-export struct Command {
-  title: Words
-  /// Commands with the same group are shown together.
-  group: Words = ""
-  icon: IconData? = none
-  /// Its shortcut, such as "⌘K".
-  keys: string = ""
-  /// More words to find it by.
-  words: Words = ""
-  run: () -> void
-}
-
 /// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
 export component CommandPalette {
+  /// All that can be found.
   property commands: List<Command>
+  /// Shown while nothing is typed.
   property placeholder: Words = "What do you want to do?"
+  /// A command was chosen, or Escape or a press beside it. Make the condition of the `if` false here.
   event close()
   consume focus
   state query = ""
@@ -657,6 +666,7 @@ export component CommandPalette {
     control.line * i
     + control.entry * (0..i).count_where(at => begins_group(at) && !(at == 0 && found[0].group == ""))
   func start(command: Command) {
+    if command.disabled { return }
     close()
     command.run()
   }
@@ -751,9 +761,11 @@ export component CommandPalette {
                 role: .option,
                 label: command.title,
                 selected: i == at,
+                disabled: command.disabled,
                 height: control.line,
                 pad_x: space.md,
                 gap: space.md,
+                when disabled { set opacity = 50%  set cursor = .not_allowed },
                 tab_index: -1,
                 // The list can't be scrolled from here, so the marked one stays at its edge.
                 sticky: if i != at { .off } else if top_of(i) < scrolled { .top } else { .bottom },
@@ -772,8 +784,8 @@ export component CommandPalette {
                     color: color.text_muted,
                   )
                 }
-                if command.keys != "" {
-                  Keys(command.keys, color: if i == at { color.text } else { color.text_muted })
+                if let keys = command.keys {
+                  Keys(shortcut: keys, color: if i == at { color.text } else { color.text_muted })
                 }
               }
             }

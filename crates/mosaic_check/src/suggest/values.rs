@@ -1,12 +1,22 @@
 //! Functions, globals and methods of TypeScript, Swift, Kotlin, Dart, Python and Rust.
 
+use super::testing::{RENDER, TIME};
 use super::{Foreign, gone, like, near, same};
 
 const STATE: &str = "Declare what a component remembers with `state count = 0`, and change it by assigning: `count += 1`.";
 const DERIVED: &str = "Declare it with `computed total = …`. It is always up to date, and only computed when something in it changed.";
 const OKLCH: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue. `rgb(204, 40, 39)` takes the usual channels.";
 pub(super) const CHANNELS: &str = "A shader gives a `Color`, which comes from `rgb(204, 40, 39)`, `oklch(0.6, 0.15, 30.0)`, a token such as `color.accent`, or `a.mix(b, 50%)`.";
+const GRADIENT: &str = "`gradient([color.accent, color.danger], angle: 90deg)` spreads colors along a line, and `.linear`, `.radial` and `.conic` take the place of each one: `Stop(color.accent, at: 0%)`.";
+const VECTORS: &str = "`float2`, `float3` and `float4` hold several numbers, `a + b`, `a * b` and `a * 0.5` work on all of them, and `v.length`, `v.normalized` and `a.dot(b)` are members.";
+const MIX: &str = "`a.mix(b, 50%)` is for colors, `a.mix(b, 0.5)` for `float2`, `float3` and `float4`, and `a.lerp(b, 0.5)` for a `float`.";
+const PIXEL: &str = "`func pixel(at: Point, size: Size) -> Color` knows where it is by its parameters: `at.x / size.width` goes from 0 to 1.";
+const SHADER_TIME: &str = "A `draw` gets what changes as a parameter: `draw Waves(time: Duration) { … }`, and an `animate` or `clock.frame()` changes the state that is given.";
+const SMOOTH: &str =
+    "It is `t * t * (3.0 - 2.0 * t)` for `let t = ((x - low) / (high - low)).clamp(0.0, 1.0)`.";
 const PATH: &str = "a `Path` holds lines: `var path = Path()`, then `path.move_to(p)`, `path.line_to(q)` and `path.close()`, and `canvas.fill_path(path, paint)` or `canvas.stroke_path(path, stroke)` draws it.";
+/// Where the values of a theme are.
+pub(crate) const OWN_THEME: &str = "a view reads the tokens of the theme that it stands in: `color.accent`, `space.md`. An argument `theme: Mine` gives it and everything inside another one.";
 const PAINT: &str = "what draws is given its color, and nothing is remembered for the next call: `canvas.fill_rect(rect, color.accent)` and `canvas.line(a, b, Stroke(2px, color.line))`.";
 const EFFECT: &str = "`watch query { … }` runs when `query` changes, and `mount { … }` when the view appears. What is loaded belongs in an `async computed`.";
 const LEAVES: &str =
@@ -15,6 +25,7 @@ const TASK: &str = "Calling an async function in a handler starts a task, and `s
 const FUNCTIONS: &str = "Functions need no wrapper: declare a `func` in the component, or write `x => …` where it is used.";
 const REFERENCE: &str = "For a value, use `state`. A view gets a name by `id: \"search\"`, and `focus.to(\"search\")` gives it the focus.";
 const CONTEXT: &str = "Declare a `context` with a default, give it a value with `provide`, and read it with `consume`.";
+const PLATFORM: &str = "`system.platform()` is a text such as `\"web\"`, `\"ios\"` or `\"macos\"`.";
 const MATH: &str = "Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.";
 const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick()  await clock.sleep(1s) }`.";
 const PARSE: &str =
@@ -35,6 +46,9 @@ const OK: &str = "`.ok(value)` and `.error(reason)` make a `Result`.";
 const EXPECT: &str =
     "`expect` takes a condition: `expect view.text == \"3\"`, `expect items.contains(x)`.";
 const NOTHING: &str = "A missing value is `none`.";
+
+/// Functions of shaders whose names stand for other things without the parentheses.
+pub(crate) const ONLY_CALLED: &[&str] = &["length", "distance", "dot", "mix", "step"];
 
 pub(super) const VALUES: &[Foreign] = &[
     // Printing
@@ -78,8 +92,40 @@ pub(super) const VALUES: &[Foreign] = &[
     near("derived", "computed", DERIVED),
     near("derivedStateOf", "computed", DERIVED),
     near("hsl", "oklch(0.6, 0.15, 250.0)", OKLCH),
-    gone("vec3", CHANNELS),
-    gone("vec4", CHANNELS),
+    near(
+        "linearGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    near(
+        "radialGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    near(
+        "conicGradient",
+        "gradient([color.accent, color.danger])",
+        GRADIENT,
+    ),
+    // Shaders
+    near("vec2", "float2", VECTORS),
+    near("vec3", "float3", VECTORS),
+    near("vec4", "float4", VECTORS),
+    near("gl_FragColor", "return", CHANNELS),
+    near("fragColor", "return", CHANNELS),
+    near("iTime", "", SHADER_TIME),
+    near("iResolution", "size", PIXEL),
+    near("uv", "at", PIXEL),
+    near("fragCoord", "at", PIXEL),
+    near("length", "v.length", VECTORS),
+    near("distance", "(a - b).length", VECTORS),
+    near("normalize", "v.normalized", VECTORS),
+    near("dot", "a.dot(b)", VECTORS),
+    near("mix", "a.mix(b, 0.5)", MIX),
+    near("lerp", "a.lerp(b, 0.5)", MIX),
+    near("fract", "x - x.floor()", ""),
+    near("step", "if x < edge { 0.0 } else { 1.0 }", ""),
+    near("smoothstep", "t * t * (3.0 - 2.0 * t)", SMOOTH),
     near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
     near("lab", "oklch(0.6, 0.15, 250.0)", OKLCH),
     near("useEffect", "watch", EFFECT),
@@ -102,9 +148,17 @@ pub(super) const VALUES: &[Foreign] = &[
     gone("forwardRef", REFERENCE),
     near("useContext", "consume", CONTEXT),
     near("createContext", "context", CONTEXT),
+    near("useTheme", "color.accent", OWN_THEME),
+    near("theme", "color.accent", OWN_THEME),
+    near(
+        "lightDark",
+        "if look.dark { … } else { … }",
+        "`look.dark` tells whether the theme is dark: `if look.dark { #ffffff } else { #000000 }`.",
+    ),
     near("useId", "random.id()", ""),
     near("useRouter", "router", PAGES),
     near("useNavigate", "router", PAGES),
+    near("navigate", "router.push(\"…\")", PAGES),
     near(
         "useQuery",
         "async computed",
@@ -222,6 +276,11 @@ pub(super) const VALUES: &[Foreign] = &[
     near("Promise", "", SETTLED),
     // Functions that are members or operators
     near("abs", "x.abs()", MATH),
+    near("tan", "x.tan()", MATH),
+    near("platform", "system.platform()", PLATFORM),
+    near("isWeb", "system.platform() == \"web\"", ""),
+    near("isIOS", "system.platform() == \"ios\"", ""),
+    near("isAndroid", "system.platform() == \"android\"", ""),
     near("sqrt", "x.sqrt()", MATH),
     near("pow", "x.pow(2.0)", MATH),
     near("round", "x.round()", MATH),
@@ -247,6 +306,11 @@ pub(super) const VALUES: &[Foreign] = &[
     near("format", "\"$x\"", TEXT),
     near("sprintf", "\"$x\"", TEXT),
     near("range", "0..<n", RANGE),
+    near(
+        "stride",
+        "0..<n",
+        "A range has every number. For each second one, count half as far: `for i in 0..<5 { print(\"${i * 2}\") }`.",
+    ),
     near("enumerate", "items.enumerated()", ""),
     near("zip", "a.zip(b)", ""),
     near("sorted", "items.sorted()", ""),
@@ -273,6 +337,17 @@ pub(super) const VALUES: &[Foreign] = &[
     like("abort", "panic"),
     near("todo", "panic(\"not written yet\")", ""),
     near("assert", "expect x == 1", CHECK),
+    near("assertEq", "expect x == 1", EXPECT),
+    near("assertEqual", "expect x == 1", EXPECT),
+    near("assertEquals", "expect x == 1", EXPECT),
+    near("assertTrue", "expect x == 1", EXPECT),
+    near("XCTAssertEqual", "expect x == 1", EXPECT),
+    near("render", "render Counter()", RENDER),
+    near("mount", "render Counter()", RENDER),
+    near("shallow", "render Counter()", RENDER),
+    near("screen", "render Counter()", RENDER),
+    near("FakeClock", "TestClock()", TIME),
+    near("useFakeTimers", "TestClock()", TIME),
     near("precondition", "panic(\"…\")", CHECK),
     near("require", "panic(\"…\")", CHECK),
     near("Ok", ".ok(value)", OK),
@@ -289,6 +364,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near("null", "none", NOTHING),
     near("undefined", "none", NOTHING),
     same("this", "self"),
+    same("rgba", "rgb"),
 ];
 
 const FOR: &str =
@@ -466,6 +542,8 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("rev", "reversed"),
     near("enumerate", "enumerated()", ""),
     same("withIndex", "enumerated"),
+    same("indexed", "enumerated"),
+    same("eachWithIndex", "enumerated"),
     same("joined", "join"),
     same("joinToString", "join"),
     same("minBy", "min_by"),
@@ -674,6 +752,16 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "drawText",
         "text(\"…\", at: p, font: font.body, color: color.text)",
         "",
+    ),
+    near(
+        "fillRect",
+        "fill_rect(rect, paint)",
+        "`canvas.fill_rect(Rect(0px, 0px, 10px, 10px), paint)` fills one.",
+    ),
+    near(
+        "strokeRect",
+        "stroke_rect(rect, stroke)",
+        "`canvas.stroke_rect(Rect(0px, 0px, 10px, 10px), Stroke(2px, color.line))` draws the line around one.",
     ),
     near(
         "drawRect",

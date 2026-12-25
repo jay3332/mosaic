@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{NodeKind, Overflow, PropId};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextWrap};
 use mosaic_ir::{Node, TypeTable, View};
 use mosaic_solver::{Formula, Term};
 
@@ -34,6 +34,8 @@ struct Piece {
     when: Formula,
     text: Text,
     font: Value,
+    /// It may be told to stay on one line.
+    is_held: bool,
 }
 
 /// The parts of a `Font` that decide how wide a text is, each with when it is that font.
@@ -175,13 +177,16 @@ impl Machine<'_> {
         if let Some((node, scope, at)) = spans {
             self.pieces(&node.children, scope, &inherited.font, at, &mut pieces);
         }
-        let mut fonts = self.fonts(&inherited.font);
+        let own_fonts = self.fonts(&inherited.font);
         let mut line = self.line_of(&inherited.font);
+        let mut ascent = self.ascent(&own_fonts, &line);
+        let mut fonts = own_fonts;
         let mixed: Vec<Value> = pieces
             .iter()
             .filter(|piece| !piece.font.is_same(&inherited.font))
             .map(|piece| piece.font.clone())
             .collect();
+        let is_held = pieces.iter().any(|piece| piece.is_held);
         let nothing = Text::constant("");
         let text = self.one_of_few(Text::joined(
             [own].into_iter().chain(
@@ -190,15 +195,29 @@ impl Machine<'_> {
                     .map(|p| Text::either(&p.when, p.text, nothing.clone())),
             ),
         ));
-        if !mixed.is_empty() {
-            // A paragraph in several fonts is like one in a font of its own.
-            let key = self.texts.mixed_font();
-            fonts = vec![(Formula::TRUE, key)];
+        if !mixed.is_empty() || is_held {
+            // A paragraph in several fonts is like one in a font of its own. So is one with words that stay together, because then a segment
+            // can be wider than each word.
+            fonts = vec![(Formula::TRUE, self.texts.mixed_font())];
+        }
+        // Only a font with higher lines makes those of the text higher.
+        let mut is_higher = Formula::FALSE;
+        for font in &mixed {
+            let other = self.line_of(font);
+            is_higher = is_higher | self.g.cx.lt(&line, &other);
+        }
+        if !is_false(&is_higher) {
             let why = self.g.cx.note("the height of a line with several fonts");
             let more = self.g.cx.loose_real(why, Range::from(0));
-            line += more;
+            line += self.g.cx.only_if(&is_higher, more);
+            let other = self.ascent(&fonts, &line);
+            ascent = self.g.cx.ite(&is_higher, other, ascent);
         }
         let overflow = self.choice_of(s, PropId::Overflow, Overflow::from_u8, Overflow::Wrap);
+        // `.balance` changes neither how many lines there are nor how wide they can be.
+        let wrap = self.choice_of(s, PropId::Wrap, TextWrap::from_u8, TextWrap::Auto);
+        let is_off = wrap.is(|w| *w == TextWrap::Off);
+        let is_clear = is_true(&is_off) || is_false(&is_off);
         // Without `max_lines`, only `.ellipsis` has a limit, which is one line.
         let is_one = matches!(overflow.only(), Some(Overflow::Ellipsis));
         let most = self.number_of(s, PropId::MaxLines, i64::from(is_one).into());
@@ -206,9 +225,9 @@ impl Machine<'_> {
         let hard = self.texts.hard_lines(&mut self.g.cx, &text);
         let unlimited = self.g.cx.le(&most, &Term::zero());
         let (widths, lines) = match overflow.only() {
-            Some(overflow) if is_true(&unlimited) || is_false(&unlimited) => {
+            Some(overflow) if is_clear && (is_true(&unlimited) || is_false(&unlimited)) => {
                 let most = (!is_true(&unlimited)).then_some(most);
-                self.lines(*overflow, most, &text, &fonts, hard)
+                self.lines(*overflow, is_true(&is_off), most, &text, &fonts, hard)
             }
             _ => {
                 // The kind of the text isn't known, so it is only one that has some lines.
@@ -217,7 +236,9 @@ impl Machine<'_> {
                 let why = self.g.cx.note("how a text is cut depends on a condition");
                 let some = self.g.cx.loose_int(why, Range::from(1));
                 self.g.cx.fact(some.le(&hard));
-                let least = self.g.cx.only_if(&wraps, widths.least);
+                let natural = widths.natural.clone();
+                let least = self.g.cx.ite(&is_off, natural, widths.least);
+                let least = self.g.cx.only_if(&wraps, least);
                 let widths = Widths { least, ..widths };
                 let lines = Lines::Wrap {
                     most: None,
@@ -226,7 +247,6 @@ impl Machine<'_> {
                 (widths, lines)
             }
         };
-        let ascent = self.ascent(&fonts, &line);
         let shown = TextBox::new(widths.natural, widths.least, line, ascent, lines);
         (Content::Text(Rc::new(shown)), text)
     }
@@ -234,6 +254,7 @@ impl Machine<'_> {
     fn lines(
         &mut self,
         overflow: Overflow,
+        is_off: bool,
         most: Option<Term>,
         text: &Text,
         fonts: &Fonts,
@@ -243,7 +264,17 @@ impl Machine<'_> {
             Some(most) => format!("{most:?}"),
             None => String::new(),
         };
+        let mut limited = |most: &Option<Term>, hard: &Term| match most {
+            Some(most) => self.g.cx.min([hard.clone(), most.clone()]),
+            None => hard.clone(),
+        };
+        let count = limited(&most, &hard);
         match overflow {
+            Overflow::Wrap if is_off => {
+                let mut widths = self.widths_in(text, fonts, &shown(&most));
+                widths.least = widths.natural.clone();
+                (widths, Lines::Hard(count))
+            }
             Overflow::Wrap => {
                 let widths = self.widths_in(text, fonts, &shown(&most));
                 (widths, Lines::Wrap { most, hard })
@@ -257,6 +288,8 @@ impl Machine<'_> {
                 };
                 let lines = if is_true(&one) {
                     Lines::One
+                } else if is_off {
+                    Lines::Hard(count)
                 } else {
                     Lines::Wrap { most, hard }
                 };
@@ -265,10 +298,6 @@ impl Machine<'_> {
             Overflow::Clip => {
                 let mut widths = self.widths_in(text, fonts, &shown(&most));
                 widths.least = Term::zero();
-                let count = match most {
-                    Some(most) => self.g.cx.min([hard, most]),
-                    None => hard,
-                };
                 (widths, Lines::Hard(count))
             }
         }
@@ -316,10 +345,17 @@ impl Machine<'_> {
                         Some(own) => self.join(&own.set, own.value.clone(), font.clone()),
                         None => font.clone(),
                     };
+                    let wrap = self.choice_of(
+                        &look.settings,
+                        PropId::Wrap,
+                        TextWrap::from_u8,
+                        TextWrap::Auto,
+                    );
                     out.push(Piece {
                         when: at.when.clone(),
                         text,
                         font: font.clone(),
+                        is_held: !is_false(&wrap.is(|w| *w == TextWrap::Off)),
                     });
                     self.pieces(&node.children, scope, &font, at, out);
                 }
@@ -345,6 +381,7 @@ impl Machine<'_> {
                         when: at.when.clone(),
                         text,
                         font: font.clone(),
+                        is_held: false,
                     });
                 }
                 _ => {
@@ -354,6 +391,7 @@ impl Machine<'_> {
                         when: at.when.clone(),
                         text,
                         font: font.clone(),
+                        is_held: false,
                     });
                 }
             }
@@ -396,7 +434,7 @@ impl Machine<'_> {
                     let mut most = Term::zero();
                     for shown in [PropId::Value, PropId::Placeholder] {
                         let text = m.string_of(s, shown);
-                        most = most + m.texts.count(&mut m.g.cx, &text);
+                        most += m.texts.count(&mut m.g.cx, &text);
                     }
                     m.g.cx.usual.push(more.le(most));
                     Lines::Fixed(m.g.cx.ite(&multiline, more + 1, 1.into()))
@@ -423,15 +461,8 @@ impl Machine<'_> {
                 }
             }
             NodeKind::Icon => self.on_screen(at, |m| {
-                let Some(setting) = s.get(PropId::Data) else {
-                    return Content::Icon(Term::zero());
-                };
-                let size = m.part(&setting.value, 1, TypeTable::FLOAT);
-                let size = m.num(&size);
-                let size =
-                    m.g.cx
-                        .clamp(size, Some(Term::zero()), Some(1_000_000.into()));
-                Content::Icon(m.g.cx.only_if(&setting.set, size))
+                // As large as the text around it.
+                Content::Icon(m.line_of(&inherited.font))
             }),
             NodeKind::Platform => Content::Unknown,
             _ => {

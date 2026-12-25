@@ -136,6 +136,11 @@ pub struct Target<'a> {
 impl Target<'_> {
     /// Paints what [`Scene::frame`] says has changed.
     pub fn show(&mut self, scene: &Scene, frame: &Frame) {
+        self.show_all(&[scene], frame);
+    }
+
+    /// The same for scenes that lie over each other, the lowest first. The frame says what has changed in any of them.
+    pub fn show_all(&mut self, scenes: &[&Scene], frame: &Frame) {
         let (columns, rows) = self.screen.size();
         if columns < self.least.0 || rows < self.least.1 {
             let size = |(columns, rows)| format!("{columns} \u{d7} {rows}");
@@ -144,7 +149,7 @@ impl Target<'_> {
                 .screen
                 .say(&["More room, please", &format!("{has} \u{2192} {needs}")]);
         }
-        self.screen.show(scene, frame);
+        self.screen.show_all(scenes, frame);
     }
 
     /// The cells.
@@ -163,6 +168,12 @@ impl Waker {
         if let Some(wake) = &self.0 {
             wake.wake();
         }
+    }
+
+    /// Whether somebody has pressed Ctrl+C and the program hasn't heard of it yet, because it is busy. Another thread can ask this to stop
+    /// work that may have no end. The program gets the key afterwards. On Windows this is always false.
+    pub fn is_interrupted(&self) -> bool {
+        self.0.as_ref().is_some_and(|wake| wake.is_interrupted())
     }
 }
 
@@ -297,10 +308,9 @@ impl Shell {
         self.caret = caret.map(|(at, size)| {
             // Carets are thin, and end up at the end of a cell if there is no other place.
             let column = ((at.x + 0.75) / CELL_WIDTH).floor() as i32;
-            (
-                column,
-                ((at.y + size.height / 2.0) / CELL_HEIGHT).floor() as i32,
-            )
+            // As views are: half a cell more is still the same line.
+            let middle = (at.y + size.height / 2.0) / CELL_HEIGHT;
+            (column, (middle - 1.0 / 64.0).floor() as i32)
         });
     }
 
@@ -397,6 +407,9 @@ mod tests {
         };
         assert_eq!(at(0.0, 0.0), Some((0, 0)));
         assert_eq!(at(24.0, 32.0), Some((3, 2)));
+        // Between two lines, where the field is in the upper one.
+        assert_eq!(at(8.0, 40.0), Some((1, 2)));
+        assert_eq!(at(8.0, 41.0), Some((1, 3)));
         // At the end of a field, where it was moved to the left by its own width.
         assert_eq!(at(30.5, 32.0), Some((3, 2)));
     }

@@ -270,6 +270,14 @@ component A {
 4:15 error syntax.missing_comma at `letter`: a comma is missing before `letter`
     fix (Likely): add the comma
 
+=== a unit after digits that have none
+component A {
+  Row(padding: 0x10 px, gap: 0b11 kb) { }
+}
+---
+2:16 error syntax.unit at `0x10 px`: only decimal numbers have a unit
+2:30 error syntax.unit at `0b11 kb`: only decimal numbers have a unit
+
 === elements without commas
 func f(a: int b: int) -> int {
   g(a b)

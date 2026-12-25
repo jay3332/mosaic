@@ -12,7 +12,7 @@ use mosaic_scene::Size;
 fn start(source: &str, component: Option<&str>) -> Session {
     let project = Project::single("main.mos", source);
     let checked = mosaic_check::check(&project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -315,7 +315,7 @@ component App {
 }";
     let mut session = start(source, None);
     let shown = session.picture();
-    let gray = |v: u32| 0xff00_0000 | v * 0x0001_0101;
+    let gray = |v: u32| 0xff00_0000 | (v * 0x0001_0101);
     for (x, value) in [(5, 51), (15, 255), (25, 255), (35, 0)] {
         assert_eq!(shown.get(x, 5), gray(value), "{x}");
     }

@@ -39,7 +39,7 @@ function look(properties) {
   const colorOf = text => { probe.style.color = '', probe.style.color = text; return text && getComputedStyle(probe).color; };
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
-  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' && css.outlineStyle === 'none' ? '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' ? /^rgba.*, 0\)$/.test(colorOf(text)) ? 'clear' : '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {
@@ -219,6 +219,9 @@ async function compare(browser, folder, files) {
       view.styles.forEach((styles, j) => styles.forEach((v, n) => {
         const name = PROPERTIES[n], old = got[i].styles[j]?.[n];
         if (v === old || mayDiffer(name, j, old)) return;
+        // It moves nothing, and lets a view cover those before it in a Box. `seams.js` looks at who covers whom.
+        const position = styles => styles?.[PROPERTIES.indexOf('position')];
+        if (HOLDER.includes(name) && position(styles) === 'static' && position(got[i].styles[j]) === 'relative' && ['relative', '0px'].includes(old)) return;
         say(`${name} of element ${j}`, old, v);
       }));
       if (view.picture !== got[i].picture) say('the picture', got[i].picture, view.picture);

@@ -46,31 +46,16 @@ draw Aurora(time: Duration, low: Color, high: Color) {
   compiler round `a * b + c` once and divide by multiplying, so the last digits can differ there. `sin`, `pow` and the like are the graphics card's.
 - A card can't stop, so a run notes its first stop, and what comes after doesn't count. While developing, such a pixel is magenta, and the problem is shown with its place. In a finished program it is clear.
 - The loops of one pixel have at most 65,536 rounds together, those of one item of a kernel 16,777,216. More stops with `gpu.too_long`, because a shader that doesn't end freezes the screen.
-- Without a GPU the same function runs on the CPU: in parallel bands once it is compiled, and on one thread while it is interpreted. Only a card counts the rounds.
+- Without a GPU the same function runs on the CPU: in parallel bands once it is compiled, and on one thread while it is interpreted. Compiled for a system, it is the text of the shader in C: with 32 bits, the same stops, and the same limit for loops. It only gets the numbers
+  that a card gets, so it can run after the drawing was painted and on any thread. The interpreter and JavaScript compute with 64 bits and don't count the rounds.
 - An effect sees what is in the same group: what is behind it since the nearest view around it that has `opacity`, `blur` or `blend`. Terminals leave effects out.
+- In browsers all shaders share one WebGL 2 context, because a page can only have about 16. Where there is none, the function runs as JavaScript for each pixel, with the same colors. No browser tells a page what is behind an element, so for an effect
+  the runtime paints that once more into a canvas, from what the page says about itself, whenever something there may have changed. This leaves out what is typed into a field, lines under texts, the … of a text that is cut off, what is selected, and pictures from other servers. A
+  picture from another server can only be read by `pixel` if that server allows it (CORS), and is clear otherwise.
 
 ## 3 3D
 
-`Scene3D` is a view. Its children are 3D objects, which take part in state, `for`, `if`, animation, events and accessibility like other views.
-
-```mosaic
-component ProductViewer {
-  property product: Product
-  state turn = 0deg
-
-  Scene3D(label: product.name, height: 360px, on drag(d) => turn += 0.5deg * (d.delta.x / 1px)) {
-    Camera(position: .at(0.0, 1.2, 3.0), look_at: .zero, field_of_view: 40deg)
-    Light(.sun(direction: .at(-1.0, -2.0, -1.0)), strength: 3.0)
-    Environment(.studio)
-    Model(asset("chair.glb"), turn: .y(turn))
-    Mesh(.plane(width: 4.0, depth: 4.0), material: Material(color: color.surface_sunken, roughness: 0.9))
-  }
-}
-```
-
-- Objects: `Mesh`, `Model` (glTF 2.0), `Light`, `Camera`, `Environment`, `Group`, `Particles`. Materials are physically based, or a shader.
-- Meshes accept `on click`, `on hover` and `on drag`; the hit position is part of the event.
-- A CPU rasterizer renders the same scene for tests, previews, terminals and machines without a GPU, at lower quality settings.
+`Scene3D` is a view that holds things in space, such as `Mesh`, `Model` and `Light`. They take part in state, `for`, `if`, animation, events and accessibility like other views, and a renderer for the processor paints the same picture in tests, terminals and on machines without a GPU. **[Things in space](space.md)** has the design with six programs, and [`mosaic_3d`](../../crates/mosaic_3d/README.md) is the renderer.
 
 ## 4 Compute
 

@@ -4,9 +4,11 @@
 //! in `runtime`.
 
 mod analysis;
+mod circles;
 pub mod code;
 mod context;
 pub mod driver;
+mod exports;
 mod file;
 pub mod host;
 pub mod items;
@@ -16,16 +18,20 @@ mod names;
 mod parallel;
 pub mod services;
 pub mod target;
+pub mod testing;
 pub mod types;
 pub mod views;
 pub mod whole;
+
+use std::borrow::Cow;
 
 use mosaic_base::SourceMap;
 use mosaic_ir::{FuncId, Program};
 
 pub use code::Problem;
 pub use code::externs::Library;
-pub use context::{Cx, Options, Param};
+pub use context::{Cx, Linked, Options, Param};
+pub use exports::Exports;
 pub use file::{File, Pieces};
 pub use host::{Host, NoHost};
 pub use items::{Item, Needs, Op};
@@ -42,6 +48,21 @@ pub struct Output {
     pub libraries: Vec<Library>,
     /// What can't be translated. When there is anything here, the files aren't complete.
     pub problems: Vec<Problem>,
+    /// What makes this a library, if it is one.
+    pub header: Option<Header>,
+}
+
+/// What other programs need of a library.
+#[derive(Clone, Debug, Default)]
+pub struct Header {
+    /// The name of the library.
+    pub name: String,
+    /// The text of `music.h`.
+    pub text: String,
+    /// Every name that other programs can use.
+    pub symbols: Vec<String>,
+    /// Properties and events that these languages have nothing like. When there is anything here, there is no library.
+    pub wrong: Vec<mosaic_base::Diagnostic>,
 }
 
 /// Translates the functions in [`Options::exports`], and everything that they need.
@@ -59,12 +80,35 @@ pub fn generate_program(
     roots: Roots,
 ) -> Output {
     parallel::with_stack(|| {
-        let cx = Cx::new(program, sources, options);
+        // A `mount` with `defer`s of its own is a task that stays until its instance is removed, even if it never waits.
+        let stay: Vec<FuncId> = (program.comps.iter().flat_map(|comp| &comp.mounts).copied())
+            .filter(|func| !program.funcs[*func].is_async)
+            .filter(|func| !code::task::lasting(program, *func).is_empty())
+            .collect();
+        let mut program = Cow::Borrowed(program);
+        for func in stay {
+            program.to_mut().funcs[func].is_async = true;
+        }
+        let mut options = Cow::Borrowed(options);
+        if let Some(exports) = &roots.exports {
+            options.to_mut().reserved.extend(exports.reserved(&program));
+        }
+        let cx = Cx::new(&program, sources, &options);
         let mut funcs = options.exports.clone();
         funcs.extend(&roots.funcs);
         let items: Vec<Item> = roots.is_app.then_some(Item::App).into_iter().collect();
+        let exports = roots.exports.clone();
         let views = views::Views::new(&cx, roots);
         let mut output = file::assemble(&cx, &views, &funcs, &items);
+        output.header = exports.map(|exports| {
+            let border = views::Border::of(&cx, &exports);
+            Header {
+                text: border.header(),
+                symbols: border.symbols(),
+                wrong: border.wrong,
+                name: exports.name.clone(),
+            }
+        });
         code::locale::add_languages(&cx, &mut output);
         output
     })
