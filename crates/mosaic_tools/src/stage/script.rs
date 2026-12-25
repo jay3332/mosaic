@@ -14,7 +14,7 @@ use mosaic_ir::expr::Const;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::view::CellKind;
-use mosaic_ir::{App, ExprKind, Program};
+use mosaic_ir::{App, ExprKind, Program, ThemeId};
 use mosaic_scene::Size;
 use mosaic_syntax::ast::ItemKind;
 
@@ -379,16 +379,46 @@ fn take(
     Ok((opt(program, &options), component))
 }
 
+/// The theme with a name.
+fn theme_called(program: &Program, name: &str) -> Option<ThemeId> {
+    let mut themes = program.themes.iter_enumerated();
+    themes
+        .find(|(_, theme)| theme.name == name)
+        .map(|(id, _)| id)
+}
+
+/// The dark form of a theme that somebody wants to see. The checker makes only those that the program uses.
+fn dark_form(program: &mut Program, name: &str) {
+    let dark = format!("{name}Dark");
+    let mut tokens = program.tokens.iter_enumerated();
+    let look = tokens.find(|(_, token)| token.name.as_str() == "look.dark");
+    let (Some((look, _)), Some(theme), None) = (
+        look,
+        theme_called(program, name),
+        theme_called(program, &dark),
+    ) else {
+        return;
+    };
+    let mut form = program.themes[theme].clone();
+    form.name = dark.as_str().into();
+    form.values[look].kind = ExprKind::Const(Const::Bool(true));
+    program.themes.push(form);
+}
+
 /// Makes the theme that somebody wants that of the app. A program without an app gets one for it: only with an app, its theme also
 /// counts in its dark form when values are written into the program.
 fn use_theme(program: &mut Program, around: &Surroundings) {
-    let called = |name: &str| {
-        let mut themes = program.themes.iter_enumerated();
-        themes.find(|(_, t)| t.name == name).map(|(id, _)| id)
-    };
+    if let Some(name) = &around.theme {
+        dark_form(program, name);
+    }
+    let called = |name: &str| theme_called(program, name);
+    let own_dark = around.theme.as_ref().map(|name| format!("{name}Dark"));
     // Light and dark, and the same in a terminal.
     let names = match (&around.theme, &program.app) {
-        (Some(name), _) => [name.as_str(); 4],
+        (Some(name), _) => {
+            let dark = own_dark.as_deref().unwrap_or(name);
+            [name.as_str(), dark, name, dark]
+        }
         (None, Some(_)) => return in_terminal(program, around),
         (None, None) => ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"],
     };
