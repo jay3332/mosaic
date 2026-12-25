@@ -8,7 +8,8 @@ use mosaic_base::{FileId, SourceMap};
 
 use super::settings::Texts;
 use super::stores::Folder;
-use crate::manifest::{Source, is_address};
+use crate::manifest::{Source, is_address, read_manifest};
+use crate::toml::quote;
 use crate::{Changed, NotChanged, Place, Resolver, Sources, Store, Version};
 
 pub(super) const APP: &str = "name = \"app\"\nversion = \"1.0.0\"\n\n[dependencies]\n";
@@ -186,11 +187,108 @@ fn places() {
         "ssh://ana%40b.c@git.b.c:29418/x",
         "git@a.b:~ana/x$y",
         "file:///home/ana/x",
-        "file://server/x",
+        "file:///C:/Users/ana/x",
+        "file:///home//ana%2fx",
     ] {
         assert!(is_address(url), "{url}");
     }
     assert!(!is_address("https:///x"));
+}
+
+/// Where somebody else could have written what comes, or where looking tells another computer who the user is.
+#[test]
+fn addresses_of_others() {
+    let on_the_way = |url: &str, better: &str| {
+        format!("anybody on the way can change what comes from `{url}`, so write `{better}`")
+    };
+    let far = |url: &str, better: &str| {
+        format!("`{url}` leads to another computer, so write `{better}` for a folder on this one")
+    };
+    for (url, better, message) in [
+        (
+            "http://github.com/ana/charts",
+            "https://github.com/ana/charts",
+            &on_the_way as &dyn Fn(&str, &str) -> String,
+        ),
+        ("HTTP://a.b/c", "https://a.b/c", &on_the_way),
+        ("git://a.b/c.git", "https://a.b/c.git", &on_the_way),
+        // The port is one for the other protocol.
+        ("http://a.b:8080/c", "https://a.b/c", &on_the_way),
+        ("http://[::1]:3000/c", "https://[::1]/c", &on_the_way),
+        ("http://[::1]/c", "https://[::1]/c", &on_the_way),
+        ("git://a.b:9418/c", "https://a.b/c", &on_the_way),
+        ("file://server/x", "file:///server/x", &far),
+        ("file://localhost/x", "file:///localhost/x", &far),
+        ("file://home/ana/x", "file:///home/ana/x", &far),
+        ("file:////server/x", "file:///server/x", &far),
+        ("file://C:/x", "file:///C:/x", &far),
+        (r"file://\\server\x", r"file:///server\x", &far),
+        (r"file:///\server/x", "file:///server/x", &far),
+    ] {
+        let message = message(url, better);
+        assert!(!is_address(url) && is_address(better), "{url}");
+        assert_eq!(Place::parse(url), Err(message.clone()));
+        assert_eq!(Place::parse(&format!("{url}@2.1")), Err(message.clone()));
+        let write = |url: &str| format!("{APP}x = {{ git = {}, version = \"1\" }}\n", quote(url));
+        let text = write(url);
+        let (_, errors) = read_manifest(FileId(0), &text);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(
+            super::show(&text, &errors[0]),
+            (quote(url), message, Some(write(better)))
+        );
+    }
+    // Nothing better is known for these, also because `git` reads `%2f` as `/`.
+    for url in [
+        "file://",
+        "file:///",
+        "file:///%2Fserver/x",
+        "file:///%5cserver/x",
+        "http://-oProxyCommand=x/c",
+        "http:///x",
+        "ftp://a.b/c",
+        "HTTPS://a.b/c",
+    ] {
+        assert!(!is_address(url), "{url}");
+        let expected = format!(
+            "`{url}` is neither a folder nor the address of a repository, such as `https://github.com/ana/charts`"
+        );
+        assert_eq!(Place::parse(url), Err(expected));
+    }
+    let message = Place::parse("http://ana:s3cret@a.b/c").unwrap_err();
+    assert_eq!(message, on_the_way("http://a.b/c", "https://a.b/c"));
+}
+
+/// The same for what other packages ask for, and nobody even looks there.
+#[test]
+fn packages_that_lead_to_others() {
+    let folder = Folder::new("others");
+    let charts = |version: &str, url: &str| {
+        let line = format!("base = {{ git = \"{url}\", version = \"1\" }}\n");
+        folder.release("charts", version, &format!("[dependencies]\n{line}"));
+        let charts = folder.url("charts");
+        folder.app(&format!(
+            "charts = {{ git = \"{charts}\", version = \"{version}\" }}\n"
+        ));
+        folder.check()
+    };
+    for (version, url, expected) in [
+        (
+            "1.0.0",
+            "http://a.b/c",
+            "anybody on the way can change what comes from `http://a.b/c`, so write `https://a.b/c`",
+        ),
+        (
+            "1.1.0",
+            "file://server/x",
+            "`file://server/x` leads to another computer, so write `file:///server/x` for a folder on this one",
+        ),
+    ] {
+        let found = charts(version, url);
+        let expected =
+            format!("`charts {version}` can't be used: in its `mosaic.toml`, {expected}");
+        assert_eq!(super::locks::messages(&found), [expected]);
+    }
 }
 
 /// The version is what changes, and not how somebody has written the rest.

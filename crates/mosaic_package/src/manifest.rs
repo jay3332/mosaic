@@ -374,12 +374,20 @@ impl Reader<'_> {
             }
             (None, Some((url, span)), Some((version, version_span))) => {
                 if !is_address(url) {
-                    let message = format!(
-                        "`{}` isn't the address of a repository",
-                        without_password(url)
-                    );
-                    let error = Diagnostic::error(CODE, span, message)
-                        .note("Addresses start with `https://`, `ssh://`, `git@` or `file://`. For a folder, use `path`.");
+                    let error = if let Some((message, better)) = instead(url) {
+                        let title = format!("write `{better}`");
+                        Diagnostic::error(CODE, span, message).fix(
+                            FixStatus::Likely,
+                            title,
+                            span,
+                            quote(&better),
+                        )
+                    } else {
+                        let shown = without_password(url);
+                        let message = format!("`{shown}` isn't the address of a repository");
+                        Diagnostic::error(CODE, span, message)
+                            .note("Addresses start with `https://`, `ssh://`, `git@` or `file:///`. For a folder, use `path`.")
+                    };
                     self.errors.push(error);
                     return None;
                 }
@@ -599,16 +607,17 @@ fn is_absolute(path: &str) -> bool {
     path.starts_with(['/', '\\']) || path.as_bytes().get(1) == Some(&b':')
 }
 
-/// Whether `git` can get something from there without running a program that the address names.
+/// Whether `git` can get something from there that nobody on the way has changed, and without running a program that the
+/// address names.
 pub(crate) fn is_address(url: &str) -> bool {
     let known = match url.split_once("://") {
         Some((scheme, rest)) => {
             let host = rest.split('/').next().unwrap_or_default();
             match scheme {
-                "https" | "http" => is_host(host),
+                "https" => is_host(host),
                 // `git` would turn `%24` into `$` before `ssh` gets it. `%40` is an `@` in the name of a user.
-                "ssh" | "git" => is_host(host) && !host.replace("%40", "").contains('%'),
-                "file" => host.is_empty() && rest.len() > 1 || is_host(host),
+                "ssh" => is_host(host) && !host.replace("%40", "").contains('%'),
+                "file" => is_here(rest),
                 _ => false,
             }
         }
@@ -624,13 +633,53 @@ pub(crate) fn is_address(url: &str) -> bool {
     known && !url.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
+/// Whether the rest of a `file://` address is a folder on this computer. On Windows, `file://server/x` and `file:////server/x`
+/// are on another one, and looking there can sign in to it. This is the same on all systems, so that a file means the same.
+fn is_here(path: &str) -> bool {
+    // As `git` reads it.
+    let path = path.to_ascii_lowercase();
+    let path = path.replace("%2f", "/").replace("%5c", "\\");
+    path.strip_prefix('/')
+        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with(['/', '\\']))
+}
+
+/// For an address that would work elsewhere: why it can't be used here, with what to write in its place, and that alone.
+pub(crate) fn instead(url: &str) -> Option<(String, String)> {
+    let shown = without_password(url);
+    let (scheme, rest) = shown.split_once("://")?;
+    let (better, message) = match &*scheme.to_ascii_lowercase() {
+        "http" | "git" => {
+            let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            // Its port only speaks the old protocol.
+            let host = match host.rsplit_once(':') {
+                Some((host, port)) if port.bytes().all(|b| b.is_ascii_digit()) => host,
+                _ => host,
+            };
+            let better = format!("https://{host}{path}");
+            let message = format!(
+                "anybody on the way can change what comes from `{shown}`, so write `{better}`"
+            );
+            (better, message)
+        }
+        "file" => {
+            let better = format!("file:///{}", rest.trim_start_matches(['/', '\\']));
+            let message = format!(
+                "`{shown}` leads to another computer, so write `{better}` for a folder on this one"
+            );
+            (better, message)
+        }
+        _ => return None,
+    };
+    is_address(&better).then_some((message, better))
+}
+
 /// Whether an address says how to sign in, as in `https://ana:secret@example.com/charts`. Some servers also take a token in
 /// the place of the name. Those have 26 signs or more, with digits, and nothing of a mail address.
 pub(crate) fn has_password(url: &str) -> bool {
     let (scheme, rest) = url.split_once("://").unwrap_or_default();
     let host = rest.split('/').next().unwrap_or_default();
     let is_token = |user: &str| {
-        matches!(scheme, "https" | "http")
+        scheme == "https"
             && user.len() >= 26
             && user.contains(|c: char| c.is_ascii_digit())
             && !user.contains(['.', '%'])

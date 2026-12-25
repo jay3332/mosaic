@@ -11,7 +11,9 @@ use super::edit::{nowhere, remove, set, short};
 use super::files::{self, MOST_MANIFEST};
 use super::git::without_password;
 use super::graph::{Here, Packages, Resolver, Sources, canonical, find_package, read_remote};
-use super::manifest::{Dependency, Manifest, Source, has_password, is_address, read_manifest};
+use super::manifest::{
+    Dependency, Manifest, Source, has_password, instead, is_address, read_manifest,
+};
 use super::names::is_module_name;
 use super::process::at_once;
 use super::store::same_repository;
@@ -110,6 +112,9 @@ impl Place {
         };
         if is_address(&url) {
             return Ok(Self::Repository { url, version });
+        }
+        if let Some((message, _)) = instead(&url) {
+            return Err(message);
         }
         Err(format!(
             "`{}` is neither a folder nor the address of a repository, such as `https://github.com/ana/charts`",
