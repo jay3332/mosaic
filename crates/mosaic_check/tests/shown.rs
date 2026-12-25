@@ -17,7 +17,14 @@ fn only(mut program: Program, root: mosaic_base::Symbol) -> String {
         roots: vec![root],
         ..MonoOptions::app()
     };
-    print::program(&mono_with(program, &options).expect("types with an end"))
+    let text = print::program(&mono_with(program, &options).expect("types with an end"));
+    // A component has its services in the order in which its code was looked at.
+    let mut lines: Vec<&str> = text.lines().collect();
+    let is_service = |line: &str| line.trim_start().starts_with("service ");
+    for services in lines.chunk_by_mut(|a, b| is_service(a) && is_service(b)) {
+        services.sort_unstable();
+    }
+    lines.join("\n")
 }
 
 fn same(project: &Project) {
