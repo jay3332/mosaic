@@ -196,6 +196,16 @@ impl Motions {
             Part::Opacity => self.opacity,
         }
     }
+
+    /// The same, to give it another one.
+    pub const fn of_mut(&mut self, part: Part) -> &mut Motion {
+        match part {
+            Part::Place => &mut self.place,
+            Part::Size => &mut self.size,
+            Part::Color => &mut self.color,
+            Part::Opacity => &mut self.opacity,
+        }
+    }
 }
 
 impl From<Motion> for Motions {

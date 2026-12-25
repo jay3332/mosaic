@@ -152,6 +152,112 @@ export enum Motion {
   case curve(duration: Duration, x1: float, y1: float, x2: float, y2: float, delay: Duration)
   /// Behaves like a weight on a spring. Interruptions keep the current speed.
   case spring(stiffness: float, damping: float, mass: float, delay: Duration)
+  /// Goes in `count` steps of the same size, the last one at the end. Without one, it is at once.
+  case steps(count: int, duration: Duration, delay: Duration)
+
+  /// The same, starting `delay` later than it would.
+  func after(delay: Duration) -> Motion = match self {
+    .instant => .instant
+    .curve(duration, x1, y1, x2, y2, wait) => .curve(duration, x1, y1, x2, y2, wait + delay)
+    .spring(stiffness, damping, mass, wait) => .spring(stiffness, damping, mass, wait + delay)
+    .steps(count, duration, wait) => .steps(count, duration, wait + delay)
+  }
+
+  /// How long it takes from its start to its end, with the delay. For a spring, this is when less than a thousandth
+  /// of the way is left, for good.
+  computed length: Duration = match self {
+    .instant => 0ms
+    .curve(duration, _, _, _, _, wait) => if duration > 0ms { wait + duration } else { 0ms }
+    .spring(stiffness, damping, mass, wait) =>
+      if is_usable(stiffness) && is_usable(damping) && is_usable(mass) {
+        wait + 1s * spring_rest((stiffness / mass).sqrt(), damping / (2.0 * mass))
+      } else {
+        0ms
+      }
+    .steps(count, duration, wait) => if count > 0 && duration > 0ms { wait + duration } else { 0ms }
+  }
+}
+
+func is_usable(part: float) -> bool = part > 0.0 && part < float.infinity
+
+/// Which part of its way a spring has left `t` seconds after it was let go. `swing` is how fast it would turn around
+/// without damping, in radians per second.
+func spring_left(swing: float, damping: float, t: float) -> float {
+  let beyond = damping * damping - swing * swing
+  if beyond.abs() <= 0.0000000001 * swing * swing { return (-swing * t).exp() * (1.0 + swing * t) }
+  if beyond < 0.0 {
+    let turn = (-beyond).sqrt()
+    return (-damping * t).exp() * ((turn * t).cos() + damping / turn * (turn * t).sin())
+  }
+  let fast = -damping - beyond.sqrt()
+  let slow = swing * swing / fast
+  return (slow * (fast * t).exp() - fast * (slow * t).exp()) / (slow - fast)
+}
+
+/// After how many seconds a spring stays close to its end.
+func spring_rest(swing: float, damping: float) -> float {
+  let close = 0.001
+  let beyond = damping * damping - swing * swing
+  var low = 0.0
+  var step = 1.0 / swing
+  if beyond < -0.0000000001 * swing * swing {
+    // It turns around after each half swing, closer by the same factor. This is the last time that is too far away.
+    step = 3.141592653589793 / (-beyond).sqrt()
+    low = (-close.ln() / (damping * step)).floored() * step
+    if spring_left(swing, damping, low).abs() < close && low > 0.0 { low -= step }
+    if spring_left(swing, damping, low + step).abs() >= close { low += step }
+  } else {
+    while spring_left(swing, damping, low + step) >= close {
+      low += step
+      step *= 2.0
+    }
+  }
+  var high = low + step
+  for _ in 0..<60 {
+    let middle = (low + high) / 2.0
+    if spring_left(swing, damping, middle).abs() >= close { low = middle } else { high = middle }
+  }
+  return high
+}
+
+/// A motion for each part of a view: `Motions(motion.settle, color: motion.quick)`. A [Motion] becomes one by itself,
+/// for all parts.
+export struct Motions {
+  /// For the parts that aren't named here. With `none`, they do what they do without any: `animate` is at once, and
+  /// `enter` and `exit` take the motion of the theme.
+  all: Motion? = none
+  /// Where it is painted: `offset_x`, `offset_y`, `scale`, `rotate`, its way among its siblings, and `shared`.
+  place: Motion? = none
+  /// How large it is: `width`, `height`, `pad`, `gap`, the thickness of borders, `radius`, and `collapse`.
+  size: Motion? = none
+  /// `background`, `color`, the colors of borders, and `shadow`.
+  color: Motion? = none
+  /// `opacity`, `blur` and `backdrop_blur`.
+  opacity: Motion? = none
+
+  const instant: Motions = Motions(Motion.instant)
+
+  static func curve(
+    duration: Duration,
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    delay: Duration,
+  ) -> Motions = Motions(Motion.curve(duration, x1, y1, x2, y2, delay))
+  static func spring(stiffness: float, damping: float, mass: float, delay: Duration) -> Motions =
+    Motions(Motion.spring(stiffness, damping, mass, delay))
+  static func steps(count: int, duration: Duration, delay: Duration) -> Motions =
+    Motions(Motion.steps(count, duration, delay))
+
+  /// The same, but every part that is given starts `delay` later than it would.
+  func after(delay: Duration) -> Motions = Motions(
+    all?.after(delay),
+    place: place?.after(delay),
+    size: size?.after(delay),
+    color: color?.after(delay),
+    opacity: opacity?.after(delay),
+  )
 }
 
 /// A spring. `stiffness` 100 to 600 goes from gentle to snappy; `damping` near `2 * sqrt(stiffness)` doesn't bounce.
@@ -182,6 +288,10 @@ export func ease(duration: Duration, delay: Duration = 0ms) -> Motion =
 /// Constant speed. For progress and loops.
 export func linear(duration: Duration, delay: Duration = 0ms) -> Motion =
   .curve(duration, 0.0, 0.0, 1.0, 1.0, delay)
+/// In steps of the same size and length, without anything between them: `steps(8, 800ms)`. For a clock's hand, or a
+/// caret.
+export func steps(count: int, duration: Duration, delay: Duration = 0ms) -> Motion =
+  .steps(count, duration, delay)
 
 /// Whether an `enter` transition runs again. (abi)
 export enum Repeat {
@@ -201,8 +311,8 @@ export struct Transition {
   rotate: deg = 0deg
   /// Also grows from nothing, so neighbors make room gradually.
   collapse: bool = false
-  /// `none` uses the theme's `motion.enter` or `motion.exit`.
-  motion: Motion? = none
+  /// `none` uses the theme's `motion.enter` or `motion.exit`, as do parts of [Motions] without one.
+  motion: Motions? = none
   /// Waits before it starts.
   delay: Duration = 0ms
   repeats: Repeat = .once
@@ -215,8 +325,8 @@ export struct Transition {
   const grow: Transition = Transition(opacity: 0%, scale: 0.96)
   const expand: Transition = Transition(opacity: 0%, collapse: true)
 
-  /// The same, starting after `delay`. Useful for lists: `enter: .slide_up.after(30ms * index)`.
-  func after(delay: Duration) -> Transition = self.with(delay: delay)
+  /// The same, starting `delay` later than it would. Useful for lists: `enter: .slide_up.after(30ms * index)`.
+  func after(delay: Duration) -> Transition = self.with(delay: self.delay + delay)
 }
 
 /// Columns of a `Grid`.

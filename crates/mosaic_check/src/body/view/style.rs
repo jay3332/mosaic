@@ -136,6 +136,10 @@ impl<'a> Body<'_, 'a> {
                     out.0[0].push(Attr { prop, value });
                 }
             }
+            "animate" => {
+                let plain = self.c.plain_motions().and_then(|plain| plain.of(whole));
+                set(1, P::Animate, plain.unwrap_or_else(|| whole.clone()));
+            }
             other => {
                 if let Some(prop) = PropId::from_name(other) {
                     set(1, prop, whole.clone());

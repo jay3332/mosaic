@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus, Idx, Span, Symbol};
 use mosaic_ir::const_intrinsics::{chroma, color_hex, hue, lightness};
 use mosaic_ir::opt::evaluate::Evaluator;
-use mosaic_ir::{Const, Expr, ExprKind, Program, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Conversion, Expr, ExprKind, Program, Ty, TyId, TypeTable};
 
 use crate::checker::Checker;
 use crate::consts::STEPS;
@@ -232,7 +232,7 @@ fn known(program: &Program, e: &Expr) -> Option<Known> {
             let (l, c, h) = (lightness(*color), chroma(*color), hue(*color).to_radians());
             Some(Known::Color(*color, [l, c * h.cos(), c * h.sin()]))
         }
-        ExprKind::Some(inner) => known(program, inner),
+        ExprKind::Some(inner) | ExprKind::Convert(Conversion::Wrap, inner) => known(program, inner),
         ExprKind::Variant(0, parts) if is_enum(e.ty, "Paint") => known(program, parts.first()?),
         ExprKind::Variant(kind, parts) if is_enum(e.ty, "Motion") => {
             Some(Known::Motion(*kind, number(parts.first()?)?))

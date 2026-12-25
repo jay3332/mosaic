@@ -119,7 +119,8 @@ export intrinsic component View {
   // Motion
   /// How changes of its own size, place and look move, such as `motion.quick`. `.instant`, the default, is at once.
   /// It isn't for what is inside, and a size that changes because the content did changes at once.
-  property animate: Motion = .instant
+  /// With [Motions], each part has its own: `Motions(motion.settle, color: motion.quick)`.
+  property animate: Motions = .instant
   /// Where it comes from when it is added, such as `.fade` or `.expand`. It only moves if its parent was there
   /// before, so a new screen appears at once, unless `with_parent` is set.
   property enter: Transition = Transition()

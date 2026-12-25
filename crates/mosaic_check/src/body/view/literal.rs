@@ -69,6 +69,12 @@ impl<'a> Body<'_, 'a> {
                 lowered = Some(e.clone());
             }
         });
+        if name.as_str() == "animate"
+            && let Some(motions) = &lowered
+            && let Some(plain) = self.c.plain_motions()
+        {
+            lowered = plain.of(motions).or(lowered);
+        }
         self.c.themes.literals.push(Literal {
             name,
             at,

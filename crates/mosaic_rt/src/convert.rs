@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::rc::Rc;
 
-use mosaic_abi::{Extent, Repeat, TextAlign, ValueKind};
+use mosaic_abi::{Extent, Part, Repeat, TextAlign, ValueKind};
 use mosaic_scene as scene;
 use scene::{Cap, ImageRef, Path, Str, Value};
 
@@ -117,31 +117,83 @@ pub(crate) unsafe fn paint_value(p: &abi::Paint) -> Value {
     }
 }
 
-/// `Motion`, or nothing for `none`.
-pub(crate) fn motion(m: &abi::Motion) -> Option<scene::Motion> {
-    let part = |i: usize| m.parts[i] as f32;
-    match m.tag {
-        0 => Some(scene::Motion::Instant),
-        1 => Some(scene::Motion::Curve {
-            duration: part(0),
-            points: [part(1), part(2), part(3), part(4)],
-            delay: part(5),
-        }),
-        2 => Some(scene::Motion::Spring {
-            stiffness: part(0),
-            damping: part(1),
-            mass: part(2),
-            delay: part(3),
-        }),
-        _ => None,
+/// `Motion`
+///
+/// # Safety
+/// See [`font`].
+pub(crate) unsafe fn motion(m: &abi::Motion) -> scene::Motion {
+    // SAFETY: the tag says which part of the union is there.
+    unsafe {
+        match m.tag {
+            1 => {
+                let [duration, x1, y1, x2, y2, delay] = m.value.curve.map(|part| part as f32);
+                scene::Motion::Curve {
+                    duration,
+                    points: [x1, y1, x2, y2],
+                    delay,
+                }
+            }
+            2 => {
+                let [stiffness, damping, mass, delay] = m.value.spring.map(|part| part as f32);
+                scene::Motion::Spring {
+                    stiffness,
+                    damping,
+                    mass,
+                    delay,
+                }
+            }
+            3 => scene::Motion::Steps {
+                count: m.value.steps.count.max(0) as u32,
+                duration: m.value.steps.duration as f32,
+                delay: m.value.steps.delay as f32,
+            },
+            _ => scene::Motion::Instant,
+        }
     }
 }
 
-/// `Transition`. `usual` is the motion if it doesn't have its own.
-pub(crate) fn transition(
-    t: &abi::Transition,
-    usual: impl FnOnce() -> scene::Motion,
-) -> scene::Transition {
+/// `Motions`. `usual` is for parts without a motion, when there is none for all.
+///
+/// # Safety
+/// See [`font`].
+pub(crate) unsafe fn motions(m: &abi::Motions, usual: scene::Motion) -> scene::Motions {
+    // SAFETY: the caller promises it.
+    let of = |part: &abi::Opt<abi::Motion>| part.get().map(|own| unsafe { motion(own) });
+    let all = of(&m.all).unwrap_or(usual);
+    scene::Motions {
+        place: of(&m.place).unwrap_or(all),
+        size: of(&m.size).unwrap_or(all),
+        color: of(&m.color).unwrap_or(all),
+        opacity: of(&m.opacity).unwrap_or(all),
+    }
+}
+
+/// Which parts of a transition leave their motion to the theme, in the order of [`Part::ALL`].
+pub(crate) fn missing_motions(t: &abi::Transition) -> [bool; Part::ALL.len()] {
+    match t.motion.get() {
+        None => [true; Part::ALL.len()],
+        Some(m) => Part::ALL.map(|part| {
+            let own = match part {
+                Part::Place => &m.place,
+                Part::Size => &m.size,
+                Part::Color => &m.color,
+                Part::Opacity => &m.opacity,
+            };
+            !m.all.has && !own.has
+        }),
+    }
+}
+
+/// Whether a transition leaves any motion to the theme.
+pub(crate) fn wants_motion(t: &abi::Transition) -> bool {
+    missing_motions(t).contains(&true)
+}
+
+/// `Transition`. `usual` is the motion for all that it doesn't have its own for.
+///
+/// # Safety
+/// See [`font`].
+pub(crate) unsafe fn transition(t: &abi::Transition, usual: scene::Motion) -> scene::Transition {
     scene::Transition {
         opacity: t.opacity as f32,
         offset_x: t.offset_x as f32,
@@ -149,7 +201,11 @@ pub(crate) fn transition(
         scale: t.scale as f32,
         rotate: t.rotate as f32,
         collapse: t.collapse,
-        motion: motion(&t.motion).unwrap_or_else(usual),
+        motion: match t.motion.get() {
+            // SAFETY: the caller promises it.
+            Some(own) => unsafe { motions(own, usual) },
+            None => usual.into(),
+        },
         delay: t.delay as f32,
         repeats: Repeat::from_u8(t.repeats).unwrap_or(Repeat::Once),
         with_parent: t.with_parent,
@@ -273,11 +329,12 @@ pub(crate) fn small(kind: ValueKind, tag: u8, bits: u32) -> Value {
     }
 }
 
-/// A constant of the program. Transitions without a motion of their own are instant here.
+/// A constant of the program. Transitions without a motion of their own are instant here. `tag` is that of the property: 1 if a motion is a
+/// `Motions`.
 ///
 /// # Safety
 /// `at` points to what the kind says: a string or picture itself, and otherwise the struct.
-pub(crate) unsafe fn large(kind: ValueKind, at: *const c_void) -> Value {
+pub(crate) unsafe fn large(kind: ValueKind, tag: u8, at: *const c_void) -> Value {
     if at.is_null() {
         return Value::Unset;
     }
@@ -288,11 +345,12 @@ pub(crate) unsafe fn large(kind: ValueKind, at: *const c_void) -> Value {
             ValueKind::Font => Value::Font(Rc::new(font(&*at.cast()))),
             ValueKind::Paint | ValueKind::Color => paint_value(&*at.cast()),
             ValueKind::Shadow => Value::Shadow(shadow(&*at.cast())),
-            ValueKind::Motion => {
-                motion(&*at.cast()).map_or(Value::Unset, |motion| Value::Motion(Rc::new(motion)))
+            ValueKind::Motion if tag == 1 => {
+                Value::Motions(Rc::new(motions(&*at.cast(), scene::Motion::Instant)))
             }
+            ValueKind::Motion => Value::Motion(Rc::new(motion(&*at.cast()))),
             ValueKind::Transition => {
-                Value::Transition(Rc::new(transition(&*at.cast(), scene::Motion::default)))
+                Value::Transition(Rc::new(transition(&*at.cast(), scene::Motion::Instant)))
             }
             ValueKind::Tracks => Value::Tracks(Rc::new(tracks(&*at.cast()))),
             ValueKind::Image => Value::Image(image(at.cast())),

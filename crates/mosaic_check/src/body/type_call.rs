@@ -57,6 +57,9 @@ impl<'a> Body<'_, 'a> {
 
     /// A type that can't be called, with what makes values of it instead.
     fn no_such_call(&mut self, ty: Option<TyId>, given: Given<'a>) {
+        if let Some(diagnostic) = ty.and_then(|ty| self.motion_with_parts(ty, given)) {
+            return self.report(diagnostic);
+        }
         let text = self.shorten(given.name);
         let mut diagnostic = Diagnostic::error(
             "call.not_callable",

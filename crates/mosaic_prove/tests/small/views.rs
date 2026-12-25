@@ -566,6 +566,7 @@ impl Small {
             ValueKind::Transition => known("Transition"),
             ValueKind::Tracks => known("Tracks"),
             ValueKind::Icon => known("IconData"),
+            ValueKind::Loop => known("Loop"),
             ValueKind::Enum => known(match prop {
                 PropId::Align | PropId::AlignSelf | PropId::TransformOrigin => "Align",
                 PropId::Justify => "Justify",

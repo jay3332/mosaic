@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 5 // changes whenever something here changes
+#define MOS_INTERFACE 6 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -86,18 +86,22 @@ typedef struct mos_shadow_layers_data *mos_shadow_layers; // MOS_LIST(mos_shadow
 typedef struct mos_shadow { mos_shadow_layers layers; } mos_shadow;
 
 typedef struct mos_motion {
-  uint8_t tag; // MOS_MOTION_…; MOS_NO_CASE is `none`
+  uint8_t tag; // MOS_MOTION_…
   union {
     struct { double duration, x1, y1, x2, y2, delay; } curve;
     struct { double stiffness, damping, mass, delay; } spring;
+    struct { int32_t count; double duration, delay; } steps;
   } as;
 } mos_motion;
-enum { MOS_MOTION_INSTANT, MOS_MOTION_CURVE, MOS_MOTION_SPRING };
+enum { MOS_MOTION_INSTANT, MOS_MOTION_CURVE, MOS_MOTION_SPRING, MOS_MOTION_STEPS };
+MOS_OPTIONAL(mos_opt_motion, mos_motion);
+typedef struct mos_motions { mos_opt_motion all, place, size, color, opacity; } mos_motions; // `Motions`; a part without one has that for `all`
+MOS_OPTIONAL(mos_opt_motions, mos_motions);
 
 typedef struct mos_transition {
   double opacity, offset_x, offset_y, scale, rotate;
   bool collapse;
-  mos_motion motion;
+  mos_opt_motions motion; // parts without one, when there is none for `all`, have that of the theme
   double delay;
   uint8_t repeats; // MOS_REPEAT_…
   bool with_parent;
@@ -148,7 +152,7 @@ enum { MOS_DROP_TEXT, MOS_DROP_FILE };
 typedef struct mos_prop {
   uint8_t prop; // MOS_P_…
   uint8_t from; // MOS_CONST, …
-  uint8_t tag;  // for extents: MOS_EXTENT_…
+  uint8_t tag;  // for extents: MOS_EXTENT_…. For a large `animate`: 1 if it is a mos_motions, and not a mos_motion
   uint8_t unused;
   union { float f32; int32_t i32; uint32_t u32; } as; // `bool`, enums and colors are u32, extents f32
 } mos_prop;
@@ -164,6 +168,7 @@ enum {
 #define MOS_PROP_U32(prop, x) {prop, MOS_CONST, 0, 0, {.u32 = (x)}} // bool, enums, colors
 #define MOS_PROP_EXTENT(prop, tag, x) {prop, MOS_CONST, tag, 0, {.f32 = (x)}}
 #define MOS_PROP_LARGE(prop, constant) {prop, MOS_LARGE, 0, 0, {.u32 = (constant)}}
+#define MOS_PROP_MOTIONS(prop, constant) {prop, MOS_LARGE, 1, 0, {.u32 = (constant)}}
 #define MOS_PROP_TOKEN(prop, token) {prop, MOS_TOKEN, 0, 0, {.u32 = (token)}}
 #define MOS_PROP_LENGTH_TOKEN(prop, token) {prop, MOS_TOKEN, MOS_EXTENT_LENGTH, 0, {.u32 = (token)}}
 #define MOS_PROP_SLOT(prop, slot) {prop, MOS_SLOT, 0, 0, {.u32 = (slot)}}
@@ -222,6 +227,7 @@ void mos_set_font(mos_node node, uint32_t slot, const mos_font *value);
 void mos_set_paint(mos_node node, uint32_t slot, const mos_paint *value);
 void mos_set_shadow(mos_node node, uint32_t slot, const mos_shadow *value);
 void mos_set_motion(mos_node node, uint32_t slot, const mos_motion *value);
+void mos_set_motions(mos_node node, uint32_t slot, const mos_motions *value);
 void mos_set_transition(mos_node node, uint32_t slot, const mos_transition *value);
 void mos_set_tracks(mos_node node, uint32_t slot, const mos_tracks *value);
 void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none
@@ -440,7 +446,7 @@ typedef struct mos_app {
   uint8_t fidelity; // native, balanced, exact
   uint8_t optimize; // balanced, speed, size, memory
   uint8_t renderer; // auto, cpu, gpu
-  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move whose motion is MOS_NO_CASE.
+  // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move that have no motion.
   uint16_t enter_motion, exit_motion;
   // The same for `color.surface`, which is behind everything in a window, and `motion.settle`, for views with `shared` without `animate`.
   uint16_t surface_token, settle_token;

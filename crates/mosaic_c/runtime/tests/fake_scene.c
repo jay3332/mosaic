@@ -179,10 +179,20 @@ static void put_shadow(const mos_shadow *s) {
 static void put_motion(const mos_motion *m) {
   if (m->tag == MOS_MOTION_CURVE) put_numbers("curve", &m->as.curve.duration, 6);
   else if (m->tag == MOS_MOTION_SPRING) put_numbers("spring", &m->as.spring.stiffness, 4);
+  else if (m->tag == MOS_MOTION_STEPS) put("steps("), put_number(m->as.steps.count), put_numbers(" in", &m->as.steps.duration, 2), put(")");
   else put("instant");
 }
+static void put_motions(const mos_motions *m) {
+  const mos_opt_motion *parts[] = {&m->all, &m->place, &m->size, &m->color, &m->opacity};
+  static const char *const names[] = {"all ", " place ", " size ", " color ", " opacity "};
+  put("motions(");
+  for (int i = 0; i < 5; i++) {
+    if (parts[i]->has) put(names[i]), put_motion(&parts[i]->value);
+  }
+  put(")");
+}
 static void put_transition(const mos_transition *t) {
-  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " "), put_motion(&t->motion);
+  put_numbers("transition", &t->opacity, 5), put(t->collapse ? " collapse " : " "), t->motion.has ? put_motions(&t->motion.value) : put("usual");
   put(" delay "), put_number(t->delay), put(" "), put(repeat_names[t->repeats]), put(t->with_parent ? " with parent" : "");
 }
 static const mos_type extent_type = {sizeof(mos_extent), NULL, NULL};
@@ -196,13 +206,13 @@ static void put_tracks(const mos_tracks *t) {
 }
 static void put_icon(const mos_icon *i) { put("icon("), put_text(i->name), put(" "), put_number(i->size), put(")"); }
 
-static void put_large(uint32_t prop, const void *p) {
+static void put_large(uint32_t prop, uint8_t tag, const void *p) {
   filled = 0, buffer[0] = 0;
   switch (prop_names[prop].kind) {
     case KIND_PAINT: put_paint(p); break;
     case KIND_FONT: put_font(p); break;
     case KIND_SHADOW: put_shadow(p); break;
-    case KIND_MOTION: put_motion(p); break;
+    case KIND_MOTION: tag ? put_motions(p) : put_motion(p); break;
     case KIND_TRANSITION: put_transition(p); break;
     case KIND_TRACKS: put_tracks(p); break;
     case KIND_ICON: put_icon(p); break;
@@ -384,6 +394,7 @@ SET_LARGE(font, mos_font)
 SET_LARGE(paint, mos_paint)
 SET_LARGE(shadow, mos_shadow)
 SET_LARGE(motion, mos_motion)
+SET_LARGE(motions, mos_motions)
 SET_LARGE(transition, mos_transition)
 SET_LARGE(tracks, mos_tracks)
 SET_LARGE(icon, mos_icon)
@@ -496,7 +507,7 @@ static void out_prop(const mos_prop *p) {
   if (p->from == MOS_TOKEN) printf("token %u", bits);
   else if (p->from == MOS_SLOT) printf("slot %u", bits);
   else if (p->from == MOS_LARGE && kind == KIND_STR) out_text((mos_str)(uintptr_t)mos_program->constants[bits]);
-  else if (p->from == MOS_LARGE) put_large(p->prop, mos_program->constants[bits]), printf("%s", buffer);
+  else if (p->from == MOS_LARGE) put_large(p->prop, p->tag, mos_program->constants[bits]), printf("%s", buffer);
   else if (kind == KIND_EXTENT) out_extent(p->tag, (double)p->as.f32);
   else if (kind == KIND_F32) out_number((double)p->as.f32);
   else if (kind == KIND_BOOL) printf(bits ? "true" : "false");

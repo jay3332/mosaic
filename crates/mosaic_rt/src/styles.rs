@@ -9,7 +9,7 @@ use mosaic_abi::{Interaction, PropId, ValueKind};
 use mosaic_scene::{Cond, Motion, Scene, StyleDef, StyleId, StyleRule, StyleValue, Value};
 
 use crate::abi::{self, App, Prop};
-use crate::convert::{large, motion, small, transition};
+use crate::convert::{large, small, transition, wants_motion};
 
 /// What a scene looks up in a theme.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -76,14 +76,14 @@ impl Sheet {
     }
 
     /// The constant with a number. It is made once, so that all who use it share it.
-    fn constant(&mut self, number: u32, kind: ValueKind) -> Value {
+    fn constant(&mut self, number: u32, tag: u8, kind: ValueKind) -> Value {
         let at = self.constant_at(number);
         let Some(kept) = self.constants.get_mut(number as usize) else {
             return Value::Unset;
         };
         if matches!(kept, Value::Unset) || !kept.fits(kind) {
             // SAFETY: the program uses a constant only for what it is.
-            *kept = unsafe { large(kind, at) };
+            *kept = unsafe { large(kind, tag, at) };
         }
         kept.clone()
     }
@@ -104,7 +104,7 @@ impl Sheet {
                     return Value::Unset;
                 };
                 match prop.from {
-                    abi::LARGE => self.constant(prop.bits, kind),
+                    abi::LARGE => self.constant(prop.bits, prop.tag, kind),
                     // Tokens are lengths, not sizes that depend on something.
                     _ if kind == ValueKind::Extent => small(kind, 3, prop.bits),
                     _ => small(kind, prop.tag, prop.bits),
@@ -117,7 +117,8 @@ impl Sheet {
                     return Value::Unset;
                 };
                 let usual = self.usual_motion(theme, leaves);
-                Value::Transition(transition(made, || usual).into())
+                // SAFETY: as above.
+                Value::Transition(unsafe { transition(made, usual) }.into())
             }
         }
     }
@@ -166,7 +167,7 @@ impl Sheet {
                 let leaves = id == PropId::Exit;
                 StyleValue::Token(self.number(Use::Transition(prop.bits, leaves)))
             }
-            abi::LARGE => StyleValue::Const(self.constant(prop.bits, kind)),
+            abi::LARGE => StyleValue::Const(self.constant(prop.bits, prop.tag, kind)),
             abi::TOKEN => StyleValue::Token(self.number(Use::Token(prop.bits as u16, kind))),
             abi::SLOT => StyleValue::Slot(prop.bits as u8),
             _ => StyleValue::Const(small(kind, prop.tag, prop.bits)),
@@ -177,7 +178,7 @@ impl Sheet {
     fn wants_motion(&self, constant: u32) -> bool {
         let at = self.constant_at(constant).cast::<abi::Transition>();
         // SAFETY: the caller knows that the constant is a transition.
-        unsafe { at.as_ref() }.is_some_and(|t| motion(&t.motion).is_none())
+        unsafe { at.as_ref() }.is_some_and(wants_motion)
     }
 
     /// The parts of a style as the scene takes them.

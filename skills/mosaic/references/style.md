@@ -90,7 +90,8 @@ component Notice {
 - `motion.quick` for answers to the pointer, `motion.settle`, a spring, for things that move. Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
 - `Transition(…, repeats: .forever)` runs without any code. People who prefer less motion automatically get none.
 - What follows the pointer has `animate: if dragging { .instant } else { motion.settle }`, and glides when the finger lets go.
-- `animate`, `enter` and `exit` have one motion for everything. Two speeds need two views, one in the other, and the inner one says `with_parent: true` in its `exit`.
+- A motion for each part: `animate: Motions(motion.settle, color: motion.quick)`, also as `motion:` of a `Transition`. The parts are `place` (offsets, scale, rotate, order), `size` (width, height, pad, gap, radius), `color` (with borders and shadow) and `opacity` (with blur). Never the name of a property.
+- `motion.quick.after(100ms)` starts later, `motion.settle.length` is how long it takes, `steps(8, 800ms)` jumps.
 
 ## Drawing
 

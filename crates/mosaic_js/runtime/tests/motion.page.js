@@ -439,6 +439,11 @@ test('from right to left: a view that stays on the screen does not seem to move'
 });
 test('motions and transitions that the program computes', () => {
   same(m.motionOf({ _tag: 0 }), { _ease: 'linear', _ms: 0, _wait: 0, _spring: undefined });
+  same(m.motionOf({ _tag: 3, _0: 4, _1: 200, _2: 10 }), { _ease: 'steps(4)', _ms: 200, _wait: 10, _spring: undefined });
+  same(m.motionOf({ _tag: 3, _0: 0, _1: 200, _2: 0 })._ms, 0);
+  // Of several, the one for all, or else the first one.
+  const steps = { _tag: 3, _0: 4, _1: 200, _2: 10 };
+  same([m.motionOf({ $all: steps, $color: { _tag: 0 } })._ms, m.motionOf({ $color: steps })._ms, m.motionOf({})._ms], [200, 200, 0]);
   const t = m.transitionOf({ $opacity: 0, $scale: .9, $offset_x: 4, $offset_y: 0, $rotate: 0, $motion: undefined, $delay: 50, $collapse: false, $with_parent: true }, slow);
   same([t._look.opacity, t._motion._wait, t._collapse], [0, 50, false]);
   const el = document.body.appendChild(document.createElement('i'));

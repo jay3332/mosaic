@@ -468,8 +468,10 @@ lent_values! {
     /// A shadow.
     mos_set_shadow(abi::Shadow) = |shadow| Value::Shadow(unsafe { convert::shadow(shadow) });
     /// How changes move.
-    mos_set_motion(abi::Motion) = |motion| {
-        convert::motion(motion).map_or(Value::Unset, |motion| Value::Motion(motion.into()))
+    mos_set_motion(abi::Motion) = |motion| Value::Motion(unsafe { convert::motion(motion) }.into());
+    /// How changes of each part move.
+    mos_set_motions(abi::Motions) = |motions| {
+        Value::Motions(unsafe { convert::motions(motions, mosaic_scene::Motion::Instant) }.into())
     };
     /// The columns of a grid.
     mos_set_tracks(abi::Tracks) = |tracks| Value::Tracks(unsafe { convert::tracks(tracks) }.into());
@@ -489,13 +491,15 @@ pub unsafe extern "C" fn mos_set_transition(
 ) {
     // SAFETY: the caller promises it.
     let value = unsafe { &*value };
-    let made = convert::transition(value, mosaic_scene::Motion::default);
-    if convert::motion(&value.motion).is_some() {
-        set(node, slot, Value::Transition(made.into()));
-    } else {
+    // SAFETY: as above.
+    let made = unsafe { convert::transition(value, mosaic_scene::Motion::Instant) };
+    if convert::wants_motion(value) {
+        let missing = convert::missing_motions(value);
         set_themed(node, slot, |prop| {
-            Some(Themed::Transition(made, prop == PropId::Exit))
+            Some(Themed::Transition(made, missing, prop == PropId::Exit))
         });
+    } else {
+        set(node, slot, Value::Transition(made.into()));
     }
 }
 

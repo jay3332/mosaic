@@ -21,7 +21,7 @@ enum Step {
     Case(TyId, u32),
     /// By a function of the library with one parameter, such as `Insets.all`.
     Call(FuncId, TyId),
-    /// Into a struct whose first field is the value, and the others have their defaults.
+    /// Into a struct whose first field is the value, which can be optional there, and the others have their defaults.
     First(TyId),
     /// `true` and `false` become these cases or numbers.
     Bool(TyId),
@@ -102,6 +102,7 @@ impl Checker<'_> {
                         Some(Step::Call(func, to))
                     }
                     (TypeTable::COLOR, "Border") => Some(Step::First(to)),
+                    (_, "Motions") if self.is_motion(from) => Some(Step::First(to)),
                     _ => None,
                 }
             }
@@ -134,6 +135,13 @@ impl Checker<'_> {
     fn is_extent(&self, ty: TyId) -> bool {
         match self.kind(ty) {
             Ty::Enum(id, _) => self.lang.enums.get(&Symbol::new("Extent")) == Some(id),
+            _ => false,
+        }
+    }
+
+    fn is_motion(&self, ty: TyId) -> bool {
+        match self.kind(ty) {
+            Ty::Enum(id, _) => self.lang.enums.get(&Symbol::new("Motion")) == Some(id),
             _ => false,
         }
     }
@@ -213,7 +221,17 @@ impl<'a> Body<'_, 'a> {
                 };
                 let fields = &self.c.program.structs[id].fields;
                 let types: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
-                let mut values = vec![value];
+                let first = types.first().copied().unwrap_or(value.ty);
+                let is_there = matches!(self.c.kind(first), Ty::Optional(of) if *of == value.ty);
+                let mut values = vec![if is_there {
+                    Expr::new(
+                        ExprKind::Convert(Conversion::Wrap, Box::new(value)),
+                        first,
+                        span,
+                    )
+                } else {
+                    value
+                }];
                 for (i, ty) in types.into_iter().enumerate().skip(1) {
                     let of = crate::decl::DefaultOf::Field(id, i as u32);
                     values.push(self.use_default(of, &[], ty, span));

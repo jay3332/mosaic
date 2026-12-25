@@ -109,7 +109,19 @@ fn structs_are_the_same_in_c() {
         inset
     );
     same!(out, abi::Shadow, "mos_shadow", layers);
-    same!(out, abi::Motion, "mos_motion", tag, parts = "as");
+    same!(out, abi::Motion, "mos_motion", tag, value = "as");
+    same!(out, abi::Opt<abi::Motion>, "mos_opt_motion", value, has);
+    same!(
+        out,
+        abi::Motions,
+        "mos_motions",
+        all,
+        place,
+        size,
+        color,
+        opacity
+    );
+    same!(out, abi::Opt<abi::Motions>, "mos_opt_motions", value, has);
     same!(
         out,
         abi::Transition,

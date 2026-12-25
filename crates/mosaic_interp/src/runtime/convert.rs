@@ -4,7 +4,9 @@ use std::rc::Rc;
 
 use mosaic_abi::{Extent, Repeat, ValueKind};
 use mosaic_ir::{Program, Ty, TyId};
-use mosaic_scene::{FillRule, Icon, Motion, ShadowLayer, Tracks, Transition, Value as Out};
+use mosaic_scene::{
+    FillRule, Icon, Motion, Motions, ShadowLayer, Tracks, Transition, Value as Out,
+};
 
 use crate::Value;
 use crate::drawing::{self, Images};
@@ -35,22 +37,51 @@ pub(super) fn motion(value: &Value) -> Motion {
             points: [part(1), part(2), part(3), part(4)],
             delay: part(5),
         },
-        _ => Motion::Spring {
+        2 => Motion::Spring {
             stiffness: part(0),
             damping: part(1),
             mass: part(2),
             delay: part(3),
         },
+        _ => Motion::Steps {
+            count: parts[0].as_int().clamp(0, u32::MAX.into()) as u32,
+            duration: part(1),
+            delay: part(2),
+        },
+    }
+}
+
+/// `Motions`. `usual` is for parts without a motion, when there is none for all.
+fn motions(value: &Value, usual: Motion) -> Motions {
+    let parts = value.as_struct();
+    let of = |i: usize| match &parts[i] {
+        Value::None => None,
+        own => Some(motion(own)),
+    };
+    let all = of(0).unwrap_or(usual);
+    Motions {
+        place: of(1).unwrap_or(all),
+        size: of(2).unwrap_or(all),
+        color: of(3).unwrap_or(all),
+        opacity: of(4).unwrap_or(all),
     }
 }
 
 /// Which part of a `Transition` is its motion.
 const MOTION: usize = 6;
 
-/// Whether a value is a `Transition` that leaves its motion to the theme.
+/// Whether a value is a `Transition` that leaves its motion, or that of some part, to the theme.
 pub(crate) fn wants_motion(value: &Value) -> bool {
-    match value {
-        Value::Struct(parts) => matches!(parts.as_slice().get(MOTION), Some(Value::None)),
+    let Value::Struct(parts) = value else {
+        return false;
+    };
+    match parts.as_slice().get(MOTION) {
+        Some(Value::None) => true,
+        Some(Value::Struct(own)) => {
+            let own = own.as_slice();
+            let is_none = |part: &Value| matches!(part, Value::None);
+            own.first().is_some_and(is_none) && own.iter().skip(1).any(is_none)
+        }
         _ => false,
     }
 }
@@ -66,8 +97,8 @@ fn transition(value: &Value, usual: Option<Motion>) -> Transition {
         rotate: part(4),
         collapse: parts[5].as_bool(),
         motion: match &parts[MOTION] {
-            Value::None => usual.unwrap_or_default(),
-            own => motion(own),
+            Value::None => usual.unwrap_or_default().into(),
+            own => motions(own, usual.unwrap_or_default()),
         },
         delay: part(7),
         repeats: match parts[8].as_case() {
@@ -145,7 +176,10 @@ pub(super) fn to_scene(
             other => Out::Paint(Rc::new(drawing::paint(other, images))),
         },
         ValueKind::Shadow => Out::Shadow(shadow(value)),
-        ValueKind::Motion => Out::Motion(Rc::new(motion(value))),
+        ValueKind::Motion => match value {
+            Value::Struct(_) => Out::Motions(Rc::new(motions(value, Motion::Instant))),
+            _ => Out::Motion(Rc::new(motion(value))),
+        },
         ValueKind::Transition => Out::Transition(Rc::new(transition(value, usual))),
         ValueKind::Tracks => Out::Tracks(Rc::new(tracks(value))),
         ValueKind::Image => Out::Image(images.of(value.as_image())),
@@ -162,6 +196,8 @@ pub(super) fn to_scene(
                 },
             }))
         }
+        // No view has it yet.
+        ValueKind::Loop => Out::Unset,
     }
 }
 
@@ -182,6 +218,7 @@ pub(super) fn kind_of(program: &Program, ty: TyId) -> Option<ValueKind> {
                     "Font" => ValueKind::Font,
                     "Shadow" => ValueKind::Shadow,
                     "Transition" => ValueKind::Transition,
+                    "Motions" => ValueKind::Motion,
                     "IconData" => ValueKind::Icon,
                     _ => return None,
                 }
@@ -254,12 +291,35 @@ mod tests {
         let made = convert(&theirs);
         assert_eq!(
             (made.motion, made.repeats, made.collapse),
-            (usual, Repeat::BackAndForth, true)
+            (usual.into(), Repeat::BackAndForth, true)
         );
         assert_eq!((made.opacity, made.offset_y, made.delay), (0.5, 2.0, 30.0));
-        let own = with(Value::case(0, []));
+        let motions = |all: Value, place: Value| {
+            with(Value::structure([
+                all,
+                place,
+                Value::None,
+                Value::None,
+                Value::None,
+            ]))
+        };
+        let own = motions(Value::case(0, []), Value::None);
         assert!(!wants_motion(&own));
-        assert_eq!(convert(&own).motion, Motion::Instant);
+        assert_eq!(convert(&own).motion, Motion::Instant.into());
+        // Only one part has its own.
+        let steps = Value::case(3, [Value::Int(4), Value::Float(200.0), Value::Float(10.0)]);
+        let one = motions(Value::None, steps);
+        assert!(wants_motion(&one));
+        let place = Motion::Steps {
+            count: 4,
+            duration: 200.0,
+            delay: 10.0,
+        };
+        let wanted = Motions {
+            place,
+            ..usual.into()
+        };
+        assert_eq!(convert(&one).motion, wanted);
     }
 
     #[test]

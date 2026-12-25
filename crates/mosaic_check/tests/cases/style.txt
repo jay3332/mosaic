@@ -603,3 +603,17 @@ component A {
 >> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
 >>   note: an icon isn't a text, and has a name after a dot, such as `.check`
 >>   fix (likely): use the icon `.x`: 13:18 `"x"` -> `.x`
+
+## a motion for each part
+component Hello {
+  Column {
+    Box(animate: motion.quick)
+    Box(animate: Motions(motion.settle, color: motion.quick))
+    Box(animate: Motions(motion.settle, background: motion.quick))
+    Box(animate: Motions(pad: motion.quick))
+    Box(animate: Motions(motion.settle, colour: motion.quick))
+    Box(animate: Motion(motion.settle, color: motion.quick))
+    Box(animate: 200ms)
+    Box(enter: Transition(opacity: 0%, motion: Motions(opacity: motion.quick)))
+  }
+}

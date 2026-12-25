@@ -1,6 +1,6 @@
 //! Tests that look at a motion before it is over.
 
-const steady: Motion = .linear(160ms)
+const steady: Motion = linear(160ms)
 
 component Moving {
   state is_far = false
@@ -67,4 +67,62 @@ test "a drag that takes its time has a speed" {
   view.by_id("handle").drag(by: Point(80px, 0px), over: 160ms)
   expect clock.now() - Instant(0.0) == 160ms
   if view.events.get(0) is .let_go(speed) { expect speed > 400.0 && speed < 600.0 } else { expect false }
+}
+
+func is_close(a: Duration, b: Duration) -> bool = (a - b).abs() < 0.01ms
+
+test "how long motions take" {
+  expect Motion.instant.length == 0ms
+  expect linear(160ms).length == 160ms && linear(160ms, 40ms).length == 200ms && linear(0ms, 40ms).length == 0ms
+  expect steps(8, 800ms).length == 800ms && steps(0, 800ms).length == 0ms
+  // 0.001 = exp(-10 t) (1 + 10 t)
+  expect is_close(spring(stiffness: 100.0, damping: 20.0).length, 923.341ms)
+  let swings = spring(stiffness: 100.0, damping: 2.0).length
+  expect swings > 6s && swings < 7s
+  expect spring(stiffness: 100.0, damping: 0.0).length == 0ms
+}
+
+test "what comes later" {
+  expect linear(160ms, 40ms).after(60ms) == linear(160ms, 100ms)
+  expect Motion.instant.after(60ms) == .instant
+  expect steps(4, 1s).after(60ms).length == 1060ms
+  let both = Motions(linear(100ms), color: linear(50ms)).after(10ms)
+  expect both == Motions(linear(100ms, 10ms), color: linear(50ms, 10ms))
+  expect Transition.fade.after(30ms).after(30ms).delay == 60ms
+}
+
+component Parted {
+  state far = false
+  Column(width: 400px, align: .start) {
+    Box(
+      id: "box",
+      width: 20px,
+      height: 20px,
+      offset_x: if far { 100px } else { 0px },
+      opacity: if far { 0% } else { 100% },
+      animate: Motions(linear(100ms), opacity: linear(200ms)),
+    )
+    Box(
+      id: "hand",
+      width: 20px,
+      height: 20px,
+      offset_x: if far { 100px } else { 0px },
+      animate: Motions(place: steps(4, 160ms)),
+    )
+    Button(on click => far = true) { "Move" }
+  }
+}
+
+test "each part in its own time" {
+  let clock = TestClock()
+  let view = render Parted() with { clock, motion: true }
+  let box = view.by_id("box")
+  let start = box.shown.box.x
+  view.find(.button, "Move").click()
+  clock.advance(80ms)
+  expect is_near((box.shown.box.x - start) / 1px, 80.0)
+  expect is_near(box.shown.opacity / 100%, 0.6)
+  expect is_near((view.by_id("hand").shown.box.x - start) / 1px, 50.0)
+  view.settle()
+  expect box.shown.box.x == start + 100px && box.shown.opacity == 0%
 }

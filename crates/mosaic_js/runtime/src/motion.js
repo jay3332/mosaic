@@ -240,8 +240,12 @@ export const easingOf = f => {
   for (let i = 0; i < n; i++) points.push(+f(end * i / n).toFixed(4));
   return { _ease: `linear(${points},1)`, _ms: Math.round(end * 1000) };
 };
-/** Turns a `Motion` that the program computed into the form above. One that makes no sense is `.instant`. */
-export const motionOf = m => {
+/** Of `Motions`, whose parts don't move by themselves yet, the one for `all`, or else the first one that there is. A `Motion` is itself. */
+export const oneMotion = m => m._tag >= 0 ? m : m.$all || m.$place || m.$size || m.$color || m.$opacity || { _tag: 0 };
+/** Turns a `Motion` or `Motions` that the program computed into the form above. One that makes no sense is `.instant`. */
+export const motionOf = given => {
+  const m = oneMotion(given);
+  if (m._tag === 3) return { _ease: m._0 > 0 ? `steps(${m._0})` : 'linear', _ms: m._0 > 0 && m._1 > 0 && m._1 < Infinity ? m._1 : 0, _wait: Math.max(m._2, 0) || 0, _spring: undefined };
   const values = [m._0, m._1, m._2], wait = Math.max(m._tag === 2 ? m._3 : m._5, 0) || 0, usable = x => x > 0 && x < Infinity;
   if (m._tag === 2 && values.every(usable)) return { ...easingOf(spring(values, 0)), _wait: wait, _spring: values };
   return m._tag === 1 && usable(m._0) && [m._1, m._2, m._3, m._4].every(x => x * 0 === 0)
@@ -250,7 +254,7 @@ export const motionOf = m => {
 };
 /** Turns a `Transition` that the program computed into the form above. `usual` is the theme's motion. A view with one has its opacity as `--fade`. */
 export const transitionOf = (t, usual) => {
-  const m = t.$motion ? motionOf(t.$motion) : usual;
+  const m = t.$motion?.$all ? motionOf(t.$motion) : usual;
   return {
     _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(${t.$rotate}deg)` },
     _motion: { ...m, _wait: m._wait + t.$delay },

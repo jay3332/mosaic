@@ -45,7 +45,7 @@ impl Body<'_, '_> {
             "Shadow" => Some(self.shadow(from, span)),
             "Corners" => self.corners(from, span),
             "Font" => self.font(from, span),
-            "Motion" => Some(self.motion(from, span)),
+            "Motion" | "Motions" => Some(self.motion(from, span)),
             "IconData" => self.icon(from, target, span),
             "image" => self.picture(from, span),
             _ => None,

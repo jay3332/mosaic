@@ -8,6 +8,7 @@ use std::cell::{RefCell, UnsafeCell};
 use std::path::PathBuf;
 use std::ptr;
 
+use mosaic_abi::Part;
 use mosaic_scene::{NodeId, Scene};
 
 use crate::abi::{App, Frame, Surroundings};
@@ -284,9 +285,14 @@ impl Runtime {
                 let wanted = *wanted;
                 self.sheet.value(theme, wanted)
             }
-            Themed::Transition(transition, leaves) => {
-                let (mut transition, leaves) = (transition.clone(), *leaves);
-                transition.motion = self.sheet.usual_motion(theme, leaves);
+            Themed::Transition(transition, missing, leaves) => {
+                let (mut transition, missing, leaves) = (transition.clone(), *missing, *leaves);
+                let usual = self.sheet.usual_motion(theme, leaves);
+                for (part, is_missing) in Part::ALL.into_iter().zip(missing) {
+                    if is_missing {
+                        *transition.motion.of_mut(part) = usual;
+                    }
+                }
                 mosaic_scene::Value::Transition(transition.into())
             }
         };

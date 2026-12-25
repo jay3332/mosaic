@@ -356,6 +356,8 @@ impl Gen {
             ".instant",
             "raw spring(damping: 10.0)",
             "raw linear(100ms, delay: 20ms)",
+            "raw steps(4, 100ms)",
+            "Motions(motion.settle, opacity: motion.quick)",
         ]);
         let enter = self.one_of(&[
             ".fade",

@@ -142,6 +142,10 @@ template Bravo for Row { use «Alpha» }
 === template.duplicate
 template Alpha for Row { set gap = space.md }
 template «‹Bravo¦Alpha›» for Row { set gap = space.sm }
+=== motion.part view
+Box(animate: Motions(motion.settle, ‹color¦background›: motion.quick), width: 40px)
+=== motion.part view
+Box(animate: ‹Motions¦Motion›(motion.settle, color: motion.quick), width: 40px)
 === style.condition view
 Row(when ‹hovered¦hovered == true› { set opacity = 50% }) { "alpha" }
 === style.condition view
