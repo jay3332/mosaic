@@ -7,6 +7,7 @@
 //! Code of a component or service sees its members. Views are lowered by the same [`Body`], in [`view`]: every value in them
 //! is a [`mosaic_ir::Code`] with locals of its own, and names that views introduce are cells of the component.
 
+mod address;
 mod arguments;
 mod asset;
 mod assigned;
@@ -22,6 +23,7 @@ mod func_value;
 mod gesture;
 mod held;
 mod here;
+mod hidden;
 mod infer;
 mod instance;
 mod items;
@@ -171,6 +173,10 @@ struct Frame {
     is_wrong: bool,
     /// `e?` returned `none` from a lambda whose result nobody has said.
     returns_none: bool,
+    /// The last statement of the function.
+    last: Option<Span>,
+    /// The name behind a dot at the start of a line, if that was reported as meant for a line of its own.
+    goes_on: Option<Span>,
     /// Code that must not leave: the expression after `defer`.
     in_defer: bool,
     /// There is a loop around that `defer`.
@@ -386,6 +392,8 @@ impl<'c, 'a> Body<'c, 'a> {
             sync_wanted: false,
             is_wrong: false,
             returns_none: false,
+            last: None,
+            goes_on: None,
             in_defer: false,
             defer_in_loop: false,
             loops: Vec::new(),
@@ -835,6 +843,7 @@ impl<'a> Body<'_, 'a> {
 
     /// The code of a function or lambda in `{ }`, which gives its result with `return`.
     fn function_block(&mut self, block: &'a ast::Block, ret: TyId, name: Option<Symbol>) -> Expr {
+        self.frame().last = block.stmts.last().map(|stmt| stmt.span);
         let code = self.steps(block);
         self.block_ends(block, code, ret, name)
     }
@@ -864,6 +873,13 @@ impl<'a> Body<'_, 'a> {
         ret: TyId,
         name: Option<Symbol>,
     ) {
+        // The last line was reported, and it gives the result once it is a line of its own.
+        let frame = self.frame();
+        if let (Some(last), Some(name)) = (frame.last, frame.goes_on)
+            && crate::text::is_inside(name, last)
+        {
+            return;
+        }
         let end = Span::new(
             block.span.file,
             block.span.end.saturating_sub(1),
@@ -895,7 +911,11 @@ impl<'a> Body<'_, 'a> {
             )
             .note("the result of a block is what stands after `return`")
             .fix(
-                FixStatus::Certain,
+                // Something else is wrong with it, and it may never give a value.
+                match self.c.has_error(value.ty) {
+                    true => FixStatus::Likely,
+                    false => FixStatus::Certain,
+                },
                 "return it",
                 e.span.at_start(),
                 "return ",

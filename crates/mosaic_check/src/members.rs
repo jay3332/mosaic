@@ -433,7 +433,8 @@ impl<'a> Checker<'a> {
         }
         let names = self.member_names(ty, values, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        if let Some(foreign) = foreign(name.name.as_str(), Use::Member)
+        let used = if values { Use::Member } else { Use::Constant };
+        if let Some(foreign) = foreign(name.name.as_str(), used)
             && has_what_is_written(foreign, &names)
         {
             if !foreign.hint.is_empty() {
@@ -456,6 +457,18 @@ impl<'a> Checker<'a> {
                 name.span,
                 better,
             );
+        } else if !values
+            && foreign(name.name.as_str(), used).is_some_and(|f| f.write == "greatest")
+            && matches!(self.kind(ty), Ty::Float | Ty::Float32)
+        {
+            diagnostic = diagnostic.note("`float.infinity` is greater than every other number");
+        } else if !values
+            && let Ty::Int(int) = self.kind(ty)
+            && foreign(name.name.as_str(), used)
+                .is_some_and(|f| matches!(f.write, "greatest" | "least"))
+        {
+            let (least, greatest) = int.range();
+            diagnostic = diagnostic.note(format!("`{shown}` goes from {least} to {greatest}"));
         } else if names.is_empty() {
             diagnostic = diagnostic.note(match self.kind(ty) {
                 Ty::Param(_, p) => {

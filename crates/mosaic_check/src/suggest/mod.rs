@@ -40,6 +40,8 @@ pub enum Use {
     Value,
     /// A name after a `.`: `items.length`, `text.toUpperCase()`.
     Member,
+    /// A name after a type and a `.`: `int.max`.
+    Constant,
 }
 
 /// What a name from elsewhere is called in Mosaic.
@@ -103,6 +105,7 @@ pub fn foreign(name: &str, used: Use) -> Option<&'static Foreign> {
         Use::Event => &[views::EVENTS],
         Use::Value => &[values::VALUES],
         Use::Member => &[values::MEMBERS],
+        Use::Constant => &[values::CONSTANTS, values::MEMBERS],
     };
     let mut entries = tables.iter().copied().flatten();
     entries.find(|entry| same_words(entry.name, name))

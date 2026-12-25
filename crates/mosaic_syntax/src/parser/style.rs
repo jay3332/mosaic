@@ -13,6 +13,7 @@ impl Parser<'_> {
     pub(super) fn template(&mut self) -> Template {
         self.bump();
         let name = self.type_name("`template`", "template");
+        self.no_type_params("a `template`");
         let params = self.optional_params();
         let target = if self.at(T::For) {
             self.bump();

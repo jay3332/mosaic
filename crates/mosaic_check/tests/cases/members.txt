@@ -419,3 +419,38 @@ func c(text: string) {
 >>   note: `if let .error(reason) = … { … }` takes the error out of it
 >> type.unknown_member 7:33 `err`: `Result<Colors, JsonError>` has no member `err`
 >>   note: `if let .error(reason) = … { … }` takes the error out of it
+
+## computed values of a type that need each other
+struct Page {
+  height: int = 24
+  lines: List<string> = []
+  computed rows: int = height - help_height
+  computed help_height: int = if rows > 10 { 5 } else { 1 }
+  computed itself: int = itself + 1
+  computed first: string? = lines.map(l => l + last).first
+  computed last: string = ending(1)
+  computed fine: int = other(3)
+  func ending(n: int) -> string = first ?? "$n"
+  func other(n: int) -> int = if n == 0 { height } else { other(n - 1) }
+}
+enum Tree {
+  case leaf(int)
+  case branch(List<Tree>)
+  computed size: int = match self {
+    case leaf => 1
+    case branch(parts) => parts.map(p => p.size).sum()
+  }
+  computed twice: int = doubled(self)
+  computed next: Page = Page()
+}
+func doubled(tree: Tree) -> int = tree.twice * 2
+extend Page {
+  computed taller: int = Page(height: height + 1).taller
+}
+>> computed.cycle 4:33 `help_height`: `rows` needs its own value
+>>   note: `rows` uses `help_height`, which uses `rows`
+>> computed.cycle 6:26 `itself`: `itself` needs its own value
+>> computed.cycle 7:39 `l => l + last`: `first` needs its own value
+>>   note: `first` uses `last`, which uses `ending`, which uses `first`
+>> computed.cycle 20:25 `doubled(self)`: `twice` needs its own value
+>>   note: `twice` uses `doubled`, which uses `twice`

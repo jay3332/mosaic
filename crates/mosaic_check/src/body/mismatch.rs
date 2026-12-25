@@ -54,6 +54,11 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("this is a `{from}`, and a `{wanted}` is expected"),
         );
+        if let Some(name) = self.type_name_called(span) {
+            let diagnostic = self.with_member_of_type_name(diagnostic, name);
+            self.report(diagnostic);
+            return;
+        }
         let is_share = self.c.below_optionals(to) == TypeTable::RATIO;
         let diagnostic = match self.whole_division(value) {
             Some([a, _, _]) if is_share && self.is_percent(a) => {

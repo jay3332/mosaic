@@ -221,6 +221,24 @@ impl<'a> Body<'_, 'a> {
         self.value(value, None)
     }
 
+    /// The value in `let _ = …`, which nobody looks at. `let _ = store.save()` starts a task that nobody waits for.
+    fn unnamed_value(&mut self, value: &'a ast::Expr) -> Expr {
+        let mut inner = value;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        if !matches!(inner.kind, ast::ExprKind::Call(_)) {
+            return self.bound_value(value, None);
+        }
+        let outer = std::mem::replace(&mut self.task_ok, true);
+        let found = self.expr(inner, None);
+        self.task_ok = outer;
+        match self.c.kind(found.ty) {
+            Ty::Task(_) => self.start(found),
+            _ => self.as_value(found, inner),
+        }
+    }
+
     fn let_(
         &mut self,
         pattern: &'a ast::Pattern,
@@ -229,7 +247,10 @@ impl<'a> Body<'_, 'a> {
         kind: VarKind,
         span: Span,
     ) -> (Stmt, bool) {
-        let value = self.bound_value(value, ty);
+        let value = match pattern.kind {
+            PatternKind::Any if ty.is_none() => self.unnamed_value(value),
+            _ => self.bound_value(value, ty),
+        };
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };
         if let PatternKind::Name(name) = &pattern.kind {
@@ -250,7 +271,9 @@ impl<'a> Body<'_, 'a> {
             self.has_value(var, &value);
             return (stmt(StmtKind::Let(local, value)), false);
         }
-        if let Ty::Task(_) = self.c.kind(found) {
+        if let Ty::Task(_) = self.c.kind(found)
+            && !matches!(pattern.kind, PatternKind::Any)
+        {
             self.report(Diagnostic::error(
                 "async.task_value",
                 pattern.span,
@@ -443,22 +466,27 @@ impl<'a> Body<'_, 'a> {
                 return value;
             }
             if !matches!(value.kind, ExprKind::Local(_)) {
-                let started = self.start(value);
-                if started.ty != TypeTable::ERROR
-                    && self.could_wait()
-                    && let Some(lost) = self.lost_error(inner, result, true)
-                {
-                    self.report(lost);
-                }
-                return started;
+                return self.start_and_forget(value, result);
             }
         }
         self.must_be_used(inner, &value, mark);
         value
     }
 
-    /// The call of an async function stands alone, which starts a task if nothing around it waits.
-    pub(super) fn start(&mut self, call: Expr) -> Expr {
+    /// The call of an async function stands alone. Its result, of the type given, is lost, and with it whether it has failed.
+    fn start_and_forget(&mut self, call: Expr, result: TyId) -> Expr {
+        let span = call.span;
+        let started = self.start(call);
+        if started.ty != TypeTable::ERROR
+            && let Some(lost) = self.lost_error(span, result, true)
+        {
+            self.report(lost);
+        }
+        started
+    }
+
+    /// Starts a task by calling an async function, if nothing around it waits.
+    fn start(&mut self, call: Expr) -> Expr {
         let span = call.span;
         let frame = self.frame();
         if frame.must_wait && !frame.in_defer {
@@ -493,8 +521,9 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn dropped(&mut self, value: Expr) -> Expr {
         match self.c.kind(value.ty) {
             Ty::Void | Ty::Never => value,
-            Ty::Task(_) if !matches!(value.kind, ExprKind::Spawn(_) | ExprKind::Local(_)) => {
-                let value = self.start(value);
+            Ty::Task(result) if !matches!(value.kind, ExprKind::Spawn(_) | ExprKind::Local(_)) => {
+                let result = *result;
+                let value = self.start_and_forget(value, result);
                 self.discarded(value)
             }
             _ => self.discarded(value),

@@ -3,6 +3,7 @@ without anybody looking. `certain.rs` says what to ask before a line is added.
 
 assign.mutating: make `…` a `…`
 assign.target: make `…` a `…`
+async.no_wait: remove `…`
 async.no_wait: write `…`, it goes on by itself
 async.operand: remove `…`
 budget.form: turn it around
@@ -13,6 +14,7 @@ context.not_consumed: let `…` use `…`
 event.unknown: use `…`
 function.missing_return: return it
 gesture.claim: call it in a lambda
+import.unknown_item: import it from `…`
 import.unused: remove `…` from the import
 import.unused: remove the import
 layout.function: call `…` so
@@ -51,6 +53,7 @@ try.type: use `…`
 type.mismatch: add one item with `…`
 type.mismatch: leave out the type
 type.mismatch: put it into a text
+type.mismatch: put them in this order
 type.mismatch: remove the entry
 type.mismatch: write it without a fraction
 type.mismatch: write it without quotes
@@ -61,6 +64,7 @@ type.operator: start with `…`, which makes it a `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
 type.unknown_member: use `…`
+type.unknown_member: write `…`
 view.type: call it
 view.type: put it into a text
 view.type: show it if it is there

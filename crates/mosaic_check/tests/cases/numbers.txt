@@ -291,6 +291,49 @@ func i() -> deg = float.pi
 >> type.mismatch 4:19 `float.pi`: this is a `float`, and a `deg` is expected
 >>   fix (likely): make an angle of the radians: 4:19 `float.pi` -> `deg.radians(float.pi)`
 
+## the ends of a type, as other languages call them
+const a = int.max
+const b = int64.MIN_VALUE
+const c = int.largest
+const d = float.max
+const e = uint8.max
+const f = int32(2)
+const g = Int.least
+const h = f32(2)
+const i = "a".max
+const j = float.epsilon
+>> type.unknown_member 1:15 `max`: `int` has no member `max`
+>>   fix (certain): use `greatest`: 1:15 `max` -> `greatest`
+>> type.unknown_member 2:17 `MIN_VALUE`: `int64` has no member `MIN_VALUE`
+>>   fix (certain): use `least`: 2:17 `MIN_VALUE` -> `least`
+>> type.unknown_member 3:15 `largest`: `int` has no member `largest`
+>>   fix (likely): use `greatest`: 3:15 `largest` -> `greatest`
+>> type.unknown_member 4:17 `max`: `float` has no member `max`
+>>   note: `float.infinity` is greater than every other number
+>> type.unknown_member 5:17 `max`: `uint8` has no member `max`
+>>   note: `uint8` goes from 0 to 255
+>> name.unknown 6:11 `int32`: there is no name `int32` here
+>>   fix (certain): use `int`: 6:11 `int32` -> `int`
+>> name.unknown 7:11 `Int`: there is no name `Int` here
+>>   fix (certain): use `int`: 7:11 `Int` -> `int`
+>> name.unknown 8:11 `f32`: there is no name `f32` here
+>>   fix (certain): use `float32`: 8:11 `f32` -> `float32`
+>> type.unknown_member 9:15 `max`: `string` has no member `max`
+>> type.unknown_member 10:17 `epsilon`: `float` has no member `epsilon`
+
+## numbers in base 16 that don't fit
+const n: int = 0xedb88320
+const o = 0x1edb88320
+const p: uint8 = 0xfff
+const q = 4000000000
+>> number.range 1:16 `0xedb88320`: `0xedb88320` doesn't fit in `int`, which goes from -2147483648 to 2147483647
+>>   note: `uint32` holds 32 bits: `let bits: uint32 = …`
+>> number.range 2:11 `0x1edb88320`: `0x1edb88320` doesn't fit in `int`, which goes from -2147483648 to 2147483647
+>>   note: `int64` holds larger numbers: `let n: int64 = …`
+>> number.range 3:18 `0xfff`: `0xfff` doesn't fit in `uint8`, which goes from 0 to 255
+>> number.range 4:11 `4000000000`: `4000000000` doesn't fit in `int`, which goes from -2147483648 to 2147483647
+>>   note: `int64` holds larger numbers: `let n: int64 = …`
+
 ## changing a place with a value of another type
 func whole(p: int, q: float, xs: List<int>) -> int {
   var n = p
