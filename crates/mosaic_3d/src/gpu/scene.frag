@@ -1,8 +1,8 @@
 // The color of a pixel: the same as ../surface.rs. Whoever changes one changes the other.
 // u[4] is the direction in which the viewer looks, and 0 if rays are parallel. u[5] is the light from all around: its
-// strength, sine and cosine of its turn, and the exposure. u[6] is the number of samples of shadows, the number of lamps, 1 if
-// there is light from all around, and what scene.vert says. u[7] to u[12] say where three textures lie, in two rows each, and
-// use the second places if the fourth number of the first row is 1.
+// strength, sine and cosine of its turn, and the exposure. u[6] is the number of samples of shadows, the number of lamps, and 1
+// if there is light from all around. u[7] to u[12] say where three textures lie, in two rows each, and use the second places
+// if the fourth number of the first row is 1.
 // SOLID is for what covers everything behind it. SHADOW is for what shows only shadows. FADING is for surfaces that are
 // painted twice, because they belong to something that isn't there completely: first only their distances, with less than 0
 // samples of shadows, and then those that are nearest.
