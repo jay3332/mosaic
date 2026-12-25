@@ -32,7 +32,7 @@ pub(crate) fn says(scene: &Scene, wanted: &str, tell: &dyn Fn(&str) -> Cow<'_, s
         let depth = items[first].depth;
         let inside = items[first + 1..].iter();
         let inside = inside.take_while(|item| item.depth > depth);
-        inside.filter(says).next_back().unwrap_or(&items[first])
+        inside.filter(says).last().unwrap_or(&items[first])
     });
     Said {
         is_there: view.is_some() || has_it(&text(scene, None)),

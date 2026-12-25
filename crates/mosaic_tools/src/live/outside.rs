@@ -102,9 +102,13 @@ impl Trace {
 
     /// Another program begins. It waits for nothing yet.
     pub fn anew(&self) {
-        let mut noted = self.0.borrow_mut();
-        noted.waiting.clear();
-        noted.pictures.clear();
+        self.0.borrow_mut().waiting.clear();
+        self.forget_pictures();
+    }
+
+    /// Pictures that are on their way won't come any more. The program asks for them again.
+    pub fn forget_pictures(&self) {
+        self.0.borrow_mut().pictures.clear();
     }
 
     fn note(&self, kind: &str, what: impl FnOnce() -> String) {

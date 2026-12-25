@@ -87,6 +87,7 @@ pub struct Preview {
 impl Preview {
     /// Starts a program at the time `now`.
     pub fn start(loaded: Loaded, around: Around, now: f64) -> Result<Self, Wrong> {
+        around.trace.anew();
         let desk = Desk::new(loaded.assets);
         let system = around
             .place
@@ -184,6 +185,7 @@ impl Preview {
             self.session.resize(*size);
         }
         self.desk.go_on(loaded.assets);
+        self.around.trace.forget_pictures();
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
         if let (Some(loaded), Some(_)) = (again, self.session.stopped()) {
             return self.start_anew(loaded, now);
