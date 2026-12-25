@@ -26,7 +26,7 @@ It runs on Linux, with Node 20 or newer, `xauth` and `dbus-daemon`, and with the
 
 An office keeps invoices, tickets, shipments and so on. Each of these features has 8 to 13 components: a tag for the status, a row, a list with a filter and a search, a summary, actions, details, a screen that has the state, and some of a form, a history, a chart, a note and a legend. Up to 8 features are an area with tabs, and the window has all areas at its side. Below them are a theme and 24 small components, such as buttons, pills and panels, which are written by hand in both languages (`shared/`). Two thirds of the features also show something of the one before them, so a change goes further than its folder.
 
-The same number gives the same files, and both versions show the same: the same texts, colors and sizes, the same states, and the same things happen after a click. Slint's has about 1.4 times as many lines, because it needs a line for each import and for most properties, as its guide writes them. Neither `mosaic check` nor Slint's compiler has a remark.
+The same number gives the same files, and both versions show the same: the same texts, colors and sizes, the same states, and the same things happen after a click. Slint's has about 1.4 times as many lines, because each property of an element has a line of its own, as in Slint's guide, and `mosaic fmt` puts a view with a few properties into one. Neither `mosaic check` nor Slint's compiler has a remark.
 
 What is different:
 
@@ -68,7 +68,7 @@ Neither has to say when it is done. The window is as large as a private display,
 There is no `mosaic build` yet. `make/` calls the functions that it will call: checking, translating to C with `mosaic_c`, clang, and linking with the library of `mosaic_rt`. Slint's program is an ordinary one for Cargo, with `slint-build` in its build script, and its users wait for rustc too.
 
 - `build`: for development, with the information for debuggers that both have by themselves. From nothing but the libraries, then after the two changes of the preview. Slint is there a second time in the way that its guide recommends while somebody works on a program, with the feature `live-preview`: then the interpreter is in the program, and there is less for rustc to do.
-- `release`: the same from nothing for release, and the size of the program. The settings are those of [the small programs](../native): one codegen unit and link-time optimization for Slint, `balanced` for Mosaic.
+- `release`: the same from nothing for release, and the size of the program. Mosaic is there as `balanced`, which people get if they say nothing. Slint is there with the settings that Cargo has by itself, and with those of [the small programs](../native): link-time optimization, one codegen unit, `panic = "abort"` and no symbols. They make the program smaller and take much longer.
 - `libraries`: from nothing at all, for development. Mosaic's library is built from its source here. People will get it with `mosaic`.
 
 In the first turn each program is started in the private display. It has to show something, and something else after each change.

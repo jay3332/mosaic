@@ -45,18 +45,21 @@ const look = (program, picture) => shown([program], {}, async (screen, child, be
   return screen.last
 })
 
-/** Slint's way with Rust. Its `live` is what its guide recommends while one writes: the program has the interpreter in it. */
-function cargo(base, name, { live = false } = {}) {
-  const target = join(base, 'build', name)
+/**
+ * Slint's way with Rust. Its `live` is what its guide recommends while one writes: the program has the interpreter in it. `release` is
+ * the profile for people who get the program.
+ */
+function cargo(base, { live = false, release = 'release' } = {}) {
+  const target = join(base, 'build', live ? 'slint-live' : 'slint')
   const options = { cwd: join(base, 'slint'), env: { CARGO_TARGET_DIR: target, ...(live && { SLINT_LIVE_PREVIEW: '1' }) } }
   const features = live ? ['--features', 'slint/live-preview'] : []
-  const profile = (isRelease) => (isRelease ? ['--release'] : [])
+  const profile = (isRelease) => ['--profile', isRelease ? release : 'dev']
   return {
     prepare: () => run(['cargo', 'fetch'], options),
     make: (isRelease) => run(['cargo', 'build', ...profile(isRelease), ...features], options),
     clean: (isRelease) => run(['cargo', 'clean', '-p', 'ledger', ...profile(isRelease)], options),
     empty: () => rmSync(target, { recursive: true, force: true }),
-    program: (isRelease) => join(target, isRelease ? 'release' : 'debug', 'ledger'),
+    program: (isRelease) => join(target, isRelease ? release : 'debug', 'ledger'),
   }
 }
 
@@ -78,12 +81,10 @@ function maker(base) {
 
 export function builds(base, plan, programs, pictures) {
   const picture = (name) => pictures && join(pictures, `${name}-${plan.count}.ppm`)
-  const slint = { cwd: join(base, 'slint') }
-  const ways = [
-    { name: 'mosaic', title: 'Mosaic', at: 'mosaic', way: maker(base) },
-    { name: 'slint', title: 'Slint', at: 'slint', way: cargo(base, 'slint') },
-    { name: 'slint-live', title: 'Slint with its live preview', at: 'slint', way: cargo(base, 'slint-live', { live: true }) },
-  ]
+  const mosaic = { name: 'mosaic', title: 'Mosaic', at: 'mosaic', way: maker(base) }
+  const slint = { name: 'slint', title: 'Slint', at: 'slint', way: cargo(base) }
+  const live = { name: 'slint-live', title: 'Slint with its live preview', at: 'slint', way: cargo(base, { live: true }) }
+  const small = { name: 'slint-small', title: 'Slint with the settings of the small programs', at: 'slint', way: cargo(base, { release: 'small' }) }
 
   /**
    * For development: from nothing but the libraries, and after a change of one line in two files. The turn that isn't counted looks
@@ -145,13 +146,13 @@ export function builds(base, plan, programs, pictures) {
     check: {
       tools: [
         { name: 'mosaic', title: '`mosaic check`', command: [programs.mosaic, 'check', join(base, 'mosaic')] },
-        { name: 'slint', title: '`slint-viewer --check`', command: [programs.viewer, '--check', '.'], options: slint },
-        { name: 'slint-compiler', title: '`slint-compiler -f cpp`', command: [programs.compiler, '-f', 'cpp', '-o', '/dev/null', '.'], options: slint },
+        { name: 'slint', title: '`slint-viewer --check`', command: [programs.viewer, '--check', '.'], options: { cwd: join(base, 'slint') } },
+        { name: 'slint-compiler', title: '`slint-compiler -f cpp`', command: [programs.compiler, '-f', 'cpp', '-o', '/dev/null', '.'], options: { cwd: join(base, 'slint') } },
       ],
       run: alone,
     },
-    build: { tools: ways, run: develop },
-    release: { tools: ways.filter(({ name }) => name !== 'slint-live'), run: release },
-    libraries: { tools: ways, run: libraries },
+    build: { tools: [mosaic, slint, live], run: develop },
+    release: { tools: [mosaic, slint, small], run: release },
+    libraries: { tools: [mosaic, slint, live], run: libraries },
   }
 }

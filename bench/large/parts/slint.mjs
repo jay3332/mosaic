@@ -831,7 +831,7 @@ const project = `{
     "main": "ui/app-window.slint"
 }`
 
-// The profile for release is the one of bench/native.
+// `release` is what Cargo has by itself, as in the template of Slint. `small` has the settings of bench/native.
 const cargo = code`
   [package]
   name = "ledger"
@@ -845,7 +845,8 @@ const cargo = code`
   [build-dependencies]
   slint-build = "=1.19.1"
 
-  [profile.release]
+  [profile.small]
+  inherits = "release"
   lto = true
   codegen-units = 1
   panic = "abort"
