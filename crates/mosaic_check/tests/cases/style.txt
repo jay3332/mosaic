@@ -245,6 +245,8 @@ component A {
 }
 >> name.unknown 6:10 `hover`: there is no name `hover` here
 >>   fix (certain): use `hovered`: 6:10 `hover` -> `hovered`
+>> style.condition 7:10 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 7:10 `hovered == true` -> `hovered`
 >> style.condition 8:13 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
 >> type.mismatch 9:10 `active`: a condition is a `bool`, and this is a `string`
 >>   fix (likely): test whether it has something: 9:16 `` -> `.count > 0`
@@ -603,3 +605,20 @@ component A {
 >> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
 >>   note: an icon isn't a text, and has a name after a dot, such as `.check`
 >>   fix (likely): use the icon `.x`: 13:18 `"x"` -> `.x`
+
+## comparisons with a condition of the view
+component A {
+  state open = false
+  Column {
+    Box(when hovered == true { set opacity = 50% })
+    Box(when false == pressed { set opacity = 50% })
+    Box(when hovered != open && open { set opacity = 50% })
+    Box(when open == true { set opacity = 50% })
+    Button(on click => open = !open) { "x" }
+  }
+}
+>> style.condition 4:14 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 4:14 `hovered == true` -> `hovered`
+>> style.condition 5:14 `false == pressed`: `pressed` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!pressed`: 5:14 `false == pressed` -> `!pressed`
+>> style.condition 6:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
