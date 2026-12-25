@@ -126,11 +126,12 @@ impl Build<'_> {
     }
 
     /// Changes the arguments for the linker so that they make a library that is loaded, with only the names of the header. `folder` is for files that
-    /// the linker reads.
+    /// the linker reads, and `made` is the library.
     pub(super) fn share(
         &self,
         compiler: &Compiler,
         folder: &Path,
+        made: &Path,
         args: &mut Vec<String>,
     ) -> Result<(), Error> {
         let empty = Vec::new();
@@ -170,8 +171,18 @@ impl Build<'_> {
                     // Everything that the library needs comes from the system.
                     args.extend(["-shared".to_owned(), list]);
                 } else {
-                    args.insert(0, "/LD".into());
-                    args.push(format!("/DEF:{list}"));
+                    let for_linker = made.with_extension("lib");
+                    let wishes = [
+                        format!("/DEF:{list}"),
+                        format!("/IMPLIB:{}", for_linker.display()),
+                    ];
+                    if compiler.is_msvc() {
+                        args.insert(0, "/LD".into());
+                        args.extend(wishes);
+                    } else {
+                        args.push("-shared".into());
+                        args.extend(wishes.map(|wish| format!("-Wl,{wish}")));
+                    }
                 }
             }
             _ => {

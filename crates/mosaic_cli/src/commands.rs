@@ -141,6 +141,13 @@ pub const COMMANDS: &[Command] = &[
                 value: None,
             },
             Opt {
+                name: "lib",
+                letter: None,
+                about: "Make a library of what the package exports, for programs that can call C: one that is loaded, one that becomes a part of \
+                        a program, and the header for both",
+                value: None,
+            },
+            Opt {
                 name: "explain-size",
                 letter: None,
                 about: "Say what takes the space",

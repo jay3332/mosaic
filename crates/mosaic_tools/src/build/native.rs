@@ -20,7 +20,7 @@ use crate::files::{describe, shown};
 use crate::workspace::Workspace;
 
 /// The license texts of everything in a program, in a file beside it.
-const NOTICES: &str = "licenses.txt";
+pub const NOTICES: &str = "licenses.txt";
 
 /// Builds a program that was checked and has an `app`.
 pub fn build(
@@ -63,18 +63,9 @@ pub fn build(
     };
     let links = links(workspace, host);
     let cache = Loader::default().cache.join("build");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ready = ready_library(host);
-    let library = match &ready {
-        Some(library) => Library::File(library),
-        None if root.join("crates/mosaic_rt/tools/build.py").is_file() => Library::Source(&root),
-        None => {
-            return Err(Failure::tool(
-                "the library with windows, text and pictures isn't there, which every program needs",
-            )
-            .hint("Name its file in `MOSAIC_LIBRARY`, or install Mosaic again."));
-        }
-    };
+    let library = runtime(ready.as_deref(), &source)?;
     let name = format!("{}{}", about.command, host.program_suffix());
     // Packages take the program from there.
     let work = (!kinds.is_empty()).then(|| folder.path().join(".program"));
@@ -136,13 +127,7 @@ pub fn build(
     } else {
         let size = fs::metadata(&program).map_err(|e| unwritable(place, &e))?;
         folder.has(&name, size.len());
-        for file in files {
-            let bytes = fs::read(&file.path).map_err(|error| {
-                let place = shown(&file.path);
-                Failure::tool(format!("`{place}` can't be read: {}", describe(&error)))
-            })?;
-            folder.write(&format!("assets/{}", file.name), &bytes)?;
-        }
+        take_along(&files, &mut folder)?;
         folder.write(NOTICES, about.notices.as_bytes())?;
     }
     if target == "linux" && !options.develop {
@@ -228,6 +213,31 @@ fn wish_for_list(host: Target, list: &Path) -> Option<String> {
     Some(format!("-Wl,{option},{}", list.display()))
 }
 
+/// What every program is linked with: the finished one, or its source.
+pub fn runtime<'a>(ready: Option<&'a Path>, source: &'a Path) -> Result<Library<'a>, Failure> {
+    let script = source.join("crates/mosaic_rt/tools/build.py");
+    match ready {
+        Some(library) => Ok(Library::File(library)),
+        None if script.is_file() => Ok(Library::Source(source)),
+        None => Err(Failure::tool(
+            "the library with windows, text and pictures isn't there, which every program needs",
+        )
+        .hint("Name its file in `MOSAIC_LIBRARY`, or install Mosaic again.")),
+    }
+}
+
+/// Puts the files that a program uses beside it.
+pub fn take_along(files: &[mosaic_bundle::File], folder: &mut Folder) -> Result<(), Failure> {
+    for file in files {
+        let bytes = fs::read(&file.path).map_err(|error| {
+            let place = shown(&file.path);
+            Failure::tool(format!("`{place}` can't be read: {}", describe(&error)))
+        })?;
+        folder.write(&format!("assets/{}", file.name), &bytes)?;
+    }
+    Ok(())
+}
+
 /// A finished library, for computers without the source of Mosaic.
 fn ready_library(host: Target) -> Option<PathBuf> {
     if let Some(named) = env::var_os("MOSAIC_LIBRARY").filter(|name| !name.is_empty()) {
@@ -239,7 +249,7 @@ fn ready_library(host: Target) -> Option<PathBuf> {
     library.is_file().then_some(library)
 }
 
-fn notices(host: Target, in_terminal: bool) -> String {
+pub fn notices(host: Target, in_terminal: bool) -> String {
     // As `mosaic_c::whole` makes the library.
     let features: &[&str] = if in_terminal {
         &["images", "terminal"]
@@ -260,7 +270,7 @@ fn notices(host: Target, in_terminal: bool) -> String {
 }
 
 /// What the packages say about C libraries.
-fn links(workspace: &Workspace, host: Target) -> Links {
+pub fn links(workspace: &Workspace, host: Target) -> Links {
     let mut links = Links::default();
     for package in &workspace.loaded().packages {
         for link in &package.links {
@@ -281,7 +291,7 @@ fn links(workspace: &Workspace, host: Target) -> Links {
 }
 
 /// Whether the program is to blame or something on this computer.
-fn wrong(error: whole::Error) -> Result<Vec<Diagnostic>, Failure> {
+pub fn wrong(error: whole::Error) -> Result<Vec<Diagnostic>, Failure> {
     match error {
         whole::Error::Program(found) => Ok(vec![*found]),
         whole::Error::Problems(problems) => {
@@ -326,7 +336,7 @@ fn refused(error: &mosaic_bundle::Error) -> Failure {
     Failure::tool(format!("the package can't be made: {error}"))
 }
 
-fn unwritable(place: &Path, error: &std::io::Error) -> Failure {
+pub fn unwritable(place: &Path, error: &std::io::Error) -> Failure {
     Failure::tool(format!(
         "`{}` can't be written: {}",
         shown(place),

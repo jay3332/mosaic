@@ -2,11 +2,13 @@
 //!
 //! - [`web`] puts together what a web server gives to browsers.
 //! - [`native`] makes a program for this system.
+//! - [`library`] makes one that programs in other languages use.
 //! - [`parts`] says what takes the space.
 //! - [`folder`] keeps what a build has made whole: it is all there, or what was there before.
 
 mod about;
 mod folder;
+mod library;
 mod native;
 mod parts;
 mod web;
@@ -59,6 +61,8 @@ pub struct Options {
     pub base: Option<String>,
     /// Download nothing.
     pub offline: bool,
+    /// Make a library of what the package exports, instead of a program.
+    pub library: bool,
 }
 
 /// What is in the folder of a target, or what is wrong with the program.
@@ -100,7 +104,7 @@ pub struct Built {
 /// The result for a target.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Made {
-    /// One of [`TARGETS`].
+    /// One of [`TARGETS`], or `lib`.
     pub target: &'static str,
     /// Where it is.
     pub folder: PathBuf,
@@ -141,6 +145,9 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         ..Loader::default()
     };
     let workspace = &Workspace::open_with(path, loader)?;
+    if options.library {
+        return as_library(workspace, options, begun);
+    }
     let checked = match checked(workspace) {
         Ok(checked) => checked,
         Err(found) => return Ok(wrong(workspace, found)),
@@ -177,15 +184,62 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
     }))
 }
 
+/// The library of a package for this system.
+fn as_library(workspace: &Workspace, options: &Options, begun: Instant) -> Result<Ended, Failure> {
+    match options.target.as_deref() {
+        Some("web") => {
+            return Err(
+                Failure::usage("web components and React components can't be made yet").hint(
+                    "Without `--target`, `--lib` makes a library for programs that can call C.",
+                ),
+            );
+        }
+        Some("terminal") => {
+            return Err(Failure::usage("a library can't be made for a terminal")
+                .hint("Without `--target`, `--lib` makes one for this system."));
+        }
+        _ => {}
+    }
+    if options.explain {
+        return Err(Failure::usage(
+            "`--explain-size` doesn't work with `--lib` yet",
+        ));
+    }
+    let checked = match library::check(workspace) {
+        Ok(checked) => checked,
+        Err(found) => return Ok(wrong(workspace, found)),
+    };
+    let usual = || usual_folder(workspace).join("lib");
+    let place = options.out.clone().unwrap_or_else(usual);
+    match library::build(workspace, &checked, options, &place)? {
+        Ok(content) => Ok(Ended::Built(Built {
+            name: workspace.name(),
+            made: vec![Made {
+                target: "lib",
+                folder: place,
+                files: content.files,
+                notes: content.notes,
+                parts: content.parts,
+            }],
+            left_out: Vec::new(),
+            time: begun.elapsed(),
+        })),
+        Err(found) => Ok(wrong(workspace, found)),
+    }
+}
+
+/// The mistakes in a package.
+fn errors(workspace: &Workspace, checked: &Checked) -> Vec<Diagnostic> {
+    let of_package = workspace.loaded().diagnostics.iter();
+    let all = of_package.chain(&checked.diagnostics);
+    all.filter(|d| d.is_error()).cloned().collect()
+}
+
 /// Checks a program, and gives one without an `app` what it needs. Otherwise says what is wrong with it.
 fn checked(workspace: &Workspace) -> Result<Checked, Vec<Diagnostic>> {
     let project = workspace.project();
     let mut checked = mosaic_check::check(project);
-    let of_package = workspace.loaded().diagnostics.iter();
-    let errors = of_package
-        .chain(&checked.diagnostics)
-        .filter(|d| d.is_error());
-    let errors: Vec<Diagnostic> = errors.cloned().collect();
+    let errors = errors(workspace, &checked);
     if !errors.is_empty() {
         return Err(errors);
     }

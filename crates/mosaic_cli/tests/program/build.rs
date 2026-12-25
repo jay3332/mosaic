@@ -289,3 +289,106 @@ fn takes_packages_along() {
     assert_eq!(first, "export { twice } from \"./more.js\";\n");
     assert_eq!(folder.read("dist/web/packages/twice/LICENSE"), "MIT");
 }
+
+const LIBRARY: &str = "\
+export component Counter {
+  property step: int = 1
+  event counted(total: int)
+  state total = 0
+  Button(\"Count\", on click => { total += step; counted(total) })
+}
+
+export func twice(n: int) -> int = n * 2
+";
+
+/// Counts by pressing the button with a key, as another toolkit would do it.
+const USER: &str = "\
+#include <stdio.h>
+#include \"my_counter.h\"
+
+static void counted(void *context, int32_t total) { printf(\"%s %d\\n\", (const char *)context, (int)total); }
+
+int main(void) {
+  counter *it = counter_new();
+  counter_on_counted(it, counted, \"counted\");
+  counter_set_step(it, my_counter_twice(2));
+  mosaic_view *view = counter_view(it);
+  mosaic_resize(view, 200, 100, 1);
+  mosaic_frame(view);
+  mosaic_key(view, \"tab\");
+  mosaic_key(view, \"enter\");
+  mosaic_key(view, \"enter\");
+  mosaic_update();
+  counter_free(it);
+  mosaic_end();
+}
+";
+
+#[test]
+fn libraries_need_something_to_give() {
+    let folder = Folder::package("export func same<T>(it: T) -> T = it\nfunc own() -> int = 1\n");
+    let ran = folder.run(&["build", "--lib"]);
+    assert_eq!(ran.code, Some(2), "{}{}", ran.out, ran.err);
+    let message = "exports nothing that other programs can use";
+    assert!(ran.err.contains(message), "{}", ran.err);
+    let ran = folder.run(&["build", "--lib", "-t", "web"]);
+    assert!(ran.err.contains("can't be made yet"), "{}", ran.err);
+    folder.write("src/main.mos", "export func f() -> int = \"no\"\n");
+    let ran = folder.run(&["build", "--lib"]);
+    assert_eq!(ran.code, Some(1), "{}{}", ran.out, ran.err);
+}
+
+/// As [`makes_programs`], with another library: `MOSAIC_EMBED_LIBRARY`.
+#[test]
+#[ignore = "takes some minutes the first time, and needs a C compiler"]
+fn makes_libraries() {
+    let folder = Folder::new(&[("my-counter.mos", LIBRARY), ("user.c", USER)]);
+    let ran = folder.run(&["build", "my-counter.mos", "--lib", "-o", "lib"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let lib = folder.path().join("lib");
+    let (shared, fixed) = match std::env::consts::OS {
+        "macos" => ("libmy_counter.dylib", "libmy_counter.a"),
+        "windows" => ("my_counter.lib", "my_counter_static.lib"),
+        _ => ("libmy_counter.so", "libmy_counter.a"),
+    };
+    let header = folder.read("lib/my_counter.h");
+    let needs = header
+        .lines()
+        .next()
+        .and_then(|line| line.split_once("linked with this too: "))
+        .expect("what a program with it needs")
+        .1;
+    let needs: Vec<String> = needs
+        .split(' ')
+        .map(|part| match part.strip_suffix(".lib") {
+            Some(name) => format!("-l{name}"),
+            None => part.to_owned(),
+        })
+        .collect();
+    for (library, needs) in [(shared, &[][..]), (fixed, &needs[..])] {
+        // Windows looks for the library beside the program.
+        let program = lib.join(format!("user{}", std::env::consts::EXE_SUFFIX));
+        let mut compiler = Command::new("clang");
+        compiler
+            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-I"])
+            .arg(&lib)
+            .arg(folder.path().join("user.c"))
+            .arg(lib.join(library))
+            .args(needs)
+            .arg("-o")
+            .arg(&program);
+        if cfg!(unix) {
+            compiler.arg(format!("-Wl,-rpath,{}", lib.display()));
+        }
+        let done = compiler.output().expect("clang");
+        let said = String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success(), "{library}: {said}");
+        let done = Command::new(&program).output().expect("it starts");
+        let said = String::from_utf8_lossy(&done.stdout).replace('\r', "");
+        assert_eq!(
+            said, "counted 4\ncounted 8\n",
+            "{library}: {:?}",
+            done.status
+        );
+    }
+}

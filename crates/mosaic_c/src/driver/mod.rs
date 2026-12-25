@@ -339,7 +339,11 @@ impl Build<'_> {
             key = key.and(cache::stamp(file).as_bytes());
         }
         let kept = cache.path(key, "program");
-        let is_there = kept.exists();
+        // What Microsoft's linker reads instead of the library itself.
+        let for_linker = (self.options.library == Some(Linked::Shared)
+            && compiler.target.system == crate::target::System::Windows { gnu: false })
+        .then(|| kept.with_extension("lib"));
+        let is_there = kept.exists() && for_linker.as_ref().is_none_or(|file| file.exists());
         if !is_there {
             let made = cache.temporary("program");
             let done = match self.options.library {
@@ -347,7 +351,7 @@ impl Build<'_> {
                 Some(Linked::Shared) => {
                     let files = cache.temporary("exports");
                     std::fs::create_dir_all(&files).map_err(|e| Error::file(&files, &e))?;
-                    self.share(compiler, &files, &mut args)?;
+                    self.share(compiler, &files, &made, &mut args)?;
                     let done = output(&mut link_command(compiler, objects, &made, &args));
                     _ = std::fs::remove_dir_all(&files);
                     done?
@@ -358,6 +362,9 @@ impl Build<'_> {
                 _ = std::fs::remove_file(&made);
                 return Err(Error::Link { message: done.text });
             }
+            if let Some(file) = &for_linker {
+                cache::take(&made.with_extension("lib"), file)?;
+            }
             cache::take(&made, &kept)?;
         }
         cache::touch(&kept);
@@ -367,6 +374,11 @@ impl Build<'_> {
         // A program that is running can't be written to, but it can be replaced.
         _ = std::fs::remove_file(self.program);
         std::fs::copy(&kept, self.program).map_err(|e| Error::file(self.program, &e))?;
+        if let Some(file) = for_linker {
+            cache::touch(&file);
+            let to = self.program.with_extension("lib");
+            std::fs::copy(&file, &to).map_err(|e| Error::file(&to, &e))?;
+        }
         Ok(!is_there)
     }
 }
