@@ -56,8 +56,9 @@ pub(super) fn event_name(event: EventId) -> String {
 }
 
 /// The setter for a kind of value that is given by a pointer, and its type.
-fn by_pointer(kind: ValueKind) -> Option<(&'static str, &'static str)> {
+fn by_pointer(kind: ValueKind, repr: &Repr) -> Option<(&'static str, &'static str)> {
     Some(match kind {
+        ValueKind::Motion if matches!(repr, Repr::Struct(_)) => ("motions", "mos_motions"),
         ValueKind::Font => ("font", "mos_font"),
         ValueKind::Paint => ("paint", "mos_paint"),
         ValueKind::Shadow => ("shadow", "mos_shadow"),
@@ -179,7 +180,7 @@ impl<'c, 'p> super::Views<'c, 'p> {
         ty: TyId,
     ) {
         let repr = self.cx.layouts.get(ty).repr.clone();
-        if let Some((name, c_type)) = by_pointer(kind) {
+        if let Some((name, c_type)) = by_pointer(kind, &repr) {
             if repr == Repr::Color {
                 f.stmt(
                     &format!("mos_set_color({node}, {place}, {})", val.text),

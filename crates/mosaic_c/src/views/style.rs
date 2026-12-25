@@ -165,7 +165,10 @@ impl Sheet {
 
     fn value(&self, name: &str, kind: ValueKind, value: &Expr) -> String {
         if !is_small(kind, value) {
-            return format!("MOS_PROP_LARGE({name}, {})", self.constant(value));
+            let is_motions =
+                kind == ValueKind::Motion && matches!(bare(value).kind, ExprKind::Struct(_));
+            let how = if is_motions { "MOTIONS" } else { "LARGE" };
+            return format!("MOS_PROP_{how}({name}, {})", self.constant(value));
         }
         match kind {
             ValueKind::F32 => format!("MOS_PROP_F32({name}, {})", float32(float_of(value))),
@@ -337,6 +340,7 @@ pub(crate) fn kind_of(program: &Program, ty: mosaic_ir::TyId) -> ValueKind {
             Some("Font") => ValueKind::Font,
             Some("Shadow") => ValueKind::Shadow,
             Some("Transition") => ValueKind::Transition,
+            Some("Motions") => ValueKind::Motion,
             Some("IconData") => ValueKind::Icon,
             _ => ValueKind::F32,
         },

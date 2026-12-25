@@ -1,9 +1,9 @@
 //! Motions as easings of CSS, transitions, and animations that repeat.
 
-use mosaic_ir::Expr;
+use mosaic_ir::{Expr, ExprKind};
 
 use super::text::{number, px, seconds};
-use super::value::{boolean, case, float, parts};
+use super::value::{bare, boolean, case, float, int, parts};
 
 /// A `Motion` in the terms of CSS and of the runtime, which has the same calculation for those that a program computes.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +18,8 @@ pub(crate) struct Motion {
 
 impl Motion {
     pub fn new(e: &Expr) -> Self {
+        // The parts of `Motions` don't move by themselves yet: all have the motion for `all`, or else the first one that there is.
+        let e = parts(e).iter().find(|part| is_some(part)).unwrap_or(e);
         let (case, parts) = case(e).unwrap_or((0, &[]));
         let part = |i: usize| parts.get(i).map_or(0.0, float);
         let delay = part(if case == 2 { 3 } else { 5 });
@@ -32,6 +34,20 @@ impl Motion {
                 time,
                 delay,
                 spring: Some(spring),
+            };
+        }
+        if case == 3 {
+            let count = parts.first().map_or(0, int);
+            let is_usable = count > 0 && usable(part(1));
+            return Self {
+                easing: if is_usable {
+                    format!("steps({count})")
+                } else {
+                    "linear".into()
+                },
+                time: if is_usable { part(1) } else { 0.0 },
+                delay: part(2).max(0.0),
+                spring: None,
             };
         }
         let is_curve = case == 1 && usable(part(0)) && points.into_iter().all(f64::is_finite);
@@ -72,6 +88,10 @@ impl Motion {
             number(self.delay),
         )
     }
+}
+
+fn is_some(e: &Expr) -> bool {
+    !matches!(bare(e).kind, ExprKind::None)
 }
 
 fn curve([x1, y1, x2, y2]: [f64; 4]) -> String {
@@ -182,7 +202,11 @@ impl Transition {
         else {
             return None;
         };
-        let own = !matches!(motion.kind, mosaic_ir::ExprKind::None);
+        // One with parts that leaves out `all` leaves the others to the theme, but there is only one for all of them here.
+        let own = match parts(motion).first() {
+            Some(all) => is_some(all) || usual.is_none(),
+            None => false,
+        };
         let mut motion = match (own, usual) {
             (true, _) => Motion::new(motion),
             (false, Some(usual)) => Motion::new(usual),
