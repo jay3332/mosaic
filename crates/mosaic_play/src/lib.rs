@@ -32,6 +32,7 @@
 //! | `format` | `file`: only this one | `changed`. For files with syntax errors, which stay as they are, `errors`, `warnings` and `diagnostics` |
 //! | `outline` | `file`: only this one | `name`, `files`, each with `declarations` |
 //! | `explain` | `code`: `type.mismatch` | `code`, `severity`, `title`, `text`, `wrong`, `right` |
+//! | `ask` | `message`: one of the language server protocol, see below | `said`: the messages that answer it |
 //! | `compile` | `dev`: readable code. `run`: a function without parameters that the page calls. `component`: its name or its path, for one of them in place of the app. If nothing is said and the program has no `app`, it is the function `main`, or the component that `show` takes | `html`, `css`, `js`, `page`, `packages`, `run`, `sizes`, or why not: `diagnostics`, or `reason` and `missing` |
 //! | `stop` | | Nothing, as it stops the module like a mistake in the compiler. That is how a page can try what it does then |
 //!
@@ -45,6 +46,13 @@
 //! **`changed`** lists files that are different now: `file`, the whole new `text`, and `changes`, the smallest pieces that
 //! make it out of the old one, in order: `from`, `to`, `text`. The program in memory has the new texts, until `files` says
 //! something else.
+//!
+//! # What editors ask
+//!
+//! With the feature `ask` it answers like `mosaic lsp`: `textDocument/hover`, `textDocument/definition`, `textDocument/typeDefinition`,
+//! `textDocument/completion`, `completionItem/resolve`, `textDocument/signatureHelp`, and `workspace/textDocumentContent` for files of the library.
+//! Nothing has to be opened or initialized: a file is `play:///main.mos`, and one of the library `mosaic-std:/ui/button.mos`. A `message` with an `id` gets
+//! one that has `result` or `error`, and one without it gets nothing. Snippets have one place, `$0`. What the last `check` has found out is used again.
 //!
 //! # Programs that run
 //!
