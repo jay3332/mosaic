@@ -149,6 +149,15 @@ component App {
 >>   4:9 `kept`: the state is here
 >>   note: give it what the view shows, and a function that makes the view from it
 
+## functions that name each other, beside a view for a type parameter
+component Keep<T> { property x: T; state kept = x; Text("a") }
+func even(n: int) -> bool { let next = odd; return n == 0 || next(n - 1) }
+func odd(n: int) -> bool { let next = even; return n != 0 && next(n - 1) }
+component App { Keep(x: Text("${even(2)}")) }
+>> state.view 4:17 `Keep(x: Text("${even(2)}"))`: `T` is a `View` here, and the state `kept` of `Keep` can't hold a `View`, which belongs to the place where it is made
+>>   1:42 `kept`: the state is here
+>>   note: give it what the view shows, and a function that makes the view from it
+
 ## computed values
 component A {
   property n: int = 1

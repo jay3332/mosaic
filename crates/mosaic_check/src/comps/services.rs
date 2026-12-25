@@ -28,12 +28,16 @@ impl<'a> Checker<'a> {
     pub(super) fn service_implementations(&mut self) {
         for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {
             let place = self.services[id].place;
+            // One with a property that has no value can only be made where it is provided.
+            let is_open =
+                |m: &ast::Member| !has_code(m) && !matches!(m.kind, MemberKind::Property(_));
+            let is_whole = !place.ast.members.iter().any(is_open);
             let has_some = place.ast.members.iter().any(|m| match &m.kind {
                 MemberKind::Func(f) => f.body.is_some(),
                 MemberKind::Open { .. } => false,
                 _ => true,
             });
-            if !has_some {
+            if !is_whole && !has_some {
                 continue;
             }
             let name = place.ast.name;
@@ -46,10 +50,7 @@ impl<'a> Checker<'a> {
             let made = self.service_implementation(id, name, place.module, place.def, written);
             let (comp, declared) = made;
             self.services[id].home = Some(comp);
-            // One with a property that has no value can only be made where it is provided.
-            let is_open =
-                |m: &ast::Member| !has_code(m) && !matches!(m.kind, MemberKind::Property(_));
-            if place.ast.members.iter().any(is_open) {
+            if !is_whole {
                 self.services[id].shape = Some(comp);
                 continue;
             }
@@ -601,8 +602,8 @@ impl<'a> Checker<'a> {
         let InstanceKind::Cell(cell, _) = member.kind else {
             return;
         };
-        let name = sig.name;
-        let span = self.index.definitions[member.def].span;
+        let (name, member_def) = (sig.name, member.def);
+        let span = self.index.definitions[member_def].span;
         self.comps[comp].is_broken = true;
         let of = self.program.services[service].name;
         let head = self.head_of(service, name);
@@ -618,9 +619,12 @@ impl<'a> Checker<'a> {
             MemberKind::Computed { decl, .. } if decl.name.span == span => Some(("computed", decl)),
             _ => None,
         });
+        // Where it is used as a value, a function would be a mistake.
+        let is_used = self.index.references_to(member_def).any(|at| at != span);
         if let Some((word, decl)) = decl
             && sig.params.is_empty()
             && !sig.is_async
+            && !is_used
             && self.cell_type(comp, cell, Span::default()) == sig.ret
         {
             let start = self.start_of_word(span, word);
@@ -678,8 +682,22 @@ impl<'a> Checker<'a> {
             let MemberKind::Property(property) = &member.kind else {
                 continue;
             };
-            let own = self.comps[comp].members.get(&property.name.name);
-            let Some(&InstanceKind::Cell(cell, _)) = own.map(|m| &m.kind) else {
+            let name = property.name;
+            let Some(own) = self.comps[comp].members.get(&name.name) else {
+                continue;
+            };
+            let InstanceKind::Cell(cell, _) = own.kind else {
+                let span = self.index.definitions[own.def].span;
+                let of = self.program.services[service].name;
+                let message = format!(
+                    "`{}` is a value of the service `{of}`, and a function here",
+                    name.name
+                );
+                self.comps[comp].is_broken = true;
+                self.report(
+                    Diagnostic::error("service.signature", span, message)
+                        .label(name.span, "the service has it here"),
+                );
                 continue;
             };
             let Some(ty) = &property.ty else {

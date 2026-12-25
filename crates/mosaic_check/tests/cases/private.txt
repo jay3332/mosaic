@@ -260,6 +260,8 @@ export service store {
   func left() -> int = limit.count
   func all() -> int = helper().count
 }
+>> export.private_member 6:28 `limit`: `limit` of `store` is private, so only the module `a` knows it
+>>   a.mos:2:17 `limit`: declared here
 
 ## what a service keeps open and to itself
 // file: main.mos

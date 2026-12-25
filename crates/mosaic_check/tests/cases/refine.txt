@@ -43,6 +43,8 @@ const d: Word? = .from("x")
 func e(n: int) -> Percent = .clamp(n)
 func f(n: int) -> Percent? = .form(n)
 component App { Text("$a ${b ?? 0} ${c ?? 1} ${d ?? "?"} ${e(7)} ${f(8) ?? 1}") }
+>> type.unknown_implied 9:31 `form`: `int` has nothing named `.form`
+>>   fix (likely): use `.from`: 9:31 `form` -> `from`
 
 ## loops
 type Percent = int where self >= 0 && self <= 100

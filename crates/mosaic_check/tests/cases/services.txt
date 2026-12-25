@@ -131,7 +131,7 @@ service list { property step: int = 1; property by: int = 1; func next() -> int 
 service Named for list { property step: string = "one"; state by = 2 }
 service Stepped for list { computed step = "a"; func by() -> int = 2 }
 >> service.signature 2:34 `today`: `today` is a function of the service `prices`, and a value here
->>   1:23 `today`: the service has it here
+>>   note: the service says `func today() -> int`
 >> service.signature 4:35 `step`: `step` is an `int` in the service `list`, and a `string` here
 >> service.signature 5:37 `step`: `step` is an `int` in the service `list`, and a `string` here
 >> service.signature 5:54 `by`: `by` is a value of the service `list`, and a function here
@@ -719,9 +719,9 @@ service Functions for a {
 >>   note: the service says `func two(a: int) -> int`
 >> service.signature 12:12 `three`: `three` is a function of the service `a`, and a value here
 >>   note: the service says `func three() -> string`
->> service.signature 15:8 `count`: `count` is a value of the service `a`, and something else here
+>> service.signature 15:8 `count`: `count` is a value of the service `a`, and a function here
 >>   note: the service says `state count: int`
->> service.signature 16:8 `size`: `size` is a value of the service `a`, and something else here
+>> service.signature 16:8 `size`: `size` is a value of the service `a`, and a function here
 >>   note: the service says `computed size: int`
 
 ## the type of a value that an implementation takes over
@@ -839,6 +839,7 @@ func made() {
 >>   note: it leaves functions open, and `Saved` implements it
 >> call.not_callable 22:11 `log_of`: `log_of` is a service, so it can't be called
 >>   note: it leaves functions open, which an implementation has: `service MyLogOf for log_of { … }`
+
 ## a service behind functions and defaults that show themselves
 service store { state n: int; func save() }
 service Kept for store { state n = 1; func save() { } }
@@ -851,6 +852,8 @@ component Tree {
 component Own { property content: View = Column { Own(); Shown() }; Row { content } }
 app Main { window Main { Column { Tree(label: "a"); Own(label: "b") } } }
 test "with a store" { let _ = render Tree() with { store: Kept() } }
+>> component.endless 9:51 `Own()`: without a value for `content`, `Own` always shows itself, so this never ends
+>>   note: show it in an `if`, or in a `for` over what is left to show
 >> service.missing 10:5 `Main`: `Shown` needs the service `store`, and nothing provides it
 >>   3:27 `store`: it is needed here
 >>   1:9 `store`: it has functions without a body, so it needs an implementation
@@ -901,6 +904,14 @@ test "what a test gives is shown too" {
   let row = () => Child()
   let _ = render Panel(header: row(), children: "a")
 }
+>> service.missing 12:37 `render Wrong()`: `Child` needs the service `store`, and nothing provides it
+>>   8:27 `store`: it is needed here
+>>   1:9 `store`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { store: Memory() }`
+>> service.missing 16:11 `render Panel(header: row(), children: "a")`: `Child` needs the service `store`, and nothing provides it
+>>   8:27 `store`: it is needed here
+>>   1:9 `store`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { store: Memory() }`
 
 ## services that are provided together and need each other
 service a { func n() -> int }
@@ -917,6 +928,14 @@ test "the default one is no part of it" { let _ = render App() with { a: A2() } 
 test "through a default one" with { a: A3() } { let _ = render App() }
 test "on two levels" with { a: A4() } { let _ = render App() with { a: A2(), b: B2() } }
 test "one inside of the other" with { b: B2(), a: A4() } { let _ = render App() with { a: A2() } }
+>> service.cycle 4:28 `b`: `a` can't be made, because it needs itself
+>>   9:5 `Main`: with what is provided here
+>>   note: `a` uses `b`, which uses `a`
+>>   note: a service gets all others that it uses before it begins, so one of them has to do without
+>> service.cycle 5:28 `c`: `a` can't be made, because it needs itself
+>>   12:6 `"through a default one"`: with what is provided here
+>>   note: `a` uses `c`, which uses `a`
+>>   note: a service gets all others that it uses before it begins, so one of them has to do without
 
 ## a service names itself in its own code
 service store {
@@ -933,6 +952,15 @@ service Loud for store {
 }
 component Shown { consume store
   Text("${store.get()} ${store.twice} ${store.told("!")}", on click { store.add(); store.set(5) }) }
+>> context.not_consumed 4:20 `store`: this is the code of `store` itself, which uses its members by their names
+>>   fix (certain): write `self`: 4:20 `store` -> `self`
+>> context.not_consumed 5:23 `store`: this is the code of `store` itself, which uses its members by their names
+>>   fix (certain): write `self`: 5:23 `store` -> `self`, 5:33 `store` -> `self`
+>> context.not_consumed 6:22 `store`: this is the code of `store` itself, which uses its members by their names
+>>   fix (certain): write `self`: 6:22 `store` -> `self`
+>> context.not_consumed 7:16 `store`: this is the code of `store` itself, which uses its members by their names
+>>   fix (certain): write `self`: 7:16 `store` -> `self`, 7:39 `store` -> `self`
+>> context.not_consumed 8:48 `store`: this is the code of `store` itself, which uses its members by their names
 
 ## a service that uses itself
 service store { consume store; state n = 1; func get() -> int = store.n }
@@ -941,6 +969,14 @@ service Open for open { func get() -> int = 1 }
 service Louder for store { consume store; func get() -> int = store.get() + 1 }
 component App { consume store, open; Text("${store.get() + open.twice()}") }
 app Main { provide store = Louder(); provide open = Open(); window Main { App() } }
+>> service.cycle 1:25 `store`: `store` can't be made, because it needs itself
+>>   note: the code of `store` uses its own members by their names, without `store.`
+>> effect.not_pure 5:65 `twice`: `open.twice` has effects, so it can't be called in pure code
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
+>> service.missing 6:5 `Main`: `Open` needs the service `open`, and nothing provides it
+>>   2:24 `open`: it is needed here
+>>   2:9 `open`: it has functions without a body, so it needs an implementation
+>>   note: an implementation of `open` that uses `open` gets the one around it, and there is none around the app
 
 ## two members of a service with one name
 service store {
@@ -951,6 +987,16 @@ service store {
 }
 service Own for store { state z = 1; state z = 2 }
 service open { func a() -> int; func a() -> int }
+>> component.duplicate_member 3:9 `x`: this service already has a member `x`
+>>   2:9 `x`: the first one is here
+>> service.signature 4:12 `y`: `y` is a function of the service `store`, and a value here
+>>   note: the service says `func y() -> int`
+>> component.duplicate_member 5:8 `y`: this service already has a member `y`
+>>   4:12 `y`: the first one is here
+>> component.duplicate_member 7:44 `z`: this service already has a member `z`
+>>   7:31 `z`: the first one is here
+>> component.duplicate_member 8:38 `a`: this service already has a member `a`
+>>   8:21 `a`: the first one is here
 
 ## a member with the name of what is consumed
 context title: string = "from the context"
@@ -960,6 +1006,14 @@ component Second { state title = "the state"; consume title; Text(title) }
 service store { consume counter; func counter() -> int = 1 }
 service log { consume counter; func at() -> int = counter.next() }
 service Own for log { state counter = 5 }
+>> component.duplicate_member 3:40 `title`: this component already has a member `title`
+>>   3:27 `title`: the first one is here
+>> component.duplicate_member 4:55 `title`: this component already has a member `title`
+>>   4:26 `title`: the first one is here
+>> component.duplicate_member 5:39 `counter`: this service already has a member `counter`
+>>   5:25 `counter`: the first one is here
+>> component.duplicate_member 7:29 `counter`: this service already has a member `counter`
+>>   6:23 `counter`: the first one is here
 
 ## what a `watch` needs is for its value too
 context title: string = "a"
@@ -981,6 +1035,11 @@ component Wrong {
   consume title, store
   Text("${self.store} ${self.titel}")
 }
+>> warning needs.unused 8:11 `title`: the component `Wrong` doesn't use `title`
+>>   fix (certain): remove `title`: 8:11 `title, ` -> ``
+>> name.not_a_value 9:11 `self.store`: `self.store` is a service, not a value
+>>   note: its functions are called as `self.store.name(…)`
+>> type.unknown_member 9:30 `titel`: `Wrong` has no member `titel`
 
 ## a `consume` behind the function that needs the same
 component Editor {
@@ -994,6 +1053,8 @@ component Idle {
   consume clock
 }
 component App { Column { Editor(); Idle() } }
+>> warning needs.unused 8:23 `clock`: `save` doesn't use `clock`
+>>   fix (certain): remove `clock`: 8:14 ` needs { clock }` -> ``
 
 ## the code of a service that leaves something open is checked by itself
 service log { func write(line: string) { print(line) } }
@@ -1015,6 +1076,11 @@ component App {
   Column { Text("${store.next()}"); Button("$store.shown", on click => print("${store.next()}")) }
 }
 app Main { provide store = File(); window Main { App() } }
+>> name.unknown 7:31 `missing`: there is no name `missing` here
+>> effect.not_pure 17:26 `next`: `store.next` has effects, so it can't be called in pure code
+>>   note: views are made again whenever something changes; do this in a handler, `watch` or `mount`
+>> name.not_a_value 17:46 `store`: `store` is a service, not a value
+>>   note: its functions are called as `store.name(…)`
 
 ## a service that consumes something for its implementations
 service log { func write(line: string) { print(line) } }
@@ -1022,6 +1088,8 @@ service store { consume log; state n = 0; func save(text: string) { n += 1 } }
 service File for store { func save(text: string) { log.write(text) } }
 service cache { consume log; func save(text: string) }
 component App { consume store, cache; Button("Save", on click { store.save("a"); cache.save("a") }) }
+>> warning needs.unused 4:25 `log`: the service `cache` doesn't use `log`
+>>   fix (certain): remove `log`: 4:17 `consume log` -> ``
 
 ## an async value stays one in an implementation
 service feed {
@@ -1034,3 +1102,5 @@ service feed {
 service Fixed for feed { state all: Load<int, never> = .ready(9); state count = 2 }
 service Other for feed { async computed all = twice(); async func twice() -> int { return 2 } }
 component App { consume feed; Button("${feed.last()} ${feed.count}", on click => feed.again()) }
+>> service.signature 8:32 `all`: `all` is an `async computed` of the service `feed`, so it is one here, too
+>>   note: functions of `feed` can use its `value` and reload it. A `computed` of the service can be any kind of value here

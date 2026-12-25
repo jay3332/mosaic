@@ -165,8 +165,8 @@ app Small {
 >>   note: `service Name for store { … }` declares one, and `Name()` makes it
 >> app.provide 9:11 `store`: `store` is there twice
 >>   8:11 `store`: the first one is here
->> context.not_consumed 10:19 `store`: the service `store` is used, but nothing here says that it is needed
->>   note: only functions with `needs`, components and services can use it
+>> service.not_a_service 10:19 `store()`: `provide clock = …` takes an implementation of the service
+>>   note: `service Name for clock { … }` declares one, and `Name()` makes it
 >> name.unknown 11:11 `unknown`: there is no service or context `unknown` here
 
 ## patterns of routes
@@ -598,6 +598,14 @@ component Home { consume pay; Button("Pay", on click => print("${pay.f()}")) }
 app Demo { provide pay = Audit(); window Main { Home() } }
 test "nothing is around it" { let _ = render Home() with { pay: Audit() } }
 test "the bank is around it" with { pay: Bank() } { let _ = render Home() with { pay: Audit() } }
+>> service.missing 5:5 `Demo`: `Audit` needs the service `pay`, and nothing provides it
+>>   2:33 `pay`: it is needed here
+>>   1:9 `pay`: it has functions without a body, so it needs an implementation
+>>   note: an implementation of `pay` that uses `pay` gets the one around it, and there is none around the app
+>> service.missing 6:65 `Audit()`: `Audit` needs the service `pay`, and nothing provides it
+>>   2:33 `pay`: it is needed here
+>>   1:9 `pay`: it has functions without a body, so it needs an implementation
+>>   note: an implementation of `pay` that uses `pay` gets the one around it, and there is none around the test
 
 ## pages are shown where the router is
 service store { func get() -> int }
@@ -608,6 +616,10 @@ component Bare { Column { Router() } }
 app Demo { window Main { Shell() }; route "/" => Home() }
 test "with a store" { let _ = render Shell() }
 test "without one" { let _ = render Bare() }
+>> service.missing 8:30 `render Bare()`: `Home` needs the service `store`, and nothing provides it
+>>   3:26 `store`: it is needed here
+>>   1:9 `store`: it has functions without a body, so it needs an implementation
+>>   note: give it one: `with { store: Memory() }`
 
 ## a `Router` in the view of a route
 component Frame { Column { "frame"; Router() } }
@@ -626,3 +638,11 @@ app A {
   route "/router" => Router()
   window Main { Router() }
 }
+>> component.endless 1:37 `Router()`: `Router` always shows itself, so this never ends
+>>   note: `Router` shows `Home`, which shows `Frame`, which shows `Router`
+>>   note: a `Router` belongs to what a window shows, and not to what a `route` shows
+>> component.endless 3:26 `Router()`: `Router` always shows itself, so this never ends
+>>   note: `Router` shows `Notes`, which shows `Router`
+>>   note: a `Router` belongs to what a window shows, and not to what a `route` shows
+>> component.endless 14:22 `Router()`: `Router` always shows itself, so this never ends
+>>   note: a `Router` belongs to what a window shows, and not to what a `route` shows

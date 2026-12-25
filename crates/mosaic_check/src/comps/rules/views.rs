@@ -63,9 +63,12 @@ impl Visitor for Calls {
             ExprKind::Call(func, type_args, _) => {
                 self.add(Generic::Func(*func), type_args, expr.span);
             }
-            // A function by its name has no type parameters, and one that uses itself isn't around itself.
-            ExprKind::Closure(func, _) if self.by != Generic::Func(*func) => {
-                self.around.entry(*func).or_insert(self.by);
+            // A function by its name has no type parameters. One that names itself, directly or through others, isn't around itself.
+            ExprKind::Closure(func, _)
+                if !self.around.contains_key(func)
+                    && self.declares(self.by) != Generic::Func(*func) =>
+            {
+                self.around.insert(*func, self.by);
             }
             _ => {}
         }
