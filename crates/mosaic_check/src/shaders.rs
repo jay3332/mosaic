@@ -299,6 +299,12 @@ impl<'a> Checker<'a> {
             if self.project.is_std(comp.span.file) {
                 continue;
             }
+            // Nearly no component has anything to do with pictures.
+            let mut called = Called(Vec::new());
+            called.component(comp);
+            if !called.0.iter().any(|func| reads.readers.contains(func)) {
+                continue;
+            }
             let mut comp = comp.clone();
             // Those that are called are found where that is.
             comp.funcs.clear();

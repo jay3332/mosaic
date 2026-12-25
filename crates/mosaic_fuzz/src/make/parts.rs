@@ -34,6 +34,9 @@ pub(crate) struct Around {
     pub may_start: bool,
     /// Whether the code belongs to a component, and not to a service.
     pub is_component: bool,
+    /// How many scopes there are directly in the `mount` that is being written. A `defer` there runs when the component is
+    /// removed, and nobody hears its events.
+    pub mount: Option<usize>,
 }
 
 impl Gen {
@@ -699,7 +702,9 @@ impl Gen {
             }
         }
         for _ in 0..self.rng.below(if is_app { 3 } else { 2 }) {
+            self.around.as_mut().expect("a part").mount = Some(self.scopes.len() + 1);
             let body = self.reaction(2, true);
+            self.around.as_mut().expect("a part").mount = None;
             self.p.parts[part].members.push(Member::Mount(body));
         }
         let count = self.rng.below(3) + if is_app { 3 } else { 1 };

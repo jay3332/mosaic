@@ -188,20 +188,22 @@ fn specs_and_states() {
 #[test]
 fn components_with_two_ways_to_the_next() {
     // There are 2⁴⁰ ways from the first one to the last one.
-    let chain = |limit: &str, end: &str| {
+    let chain = |end: &str| {
         let steps = many(40, |i| {
             let next = i + 1;
             format!(
-                "component C{i} {{ property a: bool = false; if a {{ C{next}() }} else {{ C{next}({limit}) }} }}\n"
+                "component C{i} {{ property a: bool = false; if a {{ C{next}() }} else {{ C{next}() }} }}\n"
             )
         });
-        format!("{steps}component C40 {{ {end} }}\ncomponent Page {{ Row {{ C0(width: 100px); C0() }} }}")
+        format!(
+            "{steps}component C40 {{ {end} }}\ncomponent Page {{ Row {{ C0(width: 100px); C0() }} }}"
+        )
     };
-    let sized = chain("", "Column(width: .fill, pad: self.width * 10%) { \"a\" }");
+    let sized = chain("Column(width: .fill, pad: self.width * 10%) { \"a\" }");
     soon("components that use their width", &sized);
-    let labeled = chain("", "Button(on click => print(\"a\")) { \"a\" }");
+    let labeled = chain("Button(on click => print(\"a\")) { \"a\" }");
     soon("components that show a button", &labeled);
-    let stated = chain("", "state n = 0; Button(\"$n\", on click => n += 1)");
+    let stated = chain("state n = 0; Button(\"$n\", on click => n += 1)");
     let page = "component Page { property all: List<int>; Column { for x in all { C0() } } }";
     let stated = stated.replace("component Page { Row { C0(width: 100px); C0() } }", page);
     soon("components with a state in a loop", &stated);

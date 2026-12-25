@@ -104,14 +104,8 @@ impl Said {
             rest = after;
         }
         let lower = rest.to_lowercase();
-        let is_function = lower.strip_prefix('f').is_some_and(|number| {
-            matches!(number.parse::<u8>(), Ok(1..=12)) && !number.starts_with(['0', '+'])
-        });
-        if let Some((_, name)) = NAMED.iter().find(|(word, _)| *word == lower) {
-            said.key = (*name).to_owned();
-            said.is_named = true;
-        } else if is_function {
-            said.key = lower;
+        if let Some(name) = named_key(rest) {
+            said.key = name;
             said.is_named = true;
         } else if is_one(&lower) && !HELD.iter().any(|(word, _)| *word == lower) {
             said.key = lower;
@@ -149,6 +143,22 @@ impl Said {
             (false, false) => format!("Shortcut(\"{key}\", command: false{more})"),
         }
     }
+}
+
+/// What a key is called here that has a name, for `Enter`, `ArrowUp`, `F5` and `↵`.
+pub(super) fn named_key(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let word = match lower.as_str() {
+        " " | "spacebar" => "space",
+        other => other.strip_prefix("arrow").map_or(other, str::trim_start),
+    };
+    if let Some((_, name)) = NAMED.iter().find(|(known, _)| *known == word) {
+        return Some((*name).to_owned());
+    }
+    let is_function = lower.strip_prefix('f').is_some_and(|number| {
+        matches!(number.parse::<u8>(), Ok(1..=12)) && !number.starts_with(['0', '+'])
+    });
+    is_function.then_some(lower)
 }
 
 /// The modifier at the start of a text, and what comes after it.

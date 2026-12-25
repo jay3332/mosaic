@@ -37,7 +37,7 @@ pub enum Kind {
     Checked,
     /// Its `test` blocks.
     Tests,
-    /// The same, looking after their memory.
+    /// The same, looking after their memory, as somebody runs them who writes the program.
     CheckedTests,
 }
 
@@ -83,7 +83,7 @@ impl Native {
             check_core: is_checked,
             tests,
             ..match kind {
-                Kind::Develop => Options::develop(Target::host()),
+                Kind::Develop | Kind::CheckedTests => Options::develop(Target::host()),
                 _ => Options::release(Target::host(), mosaic_ir::Optimize::Balanced),
             }
         };
