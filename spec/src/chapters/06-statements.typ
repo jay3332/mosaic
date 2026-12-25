@@ -308,7 +308,7 @@ Code is _pure_ if it has no effects. Its value then depends only on the names in
 
 A service that is used without any declaration is the error #code-ref("context.not_consumed").
 
-*Where code must be pure:* in view blocks and arguments of views, except for the bodies of handlers; in computed values, defaults, constants, themes and templates; in the conditions of `when`, `watch` and refinement types; in specs and kernels; in functions that are pure by the list above.
+*Where code must be pure:* in view blocks and arguments of views, except for the bodies of handlers; in computed values, defaults, constants, themes and templates; in the conditions of `when`, `watch` and refinement types; in the condition and the body of a quantifier; in specs and kernels; in functions that are pure by the list above.
 
 *The first value of a state* must be pure too, except that the effects 4 and 5 are allowed in it, also through functions. This is safe because it is evaluated exactly once. So `state items = load(storage.get("items"))` is right, and starting a task there is an error.
 

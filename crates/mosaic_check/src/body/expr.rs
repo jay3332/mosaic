@@ -701,7 +701,8 @@ impl<'a> Body<'_, 'a> {
             assigned.expr(&q.body, &self.c.mutating);
             self.forget_assigned(&assigned);
         }
-        self.scoped(|b| {
+        let effects = self.frame().effects.len();
+        let whole = self.scoped(|b| {
             let names = q
                 .names
                 .iter()
@@ -727,7 +728,12 @@ impl<'a> Body<'_, 'a> {
                 TypeTable::BOOL,
                 span,
             )
-        })
+        });
+        let effects = self.frame().effects[effects..].to_vec();
+        if !effects.is_empty() {
+            self.c.quantified.push(effects);
+        }
+        whole
     }
 
     /// A type of the library by its name.
