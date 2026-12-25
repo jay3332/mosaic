@@ -1,6 +1,6 @@
 # From right to left, and how lines break
 Status: working
-Updated: 2026-12-25 11:22 UTC
+Updated: 2026-12-25 11:29 UTC
 Paths: this report; `crates/mosaic_text`, `crates/mosaic_layout`, `crates/mosaic_scene` where it lays out texts, `std/icons`, `tools/icons.py`; the CSS of texts and icons in `crates/mosaic_js`; the texts in `crates/mosaic_prove`; chapters 11, 12 and one sentence of 13 of the specification, and `docs/design/css-mapping.md`
 
 On [the fourth machine](machine-4.md). It begins at `local/words`, which is ready, because both change `std/ui`.
