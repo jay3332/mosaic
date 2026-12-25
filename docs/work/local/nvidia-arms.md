@@ -1,7 +1,7 @@
 # Values that NVIDIA's compiler for Vulkan mixes up in short branches
 
-Status: working
-Updated: 2026-12-25 15:17 UTC
+Status: ready
+Updated: 2026-12-25 15:51 UTC
 Paths: crates/mosaic_shader, docs/work/findings/nvidia-vulkan-branch.md
 
 ## Done
@@ -38,12 +38,12 @@ What else was tried, on the 94 programs that were wrong of the first 13,800 thro
 **Tests.** Five functions in `cases.mos` (`added_twice`, `masked_and_added`, which is `p68`, `left_with_a_value`, `asked_twice`, `asked_twice_in_functions`). The random functions make
 such branches now, and a third of them give back everything that the branches change.
 
-**For NVIDIA:** [`nvidia-vulkan-branch.md`](../findings/nvidia-vulkan-branch.md), with this, the missing products and the crash of 5e2e4521e.
+**For NVIDIA:** [`nvidia-vulkan-branch.md`](../findings/nvidia-vulkan-branch.md), with this, the missing products, the crash of 5e2e4521e and a second one that is smaller.
 
 ## How it was tested
 
 RTX PRO 6000 Blackwell Max-Q, driver 580.159.04. Each program is computed for 416 rows of random numbers, and `numpy` says what is right. The programs are random ones in a small language that a script
-writes as GLSL and WGSL, with the rule of `branches.rs` written a second time in Python. So these runs show that the rule is right. That the crate follows it is shown by its own tests.
+writes as GLSL and WGSL, with the rule of `branches.rs` written a second time in Python. So these runs show that the rule is right. The last two rows are functions of Mosaic with the crate's own text.
 
 | Programs that are wrong | Before | With the rule |
 | --- | --- | --- |
@@ -59,14 +59,35 @@ writes as GLSL and WGSL, with the rule of `branches.rs` written a second time in
 | Chrome's WebGPU: 1,200 each, one after the other, nested, and in loops | 27 | 0 |
 | Chrome's WebGPU: 1,200 each with `break` and `continue`, with `float`, and where one branch asks what another one sets | 0 of the last 1,200, the others were not run | 0 |
 | CUDA, with the driver's compiler and with `ptxas` of 12.8: 6,606 | 0 | not needed |
+| The crate's text through naga 31: the 3,600 functions of the hand-over (plain, with other operators, wrapping, twice, checked, all together), 40 runs each | 19 | 0 |
+| The crate's text through naga 31: seed 67 of its random functions as they were then, 60 functions | 1 | not run yet |
 
 `cargo test`, `cargo fmt --check` and `cargo clippy -D warnings` of `mosaic_shader` and `mosaic_compute` pass on GitHub (Linux) for `578f08172`, with the shared branch (`dd9724077`) in it. That includes the unit tests of the rule and the random functions through `naga` and in the
 interpreter. No card takes part there.
 
 ## What it costs
 
-Loops of 10,000 rounds that do nothing but branch, for a million items, in GLSL with the rule written in Python: `quiet python3 cost.py 1000000 25 "as it is,flags,store"`, the middle of 25 runs, in ms on the
-card. Measured under limits, times vary.
+The crate's text with `mo_keep();` and without these lines, for a million items: `quiet vkfuzz time wgsl 1000000 15 …`, the middle of 15 runs, in ms on the card. Measured under limits, times vary.
+
+| Kernel | Without | With | |
+| --- | --- | --- | --- |
+| `same`, `add`, `hash`, `rounds` and `blur` of `mosaic_compute/examples/speed.rs` | 0.08 each | 0.08 each | no change |
+| `many_rounds` of the same, 10,000 rounds | 4.70 | 4.93 | +5 % |
+| A blur over 3 by 3 places of a list, in a loop | 0.615 | 0.608 | -1 % |
+| Ray marching with `float` | 0.169 | 0.174 | +3 % |
+| A hash in two loops | 2.95 | 3.09 | +5 % |
+| A hash in two loops, `0..<i` in `0..<n` | 5.51 | 5.81 | +6 % |
+| The same with an inner loop of 0 to 3 rounds | 3.33 | 3.58 | +7 % |
+| An inner loop that is left early | 1.28 | 1.37 | +7 % |
+| A list of 8 items that changes in a loop | 1.40 | 1.51 | +8 % |
+| A hash over as many rounds as the item says | 1.74 | 1.93 | +11 % |
+| Mandelbrot | 0.243 | 0.273 | +12 % |
+| Collatz | 0.414 | 0.470 | +14 % |
+| The same with `1..n` in place of `0..<n` | 2.36 | 2.74 | +16 % |
+
+What has no branch costs nothing. Most of the rest is `mo_round`, which counts the rounds of loops whose number isn't known: it leaves early if something stopped, and changes two numbers.
+
+The worst case is a loop that does nothing but branch. Here are 10,000 rounds in GLSL, with the rule written in Python (`quiet python3 cost.py 1000000 25 "as it is,flags,store"`):
 
 | Loop | As it is | With the rule | With a store in every branch |
 | --- | --- | --- | --- |
@@ -76,8 +97,6 @@ card. Measured under limits, times vary.
 | `if y > 100000 { y -= 100000; k += 1 }` | 1.81 | 5.02 | 5.03 |
 | Mandelbrot | 3.26 | 6.08 | 6.02 |
 | No branch | 0.96 | 0.96 | 0.96 |
-
-So a branch that the rule keeps costs a jump, which is much in a loop that does nothing else. These are the worst cases.
 
 ## Should mosaic_compute compare a few items with the processor?
 
@@ -97,8 +116,8 @@ So it's a net below the tests, not in place of them. I haven't written it.
 ## What is left
 
 - **Products that the compiler takes for 0** (`((x * x) & 255) + x` with `x = b * c + 8`) are another mistake of the same compiler, without a branch. This branch doesn't cure it; `local/nvidia-products` does.
-- **The text of the crate itself** hasn't been on the card with the last form of the rule yet, neither the functions of the hand-over nor seeds 67 and 70. The same goes for the cost of the kernels in
-  `mosaic_compute`. That needs one more build.
+- **The last addition to the rule** (one branch asks what another one sets) was on the card only with the rule in Python. The binary for the two rows with the crate's text, and for its costs, was made just before that. The addition puts `mo_keep` into more
+  branches and takes it out of none. The functions of seeds 67 and 70 as they were in the hand-over need a build with the old random functions. Both come with `local/nvidia-products`.
 - The random functions of the crate make such branches with whole numbers. Those with `float` were only in my own programs.
 - No program that `mosaic build` makes runs kernels on a card yet: only `mosaic_compute` uses `Kernel`, and nothing uses `mosaic_compute`. Effects don't change, because they are GLSL and Metal.
 
@@ -109,4 +128,3 @@ None.
 ## For others
 
 - `local/vulkan`: native kernels are made from the WGSL text, so they get `mo_keep` as well as the barriers of `mosaic_spirv`. One of them is enough.
-- Not ready: don't take it in yet.
