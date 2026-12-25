@@ -28,11 +28,38 @@ impl Parser<'_> {
 
     /// An expression after `after`, or an error when nothing there can be one.
     pub(super) fn expr_after(&mut self, after: &str) -> Expr {
-        if self.starts_operand() {
+        if self.starts_operand() && !self.next_line_declares() {
             return self.expr();
         }
         self.expected(&format!("an expression after {after}"));
         self.missing_expr()
+    }
+
+    /// True at the start of a line such as `b = 1`, `b: int` or `property b: int`, which is no value for what the line
+    /// before it lacks.
+    #[inline]
+    fn next_line_declares(&self) -> bool {
+        self.tok.newline_before && self.tok.kind.is_name() && self.at_declaration()
+    }
+
+    #[cold]
+    fn at_declaration(&self) -> bool {
+        let next = self.nth_token(1);
+        if next.newline_before {
+            return false;
+        }
+        match self.tok.kind {
+            _ if matches!(next.kind, T::Eq | T::Colon) => true,
+            // Words that stand before a value.
+            T::Ident | T::Raw | T::Bind | T::Render | T::Forall | T::Exists | T::SelfWord => false,
+            T::Test => matches!(next.kind, T::Str | T::StrStart),
+            T::App if next.kind == T::LBrace => true,
+            // `state key a` is a list called `state`, and a key.
+            _ => {
+                next.kind.is_name()
+                    && !matches!(next.kind, T::Key | T::Where | T::With | T::At | T::As)
+            }
+        }
     }
 
     /// An expression at the current level.

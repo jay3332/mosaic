@@ -107,3 +107,66 @@ component App {
   property on_open: () -> void?
   "a"
 }
+
+=== states as in CSS
+template A for Button {
+  when :hover { background: red }
+  when: disabled { set color = red }
+  when :focus-visible { set color = red }
+}
+---
+2:8 error syntax.unexpected at `:`: a state has no `:` in front of it: `when hovered { … }`
+    fix (Certain): write `hovered`
+2:17 error syntax.set at `background`: a style sets a property with `set background = …`
+    fix (Certain): add `set`
+2:27 error syntax.colon_equals at `:`: styles are written `set name = value`
+    fix (Certain): write `=`
+3:7 error syntax.unexpected at `:`: a state has no `:` in front of it: `when hovered { … }`
+    fix (Certain): remove it
+4:8 error syntax.unexpected at `:`: a state has no `:` in front of it: `when hovered { … }`
+    fix (Certain): remove it
+---
+template A for Button {
+  when hovered { set background = red }
+  when disabled { set color = red }
+  when focus-visible { set color = red }
+}
+
+=== a line that ends after `=`, before a declaration
+component A {
+  property a: bool =
+  property b: bool = true
+  state c: int =
+  computed d = 1
+  "x"
+}
+---
+2:21 error syntax.expected at ``: expected an expression after `=`, but the line ends
+4:17 error syntax.expected at ``: expected an expression after `=`, but the line ends
+
+=== a constant without a value before another declaration
+const a =
+component B {
+  "a"
+}
+const b =
+test "x" { }
+const c =
+app { A() }
+---
+1:10 error syntax.expected at ``: expected an expression after `=`, but the line ends
+5:10 error syntax.expected at ``: expected an expression after `=`, but the line ends
+7:10 error syntax.expected at ``: expected an expression after `=`, but the line ends
+8:5 error syntax.expected at `{`: expected a name after `app`, but found `{`
+8:7 error syntax.expected at `A`: expected a setting such as `title = "…"`, `route`, `window` or `}`, but found `A`
+
+=== a style without a value before another
+template A for Button {
+  set a =
+  when hovered { set b = 1 }
+  set c =
+  use B
+}
+---
+2:10 error syntax.expected at ``: expected an expression after `=`, but the line ends
+4:10 error syntax.expected at ``: expected an expression after `=`, but the line ends
