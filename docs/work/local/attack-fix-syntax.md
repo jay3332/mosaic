@@ -1,7 +1,8 @@
 # Attack 1: corrections in the syntax
 
 Status: working
-Updated: 25 December, 14:00 UTC
+Taken over by the Mac: 25 December, 19:22 UTC
+Updated: 25 December, 19:22 UTC
 Paths: crates/mosaic_syntax
 
 The findings in `mosaic_syntax` from [chapters 2 and 3](../findings/chapter-2-3.md), [chapters 5 and 6](../findings/chapter-5-6.md)
