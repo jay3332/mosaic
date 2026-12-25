@@ -35,12 +35,12 @@ What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected, and
 ## For others
 
 - **`mosaic_ir`, `src/opt/value.rs`, `is_data`**: follows a list on every way to it. `const a0 = [1]`, `const a1 = [a0, a0]` and so on: the checker takes 0.2 seconds, and `opt` doubles with each line, 17 seconds with 30 and no end with 40.
-- **`mosaic_ir`, `src/opt/eval.rs`**: with `struct S0 { a: int = 1 }`, `struct S1 { a: S0 = S0()  b: S0 = S0() }` and so on, `const x = S22()` takes 3.1 GB and 7 seconds in the checker, without a message. The limit of two million calls ends it, but each call leaves about 750 bytes. There should be a limit for how much a constant may hold.
+- **`mosaic_ir`, `src/opt/eval.rs`**: with `struct S0 { a: int = 1 }`, `struct S1 { a: S0 = S0()  b: S0 = S0() }` and so on, `const x = S22()` takes 3.1 GB and 7 seconds in the checker, without a message. It doubles with each type: 0.8 GB with 20, 1.6 with 21. The limit of two million calls should end it about there; more wasn't tried, for want of memory. There should also be a limit for how much a constant may hold.
 - 20,000 variables in one function take `mosaic check` 14 seconds, also with ordinary names. `mosaic fmt --check` reads the same file in 0.02.
 
 ## For whoever merges
 
-- The shared branch of 17:15 (`ac64bed1`) is in.
+- The shared branch of 17:58 (`297bb270`) is in.
 - `local/editor-preview` conflicts in one line of the table in `crates/mosaic_lsp/README.md`: keep `closed` in the first row, and the row of `preview`. Both add a module to `tests/session/main.rs`.
 - `local/attack-fix-syntax` changes the same places. It conflicts in `tests/grammar/right.txt` and `wrong.txt`, `language.md` and `check_grammar.py`; both sides are cases or sentences to keep.
 - `mosaic.wasm` gets 9.3 kB larger with brotli, see 2 below. The limit of the board is 10.
