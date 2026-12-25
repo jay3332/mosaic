@@ -178,10 +178,14 @@ component Shopping {
   Column(gap: space.sm) {
     for (i, item) in items.value.enumerated() key item {
       Text(item)
-      IconButton(icon: .x, label: "Remove $item", on click {
-        items.step()                       // before the change: what is there now can come back
-        items.value.remove(i)
-      })
+      IconButton(
+        icon: .x,
+        label: "Remove $item",
+        on click {
+          items.step() // before the change: what is there now can come back
+          items.value.remove(i)
+        },
+      )
     }
     Row(gap: space.sm) {
       Button(disabled: !items.can_undo, on click => items.undo()) { "Undo" }

@@ -55,6 +55,7 @@ component TaskCard {
 - `wheel` doesn't say where the pointer is. To zoom to it, keep the place: `on pointer_move(p) => over = p.position`.
 - A `key` handler returns `true` when it used the key. Otherwise the key goes to the view around it. Events give no answer, so the component decides by itself, as with `way`, and tells the parent with an event.
 - `k.shortcut("s")` is Command+S on Apple systems and Control+S elsewhere, `k.text == "p"` a letter. Shortcuts of the whole app belong on its outermost view. A key that is pressed in a dialog or another `Layer` stays there.
+- Where a shortcut is also shown, write it once as a value: `const save = Shortcut("s")`, `save.fits(k)` in the handler, and `keys: save` in a `MenuItem`, a `Tooltip` or a `Command`, which show ⌘S or Ctrl+S. `Shortcut.types("n")` is a letter alone, `Shortcut.key(.f5)` a key with a name. Other texts at the end of a `MenuItem` are its `detail`.
 - An `on key` around a field or a button hears each key before it. A letter as a shortcut would be missing in the field: `TextField(…, on focus => typing = true, on blur => typing = false)`, and `if typing { return false }` first. Enter and Space would never press the button: leave them alone, or do the same with `on focus` and `on blur` around the buttons.
 - Whatever can be done with a pointer must also work with the keyboard. `mosaic tree` reports what can't.
 

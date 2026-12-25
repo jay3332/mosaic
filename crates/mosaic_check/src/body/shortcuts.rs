@@ -198,7 +198,7 @@ impl<'a> Body<'_, 'a> {
                 let new = said.written();
                 diagnostic.fix(FixStatus::Certain, format!("write `{new}`"), span, new)
             }
-            None => diagnostic,
+            None => diagnostic.note("any other text at the end of a `MenuItem` is its `detail`"),
         }
     }
 

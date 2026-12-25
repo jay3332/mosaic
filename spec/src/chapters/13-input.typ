@@ -199,6 +199,19 @@ A key can so do one thing only. Left and Right are those of the keyboard. In a w
 
 #note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
 
+=== Shortcuts as values <input-shortcuts>
+
+A `Shortcut` says which keys are meant: a `text` or a key with a name (`named`), and whether `command`, `shift` and `alt` are held. `Shortcut("s")` has `command`, `Shortcut.types("n")` and `Shortcut.key(.f5)` have not.
+
+`s.fits(k)` is `true` if `k.command` is `s.command`, `k.named` is `s.named`, neither Control nor Meta is held beside the shortcut key, and one of these holds:
+
+- `s.named` is `.character`, `k.base` isn't `s.text`, and `k.text` is. So a sign is found on every keyboard, whatever has to be held to type it.
+- Otherwise `k.modifiers` has `shift` and `alt` as `s` has them, and `k.base` is `s.text` if `s.named` is `.character`.
+
+`s.label()` is how the system writes it. On `macos` and `ios` that is `⌥`, `⇧` and `⌘`, those that are held in this order, and the key, with nothing between them. Elsewhere it is `Ctrl`, `Alt` and `Shift` and the key, with `+` between them. A letter is written large.
+
+#error-rule("shortcut.text")[The text in `Shortcut("s")` or `Shortcut.types("s")` is written out and isn't one small letter, one digit or one sign.]
+
 === What built-in controls do <input-builtin>
 
 The controls of `std/ui` are ordinary components. With the rules above and their own handlers for `key`, they do this:

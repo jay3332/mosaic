@@ -318,7 +318,9 @@ export component MenuItem {
     }
     Text(text, overflow: .ellipsis)
     Spacer()
-    if detail != "" { Text(detail, pad_start: space.sm, font: font.caption, color: color.text_muted) }
+    if detail != "" {
+      Text(detail, pad_start: space.sm, font: font.caption, color: color.text_muted)
+    }
     if let shown = keys {
       Text(shown.label(), pad_start: space.sm, font: font.caption, color: color.text_muted, hidden: true)
     }

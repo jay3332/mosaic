@@ -337,5 +337,6 @@ test "keys are written as people know them" {
   expect Stroke("g", control: true, shift: true).text(is_apple: true) == "⌘⇧G"
   expect keys_of(.to_front, is_apple: false) == Shortcut("]", shift: true)
   expect keys_of(.align_top, is_apple: false) == .key(.up, command: true, shift: true)
-  expect keys_of(.tool(.rectangle), is_apple: false) == .types("r") && keys_of(.bind_text, is_apple: false) == none
+  expect keys_of(.tool(.rectangle), is_apple: false) == .types("r")
+    && keys_of(.bind_text, is_apple: false) == none
 }

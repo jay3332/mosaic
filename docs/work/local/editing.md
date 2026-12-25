@@ -1,7 +1,7 @@
 # Typing, its first steps
 Status: working
-Updated: 2026-12-25 08:43 UTC
-Paths: this report, `std/core/editing.mos`, `examples` (what uses a history), the tests of the library; `mosaic_shell`, `mosaic_rt`, `mosaic_scene`, `mosaic_play` and the codec of `mosaic_interp` (step 3); chapters 12 and 13; then step 2a
+Updated: 2026-12-25 09:10 UTC
+Paths: this report, `std/core/editing.mos`, `std/core/commands.mos`, `examples` (what uses a history), the tests of the library; `mosaic_shell`, `mosaic_rt`, `mosaic_scene`, `mosaic_play` and the codec of `mosaic_interp` (step 3); chapters 12 and 13; for step 2a what shows keys in `std/ui`, `mosaic_check/src/body/shortcuts.rs`, and every `keys: "…"` in `examples`, `site` and the galleries of `mosaic_cli` and `mosaic_tools`
 
 On [the third machine](machine-3.md). It builds steps 1, 3 and 2a of [`typing.md`](../../design/typing.md#16-in-which-order-it-is-built).
 
@@ -22,6 +22,15 @@ On [the third machine](machine-3.md). It builds steps 1, 3 and 2a of [`typing.md
 - **`told`** (`mosaic_scene/src/edit/told.rs`) says what somebody has written, from the text before and after: the new text, and the part of the old one that it takes the place of. Its 18 questions are in a table, `told.txt`, so that the runtime for browsers can answer the same ones.
 - **The focus is settled before the next key.** If a program opens a layer or shows a view with `autofocus`, and the next key comes before the next frame, the key goes to the new view. Before, it went to the old one, so somebody who types fast lost letters, or wrote them into the wrong field. `Scene::input` does this only for keys, texts and input methods, and only if something new may take the focus. All else waits for the frame, as before. In browsers the focus moves at the end of the same turn already, so nothing was to do there.
 - **Documents**: chapter 12 (a word that is composed again), chapter 13 (*Before the next key*), `language.md`, `typing.md` (which steps are built, and the row about Android), and `skills/mosaic/references/input.md`.
+
+**Step 2a is finished, too.**
+
+- **`Shortcut` and `Command`** are in `std/core/commands.mos`. `Shortcut("s")`, `Shortcut.types("n")` and `Shortcut.key(.f5)` are values, `s.fits(k)` asks whether a key is this one, and `s.label()` gives `⇧⌘Z` or `Ctrl+Shift+Z`. `Command` has moved there from `pickers.mos`, and has `keys: Shortcut?`, `more_keys`, `disabled` and `fits(k)`.
+- **`Keys(shortcut: s)`, `Tooltip`, `MenuItem` and `CommandPalette`** show a shortcut as the system writes it. `MenuItem` has `detail` for other texts at its end. A command that is `disabled` is gray in the palette and does nothing.
+- **A certain fix for `keys: "⌘S"`**: the checker reads the text and writes `Shortcut("s")`, `Shortcut.key(.f5)` or whatever it says, also for `Cmd+Shift+Z`, `⌥⇧⌘S`, `Alt+N`, `Shift+↑` and `Page Up`. `shortcut.text` is new, for `Shortcut("S")` and `Shortcut("Ctrl+S")`, with a certain fix as well.
+- **All 45 places** use it. `mosaic fix` changed 42 of them alone. By hand: two clicks in `piano_roll` and three numbers in `uptime`, which are a `detail` now, and `drawing_board`, which made the texts itself. Its tooltips say "Rectangle — R or 2" now, as the original does.
+- **Documents**: chapter 13 (*Shortcuts as values*), `language.md` 7, `typing.md`, `skills/mosaic/references/input.md`, and the explanation of `shortcut.text`.
+- **What is different from the design: `label` is written in Mosaic**, and not in every runtime. It asks `system.platform()`. So the interpreter, C, JavaScript and the terminal have it without a line of their own, and a test can look at the labels of any system. It costs one thing, see *For others*: a Mac's browser shows `Ctrl+S`.
 
 ## How it was tested
 
@@ -44,13 +53,9 @@ Linux with x86-64, 4 cores.
 - **`mosaic_js`**, from step 4 of the design on: its function for what was written answers the table `crates/mosaic_scene/src/edit/told.txt`. Please read that file in its test, and don't copy it.
 - **`mosaic_js`**: `zone_offset` gives `NaN` in JavaScript for `NaN`, both infinities and very large numbers, and 0 in the interpreter. This alone lets all 15 tests of `--test library` fail (8 answers are wrong, and all of them are this function).
 
+- **`mosaic_js`: whether the keyboard is Apple's.** In a browser, `system.platform()` is `web`, so `Shortcut.label` writes `Ctrl+S` on a Mac too. The keys themselves are right there, because `event.js` has `isApple()`. A proposal, which I haven't tried: a function `has_command_key` of the service `system`, whose value is `platform() is "macos" | "ios"` everywhere except in browsers, where it is `isApple()`. Then `label` asks it in place of the platform, which is one line in `commands.mos`. `is_apple` in `sqlime` and `drawing_board` could ask it too.
 - **`system-look`**: `text_scale` in `mosaic_shell/src/event.rs` is only used on Linux, so `clippy -D warnings` fails for `mosaic_shell` on macOS, Android and Windows (`function text_scale is never used`). It came with `a73f092e`, which says that it is unfinished.
 
 ## To go on
 
-Steps 1 and 3 can be joined as they are. What is left is step 2a, of which nothing is begun:
-
-1. `Shortcut` and `Command` in `std/core/editing.mos`, with `label`, as section 6 of the design has them.
-2. `Keys(shortcut:)`, `Tooltip`, `MenuItem` (which gets `detail: string`) and `CommandPalette` in `std/ui`.
-3. The message and the fix for `keys: "…"`, and the 45 places in `examples`, `skills` and `site` that have it.
-4. `label` in `mosaic_js`, which belongs to the cloud.
+Steps 1, 2a and 3 are finished, and nothing is half done. Next in the design is step 2b: `command` and `commands` as arguments of every view. It touches nearly all crates, among them `mosaic_c` and `mosaic_js`, so I haven't begun it.
