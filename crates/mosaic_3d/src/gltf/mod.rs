@@ -387,6 +387,10 @@ impl Loader<'_> {
                 // One or two corners are no triangle, but a mesh without a list of them takes all vertices in their order.
                 parts = Parts::default();
             }
+            let lists = self.data.left;
+            self.data.spend(parts.positions.len(), 32)?;
+            parts.only_used()?;
+            self.data.give_back(lists)?;
             let (count, each) = parts.needs();
             self.data.spend(count, each)?;
             let mesh = Mesh::new(parts)?;
@@ -605,8 +609,46 @@ mod tests {
             };
             loader.mesh(0)
         };
-        // Each time 12 kB for the positions, and a bit for the triangle.
-        assert_eq!(read(60_000), Err(Error::TooLarge("a model")));
-        assert_eq!(read(200_000), Ok(()));
+        // Each time 12 kB for the positions, 32 to find those that are used, and a bit for the triangle.
+        assert_eq!(read(200_000), Err(Error::TooLarge("a model")));
+        assert_eq!(read(600_000), Ok(()));
+    }
+
+    /// Files can have one list of vertices for many meshes. Each keeps only its own.
+    #[test]
+    fn a_list_for_many_meshes() {
+        let at = |i: u8| vec3(f32::from(i), f32::from(i * i), 1.0);
+        let mut bytes: Vec<u8> = (1..=6)
+            .flat_map(|i| at(i).array())
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        bytes.extend([0, 1, 2, 5, 3, 4]);
+        let primitive = |indices| {
+            format!(r#"{{"attributes":{{"POSITION":0,"NORMAL":0}},"indices":{indices}}}"#)
+        };
+        let json = format!(
+            r#"{{"buffers":[{{"byteLength":78}}],"bufferViews":[{{"buffer":0,"byteLength":72}},
+            {{"buffer":0,"byteOffset":72,"byteLength":3}},{{"buffer":0,"byteOffset":75,"byteLength":3}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"type":"VEC3","count":6}},
+            {{"bufferView":1,"componentType":5121,"type":"SCALAR","count":3}},
+            {{"bufferView":2,"componentType":5121,"type":"SCALAR","count":3}}],
+            "meshes":[{{"primitives":[{},{}]}}]}}"#,
+            primitive(1),
+            primitive(2)
+        );
+        let json = Json::parse(&json).unwrap();
+        let mut loader = Loader {
+            data: Data::new(&json, Some(&bytes), &mut |_| None, 0).unwrap(),
+            surfaces: Surfaces::new(&json),
+            meshes: vec![None],
+        };
+        loader.mesh(0).unwrap();
+        let made = loader.meshes[0].as_ref().unwrap();
+        for ((mesh, _), (first, indices)) in made.iter().zip([(1, [0, 1, 2]), (4, [2, 0, 1])]) {
+            let places: Vec<Vec3> = mesh.vertices().iter().map(|v| v.at).collect();
+            assert_eq!(places, [at(first), at(first + 1), at(first + 2)]);
+            assert_eq!(mesh.indices(), indices);
+        }
+        assert_eq!(made.len(), 2);
     }
 }

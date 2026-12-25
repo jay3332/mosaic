@@ -13,8 +13,9 @@ pub(super) type Result<T> = std::result::Result<T, Error>;
 pub(super) const MOST: usize = 1 << 30;
 
 /// How much of that may be needed only for a while, all of it together. A small file can say that the same numbers are to be
-/// read again and again, and that hardly anything comes of them. No file needs this whose numbers are read a few times.
-const PASSING: u64 = 4 << 30;
+/// read again and again, and that hardly anything comes of them. Making a mesh takes up to five times what stays of it, so
+/// files whose numbers are read once never come this far.
+const PASSING: u64 = 8 << 30;
 
 /// The most names that an object can have. Looking for one goes through all of them, so files with many would take forever.
 const NAMES: usize = 256;
