@@ -35,7 +35,7 @@ Every window has a content of 800 × 600 points. All else looks as the toolkit m
 
 | | | |
 |---|---|---|
-| `mosaic` | Mosaic | Translated to C and linked with its library. [Its README](apps/mosaic/README.md) says how, because there is no `mosaic build` yet |
+| `mosaic` | Mosaic | `mosaic build`, with the compiler of this repository. [Its README](apps/mosaic/README.md) says more |
 | `swiftui` | SwiftUI | `LazyVStack` in a `ScrollView`. [Its README](apps/swiftui/README.md) says why not a `List`. Only for macOS |
 | `appkit` | AppKit | `NSTableView` with views that are used again, no storyboards. Only for macOS |
 | `gtk` | GTK 4 | C, with `GtkBuilder` templates and `GtkListView` over a `GtkFilterListModel`. Only for Linux |

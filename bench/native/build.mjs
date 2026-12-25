@@ -82,7 +82,7 @@ function cargo(toolkit, { features = [], env } = {}) {
   };
 }
 
-/** Until there is `mosaic build`, an example of `mosaic_c` does the same. What somebody has put into apps/mosaic/<program>/ goes first. */
+/** `mosaic build` from this repository makes them. What somebody has put into apps/mosaic/<program>/ goes first. */
 function mosaic(title, optimize) {
   const own = program => join(apps, 'mosaic', program);
   return {
@@ -93,10 +93,11 @@ function mosaic(title, optimize) {
     build(program, to) {
       if (existsSync(own(program))) return cpSync(own(program), to, { recursive: true, verbatimSymlinks: true });
       const at = join(work, 'mosaic'), out = join(at, optimize, program);
-      mkdirSync(dirname(out), { recursive: true });
-      run('cargo', ['run', '--release', '--locked', ...parallel(), '--manifest-path', join(here, '../../crates/mosaic_c/Cargo.toml'), '--example', 'build', '--',
-        own(`${program}.mos`), out, '--optimize', optimize, '--cache', join(at, 'cache')], { env: { CARGO_TARGET_DIR: join(at, 'target') } });
-      deliver(out, program, to);
+      run('cargo', ['run', '--release', '--locked', ...parallel(), '--manifest-path', join(here, '../../crates/mosaic_cli/Cargo.toml'), '--',
+        'build', own(`${program}.mos`), '--target', mac ? 'macos' : 'linux', '--optimize', optimize, '--out', out], { env: { CARGO_TARGET_DIR: join(at, 'target'), MOSAIC_CACHE: join(at, 'cache') } });
+      // Beside it are the licenses, or the image for macOS. The programs of the other toolkits are without theirs too.
+      const made = readdirSync(out).find(name => mac ? name.endsWith('.app') : name !== 'licenses.txt');
+      cpSync(join(out, made), join(to, mac ? made : program), { recursive: true, verbatimSymlinks: true });
     },
   };
 }

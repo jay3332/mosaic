@@ -1,10 +1,12 @@
 # Programs made by Mosaic
 
-`counter.mos`, `todo.mos` and `rows.mos` are the three programs. There is no `mosaic build` yet, so `run.mjs` calls [an example of `mosaic_c`](../../../../crates/mosaic_c/examples/build.rs) that does the same: it checks the source, translates it to C, builds the library of [`mosaic_rt`](../../../../crates/mosaic_rt), and links both. That needs Rust, Python and a C compiler, best `clang` with `ld.lld`: without them, the levels `speed` and `size` can't optimize across the program and its library.
+`counter.mos`, `todo.mos` and `rows.mos` are the three programs. `run.mjs` builds the `mosaic` of this repository and calls `mosaic build`, which checks the source, translates it to C, builds the library of [`mosaic_rt`](../../../../crates/mosaic_rt) once for each level, and links both. That needs Rust, Python and a C compiler, best `clang` with `ld.lld`: without them, the levels `speed` and `size` can't optimize across the program and its library.
 
 ```sh
-cargo run --release -p mosaic_c --example build -- bench/native/apps/mosaic/counter.mos counter --optimize size
+cargo run --release -p mosaic_cli -- build bench/native/apps/mosaic/counter.mos --target linux --optimize size --out counter
 ```
+
+It also puts the licenses of everything in a program beside it. They don't count towards the size, because the other toolkits leave them to whoever makes a program.
 
 | Name | Level |
 | --- | --- |
