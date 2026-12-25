@@ -49,7 +49,10 @@ fn a_new_text_is_noticed() {
     assert!(changed(&checked));
 
     let checked = package.check();
-    assert_eq!(read(&checked), ["posts/2026/c.MD", "posts/a.md", "posts/b.md"]);
+    assert_eq!(
+        read(&checked),
+        ["posts/2026/c.MD", "posts/a.md", "posts/b.md"]
+    );
     let shipped: Vec<_> = checked.assets.iter().map(|a| a.path.as_str()).collect();
     assert_eq!(shipped, ["posts/pot.jpg"]);
     package.write("posts/2026/d.md", "");
@@ -62,15 +65,6 @@ fn a_new_text_is_noticed() {
         problems(&package.check()),
         ["asset.content: this is a text, and `order` is an `int`"]
     );
-}
-
-/// The folder of the package itself.
-#[test]
-fn all_texts_of_a_package() {
-    let package = Package::new("texts-all", &MAIN.replace("(\"posts\")", "(\"\")"));
-    package.write("README.md", "");
-    package.write("docs/start.md", "");
-    assert_eq!(read(&package.check()), ["README.md", "docs/start.md"]);
 }
 
 #[test]

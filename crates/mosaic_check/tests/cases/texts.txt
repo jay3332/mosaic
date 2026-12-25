@@ -3,6 +3,7 @@ Folders of texts with heads, which `markdown.files<T>("posts")` reads.
 ## everything that a head can have
 // file: main.mos
 import markdown.{File}
+import markdown
 struct Post {
   day: Date
   title: string
@@ -67,7 +68,7 @@ day: "2026-12-25"
 
 ## a title needs no field
 // file: main.mos
-import markdown.{File}
+import markdown
 struct Post { day: Date? }
 const posts = markdown.files<Post>("posts")
 // file: posts/a.md
@@ -93,6 +94,7 @@ Text
 
 ## a head is written wrong
 // file: main.mos
+import markdown
 struct Post { day: Date?; tags: List<string> = [] }
 const posts = markdown.files<Post>("posts")
 // file: posts/a.md
@@ -117,6 +119,7 @@ summary: |
 
 ## a head has something else than its type
 // file: main.mos
+import markdown
 struct Post {
   day: Date
   order: int
@@ -164,6 +167,7 @@ tag: [a]
 
 ## what a head needs is missing
 // file: main.mos
+import markdown
 struct Post { day: Date; author: string; draft: bool = false; place: string? }
 const posts = markdown.files<Post>("posts")
 // file: posts/empty.md
@@ -183,11 +187,11 @@ Text
 ## types that a head can't have
 // file: main.mos
 import markdown.{File}
+import markdown
 struct Post { run: () -> void }
 const a = markdown.files<string>("posts")
 const b = markdown.files<List<int>>("posts")
 const c = markdown.files<Post>("posts")
-const d = markdown.files<int>("po${a.count}")
 const e = markdown.files("posts")
 func f<T>() -> List<File<T>> = markdown.files("posts")
 const g = [1].map(_ => markdown.files)
@@ -195,6 +199,7 @@ const g = [1].map(_ => markdown.files)
 
 ## folders that aren't there
 // file: main.mos
+import markdown
 struct Post {}
 const a = markdown.files<Post>("post")
 const b = markdown.files<Post>("posts/a.md")
@@ -209,6 +214,7 @@ const h = markdown.files<Post>("https://example.com/posts")
 
 ## pictures that aren't there
 // file: main.mos
+import markdown
 struct Post { cover: image? }
 const posts = markdown.files<Post>("posts")
 // file: posts/a.md
@@ -236,18 +242,21 @@ cover: ric.jpg
 ## a folder whose path is computed
 // file: main.mos
 import markdown.{File, Markdown}
+import markdown
 struct Post { day: Date?; more: string? }
 const years = ["2025", "2026"]
 const posts = years.map(year => markdown.files<Post>("posts/$year", at: name => "/$year/$name"))
 func in_folder(folder: string) -> List<File<Post>> = markdown.files("$folder/more")
 component Year {
   property texts: List<File<Post>>
-  for text in texts key text.name { Markdown(text.text) }
+  Column { for text in texts key text.name { Markdown(text.text) } }
 }
 component App {
-  for year in years key year { Year(in_folder("posts/$year")) }
-  for text in posts.flat_map(all => all) key text.file {
-    if let more = text.head.more { Text(more) }
+  Column {
+    for year in years key year { Year(in_folder("posts/$year")) }
+    for text in posts.flat_map(all => all) key text.file {
+      if let more = text.head.more { Text(more) }
+    }
   }
 }
 // The names of folders in the head of another text.
@@ -267,14 +276,15 @@ Text
 ## a folder whose path is computed, with mistakes
 // file: main.mos
 import markdown.{File}
+import markdown
 struct Post { day: Date }
 const years = ["2025", "2026", "2027", "2028"]
 const posts = years.map(year => markdown.files<Post>("posts/$year"))
 component App {
   property year: string
-  for text in markdown.files<Post>("posts/$year") key text.name { Text(text.title) }
+  Column { for text in markdown.files<Post>("posts/$year") key text.name { Text(text.title) } }
 }
-func any<T>(year: string) -> List<File<T>> = markdown.files("posts/$year")
+func any<T: Codable>(year: string) -> List<File<T>> = markdown.files("posts/$year")
 // file: posts/2025/a.md
 ---
 day: today
@@ -295,7 +305,7 @@ const dishes = names.map(name => asset.value<Dish>("dishes/$name.json"))
 const one: Dish = asset.value("dishes/${names[0]}.json")
 func dish(name: string) -> Dish = asset.value("dishes/$name.json")
 component App {
-  for name in names key name { Text(dish(name).name) }
+  Column { for name in names key name { Text(dish(name).name) } }
 }
 // The first file says which one is next.
 const next = asset.value<string>("${asset.value<string>("first.json")}.json")

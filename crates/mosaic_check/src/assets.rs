@@ -487,9 +487,7 @@ impl Written<'_> {
                 Wanted::Picture | Wanted::Icon => {
                     diagnostic.note("`image.url(…)` is a picture from the web")
                 }
-                _ => {
-                    diagnostic.note("`http.get(…)` loads something from the web")
-                }
+                _ => diagnostic.note("`http.get(…)` loads something from the web"),
             });
         }
         let better = self.path.replace('\\', "/");

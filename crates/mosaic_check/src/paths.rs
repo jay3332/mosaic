@@ -317,7 +317,9 @@ impl Checker<'_> {
                 wanted: wish.computed.wanted,
                 seen_from: None,
             };
-            let module = self.module_of(wish.place).or_else(|| self.module_of(wish.call));
+            let module = self
+                .module_of(wish.place)
+                .or_else(|| self.module_of(wish.call));
             let found = module.and_then(|module| self.read_typed(module, file, *ty, wish.place));
             self.opener.read.insert(key, found);
         }

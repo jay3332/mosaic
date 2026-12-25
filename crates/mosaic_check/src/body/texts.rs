@@ -114,10 +114,7 @@ impl<'a> Body<'_, 'a> {
         let mut is_right = true;
         let mut all = Vec::with_capacity(names.len());
         for (file, name) in names {
-            let path = match folder.path {
-                "" => file.to_string(),
-                folder => format!("{folder}/{file}"),
-            };
+            let path = format!("{}/{file}", folder.path);
             let file = Written {
                 path: &path,
                 wanted: Wanted::Text,
@@ -196,7 +193,11 @@ impl<'a> Body<'_, 'a> {
             constant(Symbol::new(heading), call),
             constant(Symbol::new(text), call),
             Expr::new(ExprKind::Map(pictures), addresses, call),
-            Expr::new(ExprKind::Const(Const::Bool(has_links)), TypeTable::BOOL, call),
+            Expr::new(
+                ExprKind::Const(Const::Bool(has_links)),
+                TypeTable::BOOL,
+                call,
+            ),
         ];
         Some(Expr::new(ExprKind::Struct(parts), ty, call))
     }

@@ -527,32 +527,80 @@ end: true"#;
             ("title", format!("2: {name} <title>")),
             (": a", format!("2: {name} <: a>")),
             ("a b: c", format!("2: {name} <a b: c>")),
-            ("title:Rice", "2: a space belongs behind `title:` <title:>".into()),
-            ("title: a\n\ntitle: b", "4: `title` is there already <title>".into()),
-            ("title: a: b", "2: this text needs quotes: \"a: b\" <a: b>".into()),
-            ("title: a #b", "2: this text needs quotes: \"a #b\" <a #b>".into()),
+            (
+                "title:Rice",
+                "2: a space belongs behind `title:` <title:>".into(),
+            ),
+            (
+                "title: a\n\ntitle: b",
+                "4: `title` is there already <title>".into(),
+            ),
+            (
+                "title: a: b",
+                "2: this text needs quotes: \"a: b\" <a: b>".into(),
+            ),
+            (
+                "title: a #b",
+                "2: this text needs quotes: \"a #b\" <a #b>".into(),
+            ),
             ("title: a:", "2: this text needs quotes: \"a:\" <a:>".into()),
             ("title: *a", "2: this text needs quotes: \"*a\" <*a>".into()),
             ("title: ~", "2: this text needs quotes: \"~\" <~>".into()),
-            ("title: {a: b}", "2: this text needs quotes: \"{a: b}\" <{a: b}>".into()),
-            ("title: |\n  a\n  b", "2: a text in a head is in one line <|>".into()),
+            (
+                "title: {a: b}",
+                "2: this text needs quotes: \"{a: b}\" <{a: b}>".into(),
+            ),
+            (
+                "title: |\n  a\n  b",
+                "2: a text in a head is in one line <|>".into(),
+            ),
             ("title: \"a", "2: the quotes have no end <\"a>".into()),
-            ("title: \"a\\", "2: `\\ ` means nothing. A backslash itself is `\\\\` <\\>".into()),
+            (
+                "title: \"a\\",
+                "2: `\\ ` means nothing. A backslash itself is `\\\\` <\\>".into(),
+            ),
             ("title: 'a", "2: the quotes have no end <'a>".into()),
-            ("title: \"a\" b", "2: nothing can stand behind the quotes <b>".into()),
-            ("title: \"\\q\"", "2: `\\q` means nothing. A backslash itself is `\\\\` <\\q>".into()),
+            (
+                "title: \"a\" b",
+                "2: nothing can stand behind the quotes <b>".into(),
+            ),
+            (
+                "title: \"\\q\"",
+                "2: `\\q` means nothing. A backslash itself is `\\\\` <\\q>".into(),
+            ),
             ("tags: [a", format!("2: {list} <[a>")),
             ("tags: [", format!("2: {list} <[>")),
             ("tags: [\"a\" b]", format!("2: {list} <[\"a\" b]>")),
-            ("tags: [a] b", "2: nothing can stand behind the `]` <b>".into()),
-            ("tags: [[a]]", "2: this text needs quotes: \"[a\" <[a>".into()),
-            ("tags: [a, , b]", "2: this text needs quotes: \"\" <>".into()),
-            ("tags:\n  - a\n  -b\n  - c", "4: an item of a list is `- value` <-b>".into()),
-            ("place:\n    country: a\n    city: b", format!("3: {far} <    >")),
+            (
+                "tags: [a] b",
+                "2: nothing can stand behind the `]` <b>".into(),
+            ),
+            (
+                "tags: [[a]]",
+                "2: this text needs quotes: \"[a\" <[a>".into(),
+            ),
+            (
+                "tags: [a, , b]",
+                "2: this text needs quotes: \"\" <>".into(),
+            ),
+            (
+                "tags:\n  - a\n  -b\n  - c",
+                "4: an item of a list is `- value` <-b>".into(),
+            ),
+            (
+                "place:\n    country: a\n    city: b",
+                format!("3: {far} <    >"),
+            ),
             ("place:\n  country:\n    a: b", format!("4: {far} <    >")),
             ("title: a\n  b: c\n  d: e", format!("3: {far} <  >")),
-            ("# title: a", "2: a head has no comments <# title: a>".into()),
-            ("a: b\n\ttitle: a", "3: a tab can't be in front of a line, only spaces <\t>".into()),
+            (
+                "# title: a",
+                "2: a head has no comments <# title: a>".into(),
+            ),
+            (
+                "a: b\n\ttitle: a",
+                "3: a tab can't be in front of a line, only spaces <\t>".into(),
+            ),
         ] {
             assert_eq!(wrong(lines), [message], "{lines}");
         }

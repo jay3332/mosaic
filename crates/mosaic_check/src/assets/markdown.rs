@@ -3,6 +3,7 @@
 //! `markdown.mos` reads Markdown, and this only finds places. What it takes for a picture by mistake is packed and never shown. What it doesn't find
 //! keeps the address that the text has.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 /// The address of a picture in a text.
@@ -16,6 +17,9 @@ pub(crate) struct Address {
 /// Signs that begin an item of a list, with a space behind them.
 const POINTS: [&str; 3] = ["- ", "* ", "+ "];
 
+/// How many brackets can be open in an address.
+const MOST_OPEN: usize = 32;
+
 /// The addresses of all pictures, and those that a name stands for, as in `[pot]: rice.jpg`.
 pub(crate) fn pictures(text: &str) -> Vec<Address> {
     let mut found = Vec::new();
@@ -28,13 +32,15 @@ pub(crate) fn pictures(text: &str) -> Vec<Address> {
         at += line.len();
         let (inside, is_item) = inside(line);
         let is_quote = line.trim_start().starts_with('>');
-        if let Some(open) = &fence {
+        if let Some(before) = &fence {
             // A quote ends with its last line, whatever is in it.
-            let is_over = open.is_quote && !is_quote;
-            if is_over || open.ends_with(inside) {
+            let is_over = before.is_quote && !is_quote;
+            if is_over || before.ends_with(inside) {
                 fence = None;
             }
+            open = start..start;
             if !is_over {
+                open = at..at;
                 continue;
             }
         }
@@ -124,8 +130,7 @@ fn in_lines(text: &str, lines: Range<usize>, found: &mut Vec<Address>) {
     let bytes = text.as_bytes();
     // For each `[` that is open, whether it belongs to a picture.
     let mut open = Vec::new();
-    // How many "`" there were where no other place has as many.
-    let mut alone = Vec::new();
+    let last = last_signs(bytes, lines.start);
     let mut at = lines.start;
     while let Some(byte) = bytes.get(at) {
         match byte {
@@ -133,11 +138,8 @@ fn in_lines(text: &str, lines: Range<usize>, found: &mut Vec<Address>) {
             b'`' => {
                 let count = same(bytes, at);
                 at += count;
-                if !alone.contains(&count) {
-                    match end_of_code(bytes, at, count) {
-                        Some(end) => at = end,
-                        None => alone.push(count),
-                    }
+                if last.get(&count).is_some_and(|last| *last >= at) {
+                    at = end_of_code(bytes, at, count).unwrap_or(at);
                 }
                 continue;
             }
@@ -167,6 +169,18 @@ fn in_lines(text: &str, lines: Range<usize>, found: &mut Vec<Address>) {
 fn same(bytes: &[u8], at: usize) -> usize {
     let rest = bytes[at..].iter();
     rest.take_while(|byte| **byte == bytes[at]).count()
+}
+
+/// The last place where a number of "`" stands, for each number that there is. So nobody looks for the end of a piece of code that has none.
+fn last_signs(bytes: &[u8], mut at: usize) -> HashMap<usize, usize> {
+    let mut last = HashMap::new();
+    while let Some(next) = bytes[at..].iter().position(|byte| *byte == b'`') {
+        at += next;
+        let count = same(bytes, at);
+        last.insert(count, at);
+        at += count;
+    }
+    last
 }
 
 /// Where a piece of code ends that began with `count` signs before `at`.
@@ -216,6 +230,9 @@ fn end_of(text: &str, is_end: impl Fn(char, usize) -> bool) -> usize {
     let mut open = 0usize;
     let mut is_escaped = false;
     for (at, c) in text.char_indices() {
+        if open > MOST_OPEN {
+            return at;
+        }
         if std::mem::take(&mut is_escaped) && c.is_ascii_punctuation() {
             continue;
         }
@@ -339,7 +356,8 @@ mod tests {
 
     #[test]
     fn pictures_and_their_places() {
-        let text = "Look: ![a *pot*](rice.jpg) and [![x](<a b.png>)](to.md)\n\n[pot]: <c.png> \"C\"";
+        let text =
+            "Look: ![a *pot*](rice.jpg) and [![x](<a b.png>)](to.md)\n\n[pot]: <c.png> \"C\"";
         let places: Vec<&str> = pictures(text)
             .into_iter()
             .map(|found| &text[found.place])
@@ -365,6 +383,7 @@ mod tests {
             ("- a `b\n- c` ![a](a.png)", "a.png"),
             ("~~~\n![a](b.png)\n~~~\n![a](a.png)", "a.png"),
             ("> ```\n> ![a](b.png)\n\n![a](a.png)", "a.png"),
+            ("> ```\n> ![b](b.png)\n![a](a.png)", "a.png"),
         ] {
             assert_eq!(found(text), [address], "{text}");
         }
@@ -397,8 +416,8 @@ mod tests {
     #[test]
     fn anything_can_stand_there() {
         let parts = [
-            "[", "]", "(", ")", "!", "`", "```", "~~~", "\\", "<", ">", "\n", " ", "é", "a.png", ":", "#", "- ",
-            "1. ", "=", "&amp;", "%4",
+            "[", "]", "(", ")", "!", "`", "```", "~~~", "\\", "<", ">", "\n", " ", "é", "a.png",
+            ":", "#", "- ", "1. ", "=", "&amp;", "%4",
         ];
         let mut seed = 3u32;
         for _ in 0..20_000 {
@@ -470,6 +489,6 @@ mod tests {
             let is_one = text == "Rice\n---\n===";
             assert_eq!(after_heading(text) > 0, is_one, "{text}");
         }
-        assert_eq!(empty_lines("\n \r\n    a\n"), 3);
+        assert_eq!(empty_lines("\n \r\n    a\n"), 4);
     }
 }

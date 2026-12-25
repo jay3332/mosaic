@@ -63,9 +63,7 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         };
         let Some(path) = path else {
-            if wanted.has_type()
-                && !self.can_be_in_a_file(called.type_args[0], given.head())
-            {
+            if wanted.has_type() && !self.can_be_in_a_file(called.type_args[0], given.head()) {
                 return wrong;
             }
             return self.computed_asset(func, wanted, called, given.span, written.span);
@@ -96,12 +94,7 @@ impl<'a> Body<'_, 'a> {
     /// What a file or folder gives as the type `ty`, which says how it is read. Nothing if something is wrong, which is reported.
     ///
     /// `call` is what asks for it in the program.
-    pub(super) fn typed_asset(
-        &mut self,
-        place: Written<'_>,
-        ty: TyId,
-        call: Span,
-    ) -> Option<Expr> {
+    pub(super) fn typed_asset(&mut self, place: Written<'_>, ty: TyId, call: Span) -> Option<Expr> {
         match place.wanted {
             Wanted::Texts => self.texts_in(place, ty, call),
             _ => self.value_of_file(place, ty, call),
