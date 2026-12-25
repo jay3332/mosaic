@@ -459,14 +459,14 @@ contexts:
       captures:
         1: storage.type.app.mosaic
         2: entity.name.type.app.mosaic
-    - match: '(?<![\w.$])(service)[ \t]+(?:(\p{Lu}\w*)|((?!\p{Lu})[\p{L}_]\w*))(?:[ \t]+(for)[ \t]+(\p{Lu}\w*))?'
+    - match: '(?<![\w.$])(service)[ \t]+(?!(?:as|case|else|for|in|is)\b)(?:(\p{Lu}\w*)|((?!\p{Lu})[\p{L}_]\w*))(?:[ \t]+(for)[ \t]+(\p{Lu}\w*))?'
       captures:
         1: storage.type.service.mosaic
         2: entity.name.type.service.mosaic
         3: variable.other.service.mosaic
         4: keyword.other.for.mosaic
         5: entity.name.type.mosaic
-    - match: '(?<![\w.$])(type)[ \t]+([\p{L}_]\w*)(?!\s*[.(:])'
+    - match: '(?<![\w.$])(type)[ \t]+(?!(?:as|case|else|for|in|is)\b)([\p{L}_]\w*)(?!\s*[.(:])'
       captures:
         1: storage.type.type.mosaic
         2: entity.name.type.mosaic
