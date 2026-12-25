@@ -287,6 +287,10 @@ impl<'a> Checker<'a> {
             );
             match passed.directly_to {
                 Some(to) if !does[to.0 as usize].effects => continue,
+                // It runs during a call that is an effect itself, and foreign objects can only be read with foreign functions.
+                Some(to) if self.is_foreign(to) && self.only_asks_foreign(passed.func, does) => {
+                    continue;
+                }
                 Some(to) => {
                     diagnostic = diagnostic.note(format!(
                         "`{}` has effects itself, so nobody could tell when those of the lambda happen",
@@ -304,6 +308,40 @@ impl<'a> Checker<'a> {
             }
             self.report(diagnostic);
         }
+    }
+
+    fn is_foreign(&self, func: FuncId) -> bool {
+        matches!(self.funcs[func].owner, Owner::Extern(_))
+    }
+
+    /// Whether calls of foreign functions are the only effects of a function. Those with `needs` reach something outside of the program.
+    fn only_asks_foreign(&self, func: FuncId, does: &[Does]) -> bool {
+        let mut seen = vec![func];
+        let mut at = 0;
+        while let Some(&func) = seen.get(at) {
+            at += 1;
+            for effect in &self.funcs[func].effects {
+                if !self.is_effect(effect, does) {
+                    continue;
+                }
+                let Some(called) = effect.kind.calls() else {
+                    return false;
+                };
+                let info = &self.funcs[called];
+                if self.is_foreign(called) {
+                    if info.needs.is_some() {
+                        return false;
+                    }
+                } else if !matches!(info.source, Source::Func(ast) if ast.body.is_some())
+                    && info.owner != Owner::Made
+                {
+                    return false;
+                } else if !seen.contains(&called) {
+                    seen.push(called);
+                }
+            }
+        }
+        true
     }
 
     /// The chain of calls that leads from a function to an effect: `` `save` calls `store`, which waits ``.
