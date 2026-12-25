@@ -12,6 +12,8 @@ mosaic_base.workspace = true
 mosaic_syntax.workspace = true
 mosaic_ir.workspace = true
 mosaic_check.workspace = true
+mosaic_image.workspace = true
+mosaic_live.workspace = true
 mosaic_locale = { workspace = true, features = ["files"] }
 mosaic_package.workspace = true
 mosaic_abi.workspace = true

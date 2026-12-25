@@ -17,6 +17,7 @@ If there is no command `mosaic`, ask whether you may install it: `curl -fsSL htt
 4. **See it**: `mosaic tree src/main.mos --size 390x844,1280x800 --dark both` prints each view with its words, place and size, and lists problems: what is cut off, can't be read, has no name or can't be reached with the keyboard. `src/main.mos:Ask --props '{"name": "Ana"}'` shows one component, and `--after 'click button "Delete"'` does something first, for what comes later, such as an open dialog.
    `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good.
    `mosaic try src/main.mos 'type "New item" "Milk"; press enter'` uses the program, and says what each action changed.
+   All of this starts anew each time. A program that runs keeps what is done in it: `mosaic run` shows it to a person, and `mosaic run --hidden` to nobody but you. `mosaic apps` says its number, and `mosaic tree 1`, `mosaic try 1 '…'`, `mosaic render 1 -o out.png` and `mosaic state 1` look at it and use it, also while a person does. It goes on with your edits.
 5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. Say what you didn't try, such as a real browser.
 6. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
 
@@ -94,6 +95,7 @@ test "adds an item" {
 | `text-align: center` | `text_align: .center` on the `Text`. `align` is for the children of a container |
 
 - A component has one root view. A `Dialog` behind an `if` and `Toasts()` stand in it, as the last ones of a `Column`.
+- Nothing scrolls by itself, and what doesn't fit is cut off: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. Only in a `SidebarLayout` does `Page` scroll.
 - A block needs `return` to give a value, `= expression` doesn't.
 - A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
 

@@ -670,14 +670,14 @@ impl Page<'_, '_, '_> {
         }
         out.rule("body", &named(&defaults.body));
         if self.css.options.can_mirror {
-            let in_tokens = |name: &str| {
+            // A token can be a side too, for what is another one in the dark.
+            let is_token = |side: &str| {
                 let mut all = (0..themes.modes.len()).flat_map(&tokens);
-                all.any(|(_, text)| text.contains(name))
+                all.any(|(_, text)| text.contains(side))
             };
             let used = SIDED.iter().filter(|(name, ..)| {
-                let asked = format!("var({name},");
-                let is_known =
-                    has(&asked) || in_tokens(&asked) || *name == "--dir" && has("--flip");
+                let side = format!("var({name},");
+                let is_known = has(&side) || is_token(&side) || *name == "--dir" && has("--flip");
                 // The body has the side that lines begin on.
                 is_known || *name == "--start"
             });

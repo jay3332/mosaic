@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use mosaic_abi::Role;
 use mosaic_base::json::Json;
-use mosaic_base::{SourceMap, obj};
-use mosaic_scene::{Line, NodeId, Place, Point, Size};
+use mosaic_base::obj;
+use mosaic_scene::{Line, Place, Point, Size};
 
 use super::super::tree::{Tree, TreeLine};
 
@@ -70,8 +70,7 @@ pub struct Moved {
 impl Changes {
     /// Compares two trees that have a line for every view.
     pub fn between(before: &Tree, after: &Tree) -> Self {
-        let old: HashMap<NodeId, usize> = numbers(before);
-        let new: HashMap<NodeId, usize> = numbers(after);
+        let (old, new) = (numbers(before), numbers(after));
         let mut changes = Self::default();
         let mut at = 0;
         // Of the views around the next one: its depth, how far it moved, and whether it was scrolled.
@@ -80,20 +79,20 @@ impl Changes {
         // What is gone is told where it was: before the first view that comes after it and is still there.
         let gone = |from: usize, changes: &mut Self, told: &mut HashSet<usize>| {
             let mut first = from;
-            while first > 0 && !new.contains_key(&before.lines[first - 1].view.node) {
+            while first > 0 && !new.contains_key(&before.lines[first - 1].number) {
                 first -= 1;
             }
             let mut at = first;
             while at < from {
                 let end = end(&before.lines, at);
                 let is_hidden = before.lines[at].view.states.contains(&"hidden");
-                let stays = is_said(&before.lines, at, |node| {
-                    Some(&after.lines[*new.get(&node)?].view)
+                let stays = is_said(&before.lines, at, |number| {
+                    Some(&after.lines[*new.get(&number)?].view)
                 });
                 if told.insert(at) && !is_hidden && !stays {
                     let view = &before.lines[at].view;
                     let inside = before.lines[at + 1..end].iter();
-                    let inside = inside.filter(|line| !new.contains_key(&line.view.node));
+                    let inside = inside.filter(|line| !new.contains_key(&line.number));
                     changes.views.push(ViewChange::Gone {
                         name: called(view),
                         inside: inside.count(),
@@ -110,15 +109,15 @@ impl Changes {
             {
                 around.pop();
             }
-            let Some(was) = old.get(&view.node).copied() else {
+            let Some(was) = old.get(&line.number).copied() else {
                 let end = end(&after.lines, at);
                 let mut part = Tree::part(&after.lines[at..end]);
                 for line in &mut part.lines {
                     let states = &mut line.view.states;
                     states.retain(|state| !matches!(*state, "hovered" | "pressed"));
                 }
-                let was_there = is_said(&after.lines, at, |node| {
-                    Some(&before.lines[*old.get(&node)?].view)
+                let was_there = is_said(&after.lines, at, |number| {
+                    Some(&before.lines[*old.get(&number)?].view)
                 });
                 if !part.lines.is_empty() && !was_there {
                     changes.views.push(ViewChange::New(part));
@@ -159,9 +158,9 @@ impl Changes {
     }
 
     /// Forgets that these views were scrolled, which happens to show the view that an action is about.
-    pub(super) fn without_scrolls(&mut self, of: &[NodeId]) {
+    pub(super) fn without_scrolls(&mut self, of: &[u64]) {
         self.views.retain_mut(|change| match change {
-            ViewChange::Other { view, parts, .. } if of.contains(&view.view.node) => {
+            ViewChange::Other { view, parts, .. } if of.contains(&view.number) => {
                 parts.retain(|part| part.name != "scrolled");
                 !parts.is_empty()
             }
@@ -175,9 +174,9 @@ impl Changes {
     }
 
     /// For programs.
-    pub fn json(&self, sources: &SourceMap) -> Json {
+    pub fn json(&self) -> Json {
         let views = self.views.iter().map(|change| match change {
-            ViewChange::New(tree) => obj! { "new" => tree.json(sources) },
+            ViewChange::New(tree) => obj! { "new" => tree.json() },
             ViewChange::Gone { name, inside } => {
                 obj! { "gone" => name.as_str(), "inside" => *inside as u32 }
             }
@@ -190,8 +189,8 @@ impl Changes {
                     ("changed".to_owned(), Json::from(name.as_str())),
                     ("parts".to_owned(), Json::Obj(parts.collect())),
                 ];
-                let place = view.source.map(|span| sources.locate(span));
-                fields.extend(place.map(|place| ("source".to_owned(), place.into())));
+                let place = view.source.as_ref();
+                fields.extend(place.map(|place| ("source".to_owned(), place.to_string().into())));
                 Json::Obj(fields)
             }
         });
@@ -199,10 +198,10 @@ impl Changes {
     }
 }
 
-/// Where each view is in a tree.
-fn numbers(tree: &Tree) -> HashMap<NodeId, usize> {
+/// Where each view is in a tree, by its number.
+fn numbers(tree: &Tree) -> HashMap<u64, usize> {
     let lines = tree.lines.iter().enumerate();
-    lines.map(|(at, line)| (line.view.node, at)).collect()
+    lines.map(|(at, line)| (line.number, at)).collect()
 }
 
 /// Where the views inside of one end.
@@ -213,12 +212,12 @@ fn end(lines: &[TreeLine], at: usize) -> usize {
 }
 
 /// Whether something is only a text that the view around it says itself at the other moment: then nobody sees a difference.
-fn is_said<'a>(lines: &[TreeLine], at: usize, other: impl Fn(NodeId) -> Option<&'a Line>) -> bool {
+fn is_said<'a>(lines: &[TreeLine], at: usize, other: impl Fn(u64) -> Option<&'a Line>) -> bool {
     let view = &lines[at].view;
     let around = lines[..at]
         .iter()
         .rfind(|line| line.view.depth < view.depth);
-    let Some(around) = around.and_then(|line| other(line.view.node)) else {
+    let Some(around) = around.and_then(|line| other(line.number)) else {
         return false;
     };
     let is_text = view.role == Role::None && !view.text.is_empty() && end(lines, at) == at + 1;

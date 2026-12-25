@@ -16,7 +16,7 @@ pub struct EditorPosition {
 }
 
 /// The mark that some programs put at the start of a text. Nobody sees it, so nobody counts it.
-const MARK: char = '\u{feff}';
+pub const MARK: char = '\u{feff}';
 
 /// Line and column of a byte, for people.
 pub fn line_col(file: &SourceFile, offset: u32) -> LineCol {

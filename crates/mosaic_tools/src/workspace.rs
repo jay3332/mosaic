@@ -106,6 +106,7 @@ impl Workspace {
             git: None,
             links: Vec::new(),
             publish: Publish::default(),
+            renderer: None,
         });
         Self {
             path: PathBuf::new(),
@@ -460,6 +461,7 @@ impl Workspace {
             places.push(package.folder.join("mosaic.toml"));
             places.push(package.source.clone());
             places.push(package.folder.join(LANGUAGES));
+            places.push(package.folder.join("fonts"));
         }
         places
     }
