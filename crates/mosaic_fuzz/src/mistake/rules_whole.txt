@@ -74,6 +74,12 @@ Box(label: "alpha", role: .button, height: 30px, «‹min_width¦width›: 20px�
 Box(label: "alpha", role: ‹.group¦.image›) { «Button("bravo", on click => {})» }
 === layout.no_size warning view
 ‹Column¦Row› { "alpha"; «Divider()» }
+=== access.focus_ring warning view
+Box(label: "alpha", width: 40px, height: 40px, focus_ring: «‹color.focus¦.clear›», on click => {})
+=== access.contrast warning view
+Text("alpha", color: raw «‹#000000¦#eeeeee›», background: raw #ffffff)
+=== access.no_effect warning view
+Button(on click => {}) { Row(‹id¦label›: «"alpha"») { "bravo" } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
 === budget.form

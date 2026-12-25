@@ -78,6 +78,62 @@ component Map {
 }
 "#,
     ),
+    warning(
+        "access.focus_ring",
+        "Nothing shows who has the keyboard focus",
+        "Whoever uses the keyboard has to see which view the next key is for. If the ring of the focus doesn't fit, change the view `when focus_visible` instead.",
+        r#"
+component Tile {
+  event open()
+  Box(label: "Open", width: 80px, height: 80px, focus_ring: .clear, on click => open())
+}
+"#,
+        r#"
+component Tile {
+  event open()
+  Box(
+    label: "Open",
+    width: 80px,
+    height: 80px,
+    focus_ring: .clear,
+    when focus_visible { set background = color.accent },
+    on click => open(),
+  )
+}
+"#,
+    ),
+    warning(
+        "access.contrast",
+        "The text can't be read well",
+        "A text needs a contrast of 4.5 to what is behind it, and one that is large at least 3. The colors of a theme are looked at in the theme, so they are the easier way.",
+        r#"
+component Note {
+  Box(background: raw #ffffff) { Text("Closed on Monday", color: raw #dddddd) }
+}
+"#,
+        r#"
+component Note {
+  Box(background: color.surface) { Text("Closed on Monday", color: color.text_muted) }
+}
+"#,
+    ),
+    warning(
+        "access.no_effect",
+        "Nobody hears what is said here",
+        "A button is called by its own `label`, or by the texts in it, and people who only hear the program aren't told more about what is inside. The value of a field is always the text in it.",
+        r#"
+component Save {
+  event save()
+  Button(on click => save()) { Row(label: "Save the letter") { "Save" } }
+}
+"#,
+        r#"
+component Save {
+  event save()
+  Button(label: "Save the letter", on click => save()) { "Save" }
+}
+"#,
+    ),
     error(
         "bind.property",
         "The property can't be bound",

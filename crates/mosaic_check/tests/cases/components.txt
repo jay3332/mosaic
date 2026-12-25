@@ -1036,3 +1036,98 @@ component Page {
 >> warning layout.no_size 9:35 `Divider()`: nobody sees this line: it is only as wide as its content, which is 0px
 >>   9:19 `.center`: with this, the `Column` doesn't stretch what is in it
 >>   fix (likely): stretch it: 9:43 `` -> `align_self: .stretch`
+
+## nothing shows the focus
+component Shows { property children: View; Column(when focused { set border = color.focus }, on focus => print("a")) { children } }
+component Hides { property children: View; Column(focus_ring: .clear) { children } }
+component Page {
+  state n = 0
+  state name = ""
+  Column {
+    Box(width: 40px, height: 40px, label: "a", focus_ring: .clear, on click => n += 1)
+    Box(width: 40px, height: 40px, label: "b", focus_ring: .clear, on click => n += 1, when focus_visible { set background = color.accent })
+    Box(width: 40px, height: 40px, label: "c", focus_ring: .clear, on click => n += 1) {
+      Box(when focused { set background = color.accent })
+    }
+    Row(focus_ring: .clear) {
+      Box(width: 40px, height: 40px, label: "d", on click => n += 1)
+      Box(width: 40px, height: 40px, label: "e", focus_ring: color.focus, on click => n += 1)
+      Box(width: 40px, height: 40px, label: "f", tab_index: -1, on click => n += 1)
+    }
+    Button("g", focus_ring: .clear, on click => n += 1)
+    TextInput(label: "h", value: bind name, focus_ring: .clear)
+    Shows { Box(width: 40px, height: 40px, label: "i", focus_ring: .clear, on click => n += 1) }
+    Hides { Box(width: 40px, height: 40px, label: "j", on click => n += 1) }
+    Box(focusable: true, label: "k", focus_ring: if n > 0 { .clear } else { color.focus }) { "$n $name" }
+  }
+}
+>> warning access.focus_ring 7:61 `clear`: with this, nothing shows that it has the keyboard focus
+>>   note: whoever uses the keyboard has to see where it is: change the view `when focus_visible`, or leave the ring
+>> warning access.focus_ring 13:7 `Box(width: 40px, height: 40px, label: "d", on click => n += 1)`: nothing shows that this has the keyboard focus
+>>   12:22 `clear`: this takes the ring from everything inside
+>>   note: whoever uses the keyboard has to see where it is: change the view `when focus_visible`, or leave the ring
+>> warning access.focus_ring 17:30 `clear`: with this, nothing shows that it has the keyboard focus
+>>   note: whoever uses the keyboard has to see where it is: change the view `when focus_visible`, or leave the ring
+
+## texts that nobody can read
+component Card { property children: View; Box(background: raw #ffffff) { children } }
+component Page {
+  state faint = false
+  Column {
+    Text("a", color: raw #777777, background: raw #888888)
+    Box(background: raw #ffffff) { Text("b", color: raw #eeeeee) }
+    Box(background: raw #ffffff, color: raw #eeeeee) { Row { Text("c") } }
+    Box(background: raw #ffffff) { Text("d", color: raw #333333) }
+    Box(background: raw #ffffff) { Text("e", color: color.surface) }
+    Row(background: raw #ffffff) { Text("f", color: raw #eeeeee); Box(background: raw #000000) }
+    Card { Text("g", color: raw #eeeeee) }
+    Text("h", color: raw #8a8a8a, background: raw #ffffff)
+    Text("i", color: raw #8a8a8a, background: raw #ffffff, font: Font(size: 12px))
+    Text("j", color: raw #8a8a8a, background: raw #ffffff, font: Font(size: 32px))
+    Text("k", color: raw if faint { #eeeeee } else { #000000 }, background: raw #ffffff)
+    Text("l", color: raw #eeeeee, background: raw #ffffff, opacity: if faint { 50% } else { 100% })
+  }
+}
+>> warning access.contrast 5:26 `#777777`: this text can't be read well: its contrast is 1.26, and it needs 3
+>>   5:51 `#888888`: this is behind it
+>>   fix (likely): use `#212121`, the nearest color that can be read: 5:26 `#777777` -> `#212121`
+>> warning access.contrast 6:57 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 3
+>>   6:25 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 6:57 `#eeeeee` -> `#767676`
+>> warning access.contrast 7:45 `#eeeeee`: this text can't be read well: its contrast is 1.16, and it needs 3
+>>   7:25 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 7:45 `#eeeeee` -> `#767676`
+>> warning access.contrast 13:26 `#8a8a8a`: this text can't be read well: its contrast is 3.45, and it needs 4.5
+>>   13:51 `#ffffff`: this is behind it
+>>   fix (likely): use `#767676`, the nearest color that can be read: 13:26 `#8a8a8a` -> `#767676`
+>> warning style.literal 13:66 `Font(size: 12px)`: this font is written out, so no theme can change it
+>>   note: the nearest token is `font.caption`
+>>   fix (likely): use `font.caption`: 13:66 `Font(size: 12px)` -> `font.caption`
+>>   fix (likely): say that it is meant to be the same in every theme: 13:66 `` -> `raw `
+>> warning style.literal 14:66 `Font(size: 32px)`: this font is written out, so no theme can change it
+>>   note: the nearest token is `font.title`
+>>   fix (likely): use `font.title`: 14:66 `Font(size: 32px)` -> `font.title`
+>>   fix (likely): say that it is meant to be the same in every theme: 14:66 `` -> `raw `
+
+## words that nobody hears
+component Name { property name: string; Row(label: name) { "a" } }
+component Page {
+  state text = ""
+  Column {
+    Button(on click => text = "a") { Row(label: "b") { "c" } }
+    Button(label: "d", on click => text = "d") { Row(label: "e") { "f" } }
+    Box(width: 40px, height: 40px, on click => text = "g") { Row(label: "h") { "i" } }
+    Box(width: 40px, height: 40px, role: .group, on click => text = "j") { Row(label: "k") { "l" } }
+    Box(width: 40px, height: 40px, on click => text = "m") { Icon(.check, label: "n") }
+    Box(width: 40px, height: 40px, on click => text = "o") { "p"; Button(label: "q", on click => text = "r") { "s" } }
+    Button(on click => text = "t") { Name("u") }
+    Row(label: "v") { "w" }
+    TextInput(value: bind text, label: "x", value_text: "y")
+  }
+}
+>> warning access.no_effect 5:49 `"b"`: nobody hears this label: the control around it is called by the texts in it
+>>   note: write `label` at the control, if it should be called this way
+>> warning access.no_effect 7:73 `"h"`: nobody hears this label: the control around it is called by the texts in it
+>>   note: write `label` at the control, if it should be called this way
+>> warning access.no_effect 13:57 `"y"`: nobody hears this: the value of a field is the text in it
+>>   note: `hint` says more about a field

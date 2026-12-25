@@ -15,7 +15,7 @@ use crate::hash::{Map, Set};
 pub(super) enum Step<'c> {
     Node(&'c Node),
     /// It is given to a component, which does with it what it wants.
-    Given(CompId),
+    Given(&'c CompUse),
     /// Something else shows it, such as a function.
     Unknown,
 }
@@ -95,7 +95,7 @@ impl Walk<'_> {
 
     fn usage(&mut self, usage: &CompUse, around: &[Step<'_>]) {
         self.each.usage(usage, around);
-        self.given_to(usage, &with(around, Step::Given(usage.comp)));
+        self.given_to(usage, &with(around, Step::Given(usage)));
     }
 
     /// Views among the values that a component is given.
@@ -219,7 +219,7 @@ impl Facts {
         self.in_press.contains(&comp)
             || around.iter().any(|step| match step {
                 Step::Node(node) => listens(&node.handlers, EventId::PointerDown),
-                Step::Given(comp) => self.presses.contains(comp),
+                Step::Given(usage) => self.presses.contains(&usage.comp),
                 Step::Unknown => true,
             })
     }
@@ -236,7 +236,7 @@ impl Facts {
         self.in_focus.contains(&comp)
             || around.iter().any(|step| match step {
                 Step::Node(node) => shows_focus(&node.rules, &node.handlers),
-                Step::Given(comp) => self.shows_focus.contains(comp),
+                Step::Given(usage) => self.shows_focus.contains(&usage.comp),
                 Step::Unknown => true,
             })
     }
@@ -327,7 +327,7 @@ impl Each for Find {
             given_to: around
                 .iter()
                 .filter_map(|step| match step {
-                    Step::Given(comp) => Some(*comp),
+                    Step::Given(usage) => Some(usage.comp),
                     _ => None,
                 })
                 .collect(),
