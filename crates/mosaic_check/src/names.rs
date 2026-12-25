@@ -125,7 +125,21 @@ impl<'a> Checker<'a> {
             Wanted::Value if self.is_like_view(name.span) => Use::Component,
             Wanted::Value | Wanted::Need => Use::Value,
         };
-        if let Some(foreign) = foreign(text, used) {
+        // `int32.max` and `f32(x)`
+        let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 1));
+        let number = foreign(text, Use::Type).filter(|f| {
+            let is_number = ["int", "uint", "float"]
+                .iter()
+                .any(|n| f.write.starts_with(n));
+            wanted == Wanted::Value && is_number && f.fix.is_some()
+        });
+        let known = foreign(text, used);
+        let known = match next {
+            "." => number.or(known),
+            "(" => known.or(number),
+            _ => known,
+        };
+        if let Some(foreign) = known {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
             }
@@ -144,7 +158,6 @@ impl<'a> Checker<'a> {
         }
 
         // A type by itself is no value.
-        let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 1));
         let is_type_fine = wanted != Wanted::Value || matches!(next, "(" | "." | "<");
         let is_wanted =
             |def: Def| wanted.accepts(def) && (is_type_fine || !matches!(def, Def::Type(_)));

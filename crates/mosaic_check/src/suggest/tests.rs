@@ -13,6 +13,7 @@ const ALL: &[(&str, &[Foreign])] = &[
     ("events", views::EVENTS),
     ("values", values::VALUES),
     ("members", values::MEMBERS),
+    ("constants", values::CONSTANTS),
 ];
 
 /// The names that the library declares, by the word in front of them. Fields are under `:`.
@@ -100,6 +101,7 @@ fn what_is_offered_exists() {
             "arguments" => &["property"],
             "events" => &["event"],
             "values" => &["func", "self"],
+            "constants" => &["const"],
             _ => &["func", "computed"],
         };
         for entry in entries.iter().filter(|entry| entry.fix.is_some()) {

@@ -630,3 +630,16 @@ pub(super) const MEMBERS: &[Foreign] = &[
     gone("fillMaxWidth", MODIFIER),
     gone("animation", MODIFIER),
 ];
+
+pub(super) const CONSTANTS: &[Foreign] = &[
+    same("max", "greatest"),
+    same("max_value", "greatest"),
+    like("largest", "greatest"),
+    like("highest", "greatest"),
+    same("min", "least"),
+    same("min_value", "least"),
+    like("smallest", "least"),
+    like("lowest", "least"),
+    like("inf", "infinity"),
+    same("positive_infinity", "infinity"),
+];

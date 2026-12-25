@@ -363,7 +363,15 @@ impl<'a> Body<'_, 'a> {
                 ),
             );
             if int == IntTy::I32 {
-                diagnostic = diagnostic.note("`int64` holds larger numbers: `let n: int64 = …`");
+                // Bits, as in a checksum or a color, are written like this.
+                let is_bits = ["0x", "0b"]
+                    .iter()
+                    .any(|b| self.c.text(span).starts_with(b));
+                diagnostic = diagnostic.note(if is_bits && value <= IntTy::U32.range().1 {
+                    "`uint32` holds 32 bits: `let bits: uint32 = …`"
+                } else {
+                    "`int64` holds larger numbers: `let n: int64 = …`"
+                });
             }
             self.report(diagnostic);
             return Expr::new(ExprKind::Error, ty, span);
