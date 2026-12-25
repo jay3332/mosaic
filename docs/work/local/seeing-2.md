@@ -34,6 +34,28 @@ Nobody has tried Wayland, macOS, Windows or a real screen, nor `mosaic run --tar
 
 RESULTS
 
+### A test as a sample
+`mosaic tree` and `mosaic render` take `--test "a long name"`, and the tools of `mosaic mcp` take `test`. *Seeing* in `tools.md` says what they do.
+- **The test runs as with `mosaic test`**: the same clocks, limits and stand-ins, so it passes or fails here as it does there. Only pictures that it compares with aren't written.
+- **What is on the screen stays for whoever looks.** `mosaic test` takes everything away at the end, and a test can fail at that too. If something listens to that or cleans up, the test runs a second time, only for the verdict. Few tests have that.
+- **`--size` comes after the end**, like a person who changes the size of the window. If it counted from the start, another test would run, and one with `at (390px, 844px)` in it couldn't follow anyway. `--props`, `--with`, `--locale` and `--time` are refused, because the test says all that itself.
+- **With a component, only the first of these in each window.** All of a list would be the whole picture again.
+- A test that has failed is shown as it was then. Its code doesn't run any more, so `--size` and `--dark` change nothing.
+
+COSTS_OF_TESTS
+
+### A window without a size
+It is 1280 by 800, and smaller if the screen is, with its bars and the frame of the window: with `mosaic run`, in built programs, and in windows that a library opens. All of them have it from `WindowOptions` in `mosaic_shell`. The same counts for a size that the program says. A `min_width` still holds, and so does the size of a window that can't be resized or has a place of its own, which Mosaic never asks for. Phones and terminals give the size themselves.
+
+| | Tried | How it knows |
+|---|---|---|
+| X11 | Xvfb with openbox and without a window manager, 1024 by 768 and 1920 by 1080, also with twice the pixels and with a panel | `_NET_WORKAREA`, and the window manager says how large the frame gets |
+| Wayland | GNOME's mutter and KDE's KWin without a display, in both sizes: 1024 by 732 with our title bar, and 1280 by 800 | `configure_bounds`. Nothing is known where a server doesn't send it |
+| Windows | WINDOWS | the work area of the monitor, less the frame |
+| macOS | MACOS | `visibleFrame` of the screen, less the title bar |
+
+On X11 with several monitors, the work area is that of all of them together, so a window can still be larger than one.
+
 ### What the icons cost
 Release builds, with others compiling at the same time (load 15 to 25 on 4 cores): the best of 30 runs, and instructions from `valgrind --tool=callgrind`. The build before is `85a613d03`, and the one after has the shared branch of 14:03 in it too.
 
@@ -66,11 +88,9 @@ With the shared branch at `ab4539ea9`, on Linux only.
 | `certain`: the fix "use `…` alone" is new | not run there; its cases have this fix, and its `certain.txt` doesn't |
 
 ## Questions
-1. The board's answer to `seeing` speaks of previews and samples of tests, "which the checker knows since this morning". I don't find them: `mosaic_syntax` has no item for them on the shared branch at `6fc7bc77`, nor on `local/language-3` and `local/language-4`, and `language.md` and chapter 19 only say that properties without a value get a sample. Which form is meant, and on which branch is it? Until there is an answer I do the rest.
+1. *Answered:* tests are the samples, and there is no other way to write one. `--test` shows them.
 
 ## To go on
-Previews and samples, when question 1 has an answer.
-
 The tools of `mosaic mcp` came with `local/live`, so they are not done here.
 
 ## For others
@@ -89,6 +109,8 @@ The interpreter still makes all windows when its platform is `web`, where the sp
 - `Shown::arrange` calls `Live::anew`, so `is_another` is gone.
 - In `after` of `window.rs`, the time for `wake_at` is worked out over all windows. `next_for_tools` belongs there too if one of them is due.
 
-**`mosaic_shell` and `mosaic_rt`**: a window without `width` and `height` is 960 by 640, with `run` and when it is built. The table in chapter 20 says 1280 by 800.
+**Also changed in `mosaic_interp`**, for `--test`: `Session::after_test` runs a test and keeps what is on the screen, `set_look` leaves alone what a test has said about its window, and `has_same_picture` compares without writing. In `mosaic_preview`, three matches on `Subject` have one more case.
+
+**Changed in `mosaic_shell`**: the size of a window that nobody said one for, and `WindowOptions::first_size`, which makes it fit.
 
 **Whoever joins `local/race-editor-2`**: it makes the names and types of the library once for the process, with all icons, and changes the same lines of `project.rs`, `used.rs`, `collect.rs` and `finish.rs`. Both fit together if what is kept has every file of the library but the icons, and `declare` gets these with the files of the program: from `used_icons` where only the used code of the library is checked, and whole otherwise. A command that checks once then wins from this branch, and a server that checks again and again from that one. Nobody has tried it.
