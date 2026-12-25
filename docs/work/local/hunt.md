@@ -44,6 +44,7 @@ The tables of mistakes hold 481 rules for the checker. It finds all of them as t
 ### New since `b34ff55`
 
 - **The test that runs all examples in a terminal** called `compass`, `conduit` and `syncups` broken, every time. Its random keys have Ctrl+Z. Then the program is suspended for 250 ms, and the Ctrl+C at the end of the test came in this time. The system itself takes it then, and ends the program without its own way out. The test waits now until the program is back. In `mosaic_cli/tests/terminal/everything.rs`.
+- **`type.mismatch` for a value of a wrong type in a template and in an `app`**, as chapters 10 and 20 say since `b34ff55`. The checker had begun at 09:42 to call it `template.property` and `app.setting`, after the older text of the chapters, and two tests of the fuzzer found it. `corpus/app_setting.mos` came with that change and says `type.mismatch` now. If you like the other codes better, take back this one commit and the two sentences in the chapters.
 - **`ports/fluid` worked on one frame for more than ten seconds** in a window of 140 × 1 cells, because its grid is as much longer as the window. Then the program was stopped with `program.interrupted`, or it noticed Ctrl+C only after half a minute. A window that is more than four times as long as high has fewer cells now, and they are still square.
 
 ### New
@@ -153,6 +154,8 @@ None. 1 to 3 are answered and built.
 - **Commits outside of my paths**, one correction each, with tests:
   - `crates/mosaic_ir/src/opt`: *Keep the names in the empty block of a view that its condition still sets*, *End a function that a mount calls where it ends*, *Keep what could stop the program also when a service or the default of a context computes it*, *Give a view a new empty block where nothing sets the names of the old one*.
   - `crates/mosaic_interp`: *Update what a component with a theme shows with its own theme, not with the one around it*, *Go through a range of uint64 in a view*, *Read an entry of a map that is null in JSON as none*.
+  - `crates/mosaic_cli/tests/terminal/everything.rs`: *Wait in the test of all examples until a program that Ctrl+Z has stopped is back*.
+  - `examples/ports/fluid/src/field.mos`: *Give the smoke fewer cells in a very long window, …*.
   - `crates/mosaic_c`: *Don't read variables without a value in C code that marks them as unread* (`code/tidy.rs`).
   - `crates/mosaic_check`: *Find what an extend of another module gives only behind self., …* (`members.rs`, `signatures.rs`, `body/names.rs`), *Give optionals of optionals their types* (`infer.rs`, `place.rs`), *Give a ?? b the type of a and b themselves* (`optional.rs`), *Prove the value of a block where it stands* (`control.rs`), *Let an implementation consume what its service consumes* (`comps/signature.rs`, `comps/rules/mod.rs`).
 - **For `corrections`: what [the other report](hunt-arm64.md) says about `mosaic_fuzz` is done here**, that is the functions of services with effects and the "dead" code in constants and behind code that always leaves. Maps with keys like `float` are not.
