@@ -217,15 +217,9 @@ fn connect_with(gpu: Option<Gpu>) -> impl Fn() -> Compute {
 
 /// Waits for the card, which another thread may open, and says how it is called.
 fn open(compute: &mut Compute) -> Result<String, String> {
-    loop {
-        if let Some(name) = compute.card_name() {
-            return Ok(name);
-        }
-        if !compute.is_looking() {
-            return Err(compute.reports().join(", "));
-        }
-        std::thread::yield_now();
-    }
+    common::block_on(common::look(compute));
+    let name = compute.card_name();
+    name.ok_or_else(|| compute.reports().join(", "))
 }
 
 /// What one kernel took for so many items.
