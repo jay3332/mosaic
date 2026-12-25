@@ -9,7 +9,7 @@ use crate::grid::{Cell, text};
 use crate::input::encode;
 
 /// The most that Kitty takes in one part.
-const PART: usize = 4096;
+pub(crate) const PART: usize = 4096;
 
 /// Stands for a part of a picture in a cell.
 const PLACE: char = '\u{10EEEE}';
@@ -218,7 +218,7 @@ fn straight(pixel: u32) -> [u8; 4] {
 }
 
 /// A part of a picture in front of a color, as R, G, B.
-fn part_of(pixels: &Pixmap, at: (i32, i32), size: (i32, i32), behind: u32) -> Vec<[u8; 3]> {
+pub(crate) fn part_of(pixels: &Pixmap, at: (i32, i32), size: (i32, i32), behind: u32) -> Vec<[u8; 3]> {
     let [r, g, b, _] = behind.to_be_bytes();
     let mut out = Vec::with_capacity((size.0 * size.1) as usize);
     for y in 0..size.1 {
@@ -286,7 +286,7 @@ fn crc(sum: u32, byte: &u8) -> u32 {
 const STEPS: [i32; 3] = [6, 7, 6];
 
 /// Sixel: 252 colors, the rest is made of patterns. Six rows at a time, each color on its own.
-fn encode_sixel(pixels: &[[u8; 3]], (width, height): (i32, i32), out: &mut Vec<u8>) {
+pub(crate) fn encode_sixel(pixels: &[[u8; 3]], (width, height): (i32, i32), out: &mut Vec<u8>) {
     let (width, height) = (width as usize, height as usize);
     let mut numbers = vec![0_u8; width * height];
     // What was rounded away goes to the neighbors that come later, in this row and the next one.
