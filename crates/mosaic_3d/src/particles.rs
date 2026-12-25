@@ -290,7 +290,7 @@ mod tests {
         let of = |seed: u32| Particles { seed, ..some() }.at(7.3);
         for bit in 0..32 {
             assert_ne!(of(1 << bit), of(0), "{bit}");
-            assert_ne!(of(1 << bit | 5), of(5), "{bit}");
+            assert_ne!(of(1 << bit ^ 5), of(5), "{bit}");
         }
     }
 

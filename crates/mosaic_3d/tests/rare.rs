@@ -252,7 +252,8 @@ fn showing_a_box_with_any_lens() {
 #[test]
 fn powers_of_two_are_numbers() {
     let mut last = 0.0;
-    for i in 0..=1000 {
+    // 2 to the power of 128 is no number any more.
+    for i in 0..1000 {
         let x = 127.0 + i as f32 * 1e-3;
         let (is, right) = (f64::from(exp2(x)), f64::from(x).exp2());
         assert!(is > last && is.is_finite(), "{x}: {is}");
