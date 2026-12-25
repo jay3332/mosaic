@@ -387,18 +387,18 @@ component Counter {
     ),
     error(
         "syntax.mode",
-        "`raw` and `bind` stand in front of the whole value",
-        "They say how the argument is meant, so they come right after its name: `pad: raw 7px`, `value: bind name`.",
+        "`raw` and `bind` stand in front of a whole value",
+        "They say how an argument is meant, so they come right after its name: `pad: raw 7px`, `value: bind name`. In an `if` or `match` that is all of the argument, `raw` can also stand in front of the value of a branch.",
         r#"
 component Note {
   property wide: bool
-  Text("Hi", pad: if wide { raw 21px } else { raw 7px })
+  Text("Hi", pad: 7px + raw 21px)
 }
 "#,
         r#"
 component Note {
   property wide: bool
-  Text("Hi", pad: raw if wide { 21px } else { 7px })
+  Text("Hi", pad: if wide { raw 21px } else { space.sm })
 }
 "#,
     ),

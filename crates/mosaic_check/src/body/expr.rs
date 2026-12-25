@@ -236,6 +236,10 @@ impl<'a> Body<'_, 'a> {
             }
             K::Quantifier(q) => self.quantifier(q, span),
             K::Render(render) => self.render(render, span),
+            K::Raw(inner) => {
+                self.raw_belongs(e, inner);
+                self.expr(inner, want)
+            }
         }
     }
 

@@ -60,7 +60,7 @@ impl<'a> Walker<'a> {
                 self.any();
                 self.expr(operand);
             }
-            ExprKind::Await(operand) | ExprKind::Spawn(operand) => {
+            ExprKind::Await(operand) | ExprKind::Spawn(operand) | ExprKind::Raw(operand) => {
                 self.any();
                 self.space();
                 self.expr(operand);

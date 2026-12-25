@@ -258,5 +258,6 @@ The rule is about arguments and `set`s for `background`, `color`, `border` and i
 - An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
 - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
 - `raw e` has the value of `e`. The whole expression is then left alone. `raw` in front of something that isn't a literal value is allowed.
+- In an `if`, `match` or block that is the whole argument or value of a `set`, `raw` can also stand in front of the value of a branch, and of a branch in that one. Only that value is then left alone, so in `pad: if wide { raw 7px } else { 3px }` the `3px` is pointed out.
 
 `.clear`, `.off`, `0px`, and sizes such as `width: 320px` need no `raw`. Values in a theme don't either, because this is where they belong.

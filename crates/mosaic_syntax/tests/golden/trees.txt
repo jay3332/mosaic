@@ -1115,6 +1115,13 @@ func f() {
       (let d (call (. b await) ()))
       (let e (&& (< b c) (> d e))))))
 
+=== raw in a branch
+component C {
+  Box(pad: if a { raw 1px } else { raw -2px }, gap: match b { case c => raw .d  case _ { raw (e + f) } })
+  raw = 2
+}
+---
+
 === contextual words where they mean nothing
 func f() {
   let a = b ^ bind -count + raw (1)

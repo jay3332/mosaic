@@ -505,7 +505,7 @@ theme Orchard {
 
 ## raw
 
-Says that a color or distance is written out on purpose, instead of taken from the theme. Look for a token first: `mosaic docs tokens`.
+Says that a color or distance is written out on purpose, instead of taken from the theme. Look for a token first: `mosaic docs tokens`. It stands in front of the whole value, or of that of one branch.
 
 ```mosaic
 component Tape {

@@ -272,6 +272,7 @@ impl<'a> Body<'_, 'a> {
         ranked: &mut Ranked,
         own: &mut Vec<Own>,
     ) {
+        self.raw_in_branches(value);
         if name.name == Symbol::EMPTY {
             self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
             return;

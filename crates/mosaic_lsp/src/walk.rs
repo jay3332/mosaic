@@ -665,7 +665,8 @@ fn expr<'a>(expr: &'a Expr, v: Visitor<'_, 'a>) {
         | ExprKind::Unary(_, e)
         | ExprKind::Try(e)
         | ExprKind::Await(e)
-        | ExprKind::Spawn(e) => v(Node::Expr(e)),
+        | ExprKind::Spawn(e)
+        | ExprKind::Raw(e) => v(Node::Expr(e)),
         ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {
             v(Node::Expr(a));
             v(Node::Expr(b));

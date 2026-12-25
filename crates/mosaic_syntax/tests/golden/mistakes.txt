@@ -1945,7 +1945,7 @@ func f() { if a not in b { g() } }
 func f() { if !(a in b) { g() } }
 
 === raw inside a value
-component A { Box(color: if dark { raw #000000 } else { raw #ffffff }) }
+component A { Box(pad: 2px + raw 3px, color: if dark { bind a } else { raw #ffffff }) }
 ---
 1:36 error syntax.mode at `raw`: `raw` goes right after the name of an argument
     note: For example `background: raw if dark { #101010 } else { #f0f0f0 }`.

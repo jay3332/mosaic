@@ -396,6 +396,13 @@ component C {
   )
 }
 
+=== raw in a branch
+component C {
+  Box(pad: if a{raw   7px}else{space.sm}, gap: match b{case none=>raw 3px
+    case _{raw -(1px+x)}})
+}
+---
+
 === if
 func f() {
   if a{b()}

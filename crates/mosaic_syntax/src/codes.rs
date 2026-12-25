@@ -168,7 +168,7 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.mode",
-        "`raw` and `bind` stand right after the name of an argument: `value: bind query`.",
+        "`raw` and `bind` stand in front of a whole value: `value: bind query`, `pad: raw 7px`.",
     ),
     (
         "syntax.modifier",

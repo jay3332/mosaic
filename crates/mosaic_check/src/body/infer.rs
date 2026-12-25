@@ -10,6 +10,7 @@ use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, Type
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::flexible::{is_flexible, is_float_literal};
+use super::raw::RAW_ELSEWHERE;
 use super::{Body, Direct, Part, Passing, Want};
 use crate::checker::Checker;
 use crate::decl::{DefaultOf, Sig};
@@ -382,14 +383,15 @@ impl<'a> Body<'_, 'a> {
                         bound: None,
                     });
                     match mode {
+                        ArgMode::Plain | ArgMode::Raw if takes_raw => {
+                            self.raw_in_branches(value);
+                            continue;
+                        }
                         ArgMode::Plain => continue,
-                        ArgMode::Raw if takes_raw => continue,
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }
-                        ArgMode::Raw => {
-                            "`raw` is for the arguments of components, and this isn't one"
-                        }
+                        ArgMode::Raw => RAW_ELSEWHERE,
                     }
                 }
                 ArgKind::On(_) => "`on` handles events of components, and this isn't one",
@@ -438,7 +440,7 @@ impl<'a> Body<'_, 'a> {
     /// How much of the type of an argument is known without the parameter.
     pub(super) fn class_of(&mut self, value: &ast::Expr) -> Class {
         match &value.kind {
-            ast::ExprKind::Paren(inner) => self.class_of(inner),
+            ast::ExprKind::Paren(inner) | ast::ExprKind::Raw(inner) => self.class_of(inner),
             ast::ExprKind::Lambda(_) => Class::Lambda,
             _ if is_flexible(value) => Class::Flexible,
             _ => Class::Plain,

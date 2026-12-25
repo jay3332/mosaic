@@ -960,6 +960,9 @@ pub enum ExprKind {
     Quantifier(Box<Quantifier>),
     /// `render C(…) with { … } at (w, h)`
     Render(Box<Render>),
+    /// `raw e` as a statement, which is the value of a branch: `pad: if wide { raw 7px } else { space.sm }`. In front
+    /// of a whole argument it is [`ArgMode::Raw`].
+    Raw(Box<Expr>),
     /// Didn't parse.
     Error,
 }
