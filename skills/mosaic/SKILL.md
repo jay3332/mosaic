@@ -94,6 +94,7 @@ test "adds an item" {
 | `text-align: center` | `text_align: .center` on the `Text`. `align` is for the children of a container |
 
 - A component has one root view. A `Dialog` behind an `if` and `Toasts()` stand in it, as the last ones of a `Column`.
+- Nothing scrolls by itself, and what doesn't fit is cut off: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. Only in a `SidebarLayout` does `Page` scroll.
 - A block needs `return` to give a value, `= expression` doesn't.
 - A state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. Call it `chosen` or `is_open`.
 
