@@ -138,6 +138,8 @@ pub enum Request {
         body: Str,
         /// How long to wait, in milliseconds.
         timeout: f64,
+        /// Whether an answer that leads elsewhere is followed. If not, it is the answer.
+        redirects: bool,
     },
     /// Reads a file. The answer is [`Answer::Bytes`].
     ReadFile(Str),
@@ -213,6 +215,8 @@ pub struct HttpResponse {
     pub headers: Vec<(Str, Str)>,
     /// The content.
     pub body: Str,
+    /// The address that answered, which is another one after redirects.
+    pub url: Str,
 }
 
 /// Why there is no answer to an HTTP request.

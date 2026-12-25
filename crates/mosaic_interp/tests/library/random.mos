@@ -1,0 +1,62 @@
+//! `Random` and `TestRandom`.
+
+test "the numbers of the specification" {
+  // Chapter 19 has them.
+  var random = Random(seed: 1)
+  expect (1..6).map(_ => random.int(1, 6)) == [4, 5, 6, 3, 3, 5]
+  // The 53 highest bits of what the program gives that its inventor has written.
+  var other = Random(seed: 1234567)
+  expect other.float() == 6457827717110365317.0 / 18446744073709551616.0
+  expect other.float() == 3203168211198807973.0 / 18446744073709551616.0
+  expect other.float() == 9817491932198370423.0 / 18446744073709551616.0
+  expect Random(seed: 0).next == 16294208416658607535.0 / 18446744073709551616.0
+  expect Random(seed: -1).next == 16490336266968443936.0 / 18446744073709551616.0
+}
+
+extend Random {
+  computed next: float = {
+    var copy = self
+    return copy.float()
+  }
+}
+
+test "a seed gives the same as in a test" {
+  for seed in [1, 7, -5, int.least, int.greatest] {
+    let service = TestRandom(seed: seed)
+    var random = Random(seed: seed)
+    for _ in 1..50 { expect random.float() == service.float() }
+    for _ in 1..50 { expect random.int(-10, 10) == service.int(-10, 10) }
+    expect random.int(int.least, int.greatest) == service.int(int.least, int.greatest)
+    expect random.id() == service.id()
+  }
+}
+
+test "all numbers are in their range, and all of them come" {
+  var random = Random(seed: 3)
+  let floats = (1..500).map(_ => random.float())
+  expect floats.all(n => n >= 0.0 && n < 1.0)
+  expect abs(floats.reduce(0.0, (a, b) => a + b) / 500.0 - 0.5) < 0.05
+  expect Set.from((1..200).map(_ => random.int(-2, 2))) == [-2, -1, 0, 1, 2]
+  expect random.int(4, 4) == 4
+}
+
+test "names" {
+  var random = Random(seed: 1)
+  let first = random.id()
+  expect first.count == 12
+  expect first.chars().all(c => "abcdefghijklmnopqrstuvwxyz0123456789".contains("$c"))
+  expect random.id() != first
+}
+
+test "a copy goes on with the same numbers" {
+  var random = Random(seed: 9)
+  (1..5).each(_ => { random.float() })
+  var copy = random
+  expect copy == random
+  expect copy.float() == random.float()
+  var later = Random(seed: 9, taken: 6)
+  expect later.float() == random.float()
+  let saved = json.encode(random)
+  expect saved == "\{\"seed\":9,\"taken\":7\}"
+  expect json.decode<Random>(saved) == .ok(random)
+}
