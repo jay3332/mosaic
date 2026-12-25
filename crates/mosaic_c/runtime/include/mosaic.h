@@ -111,7 +111,7 @@ typedef struct mos_tracks {
 } mos_tracks;
 enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST };
 
-typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
+typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrors; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
 
 typedef struct mos_modifiers { bool shift, control, alt, meta; } mos_modifiers;
 typedef struct mos_pointer {
@@ -276,7 +276,7 @@ void mos_node_rearrange(mos_node node);
 typedef struct mos_paths_data *mos_path_commands; // MOS_LIST(…, mos_path_command, …)
 typedef struct mos_path_command { uint8_t tag; mos_point points[3]; } mos_path_command; // move, line, quad, cubic, close
 typedef struct mos_doubles_data *mos_doubles; // List<px>
-typedef struct mos_stroke { double width; mos_color color; uint8_t cap; mos_doubles dash; } mos_stroke;
+typedef struct mos_stroke { double width; mos_color color; uint8_t cap, join; mos_doubles dash; double dash_offset; } mos_stroke;
 void mos_canvas_fill_rect(mos_canvas *c, const mos_rect *rect, const mos_paint *paint, double radius);
 void mos_canvas_stroke_rect(mos_canvas *c, const mos_rect *rect, const mos_stroke *stroke, double radius);
 void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, const mos_paint *paint);
@@ -318,8 +318,9 @@ void mos_storage_remove(mos_str key);
 void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_str text);
-void mos_window_set_title(mos_str title);
-void mos_window_close(void);
+// These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
+void mos_window_set_title(mos_node inside, mos_str title);
+void mos_window_close(mos_node inside);
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling component, for an id from the code of the component with this number. 0 is the whole window, or any
 // code.
@@ -440,7 +441,7 @@ typedef struct mos_app {
   const char *const *files;     // names of source files, by the number in a mos_at
   const void *const *constants; // what MOS_LARGE refers to
   const mos_theme *themes;
-  const mos_window *windows;    // the first one opens at the start
+  const mos_window *windows;    // all open at the start where a program can have several, otherwise the first one
   uint16_t constant_count, theme_count, token_count, window_count;
   uint8_t light_theme, dark_theme;
   uint8_t terminal_theme, terminal_dark_theme; // for terminals with a light and with a dark background

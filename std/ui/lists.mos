@@ -808,10 +808,7 @@ export component ListRow {
             ) {
               if let end = children { end }
               if leads {
-                Icon(
-                  if direction == .right_to_left { .chevron_left } else { .chevron_right },
-                  size: control.icon,
-                )
+                Icon(.chevron_forward, size: control.icon)
               }
             }
           }

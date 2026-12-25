@@ -11,7 +11,6 @@ use super::graph::{Explored, Outcome_};
 use super::turns::{Cause, Turns};
 use crate::answer::Why;
 use crate::exec::Waits;
-use crate::math::is_false;
 
 /// How many steps the solver may take to find out that something doesn't happen. Without that, the graph is only larger.
 const MOST_STEPS: u64 = 50_000;
@@ -95,8 +94,8 @@ pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
     }
     let mut merged: Vec<Change> = Vec::new();
     for change in ends.into_iter().chain(waits) {
-        let solver = &mut m.g.cx.solver;
-        if is_false(&change.when) || solver.prove(&!&change.when).is_unsat() {
+        let cx = &mut m.g.cx;
+        if cx.never(&change.when) {
             continue;
         }
         let Act::Wait(point) = change.act else {
@@ -106,9 +105,7 @@ pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
         // Usually only one task waits at a point, whichever way it got there.
         let same = merged.iter_mut().find(|other| {
             matches!(other.act, Act::Wait(p) if p == point)
-                && solver
-                    .prove(&!(other.when.clone() & &change.when))
-                    .is_unsat()
+                && cx.never(&(other.when.clone() & &change.when))
         });
         match same {
             Some(other) => other.when = other.when.clone() | &change.when,

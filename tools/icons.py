@@ -16,7 +16,20 @@ KEYWORDS = set(
     "let var func return if else match case for in while break continue import export struct enum trait extend const "
     "true false none async await defer is spawn".split()
 )
-MEMBERS = {"name", "size", "path", "stroke"}
+MEMBERS = {"name", "size", "path", "stroke", "mirrors"}
+
+# Icons that mean a way through the app, not a side: their own names, the icons they are drawn like, and what they say.
+FOLLOWING = {
+    "arrow-back": ("arrow-left", "back, previous, return, leave"),
+    "arrow-forward": ("arrow-right", "forward, next, continue, go on"),
+    "chevron-back": ("chevron-left", "back, previous"),
+    "chevron-forward": ("chevron-right", "forward, next, more, details"),
+}
+SIDES = {drawing: name for name, (drawing, _) in FOLLOWING.items()}
+
+
+def ident(name) -> str:
+    return name.replace("-", "_")
 
 
 def num(value) -> str:
@@ -83,6 +96,11 @@ def relative_start(d) -> str:
     return f"M{match[1]} {match[2]}{'l' if re.match(r'[-.\d]', rest) else ''}{rest}"
 
 
+def path_of(shapes) -> str:
+    path = "".join(shape(tag, attributes) for tag, attributes, *_ in shapes)
+    return re.sub(r"\s+", " ", path).strip()
+
+
 def aliases(package, nodes) -> dict:
     """Former names: files in `icons/` with the same drawing as an icon that has another name."""
 
@@ -109,19 +127,24 @@ def main():
         "",
         "export extend IconData {",
     ]
-    for name, shapes in sorted(nodes.items()):
-        path = "".join(shape(tag, attributes) for tag, attributes, *_ in shapes)
-        path = re.sub(r"\s+", " ", path).strip()
-        ident = name.replace("-", "_")
-        if ident in KEYWORDS or ident in MEMBERS or ident[0].isdigit():
-            ident = f"{ident}_icon"
+    paths = {name: path_of(shapes) for name, shapes in nodes.items()}
+    for name in sorted([*nodes, *FOLLOWING]):
+        if name in FOLLOWING:
+            drawing, about = FOLLOWING[name]
+            lines.append(f"  /// {about}; points as `.{ident(drawing)}`, and to the other side where lines begin on the right")
+            lines.append(f'  const {ident(name)}: IconData = IconData("{name}", path: "{paths[drawing]}", mirrors: true)')
+            continue
+        own = ident(name)
+        if own in KEYWORDS or own in MEMBERS or own[0].isdigit():
+            own = f"{own}_icon"
         about = ", ".join(tags.get(name, [])[:8])
-        also = ", ".join(n.replace("-", "_") for n in other_names.get(name, []))
-        lines.append(f"  /// {about}{'; ' if about and also else ''}{f'formerly {also}' if also else ''}")
-        lines.append(f'  const {ident}: IconData = IconData("{name}", path: "{path}")')
+        also = ", ".join(ident(n) for n in other_names.get(name, []))
+        side = f"always points to the {name.split('-')[-1]}, while `.{ident(SIDES[name])}` follows the line" if name in SIDES else ""
+        lines.append(f"  /// {'; '.join(part for part in (about, f'formerly {also}' if also else '', side) if part)}")
+        lines.append(f'  const {own}: IconData = IconData("{name}", path: "{paths[name]}")')
     lines.append("}")
     out.write_text("\n".join(lines) + "\n")
-    print(f"{len(nodes)} icons, {out.stat().st_size} bytes")
+    print(f"{len(nodes)} icons and {len(FOLLOWING)} that follow the line, {out.stat().st_size} bytes")
 
 
 main()

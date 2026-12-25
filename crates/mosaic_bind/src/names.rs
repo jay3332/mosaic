@@ -61,6 +61,7 @@ const LIBRARY: &[&str] = &[
     "Lanes",
     "Limits",
     "LineCap",
+    "LineJoin",
     "LineStyle",
     "List",
     "Live",

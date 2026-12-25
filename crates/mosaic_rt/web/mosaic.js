@@ -15,7 +15,7 @@ const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
 const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric" };
 const CURSORS = {
   auto: "default", arrow: "default", grab: "grab", grabbing: "grabbing", resize_horizontal: "ew-resize", resize_vertical: "ns-resize",
-  not_allowed: "not-allowed", hidden: "none",
+  resize_diagonal_up: "nesw-resize", resize_diagonal_down: "nwse-resize", not_allowed: "not-allowed", hidden: "none",
 };
 
 /** Runs the program in `source`, the answer of a `fetch` or its bytes, inside of `canvas`. Gives what stops it. */

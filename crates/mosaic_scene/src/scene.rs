@@ -230,6 +230,7 @@ impl Scene {
         access::moved(self);
         self.damage.all();
         self.texts_changed();
+        self.icons_changed();
         for at in 0..self.scrolls.len() {
             let ix = self.scrolls[at];
             if let Some(scroll) = self.nodes[ix].scroll_mut() {

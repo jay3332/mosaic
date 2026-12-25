@@ -60,6 +60,7 @@ test "angles that people know are exact" {
   expect 60deg.sin() == 30deg.cos() && 60deg.sin() == (3.0).sqrt() / 2.0
   expect 45deg.tan() == 1.0 && 135deg.tan() == -1.0 && (-45deg).tan() == -1.0 && 225deg.tan() == 1.0
   expect 45deg.sin() == (0.5).sqrt() && 0deg.tan() == 0.0
+  expect 90deg.tan() == float.infinity && (-90deg).tan() == -float.infinity && 450deg.tan() == float.infinity
 }
 
 test "numbers around their ends" {

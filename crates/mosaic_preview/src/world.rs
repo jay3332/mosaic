@@ -79,7 +79,7 @@ pub struct World {
     arrivals: (Sender<Arrival>, Receiver<Arrival>),
     known: Arc<Known>,
     /// Those who wait until a file changes. Their threads end when they aren't here any more.
-    watching: Vec<(OperationId, Arc<()>)>,
+    watching: Vec<(OperationId, PathBuf, Arc<()>)>,
     /// How many threads work for the program.
     pub at_work: usize,
     bell: Bell,
@@ -212,7 +212,7 @@ impl World {
         };
         let is_wanted = Arc::new(());
         let wanted: Weak<()> = Arc::downgrade(&is_wanted);
-        self.watching.push((id, is_wanted));
+        self.watching.push((id, place.clone(), is_wanted));
         let (known, sender, bell) = (
             self.known.clone(),
             self.arrivals.0.clone(),
@@ -227,10 +227,7 @@ impl World {
                     before.is_some_and(|before| before != now)
                 };
                 if is_new {
-                    let _ = sender.send(Box::new(move |world| {
-                        world.watching.retain(|(other, _)| *other != id);
-                        world.answer(id, Answer::Changed);
-                    }));
+                    let _ = sender.send(Box::new(move |world| world.changed(&place)));
                     if let Some(waker) = bell.get() {
                         waker.wake();
                     }
@@ -239,6 +236,16 @@ impl World {
                 thread::sleep(Duration::from_millis(250));
             }
         });
+    }
+
+    /// Tells everybody who waits that somebody else has changed a file.
+    fn changed(&mut self, place: &Path) {
+        let all = std::mem::take(&mut self.watching).into_iter();
+        let (told, others): (Vec<_>, Vec<_>) = all.partition(|(_, path, _)| path == place);
+        self.watching = others;
+        for (id, ..) in told {
+            self.answer(id, Answer::Changed);
+        }
     }
 
     /// An answer that is there at once.
@@ -309,14 +316,20 @@ impl Platform for World {
                 return Ok(());
             }
             Request::ReadFile(path) => {
-                let read = |place: PathBuf| {
+                let place = self.place(&path);
+                Answer::Bytes(place.and_then(|place| {
                     let before = state(&place);
                     let bytes = fs::read(&place).map_err(failure);
-                    let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
-                    known.insert(place, before);
+                    let known = self.known.lock();
+                    let known = known
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(place.clone(), before);
+                    // Somebody may wait for what the program sees here first.
+                    if known.is_some_and(|known| known != before) {
+                        self.changed(&place);
+                    }
                     bytes
-                };
-                Answer::Bytes(self.place(&path).and_then(read))
+                }))
             }
             Request::WriteFile {
                 path,
@@ -377,7 +390,7 @@ impl Platform for World {
 
     fn cancel(&mut self, id: OperationId) {
         self.answers.retain(|(other, _)| *other != id);
-        self.watching.retain(|(other, _)| *other != id);
+        self.watching.retain(|(other, ..)| *other != id);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -579,6 +592,19 @@ mod tests {
         world.cancel(OperationId(4));
         fs::write(&file, "nobody waits").unwrap();
         assert_eq!(answers(&mut world, 30), None);
+        // Two parts of the program wait, and one reads the file before anybody has looked.
+        write(&mut world, "mine", true);
+        world.start(OperationId(5), wait()).unwrap();
+        world.start(OperationId(6), wait()).unwrap();
+        fs::write(&file, "for both").unwrap();
+        let both = [answers(&mut world, 1000), answers(&mut world, 1000)];
+        assert_eq!(both, [changed(5), changed(6)]);
+        world.start(OperationId(7), wait()).unwrap();
+        fs::write(&file, "read at once").unwrap();
+        let read = Request::ReadFile(path.clone());
+        world.start(OperationId(8), read).unwrap();
+        let both = [answers(&mut world, 1000), answers(&mut world, 1000)];
+        assert!(both.contains(&changed(7)), "{both:?}");
         fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -63,6 +63,7 @@ fn icon(path: &str, side: f32, color: u32) -> Spec {
         path: path.into(),
         stroke: 2.0,
         fill_rule: FillRule::NonZero,
+        mirrors: false,
     };
     view(NodeKind::Icon)
         .size(side, side)
@@ -454,7 +455,9 @@ fn effects() {
             width,
             color: ACCENT,
             cap: crate::Cap::Round,
+            join: crate::Join::Miter,
             dash,
+            dash_offset: 0.0,
         };
         let middle = Point::new(size.width / 2.0, size.height / 2.0);
         canvas.fill_circle(middle, 14.0, &Paint::Solid(0xffcc_00ff));
@@ -660,6 +663,7 @@ fn holes_of_icons() {
             path: path.clone(),
             stroke: 0.0,
             fill_rule,
+            mirrors: false,
         };
         view(NodeKind::Icon)
             .size(side, side)

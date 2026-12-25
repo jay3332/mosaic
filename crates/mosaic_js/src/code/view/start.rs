@@ -3,8 +3,9 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, Ty, TyId};
 
+use super::element::boolean;
 use super::events::Listener;
 use super::plan::{Wanted, outermost};
 use crate::Entry;
@@ -13,11 +14,13 @@ use crate::js::tree::Prop;
 use crate::js::{self, Stmt};
 use crate::runtime::Part as Of;
 
-/// The first page of a program.
+/// The pages of a program: what is the same in all of them.
 #[derive(Clone, Debug)]
 pub struct Page {
-    /// The HTML.
-    pub html: String,
+    /// The HTML before the script.
+    pub head: String,
+    /// The start of the body, behind the script.
+    pub body: String,
     /// The style sheet.
     pub css: String,
 }
@@ -30,12 +33,16 @@ impl<'p> Gen<'p> {
             has_text: false,
             claims: false,
             mirrors: false,
+            has_mirrored: false,
             sets_dark: false,
         };
         walk::walk_program(&mut asks, self.program);
         let mut elements = Vec::new();
         if asks.has_text {
             elements.push("p");
+        }
+        if asks.has_mirrored {
+            elements.push("mirrored");
         }
         Wanted {
             themes: self.view_facts().given.clone(),
@@ -83,11 +90,13 @@ impl<'p> Gen<'p> {
         start.extend(self.listeners());
         let make = self.first_window(comp, maker);
         let body = js::Expr::global("document").member("body");
-        start.push(Stmt::expr(self.call(
-            "run",
-            vec![make, body],
-            Span::default(),
-        )));
+        let run = if self.options.prerender {
+            "runAdopted"
+        } else {
+            "run"
+        };
+        let run = self.call(run, vec![make, body], Span::default());
+        start.push(Stmt::expr(run));
         self.script.start.extend(start);
         self.finish();
     }
@@ -194,20 +203,27 @@ impl<'p> Gen<'p> {
             super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
             html.push('>');
         }
-        html.push_str("<link rel=stylesheet href=app.css><script type=module");
-        html.push_str(match self.options.entry {
-            // Whoever runs the tests chooses one: `program.runTest(program.tests[0][1], program.tests[0][2])`.
-            Entry::Tests => ">import * as program from './app.js'; globalThis.program = program",
-            _ => " src=app.js>",
-        });
-        html.push_str("</script>\n<body class=");
-        html.push_str(crate::css::WINDOW_CLASS);
-        html.push('>');
+        html.push_str("<link rel=stylesheet href=app.css>");
         Page {
-            html,
+            head: html,
+            body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),
             css: plan.sheet.clone(),
         }
     }
+}
+
+/// Whether something makes an icon that follows the line, or one that might.
+fn is_mirrored(program: &Program, e: &Expr) -> bool {
+    let ExprKind::Struct(parts) = &e.kind else {
+        return false;
+    };
+    let Ty::Struct(id, _) = program.types.get(e.ty) else {
+        return false;
+    };
+    program.structs[*id].name == Symbol::new("IconData")
+        && parts
+            .get(5)
+            .is_some_and(|part| boolean(part) != Some(false))
 }
 
 /// Looks for what changes the style sheet of the whole program.
@@ -216,6 +232,8 @@ struct Asks<'p> {
     has_text: bool,
     claims: bool,
     mirrors: bool,
+    /// Has an icon that follows the line.
+    has_mirrored: bool,
     sets_dark: bool,
 }
 
@@ -225,6 +243,7 @@ impl Visitor for Asks<'_> {
             e.kind,
             ExprKind::Convert(mosaic_ir::Conversion::TextView, _)
         );
+        self.has_mirrored |= is_mirrored(self.program, e);
         walk::walk_expr(self, e);
     }
     fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {

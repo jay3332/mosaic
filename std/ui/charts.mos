@@ -76,26 +76,13 @@ component SeriesMark {
   Box(size: 8px, radius: radius.xs, background: series_color(index))
 }
 
-/// Straight lines from point to point, for a `Stroke` with round ends. Where they turn sharply, a new line begins, because only its ends are
-/// round and corners are pointed.
+/// Straight lines from point to point.
 func joined(points: List<Point>) -> Path {
   var path = Path()
   for (i, point) in points.enumerated() {
-    if i == 0 {
-      path.move_to(point)
-    } else {
-      path.line_to(point)
-      if i < points.count - 1 && turns_sharply(points[i - 1], point, points[i + 1]) { path.move_to(point) }
-    }
+    if i == 0 { path.move_to(point) } else { path.line_to(point) }
   }
   return path
-}
-/// By more than about 25 degrees.
-func turns_sharply(from: Point, at: Point, to: Point) -> bool {
-  let a = at.minus(from)
-  let b = to.minus(at)
-  let along = (a.x / 1px) * (b.x / 1px) + (a.y / 1px) * (b.y / 1px)
-  return along < 0.9 * (from.distance(at) / 1px) * (at.distance(to) / 1px)
 }
 
 /// A small line without axes, for use beside a number.
@@ -134,7 +121,7 @@ draw SparkPath(values: List<float>, tint: Color) {
           3px + (size.height - 6px) * if span > 0.0 { 1.0 - (v.1 - low) / span } else { 0.5 },
         ),
       )
-    canvas.stroke_path(joined(points), Stroke(2px, tint, cap: .round))
+    canvas.stroke_path(joined(points), Stroke(2px, tint, cap: .round, join: .round))
     canvas.fill_circle(points[points.count - 1], 3px, tint)
   }
 }
@@ -208,7 +195,7 @@ draw ChartPlot(
   func lines(canvas: Canvas, place: ChartPlace) {
     for (index, one) in series.enumerated() {
       let points = one.values.enumerated().map(v => Point(place.x(v.0), place.y(scale.part(v.1))))
-      canvas.stroke_path(joined(points), Stroke(2px, series_color(index), cap: .round))
+      canvas.stroke_path(joined(points), Stroke(2px, series_color(index), cap: .round, join: .round))
     }
     // Dots stand in front of all lines.
     for (index, one) in series.enumerated() {
