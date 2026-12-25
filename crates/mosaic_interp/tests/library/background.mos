@@ -18,19 +18,20 @@ component Both {
 
 test "it works" {
   let both = render Both()
-  expect both.has_text("passed: 0")
-  both.find(text: "next").click()
-  expect both.has_text("passed: 1")
+  expect both.text == "next\npassed: 0"
+  both.find(.button, "next").click()
+  expect both.text == "next\npassed: 1"
 }
 
 component Two {
-  Column(gap: 10) {
-    Box(width: 10, height: 10)
+  Column(id: "all", gap: 10px) {
+    Box(width: 10px, height: 10px)
     Counting(seconds: 1, on passed { })
-    Box(width: 10, height: 10)
+    Box(width: 10px, height: 10px)
   }
 }
 
 test "a component without a view takes no place" {
-  expect (render Two()).height == 30
+  let two = render Two()
+  expect two.by_id("all").bounds.height == 30px
 }

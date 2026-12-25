@@ -37,7 +37,7 @@ component Shown {
 component Both {
   state value: Value? = .number(3)
   state chosen = ""
-  Column(gap: 10) {
+  Column(gap: 10px) {
     Shown(value: value, on chosen(words) => chosen = words)
     Button("next", on click { value = none })
     "chosen: $chosen"
@@ -54,8 +54,8 @@ test "the name has its value" {
 
 test "in views too" {
   let both = render Both()
-  both.find(text: "3").click()
-  expect both.has_text("chosen: 3")
-  both.find(text: "next").click()
-  expect both.has_text("nothing")
+  both.find(.button, "3").click()
+  expect both.text == "3\nnext\nchosen: 3"
+  both.find(.button, "next").click()
+  expect both.text == "nothing\nnext\nchosen: 3"
 }

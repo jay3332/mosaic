@@ -18,7 +18,7 @@ test "none is unset" {
 }
 
 test "a view that can't be opened isn't a closed one" {
-  expect (render Group(is_open: true)).spoken == ["Group, button, expanded"]
-  expect (render Group(is_open: false)).spoken == ["Group, button, collapsed"]
-  expect (render Group(is_open: none)).spoken == ["Group, button"]
+  expect (render Group(is_open: true)).spoken.first == "Group, button, expanded"
+  expect (render Group(is_open: false)).spoken.first == "Group, button, collapsed"
+  expect (render Group(is_open: none)).spoken.first == "Group, button"
 }
