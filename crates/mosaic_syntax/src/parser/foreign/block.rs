@@ -111,9 +111,12 @@ impl Parser<'_> {
         if matches!(self.tok.kind, T::Comma | T::Semi) {
             self.bump();
         }
-        let is_over = self.prev.kind == T::Semi || self.tok.newline_before;
-        let behind = (!is_over && !is_closer(self.tok.kind) && !self.at_stray_arg())
-            .then_some(self.tok.span);
+        let is_over = self.prev.kind == T::Semi
+            || self.tok.newline_before
+            || is_closer(self.tok.kind)
+            || self.may_share_line()
+            || self.at_stray_arg();
+        let behind = (!is_over).then_some(self.tok.span);
         let span = self.span_from(start);
         self.recovery.strays.push(Stray {
             block,

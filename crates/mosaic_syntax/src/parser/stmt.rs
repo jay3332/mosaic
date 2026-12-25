@@ -258,7 +258,7 @@ impl Parser<'_> {
     }
 
     /// True for tokens that may start a statement after `)`, `}` or a string on the same line.
-    fn may_share_line(&self) -> bool {
+    pub(super) fn may_share_line(&self) -> bool {
         match self.tok.kind {
             T::Str | T::StrStart => true,
             T::Else | T::Is | T::In | T::Case => false,

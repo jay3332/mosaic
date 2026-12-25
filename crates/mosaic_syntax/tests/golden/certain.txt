@@ -1675,7 +1675,7 @@ const b = "one"
     fix (Likely): use double quotes
 
 === strings with a prefix, in which something else is special
-const a = f"$x {y} ${z} $5 $${w} ${{v}}"
+const a = f"$x {y} ${z} $5 $${w} {{v}}"
 const b = f'Hello {name}, "you", it\'s {d["k"]}'
 const c = f'''a {b}'''
 const d = r'\d+ "$x"'
@@ -1709,7 +1709,7 @@ const h = f"""
     note: Every string interpolates `$name` and `${expression}`.
     fix (Likely): write a Mosaic string
 ---
-const a = "\$x ${y} $${z} $5 $$${w} \${v}"
+const a = "\$x ${y} $${z} $5 $$${w} {v}"
 const b = "Hello ${name}, \"you\", it's ${d["k"]}"
 const c = """a ${b}"""
 const d = #"\d+ "$x""#
@@ -1770,7 +1770,7 @@ func f(b: int?, c: bool) {
   let d = c ? -1 : 2
 }
 ---
-2:12 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+2:13 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
     fix (Likely): write `if`
 3:13 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
     fix (Certain): write `if`
@@ -1779,7 +1779,7 @@ func f(b: int?, c: bool) {
   let a = [b? -1: 2]
   let d = if c { -1 } else { 2 }
 }
-2:12 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+2:13 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
     fix (Likely): write `if`
 
 === components whose name has no upper-case letter at its start

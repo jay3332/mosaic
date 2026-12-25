@@ -679,7 +679,8 @@ impl Lexer<'_> {
     /// At `{` in string text: remembers `{name}` and `{name.other}`.
     fn brace_in_string(&mut self) {
         let start = self.pos;
-        if !self.name_starts(start + 1) {
+        // Who writes `\${name}` means it as it is.
+        if !self.name_starts(start + 1) || self.text[..start].ends_with("\\$") {
             return;
         }
         self.pos += 1;

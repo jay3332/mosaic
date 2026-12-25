@@ -19,7 +19,11 @@ impl Parser<'_> {
                 let name = self.ident();
                 if self.touching() && matches!(self.tok.kind, T::Str | T::StrStart) {
                     self.string_prefix(name);
-                    return self.string();
+                    let known = self.diagnostics.len();
+                    let string = self.string();
+                    // `${{a}}` in an f-string is a plain text.
+                    self.drop_since(known, |d| d.code == "syntax.block_value");
+                    return string;
                 }
                 return Expr {
                     span,

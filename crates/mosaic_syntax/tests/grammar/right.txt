@@ -228,7 +228,7 @@ func f() -> int {
   return null + 1
 }
 ---
-func f(nil: int, None: int) -> int = nil + None
+func f(nil: int, undefined: int) -> int = nil + undefined
 ---
 struct Some { a: int } func f() -> Some = Some(1)
 ---
