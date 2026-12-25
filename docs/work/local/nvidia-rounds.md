@@ -1,6 +1,6 @@
 # The rounds of loops in loops, in shaders and kernels
 Status: working
-Updated: 2026-12-25 14:20 UTC
+Updated: 2026-12-25 15:10 UTC
 Paths: `crates/mosaic_shader`, and three files of tests in `crates/mosaic_compute/tests` (see *For others*)
 
 **This branch comes after `nvidia-negations`, which is joined.**
@@ -40,5 +40,23 @@ at 1,455 MHz with driver 580.159.04. In the table is the time as a part of the o
 So nothing looks inside of short loops, and what always takes place is one addition. Three more ways were not better: all rounds paid in advance and given back at the `break`, one
 call that counts the round together with the loops in it, and each loop of a nest adding for itself.
 
+## What it costs whole kernels
+`nvidia-rounds/nests.mos` and `nests.py` beside this: ten kernels with loops in loops, as `mosaic` translated them before (ab4539ea9) and after. 2^16 items, 200 rounds outside (`pairs` 60),
+the clock of the card, the least of 40 turns, OpenGL, at 2,280 MHz, three times. No item differs.
+
+| Kernel | Before, ms | After, ms | After / before |
+| --- | --- | --- | --- |
+| `search` in 16 numbers, `break` | 0.0742 | 0.0773 | 1.04 |
+| `matrices` of 4 × 4 × 4 | 0.0405 | 0.0420 | 1.04 |
+| `blur` of 5 × 5 | 0.1702 | 0.1729 | 1.02 |
+| `rays`, 40 steps in a function, `break` | 0.2507 | 0.2545 | 1.02 |
+| `octaves`, 5 of noise in a function | 0.1716 | 0.1724 | 1.00 to 1.02 |
+| `mandelbrot`, `pairs`, `known_short` | | | 1.00 |
+| `known_nest`, 200 × 200 known rounds | 0.9211 | 0.9002 | 0.98 |
+| `known_long`, 60,000 known rounds | 2.0479 | 0.2054 | **0.10** |
+
+The last one was counted before, and isn't any more, because a kernel may have 1,048,576 rounds. The driver takes as long to compile as before, but 21 to 36 ms and not 10 to 19 for
+`known_long`.
+
 ## Not done yet
-- Tests with every compiler, and what `effect` and a kernel with loops in loops cost before and after.
+- Tests with every compiler, and what `effect` costs before and after.
