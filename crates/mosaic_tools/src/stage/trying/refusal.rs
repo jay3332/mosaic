@@ -42,7 +42,7 @@ pub(super) fn before(action: &Action, session: &mut Session, tree: &Tree) -> Opt
         [] => Some(missing(target, &items, tree)),
         // A text field is found by itself among several views with the same words.
         _ if matches!(action, Action::Type(..)) && fields(&items, &found) == 1 => None,
-        _ => Some(several(target, &found, tree)),
+        _ => Some(several(target, &found, &items, tree)),
     }
 }
 
@@ -74,7 +74,11 @@ pub(super) fn covered(
     }
     let source = line.source.map(|span| format!(" at {}", place(span)));
     let source = source.unwrap_or_default();
-    Some(format!("{} is covered by {}{source}", named(item), called(&line.view)))
+    Some(format!(
+        "{} is covered by {}{source}",
+        named(item),
+        called(&line.view)
+    ))
 }
 
 /// How many of these views take text.
@@ -200,7 +204,12 @@ fn near(
 
 /// Whether a click on a view can do something: it takes the focus, or somebody listens.
 fn is_used(scene: &Scene, node: NodeId) -> bool {
-    let events = [EventId::Click, EventId::PointerDown, EventId::PointerUp, EventId::DoubleClick];
+    let events = [
+        EventId::Click,
+        EventId::PointerDown,
+        EventId::PointerUp,
+        EventId::DoubleClick,
+    ];
     let mut at = Some(node);
     while let Some(node) = at {
         let is_field = scene.kind(node) == Some(NodeKind::TextInput);
@@ -222,17 +231,27 @@ fn add<'a>(found: &mut Vec<String>, items: impl Iterator<Item = &'a Item>) {
 }
 
 /// Several views are meant: says how to name each of them.
-fn several(target: &Target, found: &[NodeId], tree: &Tree) -> String {
+fn several(target: &Target, found: &[NodeId], items: &[Item], tree: &Tree) -> String {
     let mut out = format!("{} views are {target}. Say which one:", found.len());
+    let mut names: Vec<String> = Vec::new();
+    add(
+        &mut names,
+        items.iter().filter(|item| found.contains(&item.node)),
+    );
+    let more = match found.len().saturating_sub(MOST) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    if names.len() == found.len().min(MOST) {
+        // Each is called something else.
+        return format!("{out} {}{more}", names.join(", "));
+    }
     for (at, node) in found.iter().take(MOST).enumerate() {
         let comma = if at > 0 { "," } else { "" };
         out.push_str(&format!("{comma} {target} {}", at + 1));
         out.push_str(&where_is(*node, tree).unwrap_or_default());
     }
-    if found.len() > MOST {
-        out.push_str(&format!(" and {} more", found.len() - MOST));
-    }
-    out
+    out + &more
 }
 
 /// What tells a view from others with the same name: the words beside it, or its place.

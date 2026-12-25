@@ -290,9 +290,9 @@ impl Shots {
     }
 
     fn single_that(&mut self, shot: usize, fit: Fit) -> Picture {
-        let Size { width, height } = self.all[shot].size;
-        let scale = choose(fit, |scale, room| scale_of_one(self.all[shot].size, scale, room));
-        let pixels = self.paint(shot, scale, height);
+        let size = self.all[shot].size;
+        let scale = choose(fit, |scale, room| scale_of_one(size, scale, room));
+        let pixels = self.paint(shot, scale, size.height);
         Picture {
             is_smaller: !matches!(fit, Fit::Exact(_)) && scale < 1.0,
             scale,

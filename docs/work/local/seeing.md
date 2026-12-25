@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 05:32 UTC
+Updated: 2026-12-25 05:47 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -61,10 +61,12 @@ Where the instructions go, in percent:
 - `--target web` says that it isn't there yet: `mosaic_js` can't make views.
 
 ### `try`
-- **Finished, first version**: `mosaic try examples/todo.mos 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"'` works, with `--from <file>` or `-`, `--go-on`, `--tree` and `--json`. It says after each action which states have another value, which events were sent, what went out (requests, stored values, printed lines), what is different on the screen by view and not by line, what has the focus, and new problems.
-- Where: `crates/mosaic_tools/src/stage/trying/` (`mod.rs` has `Attempt`, which does the actions and can go on later, and `Tried`, the answer; `changes.rs` compares two trees; `outside.rs` says what went out; `steps.rs` reads actions; `answer.rs` writes text and JSON) and `crates/mosaic_cli/src/commands/trying.rs`.
-- Next, in this order: tests in `crates/mosaic_cli/tests/try.rs`; clear answers when an action can't be done (nearest names, covered, disabled, several); several windows; the action `back`; ten examples; pictures; an order of views that changed; the number of pictures and lines that `mosaic mcp` wants.
-- There are no sounds in the language yet, so there are none in the answer.
+- **Finished**: `mosaic try examples/todo.mos 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"'`, with `--from <file>` or `-`, `--go-on`, `--tree`, `--json`, and pictures with `--render end` or `each` and `--out`. All actions of tools.md, and `focus` and `back`.
+- After each action it says what is different about states (`todos.items[0].done: false -> true` and not the whole list), which events were sent, what went out (requests, stored values, printed lines, a new place of the `router`), what is different on the screen by view and not by line, what has the focus, new problems, and when the program goes on by itself.
+- An action that can't be done says why: nothing has this name, with the nearest names; several have it, with how to say each; it is disabled; it is covered, by what and where that is made; it is behind a dialog; there is nothing to go back to. If nothing changed, it says why where that is plain.
+- **Where**: `crates/mosaic_tools/src/stage/trying/` (`mod.rs` has `Attempt`, which does the actions and can go on later, and `Tried`, the answer; `changes.rs` compares two trees; `outside.rs` says what went out; `steps.rs` reads actions; `refusal.rs` says why not; `answer.rs` writes text and JSON), `stage/render/film.rs` for one picture of all steps, `mosaic_interp/src/value/differs.rs` for what is different between two values, and `crates/mosaic_cli/src/commands/trying.rs`.
+- **For the tool `try` of `mosaic mcp`** all is there: `Steps::read`, `Attempt::begin`, `act_all`, `picture(None).png()` or `begin_film` and `end_film` for an image, and `end()`, whose `text` is the answer. A server can keep the `Attempt` and go on with it in the next call.
+- There are no sounds in the language yet, so there are none in the answer. Windows only come from the `app`, and an action goes to the one that has its view.
 
 ## How it was tested
 - `mosaic_tools`: 126 tests and 7 examples in the documentation pass, among them those of the stage. Each exported component of `std` without type parameters is shown without a stop.

@@ -4,6 +4,7 @@ use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_interp::value::{Difference, Differs};
 
+use super::super::Notes;
 use super::{Changes, Happened, Moved, Step, Tried, ViewChange};
 use crate::answer::{Answer, Exit};
 use crate::files::shown;
@@ -157,8 +158,8 @@ fn views(changes: &Changes, style: Style, line: &mut dyn FnMut(&str)) {
         match change {
             ViewChange::New(tree) => {
                 let text = tree.to_string();
-                let new = text.lines().enumerate().map(|(at, text)| {
-                    let mark = if at == 0 { "+" } else { " " };
+                let new = text.lines().map(|text| {
+                    let mark = if text.starts_with(' ') { " " } else { "+" };
                     style.good(&printable(&format!("{mark} {text}")))
                 });
                 lines.extend(new);
@@ -273,8 +274,16 @@ impl Answer for Tried {
             out.push('\n');
         };
         outside(&self.start, style, &mut line);
-        for problem in &self.start_problems {
-            line(&self.problem(problem, style));
+        match self.start_problems.len() {
+            0 => {}
+            // They have nothing to do with what is tried.
+            count => {
+                let text = format!("problems at the start: {count}. `mosaic tree` shows them");
+                line(&style.warning(&text));
+            }
+        }
+        if let Some(stop) = &self.start_stop {
+            out.push_str(&stop.text(&self.notes.sources, style));
         }
         for step in &self.steps {
             step.text(self, style, &mut out);
@@ -290,32 +299,30 @@ impl Answer for Tried {
             out.push('\n');
             out.push_str(&self.tree.to_string());
         }
-        let refused = self.steps.iter().filter(|step| step.refused.is_some()).count();
+        let refused = self
+            .steps
+            .iter()
+            .filter(|step| step.refused.is_some())
+            .count();
         if refused > 0 && self.steps.len() > 1 {
             let count = self.steps.len();
             out.push_str(&style.error(&format!("{refused} of {count} actions can't be done")));
             out.push('\n');
         }
         let is_calm = |step: &Step| step.is_done() && step.problems.is_empty();
-        if self.start_problems.is_empty() && self.steps.iter().all(is_calm) {
+        let is_calm_before = self.start_problems.is_empty() && self.start_stop.is_none();
+        if is_calm_before && self.steps.iter().all(is_calm) {
             out.push_str("problems: none\n");
         }
         for file in &self.files {
             out.push_str(&file.text(style));
         }
-        for (name, value) in &self.notes.made_up {
-            out.push_str(&format!(
-                "{}: {name} = {}\n",
-                style.dim("made up"),
-                printable(value)
-            ));
-        }
-        for file in &self.notes.left_out {
-            out.push_str(&format!(
-                "{}: {file}\n",
-                style.dim("left out for their errors")
-            ));
-        }
+        // What it printed stands with the action that made it do so.
+        let rest = Notes {
+            printed: Vec::new(),
+            ..self.notes.clone()
+        };
+        out.push_str(&rest.rest_text(style));
         out
     }
 

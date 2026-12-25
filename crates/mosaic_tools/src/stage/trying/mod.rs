@@ -86,6 +86,8 @@ pub struct Tried {
     pub start: Vec<Happened>,
     /// What people have trouble with before anything is done, and where the view is made.
     pub start_problems: Vec<(String, Option<Span>)>,
+    /// Why the program stopped before anything was done.
+    pub start_stop: Option<Stop>,
     /// All actions that were tried, in order.
     pub steps: Vec<Step>,
     /// Actions that nobody tried, because one before them couldn't be done.
@@ -180,6 +182,7 @@ impl Attempt {
             size: stage.session().scene().window_size(),
             start,
             start_problems: problems(&notes),
+            start_stop: notes.stop.clone(),
             steps: Vec::new(),
             left: Vec::new(),
             notes,
@@ -241,7 +244,9 @@ impl Attempt {
             && let Err(trap) = session.act(action)
             && session.stopped().is_none()
         {
-            let covered = refusal::covered(action, session, &self.seen.tree, &|span| sources.locate(span));
+            let covered = refusal::covered(action, session, &self.seen.tree, &|span| {
+                sources.locate(span)
+            });
             refused = Some(covered.unwrap_or_else(|| {
                 // The first line says what is wrong, and others what is on the screen.
                 let message = trap.message().lines().next().unwrap_or_default();
@@ -262,7 +267,10 @@ impl Attempt {
         let is_new = focus != self.seen.focus;
         let is_plain = focus.is_some_and(|focus| about.inside.contains(&focus));
         let mut outside = self.seen.outside.news(&mut self.stage);
-        outside.extend(place.map(|what| Happened { kind: "went to", what }));
+        outside.extend(place.map(|what| Happened {
+            kind: "went to",
+            what,
+        }));
         let notes = self.stage.notes();
         let new = notes.problems.iter();
         let new = new.filter(|(p, span)| !self.seen.problems.contains(&(p.kind, *span)));
@@ -279,11 +287,7 @@ impl Attempt {
             sent,
             outside,
             changes,
-            focus: is_new.then(|| {
-                focus
-                    .map(|node| self.name_of(node, &tree))
-                    .unwrap_or_default()
-            }),
+            focus: None,
             problems,
             stop: self.stage.stop(),
             goes_on: next.filter(|_| !is_told).map(|next| (next - time).max(0.0)),
@@ -304,7 +308,11 @@ impl Attempt {
         self.seen.problems = kinds(&notes);
         self.seen.next = next;
         if let Some(film) = &mut self.film {
-            let end = if step.is_done() { "" } else { ": can't be done" };
+            let end = if step.is_done() {
+                ""
+            } else {
+                ": can't be done"
+            };
             let label = format!("{} {}{end}", self.tried.steps.len() + 1, step.action);
             film.take(&mut self.stage, &label);
         }
@@ -330,7 +338,11 @@ impl Attempt {
             None => None,
         };
         // The one before can be closed.
-        let first = if open.contains(&now) { now } else { *open.first()? };
+        let first = if open.contains(&now) {
+            now
+        } else {
+            *open.first()?
+        };
         let window = found.copied().unwrap_or(first);
         session.use_window(window);
         if window == now {
@@ -358,6 +370,10 @@ impl Attempt {
 
     /// Does everything in order. Unless `goes_on`, it ends with the first action that can't be done.
     pub fn act_all(&mut self, steps: &Steps, goes_on: bool) {
+        if self.tried.start_stop.is_some() {
+            self.tried.left = steps.all.iter().map(|told| told.text.clone()).collect();
+            return;
+        }
         for (at, told) in steps.all.iter().enumerate() {
             let step = self.act(told);
             if step.stop.is_some() || step.refused.is_some() && !goes_on {
@@ -445,10 +461,12 @@ impl Attempt {
 
 /// Where the `router` of the library went, as it would be in the address of a browser.
 fn place_of(turns: &[Turn]) -> Option<String> {
-    let changes = turns.iter().rev().flat_map(|turn| turn.changes.iter().rev());
-    let mut places = changes.filter(|change| {
-        change.path == "service router" && change.cell.as_str() == "history"
-    });
+    let changes = turns
+        .iter()
+        .rev()
+        .flat_map(|turn| turn.changes.iter().rev());
+    let mut places = changes
+        .filter(|change| change.path == "service router" && change.cell.as_str() == "history");
     let last = |value: &Value| match value {
         Value::List(places) => places.iter().last(),
         _ => None,

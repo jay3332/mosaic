@@ -27,26 +27,52 @@ component App {{
 "
     );
     let answer = tried(&text, "click \"Go\"").text(Default::default());
-    let lines = answer.lines().filter_map(|line| line.strip_prefix("  App."));
+    let lines = answer
+        .lines()
+        .filter_map(|line| line.strip_prefix("  App."));
     lines.map(str::to_owned).collect()
 }
 
 #[test]
 fn only_what_is_different_about_a_state() {
     let todos = "  state all = [Todo(\"a\"), Todo(\"b\"), Todo(\"c\")]";
-    assert_eq!(states(todos, "all[1].done = true"), ["all[1].done: false -> true"]);
-    assert_eq!(states(todos, "all.push(Todo(\"d\"))"), ["all[3]: + Todo(text: \"d\", done: false)"]);
-    assert_eq!(states(todos, "all.remove(0)"), ["all[0]: - Todo(text: \"a\", done: false)"]);
+    assert_eq!(
+        states(todos, "all[1].done = true"),
+        ["all[1].done: false -> true"]
+    );
+    assert_eq!(
+        states(todos, "all.push(Todo(\"d\"))"),
+        ["all[3]: + Todo(text: \"d\", done: false)"]
+    );
+    assert_eq!(
+        states(todos, "all.remove(0)"),
+        ["all[0]: - Todo(text: \"a\", done: false)"]
+    );
     assert_eq!(states(todos, "all = []").len(), 1);
     let numbers = "  state all = [1, 2, 3, 4, 5]";
-    assert_eq!(states(numbers, "all = all.reversed()"), ["all: [1, 2, 3, 4, 5] -> [5, 4, 3, 2, 1]"]);
-    assert_eq!(states(numbers, "all = [1, 9, 3, 4, 5, 6]"), ["all[1]: 2 -> 9", "all[5]: + 6"]);
     assert_eq!(
-        states("  state phase = Phase.typing(\"a\")", "phase = .typing(\"ab\")"),
+        states(numbers, "all = all.reversed()"),
+        ["all: [1, 2, 3, 4, 5] -> [5, 4, 3, 2, 1]"]
+    );
+    assert_eq!(
+        states(numbers, "all = [1, 9, 3, 4, 5, 6]"),
+        ["all[1]: 2 -> 9", "all[5]: + 6"]
+    );
+    assert_eq!(
+        states(
+            "  state phase = Phase.typing(\"a\")",
+            "phase = .typing(\"ab\")"
+        ),
         ["phase.typing: \"a\" -> \"ab\""]
     );
-    assert_eq!(states("  state phase = Phase.idle", "phase = .typing(\"ab\")").len(), 1);
-    assert_eq!(states("  state name: string? = none", "name = \"x\""), ["name: none -> \"x\""]);
+    assert_eq!(
+        states("  state phase = Phase.idle", "phase = .typing(\"ab\")").len(),
+        1
+    );
+    assert_eq!(
+        states("  state name: string? = none", "name = \"x\""),
+        ["name: none -> \"x\""]
+    );
     // What is as before in the end didn't change.
     assert_eq!(states("  state count = 0", "count = 1; count = 0"), [""; 0]);
 }
@@ -62,13 +88,25 @@ component App {
 }
 ";
     let tried = tried(text, "click \"More\"; back; back");
-    let went = |at: usize| tried.steps[at].outside.iter().map(|one| format!("{} {}", one.kind, one.what)).collect::<Vec<_>>();
+    let went = |at: usize| {
+        tried.steps[at]
+            .outside
+            .iter()
+            .map(|one| format!("{} {}", one.kind, one.what))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(went(0), ["went to /more"]);
     assert_eq!(went(1), ["went to /"]);
     let answer = tried.text(Default::default());
-    assert!(answer.contains("~ Text \"at /more\" -> \"at /\""), "{answer}");
+    assert!(
+        answer.contains("~ Text \"at /more\" -> \"at /\""),
+        "{answer}"
+    );
     let refused = tried.steps[2].refused.as_deref();
-    assert_eq!(refused, Some("there is no place to go back to: this is the first one"));
+    assert_eq!(
+        refused,
+        Some("there is no place to go back to: this is the first one")
+    );
 }
 
 #[test]
@@ -90,7 +128,8 @@ component App {
 
 #[test]
 fn a_film() {
-    let mut attempt = attempt("component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\n");
+    let mut attempt =
+        attempt("component App {\n  state on = false\n  Button(\"Go\", on click => on = !on)\n}\n");
     let steps = Steps::read("click \"Go\"; click \"Go\"").unwrap();
     attempt.begin_film(&steps, None);
     attempt.act_all(&steps, false);

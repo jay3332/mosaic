@@ -40,9 +40,20 @@ impl Film {
         let picked = match labels {
             [] | [_] => choose(fit, |scale, room| scale_of_one(size, scale, room)),
             labels => {
-                let cells = labels.iter().map(|label| cell(label, size)).collect::<Vec<_>>();
-                let words = [Words { text: &title, is_strong: true }];
-                let mut sheet = Sheet { pen: &mut pen, title: &words, cells: &cells, group: 0 };
+                let cells = labels
+                    .iter()
+                    .map(|label| cell(label, size))
+                    .collect::<Vec<_>>();
+                let words = [Words {
+                    text: &title,
+                    is_strong: true,
+                }];
+                let mut sheet = Sheet {
+                    pen: &mut pen,
+                    title: &words,
+                    cells: &cells,
+                    group: 0,
+                };
                 choose(fit, |scale, room| {
                     let plan = sheet.plan(scale, room);
                     (plan.scale == scale, plan.scale)
@@ -104,16 +115,30 @@ impl Film {
         }
         let bottoms: Option<Vec<f32>> = self.frames.iter().map(|frame| frame.bottom).collect();
         let lowest = bottoms.map(|all| all.into_iter().fold(0.0, f32::max).ceil());
-        let highest = self.frames.iter().map(|frame| frame.size.height).fold(0.0, f32::max);
+        let highest = self
+            .frames
+            .iter()
+            .map(|frame| frame.size.height)
+            .fold(0.0, f32::max);
         let empty = lowest.filter(|lowest| is_mostly_empty(*lowest, highest));
         let cells = self.frames.iter().map(|frame| {
-            let height = empty.map_or(frame.size.height, |from| (from + EDGE).min(frame.size.height));
+            let height = empty.map_or(frame.size.height, |from| {
+                (from + EDGE).min(frame.size.height)
+            });
             cell(&frame.label, Size::new(frame.size.width, height))
         });
         let cells: Vec<Cell> = cells.collect();
-        let title = [Words { text: &self.title, is_strong: true }];
+        let title = [Words {
+            text: &self.title,
+            is_strong: true,
+        }];
         let pen = &mut self.pen;
-        let mut sheet = Sheet { pen, title: &title, cells: &cells, group: 0 };
+        let mut sheet = Sheet {
+            pen,
+            title: &title,
+            cells: &cells,
+            group: 0,
+        };
         // They are painted already, so they need the room that they need.
         let plan = sheet.plan(self.scale, Room::ENDLESS);
         let mut pixels = plan.paint(&mut self.pen, self.is_dark);
@@ -132,5 +157,8 @@ impl Film {
 }
 
 fn cell(label: &str, size: Size) -> Cell {
-    Cell { size, label: vec![label.to_owned()] }
+    Cell {
+        size,
+        label: vec![label.to_owned()],
+    }
 }
