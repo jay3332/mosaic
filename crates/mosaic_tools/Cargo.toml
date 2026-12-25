@@ -20,6 +20,7 @@ mosaic_interp.workspace = true
 mosaic_paint.workspace = true
 mosaic_prove = { path = "../mosaic_prove" }
 mosaic_text.workspace = true
+mosaic_watch = { path = "../mosaic_watch" }
 # Both are small, and have no unsafe code that we would have to write otherwise.
 terminal_size = "0.4"
 unicode-width = { version = "0.2", default-features = false }
