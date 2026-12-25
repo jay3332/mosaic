@@ -7,7 +7,7 @@
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, IndexVec, Symbol};
 use mosaic_ir::{
-    Arm, Attr, Code, Const, Expr, ExprKind, Local, LocalId, Pattern, PatternVar, TypeTable,
+    Arm, Attr, Code, Const, Expr, ExprKind, Local, LocalId, Pattern, PatternVar, Program, TypeTable,
 };
 
 use super::super::Body;
@@ -31,7 +31,7 @@ impl Body<'_, '_> {
     /// Splits a limit.
     pub(super) fn limit(&mut self, name: Symbol, props: [PropId; 2], value: Code) -> Vec<Attr> {
         let [number, size] = props;
-        if let Some(at) = share(&value.expr) {
+        if let Some(at) = share(&self.c.program, &value.expr) {
             let main = if name.as_str().ends_with("width") {
                 "width"
             } else {
@@ -97,9 +97,12 @@ impl Body<'_, '_> {
 }
 
 /// The part of a value that is a share of the free space, as far as it is written there.
-fn share(e: &Expr) -> Option<&Expr> {
+fn share<'e>(program: &Program, e: &'e Expr) -> Option<&'e Expr> {
+    let share = |e| share(program, e);
     match &e.kind {
         ExprKind::Variant(WEIGHT, _) => Some(e),
+        // `Extent.fill`, whose value may not have been looked at yet.
+        ExprKind::Global(id) if program.globals[*id].name == "Extent.fill" => Some(e),
         ExprKind::Block(_, Some(last)) => share(last),
         ExprKind::If(_, then, Some(or_else)) => share(then).or_else(|| share(or_else)),
         ExprKind::Match(_, arms) => arms.iter().find_map(|arm| share(&arm.body)),
