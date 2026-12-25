@@ -68,6 +68,8 @@ struct Probe {
     start: f64,
     end: Option<f64>,
     text: String,
+    /// The part of it that the keyboard composes again.
+    composed: Option<std::ops::Range<usize>>,
     input: bool,
     save: bool,
     /// Lines of standard input that nobody has acted on yet.
@@ -616,8 +618,12 @@ impl App for Probe {
                 log!("text {:?}", self.text);
                 self.field(cx, id);
             }
+            Event::Ime(Ime::Preedit { text, replace, .. }) => {
+                self.composed = replace.filter(|_| !text.is_empty());
+            }
             Event::Ime(Ime::Commit { text, replace }) => {
-                let range = replace.unwrap_or(self.text.len()..self.text.len());
+                let end = self.text.len();
+                let range = replace.or(self.composed.take()).unwrap_or(end..end);
                 self.text.replace_range(range, &text);
                 log!("text {:?}", self.text);
                 self.field(cx, id);
