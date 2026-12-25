@@ -409,7 +409,9 @@ test('a pointer that rests gets a card, which stays while it is in it', real, as
     const { x, y, width, height } = await boxOf(page, '#tip');
     assert.ok(y + height <= at.top || y >= at.bottom, 'the word can be seen');
     assert.ok(x >= 0 && x + width <= 1280);
-    if (word !== 'state') assert.equal(await page.locator('#tip .picture').count(), word === 'hello' ? 0 : 1);
+    if (word === 'danger' || word === 'plus') await page.waitForSelector('#tip .picture');
+    else assert.equal(await page.locator('#tip .picture').count(), 0);
+    assert.deepEqual(await boxOf(page, '#tip'), { x, y, width, height }, 'nothing moves when the picture comes');
     // From the word into the card, which stays.
     await page.mouse.move(at.x, y > at.y ? y + 20 : y + height - 20, { steps: 4 });
     await page.waitForTimeout(400);

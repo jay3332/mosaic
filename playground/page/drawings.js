@@ -1,7 +1,7 @@
 // The pictures of all icons. They are many, so the page loads them when somebody looks at the first one.
 
-/** How long somebody waits for them. After that there is a card without the picture, and the next one has it. */
-const SOON = 400;
+import { make } from './dom.js';
+
 /** @type {Promise<Record<string, string>> | undefined} */
 let all;
 
@@ -11,7 +11,7 @@ export const drawing = async name => {
     all = undefined;
     return {};
   });
-  const drawings = await Promise.race([all, new Promise(done => setTimeout(done, SOON, {}))]);
+  const drawings = await all;
   if (!Object.hasOwn(drawings, name)) return;
   const [svg, path] = ['svg', 'path'].map(name => document.createElementNS('http://www.w3.org/2000/svg', name));
   path.setAttribute('d', drawings[name]);
@@ -20,6 +20,12 @@ export const drawing = async name => {
   svg.ariaHidden = 'true';
   svg.append(path);
   return /** @type {SVGElement} */ (svg);
+};
+/** The same for a card, which doesn't wait for it: the picture comes into its place, and nothing moves. @param {string} name @returns {HTMLElement} */
+export const placeOfDrawing = name => {
+  const place = make('p.drawn');
+  drawing(name).then(svg => svg ? place.append(svg) : place.remove());
+  return place;
 };
 
 /** The icon of the library that documentation is about. @param {string} text */

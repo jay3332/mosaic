@@ -85,7 +85,7 @@ export class Signature {
     if (!this.#editor.isInSight(this.#shown.at)) return this.close();
     const card = this.#card, editor = this.#editor, { label, parameters, now, first, at } = this.#shown, line = editor.lineAt(at), { left, top, bottom } = editor.rectOf(at), taken = this.#heard.taken();
     if (line !== this.#line) this.#line = line, this.#left = left;
-    const where = { left: this.#left - 12, top, bottom }, options = { side: /** @type {const} */ (taken === 'above' ? 'below' : 'above'), isOnlyThere: !!taken, top: 4 };
+    const where = { left: this.#left - 12, top, bottom }, options = { side: /** @type {'above' | 'below'} */ (taken === 'above' ? 'below' : 'above'), isOnlyThere: !!taken, top: 4 };
     card.hidden = false;
     card.replaceChildren(make('p.call', {}, callOf(label, parameters, now)), first ?? '');
     if (!putNear(card, where, options).isWhole) {

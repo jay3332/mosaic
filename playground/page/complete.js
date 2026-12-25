@@ -4,7 +4,7 @@
 // break otherwise. The list stays where it is while a word is written, and answers of the compiler never hold up a letter: until there is a new one, the entries of
 // the last one are shown that still fit.
 import { icon, make, say } from './dom.js';
-import { drawing, iconIn, withoutDrawing } from './drawings.js';
+import { drawing, iconIn, placeOfDrawing, withoutDrawing } from './drawings.js';
 import { fitting } from './match.js';
 import { putBeside, putNear } from './near.js';
 import { readSnippet } from './snippet.js';
@@ -282,11 +282,11 @@ export class Completion {
   async #explain() {
     const entry = this.#found[this.#at]?.entry;
     if (this.#card.hidden || !entry) return;
-    const all = await this.#aboutOf(entry), text = withoutDrawing(all), name = iconIn(all), picture = name && await drawing(name), about = this.#about;
+    const all = await this.#aboutOf(entry), text = withoutDrawing(all), name = iconIn(all), about = this.#about;
     if (entry !== this.#found[this.#at]?.entry || this.#card.hidden) return;
     const color = colorIn(text), blocks = color ? [make('p', {}, swatch(color), make('code', {}, color))] : written(text), [code] = blocks;
     if (code?.localName === 'pre') code.className = 'declaration';
-    if (picture) blocks.splice(1, 0, make('p', {}, picture));
+    if (name) blocks.splice(1, 0, placeOfDrawing(name));
     about.replaceChildren(...blocks);
     about.scrollTo(0, 0);
     about.hidden = !blocks.length;

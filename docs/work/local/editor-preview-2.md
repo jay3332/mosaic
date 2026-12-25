@@ -1,6 +1,6 @@
 # Hover, definitions and completion for the playground
 Status: working
-Updated: 2026-12-25 15:01 UTC
+Updated: 2026-12-25 16:00 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`).
@@ -22,6 +22,40 @@ More about the answers:
 - `completionItem/resolve` takes an entry of the last list as it came, and gives it back with `documentation`. Entries without `data` have nothing more to tell.
 - `signatureHelp` gives `{ signatures: [{ label, documentation, parameters: [{ label: [from, to], documentation }], activeParameter }], … }`, or `null`.
 
+## Done: the page
+
+`playground/README.md`, *What the page knows about a place*, says how it works and why. In short:
+
+- **Hover**: a card with the declaration, documentation, colors and icons, and what is wrong there. Ctrl+K Ctrl+I opens it at the caret, once more goes into it.
+- **Definitions**: Ctrl or Command and a click, F12, and an entry in the card. Files of the library open over the program for reading, and *Back*, the browser's own way back and Escape return.
+- **Completion**: a list, on a phone a row above the keyboard. Enter only takes what somebody chose. Snippets go from place to place with Tab.
+- **Signatures**, with the argument at the caret.
+- **No hover on a phone**: a long press selects a word there, and the system's own menu would lie over the card.
+- `mosaic.wasm` has no drawings of icons. The page loads them, 76 kB with brotli, when somebody looks at the first icon.
+- Two mistakes of the editor that this brought up: with equal letters side by side it didn't know which one was new, and the lower half of each line counted as the next line for the pointer.
+
+Without the modules the page has 101 kB with brotli, 77 before.
+
+## How the page was tested
+
+On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chromium of Playwright, with the module from 15:30. That module is older than the last changes of the server.
+
+- `node --test playground/test/ask.test.mjs`: RESULT
+- **Key to letter with 5,000 lines**, `node typing.mjs 5000`, the page before and after in turns, twice each, both with the preview running: work per letter 13.0 and 16.6 ms before, 13.0 and 14.9 after. Median until the letter is there 83 and 124 ms before, 72 and 97 after. That is noise of the machine, and says only that it didn't get slower. Nobody has measured on a machine that is idle.
+- An open list costs about 4 ms more work per letter with 5,000 lines (median of 8: 27 against 23 ms).
+- From the first letter until the list is there: 70 to 180 ms with 200 lines, 180 to 330 ms with 5,000, and 510 and 880 ms the first time.
+- Pictures looked at: wide, 390 px, light and dark, long documentation, names longer than a line, forced colors, a phone with 460 px left above the keyboard.
+
+**Nobody has tried** Safari and Firefox, a real phone with its keyboard, a real input method (only Chromium's own way to imitate one, with Japanese and an accent), a screen reader, and a Mac.
+
+## For others
+
+- **The server**: `playground/test/lsp.test.mjs:46` expects `mosaic-std:/ui/button.mos`, and the file is `ui/buttons.mos`. So this test fails.
+- **The server**: files of the library that are opened for reading have `path: ""` in `icons/lucide.mos`, which looks like a mistake to whoever reads it.
+- **The server**: every snippet has one place, `$0`. The page can do more, such as `if ${1:condition} {` and then the lines in it.
+
 ## To go on
 
 **The server**: `mosaic.wasm` with everything that is in *The interface* is in the scratchpad of this machine, in `editor-preview-2/`, since 15:31: hover, definitions, completion, `completionItem/resolve`, signatures, and files of the library with their documentation. It is made with `node playground/build.mjs`, as always.
+
+**The page**: build `mosaic.wasm` from the newest state, run `node --test playground/test/ask.test.mjs` with it, and measure `typing.mjs 5000` once while nothing else compiles.
