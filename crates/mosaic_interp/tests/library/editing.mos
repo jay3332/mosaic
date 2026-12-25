@@ -76,8 +76,8 @@ test "a range contains itself, what is inside, and carets at its ends" {
   expect range.contains(range) && range.contains(TextRange(3, 4))
   expect range.contains(TextRange.at(2)) && range.contains(TextRange.at(5))
   expect !range.contains(TextRange(1, 3))
-    && !range.contains(TextRange(4, 6))
-    && !range.contains(TextRange.at(6))
+  expect !range.contains(TextRange(4, 6))
+  expect !range.contains(TextRange.at(6))
 }
 
 test "what is written puts the caret behind it" {
