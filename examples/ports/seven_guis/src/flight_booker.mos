@@ -1,0 +1,88 @@
+//! Task 3: a flight there, and maybe one back, which can't be earlier.
+
+/// The day that `27.3.2014` means, or `none` when there is no such day.
+func day(text: string) -> Date? {
+  let parts = text.split(".").map(int.parse)
+  if parts.count != 3 { return none }
+  return Date.of(parts[2]?, parts[1]?, parts[0]?)
+}
+
+/// Whether both days exist and follow each other, or are the same.
+func in_order(there: string, back: string) -> bool =
+  if let first = day(there), let last = day(back) { first <= last } else { false }
+
+func problem(text: string) -> string = if day(text) == none { "Write a day as 27.03.2014" } else { "" }
+
+func title(returning: bool) -> string = if returning { "return flight" } else { "one-way flight" }
+
+export component FlightBooker {
+  consume toasts
+  state returning = false
+  state there = "27.03.2014"
+  state back = "27.03.2014"
+
+  Column(gap: space.md) {
+    Select(label: "Flight", options: [false, true], name: title, value: bind returning)
+    TextField(label: "There", value: bind there, error: problem(there))
+    TextField(
+      label: "Back",
+      value: bind back,
+      disabled: !returning,
+      error: if returning { problem(back) } else { "" },
+    )
+    Button(
+      use Primary,
+      disabled: !in_order(there, if returning { back } else { there }),
+      on click => toasts.show("You have booked a ${title(returning)} on $there"),
+    ) { "Book" }
+    Toasts()
+  }
+}
+
+test "reads days" {
+  expect day("27.03.2014") == Date(2014, 3, 27)
+  expect day("7.3.2014") == Date(2014, 3, 7)
+  expect day("29.02.2016") == Date(2016, 2, 29)
+  expect day("27.03.14") == Date(14, 3, 27)
+  for text in [
+    "",
+    "27.03",
+    "29.02.2014",
+    "31.04.2014",
+    "0.1.2014",
+    "27.03.2014.",
+    "27/03/2014",
+    "2014-03-27",
+    "27.März.2014",
+  ] {
+    expect day(text) == none
+  }
+}
+
+test "the flight back may be on the same day, but not earlier" {
+  expect in_order("27.03.2014", "27.03.2014")
+  expect in_order("31.12.2013", "01.01.2014")
+  expect !in_order("27.03.2014", "26.03.2014")
+  expect !in_order("27.03.2014", "tomorrow")
+  expect !in_order("soon", "27.03.2014")
+}
+
+test "books a flight in one direction" {
+  let view = render FlightBooker()
+  expect view.find(.text_field, "Back").disabled
+  view.find(.text_field, "There").type("04.04.2014")
+  view.find(.button, "Book").click()
+  expect view.text.contains("You have booked a one-way flight on 04.04.2014")
+}
+
+test "doesn't book what is impossible" {
+  let view = render FlightBooker()
+  view.find(.text_field, "There").type("30.02.2014")
+  expect view.find(.button, "Book").disabled
+  view.find(.text_field, "There").type("04.04.2014")
+  view.find(.combo_box, "Flight").click()
+  view.find(.option, "return flight").click()
+  expect view.find(.button, "Book").disabled
+  view.find(.text_field, "Back").type("05.04.2014")
+  expect !view.find(.button, "Book").disabled
+}

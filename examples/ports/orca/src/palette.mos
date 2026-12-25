@@ -1,0 +1,101 @@
+//! The nine colors. They are data and not a theme, because the command `color:` and theme files change them.
+
+import screen.{Style}
+
+const names = ["background", "f_high", "f_med", "f_low", "f_inv", "b_high", "b_med", "b_low", "b_inv"]
+
+export struct Palette {
+  background: Color = #000000
+  /// Letters, from the brightest to the faintest, and on `b_inv`.
+  f_high: Color = #ffffff
+  f_med: Color = #777777
+  f_low: Color = #444444
+  f_inv: Color = #000000
+  /// What is behind letters.
+  b_high: Color = #eeeeee
+  b_med: Color = #72dec2
+  b_low: Color = #444444
+  b_inv: Color = #ffb545
+}
+
+export extend Palette {
+  func ink(style: Style) -> Color = match style {
+    case operator | output | plain => f_low
+    case haste => b_med
+    case input => b_high
+    case selected => f_inv
+    case locked => f_med
+    case same => b_inv
+  }
+
+  /// The color behind a letter, if it has one.
+  func ground(style: Style) -> Color? = match style {
+    case operator => b_med
+    case output => b_high
+    case selected => b_inv
+    case _ => none
+  }
+
+  /// Reads a theme file: a drawing with a shape for each color, or JSON. It has to have all nine.
+  static func read(text: string) -> Palette? {
+    if text.trim().starts_with("{") {
+      // Without this, colors that are missing would be the usual ones, and any JSON would be a theme.
+      let is_whole = names.all(name => text.contains("\"$name\""))
+      return if is_whole { json.decode<Palette>(text).value } else { none }
+    }
+    let fill = (name: string) => fill_of(text, name)
+    return Palette(
+      background: fill("background")?,
+      f_high: fill("f_high")?,
+      f_med: fill("f_med")?,
+      f_low: fill("f_low")?,
+      f_inv: fill("f_inv")?,
+      b_high: fill("b_high")?,
+      b_med: fill("b_med")?,
+      b_low: fill("b_low")?,
+      b_inv: fill("b_inv")?,
+    )
+  }
+}
+
+/// `#72dec2` from `<circle fill="#72dec2" id="b_med"/>`.
+func fill_of(drawing: string, name: string) -> Color? {
+  let parts = drawing.replace("'", "\"").split("id=\"$name\"")
+  let before = parts[0].split("<").last ?? ""
+  let after = (parts.get(1)?).split(">")[0]
+  let value = "$before$after".split("fill=\"").get(1)?
+  return hex(value.split("\"")[0])
+}
+
+/// A color of three or six digits, with or without `#`.
+export func hex(text: string) -> Color? {
+  let digits = text.trim_prefix("#")
+  return if digits.count == 3 || digits.count == 6 { Color.parse("#$digits") } else { none }
+}
+
+test "theme files" {
+  let shapes = names.enumerated().map(pair => "<rect id='${pair.1}' x='1' fill='#00000${pair.0}'></rect>")
+  let read = Palette.read("<svg id='all' fill='#fff'>${shapes.join("\n")}</svg>")
+  expect read?.background == #000000 && read?.f_high == #000001 && read?.b_inv == #000008
+  expect Palette.read("<svg>${shapes.drop(1).join("")}</svg>") == none
+  let turned = names.map(name => "<path fill=\"#abc\" id=\"$name\"/>").join("")
+  expect Palette.read(turned)?.b_low == #aabbcc
+}
+
+test "a theme that was kept" {
+  let palette = Palette(b_med: #ff0000)
+  let kept = json.encode(palette)
+  expect Palette.read(kept) == palette
+  expect Palette.read(kept.replace("{", "{\"name\": \"Red\", ")) == palette
+  // Another file in JSON isn't a theme, and neither is one without all of the colors.
+  for text in [
+    "{}",
+    "{\"name\": \"orca\"}",
+    kept.replace("b_inv", "b_end"),
+    kept.replace("#ff0000", "red"),
+    "{",
+    "",
+  ] {
+    expect Palette.read(text) == none
+  }
+}

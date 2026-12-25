@@ -1,0 +1,335 @@
+//! The editor on the screen: the rows, the cursor, the two lines at the bottom, and everything that needs a service.
+
+import buffer.{Buffer, Place}
+import editor.{Editor, Room}
+import screen.{runs}
+import syntax.{Kind, Syntax, highlight, with_found}
+
+const cell_width = 8px
+export const cell_height = 16px
+
+/// How often Ctrl-Q only warns while there are changes.
+const quit_times = 3
+/// A message goes away with the first key after this time.
+const message_time = 5s
+
+/// How many rows of text a window has room for, above the two lines at the bottom.
+export func lines_in(height: px) -> int = max((height / cell_height).floor() - 2, 1)
+
+func tint(kind: Kind) -> Color = match kind {
+  case plain => color.text
+  case comment => color.text_comment
+  case keyword => color.text_keyword
+  case type_name => color.text_type
+  case quoted => color.text_quoted
+  case number => color.text_number
+  case found => color.text_found
+  case unprintable => color.text_danger
+}
+
+/// What went wrong with a file, in the words that the system has for it.
+export func reason(e: FileError) -> string = match e {
+  case not_found => "No such file or directory"
+  case denied => "Permission denied"
+  case failed(message) => message
+}
+
+export component EditorView {
+  property file: string
+  property start: Buffer
+  consume clock
+  consume files
+  consume focus
+  consume window
+
+  state editor = Editor(buffer: start)
+  state message = "HELP: Ctrl-S = save | Ctrl-Q = quit | Ctrl-F = find"
+  state said_at = clock.now()
+  /// `buffer.changes` when the file was last saved.
+  state saved = 0
+  state is_saving = false
+  state warnings_left = quit_times
+
+  computed room = Room(lines: lines_in(self.height), columns: max((self.width / cell_width).floor(), 1))
+  computed row_count = editor.buffer.rows.count
+  computed is_changed = editor.buffer.changes != saved
+  computed found: Place? = editor.search?.found
+  computed prompt =
+    if let search = editor.search { "Search: ${search.query} (Use ESC/Arrows/Enter)" } else { message }
+
+  func say(text: string) {
+    message = text
+    said_at = clock.now()
+  }
+
+  func quit() {
+    if is_changed && warnings_left > 0 {
+      say("WARNING!!! File has unsaved changes. Press Ctrl-Q $warnings_left more times to quit.")
+      warnings_left -= 1
+    } else {
+      window.close()
+    }
+  }
+
+  async func save() {
+    // Two at once could end in any order.
+    if is_saving { return }
+    is_saving = true
+    defer is_saving = false
+    // What is typed from here on isn't in the file.
+    let changes = editor.buffer.changes
+    let data = editor.buffer.text().to_bytes()
+    match await files.write_bytes(file, data) {
+      case ok {
+        saved = changes
+        say("${data.count} bytes written on disk")
+      }
+      case error(e) => say("Can't save! I/O error: ${reason(e)}")
+    }
+  }
+
+  /// The work goes on: an old message goes away, and Ctrl-Q begins again to warn.
+  func moved_on() {
+    if clock.now().since(said_at) >= message_time { message = "" }
+    warnings_left = quit_times
+  }
+
+  func pressed(k: Key) -> bool {
+    let is_searching = editor.search != none
+    if k.shortcut("q") && !is_searching {
+      quit()
+      return true
+    }
+    moved_on()
+    if k.shortcut("s") && !is_searching {
+      save()
+    } else if k.shortcut("f") && !is_searching {
+      message = ""
+      editor.start_search()
+    } else if k.shortcut("h") {
+      editor.press(.backspace, room)
+    } else if !k.shortcut("c") {
+      return editor.press(k.named, room)
+    }
+    // Ctrl-C counts as used, because it would end the program: it can't be so simple to lose the changes.
+    return true
+  }
+
+  func typed(text: string) {
+    moved_on()
+    editor.write(text, room)
+  }
+
+  watch room { editor.follow(room) }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    font: font.code,
+    color: color.text,
+    background: color.surface,
+    on key(k) => pressed(k),
+    on pointer_down => focus.to("keys"),
+  ) {
+    Box(fill: true, clip: true, align: .top_start) {
+      if row_count == 0 {
+        Welcome(lines: room.lines)
+      } else {
+        Column(width: .fill) {
+          for i in editor.top..<editor.top + room.lines key i {
+            if let row = editor.buffer.rows.get(i) {
+              Line(
+                text: row.text,
+                is_open: i > 0 && editor.buffer.rows[i - 1].open,
+                syntax: editor.buffer.syntax,
+                found: if found?.row == i { found?.column } else { none },
+                found_count: editor.search?.query.count ?? 0,
+                left: editor.left,
+                columns: room.columns,
+              )
+            } else {
+              Text("~", height: cell_height, hidden: true)
+            }
+          }
+        }
+      }
+      // Always empty: it takes what is typed and pasted, and puts the terminal's own cursor in its place.
+      TextInput(
+        id: "keys",
+        label: "Text of $file, row ${editor.cursor.row + 1}",
+        value: "",
+        multiline: true,
+        autofocus: true,
+        focus_ring: .clear,
+        width: .fill,
+        height: cell_height,
+        offset_x: cell_width * (editor.cursor_cell - editor.left),
+        offset_y: cell_height * (editor.cursor.row - editor.top),
+        on change(text) => typed(text),
+      )
+    }
+    Row(height: cell_height, gap: space.sm, background: color.bar, color: color.on_bar) {
+      Text(
+        "${file.slice(0, 20)} - $row_count lines ${if is_changed { "(modified)" } else { "" }}",
+        overflow: .clip,
+        fill: true,
+      )
+      Text("${editor.cursor.row + 1}/$row_count")
+    }
+    Text(prompt, height: cell_height, overflow: .clip, live: .polite)
+  }
+}
+
+/// One row of the text. It is looked at again only when one of its properties changes.
+component Line {
+  property text: string
+  property is_open: bool
+  property syntax: Syntax?
+  /// Where the query of the search starts in this row.
+  property found: int?
+  property found_count: int
+  property left: int
+  property columns: int
+
+  computed kinds = highlight(text, is_open, syntax).kinds
+  computed shown_kinds = if let from = found { with_found(kinds, from, found_count) } else { kinds }
+
+  Text(height: cell_height, overflow: .clip) {
+    for run in runs(text, shown_kinds, left, columns) {
+      Span(run.text, color: tint(run.kind), underline: run.kind is .found)
+    }
+  }
+}
+
+/// What the window shows while there are no rows.
+export component Welcome {
+  property lines: int
+  Column(width: .fill) {
+    for i in 0..<lines {
+      Row(height: cell_height) {
+        Text("~", hidden: true)
+        if i == lines / 3 {
+          Text("Kilo editor -- version 0.0.1", fill: true, text_align: .center, overflow: .clip)
+        }
+      }
+    }
+  }
+}
+
+/// One window that can be closed, and is still there afterwards.
+service FakeWindow for window {
+  state is_closed = false
+  func close() { is_closed = true }
+}
+
+/// Files in memory. Each one takes a second to be written.
+export service FakeFiles for files {
+  consume clock
+  property texts: Map<string, string> = [:]
+  property is_full: bool = false
+  state written: Map<string, string> = [:]
+
+  async func read(path: string) -> Result<string, FileError> =
+    if let text = texts[path] { .ok(text) } else { .error(.not_found) }
+
+  async func write_bytes(path: string, data: Bytes) -> Result<void, FileError> {
+    await clock.sleep(1s)
+    if is_full { return .error(.failed("No space left on device")) }
+    written[path] = string.from_bytes(data) ?? ""
+    return .ok
+  }
+}
+
+test "writes and saves" {
+  let clock = TestClock()
+  let files = FakeFiles()
+  let start = Buffer.from("int x;\n", none)
+  let view = render EditorView(file: "a.c", start: start) at (640px, 384px) with { clock, files }
+  expect view.text.contains("a.c - 1 lines")
+  view.press(.end)
+  view.press(.enter)
+  view.type("é")
+  expect view.text.contains("(modified)") && view.text.contains("2/2")
+  view.shortcut("s")
+  clock.advance(1s)
+  expect files.written["a.c"] == "int x;\né\n"
+  expect view.text.contains("10 bytes written on disk") && !view.text.contains("(modified)")
+}
+
+test "what is typed while it saves is still a change" {
+  let clock = TestClock()
+  let files = FakeFiles()
+  let view = render EditorView(file: "a", start: Buffer()) with { clock, files }
+  view.type("a")
+  view.shortcut("s")
+  view.type("b")
+  clock.advance(1s)
+  expect files.written["a"] == "a\n"
+  expect view.text.contains("(modified)")
+}
+
+test "says why it can't save" {
+  let clock = TestClock()
+  let view = render EditorView(file: "a", start: Buffer()) with { clock, files: FakeFiles(is_full: true) }
+  view.type("a")
+  view.shortcut("s")
+  clock.advance(1s)
+  expect view.text.contains("Can't save! I/O error: No space left on device")
+  expect view.text.contains("(modified)")
+}
+
+test "closes with changes only after three warnings in a row" {
+  let window = FakeWindow()
+  let view = render EditorView(file: "a", start: Buffer()) with { clock: TestClock(), window }
+  view.type("a")
+  view.shortcut("q")
+  expect view.text.contains("Press Ctrl-Q 3 more times to quit.")
+  view.shortcut("q")
+  view.press(.left)
+  view.shortcut("q")
+  expect view.text.contains("Press Ctrl-Q 3 more times to quit.")
+  view.shortcut("q")
+  view.shortcut("q")
+  expect !window.is_closed
+  view.shortcut("q")
+  expect window.is_closed
+}
+
+test "closes at once when nothing was changed" {
+  let window = FakeWindow()
+  let view = render EditorView(file: "a", start: Buffer()) with { clock: TestClock(), window }
+  view.shortcut("q")
+  expect window.is_closed
+}
+
+test "a message goes away with a key after five seconds" {
+  let clock = TestClock()
+  let view = render EditorView(file: "a", start: Buffer()) with { clock }
+  clock.advance(4s)
+  view.press(.left)
+  expect view.text.contains("HELP: Ctrl-S = save")
+  clock.advance(1s)
+  expect view.text.contains("HELP: Ctrl-S = save")
+  view.press(.left)
+  expect !view.text.contains("HELP")
+}
+
+test "searches while one types" {
+  let start = Buffer.from("one\ntwo\nthree\n", none)
+  let view = render EditorView(file: "a", start: start) with { clock: TestClock() }
+  view.shortcut("f")
+  view.type("t")
+  expect view.text.contains("Search: t (Use ESC/Arrows/Enter)") && view.text.contains("2/3")
+  view.press(.down)
+  expect view.text.contains("3/3") && !view.text.contains("two")
+  view.press(.escape)
+  expect view.text.contains("1/3") && view.text.contains("one")
+}
+
+test "shows as many rows as the window has room for" {
+  let start = Buffer.from("row\n".repeated(100), none)
+  let view = render EditorView(file: "a", start: start) at (640px, 160px) with { clock: TestClock() }
+  expect view.text.lines().filter(l => l.contains("row")).count == 8
+  view.resize(640px, 320px)
+  expect view.text.lines().filter(l => l.contains("row")).count == 18
+}

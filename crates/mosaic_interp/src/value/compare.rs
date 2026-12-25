@@ -192,14 +192,11 @@ const fn mix(state: u64, more: u64) -> u64 {
 
 fn hash_text(text: &str) -> u64 {
     let mut state = 0x51_7cc1 ^ text.len() as u64;
-    let mut chunks = text.as_bytes().chunks_exact(8);
-    for chunk in &mut chunks {
-        let mut word = [0; 8];
-        word.copy_from_slice(chunk);
-        state = mix(state, u64::from_le_bytes(word));
+    let (words, rest) = text.as_bytes().as_chunks::<8>();
+    for word in words {
+        state = mix(state, u64::from_le_bytes(*word));
     }
     let mut word = [0; 8];
-    let rest = chunks.remainder();
     word[..rest.len()].copy_from_slice(rest);
     mix(state, u64::from_le_bytes(word))
 }

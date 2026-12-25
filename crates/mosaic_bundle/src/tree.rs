@@ -1,5 +1,6 @@
 //! Files as they will be in a package.
 
+use crate::program::{Elf, u32_at};
 use crate::{Error, Part};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,6 +24,12 @@ impl Tree {
     pub fn program(&mut self, path: impl Into<String>, data: impl Into<Vec<u8>>) {
         let data = data.into();
         let is_program = true;
+        self.0.insert(path.into(), Node::File { data, is_program });
+    }
+
+    /// A file that the app brings, which can be a program too. Its content says so, because Windows has no other mark for it.
+    pub fn given(&mut self, path: impl Into<String>, data: Vec<u8>) {
+        let is_program = is_program(&data);
         self.0.insert(path.into(), Node::File { data, is_program });
     }
 
@@ -55,12 +62,13 @@ impl Tree {
         folders.into_iter().collect()
     }
 
-    /// Writes everything below a folder, which must not exist yet.
+    /// Writes everything below a folder, which must not exist yet. What the user allows for new files doesn't count, because others get this.
     pub fn write(&self, to: &Path) -> Result<(), Error> {
-        std::fs::create_dir(to).map_err(|e| Error::file(to, e))?;
-        for folder in self.folders() {
-            let path = to.join(folder);
-            std::fs::create_dir(&path).map_err(|e| Error::file(&path, e))?;
+        let folders = self.folders();
+        for path in std::iter::once(to.to_owned()).chain(folders.iter().map(|f| to.join(f))) {
+            std::fs::create_dir(&path)
+                .and_then(|()| make_program(&path, true))
+                .map_err(|e| Error::file(&path, e))?;
         }
         for (name, node) in &self.0 {
             let path = to.join(name);
@@ -78,6 +86,24 @@ impl Tree {
     }
 }
 
+/// Scripts, and programs for Linux and macOS. Libraries of Linux and macOS begin in the same way, and aren't run.
+fn is_program(data: &[u8]) -> bool {
+    let is_mach_o = |data: &[u8]| {
+        matches!(data, [0xce | 0xcf, 0xfa, 0xed, 0xfe, ..]) && u32_at(data, 12) == Some(2)
+    };
+    match data {
+        [b'#', b'!', ..] => true,
+        [0x7f, b'E', b'L', b'F', ..] => Elf::new(data).is_some_and(|e| e.is_program()),
+        // For several processors. Classes of Java begin like this too, and don't lead to a program.
+        [0xca, 0xfe, 0xba, 0xbe, ..] => {
+            let first = u32_at(data, 16).map(|at| at.swap_bytes() as usize);
+            first.and_then(|at| data.get(at..)).is_some_and(is_mach_o)
+        }
+        _ => is_mach_o(data),
+    }
+}
+
+/// Gives a file the rights that it has in packages. Folders have those of programs.
 #[cfg(unix)]
 pub(crate) fn make_program(path: &Path, is_program: bool) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -90,17 +116,60 @@ pub(crate) fn make_program(_: &Path, _: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Removes a folder that an earlier run has made, which `mark` in it shows. Anything else stays, and is an error.
-pub(crate) fn clear(folder: &Path, mark: &str) -> Result<(), Error> {
-    if !folder.exists() {
-        return Ok(());
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn programs_are_known_by_their_content() {
+        let elf = |kind: u8, entry: u8, starter: &str| {
+            let sample = crate::program::sample::Sample {
+                starter,
+                ..Default::default()
+            };
+            let mut data = sample.file();
+            (data[16], data[24]) = (kind, entry);
+            data
+        };
+        let mach_o = |kind: u8| {
+            let mut data = vec![0; 32];
+            data[..4].copy_from_slice(b"\xcf\xfa\xed\xfe");
+            data[12] = kind;
+            data
+        };
+        let universal = |kind: u8| {
+            let mut data = b"\xca\xfe\xba\xbe\0\0\0\x01\x01\0\0\x0c\0\0\0\0\0\0\0\x1c".to_vec();
+            data.resize(28, 0);
+            data.extend(mach_o(kind));
+            data
+        };
+        for (i, program) in [
+            b"#!/bin/sh\n".to_vec(),
+            elf(2, 1, ""),
+            elf(3, 0, "/lib64/ld-linux-x86-64.so.2"),
+            // Static, for any place in memory.
+            elf(3, 1, ""),
+            mach_o(2),
+            universal(2),
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(is_program(program), "{i}");
+        }
+        for (i, other) in [
+            Vec::new(),
+            b"# !".to_vec(),
+            b"MZ".to_vec(),
+            elf(3, 0, ""),
+            mach_o(6),
+            universal(6),
+            b"\xca\xfe\xba\xbe\0\0\0\x34\0\x10\x0a\0\x02\0\x03\x07\0\x04\x0c\0".to_vec(),
+        ]
+        .iter()
+        .enumerate()
+        {
+            assert!(!is_program(other), "{i}");
+        }
     }
-    if !folder.join(mark).exists() {
-        let why = "is there already and isn't a package, so it is not replaced";
-        return Err(Error::file(
-            folder,
-            std::io::Error::new(std::io::ErrorKind::AlreadyExists, why),
-        ));
-    }
-    std::fs::remove_dir_all(folder).map_err(|e| Error::file(folder, e))
 }

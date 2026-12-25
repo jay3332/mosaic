@@ -17,7 +17,6 @@ use objc2_foundation::{
     MainThreadMarker, NSArray, NSAttributedString, NSAttributedStringKey, NSCopying,
     NSNotification, NSObject, NSPoint, NSRange, NSRect, NSSize, NSString, NSURL,
 };
-use objc2_quartz_core::CADisplayLink;
 
 use super::super::keys::only_text;
 use super::super::{NOWHERE, some_range};
@@ -112,13 +111,6 @@ declare_class!(
         #[method(viewDidChangeEffectiveAppearance)]
         fn appearance_changed(&self) {
             super::update_appearance();
-        }
-
-        #[method(mosaicFrame:)]
-        fn frame_due(&self, link: &CADisplayLink) {
-            // SAFETY: a plain query.
-            let time = unsafe { link.targetTimestamp() } * 1000.0;
-            self.with(|w| w.on_frame(time));
         }
 
         #[method(cursorUpdate:)]
