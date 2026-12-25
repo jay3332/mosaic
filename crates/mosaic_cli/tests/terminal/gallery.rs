@@ -179,12 +179,12 @@ fn choices() {
     play.click("Send news", 2);
     play.wait_for("[] Send news");
     // Arrows move within a group, and Enter or Space choose.
-    tab_to(&mut play, "◉  Medium");
+    tab_to(&mut play, "● Medium");
     play.press("Down Space");
-    play.wait_for("◉  Large");
-    play.sees("○  Medium");
+    play.wait_for("● Large");
+    play.sees("○ Medium");
     play.press("Up Up Space");
-    play.wait_for("◉  Small");
+    play.wait_for("● Small");
     // A slider by keys and with the mouse.
     let volume = |play: &Play| {
         let (_, y) = at(play.screen(), "Volume");
@@ -402,5 +402,6 @@ fn sizes() {
     play.point("The largest heading");
     play.rest(300);
     assert_eq!(shown(&play), before);
-    assert_eq!(play.quit(), "");
+    // The smallest size has left only this of what was there before.
+    assert_eq!(play.quit(), "$");
 }

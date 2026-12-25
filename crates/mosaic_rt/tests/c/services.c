@@ -302,7 +302,7 @@ static bool Mount_run(mos_task *task) {
       AWAIT(16, WITH(double_op, mos_clock_frame(op)))
       printf("frame: %g\n", f->got.ms);
       // Called in the turn of a frame, so the time to the next one.
-      AWAIT(26, WITH(double_op, mos_clock_frame(op)))
+      AWAIT(29, WITH(double_op, mos_clock_frame(op)))
       printf("frame after it: %g\n", f->got.ms);
 
       AWAIT(17, send(0, "/hello", MOS_EMPTY, 20000))

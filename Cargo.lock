@@ -441,8 +441,10 @@ dependencies = [
  "mosaic_lsp",
  "mosaic_mcp",
  "mosaic_paint",
+ "mosaic_preview",
  "mosaic_text",
  "mosaic_tools",
+ "mosaic_tui",
 ]
 
 [[package]]
@@ -638,8 +640,10 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shell",
+ "mosaic_syntax",
  "mosaic_text",
  "mosaic_tools",
+ "mosaic_tui",
  "windows-sys",
 ]
 

@@ -378,7 +378,7 @@ impl Selectors<'_, '_, '_> {
                         return None;
                     }
                     match &mut parent {
-                        None => parent = Some((id, all.clone())),
+                        None => parent = Some((id, all.to_vec())),
                         Some((other, terms)) if *other == id => terms.extend(all.iter().cloned()),
                         // It is in one view only.
                         Some(_) => return None,
@@ -420,10 +420,12 @@ impl Selectors<'_, '_, '_> {
         let mut simple = All::new();
         let (mut field, mut not_field) = (String::new(), Vec::new());
         let mut others: Vec<(String, String, bool)> = Vec::new();
-        let mut deeper: Vec<(ViewId, &All, bool)> = Vec::new();
+        let mut deeper: Vec<(ViewId, bool, &All, bool)> = Vec::new();
         for term in all {
             match &term.fact {
-                Fact::Content(child, _, all) => deeper.push((ViewId(*child), all, term.holds)),
+                Fact::Content(child, is_once, all) => {
+                    deeper.push((ViewId(*child), *is_once, all, term.holds));
+                }
                 Fact::State(what) => match (self.state(*what, form, &meaning), term.holds) {
                     (Said::Own(_), _) => simple.push(term.clone()),
                     (Said::Field(text, _), true) => field += &text,
@@ -461,7 +463,7 @@ impl Selectors<'_, '_, '_> {
         let mut out = Vec::new();
         for (way, more) in ways {
             let mut each = vec![more];
-            for &(child, all, holds) in &deeper {
+            for &(child, is_once, all, holds) in &deeper {
                 let inside = self.inside(to, child, all, switch)?;
                 if holds {
                     let both = |a: &Inside| {
@@ -474,11 +476,25 @@ impl Selectors<'_, '_, '_> {
                     continue;
                 }
                 for one in inside {
-                    let ([not], []) = (one.has.as_slice(), one.has_not.as_slice()) else {
+                    // Several of them could each say a part of it, and `:has` can't be in itself.
+                    if !is_once && (one.has.len() > 1 || !one.has_not.is_empty()) {
                         return None;
+                    }
+                    // Something of it isn't there, or something is that may not be.
+                    let without = |a: &Inside| {
+                        let missing = one.has.iter().map(|deep| {
+                            let mut a = a.clone();
+                            a.has_not.push(format!("{way}>{deep}"));
+                            a
+                        });
+                        let there = one.has_not.iter().map(|deep| {
+                            let mut a = a.clone();
+                            a.has.push(format!("{way}>{deep}"));
+                            a
+                        });
+                        missing.chain(there).collect::<Vec<_>>()
                     };
-                    each.iter_mut()
-                        .for_each(|a| a.has_not.push(format!("{way}>{not}")));
+                    each = each.iter().flat_map(without).collect();
                 }
             }
             for mut one in each {

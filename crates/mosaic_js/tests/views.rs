@@ -504,6 +504,21 @@ fn files_in(folder: &str) -> Vec<String> {
         .collect()
 }
 
+/// The same function gives views in several places.
+#[test]
+fn views_from_a_function_start() {
+    if !common::has_browser() {
+        return;
+    }
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser");
+    let path = "crates/mosaic_js/tests/programs/again.mos";
+    for is_dev in [true, false] {
+        let app = build(path, &Entry::App, is_dev);
+        let page = app.folder.to_str().expect("a path that is text");
+        common::node(&folder, "run.mjs", &["open", page]);
+    }
+}
+
 /// Every example starts without a message in the console, in the builds that people get.
 #[test]
 fn examples_start() {
