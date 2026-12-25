@@ -1,6 +1,6 @@
 # Pieces of kernels that are short enough for the screen
-Status: working
-Updated: 2026-12-25 14:09 UTC
+Status: ready
+Updated: 2026-12-25 14:20 UTC
 Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 
 ## Done
@@ -31,7 +31,7 @@ Paths: `crates/mosaic_compute`, without Vulkan and CUDA
 
 So the longest piece takes 6.0 ms instead of 10. Before, only the limit of 4 million items kept it at that: with items that are ten times as expensive it would be 100 ms. A program that asks every 16 ms gets 12 ms of work done at each look, and that is why its job takes 1.8 times as long as before.
 
-These runs are of `321865483`. The last state was measured again when other programs used the card as well and made it slower (3.5 ns for each item instead of 2.4). The longest call then mostly took 12.0 to 12.8 ms, and with the program from before 33 to 40. With both programs, some calls took 52 to 158 ms, also for a kernel that needs 0.03 ms: something else had the card then.
+These runs are of `321865483`. The last state was measured again when other programs used the card as well and made it slower (mostly 3.4 to 4.1 ns for each item instead of 2.4). The longest call then mostly took 12.0 to 12.8 ms, and with the program from before 33 to 40. With both programs, some calls took 52 to 158 ms, also for a kernel that needs 0.03 ms: something else had the card then.
 
 What the marks cost: middles of 150 runs of 1,000 items in turns with and without a clock, 23.6 and 22.1 µs if the list is there and stays, 50.9 and 49.2 µs with sending and reading.
 
@@ -39,9 +39,10 @@ What the marks cost: middles of 150 runs of 1,000 items in turns with and withou
 | What | What came out |
 | --- | --- |
 | `cargo test --profile quick -p mosaic_compute --lib --tests -- --nocapture` on the card above, with the shared branch (`de9f80a08`) and `local/nvidia` (`a3b1b7e6f`) taken in | All pass: 31 in the crate, `context` 3, `functions` 2, `lists` 9, `painting` 1, `whole` 2. The output names the card |
-| The same with the shared branch at `ab4539ea9` | Runs at this moment |
+| The same with the shared branch at `ab4539ea9` | Not run, because the queue for builds was too long. The crate is the same there, but shaders compare in another way (`mo_less`) |
 | `gh workflow run try.yml -f crates=mosaic_compute`, with formatting and clippy, at `47f95af12` | Linux (51795353159) and Windows (51795355851) pass |
-| The same at `d33767d09`, the last state of the code | Runs at this moment |
+| The same at `d33767d09`, the last state of the code | Linux (51797001980) and Windows (51797004627) pass. macOS (51797007744) wasn't done when this was written |
+| The tests in a browser, on a temporary branch that only changed how they start | Pass in Chrome with SwiftShader, with WebGL 2 and with WebGPU (51797807970). Both had a clock there |
 | macOS, at `68aefdc1d` | Passes (51792866297). The output doesn't name the card, so nobody knows whether that was Metal |
 | The new tests with the old `job.rs` | Three fail: a piece of 480 ms after a wrong memory, one of 364 ms for a program that asks every millisecond, and the test with expensive rows |
 | `a_larger_number_makes_no_piece_longer` without its correction | Fails with 480 ms (51793632165) |
@@ -50,15 +51,17 @@ What the marks cost: middles of 150 runs of 1,000 items in turns with and withou
 The new tests have a pretended card, whose answers come late and in groups, and a clock of their own. So they don't depend on how fast a computer is. In `src/pace.rs` are those of the functions that make limits of looks, and sizes of limits.
 
 ## What isn't done
-1. **The browser tests with the new `web/compute.js`**: they run at this moment.
+1. **The tests in a browser on a real card**, with the last `web/compute.js`: `. ~/mosaic-work/chrome.sh; MOSAIC_CHROME_ARGS="$CARD_FLAGS --use-angle=vulkan" cargo test --release -p mosaic_compute --test browser -- --ignored --nocapture --test-threads 1`.
 2. **A part of a list that is far more expensive** than the items before it. Nobody knows that before, so two or three pieces are too long, by as much as the items are more expensive. Only seen in a simulation. To see it on a card: a kernel whose rounds are the item itself, with small numbers first and then large ones.
 3. **A program that asks every 16 ms** needs 1.8 times as long as before for this list (table above). Three pieces at once instead of two (`AT_ONCE` in `src/job.rs`) would help, but one call would then give 18 ms.
 4. **Without a clock, the first job of a kernel** takes 0.2 s if a program asks every 16 ms, and 0.9 s in a simulation if it asks every 33 ms. The next ones don't.
 5. **Without a clock, a million items that are sent and read** took 5.0 to 5.6 ms, and 0.72 to 0.74 with one, in a loop that takes both in turns. Lists of 100,000 take the same time with both. Whether that is the clock or only the order isn't known. To see it: `speed` with two `Compute` in one loop, one from `connect_with(gpu, false)`, and then in the other order.
-6. **Expensive items while others use the card.** 12 million items with 20,000 rounds of `y = (y * 31 + i) % 1_000_003` took 0.32 to 0.49 s, and 0.30 to 0.38 without a clock. In another run, when something else used the card, it was 0.38 to 1.27 s, and 0.32 to 0.66 without a clock. Probably that is because the times of the clock contain what others do, and pieces get smaller from it. The longest call with a clock took 12.7 to 16.5 ms, and once 60.8.
-7. Not tried: cards of other makers, a driver that really has no clock, OpenGL ES through ANGLE, browsers other than Chrome.
-8. The tables in the README are from before these changes, except for the numbers in the text that changed. The numbers of the card for small lists should be about 1.5 µs higher now.
+6. **Expensive items while others use the card.** 12 million items with 20,000 rounds of `y = (y * 31 + i) % 1_000_003` took 0.32 to 0.49 s, and 0.30 to 0.38 without a clock. In another run, when something else used the card, it was 0.38 to 1.27 s, and 0.32 to 0.66 without a clock. Probably that is because the times of the clock contain what others do, and pieces get smaller from it. The longest call with a clock took 12.7 to 16.5 ms, and once 60.8. Without a clock it took 26 to 32 ms, and 45 to 67 ms if the program asks every 16 ms.
+7. **Short lists that go to the card although the processor is faster.** What the processor needs for an item is only learned from pieces of more than 30 µs (`compute_here`). If something else had the thread at the first piece, the value is too high, lists go to the card, and nothing corrects it. That is what the code says, and it was so before these changes. In two runs of `speed` while others used threads and card, it was `add` with 10,000 to 100,000 items and `rounds` with 100 and 200 (up to 4.9 times as long as the best), and then `hash` with 1,000 to 5,000 (up to 6.1 times), which is some 50 µs for each list. In four calm runs of `321865483` no list that is here took more than 2.44 times the best. The last state has no calm run of the whole table: `calm target/release/examples/speed`.
+8. Not tried: cards of other makers, a driver that really has no clock, OpenGL ES through ANGLE, browsers other than Chrome.
+9. The tables in the README are from before these changes, except for the numbers in the text that changed. The numbers of the card for small lists should be about 1.5 µs higher now.
 
 ## For others
 - **Whoever brings Vulkan or CUDA into this crate**: `Answer.time` should be what the card says, because otherwise only the looks count. `Answer.words` is `Rc<[u32]>`. `answer(ticket, true)` may wait only for a moment and then give `None`. `Compute::programs` has the `Pace` of each kernel as third part. `Cost.card` is what an item costs beyond the smallest piece, and `is_for_card` gets that start as `start`. `PIECE` and `GLANCE` are in `src/pace.rs`. The way out for small work in `try_card` is only for lists that are here.
 - Taking in the shared branch gave one conflict, in the table of `crates/mosaic_shader/README.md`. The rows of the shared branch are kept, because the code is its own (`mo_less` instead of `not`), and the paragraph from `local/nvidia` about the mistake that isn't worked around yet.
+- `small-example.py`, `grow-example.py` (after it) and `swapped-example.py` in `~/mosaic-work/scratch/nvidia-pieces` add what points 5 and 6 need to `examples/speed.rs`: `speed small` and `speed grow`. They aren't meant for the repository.
