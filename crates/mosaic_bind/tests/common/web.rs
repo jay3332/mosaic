@@ -125,6 +125,10 @@ pub fn run(bound: &Bound, project: &Path, name: &str, text: &str) -> String {
     );
     let file = project.join(format!("{name}.run.mjs"));
     std::fs::write(&file, code).unwrap();
-    let output = Command::new("node").arg(&file).output().unwrap();
+    let output = Command::new("node")
+        .arg(&file)
+        .env("TZ", "UTC")
+        .output()
+        .unwrap();
     String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr)
 }

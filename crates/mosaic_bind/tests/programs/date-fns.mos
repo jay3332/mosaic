@@ -10,3 +10,7 @@ func run_add() -> string = match formatISO(addDays(js_date(0.0), 31.0), FormatIS
 func run_difference() -> float = differenceInDays(js_date(10.0 * day), js_date(3.0 * day))
 
 func run_each() -> int = eachDayOfInterval(Interval(js_date(0.0), js_date(2.0 * day))).count
+
+// run_add: 1970-02-01
+// run_difference: 7
+// run_each: 3

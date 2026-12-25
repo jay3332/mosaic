@@ -20,3 +20,8 @@ func run_band() -> string {
   let scale = scaleBand(["a", "b"], [0.0, 100.0])
   return "${scale_band_call(scale, "b") ?? -1.0} ${scale_band_call(scale, "c") ?? -1.0} ${scale_band_bandwidth(scale)}"
 }
+
+// run_band: 50 -1 50
+// run_clamp: 5
+// run_linear: 50 5
+// run_ticks: 0.0 0.2 0.4 0.6 0.8 1.0

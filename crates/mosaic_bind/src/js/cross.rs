@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use super::comment::Comment;
+use super::tree::Ty;
 use super::types::{Form, Head, Object, Prop, Seen, T, Types, What};
 use super::world::Symbol;
 use crate::docs::Docs;
@@ -34,6 +35,7 @@ pub(super) const UNMADE: Why = "needs something that nothing here gives";
 pub(super) const USELESS: Why = "gives something that nothing here takes";
 pub(super) const INTERNAL: Why = "has a type that the package keeps for itself";
 pub(super) const KIND: Why = "is a class that functions of the package make";
+pub(super) const HOOK: Why = "is a function that the package calls itself";
 pub(super) const EVENT: Why = "is an event, which only the package makes";
 pub(super) const DEPRECATED: Why = "is deprecated";
 pub(super) const DEEP: Why = "has a type with too many levels";
@@ -47,6 +49,21 @@ const LONGEST: usize = 600;
 
 /// How many levels a type can have.
 const DEEPEST: usize = 14;
+
+/// Whether a property is written as a function that can be missing, which mostly the package calls: `install?(chart: Chart)`.
+pub(super) fn is_hook(prop: &Prop<'_>) -> bool {
+    let is_function = match &prop.what {
+        What::Method(_) => true,
+        What::Value(ty) => matches!(ty, T::Written(Ty::Func(..), _)),
+    };
+    prop.is_optional && is_function
+}
+
+/// Whether an object is mostly hooks, as a plugin is.
+pub(super) fn has_hooks(object: &Object<'_>) -> bool {
+    let hooks = object.props.iter().filter(|prop| is_hook(prop)).count();
+    hooks > LIFTED && hooks > 2 * (object.props.len() - hooks)
+}
 
 /// Which way a value goes.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
@@ -550,6 +567,11 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             })
     }
 
+    /// Whether a type is that of any value.
+    pub fn is_any(&self, ty: &Type) -> bool {
+        matches!(ty, Type::Named(name) if matches!(Self::number(name).map(|n| &self.things[n]), Some(Thing::Handle(Holds::Own("any")))))
+    }
+
     fn is_only_function(&self, seen: &Seen<'a>) -> bool {
         matches!(seen.head, Head::Object(_))
             && self
@@ -917,6 +939,12 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                     38
                 }
                 Some(Thing::Handle(Holds::Own("Date"))) => 45,
+                // `boolean | JSONSchema`
+                Some(Thing::Handle(Holds::Own("any")))
+                    if at.is_top && it.says.is_some() && has(&Type::Bool) && found.len() == 2 =>
+                {
+                    34
+                }
                 Some(Thing::Handle(Holds::Own("any"))) => 1,
                 _ => 30,
             },
@@ -1143,6 +1171,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if let Some((name, args)) = self
             .own_base(symbol)
             .filter(|_| !is_class || at.way == Way::Out)
+            // But a function that takes its own error looks for more in it than a text.
+            .filter(|(name, _)| at.way == Way::Out || !name.ends_with("Error"))
         {
             return self.own(name, &args, at);
         }
@@ -1167,7 +1197,10 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             if is_data && self.facts.json.contains(&symbol) {
                 return self.json(symbol.name, at);
             }
-            if is_callback || is_record || is_data && !object.is_partial {
+            // A `Plugin` with twenty hooks and a name isn't the name. Who gets one hands it on.
+            if is_data && at.way == Way::Out && has_hooks(&object) {
+                self.opaque.insert(symbol);
+            } else if is_callback || is_record || is_data && !object.is_partial {
                 match self.shape(seen, &object, at) {
                     // A program writes that as the documentation of the package has it.
                     Err(why) if is_data && at.way == Way::In && is_sayable(why) => {
@@ -1592,7 +1625,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             }
             return Err(MIXED);
         }
-        if prop.is_optional {
+        // Of `any`, nobody knows whether it is there.
+        if prop.is_optional || self.is_any(&crossed.ty) {
             crossed = crossed.optional();
         }
         let mut docs = comment.text(self.docs);

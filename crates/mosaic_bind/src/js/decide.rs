@@ -9,10 +9,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::comment::Comment;
 use super::cross::{
-    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, FUNCTION, Facts, Holds, KEPT, KIND,
-    LIFTED, MIXED, NAME, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access, body, field_name,
-    is_event, is_js_word, number_called, put, quoted,
+    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, FUNCTION, Facts, HOOK, Holds, KEPT,
+    KIND, LIFTED, MIXED, NAME, SEVERAL, Thing, UNMADE, USELESS, Way, Why, access, body, field_name,
+    has_hooks, is_event, is_hook, is_js_word, number_called, put, quoted,
 };
+use super::package;
 use super::tree::{DeclKind, Sig, Ty};
 use super::types::{Env, Form, Head, Object, Prop, Seen, T, Types, What};
 use super::world::{Entity, Export, Scope, Symbol};
@@ -357,11 +358,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     self.export(found, it.entity);
                 }
                 name => {
+                    let is_seen = root == "module" && self.is_seen(name);
+                    let root = if is_seen { root } else { "module.default" };
                     let callee = format!("{root}{}", access(name));
                     let found = Found {
                         name,
                         callee: &callee,
-                        export: (root == "module").then_some(name),
+                        export: is_seen.then_some(name),
                         depth: 0,
                         is_main: false,
                     };
@@ -412,6 +415,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             }
         }
         (classes > 2).then_some(out)
+    }
+
+    /// Whether `import { name }` finds something. Of a file with `module.exports`, whoever loads it only sees the names that
+    /// it can read there without running it. All of them are in the default export.
+    fn is_seen(&self, name: &str) -> bool {
+        let Some((false, text)) = &self.about.code else {
+            return true;
+        };
+        text.contains("__esModule") || package::says_export(text, name)
     }
 
     /// What the default export is in code. Older packages say `exports.default = …`, which some tools take off and others
@@ -546,7 +558,20 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             depth,
             is_function,
         } = space;
-        for it in self.types.world.exports(*scope) {
+        let exports = self.types.world.exports(*scope);
+        // `const easing_1: string; export { easing_1 as easing };`, where TypeScript has read JavaScript.
+        let is_copy = |it: &Export<'a>| {
+            let name = it.name.rsplit_once('_');
+            let name = name.filter(|(_, n)| n.chars().all(|c| c.is_ascii_digit()));
+            name.is_some_and(|(name, _)| {
+                let mut others = exports.iter();
+                others.any(|other| other.name == name && other.entity == it.entity)
+            })
+        };
+        for it in &exports {
+            if is_copy(it) {
+                continue;
+            }
             // `marked.parse` is `parse`, if there is one.
             let is_known = *is_function && !name.is_empty() && self.direct.contains(&*it.name);
             if it.is_type || matches!(&*it.name, "=" | "default") || is_known {
@@ -702,21 +727,22 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         match self.cross.cross(seen, At::top(Way::Out, name)) {
             Err(why) => self.leave_out(name, why),
             Ok(it) => {
+                let ty = self.given(it.ty);
                 let is_const = it.how.is_none()
                     && export == Some(name)
                     && names::is_usable(name)
                     && it.says.is_none();
-                let is_known = self.is_allowed(&it.ty, Place::Const);
+                let is_known = self.is_allowed(&ty, Place::Const);
                 if is_const && is_known {
-                    self.accept(&it.ty);
+                    self.accept(&ty);
                     self.consts
-                        .push((name.to_owned(), it.ty, comment.text(self.docs_mode())));
+                        .push((name.to_owned(), ty, comment.text(self.docs_mode())));
                     return;
                 }
                 let target = target(Kind::Get);
                 let candidate = Candidate {
                     how: it.how,
-                    result: Some(it.ty),
+                    result: Some(ty),
                     docs: comment.text(self.docs_mode()),
                     ..Candidate::default()
                 };
@@ -944,8 +970,11 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             };
             self.function(&target, &object.calls);
         }
+        let has_hooks = has_hooks(&object);
         for prop in &object.props {
-            if !inherited.contains(&prop.name) {
+            if has_hooks && is_hook(prop) {
+                self.leave_out(format!("{name}.{}", prop.name), HOOK);
+            } else if !inherited.contains(&prop.name) {
                 self.member(prop, &name, &prefix, &label, Some(&me), &object);
             }
         }
@@ -1035,12 +1064,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 target.kind = Kind::Get;
                 let candidate = Candidate {
                     how: it.how,
-                    // It could be nothing.
-                    result: Some(if self.is_any(&it.ty) {
-                        it.ty.optional()
-                    } else {
-                        it.ty
-                    }),
+                    result: Some(self.given(it.ty)),
                     docs: docs.clone(),
                     ..Candidate::default()
                 };
@@ -1140,8 +1164,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 .is_some_and(|owner| is_class(owner) || self.cross.this.is_some_and(is_class))
     }
 
-    fn is_any(&self, ty: &Type) -> bool {
-        matches!(ty, Type::Named(name) if matches!(Crossing::number(name).map(|n| &self.cross.things[n]), Some(Thing::Handle(Holds::Own("any")))))
+    /// The type of something that JavaScript gives. Of `any`, nobody knows whether it is there.
+    fn given(&self, ty: Type) -> Type {
+        if self.cross.is_any(&ty) {
+            ty.optional()
+        } else {
+            ty
+        }
     }
 
     /// Whether something in a type can be any value.
@@ -1153,7 +1182,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             Type::Func(params, result) => {
                 params.iter().any(|it| self.has_any(it)) || self.has_any(result)
             }
-            ty => self.is_any(ty),
+            ty => self.cross.is_any(ty),
         }
     }
 
@@ -1525,6 +1554,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             };
             let crossed = match crossed {
                 Ok(it) => it,
+                // `list.filter()` without its predicate is nothing that somebody would call.
+                Err(KEPT) if i == 0 && target.me.is_some() => return Err(KEPT),
                 Err(why) if is_optional || self.can_be_none(&param.ty) => {
                     out.args.push("undefined".into());
                     if why != USELESS && why != UNMADE {
@@ -1553,7 +1584,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     if data.fixes.iter().any(|(_, how)| !how.contains('$')))
             });
             out.score -= if has_fixes { 3 } else { 0 };
-            out.score -= if self.is_any(&crossed.ty) {
+            out.score -= if self.cross.is_any(&crossed.ty) {
                 6
             } else if self.has_any(&crossed.ty) {
                 2
@@ -1865,11 +1896,22 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             Head::Own(name, _) => matches!(*name, "Promise" | "PromiseLike"),
             Head::This | Head::Void | Head::Undefined => is_for_later,
             Head::Named(symbol, _) if self.cross.this == Some(*symbol) => is_for_later,
-            Head::Named(symbol, _) => self.cross.is_class(*symbol) || self.is_callable(it),
+            Head::Named(symbol, _) if self.cross.is_class(*symbol) => true,
+            // `transform(fn: (value: A) => B): Transform` keeps it. `hierarchy(data: T, children: (it: T) => T[])` needs it
+            // for something that is there already.
+            Head::Named(..) => self.is_callable(it) || self.has_methods(it) && !works_now(form.sig),
             Head::Object(_) => self.is_callable(it),
             _ => false,
         };
         self.types.parts(&seen).iter().any(is_kept)
+    }
+
+    fn has_methods(&self, seen: &Seen<'a>) -> bool {
+        let object = self.types.object(seen);
+        object.is_some_and(|object| {
+            let mut props = object.props.iter();
+            props.any(|prop| !prop.is_optional && self.cross.is_function(prop))
+        })
     }
 
     fn is_callable(&self, seen: &Seen<'a>) -> bool {
@@ -1969,12 +2011,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     _ => match self.cross.cross(&seen, At::top(Way::Out, &hint)) {
                         Ok(it) => {
                             out.how = it.how;
-                            // Of `any`, nobody knows whether it is there.
-                            if self.is_any(&it.ty) {
-                                it.ty.optional()
-                            } else {
-                                it.ty
-                            }
+                            self.given(it.ty)
                         }
                         // Something that nothing takes. What the function does may still be useful.
                         Err(USELESS)
@@ -2000,7 +2037,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             }
         };
         out.score += if ty == Type::Void { 0 } else { 2 };
-        out.score -= if matches!(&ty, Type::Optional(of) if self.is_any(of)) {
+        out.score -= if matches!(&ty, Type::Optional(of) if self.cross.is_any(of)) {
             4
         } else {
             0
@@ -2834,6 +2871,32 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             }
         }
         out
+    }
+}
+
+/// Whether a function gives what it was given to a function that it was given too, as far as its generics say it.
+fn works_now(sig: &Sig<'_>) -> bool {
+    let is_data = |name: &str, ty: &Ty<'_>| !matches!(ty, Ty::Func(_)) && mentions(ty, name);
+    let is_taken = |name: &str, ty: &Ty<'_>| {
+        let Ty::Func(sig) = ty else { return false };
+        let mut params = sig.params.iter().filter_map(|it| it.ty.as_ref());
+        params.any(|ty| mentions(ty, name))
+    };
+    let some =
+        |is: &dyn Fn(&Ty<'_>) -> bool| sig.params.iter().filter_map(|it| it.ty.as_ref()).any(is);
+    let mut generics = sig.generics.iter().map(|it| it.name);
+    generics.any(|name| some(&|ty| is_data(name, ty)) && some(&|ty| is_taken(name, ty)))
+}
+
+/// Whether a name stands in a type, where one mostly writes it.
+fn mentions(ty: &Ty<'_>, name: &str) -> bool {
+    let any = |all: &[Ty<'_>]| all.iter().any(|ty| mentions(ty, name));
+    match ty {
+        Ty::Name(path, args) => path.rest.is_empty() && path.first == name || any(args),
+        Ty::Array(of) | Ty::Readonly(of) => mentions(of, name),
+        Ty::Union(all) | Ty::Intersection(all) => any(all),
+        Ty::Tuple(parts) => parts.iter().any(|it| mentions(&it.ty, name)),
+        _ => false,
     }
 }
 

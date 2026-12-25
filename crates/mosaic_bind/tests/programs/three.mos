@@ -11,3 +11,7 @@ func run_matrix() -> string =
   shown(vector3_apply_matrix4(new_vector3(1.0, 2.0, 3.0), matrix4_make_scale(new_matrix4(), 2.0, 3.0, 4.0)))
 
 func run_length() -> float = vector3_length(new_vector3(1.0, 2.0))
+
+// run_add: 2 2 3
+// run_length: 2.23606797749979
+// run_matrix: 2 6 12

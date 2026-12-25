@@ -7,3 +7,7 @@ func run_options() -> string =
 
 func run_tokens() -> string =
   markdown_it_parse(new_markdown_it(), "a").map(token => token_type(token)).join(" ")
+
+// run_options: <p><a href="https://a.example">https://a.example</a> <b>c</b></p>
+// run_plain: <h1><em>a</em></h1>
+// run_tokens: paragraph_open inline paragraph_close

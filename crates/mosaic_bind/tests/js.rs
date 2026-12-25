@@ -4,6 +4,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 
+use common::node::Verdict;
 use common::{args, golden, node, path, sound, web};
 use mosaic_bind::{JsOptions, bind_js};
 
@@ -51,7 +52,9 @@ fn packages() {
         );
         if !node::is_there() {
             eprintln!("{name}: not tested with Node");
-        } else if let Some(said) = node::problems(&bound.library, &project) {
+        } else if let Verdict::NotHere(said) | Verdict::Wrong(said) =
+            node::compare(&bound.library, &project)
+        {
             panic!("{name}: Node says\n{said}");
         }
         count += 1;
@@ -125,8 +128,13 @@ fn whole_packages() {
         ) {
             Ok(bound) => {
                 sound(&bound);
+                let says = match node::compare(&bound.library, &project) {
+                    Verdict::NotHere(why) => format!("can't be loaded in Node: {why}"),
+                    Verdict::Right(what) => what,
+                    Verdict::Wrong(what) => format!("WRONG\n{what}"),
+                };
                 eprintln!(
-                    "{name}: {} declarations, {} left out",
+                    "{name}: {} declarations, {} left out, {says}",
                     bound.library.items().count(),
                     bound.library.left_out.len()
                 );
@@ -144,7 +152,8 @@ fn whole_packages() {
     }
 }
 
-/// Programs that use real packages, by their names: `tests/js/programs`. What they give is behind `// run…:` at their end.
+/// Programs that use real packages, by their names: `tests/programs`. What each function gives stands in
+/// comments at their end.
 #[test]
 fn programs() {
     let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
@@ -153,6 +162,7 @@ fn programs() {
     if !node::is_there() {
         return eprintln!("not tested: Node isn't there");
     }
+    let mut wrong = Vec::new();
     for program in std::fs::read_dir(path("programs")).unwrap() {
         let program = program.unwrap().path();
         let name = program.file_stem().unwrap().to_string_lossy().into_owned();
@@ -162,11 +172,14 @@ fn programs() {
         let bound = args
             .bind()
             .unwrap_or_else(|problem| panic!("{name}: {problem}"));
-        let code: Vec<&str> = text
-            .lines()
-            .filter(|line| !line.starts_with("// "))
-            .collect();
+        let (code, wanted): (Vec<&str>, Vec<&str>) =
+            text.lines().partition(|line| !line.starts_with("// "));
         let found = web::run(&bound, &project, &name, &code.join("\n"));
+        let wanted = wanted.join("\n").replace("// ", "");
         eprintln!("{name}\n{found}");
+        if found.trim_end() != wanted {
+            wrong.push(format!("{name} gives\n{found}and not\n{wanted}"));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n\n"));
 }

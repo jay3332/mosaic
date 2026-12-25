@@ -5,3 +5,7 @@ func run_highlight() -> string = highlight("let a = 1", HighlightOptions("js")).
 func run_auto() -> string = highlight_auto("SELECT a FROM b", ["sql", "css"]).language ?? "none"
 
 func run_languages() -> bool = list_languages().contains("rust")
+
+// run_auto: css
+// run_highlight: <span class="hljs-keyword">let</span> a = <span class="hljs-number">1</span>
+// run_languages: true

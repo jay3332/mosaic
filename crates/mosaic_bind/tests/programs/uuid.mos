@@ -9,3 +9,9 @@ func run_given() -> string = v4(Version4Options(random: (0..<16).map(n => uint8.
 func run_there_and_back() -> bool = stringify(parse(v3_url())) == v3_url()
 
 func run_validate() -> bool = validate(js_value("\"no\""))
+
+// run_given: 00010203-0405-4607-8809-0a0b0c0d0e0f
+// run_named: b113b0d8-f20b-5c49-ab33-ad96397ca3ec
+// run_there_and_back: true
+// run_validate: false
+// run_version: 4

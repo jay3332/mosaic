@@ -12,3 +12,6 @@ func run_invalid() -> string {
   let date = date_time_from_iso("tomorrow")
   return "${date_time_is_valid(date)} ${date_time_invalid_reason(date) ?? "none"} ${date_time_to_iso_date(date) ?? "none"}"
 }
+
+// run_invalid: false unparsable none
+// run_plus: 2024-03-04

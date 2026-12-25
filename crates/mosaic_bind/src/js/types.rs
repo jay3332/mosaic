@@ -531,6 +531,10 @@ impl<'a, 'w> Types<'a, 'w> {
             if name == "this" {
                 return Head::This.into();
             }
+            // A package can have a function `never`, but no type of that name.
+            if is_keyword(name) {
+                return self.own(name, Vec::new());
+            }
         }
         let args: Vec<T<'a>> = args.iter().map(|ty| T::Written(ty, env.clone())).collect();
         match self.world.path(env.scope, path) {
@@ -2104,6 +2108,27 @@ impl<'a, 'w> Types<'a, 'w> {
 }
 
 /// Whether there is an `infer` in a type that is written.
+/// Whether a name is a type of TypeScript itself, which nobody can declare.
+fn is_keyword(name: &str) -> bool {
+    matches!(
+        name,
+        "any"
+            | "unknown"
+            | "never"
+            | "void"
+            | "undefined"
+            | "null"
+            | "boolean"
+            | "true"
+            | "false"
+            | "number"
+            | "bigint"
+            | "string"
+            | "symbol"
+            | "object"
+    )
+}
+
 fn has_infer(ty: &Ty<'_>) -> bool {
     match ty {
         Ty::Infer(..) => true,

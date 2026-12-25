@@ -1,11 +1,16 @@
-//! Lets Node judge declarations, if it is there: each function has to be one, and each constant has to exist.
+//! Lets Node compare declarations with the package itself, see `check.mjs`.
 //!
-//! This runs the package, so it is only for the ones of the tests.
+//! This loads the package, so it is only for the ones of the tests, and for those that somebody chose.
 
+use std::fs::File;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
-use mosaic_bind::model::{ItemKind, Library, Origin};
+use mosaic_bind::model::{ItemKind, Library, Origin, Pass, Type};
+
+/// How long a package can take.
+const LONGEST: Duration = Duration::from_secs(120);
 
 /// Whether Node is there.
 pub fn is_there() -> bool {
@@ -15,36 +20,140 @@ pub fn is_there() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
-/// Says what isn't there, or isn't an expression. `project` has the package in its `node_modules`.
-pub fn problems(library: &Library, project: &Path) -> Option<String> {
+/// A type as `check.mjs` reads it.
+fn ty(of: &Type) -> String {
+    let two = |kind: &str, of: &Type| format!("[{kind:?},{}]", ty(of));
+    match of {
+        Type::Void => "'void'".into(),
+        Type::Bool => "'bool'".into(),
+        Type::Int(it) if format!("{it:?}").ends_with("64") => "'int64'".into(),
+        Type::Int(_) => "'int'".into(),
+        Type::Float | Type::Float32 | Type::Dimension(_) => "'float'".into(),
+        Type::Color => "'int'".into(),
+        Type::Char | Type::String => "'string'".into(),
+        Type::Bytes => "'bytes'".into(),
+        Type::List(of) => two("list", of),
+        Type::Set(of) => two("set", of),
+        Type::Optional(of) => two("optional", of),
+        Type::Result(of) => two("result", of),
+        Type::Map(key, value) => format!("['map',{},{}]", ty(key), ty(value)),
+        Type::Tuple(of) => format!("['tuple',[{}]]", list(of.iter().map(ty))),
+        Type::Func(..) => "['func']".into(),
+        Type::Named(name) => format!("['named',{name:?}]"),
+    }
+}
+
+fn list(of: impl Iterator<Item = String>) -> String {
+    of.collect::<Vec<_>>().join(",")
+}
+
+/// The declarations as `check.mjs` reads them.
+pub fn declarations(library: &Library) -> String {
+    let (mut handles, mut structs, mut consts, mut funcs) = (vec![], vec![], vec![], vec![]);
+    for item in library.items() {
+        match &item.kind {
+            ItemKind::Handle(it) => handles.push(format!("{:?}", it.name)),
+            ItemKind::Struct(it) => {
+                let fields = it.fields.iter();
+                let fields = list(fields.map(|it| format!("[{:?},{}]", it.name, ty(&it.ty))));
+                structs.push(format!("{:?}:[{fields}]", it.name));
+            }
+            ItemKind::Const(it) => consts.push(format!("[{:?},{}]", it.name, ty(&it.ty))),
+            ItemKind::Func(it) => {
+                let foreign = it.foreign.as_deref().unwrap_or(&it.name);
+                let is_name = foreign
+                    .chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '$'));
+                let code = if is_name {
+                    format!("module.{foreign}")
+                } else {
+                    foreign.to_owned()
+                };
+                let params = it.params.iter();
+                let params = list(
+                    params.map(|it| format!("[{},{}]", ty(&it.ty), it.pass == Pass::Optional)),
+                );
+                funcs.push(format!(
+                    "[{:?},{code:?},[{params}],{}]",
+                    it.name,
+                    ty(&it.result)
+                ));
+            }
+        }
+    }
+    let enums = library.enums.iter();
+    let enums = list(enums.map(|it| format!("{:?}:{:?}", it.name, it.cases)));
+    format!(
+        "{{\nhandles:[{}],\nstructs:{{{}}},\nenums:{{{enums}}},\nconsts:[{}],\nfuncs:[\n{}\n]}}",
+        handles.join(","),
+        structs.join(",\n"),
+        consts.join(","),
+        funcs.join(",\n")
+    )
+}
+
+/// What the package itself says about declarations.
+pub enum Verdict {
+    /// It can't be loaded here: why.
+    NotHere(String),
+    /// Everything that could be looked at is right: how much that was.
+    Right(String),
+    /// What isn't.
+    Wrong(String),
+}
+
+/// Compares declarations with the package, which `project` has in its `node_modules`.
+pub fn compare(library: &Library, project: &Path) -> Verdict {
     let Origin::Js { package, .. } = &library.origin else {
         panic!("not for JavaScript")
     };
-    let mut code = format!(
-        "import * as module from {package:?};\nconst all = {{ __proto__: null, ...module }}, wrong = [];\n"
+    let name = package.replace(['/', '@'], "_");
+    std::fs::write(project.join("check.mjs"), include_str!("check.mjs")).unwrap();
+    let file = project.join(format!("{name}.check.mjs"));
+    let said = file.with_extension("txt");
+    let _ = std::fs::remove_file(&said);
+    let code = format!(
+        "import {{ writeFileSync }} from 'node:fs';
+import {{ check }} from './check.mjs';
+const library = {};
+const end = (code, text) => {{ writeFileSync({said:?}, text); process.exit(code) }};
+let module;
+try {{ module = await import({package:?}) }} catch (e) {{ end(3, String(e?.message ?? e).split('\\n')[0]) }}
+const {{ functions, members, unsure, wrong }} = check(module, library);
+const summary = `${{functions}} functions, ${{members}} members of handles, ${{unsure.length}} of them not seen`;
+end(wrong.length ? 1 : 0, [summary, ...wrong, ...process.env.UNSURE ? unsure.map(it => 'not seen: ' + it) : []].join('\\n'));
+",
+        declarations(library)
     );
-    code.push_str("const test = (name, of) => { try { if (typeof of() !== 'function') wrong.push(name + ' is no function') } catch (e) { wrong.push(name + ': ' + e) } };\n");
-    for item in library.items() {
-        match &item.kind {
-            ItemKind::Func(it) => {
-                let foreign = it
-                    .foreign
-                    .clone()
-                    .unwrap_or_else(|| format!("module.{}", it.name));
-                // As a text, so that one mistake doesn't hide the others.
-                code.push_str(&format!("test({:?}, () => new Function('module', ...Object.keys(all).filter(x => x !== 'default'), {:?})(module, ...Object.entries(all).filter(([x]) => x !== 'default').map(([, v]) => v)));\n", it.name, format!("return ({foreign})")));
-            }
-            ItemKind::Const(it) => code.push_str(&format!(
-                "{:?} in module || wrong.push({:?});\n",
-                it.name,
-                format!("{} isn't there", it.name)
-            )),
-            ItemKind::Handle(_) | ItemKind::Struct(_) => {}
-        }
-    }
-    code.push_str("if (wrong.length) { console.error(wrong.join('\\n')); process.exit(1) }\n");
-    let file = project.join("test.mjs");
     std::fs::write(&file, code).unwrap();
-    let output = Command::new("node").arg(&file).output().unwrap();
-    (!output.status.success()).then(|| String::from_utf8_lossy(&output.stderr).into_owned())
+    // It can read the project, and write what it found, and nothing else. What packages print doesn't matter.
+    let mut child = Command::new("node")
+        .arg("--permission")
+        .arg(format!("--allow-fs-read={}", project.display()))
+        .arg(format!("--allow-fs-write={}", said.display()))
+        .arg(&file)
+        .current_dir(project)
+        .stdout(Stdio::null())
+        .stderr(File::create(file.with_extension("err")).unwrap())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if start.elapsed() > LONGEST {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            return Verdict::NotHere("it takes too long".into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let said = std::fs::read_to_string(&said)
+        .unwrap_or_else(|_| format!("Node ended with {status} for {}", file.display()));
+    match status.code() {
+        Some(0) => Verdict::Right(said),
+        Some(3) => Verdict::NotHere(said),
+        _ => Verdict::Wrong(said),
+    }
 }

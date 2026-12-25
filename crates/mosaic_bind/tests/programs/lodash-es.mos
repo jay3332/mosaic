@@ -16,3 +16,9 @@ func run_partition() -> string {
 }
 
 func run_round() -> float = round(4.006, 2.0)
+
+// run_chunks: 2 2 1
+// run_names: aLongName a-long-name
+// run_partition: 2 3
+// run_round: 4.01
+// run_sum: 10

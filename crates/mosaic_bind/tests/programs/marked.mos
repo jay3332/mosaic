@@ -5,3 +5,10 @@ func run_parse() -> string = parse("*a* **b**").trim()
 func run_with_options() -> string = parse("a\nb", MarkedOptions(breaks: true)).trim()
 
 func run_with_function() -> string = parse("*a*", walk_tokens: token => print("a token")).trim()
+
+// run_parse: <p><em>a</em> <strong>b</strong></p>
+// a token
+// a token
+// a token
+// run_with_function: <p><em>a</em></p>
+// run_with_options: <p>a<br>b</p>
