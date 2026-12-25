@@ -110,6 +110,10 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
     tell::begin(run.json, run.color);
     let (workspace, subject) = stage::open(run.what.as_deref())?;
     if run.is_hidden {
+        if run.port.is_some() || run.target.is_some_and(|target| target != Target::Native) {
+            let failure = Failure::usage("`--hidden` runs a program as it is in a window");
+            return Err(failure.hint("Leave out `--target` and `--port`, or `--hidden`."));
+        }
         let (show, source) = prepare(run, Target::Native, None, workspace, subject, start);
         return hidden::run(show, source);
     }

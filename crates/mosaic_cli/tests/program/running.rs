@@ -260,6 +260,9 @@ fn what_makes_no_sense_for_a_running_program() {
         &["`mail`", "1 is Board"],
     );
     fails(&["state", "1", "Card"], &["`Card`", "There is `Cards`"]);
+    let alone = "`--hidden` runs a program as it is in a window";
+    fails(&["run", "--hidden", "--target", "web"], &[alone]);
+    fails(&["run", "--hidden", "--port", "0"], &[alone]);
     let ran = run(&folder, &["try", "1", "click button \"Remove\""]);
     assert_eq!(ran.code, Some(1), "{ran:?}");
     assert!(
