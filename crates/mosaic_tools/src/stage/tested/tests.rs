@@ -8,7 +8,7 @@ export component InviteRow {
   state is_open = false
   Row(gap: 8px) {
     Text(name)
-    Button(\"More\", on click { is_open = true })
+    Button(\"More\", on click => is_open = true)
     if is_open { \"Invited by mail\" }
   }
 }
@@ -22,7 +22,7 @@ export component Rows {
 ";
 
 const TESTS: &str = "\
-import { Rows, InviteRow } from \"rows\"
+import rows.{Rows, InviteRow}
 
 test \"a row opens\" {
   let view = render Rows() at (400px, 300px)

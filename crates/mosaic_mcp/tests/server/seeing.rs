@@ -270,14 +270,14 @@ fn shows_what_a_test_reaches() {
     let folder = package();
     folder.write(
         "src/cards_test.mos",
-        "import { Card } from \"cards\"\n\
+        "import cards.{Card}\n\
          test \"two cards\" {\n\
            let small = render Card(name: \"Ana\") at (100px, 50px)\n\
            let large = render Card(name: \"Bo\", count: 2) at (200px, 60px)\n\
          }\n\
          test \"wrong\" {\n\
            let view = render Card(name: \"Cy\") at (100px, 50px)\n\
-           expect view.text() == \"Cy\"\n\
+           expect view.text == \"Cy\"\n\
          }\n",
     );
     let (failed, blocks) = ask(&folder, "tree", obj! { "test" => "two cards" });

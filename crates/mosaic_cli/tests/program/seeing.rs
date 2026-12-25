@@ -268,13 +268,13 @@ fn what_can_come_next() {
 }
 
 const ROW_TESTS: &str = "\
-import { PersonRow } from \"main\"
+import main.{PersonRow}
 
 component People {
   property names: List<string>
   Column {
     \"All people\"
-    for name in names key name { PersonRow(name:) }
+    for name in names key name { PersonRow(name: name, on invite { }) }
   }
 }
 test \"shows two people\" {
@@ -282,7 +282,7 @@ test \"shows two people\" {
 }
 test \"shows three people\" {
   let view = render People(names: [\"Ana\", \"Bo\", \"Cy\"]) at (300px, 200px)
-  expect view.find_all(.button).len == 2
+  expect view.find_all(.button).count == 2
 }
 test \"shows nobody\" { expect 1 == 1 }
 ";
