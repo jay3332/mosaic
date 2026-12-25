@@ -346,3 +346,21 @@ test "a layer that is still there at the end gives nothing back" {
   view.find(.button, "Yes").click()
   view.find(.button, "Ask").click()
 }
+
+component Counted {
+  state from: int64 = 2
+  state to: int64 = 4
+  Column {
+    for n in from..<to { Text("n $n") }
+    for n in from..to key n { Text("k $n") }
+    for n in 0..<to { Text("z $n") }
+    Button(on click { from -= 1; to += 1 }) { "More" }
+  }
+}
+
+test "a view for each number of a range of int64" {
+  let view = render Counted()
+  print(view.text)
+  view.find(.button).click()
+  print(view.text)
+}
