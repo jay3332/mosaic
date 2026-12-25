@@ -172,7 +172,16 @@ impl Parser<'_> {
         let mut left = self.unary();
         // The comparison or range already in `left`, which doesn't chain.
         let mut last = 0;
-        while let Some((op, strength, len)) = self.operator() {
+        loop {
+            let Some((op, strength, len)) = self.operator() else {
+                if matches!(self.tok.kind, T::Ident | T::As)
+                    && self.same_line()
+                    && self.foreign_suffix(&mut left)
+                {
+                    continue;
+                }
+                break;
+            };
             if strength < least || self.odd_operator() {
                 break;
             }
@@ -369,7 +378,7 @@ impl Parser<'_> {
         }
     }
 
-    fn unary(&mut self) -> Expr {
+    pub(super) fn unary(&mut self) -> Expr {
         let start = self.tok.span.start;
         let make: fn(Box<Expr>) -> ExprKind = match self.tok.kind {
             T::Not => |e| ExprKind::Unary(UnaryOp::Not, e),

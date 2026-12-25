@@ -498,14 +498,20 @@ impl Parser<'_> {
         }
         if !self.quiet() && (self.starts_operand() || self.tok.kind.is_word()) {
             let at = self.missing();
+            // The certain ones and the others are two groups, because each has one fix.
+            let (status, group) = if self.starts_element(open) {
+                (FixStatus::Certain, open)
+            } else {
+                (FixStatus::Likely, usize::MAX - open)
+            };
             self.grouped(
-                open,
+                group,
                 Diagnostic::error(
                     "syntax.missing_comma",
                     self.tok.span,
                     format!("a comma is missing before {}", self.found_text()),
                 )
-                .fix(FixStatus::Certain, "add the comma", at, ","),
+                .fix(status, "add the comma", at, ","),
             );
             return true;
         }
@@ -533,6 +539,19 @@ impl Parser<'_> {
         self.skip_to_separator();
         self.eat(T::Comma);
         true
+    }
+
+    /// True when the current token, after an item of the list at `open`, can only be the start of another one. Elsewhere
+    /// it can also be a word of another language, or a second value where one belongs.
+    fn starts_element(&self, open: usize) -> bool {
+        let is_literal = |kind| matches!(kind, T::Number | T::Str | T::True | T::False);
+        let next = self.nth_token(1);
+        self.tok.newline_before
+            || next.kind == T::Colon
+            || self.at(T::On) && next.kind.is_name()
+            || self.tokens[open].kind == T::LBracket
+                && is_literal(self.tok.kind)
+                && is_literal(self.prev.kind)
     }
 
     /// The current token in backticks, or a description when it is long.

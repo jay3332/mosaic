@@ -43,7 +43,7 @@ fn split(text: &str) -> (&str, &str) {
     text.split_at(i)
 }
 
-fn unit(suffix: &str) -> Option<Unit> {
+pub(crate) fn unit(suffix: &str) -> Option<Unit> {
     Some(match suffix {
         "px" => Unit::Px,
         "fr" => Unit::Fr,
