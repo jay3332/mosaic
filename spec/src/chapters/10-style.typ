@@ -210,7 +210,7 @@ The last one, $k_m$, is the strongest: what a component is given wins over what 
 
 In words: outer before inner, arguments before templates, later before earlier, and in the same place a rule before a plain value.
 
-*`none`.* A value that is `none` counts as not given, so the next weaker one counts. A rule with `set max_lines = none` doesn't lift a limit that an argument gives; `max_lines: if open { none } else { 1 }` does.
+*`none`.* A value that is `none` counts as not given, so the next weaker one counts. A rule with `set max_lines = none` doesn't lift a limit that an argument gives; `set max_lines = 0` does, and so does `max_lines: if open { none } else { 1 }`.
 This is about universal arguments and properties of built-in views. For a property that a component declares itself, `none` is a value like any other.
 
 #error-rule("style.none", severity: "warning")[A `none` that is written out does nothing: as the value of a `set` for a universal argument or a property of a built-in view, or as such an argument when a template of the same call gives a value.]

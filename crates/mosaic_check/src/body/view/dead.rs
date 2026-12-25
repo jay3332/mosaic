@@ -142,7 +142,7 @@ impl Body<'_, '_> {
         let mut can_be_none = false;
         for (of, attr) in ranked.since(&before.ranked) {
             if is_none(attr) {
-                return self.set_to_none(name, at, whole);
+                return self.set_to_none(attr, name, at, whole);
             }
             rank = of;
             keys.push(Key::Node(attr.prop));
@@ -171,12 +171,15 @@ impl Body<'_, '_> {
     }
 
     /// Reports a `set` to `none`. What is weaker counts then, as it does without the `set`.
-    fn set_to_none(&mut self, name: Symbol, at: Span, whole: Span) {
-        let whole = self.with_separators(whole);
-        let diagnostic = Diagnostic::warning("style.none", at, GIVES_NOTHING).note(format!(
-            "for `none` in some cases, write the condition where the value is given: `{name}: if … {{ none }} else {{ … }}`"
-        ));
-        self.report(diagnostic.fix(FixStatus::Likely, "leave it out", whole, ""));
+    fn set_to_none(&mut self, none: &Attr, name: Symbol, at: Span, whole: Span) {
+        let mut diagnostic = gives_nothing(none, at);
+        if diagnostic.fixes.is_empty() {
+            let whole = self.with_separators(whole);
+            diagnostic = diagnostic
+                .note(format!("for `none` in some cases, write the condition where the value is given: `{name}: if … {{ none }} else {{ … }}`"))
+                .fix(FixStatus::Likely, "leave it out", whole, "");
+        }
+        self.report(diagnostic);
     }
 
     /// Reports those of the [`nones`] of a call that one of its templates gives a value, and takes them out. `at` is where the
@@ -191,9 +194,8 @@ impl Body<'_, '_> {
             let gives = |a: &Attr| a.prop == none.prop && !is_none(a);
             let is_given = template.all().any(gives);
             if is_given {
-                let span = none.value.expr.span;
                 let why = format!("this gives `{}` a value, which counts", none.prop.name());
-                self.report(Diagnostic::warning("style.none", span, GIVES_NOTHING).label(at, why));
+                self.report(gives_nothing(none, none.value.expr.span).label(at, why));
             }
             !is_given
         });
@@ -280,7 +282,16 @@ impl Body<'_, '_> {
     }
 }
 
-const GIVES_NOTHING: &str = "this never has an effect: a value that is `none` counts as not given";
+/// What is said about a `none` without effect. `max_lines` has another value for what was meant, so that is the fix.
+fn gives_nothing(none: &Attr, at: Span) -> Diagnostic {
+    let message = "this never has an effect: a value that is `none` counts as not given";
+    let diagnostic = Diagnostic::warning("style.none", at, message);
+    if none.prop != PropId::MaxLines {
+        return diagnostic;
+    }
+    let title = "write `0`, which is any number of lines";
+    diagnostic.fix(FixStatus::Likely, title, none.value.expr.span, "0")
+}
 
 /// The arguments whose value is a `none` that is written out.
 pub(super) fn nones(arguments: &Sheet) -> Vec<&Attr> {

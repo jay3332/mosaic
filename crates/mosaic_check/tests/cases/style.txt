@@ -357,13 +357,12 @@ export component App {
   }
 }
 >> warning style.none 1:30 `max_lines`: this never has an effect: a value that is `none` counts as not given
->>   note: for `none` in some cases, write the condition where the value is given: `max_lines: if … { none } else { … }`
->>   fix (likely): leave it out: 1:25 ` set max_lines = none` -> ``
+>>   fix (likely): write `0`, which is any number of lines: 1:42 `none` -> `0`
 >> warning style.none 13:45 `max_lines`: this never has an effect: a value that is `none` counts as not given
->>   note: for `none` in some cases, write the condition where the value is given: `max_lines: if … { none } else { … }`
->>   fix (likely): leave it out: 13:40 ` set max_lines = none` -> ``
+>>   fix (likely): write `0`, which is any number of lines: 13:57 `none` -> `0`
 >> warning style.none 15:37 `none`: this never has an effect: a value that is `none` counts as not given
 >>   15:19 `Short`: this gives `max_lines` a value, which counts
+>>   fix (likely): write `0`, which is any number of lines: 15:37 `none` -> `0`
 >> warning style.none 19:51 `focus_group`: this never has an effect: a value that is `none` counts as not given
 >>   note: for `none` in some cases, write the condition where the value is given: `focus_group: if … { none } else { … }`
 >>   fix (likely): leave it out: 19:46 ` set focus_group = none;` -> ``
