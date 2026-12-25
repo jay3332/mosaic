@@ -25,6 +25,7 @@ pub(crate) mod constant;
 mod expr;
 pub mod externs;
 pub mod flow;
+mod func_value;
 pub mod function;
 mod intrinsic;
 pub mod kernel;

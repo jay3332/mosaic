@@ -124,6 +124,8 @@ fn focus_from_code() {
         row().with([block(10.0, 10.0, RED)]),
         row().slot(PropId::Disabled, 0).with([stop()]),
     ]));
+    // After a press, what gets the focus from code doesn't show it.
+    stage.click(5.0, 5.0);
     let focus = |stage: &mut Stage, name: &str| {
         let node = stage.node(name);
         stage.scene.focus(Some(node), false);
@@ -360,6 +362,24 @@ fn autofocus() {
     stage.put_in("a", row().with([block(1.0, 1.0, RED), wants()]));
     stage.check();
     assert_ne!(stage.focused(), "c");
+}
+
+/// A window that begins with a focused view shows its ring, as in browsers, until something is pressed.
+#[test]
+fn the_ring_at_the_start() {
+    let wants = stop()
+        .slot(PropId::Autofocus, 0)
+        .p(PropId::Autofocus, yes());
+    let mut stage = Stage::new(column().with([wants, stop()]));
+    let [first, second] = ["b", "c"].map(|n| stage.node(n));
+    assert_eq!(stage.focused(), "b");
+    assert_eq!(stage.those(Interaction::FocusVisible), "b");
+    stage.click(10.0, 10.0);
+    stage.scene.focus(Some(second), false);
+    assert_eq!(stage.those(Interaction::FocusVisible), "");
+    stage.key(NamedKey::Escape);
+    stage.scene.focus(Some(first), false);
+    assert_eq!(stage.those(Interaction::FocusVisible), "b");
 }
 
 /// All keys of a word can come before the next frame, in a terminal for example.

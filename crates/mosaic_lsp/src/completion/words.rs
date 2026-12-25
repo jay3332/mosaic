@@ -143,6 +143,11 @@ const COMPONENT: &[Word] = &[
         "semantics($0)",
         "What assistive technology hears",
     ),
+    word(
+        "page",
+        "page(title: $0)",
+        "What is true of the page it is shown on, such as its title",
+    ),
     word("spec", "spec {\n  $0\n}", "What always has to be true"),
 ];
 

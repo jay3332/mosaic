@@ -4,6 +4,7 @@ use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, Symbol};
 use mosaic_ir::{FuncId, Optimize, Program};
 
+use crate::code::given::follow_defaults;
 use crate::code::view::start::Page;
 use crate::code::{Facts, Gen, Missing};
 use crate::first;
@@ -187,7 +188,8 @@ fn script(
     sources: Option<&SourceMap>,
     options: &Options,
 ) -> Result<(Script, Option<Page>), Vec<Missing>> {
-    let facts = Facts::of(program, options);
+    let program = follow_defaults(program);
+    let facts = Facts::of(&program, options);
     let mut g = Gen::new(&facts, options);
     g.sources = sources;
     match &options.entry {

@@ -490,6 +490,7 @@ const repository = {
       ...words([re`${START}(?:const|let|var)\b`, 'storage.type.variable']),
       ...[
         [re`mount(?=[ \t]*(?:\{|needs\b))`, 'mount'], [re`semantics(?=\()`, 'semantics'],
+        [re`page(?=\([ \t]*(?:$|[\p{L}_]+:))`, 'page'],
         [re`spec${BRACE_AHEAD}`, 'spec'],
       ].map(([word, name]) => ({
         match: re`${STATEMENT}(${word})`,
