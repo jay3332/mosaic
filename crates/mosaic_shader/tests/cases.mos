@@ -371,8 +371,9 @@ export func inside(ball: Ball, x: float) -> bool = ball.on && ball.at.x < px(x)
 
 // Several numbers as one value
 
-export func small_near_vectors(a: float2, b: float2, t: float) -> (float2, float2, float2) = (a + b * t, a * b, -a / 4)
-export func small_near_mixed(a: float3, b: float3) -> (float3, float) = (a.mix(b, 0.25), (a - b).length)
+// These add squares, because other sums can be close to 0 while their parts aren't. Then even the best 32 bits are off by hundreds of units.
+export func small_near_vectors(a: float2, b: float2, t: float) -> (float2, float2, float2) = (a * a + b * b, a * b * t, -a / 4)
+export func small_near_mixed(a: float3, b: float3) -> (float3, float) = ((a * a).mix(b * b, 0.25), (a - b).length)
 export func small_near_directions(a: float3, b: float4) -> (float3, float4) = (a.normalized, b.normalized)
 export func small_near_middle(a: Point, b: Point) -> Point = (a + b) * 0.5
 export func changes_vectors(a: int8) -> float2 {
