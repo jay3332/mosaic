@@ -71,7 +71,9 @@ pub struct MemoryPackage {
 #[derive(Debug, Default)]
 struct Found {
     checked: OnceCell<Checked>,
-    /// What is wrong, where nobody has asked for more than that.
+    /// The same without what the program doesn't use, where nobody has asked for more than what is wrong.
+    used: OnceCell<Arc<Checked>>,
+    /// What is wrong, where a stage has found it.
     problems: OnceCell<Vec<Diagnostic>>,
     /// The program for a stage.
     scripts: RefCell<Vec<Arc<Script>>>,
@@ -256,6 +258,12 @@ impl Workspace {
         checked.get_or_init(|| mosaic_check::check(&self.loaded.project))
     }
 
+    /// What was found out while looking for [`Self::diagnostics`], if somebody has done that since the last change. In the library, only
+    /// what the program uses was looked at: see [`mosaic_check::diagnose`].
+    pub fn known(&self) -> Option<&Arc<Checked>> {
+        self.found.used.get()
+    }
+
     /// What stages have made of the program since the last change.
     pub(crate) fn scripts(&self) -> &RefCell<Vec<Arc<Script>>> {
         &self.found.scripts
@@ -264,24 +272,31 @@ impl Workspace {
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
     /// needs both asks for that first. Advice about the library isn't in it, because who uses the library can't follow it.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        let problems = match self.found.checked.get() {
-            Some(checked) => &checked.diagnostics,
-            None => {
-                let problems = &self.found.problems;
-                problems.get_or_init(|| {
-                    // A stage may have asked for the same already.
-                    let scripts = self.found.scripts.borrow();
-                    let known = scripts.iter().find_map(|script| script.of_everything());
-                    known.map_or_else(
-                        || mosaic_check::diagnose(&self.loaded.project).diagnostics,
-                        <[_]>::to_vec,
-                    )
-                })
-            }
+        let Found { checked, used, .. } = &self.found;
+        let problems = if let Some(checked) = checked.get() {
+            &checked.diagnostics
+        } else if used.get().is_none()
+            && let Some(problems) = self.found_by_stage()
+        {
+            problems
+        } else {
+            let used = used.get_or_init(|| mosaic_check::diagnose(self.project()).into());
+            &used.diagnostics
         };
         let is_std = |d: &Diagnostic| self.loaded.project.is_std(d.span.file);
         let problems = problems.iter().filter(move |d| d.is_error() || !is_std(d));
         self.loaded.diagnostics.iter().chain(problems)
+    }
+
+    /// What is wrong, if a stage has looked at everything.
+    fn found_by_stage(&self) -> Option<&Vec<Diagnostic>> {
+        let problems = &self.found.problems;
+        if problems.get().is_none() {
+            let scripts = self.found.scripts.borrow();
+            let known = scripts.iter().find_map(|script| script.of_everything());
+            let _ = problems.set(known?.to_vec());
+        }
+        problems.get()
     }
 
     /// Whether the package can't be read, or these files of it can't be understood. What they mean isn't looked at.

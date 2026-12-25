@@ -11,6 +11,8 @@ pub type Reply = Result<Json, Problem>;
 /// Why a request has no answer.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Problem {
+    /// The client hasn't said yet who it is.
+    TooEarly,
     /// Nobody waits for the answer any more.
     Canceled,
     /// The document has changed, so the answer would be wrong.
@@ -29,6 +31,7 @@ impl Problem {
     /// The error that the client gets.
     pub fn json(&self) -> Json {
         let (code, message) = match self {
+            Self::TooEarly => (-32002, "`initialize` comes first"),
             Self::Canceled => (-32800, "canceled"),
             Self::Changed => (-32801, "the document has changed"),
             Self::Invalid(message) => (-32602, message.as_str()),

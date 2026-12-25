@@ -19,7 +19,7 @@ pub struct Analysis {
     /// The files as they were then.
     pub project: Arc<Project>,
     /// What checking them gave.
-    pub checked: Checked,
+    pub checked: Arc<Checked>,
 }
 
 /// Checks are made on the threads of the server themselves, which have a stack of [`LOOK_STACK`] for that.
@@ -36,7 +36,7 @@ impl Analysis {
         )?;
         Some(Self {
             project,
-            checked: looked.checked,
+            checked: Arc::new(looked.checked),
         })
     }
 
@@ -52,7 +52,7 @@ impl Analysis {
         )?;
         let analysis = Self {
             project,
-            checked: looked.checked,
+            checked: Arc::new(looked.checked),
         };
         Some((analysis, looked.here))
     }
@@ -151,7 +151,7 @@ impl Background {
                     let analysis = looked.map(|looked| {
                         Arc::new(Analysis {
                             project: job.project.clone(),
-                            checked: looked.checked,
+                            checked: Arc::new(looked.checked),
                         })
                     });
                     let is_wanted = done(Done {

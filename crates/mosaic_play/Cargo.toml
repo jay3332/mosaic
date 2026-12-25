@@ -18,6 +18,7 @@ show = ["dep:mosaic_interp", "dep:mosaic_ir", "dep:mosaic_paint", "dep:mosaic_sc
 
 [dependencies]
 mosaic_base.workspace = true
+mosaic_lsp.workspace = true
 mosaic_syntax.workspace = true
 mosaic_tools.workspace = true
 mosaic_check = { workspace = true, optional = true }
