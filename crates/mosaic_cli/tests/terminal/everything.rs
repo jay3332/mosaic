@@ -167,9 +167,16 @@ fn every_example_runs() {
                     t.is_on_other_page() && !t.text().is_empty()
                 });
                 play.rest(300);
+                // The size changes again and again, and what was written for the last one arrives later.
+                play.session.terminal.is_changing = true;
                 let first = play.screen().text();
                 assert!(!first.contains("The program starts when"), "{first}");
                 torment(&mut play, &mut Random::new(seed.unwrap_or(at as u64)));
+                if !play.has_ended() {
+                    // After Ctrl+Z it is away for a moment. No shell is here to stop it for longer.
+                    play.session
+                        .wait_until("the program again", |t| t.is_on_other_page());
+                }
                 play.quit();
             };
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {
