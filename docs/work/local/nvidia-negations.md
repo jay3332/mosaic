@@ -1,9 +1,10 @@
 # Comparisons with NaN, on cards of NVIDIA and in Mesa
 Status: working
-Updated: 2026-12-25 12:16 UTC
+Updated: 2026-12-25 13:09 UTC
 Paths: `crates/mosaic_shader`
 
-`!(a < b)` is true if one of both is NaN, and `a >= b` isn't. Two compilers for OpenGL make the second of the first, and one of them also of `if a < b { 0 } else { 1 }`.
+`!(a < b)` is true if one of both is NaN, and `a >= b` isn't. Two compilers for OpenGL make the second of the first, also where nobody wrote a negation: Mesa 26.2.4 of
+`if a < b { 0 } else { 1 }`, and NVIDIA's of `if a < b { } else { … }`, which is wrong on the shared branch today.
 Shaders now compare in a way that stays right when it is turned around.
 
 ## Done
@@ -13,13 +14,13 @@ Shaders now compare in a way that stays right when it is turned around.
 
   | Language | A comparison is | Why |
   | --- | --- | --- |
-  | GLSL, NVIDIA's compiler, known by `GL_NV_shader_thread_group` | `uint(a < b) != 0u` | Right in every use, and free |
+  | GLSL, NVIDIA's compiler, known by `GL_NV_shader_thread_group` | `uint(a < b) != 0u` | Right in every use that was tried, and free |
   | GLSL, all others, and WebGL 2 | `!isnan(a) && !isnan(b) && a < b` | The standard promises that `isnan` finds NaN where there is one, and little else |
   | WGSL | The same with the bits of `a` and `b` | WGSL has no `isnan` |
   | Metal, HLSL, CUDA | `a < b` | With fast arithmetic off, `/Gis` and `-fmad=false`, their standards promise it |
 
-- `cases.mos` has 21 new functions `chosen_…`, most of them without a negation: choices between 0 and 1 and between `false` and `true`, early returns, `else if`, loops, ranges,
-  comparisons that are stored, passed on and combined.
+- `cases.mos` has 22 new functions `chosen_…`, most of them without a negation: choices between 0 and 1 and between `false` and `true`, early returns, `else if`, an `else` with nothing
+  before it, loops, ranges, comparisons that are stored, passed on and combined.
 - The random functions compare, negate and choose floats in every language now. Before, they had floats only where arithmetic is exact, and then only `<`. One of eight
   arguments with a point is NaN, and one of ten is close to the one before.
 - The tests no longer look away where a comparison, `min`, `max` or `clamp` gets NaN, and NaN has to stay NaN in functions that only choose.
@@ -34,13 +35,13 @@ Shaders now compare in a way that stays right when it is turned around.
 | `X == false`, `X ? 0 : 1` in all its forms, `if`, an early `return`, a loop, `X ^^ true` | 0 | 0 | 60 |
 | `precise bool t = !X` | 60 | 0 | 0 |
 
-`nvidia-negations/forms.py` beside this has 32 ways to use a comparison (negated once and twice, in `if`, `else if`, `&&`, `||`, a loop's end, stored, passed on, `mix`, as a number), six
-operators, and 256 rows of numbers with two different NaN. `choices.py` has `min`, `max`, `clamp`, ranges and NaN that the shader makes itself. With OpenGL ES 3.0 and 3.1 and
-OpenGL 3.3 and 4.3, in pixels and in kernels:
+`nvidia-negations/forms.py` beside this has 41 ways to use a comparison (negated once and twice, in `if`, `else if`, `&&`, `||`, a loop's end, stored, passed on, `mix`, as a number,
+with nothing to do if it is true, before loops that a compiler has to jump over), six operators, and 256 rows of numbers with two different NaN. `choices.py` has `min`, `max`,
+`clamp`, ranges and NaN that the shader makes itself. With OpenGL ES 3.0 and 3.1 and OpenGL 3.3 and 4.3, in pixels and in kernels:
 
 | How the comparison is written | NVIDIA 580.159.04 | Mesa 23.2.1 | Mesa 26.2.4 |
 | --- | --- | --- | --- |
-| `a < b` | **wrong** in 10 uses, among them `!X`, `!X \|\| Y`, stored; `!(a != b)` and `!(!(a == b))` have 16 bits | **wrong** in `min`, `max`, `clamp` | **wrong** in every negation, in `X ? 0 : 1`, `else`, early returns, `1.0 - float(X)` |
+| `a < b` | **wrong** in 13 uses: `!X`, `if (!X)`, `!X \|\| Y`, stored, passed on, a loop's end, `if (X) { } else { … }`; `!(a != b)` has 16 bits | **wrong** in `min`, `max`, `clamp` | **wrong** in 17 uses: every negation, `X ? 0 : 1`, `else`, early returns, `1.0 - float(X)` |
 | `precise bool r = a < b; return r;` in a function | **wrong**, as without | right | right |
 | The same, and `return uint(r) != 0u;` | right | not tried | right, but refused in `300 es` |
 | `uint(a < b) != 0u` | right | **wrong** in `min`, `max`, `clamp` | **wrong** |
@@ -49,8 +50,7 @@ OpenGL 3.3 and 4.3, in pixels and in kernels:
 | **What the library has** | right | right | right |
 
 One thing is still wrong with NVIDIA, however it is compared: `(a - a) / (b - b)` isn't NaN, because the compiler makes 0 of `a - a`. That is arithmetic, see the sentence below.
-
-`isnan` itself is right with all three.
+`isnan` itself is right with all three. Mosaic writes no comparisons of vectors, so there is nothing to cure in them; `not(bvec2(X, Y))` and `mix` with a `bvec2` are among the uses.
 
 | Elsewhere | `a < b` | What the library has |
 | --- | --- | --- |
@@ -58,10 +58,13 @@ One thing is still wrong with NVIDIA, however it is compared: `(a - a) / (b - b)
 | WebGL 2 in Chrome 159 on the card, over Vulkan | right | right |
 | WGSL on the card, by `tint` in Chrome and by `naga` for Vulkan | **wrong** in `1.0 - f32(a < b)`; `a != b` is false for NaN | right |
 | WGSL with lavapipe 23.2.1 and 26.2.4, by `naga` | `a != b` is false for NaN | right |
+| HLSL by `dxc` 1.4.370 for Vulkan, on the card, with and without `-Gis` | as WGSL | the same, but without `a != b` |
+| HLSL the same way, lavapipe 23.2.1 and 26.2.4 | `a != b` is false for NaN | right |
+| Metal and Apple's OpenGL on GitHub's Mac, fast arithmetic off | right in `cases.mos` and the random functions | is `a < b` in Metal |
 
 The compiler is known by the macro `GL_NV_shader_thread_group` (`nvidia-negations/macros.py` shows which there are). All 4,148 reports with that name on opengl.gpuinfo.org are
-from drivers of NVIDIA. `GL_NV_gpu_shader5` would be wrong: an OpenGL over Metal on an Apple M3 Pro has it too. Mesa 23.2.1 and 26.2.4 have neither, in none of their drivers.
-A card of NVIDIA that lacks the name gets the form with `isnan`, which is right there and only slower.
+from drivers of NVIDIA. `GL_NV_gpu_shader5` would be wrong: an OpenGL over Metal on an Apple M3 Pro has it too. The libraries of Mesa 23.2.1 and 26.2.4, with all their drivers, have
+neither name. A card of NVIDIA that lacks the name gets the form with `isnan`, which is right there and only slower.
 
 ## Cost
 `nvidia-negations/cost.py`, loops that do nothing but compare, on the card, milliseconds, the least of 40, on all 12 threads:
@@ -77,6 +80,26 @@ A card of NVIDIA that lacks the name gets the form with `isnan`, which is right 
 So `precise` would have cost as much as looking at the bits. It also reaches back into what was computed before, where it keeps the compiler from joining a multiplication and an
 addition: three of the five loops gave other numbers with it.
 
+`cargo run --release -p mosaic_gpu --example effect 1`, the middle by the clock of the card, milliseconds:
+
+| | Shared branch | `uint`, chosen for NVIDIA | `isnan` | Both bits | `precise` |
+| --- | --- | --- | --- | --- | --- |
+| The whole window | 0.0787 | 0.0786 | 0.0811 | 0.0798 | 0.0836 |
+| The round glass | 0.0092 | 0.0095 | 0.0093 | 0.0092 | 0.0094 |
+
+Cards of AMD can only be estimated here: the driver of Mesa 23.2.1 also compiles for cards that aren't there, and says how long a program keeps the card (`vulkan.py loops`, `glslang`,
+`RADV_FORCE_FAMILY=navi21 vulkan stats`, *Inverse Throughput*, less is better). `uint` and `precise` are as `a < b` there:
+
+| Loop | `navi21`: `a < b`, `isnan`, both bits | `gfx1100` | `vega10` |
+| --- | --- | --- | --- |
+| `min` and `max` | 212, 276, 372 | 155, 219, 315 | 496, 624, 816 |
+| `clamp` | 196, 196, 292 | 139, 139, 235 | 432, 432, 624 |
+| Negations | 196, 228, 260 | 147, 179, 211 | 432, 496, 560 |
+| `abs` | 244, 244, 308 | 171, 171, 235 | 560, 560, 688 |
+| A distance | 484, 548, 708 | 331, 395, 555 | 1072, 1200, 1520 |
+
+The three shaders of `crates/mosaic_gpu/tests/programs.glsl` grew from 16,444 to 17,180 bytes.
+
 ## Why not `precise`
 Mesa 26.2.4 refuses it in `#version 300 es`, which the renderer asks for first. WebGL 2 and WGSL don't have it. With NVIDIA it is wrong alone, and slow. And it changes results elsewhere.
 
@@ -86,11 +109,16 @@ In `spec/src/chapters/11-layout.typ`, the choice after `gpu.too_long`, and with 
 > On a graphics card, `float` has 32 bits, and the last digits of a result may differ from [types]. Arithmetic that gives NaN, such as `0.0 / 0.0`, may give any number there. What is
 > NaN is compared as in [operators], also by `min`, `max`, `clamp`, `match` and `is_nan`, except in a browser whose WebGL or WebGPU has no NaN, which their standards allow.
 
-What the standards say: GLSL ES 3.00, 4.5.1: "NaNs are not required to be generated", "However if NaNs are generated, isnan() should return the correct value". WGSL: "Implementations may
-assume that overflow, infinities, and NaNs are not present during shader execution". Metal 4.1, 8.1: "NaNs must be supported […] (with fast math disabled)".
+What the standards say:
+- GLSL ES 3.00, 4.5.1: "NaNs are not required to be generated", "However if NaNs are generated, isnan() should return the correct value".
+- WGSL: "Implementations may assume that overflow, infinities, and NaNs are not present during shader execution".
+- Metal 4.1, 8.1: "NaNs must be supported […] (with fast math disabled)". Mosaic disables it in both places.
+- Direct3D 11.3, 3.1.3.1: "The comparisons EQ, GT, GE, LT, and LE, when either or both operands is NaN returns FALSE. The comparison NE, when either or both operands is NaN returns TRUE."
 
 ## What nobody has tried
-- Cards of Intel, real cards of AMD, phones, Windows.
+- Other versions of NVIDIA's driver. `uint(a < b) != 0u` rests on what the compiler of 580.159.04 does, and on no standard. `forms.py es 310_es compute` says within seconds whether it
+  is right with another one.
+- Cards of Intel, real cards of AMD, phones, Windows. HLSL only went through Vulkan.
 - What browsers do on Windows and on Macs is only read in their source. ANGLE, which WebGL goes through there, compiles with fast arithmetic unless a shader has `isnan` in it
   (`OutputHLSL.cpp`, `ProgramExecutableMtl.mm`). So looking at the bits would not have been enough there, and `isnan` is. Dawn, which is WebGPU in Chrome, keeps NaN on Direct3D 12 and
   on Macs with a card of Apple.
