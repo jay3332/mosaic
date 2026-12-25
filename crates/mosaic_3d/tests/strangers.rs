@@ -13,7 +13,12 @@ use mosaic_3d::{
 /// Reads a text, whose buffer 0 has these numbers.
 fn read(json: &str, numbers: &[f32]) -> Result<Model, Error> {
     let bytes: Vec<u8> = numbers.iter().flat_map(|v| v.to_le_bytes()).collect();
-    Model::from_gltf(json.as_bytes(), |_| Some(bytes.clone()))
+    Model::from_gltf(complete(json).as_bytes(), |_| Some(bytes.clone()))
+}
+
+/// Adds the version, which every file has to say.
+fn complete(json: &str) -> String {
+    json.replacen('{', r#"{"asset":{"version":"2.0"},"#, 1)
 }
 
 /// A triangle in the plane of X and Y.
@@ -84,22 +89,22 @@ fn time_grows_with_the_file() {
         primitives.join(",")
     );
     let model = quickly("many materials", || {
-        Model::from_gltf(many.as_bytes(), |_| Some(picture.clone()))
+        Model::from_gltf(complete(&many).as_bytes(), |_| Some(picture.clone()))
     });
     let model = model.unwrap();
     let material = &model.nodes()[0].parts[19_999].1;
     assert!((material.coat - 0.502).abs() < 1e-3, "{}", material.coat);
 }
 
-/// In a file of version 1 there are other lists, so it seemed to be empty.
+/// A file of version 1 has other lists, and one that is something else has none of them, so both seemed to be empty models.
 #[test]
 fn other_versions() {
     let read = |asset: &str| {
-        let model = read(&format!(r#"{{"asset":{asset},"nodes":[{{}}]}}"#), &[]);
+        let json = format!(r#"{{"asset":{asset},"nodes":[{{}}]}}"#);
+        let model = Model::from_gltf(json.as_bytes(), |_| None);
         model.map(|m| m.nodes().len()).map_err(|e| e.to_string())
     };
     for asset in [
-        "{}",
         r#"{"version":"2.0"}"#,
         r#"{"version":"2.1"}"#,
         r#"{"version":"3.0","minVersion":"2.0"}"#,
@@ -112,6 +117,10 @@ fn other_versions() {
         r#"{"version":"20.0"}"#,
         r#"{"version":"4.0","minVersion":"3.0"}"#,
     ] {
+        assert_eq!(read(asset), error, "{asset}");
+    }
+    let error = Err("damaged: the file isn't glTF".to_owned());
+    for asset in ["{}", "[]", r#"{"version":2}"#] {
         assert_eq!(read(asset), error, "{asset}");
     }
 }
@@ -333,7 +342,7 @@ fn numbers_that_are_too_large() {
         data: vec![128, 128, 255, 255],
     });
     let picture = picture.unwrap();
-    let model = Model::from_gltf(model.as_bytes(), |_| Some(picture.clone())).unwrap();
+    let model = Model::from_gltf(complete(&model).as_bytes(), |_| Some(picture.clone())).unwrap();
     let material = &model.nodes()[0].parts[0].1;
     let is = [material.occlusion, material.coat, material.coat_roughness];
     assert_eq!(is, [1.0, 1.0, 0.0]);

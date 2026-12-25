@@ -79,11 +79,13 @@ impl Model {
         }
         let json = Json::parse(text).map_err(|_| Error::Damaged("the file isn't glTF"))?;
         check(&json, &KNOWN)?;
-        // Files of version 1 have other lists, so nothing of them would be found.
+        // Every file says its version. In one of version 1, or one that is something else, nothing would be found.
         let asset = object(&json, "asset");
         let versions = ["minVersion", "version"].map(|name| data::text(asset, name));
-        let version = versions.into_iter().find(|v| !v.is_empty());
-        if version.is_some_and(|v| v.split('.').next() != Some("2")) {
+        let Some(version) = versions.into_iter().find(|v| !v.is_empty()) else {
+            return Err(Error::Damaged("the file isn't glTF"));
+        };
+        if version.split('.').next() != Some("2") {
             return Err(Error::Unsupported("versions of glTF other than 2".into()));
         }
         for name in list(&json, "extensionsRequired") {
