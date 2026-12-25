@@ -18,6 +18,8 @@ there is no NVRTC, *
 # The shells of GNOME and KDE are large, and `.github/workflows/shell.yml` has them.
 gnome-shell is not installed
 kwin_wayland is not installed
+klipper is not installed
+fcitx5 is not installed
 
 # A library of the runtime with the renderer for graphics cards, which takes minutes to build.
 MOSAIC_GPU_LIBRARY names no library
