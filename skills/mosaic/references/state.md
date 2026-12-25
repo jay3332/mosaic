@@ -114,21 +114,6 @@ component Profile {
 - `Request(address, method: .put, headers: …, body: …, timeout: 10s, redirects: false)` with `http.send` is for everything else. `answer.url` is the address that has answered.
 - Functions outside of components say which services they use: `needs { http, clock }`.
 - `async computed found = search(query)` asks with every letter. For a field, `watch query { await clock.sleep(300ms); asked = query }` and `search(asked)`.
-- What somebody has typed needs this before it goes into an address, as in `"$url?q=${escaped(query)}"`. The library has no function for it:
-
-  ```mosaic
-  func escaped(text: string) -> string {
-    let hex = "0123456789ABCDEF".chars()
-    return text
-      .to_bytes()
-      .map(b => {
-        let c = char.from_code(int(b)) ?? ' '
-        if b < 128 && (c.is_letter() || c.is_digit() || "-._~".contains("$c")) { return "$c" }
-        return "%${hex[int(b) / 16]}${hex[int(b) % 16]}"
-      })
-      .join("")
-  }
-  ```
 
 ## Doing things
 
