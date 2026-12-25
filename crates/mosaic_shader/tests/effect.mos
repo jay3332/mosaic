@@ -1,0 +1,31 @@
+// Effects. The language has no `Layer` yet, so the tests put the one of shaders in the place of this struct.
+
+export struct Layer {
+  unused: int
+
+  func at(p: Point) -> Color = if p.x == p.y { #000000 } else { #ffffff }
+}
+
+// The interpreter has no `Layer`, so the tests call these two with the color between them.
+export func moved(at: Point, time: float, height: px) -> Point =
+  Point(x: at.x + height * (at.y / 9px + time).sin(), y: at.y)
+export func tint(at: Point, size: Size, color: Color) -> Color {
+  if at.y > size.height - 4px { return color.mix(#2060ff, 50%) }
+  return Color.from_channels(255 - color.red, color.blue, color.green, color.alpha)
+}
+
+component Waves {
+  property time: float
+  property height: px
+
+  func pixel(at: Point, size: Size, behind: Layer) -> Color = tint(at, size, behind.at(moved(at, time, height)))
+
+  Text("{pixel(Point(x: 0px, y: 0px), Size(width: 1px, height: 1px), Layer(unused: 0)).red}")
+}
+
+// Every pixel as it is.
+export func same(at: Point, size: Size, behind: Layer) -> Color = behind.at(at)
+
+// A layer goes on into other functions.
+func twice(behind: Layer, at: Point) -> Color = behind.at(Point(x: at.x / 2.0, y: at.y / 2.0))
+export func larger(at: Point, size: Size, behind: Layer) -> Color = twice(behind, at)

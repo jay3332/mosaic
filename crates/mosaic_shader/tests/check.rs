@@ -3,7 +3,7 @@
 mod common;
 
 use common::{compile, find};
-use mosaic_shader::{Language, Pixel, Stop, check, translate};
+use mosaic_shader::{Language, OnStop, Pixel, Stop, check, translate};
 
 #[test]
 fn all_cases_can_be_translated() {
@@ -170,7 +170,7 @@ fn a_stop_says_why_and_where() {
 fn shaders_need_a_position_a_size_and_a_color() {
     let refused = |source: &str, why: &str| {
         let program = compile(source);
-        let problems = Pixel::new(&program, find(&program, "it")).expect_err(source);
+        let problems = Pixel::new(&program, find(&program, "it"), OnStop::Clear).expect_err(source);
         assert_eq!(problems.len(), 1);
         assert_eq!(problems[0].code, "gpu.unsupported");
         assert!(problems[0].notes.join("").contains(why), "{problems:?}");
@@ -182,4 +182,26 @@ fn shaders_need_a_position_a_size_and_a_color() {
         "export func it(at: int, size: Size) -> Color = #ffffff",
         form,
     );
+}
+
+#[test]
+fn only_effects_see_what_is_behind() {
+    let program = common::effect::effects();
+    for name in ["Waves.pixel", "same", "larger"] {
+        let func = find(&program, name);
+        assert_eq!(check(&program, func).len(), 0);
+        let pixel = Pixel::new(&program, func, OnStop::Clear).expect(name);
+        assert!(pixel.is_effect && pixel.metal.contains("t0") && pixel.glsl[1].contains("t0"));
+        let problems = [
+            translate(&program, &[func], Language::Wgsl).expect_err(name),
+            mosaic_shader::Kernel::new(&program, func, &[true; 3]).expect_err(name),
+        ];
+        for problems in problems {
+            assert_eq!(problems[0].code, "gpu.unsupported");
+            assert!(
+                problems[0].notes.join("").contains("effect"),
+                "{problems:?}"
+            );
+        }
+    }
 }
