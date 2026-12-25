@@ -368,7 +368,7 @@ impl Parser<'_> {
         match self.scan_type(self.pos + 1, 0) {
             Some(end) => {
                 let after = self.tokens[end];
-                after.kind == T::Eq
+                matches!(after.kind, T::Eq | T::GtEq)
                     || (self.slice(first.span).starts_with(char::is_uppercase)
                         && (after.newline_before || after.kind == T::RBrace))
             }

@@ -381,7 +381,11 @@ impl Parser<'_> {
         let span = self.tok.span;
         let mut edits = vec![self.edit(span.start, span.end, "")];
         if let Some(end) = self.scan_type(self.pos + 2, 0) {
-            let at = self.tokens[end - 1].span.end;
+            let at = match self.tokens[end] {
+                // `xs?: List<int>= []`
+                after if after.kind == T::GtEq => after.span.start + 1,
+                _ => self.tokens[end - 1].span.end,
+            };
             edits.push(self.edit(at, at, "?"));
         }
         self.report(

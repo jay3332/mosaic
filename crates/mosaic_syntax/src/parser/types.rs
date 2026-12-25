@@ -562,7 +562,7 @@ impl Parser<'_> {
         Some(i)
     }
 
-    /// If `<A, B>` starts at token `at`, the index after it.
+    /// If `<A, B>` starts at token `at`, the index after it: that of the `>=` in `List<int>= …`, whose `=` comes after it.
     pub(super) fn scan_type_args(&self, at: usize, depth: u32) -> Option<usize> {
         let mut i = at + 1;
         loop {
@@ -570,6 +570,7 @@ impl Parser<'_> {
             match self.tokens.get(i)?.kind {
                 T::Comma => i += 1,
                 T::Gt => return Some(i + 1),
+                T::GtEq => return Some(i),
                 _ => return None,
             }
         }
