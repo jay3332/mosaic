@@ -97,6 +97,13 @@ impl Kind {
     }
 }
 
+const COMPONENT_ONLY: Parameter = Parameter {
+    name: "component",
+    about: "Only this one, with everything",
+    kind: Kind::Text,
+    needed: false,
+};
+
 const PATH: Parameter = Parameter {
     name: "path",
     about: "File or package. Default: the whole project",
@@ -187,6 +194,33 @@ pub const TOOLS: &[Tool] = &[
         silent: &[],
         only_reads: true,
         run: seeing::render,
+    },
+    Tool {
+        name: "why",
+        about: "Says why a view looks as it does: everything that is said about a property, the strongest first, with places, and for \
+                `width` and `height` the steps of the layout.",
+        parameters: &[
+            PATH.bare(),
+            COMPONENT.bare(),
+            seeing::VIEW,
+            seeing::PROPERTY,
+            seeing::AFTER,
+            seeing::UPDATES,
+            SIZE.bare(),
+            PROPS.bare(),
+        ],
+        silent: &[DARK, WITH, LOCALE, TEXT_SCALE],
+        only_reads: true,
+        run: seeing::why,
+    },
+    Tool {
+        name: "diff",
+        about: "Says what behaves differently since a commit, by running both versions: looks, what people can do, properties and events, \
+                specs. First what changed by accident.",
+        parameters: &[PATH.bare(), COMPONENT_ONLY, seeing::SINCE],
+        silent: &[],
+        only_reads: true,
+        run: seeing::diff,
     },
     Tool {
         name: "explain",

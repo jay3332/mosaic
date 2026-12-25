@@ -248,7 +248,7 @@ export component App {
 When something isn't where you expected it, don't guess:
 
 - `mosaic tree` prints every view with its place and size, and lists what sticks out, overlaps, or can't be read.
-- `mosaic why src/main.mos:12:5 width` will explain how one width came about, step by step. It is being written.
+- `mosaic why src/main.mos:12:5 width` explains how one width came about, step by step: how large the view is by itself, how much room is free, what its share of that is, and which limit counts.
 
 | What you see | Usual reason |
 |---|---|

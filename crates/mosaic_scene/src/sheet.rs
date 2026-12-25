@@ -113,6 +113,13 @@ pub(crate) struct Entry {
     pub source: Source,
 }
 
+impl Entry {
+    /// Whether it counts for a node for which these rules hold.
+    pub fn applies(&self, holding: &Holding) -> bool {
+        self.rule == ALWAYS || holding.has(self.rule)
+    }
+}
+
 /// A condition, and which groups have entries under it.
 #[derive(Clone, Debug)]
 pub(crate) struct Rule {
@@ -297,9 +304,7 @@ impl Stack {
         group: Group,
         holding: &'a Holding,
     ) -> impl DoubleEndedIterator<Item = &'a Entry> {
-        self.entries(group)
-            .iter()
-            .filter(|e| e.rule == ALWAYS || holding.has(e.rule))
+        self.entries(group).iter().filter(|e| e.applies(holding))
     }
 
     /// Completes the bits from [`holding`](Self::holding) with the rules that have none.

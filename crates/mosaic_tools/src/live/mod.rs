@@ -44,7 +44,7 @@ pub struct Origin<'a> {
 
 impl Origin<'_> {
     /// Whether something isn't the library's.
-    fn is_own(&self, span: Span) -> bool {
+    pub(crate) fn is_own(&self, span: Span) -> bool {
         let path = &self.sources.file(span.file).path;
         !path.starts_with("std/") || Some(path.as_str()) == self.looked_at
     }

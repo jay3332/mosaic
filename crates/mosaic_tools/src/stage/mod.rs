@@ -89,6 +89,7 @@ use mosaic_scene::Size;
 
 pub use fonts::OwnFonts;
 pub use notes::Notes;
+pub(crate) use notes::stop_text;
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
 pub use script::Play;
@@ -99,6 +100,7 @@ pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
 pub use tree::{More, Tree, TreeLine};
 pub use trying::{Attempt, Changes, Moved, Part, Step, Steps, Told, Tried, ViewChange};
+pub(crate) use trying::{called, parts};
 
 use self::outside::Known;
 use crate::answer::{Answer, Failure};
@@ -286,6 +288,20 @@ impl Stage {
             ..Question::default()
         };
         Tree::of(&self.answer(&question).views)
+    }
+
+    /// The same with a line for each of several views in a row that are the same.
+    pub(crate) fn every_view(&mut self) -> Tree {
+        let question = Question {
+            look: Some(seen::ALL),
+            ..Question::default()
+        };
+        Tree::with_all(&self.answer(&question).views)
+    }
+
+    /// Whether a place is in the program, or in the file that somebody looks at, and not in the library.
+    pub(crate) fn is_own(&self, span: Span) -> bool {
+        origin(&self.play).is_own(span)
     }
 
     /// What is wrong on that window, and what isn't as it would be outside.
