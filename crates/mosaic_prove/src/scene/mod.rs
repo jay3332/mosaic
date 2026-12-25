@@ -684,6 +684,10 @@ impl Machine<'_> {
         self.scene.nodes.push(seen);
         for instance in at.root_of.iter() {
             instance.roots.borrow_mut().push(id);
+            let uses = self.program.comps[instance.comp].uses_size;
+            let node = self.g.node_mut(id);
+            node.uses_width |= uses.is_some_and(|sides| sides.width);
+            node.uses_height |= uses.is_some_and(|sides| sides.height);
         }
         id
     }

@@ -1,6 +1,6 @@
 //! What happens after layout: scrolling, views that stick, layers, and cells of terminals.
 
-use mosaic_abi::{Anchor, Axis, Extent, NodeKind, Sticky};
+use mosaic_abi::{Align, Anchor, Axis, Extent, NodeKind, Sticky};
 use mosaic_layout::{
     Cell, Edges, LayoutStyle, Placement, Point, Rect, Size, Tracks, content_size, place_layer,
     stick, sticky_shift,
@@ -69,6 +69,45 @@ fn content_of_a_scroll() {
                 Axis::Both => Size::new(206.0, 304.0),
             };
             assert_eq!(content_size(&arena, 0), expected, "{axis:?} {rtl}");
+        }
+    }
+}
+
+#[test]
+fn nothing_begins_before_the_start_of_a_scroll() {
+    for rtl in [false, true] {
+        for axis in [Axis::Vertical, Axis::Horizontal, Axis::Both] {
+            for align in [Align::Start, Align::Center, Align::End, Align::Stretch] {
+                let mut arena = scroll(axis);
+                let large = block(&mut arena, 0, 200.0, 300.0);
+                let small = block(&mut arena, 0, 10.0, 20.0);
+                for id in [large, small] {
+                    arena.style_mut(id).align_self = Some(align);
+                }
+                arena.layout(0, WINDOW, rtl);
+                // The room inside is 80 by 64, after 12 and 6 of padding and border.
+                let from_start = |id| {
+                    let rect = arena.rect(id);
+                    let x = if rtl { 100.0 - rect.right() } else { rect.x };
+                    Point::new(x, rect.y)
+                };
+                assert_eq!(
+                    from_start(large),
+                    Point::new(12.0, 6.0),
+                    "{axis:?} {align:?}"
+                );
+                let left = match align {
+                    Align::Center => 0.5,
+                    Align::End => 1.0,
+                    _ => 0.0,
+                };
+                let expected = if axis == Axis::Horizontal {
+                    Point::new(212.0, 6.0 + 44.0 * left)
+                } else {
+                    Point::new(12.0 + 70.0 * left, 306.0)
+                };
+                assert_eq!(from_start(small), expected, "{axis:?} {align:?}");
+            }
         }
     }
 }

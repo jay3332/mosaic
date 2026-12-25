@@ -127,6 +127,10 @@ pub struct Node {
     pub apart: Option<f32>,
     /// See [`Tree::one_line`].
     pub one_line: Option<f32>,
+    /// See [`Tree::uses_width`].
+    pub uses_width: bool,
+    /// See [`Tree::uses_height`].
+    pub uses_height: bool,
     /// The limits of each run of the program.
     pub runs: RefCell<Vec<Size>>,
 }
@@ -243,6 +247,12 @@ impl Tree for Arena {
     }
     fn one_line(&self, id: u32) -> Option<f32> {
         self.nodes[id as usize].one_line
+    }
+    fn uses_width(&self, id: u32) -> bool {
+        self.nodes[id as usize].uses_width
+    }
+    fn uses_height(&self, id: u32) -> bool {
+        self.nodes[id as usize].uses_height
     }
     fn arrange(&self, id: u32, children: &mut Children<'_, Self>, limits: Size) -> Size {
         let node = &self.nodes[id as usize];
@@ -587,6 +597,11 @@ pub fn random_tree(seed: u64, choices: Choices) -> Arena {
         if node.kind == Some(NodeKind::Custom) && rng.chance(20) {
             node.program = Program::Whole;
         }
+    }
+    let mut rng = Rng(seed ^ 0x51_2E);
+    for node in &mut arena.nodes {
+        node.uses_width = rng.chance(6);
+        node.uses_height = rng.chance(6);
     }
     arena
 }

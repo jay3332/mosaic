@@ -171,6 +171,8 @@ fn model(tree: &Arena, window: Size, symbolic: bool) -> Model {
             _ => Content::Nothing,
         };
         let new = geometry.add(parent, kind, style(&node.style), content, Formula::TRUE);
+        let made = &mut geometry.nodes[new.0 as usize];
+        (made.uses_width, made.uses_height) = (node.uses_width, node.uses_height);
         nodes.insert(id, new);
         if !matches!(content_of(kind), Leaf::Yes) {
             stack.extend(node.children.iter().rev().map(|c| (*c, Some(new))));

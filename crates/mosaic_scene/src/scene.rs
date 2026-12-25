@@ -345,6 +345,8 @@ impl Scene {
     /// A change of the other side alone is none. For the root node of a component, once for each instance that has it
     /// as its root: their numbers are 0, 1 and so on.
     ///
+    /// What is in the node has no say in that side of it from then on, so that the size comes to rest: see [`mosaic_layout::Tree::uses_width`].
+    ///
     /// `SelfWidth` conditions inside the node are about its width then, if one uses that.
     pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
         self.watch(node, Watcher::new(width, height));
@@ -372,6 +374,7 @@ impl Scene {
         if let Some(ix) = self.nodes.find(node) {
             let width = watcher.width;
             self.nodes[ix].own().watchers.push(watcher);
+            self.mark_layout(ix, true);
             if width && !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);
