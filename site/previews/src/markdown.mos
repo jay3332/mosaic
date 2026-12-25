@@ -1,0 +1,29 @@
+//! paint 354 fit
+//! wide 612 fit
+
+import markdown.{Markdown}
+
+const plan = """
+  ## Over the pass
+
+  It is **nine hours** to the hut, with [one spring](/map/spring) on the way. Start before *six*:
+
+  1. Bridge to the old mine
+  2. Up the scree, along the red marks
+  3. Pass, at 2,310 m
+
+  | Day | Up | Hours |
+  | --- | ---: | ---: |
+  | Friday | 1,240 m | 9 |
+  | Saturday | 310 m | 4½ |
+
+  - [x] Beds reserved
+  - [ ] Copy `route.gpx` to the watch
+
+  > [!WARNING]
+  > Snow lies above 2,100 m until June.
+  """
+
+export component Preview {
+  Markdown(plan)
+}
