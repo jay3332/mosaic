@@ -253,10 +253,13 @@ A body with `=` is one expression, which must fit the result type. If the result
   table.header[Modifier][Allowed for functions of][Not together with],
   [`async`], [modules, types, traits, components, services], [`mutating`],
   [`static`], [types, `extend`s, traits], [`mutating`],
-  [`mutating`], [types, `extend`s, traits], [`async`, `static`, and `needs`],
+  [`const`], [modules, themes, types, `extend`s], [`async`, `mutating`, and `needs`],
+  [`mutating`], [types, `extend`s, traits], [`async`, `static`, `const`, and `needs`],
   [`pure`], [`extern` blocks], [`async` and `needs`],
   [`intrinsic`], [the standard library], [a body],
 )
+
+#Sec("expressions-const-calls") says what `const` does.
 
 A function has a body, except in a trait, a service or an `extern` block, and with `intrinsic`. A function without a body in a service must be given by every implementation (#sec("async-services")).
 

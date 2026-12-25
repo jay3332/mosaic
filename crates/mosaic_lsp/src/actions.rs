@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use mosaic_base::json::Json;
-use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, obj};
+use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, SourceFile, Span, obj};
 use mosaic_ir::ViewKind;
-use mosaic_syntax::ast::{Block, Call, Expr, ExprKind, ItemKind, MemberKind, StmtKind};
+use mosaic_syntax::ast::{Block, Call, Expr, ExprKind, ItemKind, MemberKind, Stmt, StmtKind};
 use mosaic_syntax::format::format_range;
 
 use crate::analysis::Analysis;
@@ -126,11 +126,13 @@ impl Actions<'_> {
     fn edit_of(&self, fix: &Fix) -> Option<Json> {
         let package = self.question.package();
         let mut files: Vec<(mosaic_base::FileId, Vec<Json>)> = Vec::new();
-        for Edit { span, text } in &fix.edits {
+        for edit in &fix.edits {
+            let span = edit.span;
             if !package.can_edit(span.file) {
                 return None;
             }
-            let edit = text_edit(self.question.project.sources().file(span.file), *span, text);
+            let file = self.question.project.sources().file(span.file);
+            let edit = text_edit(file, removed(file, edit), &edit.text);
             match files.iter_mut().find(|(file, _)| *file == span.file) {
                 Some((_, edits)) => edits.push(edit),
                 None => files.push((span.file, vec![edit])),
@@ -168,7 +170,7 @@ impl Actions<'_> {
             let file = self.question.source();
             let edits = all
                 .iter()
-                .map(|edit| text_edit(file, edit.span, &edit.text));
+                .map(|edit| text_edit(file, removed(file, edit), &edit.text));
             let edit = self.here(edits.collect());
             self.add(
                 "Fix everything that is safe to fix",
@@ -279,43 +281,18 @@ impl Actions<'_> {
     /// Puts a view into a container, or takes one away.
     fn views(&mut self, within: Span) {
         let question = self.question;
+        if let Some((count, span, kind)) = several_views(question, self.analysis, within) {
+            let what = match kind {
+                ViewKind::Flat => "views",
+                ViewKind::Thing => "things",
+            };
+            self.contain(span, kind, &format!("{count} {what}"));
+            return;
+        }
         let Some((view, call, kind)) = view_at(question, self.analysis, within) else {
             return;
         };
-        let file = self.question.source();
-        let (path, group) = GROUP;
-        let (containers, import) = match kind {
-            ViewKind::Flat => (CONTAINERS, None),
-            ViewKind::Thing => {
-                let own = question.parsed();
-                let text = question.text();
-                (
-                    &[group][..],
-                    imports::missing(own, text, path, group, question.file()),
-                )
-            }
-        };
-        let text = self.analysis.text(view.span);
-        let start = file.line_start(file.line_index(view.span.start));
-        let before = &self.question.text()[start as usize..view.span.start as usize];
-        // Only a view with nothing before it on its line can go into lines of its own.
-        let indent: String = before.chars().take_while(|c| c.is_whitespace()).collect();
-        let is_alone = before.trim().is_empty();
-        let more = self.deeper(view.span);
-        for container in containers {
-            let new = match is_alone && !more.is_empty_in(text) {
-                true => {
-                    let inside = more.shift(text, 2);
-                    format!("{container} {{\n{indent}  {inside}\n{indent}}}")
-                }
-                false => format!("{container} {{ {text} }}"),
-            };
-            let mut edits = vec![text_edit(file, view.span, &new)];
-            edits.extend(import.iter().map(|(at, line)| text_edit(file, *at, line)));
-            let edit = self.here(edits);
-            let title = format!("Put `{}` into a `{container}`", callee(call));
-            self.add(&title, "refactor.rewrite", edit, Vec::new());
-        }
+        self.contain(view.span, kind, &format!("`{}`", callee(call)));
         let Some(children) = &call.children else {
             return;
         };
@@ -329,8 +306,45 @@ impl Actions<'_> {
             let old = self.analysis.text(inside);
             let shift = i64::from(self.column(view.span)) - i64::from(self.column(first.span));
             let new = self.deeper(inside).shift(old, shift);
+            let file = self.question.source();
             let edit = self.here(vec![text_edit(file, view.span, &new)]);
             let title = format!("Take away `{}` around its children", callee(call));
+            self.add(&title, "refactor.rewrite", edit, Vec::new());
+        }
+    }
+
+    /// Offers to put a part of the source into each container for views of this kind.
+    fn contain(&mut self, views: Span, kind: ViewKind, what: &str) {
+        let question = self.question;
+        let file = question.source();
+        let (containers, import) = match kind {
+            ViewKind::Flat => (CONTAINERS, None),
+            ViewKind::Thing => {
+                let (path, group) = GROUP;
+                let (own, text) = (question.parsed(), question.text());
+                let import = imports::missing(own, text, path, group, question.file());
+                (&[GROUP.1][..], import)
+            }
+        };
+        let text = self.analysis.text(views);
+        let start = file.line_start(file.line_index(views.start));
+        let before = &self.question.text()[start as usize..views.start as usize];
+        // Only a view with nothing before it on its line can go into lines of its own.
+        let indent: String = before.chars().take_while(|c| c.is_whitespace()).collect();
+        let is_alone = before.trim().is_empty();
+        let more = self.deeper(views);
+        for container in containers {
+            let new = match is_alone && !more.is_empty_in(text) {
+                true => {
+                    let inside = more.shift(text, 2);
+                    format!("{container} {{\n{indent}  {inside}\n{indent}}}")
+                }
+                false => format!("{container} {{ {text} }}"),
+            };
+            let mut edits = vec![text_edit(file, views, &new)];
+            edits.extend(import.iter().map(|(at, line)| text_edit(file, *at, line)));
+            let edit = self.here(edits);
+            let title = format!("Put {what} into a `{container}`");
             self.add(&title, "refactor.rewrite", edit, Vec::new());
         }
     }
@@ -372,6 +386,38 @@ fn kind_in(analysis: &Analysis, block: &Block) -> Option<ViewKind> {
         parts(node, &mut |part| todo.push(part));
     }
     None
+}
+
+/// The views next to each other that are selected, if there are several: how many, where they are, and which kind they are.
+/// Whoever selects lines can have some spaces too many, or a part of the last view too few.
+fn several_views(
+    question: &Question,
+    analysis: &Analysis,
+    within: Span,
+) -> Option<(usize, Span, ViewKind)> {
+    let selected = |span: Span| span.start < within.end && within.start < span.end;
+    let mut found = None;
+    visit(&question.parsed().module, &mut |node| {
+        let Node::Block(block) = node else {
+            return;
+        };
+        let mut stmts = block.stmts.iter().filter(|stmt| selected(stmt.span));
+        let (Some(first), Some(last)) = (stmts.next(), stmts.next_back()) else {
+            return;
+        };
+        let all = || std::iter::once(first).chain(stmts.clone()).chain([last]);
+        let kind = all().find_map(|stmt| match &stmt.kind {
+            StmtKind::Expr(e) => kind_of(analysis, e),
+            _ => None,
+        });
+        let can_move = |stmt: &Stmt| matches!(stmt.kind, StmtKind::Expr(_) | StmtKind::For { .. });
+        if all().all(can_move)
+            && let Some(kind) = kind
+        {
+            found = Some((all().count(), first.span.to(last.span), kind));
+        }
+    });
+    found
 }
 
 /// The innermost view whose name is at a place, or that is selected.
@@ -452,6 +498,20 @@ impl Lines {
             }
         }
         out
+    }
+}
+
+/// The place of an edit. If it takes out what is on some lines with the line break, the spaces before that go too, because they
+/// would come before the next line.
+fn removed(file: &SourceFile, edit: &Edit) -> Span {
+    let span = edit.span;
+    let before = &file.text[..span.start as usize];
+    let start = before.trim_end_matches([' ', '\t']).len();
+    let is_line = file.text[..span.end as usize].ends_with('\n') && !span.is_empty();
+    let is_whole = is_line && !before[..start].ends_with(|c| c != '\n');
+    match edit.text.is_empty() && is_whole {
+        true => Span::new(span.file, start as u32, span.end),
+        false => span,
     }
 }
 

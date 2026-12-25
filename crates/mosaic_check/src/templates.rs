@@ -393,7 +393,7 @@ impl<'a> Checker<'a> {
         if all.is_nothing() {
             diagnostic = match self.with_import_of_used(diagnostic, name.name, module) {
                 Ok(done) => return self.report(done),
-                Err(diagnostic) => diagnostic,
+                Err(diagnostic) => *diagnostic,
             };
         }
         let infos = &self.templates.infos;

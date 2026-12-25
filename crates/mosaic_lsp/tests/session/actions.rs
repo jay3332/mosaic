@@ -58,6 +58,20 @@ fn mistakes_can_be_fixed() {
 }
 
 #[test]
+fn removed_lines_leave_nothing() {
+    let mut session = Session::new(
+        "component A {\n  consume clock\n  consume router\n  state name = \"\"\n  Text(name)\n}\n",
+    );
+    assert_eq!(session.codes(), ["needs.unused", "needs.unused"]);
+    let found = actions(&mut session, "clo‸ck", Some("quickfix"));
+    let wanted = "component A {\n  consume router\n  state name = \"\"\n  Text(name)\n}\n";
+    assert_eq!(found[0].1, wanted);
+    let found = actions(&mut session, "clo‸ck", Some("source.fixAll"));
+    let wanted = "component A {\n  state name = \"\"\n  Text(name)\n}\n";
+    assert_eq!(found[0].1, wanted);
+}
+
+#[test]
 fn missing_imports_are_a_fix() {
     let mut session = Session::with(&[
         ("a.mos", "export func size() -> int = 1\n"),
@@ -138,6 +152,41 @@ fn types_can_be_written_down() {
     let new = found[0].1.clone();
     session.replace(&new);
     assert_eq!(actions(&mut session, "let mo‸st", Some("refactor")), []);
+}
+
+#[test]
+fn several_views_get_a_container() {
+    let start = "component A {\n  state on = true\n  Column {\n    Text(\"one\")\n    if on { Text(\"two\") }\n    Text(\"three\")\n  }\n}\n";
+    let mut session = Session::new(start);
+    // Whole lines, as people select them.
+    for part in [
+        "    Text(\"one\")\n    if on { Text(\"two\") }\n",
+        "ext(\"one\")\n    if",
+    ] {
+        let found = actions(&mut session, part, Some("refactor"));
+        let titles: Vec<&str> = found.iter().map(|(title, _)| title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Put 2 views into a `Row`",
+                "Put 2 views into a `Column`",
+                "Put 2 views into a `Box`"
+            ]
+        );
+        assert!(
+            found[0].1.contains(
+                "  Column {\n    Row {\n      Text(\"one\")\n      if on { Text(\"two\") }\n    }\n    Text(\"three\")\n"
+            ),
+            "{}",
+            found[0].1
+        );
+    }
+    // Statements of a function aren't views.
+    session.replace("func f() {\n  g()\n  g()\n}\nfunc g() {}\n");
+    assert_eq!(
+        actions(&mut session, "  g()\n  g()\n", Some("refactor")),
+        []
+    );
 }
 
 #[test]

@@ -1,4 +1,4 @@
-// Chapter 3: a constant of a module is written `const`. That is said about its first word, and not that a statement stands where only
+// Chapter 3: a constant of a module is written `const`. That is said about its first word (any code of the syntax is right), and not that a statement stands where only
 // declarations can.
 
 let alpha = 1

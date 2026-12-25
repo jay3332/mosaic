@@ -32,6 +32,16 @@ fn compare(program: &Rc<Program>, funcs: &[FuncId], describe: impl Fn(usize) -> 
                 describe(0).lines().next().unwrap_or_default()
             )
         });
+        for (r, (i, f, x)) in ran.iter().zip(&finished) {
+            eprintln!(
+                "DBG {i} {} {:?} {:?} | {:?} {:?}",
+                program.funcs[*f].name,
+                r.printed.first(),
+                format!("{:?}", r.end).chars().take(60).collect::<String>(),
+                x.printed.first(),
+                format!("{:?}", x.end).chars().take(60).collect::<String>()
+            );
+        }
         let wrong = ran
             .into_iter()
             .map(Ran::comparable)
