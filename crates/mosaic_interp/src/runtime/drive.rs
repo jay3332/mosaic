@@ -263,7 +263,9 @@ impl Runtime {
     /// What is on the screen as text: see [`Scene::dump`]. Components have their names.
     pub fn tree_of(&self, window: u32) -> String {
         let lines = self.lines_of(window, &mut |comps| {
-            let names = comps.iter().map(|comp| self.program.comps[*comp].name.as_str());
+            let names = comps
+                .iter()
+                .map(|comp| self.program.comps[*comp].name.as_str());
             let names: Vec<_> = names.collect();
             (!names.is_empty()).then(|| Called {
                 name: mosaic_scene::Str::new(&names.join(" ")),
