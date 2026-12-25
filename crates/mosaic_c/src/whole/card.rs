@@ -4,8 +4,8 @@
 //! function for each pixel is a hundred times as fast, and a blur over a whole window several times.
 
 use mosaic_base::Span;
-use mosaic_ir::card::CardUse;
 use mosaic_ir::Program;
+use mosaic_ir::card::CardUse;
 
 use crate::context::{Options, Renderer};
 use crate::target::System;
