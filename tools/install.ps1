@@ -2,7 +2,8 @@
 #
 #   irm https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.ps1 | iex
 #
-# It writes one file, `%LOCALAPPDATA%\Programs\mosaic\mosaic.exe`, and adds this folder to the `Path` of the user. It needs no administrator.
+# It writes the command, `%LOCALAPPDATA%\Programs\mosaic\mosaic.exe`, with what it links native programs with in `lib` beside it, and adds this
+# folder to the `Path` of the user. It needs no administrator.
 #
 #   $env:MOSAIC_BIN = "folder"    another folder for the command, which isn't added to `Path`
 #   $env:MOSAIC_FROM = "place"    an address or a folder with the archives and SHA256SUMS, instead of the newest release
@@ -66,6 +67,11 @@
             throw
         }
         if ($before) { Remove-Item $old -ErrorAction SilentlyContinue }
+        # Those of another version don't fit.
+        $library = Join-Path $bin 'lib\mosaic'
+        if (Test-Path $library) { Remove-Item $library -Recurse -Force }
+        New-Item -ItemType Directory (Join-Path $bin 'lib') -Force | Out-Null
+        Copy-Item (Join-Path $work 'out\lib\mosaic') $library -Recurse
         if ($before) { Write-Host "Replaced $before with $now in $command" } else { Write-Host "Installed $now as $command" }
     } finally {
         Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue

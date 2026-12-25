@@ -4,6 +4,8 @@
 #![cfg(target_os = "macos")]
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
 use std::ffi::c_void;
 use std::fmt::Write;
@@ -12,6 +14,7 @@ use std::ptr::NonNull;
 use common::pictures::{HEIGHT, Picture, WIDTH, pictures};
 use common::random::{random_cases, seeds};
 use common::{Case, Judge};
+use left_out::left_out;
 use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 use objc2::rc::Retained;
@@ -53,7 +56,7 @@ fn buffer(device: &Device, words: &[u32]) -> Retained<ProtocolObject<dyn MTLBuff
 /// Runs all cases and compares them. With `fast`, the compiler may change arithmetic, but not that of integers.
 fn compare(program: &Program, cases: &[Case], fast: bool) -> Option<Judge> {
     let Some(device) = device() else {
-        println!("there is no graphics card");
+        left_out("there is no graphics card");
         return None;
     };
     let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
@@ -178,7 +181,7 @@ struct Numbers{float4 target;float4 u[16];float4 place(float2 p)constant{return 
 #[test]
 fn functions_paint_rectangles() {
     let Some(device) = device() else {
-        println!("there is no graphics card");
+        left_out("there is no graphics card");
         return;
     };
     for picture in pictures() {

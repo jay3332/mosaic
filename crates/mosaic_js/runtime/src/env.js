@@ -98,6 +98,8 @@ export const setDark = dark => {
 // values of the theme that code reads, for example `_dark` for `look.dark`.
 /** The argument `theme` of a view, for its styles and those of everything inside. `undefined` for none. */
 export const setTheme = (el, theme) => { theme ? el.dataset.theme = theme._name : delete el.dataset.theme };
+/** The argument `direction` of a view: the number of the case, or `undefined` for that of what is around it. */
+export const setDirection = (el, way) => { way === undefined ? el.removeAttribute('dir') : el.dir = way ? 'rtl' : 'ltr' };
 /** The theme where no view around has that argument, for code: a context that follows the device. */
 export const ownTheme = { _v: undefined, _subs: undefined, _of: undefined };
 /** Before a program that reads values of its theme is made. */

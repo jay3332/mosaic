@@ -1,5 +1,5 @@
 // About where things are in the small DOM. There are no fonts and nothing is laid out exactly: a letter is 8 px wide, and rows, columns, boxes and grids place their
-// children with gaps, padding, alignment and shares, from left to right. That is enough to know what is above, beside or inside of something, which part of a list can be
+// children with gaps, padding, alignment and shares. That is enough to know what is above, beside or inside of something, which part of a list can be
 // seen, and about how large something is. Tests that ask for exact places need a browser.
 import { state } from './nodes.js';
 import { valuesOf } from './styles.js';
@@ -14,8 +14,21 @@ export const boxOf = el => {
     const { body, documentElement } = state.window.document;
     boxes.set(documentElement, { x: 0, y: 0, w: width, h: height, inside: [width, height] });
     place(body, 0, 0, width, height);
+    turnAround(documentElement, 0);
   }
   return boxes.get(el) || { x: 0, y: 0, w: 0, h: 0, inside: [0, 0] };
+};
+
+/** Everything was placed from left to right. What is in an element that goes from right to left is on its other side. `was`: where the element was before. */
+const turnAround = (el, was) => {
+  const own = boxes.get(el), isTurned = el.closest('[dir]')?.dir === 'rtl';
+  for (const c of el.children) {
+    const box = boxes.get(c);
+    if (!box) continue;
+    const { x } = box, v = valuesOf(c);
+    if (v.position !== 'fixed') box.x = own.x + (isTurned && !v.left ? own.w - (x - was) - box.w : x - was);
+    turnAround(c, x);
+  }
 };
 
 const read = new Map;

@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     warning(
         "asset.font",
         "The font may be missing",
-        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the package, or use one that is always there, such as `system`.",
+        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the folder `fonts` beside `mosaic.toml`, or use one that is always there, such as `system`.",
         r#"
 theme Office {
   font { title = Font(family: "Garamont", size: 28px, line: 34px) }
