@@ -13,6 +13,8 @@ ALIGN = {"Start": ("start", "top"), "TopStart": ("start", "top"), "Top": ("middl
          "Center": ("middle", "middle"), "BottomStart": ("start", "bottom"), "Bottom": ("middle", "bottom"),
          "End": ("end", "bottom"), "BottomEnd": ("end", "bottom"), "Stretch": ("stretched", "stretched"),
          "Baseline": ("start", "baseline")}
+# In a `Grid`, these are only about the height.
+UPRIGHT_ONLY = ("Start", "Center", "End", "Baseline", "Stretch")
 SLACK = 1 / 64
 
 class View:
@@ -67,8 +69,8 @@ def high(v, w):
 def fills_sideways(v):
     if v.uses_width: return True
     if v.kind == "Grid":
-        t, a = v.d["columns"]
-        return t in ("count", "fit") or not a or any(e[0] == "fr" for e in a)
+        t, a, *_ = v.d["columns"]
+        return t != "list" or not a or any(e[0] == "fr" for e in a)
     if v.kind == "Box" and others(v, 0): return False
     if v.kind in ("Row", "Column", "Box", "Flow", "Layer") or (v.kind == "Scroll" and v.axis == "v"):
         for c in v.children:
@@ -180,12 +182,14 @@ def cell_least(c, X, b):
     return b
 
 def bends(c, p): return asks(c, main_axis(p))[1][0] in ("auto", "hug", "fr")
+def passes_height_on(v):
+    return v.kind in ("Row", "Column", "Box", "Layer", "Scroll") or (v.kind == "Grid" and any(e[0] == "fr" for e in v.d["rows"]))
 def holds_scroll(v):
     if v.uses_height or v.kind == "Scroll" and v.axis in ("v", "b"): return True
-    return v.kind in ("Row", "Column", "Box", "Layer", "Scroll") and any(holds_scroll(c) and bends(c, v) for c in v.children)
+    return passes_height_on(v) and any(holds_scroll(c) and bends(c, v) for c in v.children)
 def cut_short(v):
     if holds_scroll(v) or clips(v) or v.d["one_line"] is not None: return True
-    if v.kind in ("Row", "Column", "Box", "Layer", "Scroll"):
+    if passes_height_on(v):
         return any(cut_short(c) and bends(c, v) and (main_axis(v) == "v" or upright(c, v) == "stretched") for c in v.children)
     return False
 
@@ -229,7 +233,9 @@ def line_item(c, S, scroll):
     b = X[1] if t == "px" else X[1] * S if t == "%" else 0 if t == "fr" else n
     return dict(b=b, e=c.frame_x, m=m, M=M, g=X[1] if t == "fr" else 0, shrinks=t not in ("px", "%") and not scroll)
 
-def side(c, p): return ALIGN[c.align_self or p.align][0]
+def side(c, p):
+    align = c.align_self or p.align
+    return "stretched" if p.kind == "Grid" and align in UPRIGHT_ONLY else ALIGN[align][0]
 def width_alone(c, S, stretched, main):
     X, Y, covers = asks(c, main)
     n, l = NL(c, X, Y, covers, main)
@@ -306,8 +312,7 @@ def natural_height(v):
         told = others(v, 1)
         return max((c.limit_y(0) if told and asks(c, "cell")[1][0] == "fr" else own(c) for c in cs), default=0)
     if k == "Grid":
-        rows = grid_rows(v)
-        return sum(rows) + v.line_gap * max(0, len(rows) - 1)
+        return grid_rows(v, None)[1]
     if k == "Custom":
         h = run(v, S, 1e9)[1]
         v.unbounded = h >= 5e8
@@ -422,9 +427,10 @@ def arrange(v, h, given):
     elif k == "Box":
         for c in cs: cell(c, v, (0, 0, W, S), 0, put)
     elif k == "Grid":
-        rows = grid_rows(v)
-        free = S - sum(rows) - v.line_gap * max(0, len(rows) - 1)
-        if free > 0 and v.align == "Stretch": rows = [r + free / len(rows) for r in rows]
+        rows, _ = grid_rows(v, S)
+        free, more = S - all_of(rows, v.line_gap), range(len(v.d["rows"]), len(rows))
+        if free > 0 and v.align == "Stretch":
+            for r in more: rows[r] += free / len(more)
         cols = v.cols_sizes
         for c in cs:
             at = (sum(cols[:c.col]) + v.gap * c.col, sum(rows[:c.row]) + v.line_gap * c.row,
@@ -441,19 +447,21 @@ def cell(c, p, at, move, put):
     if Y[0] == "%": ch, g = c.limit_y(Y[1] * at[3]), True
     elif place == "stretched": ch, g = c.limit_y(at[3]), True
     else: ch, g = own(c), given_by_itself(c)
-    a, b = ALIGN[c.align_self or p.align]
-    if (c.align_self or p.align) in ("Start", "End"): b = "middle"
+    a, b = side(c, p), ALIGN[c.align_self or p.align][1]
+    if p.kind == "Box" and (c.align_self or p.align) in ("Start", "End"): b = "middle"
     x = {"middle": (at[2] - c.w) / 2, "end": at[2] - c.w}.get(a, 0)
     y = 0 if place == "stretched" and Y[0] == "auto" else {"middle": (at[3] - ch) / 2, "bottom": at[3] - ch}.get(b, 0)
     put(c, at[0] + x, at[1] + y + move, ch, g)
 
 # Grid
 def span(sizes, first, count, gap): return sum(sizes[first:first + count]) + gap * (count - 1)
+def all_of(sizes, gap): return sum(sizes) + gap * max(0, len(sizes) - 1)
+def fits(v): return v.d["columns"][0] in ("fit", "fill")
 def fill_cells(v, k):
     taken, row, col = set(), 0, 0
     for c in v.children:
-        s = max(1, c.d["column_span"])
-        s = (k if s > 1 else 1) if v.d["columns"][0] == "fit" else min(s, k)
+        s = k if c.d["column_span"] == "all" else max(1, c.d["column_span"])
+        s = (k if s > 1 else 1) if fits(v) else min(s, k)
         r = max(1, c.d["row_span"])
         while True:
             if k - col < s: row, col = row + 1, 0; continue
@@ -480,45 +488,47 @@ def widen(sizes, hugs, needs, gap):
             for t in range(len(sizes)): sizes[t] += extra[t]
         for f, n, _ in group:
             for t in range(f, f + n): settled[t] = True
+def size_tracks(tracks, needs, gap, S):
+    """The size of each track, and that of all of them for the content alone. Without S, those with a weight are 0."""
+    sizes = [e[1] if e[0] == "px" else 0 for e in tracks]
+    hugs = [e[0] not in ("px", "fr") for e in tracks]
+    weights = [e[1] if e[0] == "fr" else 0 for e in tracks]
+    def weighs(first, count): return any(e[0] == "fr" for e in tracks[first:first + count])
+    widen(sizes, hugs, [x for x in needs if not weighs(x[0], x[1])], gap)
+    W = sum(weights)
+    u = max([0] + [(x[2][2] - span(sizes, x[0], x[1], gap)) / max(sum(weights[x[0]:x[0] + x[1]]), 1) for x in needs if weighs(x[0], x[1])])
+    content = all_of(sizes, gap) + u * W
+    if S is not None:
+        f = max(0, S - all_of(sizes, gap))
+        sizes = [f * w / max(W, 1) if e[0] == "fr" else s for s, w, e in zip(sizes, weights, tracks)]
+    return sizes, content
 def grid_columns(v, S):
-    t, a = v.d["columns"]
+    t, a, *most = v.d["columns"]
     if t == "count": tracks = [["fr", 1]] * max(a, 1)
-    elif t == "fit":
+    elif t == "list": tracks = a or [["fr", 1]]
+    else:
         k = 1
         if S is not None:
             m = min(max(a, 1), max(S, 1))
             k = max(1, math.floor((S + v.gap + SLACK) / (m + v.gap)))
+            if most[0] > 0: k = min(k, most[0])
         tracks = [["fr", 1]] * k
-    else: tracks = a or [["fr", 1]]
     fill_cells(v, len(tracks))
-    sizes = [e[1] if e[0] == "px" else 0 for e in tracks]
-    hugs = [e[0] not in ("px", "fr") for e in tracks]
-    weights = [e[1] if e[0] == "fr" else 0 for e in tracks]
+    if t == "fill": tracks = tracks[:max((c.col + c.cols for c in v.children), default=1)]
     needs = []
     for c in v.children:
-        if any(weights[c.col:c.col + c.cols]): continue
         X = asks(c, "cell")[0]
         n, l = counts(c, v)
         needs.append((c.col, c.cols, (l if X[0] == "px" else max(c.min_width or 0, c.frame_x), l, n)))
-    widen(sizes, hugs, needs, v.gap)
-    if S is not None:
-        f = max(0, S - sum(sizes) - v.gap * (len(sizes) - 1))
-        W = sum(weights)
-        sizes = [f * w / max(W, 1) if w else s for s, w in zip(sizes, weights)]
-    return sizes, weights
+    return size_tracks(tracks, needs, v.gap, S)
 def grid_content(v):
-    sizes, weights = grid_columns(v, None)
-    G = sum(sizes) + v.gap * (len(sizes) - 1)
-    u, L = 0, G
-    for c in v.children:
-        Wc = sum(weights[c.col:c.col + c.cols])
-        if Wc > 0:
-            n, l = counts(c, v)
-            u = max(u, (n - span(sizes, c.col, c.cols, v.gap)) / max(Wc, 1))
-            if v.d["columns"][0] == "fit": L = max(L, cell_least(c, asks(c, "cell")[0], l))
-    return G + u * sum(weights), L
-def grid_rows(v):
+    sizes, content = grid_columns(v, None)
+    L = all_of(sizes, v.gap)
+    if fits(v): L = max([L] + [cell_least(c, asks(c, "cell")[0], counts(c, v)[1]) for c in v.children])
+    return content, L
+def grid_rows(v, S):
     n = max((c.row + c.rows for c in v.children), default=0)
+    tracks = v.d["rows"] + [["hug"]] * (n - len(v.d["rows"]))
     base = {c: own_baseline(c) for c in v.children if upright(c, v) == "baseline"}
     v.moves = {c: max(b for d, b in base.items() if d.row == c.row) - base[c] if c in base else 0 for c in v.children}
     needs = []
@@ -526,9 +536,7 @@ def grid_rows(v):
         Y = asks(c, "cell")[1]
         a = own(c) + v.moves[c]
         needs.append((c.row, c.rows, (a if Y[0] == "px" else max(c.min_height or 0, c.frame_y) + v.moves[c], a, a)))
-    sizes = [0] * n
-    widen(sizes, [True] * n, needs, v.line_gap)
-    return sizes
+    return size_tracks(tracks, needs, v.line_gap, S)
 
 # Programs
 def run(v, W, S):

@@ -200,7 +200,9 @@ impl Platform for Shared {
 
     fn store(&mut self, _: &str, _: Option<&Str>) {}
 
-    fn copy_text(&mut self, _: &str) {}
+    fn copy_text(&mut self, _: &str) -> bool {
+        true
+    }
 
     fn name(&self) -> &str {
         "linux"

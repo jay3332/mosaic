@@ -73,7 +73,7 @@ fn ten_thousand_deep_with_every_kind() {
         LayoutStyle {
             fill: (i % 3) as f32,
             columns: match i % 4 {
-                0 => Tracks::Fit(10.0),
+                0 => common::fit(10.0),
                 1 => Tracks::List([Extent::Hug, Extent::Fill(1.0)].into()),
                 _ => Tracks::Count(1),
             },
@@ -201,6 +201,7 @@ fn numbers_that_make_no_sense() {
             nodes: 30,
             programs: true,
             layers: true,
+            grids: false,
         };
         let mut arena = random_tree_by_size(seed, choices);
         let mut rng = Rng(seed);
@@ -230,11 +231,18 @@ fn numbers_that_make_no_sense() {
                     10 => style.gap = v,
                     11 => style.line_gap = v,
                     12 => {
+                        let ends = [0, 1, 3, u16::MAX];
                         style.columns = match rng.below(3) {
-                            0 => Tracks::Fit(v),
-                            1 => Tracks::Count(rng.pick(&[0, 1, 3, u16::MAX])),
+                            0 => Tracks::Fit {
+                                least: v,
+                                most: rng.pick(&ends),
+                                fills: rng.chance(50),
+                            },
+                            1 => Tracks::Count(rng.pick(&ends)),
                             _ => Tracks::List([extent, Extent::Px(v)].into()),
-                        }
+                        };
+                        let rows = [extent, Extent::Px(v)];
+                        style.rows = rng.chance(50).then(|| rows.to_vec().into());
                     }
                     _ => {
                         node.picture = Size::new(v, rng.pick(&odd));

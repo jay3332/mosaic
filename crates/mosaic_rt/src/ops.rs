@@ -41,6 +41,23 @@ pub(crate) struct Answered {
     /// In lower case, each once.
     pub headers: Vec<(String, String)>,
     pub body: String,
+    /// The address that answered.
+    pub url: String,
+    /// Whether the program asked for redirects themselves, and not for what is behind them.
+    pub takes_redirects: bool,
+}
+
+impl Answered {
+    /// Whether the program gets it as an answer, and not as the error of a server that refuses.
+    fn is_ok(&self) -> bool {
+        let has_place = || self.headers.iter().any(|(name, _)| name == "location");
+        let is_redirect = match self.status {
+            301 | 302 | 303 | 307 | 308 => has_place(),
+            // A browser tells a page only that there is one.
+            status => status == 0,
+        };
+        (200..300).contains(&self.status) || self.takes_redirects && is_redirect
+    }
 }
 
 /// Why there is no answer.
@@ -80,6 +97,8 @@ pub(crate) enum Arrival {
     Called(Ticket, crate::foreign::Block),
     /// A picture was decoded, or can't be.
     Picture(u32, crate::images::Made),
+    /// Values can't be stored any more, or can be again.
+    StorageProblem,
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
     Drop(
@@ -371,7 +390,7 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
     };
     match result {
         // The error of the standard library for a server that refuses.
-        Ok(answer) if !(200..300).contains(&answer.status) => {
+        Ok(answer) if !answer.is_ok() => {
             let status = abi::Status {
                 code: answer.status,
                 body: give_new(&answer.body),
@@ -385,6 +404,7 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
                     status: answer.status,
                     headers: crate::core::give_dict(&answer.headers),
                     body: give_new(&answer.body),
+                    url: give_new(&answer.url),
                 },
             },
         },

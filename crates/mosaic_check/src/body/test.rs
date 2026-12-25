@@ -32,7 +32,13 @@ pub(crate) const SETTINGS: [&str; 6] = [
 ];
 
 /// Services that have another implementation in tests.
-const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock()"), ("random", "TestRandom()")];
+const STAND_INS: [(&str, &str); 5] = [
+    ("clipboard", "TestClipboard()"),
+    ("clock", "TestClock()"),
+    ("notifications", "TestNotifications()"),
+    ("random", "TestRandom()"),
+    ("storage", "TestStorage()"),
+];
 
 /// What a test has given to itself: values of contexts, which its code sees too.
 pub(super) type InTest = Arc<[(ContextId, Code)]>;

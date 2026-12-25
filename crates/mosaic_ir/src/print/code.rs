@@ -407,6 +407,13 @@ impl<'a> Printer<'a> {
             Const::Str(s) => put!(self, "{:?}", s.as_str()),
             Const::Color(c) => put!(self, "#{c:08x}"),
             Const::Void => self.out.push_str("()"),
+            Const::Bytes(bytes) => {
+                self.out.push_str("bytes(");
+                for byte in &**bytes {
+                    put!(self, "{byte:02x}");
+                }
+                self.out.push(')');
+            }
         }
     }
 

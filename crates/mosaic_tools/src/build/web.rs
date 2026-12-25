@@ -71,10 +71,13 @@ pub fn page(
         Ok(program) => program,
         Err(found) => return Ok(Err(vec![*found])),
     };
-    let how = if options.develop {
-        OptOptions::default()
-    } else {
-        OptOptions::release(optimize)
+    let how = OptOptions {
+        address_of: Some(mosaic_js::asset_address),
+        ..if options.develop {
+            OptOptions::default()
+        } else {
+            OptOptions::release(optimize)
+        }
     };
     let program = opt(program, &how);
     let wanted = mosaic_js::Options {

@@ -587,6 +587,94 @@ component A {
   }
 }
 
+## columns, rows, and views that cover them
+component A {
+  property count: int
+  property few: List<Extent>
+  Grid(columns: .fill(min: 200px, most: count), rows: [.hug, 1fr, 40px]) {
+    Text("a", column_span: .all)
+    Text("b", column_span: count)
+    Text("c", column_span: if count > 2 { .all } else { 1 })
+    Grid(columns: 2, rows: few, when hovered { set rows = [1fr] }) { "a" }
+    Grid(columns: .fit(min: 200px, most: 3), rows: if count > 2 { few } else { [] }) { "a" }
+  }
+}
+
+## how many columns a view covers where nobody knows how many there are
+const two = 2
+component Card {
+  property wide: bool = false
+  Text("$wide")
+}
+component A {
+  property count: int
+  property narrow: bool
+  property span: ColumnSpan
+  Column {
+    Grid(columns: .fit(min: 200px)) {
+      Text("a", column_span: 2)
+      Text("b", column_span: .count(3))
+      Text("c", column_span: 1)
+      Text("d", column_span: .all)
+      Text("e", column_span: count)
+      Text("f", column_span: span)
+      if narrow { Card(column_span: 2) } else { Card() }
+      for i in 0..<count { Card(column_span: if i == 0 { .count(2) } else { 1 }) }
+      Card(when narrow { set column_span = 2 })
+      Card(column_span: two)
+      Column { Text("inside", column_span: 2) }
+    }
+    Grid(columns: if narrow { .fill(min: 100px) } else { .fit(min: 200px) }) { Card(column_span: 2) }
+    Grid(columns: if narrow { .fill(min: 100px) } else { 4 }) { Card(column_span: 2) }
+    Grid(columns: .fit(min: 100px), when narrow { set columns = 4 }) { Card(column_span: 2) }
+    Grid(columns: 4) { Card(column_span: 2) }
+  }
+}
+>> layout.column_span 12:30 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 12:30 `2` -> `.all`
+>> layout.column_span 13:30 `.count(3)`: nobody knows whether the `Grid` around this has 3 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 13:30 `.count(3)` -> `.all`
+>> layout.column_span 18:37 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 18:37 `2` -> `.all`
+>> layout.column_span 19:58 `.count(2)`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 19:58 `.count(2)` -> `.all`
+>> layout.column_span 20:44 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 20:44 `2` -> `.all`
+>> layout.column_span 21:25 `two`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fit`, there are as many columns as fit, and a view covers one of them or `.all`
+>> layout.column_span 24:98 `2`: nobody knows whether the `Grid` around this has 2 columns
+>>   note: with `.fill`, there are as many columns as fit, and a view covers one of them or `.all`
+>>   fix (likely): cover the whole line: 24:98 `2` -> `.all`
+
+## columns, rows and spans that aren't
+component A {
+  Grid(columns: .fit, rows: 3) {
+    Text("a", column_span: .every)
+    Text("a", column_span: "all")
+    Text("a", row_span: .all)
+    Grid(columns: .fit(most: 3), rows: .fit(min: 20px)) { "a" }
+  }
+}
+>> name.not_a_value 2:17 `.fit`: the case `fit` of `Tracks` has a payload, so it needs one here
+>>   style.mos `min`: declared here
+>>   note: it takes `min: px`, `most: int`
+>> type.mismatch 2:29 `3`: this is an `int`, and a `List<Extent>` is expected
+>> type.unknown_implied 3:29 `every`: `ColumnSpan` has nothing named `.every`
+>>   note: it has `.all` and `.count`
+>> type.mismatch 4:28 `"all"`: this is a `string`, and a `ColumnSpan` is expected
+>>   fix (certain): use `.all`: 4:28 `"all"` -> `.all`
+>> type.unknown_implied 5:26 `all`: `int` has nothing named `.all`
+>>   note: it has `.from`, `.from_float`, `.greatest`, `.least`, `.parse` and `.zero`
+>> call.arguments 6:31 `)`: `fit` also needs `min: px`
+>>   style.mos `min`: declared here
+>> type.unknown_implied 6:41 `fit`: `List<Extent>` has nothing named `.fit`
+>>   note: it has `.filled`
+
 ## a mistake in a constant, found by way of a token
 export theme Thin { edge { thin = width } }
 component A { Column(pad: edge.thin) { "a" } }

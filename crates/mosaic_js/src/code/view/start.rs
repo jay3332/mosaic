@@ -4,7 +4,7 @@
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::locale::Directions;
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
+use mosaic_ir::{CompId, Const, Expr, ExprKind, FuncBody, FuncId, Program, TyId};
 use mosaic_locale::Locale;
 
 use super::events::Listener;
@@ -19,12 +19,24 @@ use crate::runtime::Part as Of;
 /// The pages of a program: what is the same in all of them.
 #[derive(Clone, Debug)]
 pub struct Page {
-    /// The HTML before the styles and the script.
+    /// The HTML before the title.
+    pub start: String,
+    /// The title without what components say.
+    pub title: String,
+    /// The HTML between the title and the script.
     pub head: String,
     /// The start of the body, behind the script.
     pub body: String,
     /// The style sheet.
     pub css: String,
+}
+
+impl Page {
+    /// The HTML before the script. A place can have a title of its own.
+    pub fn before_script(&self, title: Option<&str>) -> String {
+        let title = super::html::escaped(title.unwrap_or(&self.title), false);
+        format!("{}<title>{title}</title>{}", self.start, self.head)
+    }
 }
 
 impl<'p> Gen<'p> {
@@ -77,6 +89,11 @@ impl<'p> Gen<'p> {
         if !home.is_empty() && (self.runtime.parts.has(Of::LINK) || self.has_places()) {
             let path = self.of_runtime("site").member("_path");
             start.push(Stmt::expr(js::Expr::assign(path, js::Expr::str(&home))));
+        }
+        if self.runtime.parts.has(Of::TITLE) {
+            let own = self.of_runtime("titles").member("_own");
+            let title = js::Expr::str(&self.own_title());
+            start.push(Stmt::expr(js::Expr::assign(own, title)));
         }
         // Services of the app are there for all of its windows.
         let program = self.program;
@@ -188,14 +205,25 @@ impl<'p> Gen<'p> {
         out
     }
 
+    /// The title of the page when no component says one: that of the window, or of the app.
+    fn own_title(&self) -> String {
+        let Some(app) = &self.program.app else {
+            return String::new();
+        };
+        let args = app.windows.first().map_or(&[][..], |window| &window.args);
+        let own = args.iter().find(|(name, _)| name.as_str() == "title");
+        match own.map(|(_, title)| &title.kind) {
+            Some(ExprKind::Const(Const::Str(title))) => title.to_string(),
+            _ if app.title.is_empty() => app.name.to_string(),
+            _ => app.title.to_string(),
+        }
+    }
+
     /// The page, when everything has been generated.
     pub fn page(&mut self) -> Page {
         let plan = self.plan();
         let app = self.program.app.as_ref();
-        let title = app.map_or("", |app| match &*app.title {
-            "" => app.name.as_str(),
-            title => title,
-        });
+        let title = self.own_title();
         let base = &*self.options.base_path;
         let language = own_language(self.program);
         // The runtime changes it for another language of the program.
@@ -203,24 +231,24 @@ impl<'p> Gen<'p> {
             true => " dir=rtl",
             false => "",
         };
-        let mut html = format!(
+        let mut start = format!(
             "<!doctype html><html lang={language}{direction}><meta charset=utf-8><meta name=viewport content=\"width=device-width\">",
         );
         // Pages for places are deeper than the files.
         if self.has_places() {
-            html.push_str("<base");
-            super::html::attribute(&mut html, "href", base);
-            html.push('>');
+            start.push_str("<base");
+            super::html::attribute(&mut start, "href", base);
+            start.push('>');
         }
-        html.push_str("<title>");
-        html.push_str(&super::html::escaped(title, false));
-        html.push_str("</title>");
+        let mut html = String::new();
         if let Some(icon) = app.and_then(|app| app.icon.as_ref()) {
             html.push_str("<link rel=icon");
             super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
             html.push('>');
         }
         Page {
+            start,
+            title,
             head: html,
             body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),
             css: plan.sheet.clone(),

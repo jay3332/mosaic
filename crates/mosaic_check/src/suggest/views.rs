@@ -527,6 +527,7 @@ pub(super) const ARGUMENTS: &[Foreign] = &[
     near("horizontal", "axis: .horizontal", ""),
     near("vertical", "axis: .vertical", ""),
     like("gridTemplateColumns", "columns"),
+    like("gridTemplateRows", "rows"),
     same("crossAxisCount", "columns"),
     same("numColumns", "columns"),
     same("cols", "columns"),

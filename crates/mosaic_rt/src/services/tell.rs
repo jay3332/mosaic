@@ -1,4 +1,4 @@
-//! Messages of the system: `notifications.show`. For another thread, because services of the system may take a while.
+//! Messages of the system: `notifications.ask` and `notifications.show`. For another thread, because services of the system may take a while.
 
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 #[path = "tell/bus.rs"]
@@ -24,6 +24,15 @@ pub(crate) fn share(ticket: crate::ops::Ticket, title: &str, text: &str, url: &s
         let _ = (ticket, title, text, url);
         false
     }
+}
+
+/// Asks the user whether messages may be shown, where the system wants that.
+#[cfg_attr(not(any(feature = "desktop", feature = "terminal")), allow(dead_code))]
+pub(crate) fn ask() -> bool {
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    return system::ask();
+    #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+    true
 }
 
 /// Shows a message of a program in a terminal. False if nobody will see it. Windows have `Shell::show_notification`.

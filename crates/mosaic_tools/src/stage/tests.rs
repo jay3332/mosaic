@@ -5,6 +5,7 @@ use mosaic_syntax::ast::ItemKind;
 
 use super::*;
 use crate::style::Style;
+use crate::testing::TestFolder;
 
 /// A program of one file or several, each beginning with `# path`.
 fn workspace(files: &[(&str, &str)]) -> Workspace {
@@ -208,6 +209,56 @@ fn errors_elsewhere_do_not_matter() {
         files[2],
     ]);
     assert!(open_one(&small, "UsesBad", &[]).notes().left_out.is_empty());
+}
+
+/// What is wrong in `dishes.json` is wrong with the module that reads it, and with those that import this one.
+#[test]
+fn errors_in_files_with_data_belong_to_who_reads_them() {
+    let folder = TestFolder::package("export component Good { Text(\"good\") }\n");
+    folder.write(
+        "src/dishes.mos",
+        "export struct Dish { name: string }\nexport const dishes: List<Dish> = asset.value(\"dishes.json\")\n",
+    );
+    folder.write(
+        "src/shelf.mos",
+        "import dishes.{dishes}\nexport component Shelf { Column { for dish in dishes key dish.name { Text(dish.name) } } }\n",
+    );
+    folder.write("dishes.json", "[{ \"nome\": \"Rice\" }]");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    let mut good = open_one(&workspace, "Good", &[]);
+    assert_eq!(words(&mut good), "Text \"good\"");
+    let left_out = good.notes().left_out;
+    assert!(
+        left_out.len() == 2
+            && left_out[0].ends_with("dishes.mos")
+            && left_out[1].ends_with("shelf.mos"),
+        "{left_out:?}"
+    );
+    // The same mistake can belong to several modules.
+    folder.write(
+        "src/tables.mos",
+        "import dishes.{Dish}\nexport const tables: List<Dish> = asset.value(\"dishes.json\")\n",
+    );
+    folder.write(
+        "src/again.mos",
+        "export struct Dish { name: string }\nexport const again: List<Dish> = asset.value(\"dishes.json\")\n",
+    );
+    assert!(workspace.refresh().unwrap());
+    let left_out = open_one(&workspace, "Good", &[]).notes().left_out;
+    assert_eq!(left_out.len(), 4, "{left_out:?}");
+
+    folder.write("dishes.json", "[{ \"name\": \"Rice\" }]");
+    assert!(workspace.refresh().unwrap(), "only a stage has checked it");
+    let mut shelf = open_one(&workspace, "Shelf", &[]);
+    assert!(words(&mut shelf).contains("Text \"Rice\""));
+
+    folder.write("dishes.json", "[{ \"nome\": \"Bread\" }]");
+    assert!(workspace.refresh().unwrap());
+    let text = refused(&workspace, "Shelf", &[]);
+    assert!(
+        text.starts_with("error[asset.content]") && text.contains("dishes.json:1:4"),
+        "{text}"
+    );
 }
 
 #[test]

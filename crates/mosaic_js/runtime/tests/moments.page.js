@@ -15,10 +15,12 @@ const show = (moves, html, use) => {
   let o;
   const view = m.renderTest(m.child(m.top), up => {
     m.setAround('motion', moves);
-    o = m.child(up);
-    o._n = m.template(html)();
-    use?.(o, o._n);
-    return o;
+    return () => {
+      o = m.child(up);
+      o._n = m.template(html)();
+      use?.(o, o._n);
+      return o;
+    };
   }, [400, 300]);
   return { view, el: view._el.firstChild, turn: f => { m.turn(f), m.rest() } };
 };

@@ -8,6 +8,7 @@ import { layers } from './layer.js';
 import { checkFocus } from './focus.js';
 import { cancel, ready, resume } from './task.js';
 import { runWatches, runAsyncs } from './watch.js';
+import { sayTitle, titles } from './service.js';
 
 /** What a flag on the path to an instance means: views have to be updated, watches looked at, inputs of async computeds looked at. */
 export const VIEWS = 1;
@@ -63,6 +64,7 @@ export const notify = (from, bits) => from._subs?.forEach(f => { if (bits & f._m
 /** Tells that cells of an instance have changed. */
 export const mark = (o, bits) => {
   o._dirty |= bits;
+  titles._look = true;   //?TITLE
   notify(o, bits);      //?SCOPE
   if (now._at && !isAhead(o)) return void now._late.push(o);   //?ORDER
   flag(o, ALL);
@@ -218,6 +220,7 @@ export const turn = (cause, ...args) => {
   const result = cause(...args);
   settle();
   afterLayout();                                     //?AFTER
+  sayTitle();                                        //?TITLE
   now._busy = 0;
   if (now._later.length) turn(...now._later.shift());
   return result;

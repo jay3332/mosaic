@@ -251,7 +251,6 @@ component LogView {
         lazy: true,
         height: .fill,
         row: hit => Text(hit.text, font: font.code),
-        selectable: true,
         on select(hit) { query = ""; place = .item("${hit.line}") },
       )
     }
@@ -805,7 +804,7 @@ PagedTable(
 | `row: (int, T) -> View` (`PagedList`), `label`, `columns` (`PagedTable`) | How a row looks. The `int` is its number |
 | `page: int = 50` | How many are loaded at once. The first number is always a multiple of it. The last page asks only for the rows that `count` says |
 | `version: int = 0` | A new number loads the pages in sight again. The old rows stay until the new ones are there |
-| `selectable`, `selected: int? = none`, `event select?(row: int, item: T)` | As in `RowList` and `Table`, but by the number of the row |
+| `selected: int? = none`, `event select?(row: int, item: T)` | As in `RowList` and `Table`, but by the number of the row |
 | `sortable: bool = false`, `sorted_by: string`, `descending: bool`, `event sort?(column: string, descending: bool)` | As in `Table`, but it sorts nothing: it has only some of the rows. With `sortable`, each title that can be seen can be pressed |
 | `position`, `stick_to_end`, `event change?` | Always there: both always scroll by themselves. `.item("1200")` is row 1200 |
 

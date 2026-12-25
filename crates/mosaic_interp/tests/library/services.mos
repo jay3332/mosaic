@@ -16,9 +16,11 @@ component Services {
     Button(on click => say(storage.get("key") ?? "nothing")) { "load" }
     Button(on click => storage.remove("key")) { "forget" }
     Button(on click {
-      clipboard.write_text("copied")
-      say(await clipboard.read_text() ?? "nothing")
+      if await clipboard.write_text("copied") { say(await clipboard.read_text() ?? "nothing") }
     }) { "copy" }
+    // Without waiting for the answer, as before there was one.
+    Button(on click => clipboard.write_text("copied too")) { "copy only" }
+    Button(on click => say(await clipboard.read_text() ?? "nothing")) { "paste" }
     Button(on click {
       let start = clock.now()
       await clock.sleep(1500ms)
@@ -34,7 +36,7 @@ component Services {
 test "services" {
   let clock = TestClock()
   let view = render Services() with { clock }
-  for name in ["load", "store", "load", "forget", "load", "copy", "wait", "next", "log"] {
+  for name in ["load", "store", "load", "forget", "load", "copy", "copy only", "paste", "wait", "next", "log"] {
     view.find(.button, name).click()
   }
   expect !view.text.contains("1500ms")
@@ -260,4 +262,15 @@ test "a view shows what the test has changed itself, and has heard of it" {
   steps.add()
   expect view.text == "n is 2"
   expect view.events == [.reached(1), .reached(2)]
+}
+
+test "a seed gives a `TestRandom` and a `Random` the same numbers" {
+  for seed in [1, 7, -5, int.least, int.greatest] {
+    let service = TestRandom(seed: seed)
+    var random = Random(seed: seed)
+    for _ in 1..50 { expect random.float() == service.float() }
+    for _ in 1..50 { expect random.int(-10, 10) == service.int(-10, 10) }
+    expect random.int(int.least, int.greatest) == service.int(int.least, int.greatest)
+    expect random.id() == service.id()
+  }
 }

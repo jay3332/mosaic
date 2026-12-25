@@ -22,6 +22,7 @@ const FIX_NOT_YET: &[&str] = &[];
 /// Codes that something else than the checker gives, and what does.
 const ELSEWHERE: &[(&str, &str)] = &[
     ("app.missing", "running or building"),
+    ("asset.outside", "the loader"),
     ("export.name", "building a library"),
     ("export.type", "building a library"),
     ("extern.library", "building for a target"),
@@ -44,12 +45,15 @@ const ELSEWHERE: &[(&str, &str)] = &[
 
 /// What the checker says about an example, as `code` for errors and `code?` for warnings, with the messages.
 fn found(name: &str, example: &str) -> Vec<(String, String)> {
-    let project = if matches!(files(example)[..], [("main.mos", _)]) {
-        Project::single("main.mos", example)
+    if matches!(files(example)[..], [("main.mos", _)]) {
+        said(&Project::single("main.mos", example))
     } else {
-        loaded(name, example).project
-    };
-    let diagnostics = crate::check(&project).diagnostics;
+        loaded(name, example, |loaded| said(&loaded.project))
+    }
+}
+
+fn said(project: &Project) -> Vec<(String, String)> {
+    let diagnostics = crate::check(project).diagnostics;
     // The library has tests of its own.
     let own = diagnostics
         .iter()

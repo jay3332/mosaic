@@ -53,7 +53,7 @@ source = "."
     error(
         "package.file",
         "There is a mistake in `mosaic.toml`",
-        "The file has the `name` and `version` of the package, and may have `source`, `[dependencies]` and `[link.…]`. Other keys are mistakes, because nobody would notice that they do nothing. The same code is used for a package that can't be found or opened.",
+        "The file has the `name` and `version` of the package, and may have `source`, `language`, `[dependencies]`, `[assets]` and `[link.…]`. Other keys are mistakes, because nobody would notice that they do nothing. The same code is used for a package that can't be found or opened.",
         r#"
 # file: mosaic.toml
 name = "mail"

@@ -203,15 +203,11 @@ impl Runtime {
             }
             Wait::Frame => match self.test_clock(scope) {
                 Some(clock) => {
-                    let (due, gives) = (
-                        self.time_of(Some(&clock)) + super::time::TEST_FRAME,
-                        Value::Float(super::time::TEST_FRAME),
-                    );
                     self.timers.insert(Timer {
-                        due,
+                        due: self.time_of(Some(&clock)) + super::time::TEST_FRAME,
                         number,
                         clock: Some(clock),
-                        wakes: Wakes::Task(task.clone(), gives),
+                        wakes: Wakes::Frame(task.clone()),
                     });
                     Pending::Timer(number)
                 }

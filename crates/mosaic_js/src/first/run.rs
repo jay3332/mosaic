@@ -111,6 +111,8 @@ pub(super) struct Browser<'a> {
     pub made: RefCell<Vec<(super::dom::Id, super::dom::Id)>>,
     /// Whether something was asked for that calls back later.
     pub waits: Cell<bool>,
+    /// What the script has set as the title of the page.
+    pub title: RefCell<Option<String>>,
     /// JavaScript that has to be true for the page to be right.
     pub assumed: RefCell<Vec<String>>,
     depth: Cell<u32>,
@@ -154,6 +156,7 @@ impl<'a> Browser<'a> {
             place: place.to_owned(),
             made: RefCell::default(),
             waits: Cell::new(false),
+            title: RefCell::default(),
             assumed: RefCell::default(),
             depth: Cell::new(0),
             steps: Cell::new(0),

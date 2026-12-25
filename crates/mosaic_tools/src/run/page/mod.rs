@@ -6,10 +6,10 @@
 mod server;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use mosaic_base::Diagnostic;
+use mosaic_base::source::is_code_at;
 
 use self::server::Server;
 use crate::answer::{Answer, Failure};
@@ -56,10 +56,9 @@ pub fn in_browser(
         keeps_state: true,
         ..Options::default()
     };
-    let mut assets: Vec<PathBuf> = Vec::new();
-    let mut make = |workspace: &Workspace, assets: &mut Vec<PathBuf>, is_first: bool| {
+    let mut make = |workspace: &Workspace, is_first: bool| {
         let begun = Instant::now();
-        let work = || build::page(workspace, &options, assets);
+        let work = || build::page(workspace, &options);
         // A mistake of the compiler ends this version, and not the work of somebody.
         let made = catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|_| {
             Err(Failure::tool(
@@ -95,20 +94,23 @@ pub fn in_browser(
         }
         Ok(())
     };
-    let places = |workspace: &Workspace, assets: &[PathBuf]| {
-        let mut places = workspace.watched();
-        places.extend_from_slice(assets);
-        places
-    };
     let mut watcher = Watcher::for_sources(workspace.watched());
-    make(&workspace, &mut assets, true)?;
+    make(&workspace, true)?;
     loop {
-        watcher.set_places(places(&workspace, &assets));
+        watcher.follow(&workspace);
         let changed = watcher.wait(None, &|| true);
-        // The package can be gone for a moment, as when somebody goes to another commit.
-        let has_changed = workspace.refresh().unwrap_or(false);
-        if has_changed || changed.iter().any(|place| assets.contains(place)) {
-            make(&workspace, &mut assets, false)?;
+        let has_changed = match workspace.refresh() {
+            // Files without code, such as pictures, matter by being there.
+            Ok(false) if changed.iter().any(|place| !is_code_at(place)) => {
+                workspace.forget();
+                true
+            }
+            Ok(has_changed) => has_changed,
+            // The package can be gone for a moment, as when somebody goes to another commit.
+            Err(_) => false,
+        };
+        if has_changed {
+            make(&workspace, false)?;
         }
     }
 }

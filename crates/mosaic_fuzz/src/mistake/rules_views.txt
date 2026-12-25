@@ -185,6 +185,10 @@ component Alpha { Row(width: .fill, ‹gap¦min_width›: raw if «self.width» 
 === layout.cyclic
 component Alpha { Row(width: .fill) { "${self.width}" } }
 component Bravo { Column(width: ‹.fill¦.hug›) { «Alpha()» } }
+=== layout.column_span view
+Grid(columns: ‹4¦.fit(min: 100px)›) { Text("a", column_span: «2») }
+=== layout.column_span view
+Grid(columns: .fill(min: 100px)) { Text("a", column_span: «‹.all¦3›») }
 === layout.no_component
 draw Alpha { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, «‹size¦self›.width» / 4, #ff0000) } }
 component Bravo { Alpha(width: 20px, height: 20px) }
@@ -206,3 +210,5 @@ Column { ‹Text("a")¦Span("a")› }
 === gpu.unsupported
 draw Alpha() { func pixel(at: Point, size: Size, behind: Layer) -> Color { let charlie = ‹1.0¦«behind»›; return behind.at(at) } }
 component Bravo { Alpha(width: 20px, height: 20px) }
+=== asset.constant
+component Alpha { property alpha: string; property bravo: image; Image(‹bravo¦asset(«alpha»)›, label: alpha) }

@@ -18,8 +18,10 @@ fn wait_for(library: &mut Library, name: &str, args: &mut [Value]) -> Result<Val
         func: FuncId(0),
         span: Span::default(),
     };
-    let Wait::Operation(request, finish) = run(&mut cx, args)? else {
-        panic!("{name} doesn't ask the platform")
+    let (request, finish) = match run(&mut cx, args)? {
+        Wait::Operation(request, finish) => (request, finish),
+        Wait::Done(value) => return Ok(value),
+        _ => panic!("{name} doesn't ask the platform"),
     };
     cx.platform().start(OperationId(1), request)?;
     let (id, answer) = cx.platform().finished().expect("an answer");
@@ -140,7 +142,7 @@ fn chosen_files() {
     );
 }
 
-fn request(method: u32, url: &str) -> [Value; 1] {
+fn request(method: u32, url: &str, redirects: bool) -> [Value; 1] {
     let mut headers = Map::default();
     headers.insert("accept".into(), "text/plain".into());
     let timeout = 30_000.0;
@@ -150,6 +152,7 @@ fn request(method: u32, url: &str) -> [Value; 1] {
         headers.into(),
         "body".into(),
         timeout.into(),
+        redirects.into(),
     ])]
 }
 
@@ -163,6 +166,7 @@ fn http() {
             status,
             headers: headers.to_vec(),
             body: Str::new(body),
+            url: Str::default(),
         })
     };
     let mut world = library(|memory| {
@@ -178,7 +182,7 @@ fn http() {
             .into_iter()
             .for_each(|answer| memory.answer_http("PATCH", url, answer));
     });
-    let mut send = || wait_for(&mut world, "http.send", &mut request(3, url));
+    let mut send = || wait_for(&mut world, "http.send", &mut request(3, url, true));
     let mut headers = Map::default();
     headers.insert("x-a".into(), "1, 2".into());
     headers.insert("b".into(), "3".into());
@@ -187,7 +191,8 @@ fn http() {
         Ok(Value::ok(Value::structure([
             Value::Int(204),
             headers.into(),
-            "ok".into()
+            "ok".into(),
+            url.into()
         ])))
     );
     assert_eq!(
@@ -201,7 +206,7 @@ fn http() {
     assert_eq!(send(), Ok(Value::error(case(0, vec![]))));
     assert_eq!(send(), Ok(Value::error(case(1, vec![]))));
     assert_eq!(send(), Ok(Value::error(case(3, vec!["why".into()]))));
-    let other = wait_for(&mut world, "http.send", &mut request(0, url));
+    let other = wait_for(&mut world, "http.send", &mut request(0, url, true));
     assert_eq!(stop(other), Code::TestOutside, "GET has no answer");
     // The program gave the text no type.
     let Request::Http { headers, .. } = &memory(&mut world).requests[0] else {
@@ -212,6 +217,49 @@ fn http() {
         ("content-type", "text/plain;charset=UTF-8"),
     ];
     assert_eq!(headers[..], sent.map(|(n, v)| (Str::new(n), Str::new(v))));
+}
+
+#[test]
+fn redirects() {
+    let url = "https://a.example/";
+    let answer = |status, name| {
+        Ok(HttpResponse {
+            status,
+            headers: vec![(Str::new(name), Str::new("/b"))],
+            body: Str::new("moved"),
+            url: Str::new("https://a.example/a"),
+        })
+    };
+    let mut world = library(|memory| {
+        for status in [302, 304, 404] {
+            memory.answer_http("OPTIONS", url, answer(status, "Location"));
+        }
+        memory.answer_http("OPTIONS", url, answer(301, "a"));
+        memory.answer_http("OPTIONS", url, answer(301, "location"));
+    });
+    let mut headers = Map::default();
+    headers.insert("location".into(), "/b".into());
+    let found = Value::structure([
+        Value::Int(302),
+        headers.into(),
+        "moved".into(),
+        "https://a.example/a".into(),
+    ]);
+    let refused = |status| Value::error(case(2, vec![Value::Int(status), "moved".into()]));
+    let mut send = |redirects| {
+        let mut request = request(6, url, redirects);
+        wait_for(&mut world, "http.send", &mut request)
+    };
+    assert_eq!(send(false), Ok(Value::ok(found)));
+    assert_eq!(send(false), Ok(refused(304)));
+    assert_eq!(send(false), Ok(refused(404)));
+    assert_eq!(send(false), Ok(refused(301)), "it doesn't say where");
+    // The platform has followed all that it could follow.
+    assert_eq!(send(true), Ok(refused(301)));
+    let Request::Http { redirects, .. } = &memory(&mut world).requests[0] else {
+        panic!("another request")
+    };
+    assert!(!redirects);
 }
 
 /// Calls a function that gives its result at once.
@@ -255,10 +303,29 @@ fn storage_clipboard_and_window() {
         wait_for(&mut world, "clipboard.read_text", &mut []),
         Ok(Value::None)
     );
-    at_once(&mut world, "clipboard.write_text", &["copied".into()]);
+    let copy = |world: &mut Library, text: &str| {
+        wait_for(world, "clipboard.write_text", &mut [text.into()])
+    };
+    assert_eq!(copy(&mut world, "copied"), Ok(true.into()));
+    memory(&mut world).clipboard_is_closed = true;
+    assert_eq!(copy(&mut world, "refused"), Ok(false.into()));
     assert_eq!(
         wait_for(&mut world, "clipboard.read_text", &mut []),
         Ok("copied".into())
+    );
+
+    let ask = |world: &mut Library| wait_for(world, "notifications.ask", &mut []);
+    assert_eq!(ask(&mut world), Ok(false.into()));
+    memory(&mut world).decide(true);
+    assert_eq!(ask(&mut world), Ok(true.into()));
+    assert_eq!(
+        memory(&mut world).requests,
+        [
+            Request::ReadClipboard,
+            Request::ReadClipboard,
+            Request::AskToNotify,
+            Request::AskToNotify,
+        ]
     );
 
     for url in [
@@ -273,7 +340,6 @@ fn storage_clipboard_and_window() {
     ] {
         at_once(&mut world, "window.open_url", &[url.into()]);
     }
-    at_once(&mut world, "window.set_title", &["Title".into()]);
     at_once(&mut world, "print", &["line".into()]);
     assert_eq!(at_once(&mut world, "system.platform", &[]), "web".into());
     assert_eq!(at_once(&mut world, "system.language", &[]), "en-US".into());
@@ -290,7 +356,6 @@ fn storage_clipboard_and_window() {
             "tel:1"
         ]
     );
-    assert_eq!(memory.titles, [(0, "Title".to_owned())]);
     assert_eq!(memory.printed, ["line"]);
     assert_eq!(memory.files.read("nothing"), Err(FileFailure::NotFound));
 }

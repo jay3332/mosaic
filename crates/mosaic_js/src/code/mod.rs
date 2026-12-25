@@ -137,6 +137,8 @@ pub struct Gen<'p> {
     /// Variables of functions, constants and generated helpers.
     funcs: HashMap<FuncId, Var>,
     globals: HashMap<GlobalId, constants::Place>,
+    /// Long texts, which are variables too.
+    texts: HashMap<Symbol, Var>,
     helpers: HashMap<(Helper, TyId), Var>,
     /// Types that stand in JSON in a way of their own.
     json_forms: JsonForms,
@@ -307,6 +309,7 @@ impl<'p> Gen<'p> {
             runtime: Runtime::default(),
             funcs: HashMap::new(),
             globals: HashMap::new(),
+            texts: HashMap::new(),
             helpers: HashMap::new(),
             json_forms: JsonForms::of(program),
             names: JsonNames::Same,

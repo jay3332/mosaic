@@ -89,37 +89,41 @@ fn is_about_all_cases(call: &str) -> bool {
     call.starts_with("other_cases(") || call.starts_with("Reader.this(")
 }
 
-/// The functions that ask for something of a theme, themselves or through others. Those belong to views.
-fn themed(program: &Program) -> BitSet {
+/// The functions that ask for something of a theme or for the size of a text, themselves or through others. Those belong to views, and
+/// need a page: `runtime/tests/ruler.page.js` compares sizes with texts.
+fn of_views(program: &Program) -> BitSet {
     #[derive(Default)]
     struct Uses {
         funcs: Vec<FuncId>,
-        has_token: bool,
+        needs_page: bool,
     }
     impl Visitor for Uses {
         fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
             self.funcs.push(*id);
         }
         fn token_id(&mut self, _: &TokenId) {
-            self.has_token = true;
+            self.needs_page = true;
         }
     }
     let uses = program.funcs.iter().map(|func| {
-        let mut uses = Uses::default();
+        let mut uses = Uses {
+            needs_page: matches!(&func.body, FuncBody::Intrinsic(name) if name == "text_size"),
+            ..Uses::default()
+        };
         read::walk_func(&mut uses, func);
         uses
     });
     let uses: Vec<Uses> = uses.collect();
-    let mut themed = BitSet::new();
+    let mut found = BitSet::new();
     loop {
-        let before = themed.len();
+        let before = found.len();
         for (i, uses) in uses.iter().enumerate() {
-            if uses.has_token || uses.funcs.iter().any(|f| themed.contains(f.index())) {
-                themed.insert(i);
+            if uses.needs_page || uses.funcs.iter().any(|f| found.contains(f.index())) {
+                found.insert(i);
             }
         }
-        if themed.len() == before {
-            return themed;
+        if found.len() == before {
+            return found;
         }
     }
 }
@@ -163,7 +167,7 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
         let mut calls: Vec<(FuncId, String, FuncId)> = Vec::new();
         let count = from_env("INPUTS", 40);
         let mut functions = 0;
-        let themed = themed(&program);
+        let of_views = of_views(&program);
         for id in program.funcs.indices().collect::<Vec<_>>() {
             let f = &program.funcs[id];
             let params: Vec<_> = f
@@ -175,11 +179,13 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
             // Those that aren't pure belong to services.
             let is_there = match &f.body {
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
+                // A page finds a file at another address than a program on a device, on purpose.
+                FuncBody::Intrinsic(name) if name.as_str() == "asset_address" => false,
                 FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
                 FuncBody::Extern(..) | FuncBody::None => false,
             };
             let is_plain = is_there
-                && !themed.contains(id.index())
+                && !of_views.contains(id.index())
                 && !f.is_async
                 && f.owner.is_none()
                 && f.captures == 0;
@@ -335,6 +341,88 @@ fn text() {
     check("text", &Project::single("text.mos", source));
 }
 
+/// Files that are read when the program is compiled, with everything in a text that a string of the made code could stumble over.
+#[test]
+fn files_of_the_package() {
+    const ODD: &str = "\0\"'`\\ $x ${y} %s ??/ </script> <!-- \r\n\t\u{2028}\u{2029}\u{feff}\u{7f}\u{85} é 👋🏽\nend";
+    let source = "
+/// Texts as they stand in files, which can have everything in them.
+func whole() -> string = asset.text(\"texts/odd.txt\")
+func lines() -> List<string> = asset.text(\"texts/odd.txt\").lines()
+func empty() -> string = asset.text(\"texts/empty.txt\")
+func names() -> List<string> = asset.names(\"texts\")
+const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
+func joined() -> string = both.join(\", \")
+const every = asset.bytes(\"files/every.dat\")
+func many() -> Bytes = every
+func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => int.from(byte) ?? 0)
+func few() -> Bytes = asset.bytes(\"files/few.dat\")
+func none() -> Bytes = asset.bytes(\"texts/empty.txt\")
+func changed() -> Bytes {
+  var bytes = every
+  bytes[0] = 9
+  bytes.push(every[1])
+  return bytes
+}
+func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
+func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
+func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
+";
+    let mut project = Project::single("files.mos", source);
+    let package = project.root().expect("the program");
+    project.add_asset(package, "texts/odd.txt", ODD);
+    project.add_asset(package, "texts/empty.txt", "");
+    project.add_asset(package, "texts/more/last.txt", "");
+    let every: Vec<u8> = (0..=255).chain([0, 1]).collect();
+    project.add_asset(package, "files/every.dat", every);
+    project.add_asset(package, "files/few.dat", [0, 255, 7]);
+    // The longest that there can be.
+    project.add_asset(package, "long.txt", "12 é 👋\n".repeat(90_909));
+    check("files_of_the_package", &project);
+}
+
+/// Values out of JSON and TOML that the checker has read, beside those that the program reads itself.
+#[test]
+fn values_in_files() {
+    let mut project = Project::single("contents.mos", include_str!(library!("contents/main.mos")));
+    let package = project.root().expect("the program");
+    let articles = include_str!(library!("contents/articles.json"));
+    project.add_asset(package, "articles.json", articles);
+    let settings = include_str!(library!("contents/settings.toml"));
+    project.add_asset(package, "settings.toml", settings);
+    let shelf = include_str!(library!("contents/shelf.toml"));
+    project.add_asset(package, "shelf.toml", shelf);
+    check("contents", &project);
+}
+
+/// The same where the path is computed.
+#[test]
+fn computed_paths() {
+    let source = functions_of_tests(include_str!(library!("files/main.mos")));
+    let mut project = Project::single("computed.mos", source);
+    let package = project.root().expect("the program");
+    for path in include_str!(library!("files/files.txt")).lines() {
+        project.add_asset(package, path, path);
+    }
+    check("computed", &project);
+}
+
+/// Folders of texts. The addresses of their pictures are others in a browser, and the program knows both.
+#[test]
+fn texts_in_folders() {
+    let source = functions_of_tests(include_str!(library!("texts/main.mos")));
+    let mut project = Project::single("texts.mos", source);
+    let package = project.root().expect("the program");
+    for file in include_str!(library!("texts/files.txt"))
+        .split("// file: ")
+        .skip(1)
+    {
+        let (path, text) = file.split_once('\n').expect("a path");
+        project.add_asset(package, path, text);
+    }
+    check("texts", &project);
+}
+
 #[test]
 fn private_members() {
     let mut project = Project::new();
@@ -411,6 +499,22 @@ fn regex() {
 fn json() {
     let source = functions_of_tests(include_str!(library!("json.mos")));
     check("json", &Project::single("json.mos", source));
+}
+
+/// Addresses, bytes, random numbers, and optionals that are changed.
+#[test]
+fn small_types() {
+    let mut project = Project::new();
+    let package = project.add_package("small", "");
+    for (name, source) in [
+        ("addresses.mos", include_str!(library!("url.mos"))),
+        ("bytes.mos", include_str!(library!("bytes.mos"))),
+        ("numbers.mos", include_str!(library!("random.mos"))),
+        ("optionals.mos", include_str!(library!("optionals.mos"))),
+    ] {
+        project.add_file(package, name, functions_of_tests(source));
+    }
+    check("small_types", &project);
 }
 
 /// Texts with translations, which the checker puts into the program.

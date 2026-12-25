@@ -419,7 +419,9 @@ impl<'c, 'a> Flow<'c, 'a> {
             ExprKind::Local(id) => self.of_place(self.local(*id)),
             ExprKind::Cell(id) => self.of_place(self.cell(*id)),
             ExprKind::Known(id) => self.of_place(self.cell(*id)).whole(),
-            ExprKind::Global(id) => self.of_place(Some(self.c.globals[*id].ast.name.span)),
+            ExprKind::Global(id) => {
+                self.of_place(self.c.globals.get(*id).map(|global| global.ast.name.span))
+            }
             ExprKind::ServiceCell(id, cell) => self.of_place(self.service_cell(*id, *cell)),
 
             ExprKind::Binary(_, a, b) | ExprKind::And(a, b) | ExprKind::Or(a, b) => {

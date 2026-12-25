@@ -363,6 +363,14 @@ impl<'p> Gen<'p> {
                 let value = self.locale_cell(id, cell.ty, name);
                 cells.bind(id, value);
             }
+            CellKind::Environment(fact) if *fact == "fonts" => {
+                let value = self.fonts_cell(id, name);
+                cells.bind(id, value);
+            }
+            CellKind::Environment(fact) if *fact == "storage_problem" => {
+                let value = self.storage_cell(id, name);
+                cells.bind(id, value);
+            }
             CellKind::SelfIs(_) => {
                 self.missing("`self.hovered`, `self.pressed` and `self.focused`");
             }

@@ -418,7 +418,7 @@ fn clicks_without_a_pointer() {
     let mut stage = Stage::new(column().pad(20.0).with([spec]));
     let node = stage.node("b");
     stage.scene.focus(Some(node), false);
-    let check = |stage: &mut Stage| {
+    let check = |stage: &mut Stage, kind: PointerKind| {
         let calls = stage.host.take();
         let events: Vec<_> = calls
             .iter()
@@ -429,19 +429,16 @@ fn clicks_without_a_pointer() {
         };
         assert_eq!(p.position, Point::new(25.0, 15.0));
         assert_eq!(p.window_position, Point::new(45.0, 35.0));
-        assert_eq!(
-            (p.kind, p.button, p.clicks),
-            (PointerKind::Mouse, Button::Primary, 1)
-        );
+        assert_eq!((p.kind, p.button, p.clicks), (kind, Button::Primary, 1));
         assert_eq!(stage.those(Interaction::Pressed), "");
     };
     assert!(stage.key(NamedKey::Enter));
-    check(&mut stage);
+    check(&mut stage, PointerKind::Keyboard);
     assert!(stage.key(NamedKey::Space));
-    check(&mut stage);
+    check(&mut stage, PointerKind::Keyboard);
     stage.input(Input::Assist {
         node: node.to_u64(),
         action: AssistAction::Press,
     });
-    check(&mut stage);
+    check(&mut stage, PointerKind::Assistive);
 }

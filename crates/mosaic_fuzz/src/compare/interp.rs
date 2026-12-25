@@ -41,7 +41,9 @@ impl Platform for World {
         self.storage
             .extend(value.map(|value| (key.to_string(), value.clone())));
     }
-    fn copy_text(&mut self, _: &str) {}
+    fn copy_text(&mut self, _: &str) -> bool {
+        false
+    }
     fn name(&self) -> &str {
         "web"
     }

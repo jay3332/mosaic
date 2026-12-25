@@ -1,6 +1,7 @@
 //! The server: takes messages in the order in which they come, answers them, and checks packages when they have changed.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::ffi::OsStr;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
-use mosaic_check::LOOK_STACK;
 use mosaic_check::package::Loader;
+use mosaic_check::{LOOK_STACK, Seen};
 
 use crate::analysis::{Background, Done, Job};
 use crate::answers::{Answers, answer};
@@ -28,6 +29,9 @@ const PAUSE: Duration = Duration::from_millis(25);
 
 /// When somebody types without a pause, a check that is out of date is finished after all if the last one is older.
 const OLD: Duration = Duration::from_millis(1500);
+
+/// What clients are asked for to hear of files.
+const WATCHING: &str = "workspace/didChangeWatchedFiles";
 
 /// Something that the server has to do.
 enum Event {
@@ -104,6 +108,7 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
         sent: 0,
         state: State::New,
         fetching: HashSet::new(),
+        watched: BTreeSet::new(),
     };
     server.run(&incoming)
 }
@@ -199,6 +204,8 @@ struct Server<W> {
     state: State,
     /// Packages for which others are being fetched, or were.
     fetching: HashSet<u64>,
+    /// Patterns for the files that `asset` names, which the client watches.
+    watched: BTreeSet<Pattern>,
 }
 
 impl<W: Write> Server<W> {
@@ -505,15 +512,12 @@ impl<W: Write> Server<W> {
             .filter_map(|u| uri::to_path(u))
             .filter(|path| matters(path))
             .collect();
-        if changed.is_empty() {
-            return;
-        }
         for package in self.answers.packages.iter_mut() {
             let folders = package.workspace().map(|w| w.loaded().packages.iter());
             let is_inside = folders.is_some_and(|mut folders| {
                 folders.any(|p| p.git.is_none() && changed.iter().any(|c| c.starts_with(&p.folder)))
             });
-            if is_inside {
+            if is_inside || package.is_outdated() {
                 package.refresh();
                 self.fetching.remove(&package.number);
             }
@@ -528,14 +532,24 @@ impl<W: Write> Server<W> {
         let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
         // When a folder comes, goes, or has another name, editors don't name the files in it.
         let (created, deleted) = (1, 4);
-        let folders = obj! { "globPattern" => "**/*", "kind" => created + deleted };
-        let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => files }, folders],
+        let folders = Pattern {
+            kind: Some(created + deleted),
+            ..Pattern::everywhere("**/*")
         };
+        self.watch_files("mosaic-files", [&Pattern::everywhere(files), &folders])
+    }
+
+    fn watch_files<'g>(
+        &mut self,
+        id: &str,
+        patterns: impl IntoIterator<Item = &'g Pattern>,
+    ) -> io::Result<()> {
+        let patterns = patterns.into_iter();
+        let watchers: Vec<_> = patterns.map(Pattern::watcher).collect();
         let registration = obj! {
-            "id" => "mosaic-files",
-            "method" => "workspace/didChangeWatchedFiles",
-            "registerOptions" => watchers,
+            "id" => id,
+            "method" => WATCHING,
+            "registerOptions" => obj! { "watchers" => watchers },
         };
         self.ask(
             "client/registerCapability",
@@ -549,6 +563,37 @@ impl<W: Write> Server<W> {
             return Ok(());
         }
         self.notify("mosaic/previewChanged", obj! {})
+    }
+
+    /// Lets the client watch the files that `asset` names, when they are other ones than before.
+    fn watch_assets(&mut self) -> io::Result<()> {
+        if !self.answers.client.watches_files {
+            return Ok(());
+        }
+        let can_be_elsewhere = self.answers.client.watches_elsewhere;
+        let patterns = self.answers.packages.iter().flat_map(|package| {
+            let folder = package.folder();
+            package.seen().iter().map(move |seen| {
+                let is_inside = folder.is_none_or(|folder| seen.place().starts_with(folder));
+                Pattern::of(seen, can_be_elsewhere && !is_inside)
+            })
+        });
+        let patterns: BTreeSet<Pattern> = patterns.collect();
+        if patterns == self.watched {
+            return Ok(());
+        }
+        let id = "mosaic-assets";
+        if !self.watched.is_empty() {
+            let registration = obj! { "id" => id, "method" => WATCHING };
+            // The protocol writes it like that.
+            let registrations = obj! { "unregisterations" => vec![registration] };
+            self.ask("client/unregisterCapability", registrations)?;
+        }
+        if !patterns.is_empty() {
+            self.watch_files(id, &patterns)?;
+        }
+        self.watched = patterns;
+        Ok(())
     }
 
     fn log(&mut self, message: &str) -> io::Result<()> {
@@ -646,6 +691,10 @@ impl<W: Write> Server<W> {
         if let Some(old) = package.set_full(done.changes, analysis) {
             self.background.free(old);
         }
+        if package.is_outdated() {
+            // A file has changed while it was checked.
+            package.refresh();
+        }
         let is_current = package.full().is_some();
         // An editor asks about a document again when that has changed, but not when another one has.
         let is_other = is_current && std::mem::take(&mut package.is_other);
@@ -656,6 +705,7 @@ impl<W: Write> Server<W> {
             &self.answers.client,
         );
         self.publish(messages)?;
+        self.watch_assets()?;
         let documents = self.answers.documents.values();
         let own = documents.filter(|d| self.answers.packages.number_of(d) == Some(done.package));
         if !is_current || !is_other && own.count() < 2 {
@@ -676,6 +726,75 @@ impl<W: Write> Server<W> {
         }
         Ok(())
     }
+}
+
+/// Which files the client watches.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+struct Pattern {
+    /// The address of the folder that it counts from. Without one, it is for all folders that are open.
+    from: Option<String>,
+    text: String,
+    /// Which changes count, as the protocol numbers them. Without a word, all do.
+    kind: Option<i32>,
+}
+
+impl Pattern {
+    fn everywhere(text: &str) -> Self {
+        Self {
+            from: None,
+            text: text.to_owned(),
+            kind: None,
+        }
+    }
+
+    /// For the changes of a file, or of all files in a folder. Unless it is `elsewhere`, it ends like the path does, so there are few others
+    /// that it fits.
+    fn of(seen: &Seen, elsewhere: bool) -> Self {
+        let place = seen.place();
+        if elsewhere {
+            let (from, text) = match (place.parent(), place.file_name()) {
+                (Some(folder), Some(name)) if !seen.is_folder() => (folder, plain(name)),
+                _ => (place, "**".to_owned()),
+            };
+            return Self {
+                from: Some(uri::of_path(from)),
+                text,
+                kind: None,
+            };
+        }
+        let parts: Vec<_> = place.iter().rev().take(2).collect();
+        let mut text = "**".to_owned();
+        for part in parts.into_iter().rev() {
+            text.push('/');
+            text.push_str(&plain(part));
+        }
+        if seen.is_folder() {
+            text.push_str("/**");
+        }
+        Self::everywhere(&text)
+    }
+
+    fn watcher(&self) -> Json {
+        let text = self.text.as_str();
+        let pattern: Json = match &self.from {
+            None => text.into(),
+            Some(from) => obj! { "baseUri" => from.as_str(), "pattern" => text },
+        };
+        match self.kind {
+            None => obj! { "globPattern" => pattern },
+            Some(kind) => obj! { "globPattern" => pattern, "kind" => kind },
+        }
+    }
+}
+
+/// A name in a pattern. What has a meaning there becomes one character that fits everything.
+fn plain(name: &OsStr) -> String {
+    let name = name.to_string_lossy();
+    let signs = name.chars().map(|c| match c {
+        '*' | '?' | '[' | ']' | '{' | '}' | '\\' | '/' => '?',
+        c => c,
+    });
+    signs.collect()
 }
 
 /// Whether something that is different on the disk can be a file of a package, or a folder with such files. One that is gone can have been

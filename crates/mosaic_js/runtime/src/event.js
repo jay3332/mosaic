@@ -33,8 +33,10 @@ export const reached = node => isDisabled(node) ? [] : chain(node);
 export const tell = (nodes, handler, e) => nodes.forEach(n => { if (handler(n)) turn(() => isHere(n) && handler(n)?.(e, n)) });
 export const isHere = n => n.isConnected && !n.closest('[inert]');
 
-/** The presses going on, by pointer: see `onPointerDown`. `_over`: the last one was claimed, or was a long one, so the click after it doesn't count. */
-export const press = { _over: false, _of: new Map, _last: undefined };
+/** The presses going on, by pointer: see `onPointerDown`. `_over`: the last one was claimed, or was a long one, so the click after it doesn't count. `_key`: where Enter or Space went. */
+export const press = { _over: false, _of: new Map, _last: undefined, _key: undefined };
+/** These two click what has the focus, and that is how `onClick` knows them from assistive technology. */
+export const noteKey = e => { press._key = e.key === 'Enter' || e.key === ' ' ? e.target : undefined };
 
 /** Whether an element is a link. One with controls in it can't be an `<a>`. */
 export const isLink = el => el.localName === 'a' || el.role === 'link' && el.hasAttribute('href');
@@ -49,7 +51,8 @@ export const onClick = e => {
   const n = nearest(isDisabled(e.target) ? null : e.target, n => n._click
     || isLink(n)                                                //?LINK
   );
-  // A click by a key or by assistive technology has no `detail`.
+  // A click by a key or by assistive technology has no `detail`. Here is what `pointer` says of it.
+  if (!e.detail) e._kind = press._key === e.target ? 3 : 4, press._key = undefined;   //?KIND
   if (press._over && e.detail) return e.preventDefault();       //?PRESS
   const link = e.target.closest?.('a,[role=link][href]');       //?LINK
   // With a modifier the browser opens a link in another tab or window.
@@ -82,7 +85,10 @@ export const onContextMenu = e => {
 };
 export const first = (nodes, listens) => nodes.filter(listens).slice(0, 1);
 /** For `keydown` in programs without `onKeyDown`: a key that is held clicks a button once. */
-export const onRepeat = e => { if (e.repeat && e.key === 'Enter' && e.target.localName !== 'textarea') e.preventDefault() };
+export const onRepeat = e => {
+  noteKey(e);                                                  //?KIND
+  if (e.repeat && e.key === 'Enter' && e.target.localName !== 'textarea') e.preventDefault();
+};
 
 /** What gets the events of a node: its gestures, `{ _el, _down, _move, _up, _cancel }` in `_gestures`, and then the node. */
 export const receivers = n => [
@@ -261,7 +267,8 @@ export const pointer = (e, el) => {
     $position: placeOf(at, el),
     $window_position: { $x: at.clientX, $y: at.clientY },
     $view_size: { $width: width, $height: height },
-    $kind: { touch: 1, pen: 2 }[e.pointerType] || 0,
+    // The menu key gives a `contextmenu` without a pointer or without a button.
+    $kind: e._kind || { touch: 1, pen: 2 }[e.pointerType] || (e.type === 'contextmenu' && (e.button < 0 || e.pointerType === '') ? 3 : 0),
     $button: [0, 2, 1][e.button] || 0,
     $pressure: e.pressure || (click ? 1 : 0),
     $modifiers: modifiers(e),

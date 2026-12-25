@@ -72,6 +72,8 @@ pub struct Client {
     pub prepare_rename: bool,
     /// Files can be watched for the server.
     pub watches_files: bool,
+    /// Also those outside of the folders that are open, by a pattern that says from where it counts.
+    pub watches_elsewhere: bool,
 }
 
 impl Client {
@@ -97,6 +99,7 @@ impl Client {
             links: is("textDocument.definition.linkSupport"),
             prepare_rename: is("textDocument.rename.prepareSupport"),
             watches_files: is("workspace.didChangeWatchedFiles.dynamicRegistration"),
+            watches_elsewhere: is("workspace.didChangeWatchedFiles.relativePatternSupport"),
         }
     }
 }

@@ -696,6 +696,7 @@ fn answers_have_a_form_outside() {
             status: 200,
             headers: Vec::new(),
             body: Str::new("x"),
+            url: Str::default(),
         }),
     );
     assert_eq!(memory.name(), "web");

@@ -25,7 +25,7 @@ pub fn project(text: &str) -> Project {
         } else if let Some(tag) = language {
             project.add_translations(package, tag, path, text);
         } else {
-            project.add_asset(package, path);
+            project.add_asset(package, path, text);
         }
     }
     project
@@ -120,10 +120,9 @@ pub fn apply(project: &Project, text: &str, fix: &Fix) -> Option<String> {
     let mut edits = Vec::new();
     for edit in &fix.edits {
         let path = &project.sources().file(edit.span.file).path;
-        // Files with translations have no name of a package in front.
-        let is_it =
-            |name: &String| name == path || name.strip_prefix("example/") == Some(path.as_str());
-        let (_, first, last) = starts.iter().find(|(name, ..)| is_it(name))?;
+        // Files that aren't modules are shown without the folder of the package.
+        let is_same = |name: &str| name == path || name.strip_prefix("example/") == Some(path);
+        let (_, first, last) = starts.iter().find(|(name, ..)| is_same(name))?;
         let (start, end) = (
             first + edit.span.start as usize,
             first + edit.span.end as usize,

@@ -109,6 +109,38 @@ test "changes through a type parameter" {
   expect pair == Pair(Finger(8), [Finger(-1), Finger(9)])
 }
 
+test "the last item that fits" {
+  let people = [Person("Ada", 36), Person("Bo", 12), Person("Cy", 36)]
+  expect people.find_last(p => p.age == 36)?.name == "Cy" && people.find_last(p => p.age > 99) == none
+  expect [4, 5, 7, 8].find_last(n => n % 2 == 1) == 7
+  let nothing: List<int> = []
+  expect nothing.find_last(_ => true) == none
+}
+
+test "maps are made of pairs" {
+  let ages = Map.from([("b", 1), ("a", 2)])
+  expect ages.keys == ["b", "a"] && ages["a"] == 2
+  // The later value counts, at the place of the earlier one.
+  expect Map.from([("b", 1), ("a", 2), ("b", 3)]).entries == [("b", 3), ("a", 2)]
+  expect Map.from(ages.entries) == ages
+  expect Map.from(["x", "y"].zip([1, 2])) == ["x": 1, "y": 2]
+  let nothing: List<(string, int)> = []
+  expect Map.from(nothing).is_empty
+}
+
+test "sets have what lists have" {
+  let numbers: Set<int> = [5, 1, 4]
+  expect numbers.minus([1, 9]).to_list() == [5, 4] && numbers.minus(numbers).is_empty && numbers.minus([]) == numbers
+  expect numbers.filter(n => n > 3).to_list() == [5, 4]
+  expect numbers.any(n => n == 4) && !numbers.any(n => n > 5)
+  expect numbers.all(n => n > 0) && !numbers.all(n => n > 1)
+  expect numbers.map(n => n * 2).to_list() == [10, 2, 8]
+  // Two items can become one.
+  expect numbers.map(n => n / 4) == [1, 0] && numbers.map(n => "$n").contains("5")
+  let nothing: Set<int> = []
+  expect !nothing.any(_ => true) && nothing.all(_ => false) && nothing.map(n => n).is_empty
+}
+
 test "several items at once" {
   var list = [1, 2, 3]
   list.insert_all([8, 9], at: 1)

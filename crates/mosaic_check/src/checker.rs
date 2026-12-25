@@ -12,7 +12,7 @@ use mosaic_locale::files::{File, Texts};
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
-use crate::assets::Asset;
+use crate::assets::{Asset, Seen};
 use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
@@ -52,6 +52,9 @@ pub struct Checked {
     pub texts: Texts,
     /// The translations of the package that was checked, without those of its dependencies.
     pub translations: Vec<File>,
+    /// The other files and folders that matter to the program, as they were. Checking it again after one of them
+    /// [has changed](Seen::has_changed) can give something else.
+    pub seen: Vec<Seen>,
 }
 
 impl Checked {
@@ -192,6 +195,9 @@ pub(crate) struct Checker<'a> {
     pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
+    pub seen: Vec<Seen>,
+    /// Opens files whose path is computed.
+    pub opener: crate::paths::Opener<'a>,
     pub struct_sigs: Map<StructId, Arc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Arc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -288,6 +294,7 @@ pub fn check(project: &Project) -> Checked {
 
 impl<'a> Checker<'a> {
     pub fn new(project: &'a Project, look: Look<'a>) -> Self {
+        project.listed.clear();
         Self {
             project,
             look,
@@ -341,6 +348,8 @@ impl<'a> Checker<'a> {
             test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
+            seen: Vec::new(),
+            opener: crate::paths::Opener::new(project),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -461,6 +470,7 @@ impl<'a> Checker<'a> {
             assets: self.assets,
             texts: self.texts,
             translations: self.translations,
+            seen: self.seen,
         };
         let here = self.here;
         Some(Looked { checked, here })

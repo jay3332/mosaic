@@ -244,6 +244,7 @@ const PARTS: &[&str] = &[
     "start",
     "started",
     "tell",
+    "title",
     "told",
     "update",
     "use",
@@ -262,8 +263,11 @@ const PARTS: &[&str] = &[
     "watch",
 ];
 
-/// How many things around an instance it can follow, with the theme at 5.
-pub(super) const AROUND: usize = 7;
+/// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
+pub(super) const FACTS: usize = 9;
+
+/// The number of the theme among them.
+pub(super) const THEME: usize = 5;
 
 /// Where a fact about the window is.
 fn around(name: &str) -> How {
@@ -273,6 +277,8 @@ fn around(name: &str) -> How {
         "dark" => How::Around("dark", 2),
         "reduced_motion" => How::Around("reduced_motion", 3),
         "can_hover" => How::Around("can_hover", 6),
+        "fonts" => How::Around("fonts", 7),
+        "storage_problem" => How::Around("storage_problem", 8),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }
@@ -339,6 +345,10 @@ fn number(cx: &Cx, plan: &mut Plan) {
     for watch in &plan.comp.watches {
         plan.seen
             .extend(plan.sources(&reads::of(program, id, &watch.value.expr)));
+    }
+    if let Some(title) = plan.title() {
+        plan.seen
+            .extend(plan.sources(&reads::of(program, id, &title.expr)));
     }
     for load in plan.loads.clone() {
         for cell in load.inputs {

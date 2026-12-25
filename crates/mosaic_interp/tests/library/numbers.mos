@@ -109,6 +109,41 @@ test "dimensions are moved into a range" {
   expect (100deg).clamp(-90deg, 90deg) == 90deg && (-100deg).clamp(-90deg, 90deg) == -90deg
 }
 
+test "dimensions are rounded to steps" {
+  expect 10.7px.floor() == 10px && 10.2px.ceil() == 11px
+  expect 10.5px.rounded() == 11px && 10.4px.rounded() == 10px
+  expect 30px.floor(to: 8px) == 24px && 30px.ceil(to: 8px) == 32px && 30px.rounded(to: 8px) == 32px
+  expect 32px.floor(to: 8px) == 32px && 32px.ceil(to: 8px) == 32px && 32px.rounded(to: 8px) == 32px
+  expect 1.7s.floor() == 1s && 1.2s.ceil() == 2s && 1.5s.rounded() == 2s
+  expect 50min.floor(to: 15min) == 45min && 50min.ceil(to: 15min) == 1h && 50min.rounded(to: 15min) == 45min
+  expect 100deg.floor(to: 45deg) == 90deg && 100deg.ceil(to: 45deg) == 135deg && 100.4deg.rounded() == 100deg
+  // Below zero, `floor` goes on downwards, and halves go away from zero.
+  expect (-1.5s).floor() == -2s && (-1.5s).ceil() == -1s
+  expect (-1.5s).rounded() == -2s && (-1.4s).rounded() == -1s
+  expect (-2.5px).rounded() == -3px && 2.5px.rounded() == 3px
+  // The largest number below a half is no half.
+  expect 0.49999999999999994px.rounded() == 0px
+  // No step up from below zero ends at -0.
+  expect "${(-0.4px).ceil()} ${(-0.4px).rounded()} ${0px.ceil()}" == "0px 0px 0px"
+}
+
+test "steps that lead nowhere change nothing" {
+  let endless = 1px / 0.0
+  expect 1.5px.floor(to: 0px) == 1.5px && 1.5px.ceil(to: 0px) == 1.5px && (-1.5px).rounded(to: 0px) == -1.5px
+  expect 0px.floor(to: 0px) == 0px && 1.5px.rounded(to: endless) == 1.5px && 1.5px.ceil(to: endless) == 1.5px
+  expect endless.floor() == endless && (-endless).ceil() == -endless && endless.rounded() == endless
+  expect ((0px % 0px).rounded() / 1px).is_nan()
+  expect 30px.floor(to: -8px) == 24px && 30px.ceil(to: -8px) == 32px && 30px.rounded(to: -8px) == 32px
+  // Moments are far beyond an `int` of milliseconds.
+  expect 1767225599999ms.floor() == 1767225599000ms && 1767225599999ms.rounded(to: 1min) == 1767225600000ms
+}
+
+test "a countdown shows its end only at the end" {
+  expect 59.9s.clock_text() == "0:59" && 0.4s.clock_text() == "0:00"
+  expect 59.9s.ceil().clock_text() == "1:00" && 0.4s.ceil().clock_text() == "0:01"
+  expect 0s.ceil().clock_text() == "0:00"
+}
+
 test "a dimension that is no number comes last, like NaN" {
   expect min(0ms % 0ms, 1ms) == 1ms && min(1ms, 0ms % 0ms) == 1ms
   expect (max(0px % 0px, 1px) / 1px).is_nan() && (max(1px, 0px % 0px) / 1px).is_nan()

@@ -1,6 +1,6 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
-import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
+import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyNumber, isMirrored, noteKey } from './event.js';
 import { frontLayer, dismissTop, isBehind, placing, tabAround } from './layer.js';
 
 /** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
@@ -74,6 +74,7 @@ export const autofocus = el => { now._auto ||= () => { if (el.isConnected) giveF
 export const onKeyDown = e => {
   // An input method is still at work.
   if (e.isComposing || e.keyCode === 229) return;
+  noteKey(e);                                                                                                       //?KIND
   let at = document.activeElement;
   if (!at || at === document.body) {
     // Without a focus it is for the layer in front, or the root of the program.

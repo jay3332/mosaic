@@ -11,14 +11,12 @@ export component Frame {
   property children: View
   consume playground
   consume router
-  consume window
 
-  computed title = match router.path {
+  page(title: match router.path {
     case "/settings" => "SQLite Playground / Settings"
     case "/about" => "SQLite Playground / About"
     case _ => if playground.database.has_name { playground.database.name } else { "SQLite Playground" }
-  }
-  watch title { window.set_title(title) }
+  })
 
   func used(k: Key) -> bool {
     if k.command && k.named is .enter {
