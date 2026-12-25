@@ -355,7 +355,8 @@ fn a_box_in_a_larger_picture() {
     }
 }
 
-/// Round things that are small have fewer corners, and look the same.
+/// Round things that are small have fewer corners. What that changes is less than if everything moved by the quarter of a pixel
+/// that is allowed for it.
 #[test]
 fn small_round_things() {
     let gpu = ways::gpu();
@@ -379,7 +380,7 @@ fn small_round_things() {
         Mesh::disc(1.0, 0.3),
     ];
     let meshes: Vec<_> = meshes.map(Arc::new).to_vec();
-    let picture = |meshes: &[Arc<Mesh>]| {
+    let picture = |meshes: &[Arc<Mesh>], moved: f32| {
         let mut scene = Scene::new();
         scene.set_environment(Some(Environment::studio()), 0.6, 0.0);
         scene.add(Light::sun(vec3(-1.0, -2.0, -0.7), 2.0), Place::ORIGIN);
@@ -399,16 +400,20 @@ fn small_round_things() {
         }
         let mut view = view(vec3(0.5, 2.0, 5.0));
         (view.width, view.height) = (320, 240);
+        view.content = Some(Rect::new(moved, moved, 320.0, 240.0));
         ways::all(gpu.as_ref(), &mut scene, &view)
     };
-    let few = picture(&meshes);
-    let many = picture(&meshes.iter().map(|m| exact(m)).collect::<Vec<_>>());
+    let few = picture(&meshes, 0.0);
+    let exact: Vec<_> = meshes.iter().map(|m| exact(m)).collect();
+    let many = picture(&exact, 0.0);
+    let moved = picture(&exact, 0.25 * 0.5_f32.sqrt());
     for (way, (few, many)) in few.iter().zip(&many).enumerate() {
         ways::save(&format!("few corners {way}"), few);
         ways::save(&format!("many corners {way}"), many);
         let (mean, far) = ways::compare(few, many);
-        println!("{way}: {mean} on average, {far} of the pixels");
-        assert!(mean < 0.5 && far < 0.01, "{way}: {mean} {far}");
+        let (most, share) = ways::compare(&moved[way], many);
+        println!("{way}: {mean} on average, {far} of the pixels; if it moves {most}, {share}");
+        assert!(mean < most && far < share, "{way}: {mean} {far}");
         assert_ne!(few.bytes(), many.bytes(), "all of them have all corners");
     }
 }
