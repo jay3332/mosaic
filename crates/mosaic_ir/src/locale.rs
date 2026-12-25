@@ -16,6 +16,11 @@
 //! - **What is written inside of `provide locale = … { }`** has the value given there, which is kept in a `let` in front of it.
 //! - **Everything else**, such as the defaults of other contexts and tests, has the program's own language. A test `with { locale: … }` has
 //!   that one.
+//!
+//! Two more facts go the same way. They have no context, and everything else has the value from the start of a program.
+//! - **The fonts of a window** are a number that is another one after a font has arrived. Every size of a text depends on them, and
+//!   `text_size` of the library passes [`FONTS`] on to say so.
+//! - **Whether `storage` can write** is [`STORAGE_PROBLEM`], for `storage.problem`.
 
 mod words;
 
@@ -36,6 +41,12 @@ pub use words::words;
 /// [`crate::mono`].
 pub const CURRENT: &str = "locale.current";
 
+/// The intrinsic that gives the state of the fonts, an `int`. There is none after [`crate::mono`] either.
+pub const FONTS: &str = "fonts_now";
+
+/// The intrinsic that says why `storage` can't write, an optional enum. There is none after [`crate::mono`] either.
+pub const STORAGE_PROBLEM: &str = "storage_problem";
+
 /// The language of a program that doesn't say which one it is written in, as in [`Program::languages`].
 pub const DEFAULT_LANGUAGE: &str = "en";
 
@@ -45,9 +56,6 @@ pub const LANGUAGE_INDEX: &str = "language_index";
 
 /// The fact about the surroundings that says which way the layout runs, and the context by which a test sets it.
 const DIRECTION: &str = "direction";
-
-/// The name of the context, and of the fact about the surroundings.
-const NAME: &str = "locale";
 
 /// Which way lines run in the languages of a program, and so its layout: that of a window is the direction of the language that is shown in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,10 +92,57 @@ impl Program {
     }
 }
 
-/// Replaces every call of [`CURRENT`]. With `keep_ids` a function that somebody has the id of keeps its parameters.
+/// Something about the surroundings that code can ask for everywhere, and that this module hands over.
+struct Fact {
+    /// The intrinsic that a mention calls.
+    current: &'static str,
+    /// The name of the fact, and of the context if it has one.
+    name: &'static str,
+    has_context: bool,
+    /// The value for code that nobody can give another one.
+    own: fn(&Program) -> ExprKind,
+}
+
+const FACTS: [Fact; 3] = [
+    Fact {
+        current: CURRENT,
+        name: "locale",
+        has_context: true,
+        own: own_language,
+    },
+    Fact {
+        current: FONTS,
+        name: "fonts",
+        has_context: false,
+        own: |_| ExprKind::Const(Const::Int(0)),
+    },
+    Fact {
+        current: STORAGE_PROBLEM,
+        name: "storage_problem",
+        has_context: false,
+        own: |_| ExprKind::None,
+    },
+];
+
+/// The program's own language, as a `Locale`.
+fn own_language(program: &Program) -> ExprKind {
+    let language = program.languages.first();
+    let tag = language.map_or_else(|| Symbol::new(DEFAULT_LANGUAGE), |l| *l);
+    let tag = ExprKind::Const(Const::Str(tag));
+    ExprKind::Struct(vec![Expr::new(tag, TypeTable::STR, Span::default())])
+}
+
+/// Replaces every call of [`CURRENT`], [`FONTS`] and [`STORAGE_PROBLEM`]. With `keep_ids` a function that somebody has the id of keeps its
+/// parameters.
 pub(crate) fn resolve(program: &mut Program, keep_ids: bool) {
+    for fact in &FACTS {
+        hand_over(program, fact, keep_ids);
+    }
+}
+
+fn hand_over(program: &mut Program, fact: &'static Fact, keep_ids: bool) {
     let current: BitSet = (program.funcs.iter_enumerated())
-        .filter(|(_, f)| is_current(f))
+        .filter(|(_, f)| is_current(f, fact))
         .map(|(id, _)| id.index())
         .collect();
     let Some(ty) = (current.iter().next()).map(|f| program.funcs.raw[f].ret) else {
@@ -98,8 +153,12 @@ pub(crate) fn resolve(program: &mut Program, keep_ids: bool) {
         mentions = self::mentions(program, &current);
     }
     let mut pass = Pass {
+        fact,
         ty,
-        optional: program.types.intern(Ty::Optional(ty)),
+        optional: match fact.has_context {
+            true => program.types.intern(Ty::Optional(ty)),
+            false => ty,
+        },
         current,
         mentions,
         constants: HashMap::new(),
@@ -107,7 +166,7 @@ pub(crate) fn resolve(program: &mut Program, keep_ids: bool) {
     };
     pass.functions(program);
     let context = (program.contexts.iter_enumerated())
-        .find(|(_, c)| c.name == NAME && c.ty == ty)
+        .find(|(_, c)| fact.has_context && c.name == fact.name && c.ty == ty)
         .map(|(id, _)| id);
     pass.components(program, context);
     pass.everything_else(program, context);
@@ -141,8 +200,8 @@ fn copy_named(program: &mut Program, funcs: &BitSet) -> bool {
     found
 }
 
-fn is_current(f: &Func) -> bool {
-    matches!(&f.body, FuncBody::Intrinsic(name) if crate::intrinsics::normalized(name.as_str()) == CURRENT)
+fn is_current(f: &Func, fact: &Fact) -> bool {
+    matches!(&f.body, FuncBody::Intrinsic(name) if crate::intrinsics::normalized(name.as_str()) == fact.current)
 }
 
 /// What needs the locale and gets it handed over, directly or through what it calls.
@@ -248,9 +307,10 @@ fn mentions(program: &Program, current: &BitSet) -> Mentions {
 }
 
 struct Pass {
-    /// `Locale`
+    fact: &'static Fact,
+    /// The type of its value, such as `Locale`.
     ty: TyId,
-    /// `Locale?`
+    /// `Locale?`, for a fact with a context.
     optional: TyId,
     current: BitSet,
     mentions: Mentions,
@@ -352,7 +412,7 @@ impl Pass {
 
     fn new_local(&self, span: Span) -> Local {
         Local {
-            name: Symbol::new(NAME),
+            name: Symbol::new(self.fact.name),
             ty: self.ty,
             mutable: false,
             span,
@@ -396,7 +456,7 @@ impl Pass {
 
     /// A function that can't get an argument begins with a `let`.
     fn fixed(&self, program: &mut Program, id: FuncId) {
-        let own = self.own(program);
+        let own = (self.fact.own)(program);
         let func = &mut program.funcs[id];
         let FuncBody::Expr(body) = &mut func.body else {
             return;
@@ -410,6 +470,7 @@ impl Pass {
         let given = (program.tests.iter())
             .filter(|t| t.func == id)
             .flat_map(|t| &t.contexts)
+            .filter(|_| self.fact.has_context)
             .find(|(_, code)| code.expr.ty == self.ty)
             .map(|(_, code)| code.clone());
         let mut value =
@@ -437,14 +498,6 @@ impl Pass {
         };
         walk(&mut find);
         find.found
-    }
-
-    /// The program's own language.
-    fn own(&self, program: &Program) -> ExprKind {
-        let language = program.languages.first();
-        let tag = language.map_or_else(|| Symbol::new(DEFAULT_LANGUAGE), |l| *l);
-        let tag = ExprKind::Const(Const::Str(tag));
-        ExprKind::Struct(vec![Expr::new(tag, TypeTable::STR, Span::default())])
     }
 
     // Components
@@ -496,7 +549,7 @@ impl Pass {
         if consumed.is_some() || funcs_need_it || self.is_needed(|v| v.component(comp)) {
             let kind = match context.filter(|_| is_provided) {
                 Some(context) => self.of_context(comp, context),
-                None => CellKind::Environment(Symbol::new(NAME)),
+                None => CellKind::Environment(Symbol::new(self.fact.name)),
             };
             cells.own = Some(match consumed {
                 Some(id) => {
@@ -517,7 +570,7 @@ impl Pass {
 
     fn cell(&self, span: Span, block: Option<BlockId>, kind: CellKind, ty: TyId) -> Cell {
         Cell {
-            name: Symbol::new(NAME),
+            name: Symbol::new(self.fact.name),
             ty,
             kind,
             block,
@@ -530,7 +583,7 @@ impl Pass {
         let span = comp.span;
         let mut new = |kind, ty| comp.cells.push(self.cell(span, None, kind, ty));
         let given = new(CellKind::Context(context), self.optional);
-        let fact = new(CellKind::Environment(Symbol::new(NAME)), self.ty);
+        let fact = new(CellKind::Environment(Symbol::new(self.fact.name)), self.ty);
         let local = LocalId(0);
         let arm = |pattern, body| Arm {
             pattern,
@@ -624,7 +677,7 @@ impl Pass {
                 defaults.for_each(|d| self.code(d));
             }
         }
-        let source = self.own(program);
+        let source = (self.fact.own)(program);
         // Nobody calls it any more, and no runtime has it.
         for id in self.current.iter().map(FuncId::new) {
             program.funcs[id].body =

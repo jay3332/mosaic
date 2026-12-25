@@ -10,6 +10,8 @@
 //! `::name{a="1"}` in a line of its own, or `:::name` up to `:::`, is a tag, which can be any component. HTML is shown as the text that it is, and a link
 //! leads only to where any `href` can, so a text from a stranger runs nothing. Its pictures are loaded from wherever it says, and that place learns that
 //! somebody reads it: give it `pictures: .own` or `pictures: .off`.
+//!
+//! `markdown.files("posts")` reads a folder of texts while the program is built, with what stands in the head of each: a blog, or a handbook.
 
 import ui.markdown_blocks.{draft}
 import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
@@ -312,6 +314,162 @@ func escaped(address: string, is_in_angles: bool) -> string {
   }
   let text = parts.join("")
   return if needs_angles { "<$text>" } else { text }
+}
+
+// Folders of texts
+
+/// A text out of a folder, which `markdown.files` gives. `T` is what stands between the two lines `---` at its top.
+export struct File<T> {
+  /// Its path in the package: `posts/2026/rice.md`.
+  file: string
+  /// Its path in the folder, without the ending: `2026/rice`.
+  name: string
+  /// Where its page is: what `at` has made of `name`. Empty without `at`.
+  address: string
+  /// `title` in the head. Without it the heading of level 1, if the text begins with one, and otherwise the name.
+  title: string
+  head: T
+  /// Without the head, and without a heading that is the title.
+  text: string
+}
+
+/// All texts in a folder and in those below it, sorted by their paths: a blog, a handbook, the questions that people ask. It takes the files that end
+/// with `.md`, while the program is built.
+///
+/// ```mosaic
+/// import markdown
+/// import markdown.{File}
+///
+/// struct Post { day: Date; tags: List<string> = [] }
+/// const posts: List<File<Post>> = markdown.files("posts", at: name => "/blog/$name")
+///
+/// for post in posts.sorted(by: post => post.head.day).reversed() key post.name { Link(post.title, href: post.address) }
+/// ```
+///
+/// A file can begin with a head, which is what GitHub and many editors know:
+///
+/// ```md
+/// ---
+/// title: Rice in a pot
+/// day: 2026-12-25
+/// tags: [food, slow]
+/// ---
+/// Wash the rice **three** times.
+/// ```
+///
+/// - It is read as a `T`, as `asset.value<T>` reads a file with data: a mistake is an error of the build at its line, and a name that `T` doesn't have is
+///   a warning. `title` may always be there. Fields of `T` that a file can leave out need a default or a `?`.
+/// - `at` says once where the page of each text is. A link in one text to another file of the folder, `[beans](beans.md#cooking)`, leads to its page
+///   then: `/blog/beans#cooking`.
+/// - Pictures are found from the file, as in `![A pot](rice.jpg)`, and come with the program.
+///
+/// The folder is known while the program is built, as for `asset.names`. Give the list a name with `const`.
+export intrinsic func files<T>(folder: string, at: ((string) -> string)? = none) -> List<File<T>>
+
+/// What the compiler has read of a file.
+struct Source<T> {
+  file: string
+  name: string
+  /// Out of the head.
+  title: string?
+  head: T
+  /// The heading of level 1 with which the text begins, and the empty lines below it. The rest is in `parts`.
+  heading: string
+  /// Only the second, the fourth and so on can have an address that changes. So the others, which are most of a long text, don't have to be read.
+  parts: List<string>
+  /// The addresses of pictures that come with the program, with what stands there in the program.
+  pictures: Map<string, string>
+}
+
+// In place of `files`, the compiler calls `made` with what it has found.
+intrinsic func found<T>(folder: string) -> List<Source<T>>
+
+func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<File<T>> {
+  var addresses: Map<string, string> = [:]
+  if let at = at {
+    for source in sources { addresses[source.file] = at(source.name) }
+  }
+  return sources.map(
+    source => run(() => {
+      let heading = first_title(source.heading, rest: source.parts)
+      let title = source.title ?? heading ?? source.name
+      let parts = if heading == title { source.parts } else { ["", source.heading].concat(source.parts) }
+      let link =
+        (to: string) => source.pictures[to] ?? page_of(to, file: source.file, addresses: addresses) ?? to
+      let is_done = source.pictures.is_empty && at == none
+      return File(
+        source.file,
+        name: source.name,
+        address: addresses[source.file] ?? "",
+        title: title,
+        head: source.head,
+        text: parts
+          .enumerated()
+          .map(part => if is_done || part.0 % 2 == 0 { part.1 } else { with_links(part.1, link: link) })
+          .join(""),
+      )
+    }),
+  )
+}
+
+/// The words of the heading of level 1 in these lines.
+func first_title(lines: string, rest: List<string>) -> string? {
+  if lines == "" { return none }
+  // The address of a link in it can stand anywhere below.
+  let text = if lines.contains("[") { lines + rest.join("") } else { lines }
+  let .heading(1, _, words) = parse(text).first else { return none }
+  let title = plain(words)
+  return if title.trim() == "" { none } else { title }
+}
+
+/// Where the page is that a link in a file leads to, if it leads to another file of the folder.
+func page_of(to: string, file: string, addresses: Map<string, string>) -> string? {
+  let end = min(to.index_of("#") ?? to.count, to.index_of("?") ?? to.count)
+  let path = decoded(to.slice(0, end))
+  if path.slice(path.count - 3).lower() != ".md" { return none }
+  var parts = file.split("/")
+  parts.pop()
+  for part in path.split("/") {
+    match part {
+      case "." {}
+      case ".." => if parts.pop() == none { return none }
+      case _ => parts.push(part)
+    }
+  }
+  let address = addresses[parts.join("/")]?
+  return address + to.slice(end)
+}
+
+/// A path without `%20` and others like it.
+func decoded(path: string) -> string {
+  if !path.contains("%") { return path }
+  let bytes = path.to_bytes()
+  var done: Bytes = []
+  var i = 0
+  while i < bytes.count {
+    if bytes[i] == 0x25, let high = digit(bytes, at: i + 1), let low = digit(bytes, at: i + 2) {
+      done.push(uint8.from(high * 16 + low) ?? 0)
+      i += 3
+    } else {
+      done.push(bytes[i])
+      i += 1
+    }
+  }
+  return string.from_bytes(done) ?? path
+}
+
+/// The value of a digit from 0 to F.
+func digit(bytes: Bytes, at: int) -> int? {
+  let sign = int.from(bytes.get(at)?) ?? 0
+  return if sign >= 0x30 && sign <= 0x39 {
+    sign - 0x30
+  } else if sign >= 0x41 && sign <= 0x46 {
+    sign - 0x37
+  } else if sign >= 0x61 && sign <= 0x66 {
+    sign - 0x57
+  } else {
+    none
+  }
 }
 
 // Tests

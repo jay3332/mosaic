@@ -99,4 +99,5 @@ component Notice {
 A `draw` paints what views can't show, and is used like a component: `Ring(part: 40%, size: 48px, label: "Uploading")`. `mosaic docs draw` has it in full, and `mosaic docs Canvas` lists what it can paint.
 
 - Shapes that should touch need whole pixels, `let left = (size.width / 10.0 * i).rounded()`, or a line shows between them.
+- `font.body.measure("Total", width: 200px)` says how wide and high a `Text` would be, and in how many lines, before it is there. `canvas.measure` does it inside of a `draw`. `font.body.longest_word(name)` is the width at which no word is broken: `min_width: min(font.body.longest_word(name), 160px)`.
 - Text isn't exactly twice as wide at twice the size: measure and paint it at one size, and scale.

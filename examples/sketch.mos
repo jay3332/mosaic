@@ -9,7 +9,7 @@ struct Line {
 draw Sketch(lines: List<Line>) {
   func paint(canvas: Canvas, size: Size) {
     for line in lines {
-      canvas.stroke_path(smooth(line.points), Stroke(line.width, line.color, cap: .round))
+      canvas.stroke_path(smooth(line.points), Stroke(line.width, line.color, cap: .round, join: .round))
     }
   }
 }

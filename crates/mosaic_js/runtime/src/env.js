@@ -43,8 +43,11 @@ export const serve = (at, makes) => {
 export const service = (o, name, make) => {
   let home = top;
   home = o._scope._home || top;       //?HOME
+  return usedBy(o, (o._scope[name] || (home._made[name] ||= keepService(make, home)))());   //?RESTART
   return (o._scope[name] || (home._made[name] ||= keepService(make, home)))();
 };
+/** Whoever uses a service, for a test that closes a window and opens it again. */
+export const usedBy = (o, made) => ((made._users ||= new Set).add(o), made);
 export const keepService = (make, home = top) => {
   const made = make(home);
   home._in.splice(home._services++, 0, home._in.pop());
@@ -139,6 +142,25 @@ export const setRange = (el, now, min, max) => ['Now', 'Min', 'Max'].forEach((na
   const x = [now, min, max][i];
   el['ariaValue' + name] = now || min !== max ? x * 0 === 0 ? x : 0 : null;
 });
+
+/** Entries that have just said whether they are chosen. */
+export const chosen = [];
+/**
+ * Whether an entry of a list is chosen. When one says that it isn't, or two are, people can choose several there.
+ * Where only the chosen one says so, as in a list that belongs to a field, choosing another takes its place.
+ */
+export const setChosen = (el, is) => {
+  el.ariaChecked = is;
+  // An entry isn't in its list before the view around it is ready, and many can change at once.
+  if (chosen.push(el) === 1) queueMicrotask(() => {
+    const listOf = el => el.closest('[role=listbox],[role=tree]'), lists = new Set(chosen.splice(0).map(listOf));
+    lists.delete(null);
+    for (const list of lists) {
+      const entries = [...list.querySelectorAll('[role=option][aria-checked],[role=treeitem][aria-checked]')].filter(el => listOf(el) === list);
+      list.ariaMultiSelectable = entries[1] || entries[0] && entries[0].ariaChecked !== 'true' ? 'true' : null;
+    }
+  });
+};
 
 /** Says the text of a `live` view that has just appeared: assistive technology only notices changes in places that it knows already. */
 export const announce = (el, urgent) => {

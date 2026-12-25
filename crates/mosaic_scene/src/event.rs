@@ -78,6 +78,10 @@ pub enum PointerKind {
     Touch,
     /// A pen.
     Pen,
+    /// Enter, Space or the menu key, on what has the focus.
+    Keyboard,
+    /// Assistive technology, such as a screen reader.
+    Assistive,
 }
 
 /// The kind of system a program runs on, for what people expect to be different: shortcuts, how far a word goes, and the

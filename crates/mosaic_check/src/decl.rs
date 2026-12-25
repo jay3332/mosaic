@@ -45,11 +45,25 @@ pub(crate) struct Module<'a> {
 }
 
 impl Module<'_> {
-    /// Its path as an import has it: `cards.track_row`, and `scene3d` for a part of the library.
+    /// Its path as a program writes it: `cards.track_row`, and `json`, `scene3d` or `std.icons.all` for the library.
     pub fn written_path(&self) -> String {
-        match reach(&self.path) {
-            Reach::Import(name) if self.is_std => name.to_owned(),
+        if let Reach::Import(name) = reach(&self.path)
+            && self.is_std
+        {
+            return name.to_owned();
+        }
+        match self.path.strip_prefix("core.") {
+            Some(name) if self.is_std => name.to_owned(),
+            None if self.is_std => format!("std.{}", self.path),
             _ => self.path.clone(),
+        }
+    }
+
+    /// The function with a name.
+    pub fn func(&self, name: Symbol) -> Option<FuncId> {
+        match self.names.get(&name)?.def {
+            Def::Func(id) => Some(id),
+            _ => None,
         }
     }
 }
@@ -353,6 +367,16 @@ impl<'a> Source<'a> {
         match self {
             Self::Func(ast) => Some(ast),
             _ => None,
+        }
+    }
+
+    /// The place of something in it that says where it is.
+    pub fn place(self) -> Option<Span> {
+        match self {
+            Self::Func(ast) => Some(ast.name.span),
+            Self::Value(ast) | Self::Keep(ast) => Some(ast.span),
+            Self::Kernel(ast) => Some(ast.name.span),
+            Self::None | Self::Intrinsic | Self::Version(..) => None,
         }
     }
 

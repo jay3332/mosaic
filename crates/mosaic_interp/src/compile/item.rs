@@ -362,7 +362,7 @@ impl<'p> Compiler<'p> {
             e.span
         };
         match &e.kind {
-            ExprKind::Const(c) => !matches!(c, Const::Str(_) | Const::Void),
+            ExprKind::Const(c) => !matches!(c, Const::Str(_) | Const::Void | Const::Bytes(_)),
             ExprKind::Local(_) => true,
             ExprKind::Unary(op, a) => {
                 self.computes(a, span, run)

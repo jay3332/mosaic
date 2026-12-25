@@ -1,7 +1,19 @@
 //! Which modules of the standard library a program has to import.
 
-/// Modules whose names are too common to be known everywhere: many programs have a `parse`, a `Shape` or a `Group` of their own.
-const IMPORTED: [&str; 3] = ["ui.code", "ui.markdown", "ui.scene3d"];
+/// The modules that need it, and the names that they have in an import. The names in most of them are too common to be known
+/// everywhere, such as `parse`, `Shape` or `Group`, and nobody wants to be offered every icon twice.
+const IMPORTED: [(&str, &str); 4] = [
+    ("code", "ui.code"),
+    ("markdown", MARKDOWN),
+    ("scene3d", "ui.scene3d"),
+    ("std.icons.all", "icons.all"),
+];
+
+/// The module with the members of the function `asset`, which are found through it.
+pub(crate) const ASSET_MEMBERS: &str = "core.asset";
+
+/// The module with `markdown.files`, which the checker does a part of.
+pub(crate) const MARKDOWN: &str = "ui.markdown";
 
 /// How a program gets at what a module of the library exports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,7 +22,7 @@ pub enum Reach<'a> {
     Everywhere,
     /// After an import of this name, such as `markdown`.
     Import(&'a str),
-    /// Not at all: the module is a part of another one, as `ui.markdown_blocks` is of `ui.markdown`.
+    /// Not at all: the module is a part of something else, as `ui.markdown_blocks` is of `ui.markdown`.
     Inside,
 }
 
@@ -24,10 +36,13 @@ pub enum Reach<'a> {
 /// assert_eq!(reach("ui.markdown_blocks"), Reach::Inside);
 /// ```
 pub fn reach(path: &str) -> Reach<'static> {
-    for module in IMPORTED {
+    if path == ASSET_MEMBERS {
+        return Reach::Inside;
+    }
+    for (name, module) in IMPORTED {
         if let Some(rest) = path.strip_prefix(module) {
             if rest.is_empty() {
-                return Reach::Import(in_import(module));
+                return Reach::Import(name);
             }
             if rest.starts_with('_') {
                 return Reach::Inside;
@@ -39,9 +54,5 @@ pub fn reach(path: &str) -> Reach<'static> {
 
 /// The names in imports of all modules that need one.
 pub(crate) fn imported() -> impl Iterator<Item = &'static str> + Clone {
-    IMPORTED.into_iter().map(in_import)
-}
-
-fn in_import(module: &'static str) -> &'static str {
-    module.rsplit('.').next().unwrap_or(module)
+    IMPORTED.iter().map(|(name, _)| *name)
 }

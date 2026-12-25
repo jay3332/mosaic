@@ -11,11 +11,21 @@ let ended_well = mosaic_lsp::run()?;
 `serve(input, output)` does the same with any other pair of streams, which is what the tests use. The program calls it on a thread with a
 large stack, because syntax trees can be deep.
 
+A page has no process and no threads, so it asks [`Answers`](src/answers.rs), which has the files of a program in memory. `mosaic_play` does that for
+the playground, and `serve` uses the same code for its answers:
+
+```rust
+let mut answers = Answers::new();
+answers.give(project.into());
+let said: Vec<Json> = answers.ask(message);
+```
+
 ## Parts
 
 | Module | Has |
 |---|---|
 | `server`, `transport`, `protocol` | Messages, requests that are canceled or out of date, when a package is checked |
+| `answers` | What answers need, without a thread, a clock or a disk |
 | `requests` | Which function answers which request |
 | `question` | What such a function gets: the document, the package as it is now, the parameters |
 | `packages`, `documents`, `library`, `uri` | Open packages and documents, files of the standard library, addresses |
@@ -33,10 +43,12 @@ large stack, because syntax trees can be deep.
 ## How it works
 
 **What is checked when.** Checking a package takes longer the larger it is, and somebody who types waits for the next answer only. So there
-are two kinds of checks, both made by `mosaic_check::look`:
+are three kinds of checks, all made by `mosaic_check::look`:
 
-- A request about a document checks the code of that document and nothing else. Of other files it needs what can be seen from outside,
-  and the checker finds that out only for names that are used. The result is kept until something changes.
+- Hover, definitions, completion and signatures check the code of one declaration: that around the cursor. Of all others they need what can be seen from
+  outside, and the checker finds that out only for names that are used. Completion keeps the result while more letters of the same word are typed, and
+  the others keep it until something changes.
+- Other requests about a document, such as colors and hints, check all code of that document.
 - 25 ms after the last change, the whole package is checked on another thread. This gives the diagnostics of all files. A check that is out
   of date is stopped, unless the last complete one is older than 1.5 s. When it is there, requests use it as well.
 
@@ -82,6 +94,7 @@ then that of a file that imports it, and at last the app.
 
 `cargo test -p mosaic_lsp` runs the tests in the modules and whole sessions of an editor in `tests/session`. `src/closed/tests.rs`
 types `}` in random programs and all over the library. `random.rs` makes random edits and
-compares the answers with those of a server that has just started; `MOSAIC_ROUNDS=2000` makes more of them. `speed.rs` measures answers in a
+compares the answers with those of a server that has just started; `MOSAIC_ROUNDS=2000` makes more of them. `ask.rs` asks without a server, mostly
+about programs that somebody is still writing: it types the examples again and looks whether the next word is offered. `speed.rs` measures answers in a
 package with 1,000 files: `cargo test --release -p mosaic_lsp --test session speed -- --nocapture`. The real process is tested in
 `mosaic_cli/tests/program/lsp.rs`, and together with the parts of the extension in `editors/vscode/test/server.test.mjs`.

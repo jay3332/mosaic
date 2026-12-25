@@ -600,3 +600,25 @@ fn views_go_through_ranges_of_every_integer_type() {
     }
     assert!(!shown(float(1.0), float(5.0)).is_empty());
 }
+
+#[test]
+fn paths_of_files_are_known() {
+    let check = |func: &str, path: fn(&mut Body<'_>) -> Expr| {
+        let mut b = Builder::new();
+        let opens = b.intrinsic(func, &[("path", T::STR)], T::STR);
+        b.func("f", &[("s", T::STR)], T::STR, |f| {
+            let path = path(f);
+            make(ExprKind::Call(opens, Vec::new(), vec![path]), T::STR)
+        });
+        validate(&b.finish(), Stage::Mono)
+    };
+    assert_eq!(check("asset", |_| string("logo.png")), Vec::<String>::new());
+    for errors in [
+        check("asset", |f| f.param(0)),
+        check("text", |_| string("notes.md")),
+        check("names", |f| f.param(0)),
+    ] {
+        let message = "a file is opened with a path that isn't known";
+        assert!(errors.iter().any(|e| e.contains(message)), "{errors:?}");
+    }
+}

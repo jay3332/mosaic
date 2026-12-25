@@ -46,7 +46,7 @@ test('text', () => wanted.text.forEach(([s, p, w, a, b, count, slice, index, upp
 test('characters', () => {
   same([t.fromCode(65), t.fromCode(0xd800), t.fromCode(0x110000), t.fromCode(-1), t.fromCode(0x10ffff)], [65, undefined, undefined, undefined, 0x10ffff]);
   same([t.isLetter(0xe9), t.isLetter(49), t.isSpace(0x3000), t.isSpace(0xfeff)], [true, false, true, false]);
-  same(t.fromBytes([0xff]), undefined), same(t.graphemes('e\u0301👩‍👩‍👧a'), ['e\u0301', '👩‍👩‍👧', 'a']);
+  same(t.bytesFrom('AP+Aew=='), [0, 255, 128, 123]), same(t.fromBytes([0xff]), undefined), same(t.graphemes('e\u0301👩‍👩‍👧a'), ['e\u0301', '👩‍👩‍👧', 'a']);
 });
 test('colors', () => wanted.color.forEach(([a, b, l, ch, h, al, m, oklch, mix, covered, light, chroma, hue, contrast, hex]) => {
   same([c.oklch(float(l), float(ch), float(h), float(al)), c.mix(a, b, float(m)), c.covered(a, b), c.hex(a)], [oklch, mix, covered, hex], `${a} ${b}`);

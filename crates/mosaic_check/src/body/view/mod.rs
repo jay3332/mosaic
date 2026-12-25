@@ -45,6 +45,7 @@ pub(crate) use sheet::Styling;
 pub(super) use sheet::moved;
 pub(crate) use sized::AllSized;
 pub(super) use space::Holds;
+pub(crate) use style::ALL_COLUMNS;
 
 use super::{Body, Ret, VarId};
 use crate::checker::Checker;

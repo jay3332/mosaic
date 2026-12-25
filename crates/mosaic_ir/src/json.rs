@@ -1,6 +1,8 @@
-//! Which types stand in JSON in a way of their own.
+//! Which types stand in JSON in a way of their own, and [reading](tape) a text of JSON.
 //!
 //! They are types of the standard library, found by [`Lang`](crate::Lang).
+
+pub mod tape;
 
 use crate::{EnumId, Field, Program, StructId, Ty, TyId};
 

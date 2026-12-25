@@ -1,6 +1,7 @@
 //! The scene: what programs call.
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use mosaic_abi::{Address, EventId, Interaction, NodeKind, PropId};
 use mosaic_layout::{Layout, NodeCache, Rect};
@@ -68,8 +69,9 @@ pub struct Scene {
     pub(crate) system: System,
     /// Fills the window behind everything, as `0xRRGGBBAA`, if anything does.
     pub(crate) backdrop: Option<u32>,
-    /// In a cell because text is measured while layout reads the tree.
-    pub(crate) fonts: RefCell<FontDb>,
+    /// In a cell because text is measured while layout reads the tree, and shared with every [`Ruler`](crate::Ruler). Nothing borrows it while
+    /// the program runs.
+    pub(crate) fonts: Rc<RefCell<FontDb>>,
     pub(crate) pictures: Pictures,
     pub(crate) glyphs: Glyphs,
     pub(crate) layout: Layout<u32>,
@@ -161,7 +163,7 @@ impl Scene {
             rtl: false,
             system: System::default(),
             backdrop: Some(0xffff_ffff),
-            fonts: RefCell::new(fonts),
+            fonts: Rc::new(RefCell::new(fonts)),
             pictures: Pictures::default(),
             glyphs: Glyphs::default(),
             layout: Layout::new(),

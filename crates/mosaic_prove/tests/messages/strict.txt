@@ -24,27 +24,29 @@ error[spec.refuted]: `Box` sticks out of its `Row` by 48px when `self.width` is 
   fix (proved): let the `Box` be narrower than 160px: `width: .fill, max_width: 160px`
   fix (proved): continue on the next line: `Flow` instead of `Row`
 
-error[spec.refuted]: `Text` in `Button` sticks out of its `Button` by 13px at the bottom when `self.width` is 320px and "Discard all changes" is 124.75px wide
-  --> app.mos:19:5
+error[spec.refuted]: `Text` sticks out of its `Button` by 13px at the bottom when `self.width` is 320px and "Discard all changes" is 124.75px wide
+  --> app.mos:19:14
 19 |     Button { "Save and close" }
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+   |              ^^^^^^^^^^^^^^^^ 
   --> app.mos:19:5
 19 |     Button { "Save and close" }
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 51px
   note: it is 60px high and ends at 64px
   note: in this example, "Save and close" is 97.75px wide
   note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for
+  fix (proved): cut `"Save and close"` with `overflow: .ellipsis`
 
-error[spec.refuted]: `Text` in `Button` sticks out of its `Button` by 13px at the bottom when `self.width` is 320px and "Discard all changes" is 124.75px wide
-  --> app.mos:20:5
+error[spec.refuted]: `Text` sticks out of its `Button` by 13px at the bottom when `self.width` is 320px and "Discard all changes" is 124.75px wide
+  --> app.mos:20:14
 20 |     Button { "Discard all changes" }
-   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ 
+   |              ^^^^^^^^^^^^^^^^^^^^^ 
   --> app.mos:20:5
 20 |     Button { "Discard all changes" }
    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the room inside of this ends at 51px
   note: it is 60px high and ends at 64px
   note: in this example, "Save and close" is 97.75px wide
   note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for
+  fix (proved): cut `"Discard all changes"` with `overflow: .ellipsis`
 
 error[spec.refuted]: `Button` sticks out of its `Row` by 2px when `self.width` is 320px and "Discard all changes" is 119px wide
   --> app.mos:21:5
@@ -56,6 +58,7 @@ error[spec.refuted]: `Button` sticks out of its `Row` by 2px when `self.width` i
   note: in this example, "Save and close" is 53px wide
   note: the views in the `Row` are 87px, 153px and 34px wide with 8px between them, and there is room for 288px
   note: `--strict` asks this for widths from 320px to 7680px. A `given self.width in …` in a `spec` says what the component is made for
+  fix (proved): cut `"Discard all changes"` with `overflow: .ellipsis`
   fix (proved): continue on the next line: `Flow` instead of `Row`
 
 error[spec.refuted]: `Text` sticks out of its `Row` by 59.75px when `name` is 131.75px wide

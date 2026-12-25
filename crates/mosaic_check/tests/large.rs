@@ -4,18 +4,39 @@
 mod common;
 
 use std::fmt::Write;
+use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use common::{check_all, project};
 
-/// No program here takes longer, even without optimization and beside other work. Each takes well below a second otherwise.
+/// No program here takes longer, even without optimization. Each takes well below a second otherwise.
 const LIMIT: Duration = Duration::from_secs(10);
+
+/// Only one program is checked at a time, so that the time of this process is the time of that one.
+static ONE: Mutex<()> = Mutex::new(());
+
+/// How long processors have worked for this process. What else the machine does would count in the time on a clock, which is
+/// only taken where the system doesn't say it in this way.
+fn worked() -> Duration {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    let of_process = || {
+        let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+        // The name of the program is in parentheses, and can have spaces. Two of the numbers after it are the time in the
+        // program and in the system, in hundredths of a second.
+        let mut numbers = stat.rsplit_once(')')?.1.split_whitespace().skip(11);
+        let mut next = || numbers.next()?.parse::<u64>().ok();
+        Some(Duration::from_millis((next()? + next()?) * 10))
+    };
+    of_process().unwrap_or_else(|| START.elapsed())
+}
 
 /// Checks a program without errors. The warnings say that values are written out, which is fine here.
 fn soon(name: &str, text: &str) {
-    let start = Instant::now();
+    let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let start = worked();
     let checked = check_all(&project(text));
-    let took = start.elapsed();
+    let took = worked() - start;
+    drop(one);
     let errors: Vec<_> = checked
         .diagnostics
         .iter()

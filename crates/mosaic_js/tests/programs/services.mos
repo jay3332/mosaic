@@ -202,7 +202,7 @@ test "storage and files" {
   }
   print("${(await files.read("notes/a.txt")).or("?")} ${(await files.read("notes/b.txt")).or("?")}")
   print(match await share.send("text") { case shared => "shared"  case copied => "copied"  case cancelled => "cancelled" })
-  clipboard.write_text("copied")
+  print("${await clipboard.write_text("copied")} ${await notifications.ask()} ${storage.problem == none}")
   print("${await clipboard.read_text() ?? "none"} ${system.platform()} ${system.language()}")
 }
 

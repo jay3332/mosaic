@@ -200,6 +200,7 @@ impl<'a> Body<'_, 'a> {
                     let Some(event) = event else {
                         call.is_wrong = true;
                         self.unknown_event(&call, handler);
+                        self.quietly_handler(handler);
                         continue;
                     };
                     self.c.index.refer(name.span, call.event(event).def);

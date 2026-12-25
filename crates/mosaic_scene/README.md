@@ -16,6 +16,7 @@ What it has to do is written in `docs/design/runtime.md` (sections 3 to 7) and, 
 | `look.rs`, `restyle.rs` | Computed values, and computing only those that changed |
 | `frame.rs` | `Scene::frame`: the order of everything, and calls to the host |
 | `tree.rs`, `text.rs`, `picture.rs`, `canvas.rs` | What `mosaic_layout` sees; paragraphs; images and icons; `draw` |
+| `ruler.rs` | `Scene::ruler`: how large a text is, for a program that asks before it shows one |
 | `space/` | [Scenes in space](#scenes-in-space): their things, their pictures and what a program knows about them |
 | `scroll.rs`, `lazy.rs`, `layer.rs` | Offsets and sticky views; items made on demand; what lies above the window |
 | `geometry.rs`, `place.rs` | Where nodes are on the screen, now and when last painted; rounding to device pixels |

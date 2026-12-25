@@ -15,7 +15,7 @@ use super::interp::Interpreter;
 #[cfg(feature = "interp")]
 use super::levels::Level;
 use super::{Backend, Ending, Finding, Job, Outcome};
-use crate::make::Case;
+use crate::make::{Case, Watch};
 #[cfg(feature = "interp")]
 use crate::ui::Action;
 
@@ -201,7 +201,9 @@ impl Parts {
             #[cfg(not(feature = "check"))]
             let outcomes = all(&mut **backend, jobs);
             for (i, outcome) in outcomes {
-                let Some(outcome) = outcome else { continue };
+                let Some(outcome) = outcome.map(Outcome::with_seen_apart) else {
+                    continue;
+                };
                 *ran += 1;
                 match &right[i] {
                     Some(right) if !matches!(right.end, Ending::Broken(_)) => {
@@ -239,7 +241,9 @@ impl Parts {
         if !is_wanted {
             return;
         }
-        let run = |program: &Rc<Program>| Interpreter::run_program(program, accepted.file, job);
+        let run = |program: &Rc<Program>| {
+            Interpreter::run_program(program, accepted.file, job).with_seen_apart()
+        };
         let show = |program: &Rc<Program>| Interpreter::show_program(program, accepted.file, job);
         let plain = run(&accepted.program);
         if let Some(expected) = &*right {
@@ -257,9 +261,12 @@ impl Parts {
         let has_windows = self.has("window") || Level::ALL.iter().any(has_window);
         if has_windows && job.main.is_none() {
             let shown = show(&accepted.program);
-            // What only a test can do isn't done in a window.
-            if !job.script.iter().any(|a| matches!(a, Action::Raw(_))) {
-                found.extend(super::compare(&plain, "window", &shown).err());
+            // What only a test can do isn't done in a window. There, motion takes no time.
+            let is_other = job.source.contains("motion: true")
+                || job.script.iter().any(|a| matches!(a, Action::Raw(_)));
+            if !is_other {
+                // Its trees are others.
+                found.extend(super::compare(&plain.without_trees(), "window", &shown).err());
             }
             for level in Level::ALL.into_iter().filter(has_window) {
                 let fast = accepted.levels.get(level);
@@ -268,7 +275,12 @@ impl Parts {
                 found.extend(same.err());
             }
         }
-        right.get_or_insert(plain);
+        // Nobody but the interpreter knows what is on the screen.
+        let trees = plain.trees.clone();
+        let right = right.get_or_insert(plain);
+        if right.trees.is_empty() {
+            right.trees = trees;
+        }
     }
 
     /// Makes a program smaller for which there is a finding, so that there is still one of the same
@@ -282,7 +294,7 @@ impl Parts {
             _ if part.starts_with("opt") || part.starts_with("window") => &[part],
             _ if !self.backends.iter().any(|b| b.name() == part) => &[],
             // Programs stay right while they become smaller, and something says what they do.
-            _ if case.expected.is_some() => &["check", part],
+            _ if case.expected.is_some() && case.watch == Watch::Nothing => &["check", part],
             _ => &["interp", part],
         };
         let only = only.iter().map(ToString::to_string).collect();

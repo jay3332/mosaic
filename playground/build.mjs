@@ -24,7 +24,8 @@ const { values: options } = parseArgs({
   options: { dev: { type: 'boolean' }, web: { type: 'boolean' }, show: { type: 'boolean' }, fast: { type: 'boolean' }, parts: { type: 'boolean' }, out: { type: 'string' } },
 });
 const out = resolve(options.out ?? join(here, options.show ? 'show.wasm' : 'mosaic.wasm'));
-const features = options.show ? ['show', 'web'] : options.web ? ['web'] : [];
+// Whoever only shows programs has no questions of an editor.
+const features = options.show ? ['show', 'web'] : options.web ? ['web'] : ['ask'];
 
 /** Builds the crate and gives the path of the module. */
 const cargo = () => {
@@ -37,7 +38,7 @@ const cargo = () => {
   ];
   const text = execFileSync('cargo', [
     'build', '--release', '--target', 'wasm32-unknown-unknown', '-p', 'mosaic_play', '--message-format', 'json-render-diagnostics',
-    ...(features.length ? ['--features', features.join()] : []),
+    '--features', features.join(),
     // What runs with every key is worth more bytes than the rest. And the parser needs a third less of the browser's stack this way.
     ...(options.dev || options.fast ? [] : ['mosaic_base', 'mosaic_check', 'mosaic_syntax'].flatMap(crate => ['--config', `profile.release.package.${crate}.opt-level="s"`])),
   ], {
@@ -47,8 +48,8 @@ const cargo = () => {
     env: {
       ...process.env,
       RUSTFLAGS: flags.filter(Boolean).join(' '),
-      // Nobody reads the library here, and only programs that run need the drawings of the icons.
-      MOSAIC_STD_TEXT: features.length ? 'code' : 'names',
+      // Only this module answers what the library is, and only programs that run need the drawings of the icons.
+      MOSAIC_STD_TEXT: features.includes('ask') ? 'docs' : 'code',
       // One piece of code, so that nothing is in it twice. The names are taken out after they were counted.
       CARGO_PROFILE_RELEASE_OPT_LEVEL: options.dev ? '1' : options.fast ? '3' : 'z',
       CARGO_PROFILE_RELEASE_LTO: options.dev ? 'off' : 'fat',

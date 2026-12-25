@@ -1,8 +1,8 @@
 // `Scroll`, sizes, and lists that only make what is near the visible part.
 import { inOrder, kill, turn, turnInFrame, now } from './tree.js';
 import { eachKeyed, removeNodes } from './block.js';
-import { canScroll, chain, isHere, isMirrored, nearest, press } from './event.js';
-import { frontLayer } from './layer.js';
+import { canScroll, chain, isHere, isMirrored, press } from './event.js';
+import { frontLayer, layerOf } from './layer.js';
 import { elementsOf, entering, lessMotion, seen } from './motion.js';
 
 /** The std's `ScrollPosition` */
@@ -58,7 +58,7 @@ export const scrollFor = (key, shift) => {
   const at = document.activeElement || document.body, name = at.localName;
   // There it moves the caret, chooses something or clicks.
   if (name === 'textarea' || at.isContentEditable || /^(input|select)$/.test(name) && !/^Page/.test(key) || name === 'button' && key === ' ') return;
-  const layerOf = el => nearest(el, n => n._layer) || null, has = at !== document.body && !at._layer;
+  const has = at !== document.body && !at._layer;
   let front = document.body;
   front = frontLayer() || front;                                                    //?LAYER
   const on = has ? at : pressed._on?.isConnected && layerOf(pressed._on) === layerOf(front) ? pressed._on : null;

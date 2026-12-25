@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
-use mosaic_check::{Asset, Checked};
+use mosaic_check::{Asset, Checked, Seen};
 use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
 use mosaic_ir::expr::Const;
@@ -74,6 +74,11 @@ impl Script {
     /// What is wrong with the whole program, if this is about all of it.
     pub fn of_everything(&self) -> Option<&[Diagnostic]> {
         (self.key == Key::default()).then_some(&self.checked.diagnostics)
+    }
+
+    /// The files besides the modules that it was made of.
+    pub(crate) fn seen(&self) -> &[Seen] {
+        &self.checked.seen
     }
 
     fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
@@ -216,16 +221,16 @@ impl Play {
         {
             return Err(errors());
         }
-        if script.errors().next().is_some() {
-            key.left_out =
-                with_importers(workspace, script.errors().map(|d| d.span.file).collect());
-            if key.left_out.contains(&shown) {
+        // A mistake in a file with data is only told for the first module that reads it, so there can be others.
+        while script.errors().next().is_some() {
+            // The file of a module, also for what is wrong in a file with data that it reads.
+            let wrong = script.errors().map(|d| d.place_in_code().file);
+            let wrong = with_importers(workspace, wrong.collect());
+            if wrong.contains(&shown) || wrong.is_subset(&key.left_out) {
                 return Err(errors());
             }
+            key.left_out.extend(wrong);
             script = Script::of(workspace, &key);
-            if script.errors().next().is_some() {
-                return Err(errors());
-            }
         }
         let path = |file: &FileId| workspace.sources().file(*file).path.clone();
         let left_out = key.left_out.iter().map(path).collect();

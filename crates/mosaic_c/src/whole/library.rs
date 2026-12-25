@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Mutex, PoisonError};
 
 use mosaic_ir::Optimize;
 
@@ -9,6 +10,9 @@ use super::Error;
 use crate::context::Options;
 use crate::driver;
 use crate::target::{System, Target};
+
+/// Tests build many programs at once, and all of them need the library. The first one makes it, and the others wait for that.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Where a program can be seen.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -197,6 +201,7 @@ impl Library<'_> {
             stamps_in(root.join("crates/mosaic_interp/src/testing"), &mut parts);
         }
         let library = driver::kept(cache, &parts, "library.a")?;
+        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         if library.exists() {
             return Ok(library);
         }

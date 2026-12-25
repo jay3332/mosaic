@@ -171,6 +171,9 @@ fn features_appear_often() {
         "view.press(",
         "on key(",
         ".drag(by: ",
+        ".fill(min: ",
+        "rows: [",
+        "column_span: .all",
     ];
     on_large_stack(|| {
         const COUNT: u64 = 400;
@@ -361,6 +364,7 @@ fn shrinking_leaves_what_matters() {
             // A trait or a struct that something still needs stays whole, so not every program gets as small as most do: about
             // 20 of 100 keep 450 characters or more. A few programs say nothing about that.
             let size = small.source().len();
+            assert!(size < 1000, "seed {seed} is still\n{}", small.source());
             large += usize::from(size >= 450);
             assert!(
                 size < 1000 && large <= 30,

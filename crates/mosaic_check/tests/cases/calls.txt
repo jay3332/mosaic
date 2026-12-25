@@ -79,10 +79,14 @@ func b(n: int) -> int = floor3(n)
 func now() -> int = 3
 func a() -> int = now
 func b(xs: List<int>) -> int = xs.first
+func later(minutes: int) -> int = minutes * 60
+func c() -> int = later
 >> type.mismatch 2:19 `now`: this is a `() -> int`, and an `int` is expected
 >>   fix (likely): call it: 2:22 `` -> `()`
 >> type.optional 3:32 `xs.first`: this is an `int?`, which can be `none`, and an `int` is expected
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.mismatch 5:19 `later`: this is a `(int) -> int`, and an `int` is expected
+>>   note: `later(…)` calls it, with values for `(int)`
 
 ## defaults
 func a(n: int, m: int = n) -> int = m

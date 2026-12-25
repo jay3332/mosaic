@@ -143,8 +143,9 @@ export theme Base {
     /// Between a dialog and what is behind it.
     scrim: Color = neutral(0.12, 0.02).faded(if look.dark { 65% } else { 40% })
 
-    /// Colors for kinds of data. The first is the accent. Neighbors differ for people who are color-blind too, whatever the accent is.
-    data_1: Color = if look.dark { like_accent(0.68, 0.15) } else { like_accent(0.60, 0.17) }
+    /// Colors for kinds of data, to be used in this order on `surface` and `surface_raised`. The first is the accent. Neighbors differ for
+    /// people who are color-blind too, whatever the accent is.
+    data_1: Color = data(0)
     /// The second kind of data. A chart takes them in this order.
     data_2: Color = data(1)
     /// The third.
@@ -315,34 +316,7 @@ export theme Base {
   /// `colorful` from a vividness of 0.4 on, and on the way to `gray` below.
   func plain(colorful: float, gray: float) -> float =
     gray + (colorful - gray) * (look.vividness / 0.4).clamp(0.0, 1.0)
-  /// Six colors in a ring: rust, indigo, leaf, lilac, amber and cyan. The one closest to the accent gives its place to `data_1`, and
-  /// the others follow in this order. A search found them: each two neighbors stay apart with every kind of color blindness.
-  func data(index: int) -> Color {
-    let hues = [41.0, 280.0, 128.0, 300.0, 84.0, 208.0]
-    let accent = family()
-    var closest = 0
-    for i in 1..5 {
-      if turn(hues[i], accent) < turn(hues[closest], accent) { closest = i }
-    }
-    let at = (closest + index) % 6
-    if look.dark {
-      return oklch(
-        [0.60, 0.58, 0.56, 0.785, 0.77, 0.795][at],
-        [0.16, 0.147, 0.134, 0.161, 0.151, 0.12][at],
-        hues[at],
-      )
-    }
-    return oklch(
-      [0.507, 0.514, 0.665, 0.704, 0.71, 0.682][at],
-      [0.127, 0.159, 0.139, 0.143, 0.172, 0.146][at],
-      hues[at],
-    )
-  }
-  /// How far two hues are from each other, 0 to 180.
-  func turn(from: float, to: float) -> float {
-    let way = (from - to).abs() % 360.0
-    return if way > 180.0 { 360.0 - way } else { way }
-  }
+  func data(index: int) -> Color = data_color(index, family(), vividness: strength(), dark: look.dark)
   func room(size: px) -> px = (size * look.density).rounded()
   func shade(y: px, blur: px, spread: px, strength: Ratio) -> ShadowLayer = ShadowLayer(
     0px,
@@ -404,4 +378,157 @@ export theme TerminalTheme: Base {
   }
   // Size can't tell a heading from the rest.
   font { subheading = font.label.semibold }
+}
+
+/// One of six colors for kinds of data, from 0 on. The first is that of the accent. The others are a ring of rose, indigo, green, violet, terracotta
+/// and cyan, which goes on after the one that is closest to the accent.
+///
+/// A program found them. It began with colors of choice and took small random steps, and kept what moved neighbors apart for people with each kind
+/// of color blindness, with every accent, while all colors stayed strong enough on their surface. The tests below say what has to hold.
+func data_color(index: int, accent_hue: float, vividness: float, dark: bool) -> Color {
+  if index == 0 {
+    return if dark {
+      oklch(0.68, 0.15 * vividness, accent_hue)
+    } else {
+      oklch(0.60, 0.17 * vividness, accent_hue)
+    }
+  }
+  let hues = [14.0, 278.0, 133.0, 301.0, 40.0, 219.0]
+  var closest = 0
+  for i in 1..5 {
+    if turn(hues[i], accent_hue) < turn(hues[closest], accent_hue) { closest = i }
+  }
+  let at = (closest + index) % 6
+  if dark {
+    return oklch(
+      [0.584, 0.593, 0.521, 0.807, 0.812, 0.868][at],
+      [0.160, 0.159, 0.134, 0.127, 0.137, 0.106][at],
+      hues[at],
+    )
+  }
+  return oklch(
+    [0.453, 0.413, 0.496, 0.492, 0.658, 0.652][at],
+    [0.143, 0.155, 0.151, 0.197, 0.144, 0.125][at],
+    hues[at],
+  )
+}
+
+/// How far two hues are from each other, 0 to 180.
+func turn(from: float, to: float) -> float {
+  let way = (from - to).abs() % 360.0
+  return if way > 180.0 { 360.0 - way } else { way }
+}
+
+/// How somebody sees: how much red, green and blue light counts for what they take for red, green and blue.
+struct Eyes {
+  name: string
+  /// The least distance between two colors that they should tell apart.
+  least: float
+  red: (float, float, float)
+  green: (float, float, float)
+  blue: (float, float, float)
+}
+
+/// All colors, and without the cones for long, middle and short waves: Machado and others, "A Physiologically-based Model for Simulation of Color
+/// Vision Deficiency", 2009.
+const all_eyes: List<Eyes> = [
+  Eyes("all colors", least: 15.0, red: (1.0, 0.0, 0.0), green: (0.0, 1.0, 0.0), blue: (0.0, 0.0, 1.0)),
+  Eyes(
+    "protanopia",
+    least: 8.0,
+    red: (0.152286, 1.052583, -0.204868),
+    green: (0.114503, 0.786281, 0.099216),
+    blue: (-0.003882, -0.048116, 1.051998),
+  ),
+  Eyes(
+    "deuteranopia",
+    least: 8.0,
+    red: (0.367322, 0.860646, -0.227968),
+    green: (0.280085, 0.672501, 0.047413),
+    blue: (-0.011820, 0.042940, 0.968881),
+  ),
+  Eyes(
+    "tritanopia",
+    least: 8.0,
+    red: (1.255528, -0.076749, -0.178779),
+    green: (-0.078411, 0.930809, 0.147602),
+    blue: (0.004733, 0.691367, 0.303900),
+  ),
+]
+
+func sum(light: (float, float, float), by: (float, float, float)) -> float =
+  light.0 * by.0 + light.1 * by.1 + light.2 * by.2
+
+/// How much light a channel of a color stands for.
+func light_of(channel: int) -> float {
+  let part = float(channel) / 255.0
+  return if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).pow(2.4) }
+}
+
+/// Where a color lies for these eyes in OKLab, in which equal distances look equally large.
+func place(color: Color, eyes: Eyes) -> (float, float, float) {
+  let light = (light_of(color.red), light_of(color.green), light_of(color.blue))
+  let seen = (
+    sum(light, eyes.red).clamp(0.0, 1.0),
+    sum(light, eyes.green).clamp(0.0, 1.0),
+    sum(light, eyes.blue).clamp(0.0, 1.0),
+  )
+  let cones = (
+    sum(seen, (0.4122214708, 0.5363325363, 0.0514459929)).cbrt(),
+    sum(seen, (0.2119034982, 0.6806995451, 0.1073969566)).cbrt(),
+    sum(seen, (0.0883024619, 0.2817188376, 0.6299787005)).cbrt(),
+  )
+  return (
+    sum(cones, (0.2104542553, 0.7936177850, -0.0040720468)),
+    sum(cones, (1.9779984951, -2.4285922050, 0.4505937099)),
+    sum(cones, (0.0259040371, 0.7827717662, -0.8086757660)),
+  )
+}
+
+/// How different two colors look to these eyes: 0 for the same, 100 for black and white.
+func distance(a: Color, b: Color, eyes: Eyes) -> float {
+  let (from, to) = (place(a, eyes), place(b, eyes))
+  let way = (from.0 - to.0, from.1 - to.1, from.2 - to.2)
+  return 100.0 * sum(way, way).sqrt()
+}
+
+/// Pairs of colors that somebody takes for the same. `reach` says how far apart their numbers are at most.
+func too_close(colors: List<Color>, reach: int) -> List<string> {
+  var found: List<string> = []
+  for eyes in all_eyes {
+    for (i, one) in colors.enumerated() {
+      for (j, other) in colors.enumerated() {
+        if j <= i || j > i + reach { continue }
+        let apart = distance(one, other, eyes)
+        if apart < eyes.least { found.push("${i + 1} and ${j + 1}, ${eyes.name}: $apart") }
+      }
+    }
+  }
+  return found
+}
+
+test "colors of charts that follow each other differ for everybody, with every accent" {
+  for dark in [false, true] {
+    for hue in 0..359 {
+      let colors = (0..5).map(i => data_color(i, float(hue), 1.0, dark))
+      let close = too_close(colors, reach: 1).map(pair => "$pair, accent $hue, dark $dark")
+      expect close == []
+    }
+  }
+}
+
+/// Says what is wrong with the colors for data in the theme around it, and nothing if all is well.
+component DataColors {
+  computed colors = [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6]
+  computed faint =
+    colors.filter(one => one.contrast(color.surface) < 3.0 || one.contrast(color.surface_raised) < 3.0)
+  Column {
+    // Few charts have more than four series, so all of these differ, and not only neighbors.
+    for pair in too_close(colors.take(4), reach: 3).concat(too_close(colors, reach: 1)) { Text(pair) }
+    for one in faint { Text("${one.hex()} is hard to see") }
+  }
+}
+
+test "the colors of charts can be told apart and seen" {
+  for dark in [false, true] { expect (render DataColors() with { dark: dark }).text == "" }
 }

@@ -31,8 +31,10 @@ impl Runtime {
             cancel: self.cancel.clone(),
             most_calls: self.most_calls,
             stack_limit: self.stack_limit,
+            is_live: self.is_live,
             look: self.look,
             shaders: self.shader_runner,
+            checks_proofs: self.facts.checks_proofs,
             spirv: self.spirv,
             places: self.places.clone(),
         };

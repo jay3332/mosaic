@@ -9,7 +9,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
 
 use super::signature::Declared;
-use super::{Change, InstanceKind, Sort, ViewSig, ViewTarget, Written};
+use super::{CellState, Change, InstanceKind, Sort, ViewSig, ViewTarget, Written};
 use crate::checker::{Checker, ServiceMember};
 use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
 use crate::functions::intrinsic_name;
@@ -405,8 +405,9 @@ impl<'a> Checker<'a> {
         head.start + word.unwrap_or(0) as u32
     }
 
-    /// The type of a state or computed value of a service. Where it isn't written, that of the first value counts.
-    pub fn service_cell_type(&mut self, service: ServiceId, index: u32) -> TyId {
+    /// The type of a state or computed value of a service, which is used at `asked`. Where it isn't written, that of the first
+    /// value counts.
+    pub fn service_cell_type(&mut self, service: ServiceId, index: u32, asked: Span) -> TyId {
         let (name, ty) = self.program.services[service].cells[index as usize];
         if ty != TypeTable::ERROR {
             return ty;
@@ -428,7 +429,12 @@ impl<'a> Checker<'a> {
         let implements = home.and_then(|comp| self.program.comps[comp].implements.as_ref());
         let cell = implements.map(|i| i.cells[index as usize]);
         let ty = match (home, cell.filter(|c| *c != CellId(u32::MAX))) {
-            (Some(comp), Some(cell)) => self.cell_type(comp, cell, Span::default()),
+            (Some(comp), Some(cell)) => {
+                if self.comps[comp].cells[cell].state == CellState::Open {
+                    self.service_value_cycles.push((name, asked));
+                }
+                self.cell_type(comp, cell, asked)
+            }
             _ => TypeTable::ERROR,
         };
         self.program.services[service].cells[index as usize].1 = ty;
@@ -532,7 +538,7 @@ impl<'a> Checker<'a> {
             self.is_function(comp, service, func);
         }
         for (i, cell) in cells.into_iter().enumerate() {
-            let wanted = self.service_cell_type(service, i as u32);
+            let wanted = self.service_cell_type(service, i as u32, Span::default());
             let name = self.program.services[service].cells[i].0;
             let word = self.program.services[service].name;
             if cell == CellId(u32::MAX) {

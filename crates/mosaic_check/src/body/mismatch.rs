@@ -647,6 +647,13 @@ impl<'a> Body<'_, 'a> {
             (Ty::Func { ret, params, .. }, _) if params.is_empty() && self.fits(ret, to) => {
                 diagnostic.fix(FixStatus::Likely, "call it", span.at_end(), "()")
             }
+            (Ty::Func { ret, params, .. }, _)
+                if self.fits(ret, to) && !text.contains(char::is_whitespace) =>
+            {
+                let types: Vec<String> = params.iter().map(|ty| self.show(*ty)).collect();
+                let types = types.join(", ");
+                diagnostic.note(format!("`{text}(…)` calls it, with values for `({types})`"))
+            }
             (
                 Ty::Func {
                     is_async: a,

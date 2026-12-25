@@ -5,20 +5,22 @@
 
 mod ops;
 mod place;
+mod skip;
 mod stmt;
 
 use std::sync::Arc;
 
 use mosaic_base::Span;
 
-use super::evaluate::Why;
-use super::value::{Keyed, Value, from_const, is_set};
+use super::evaluate::{Files, Opening, Why};
+use super::value::{Keyed, Value, from_const, from_file, is_set};
 use super::{intrinsic, json};
 use crate::{
-    Expr, ExprKind, Func, FuncBody, FuncId, JsonOp, LocalId, Program, Quantifier, TokenId, TraitId,
-    Ty, TyId, intrinsics::normalized, types_util::is_generic,
+    CellId, Expr, ExprKind, Func, FuncBody, FuncId, JsonOp, LocalId, Program, Quantifier, TokenId,
+    TraitId, Ty, TyId, intrinsics::normalized, types_util::is_generic,
 };
 use ops::{convert, unary};
+pub(super) use skip::Skip;
 
 /// Why there is no value.
 #[derive(Clone, Debug)]
@@ -63,6 +65,19 @@ pub(super) struct Eval<'a> {
     pub tokens: Option<Tokens<'a>>,
     /// The tag of the language that is read, if that is known.
     pub language: Option<&'a str>,
+    /// Who opens files whose path is computed, and the calls that are running, which are only kept for that.
+    pub files: Option<&'a dyn Files>,
+    pub running: Vec<Span>,
+    /// A file couldn't be opened.
+    pub is_missing: bool,
+    /// The language that is read was asked for, and isn't known.
+    pub asks_language: bool,
+    /// What can be skipped, if only the files are wanted.
+    pub skip: Option<Skip<'a>>,
+    /// Whether a picture can be a part of the result. It is written down as the call that gives it.
+    pub has_pictures: bool,
+    /// Where a pattern puts what it binds to cells. Without this, one that does isn't evaluated.
+    pub bound: Option<Vec<(CellId, Value)>>,
     /// Work that may still be done, in steps of about one expression each.
     pub fuel: u64,
     /// Calls and rounds of loops that may still be done.
@@ -83,7 +98,7 @@ pub(super) struct Eval<'a> {
     /// Where this stack began, and how much of it may be used.
     stack: (usize, usize),
     /// What the type parameters of the function that is running are, as far as that is known.
-    types: Vec<Option<TyId>>,
+    pub types: Vec<Option<TyId>>,
 }
 
 /// Values of locals.
@@ -113,6 +128,13 @@ impl<'a> Eval<'a> {
             cells: &[],
             tokens: None,
             language: None,
+            files: None,
+            running: Vec::new(),
+            is_missing: false,
+            asks_language: false,
+            skip: None,
+            has_pictures: false,
+            bound: None,
             fuel,
             rounds: u64::MAX,
             trap: Vec::new(),
@@ -187,6 +209,7 @@ impl<'a> Eval<'a> {
 
     fn rounds_of(&mut self, count: u64) -> Result<()> {
         let Some(left) = self.rounds.checked_sub(count) else {
+            self.rounds = 0;
             self.too_much = true;
             return Err(Stop::Unknown);
         };
@@ -221,7 +244,7 @@ impl<'a> Eval<'a> {
 
     /// What the type parameters of a function are when it is called with these. Those that are left out are the ones of the
     /// function that is running.
-    fn types_inside(&self, id: FuncId, given: &[TyId]) -> Vec<Option<TyId>> {
+    pub(super) fn types_inside(&self, id: FuncId, given: &[TyId]) -> Vec<Option<TyId>> {
         let left_out = self.program.funcs[id]
             .generics
             .len()
@@ -270,7 +293,14 @@ impl<'a> Eval<'a> {
                         self.json(func.locals.raw[0].ty, value, *pretty)
                     }
                     ("json.decode", [Value::Str(text)]) => self.read_json(func.ret, text),
-                    (name, _) => intrinsic::call(self, name, args, ret),
+                    ("asset" | "image.url", [Value::Str(name)]) if self.has_pictures => {
+                        Ok(Value::File(id, name.clone()))
+                    }
+                    (name, _) => {
+                        let result = intrinsic::call(self, name, args, ret);
+                        self.asks_language |= result.is_err() && name == crate::locale::CURRENT;
+                        result
+                    }
                 };
                 self.explain(name.as_str(), result)
             }
@@ -408,11 +438,17 @@ impl<'a> Eval<'a> {
 
     pub fn call_value(&mut self, callee: &Value, args: Vec<Value>) -> Result {
         match callee {
-            Value::Func(id, captures) => {
-                let around = std::mem::take(&mut self.types);
-                let result = self.call_with(*id, captures, args);
-                self.types = around;
-                result
+            Value::Func(id, captures, types) => {
+                let call = |eval: &mut Self, args| {
+                    let around = std::mem::replace(&mut eval.types, types.to_vec());
+                    let result = eval.call_with(*id, captures, args);
+                    eval.types = around;
+                    result
+                };
+                if self.opens(captures)? {
+                    return call(self, args);
+                }
+                self.call_or_skip(*id, args, call)
             }
             _ => Err(Stop::Unknown),
         }
@@ -429,12 +465,57 @@ impl<'a> Eval<'a> {
         }
     }
 
-    fn expr(&mut self, e: &Expr, locals: &mut Locals) -> Result {
-        let result = self.value(e, locals);
-        if let Err(Stop::Trap) = result {
-            self.trap.push(e.span);
+    /// What a file gives, if this is a call that opens one.
+    fn open(&mut self, e: &Expr, func: FuncId, args: &[Value]) -> Option<Result> {
+        let files = self.files.filter(|files| files.opens(func))?;
+        let [Value::Str(path)] = args else {
+            return Some(Err(Stop::Unknown));
+        };
+        if !files.is_computed(e.span) {
+            return Some(Ok(Value::File(func, path.clone())));
         }
-        result
+        // The last one is the call itself.
+        let calls = self
+            .running
+            .split_last()
+            .map_or(&[][..], |(_, calls)| calls);
+        let opening = Opening {
+            func,
+            path,
+            span: e.span,
+            calls,
+        };
+        let found = files.open(&opening);
+        let found = found.and_then(|found| from_file(self.program, &found));
+        self.is_missing |= found.is_none();
+        // Where only the files are wanted, the others are still opened.
+        Some(self.or_skipped(found.ok_or(Stop::Unknown)))
+    }
+
+    fn expr(&mut self, e: &Expr, locals: &mut Locals) -> Result {
+        let is_call = self.files.is_some()
+            && matches!(
+                e.kind,
+                ExprKind::Call(..)
+                    | ExprKind::CallMut(..)
+                    | ExprKind::CallTrait { .. }
+                    | ExprKind::CallValue(..)
+            );
+        if is_call {
+            self.running.push(e.span);
+        }
+        let result = self.value(e, locals);
+        if is_call {
+            self.running.pop();
+        }
+        match result {
+            Err(Stop::Trap) => {
+                self.trap.push(e.span);
+                result
+            }
+            Err(Stop::Unknown) if self.can_skip(e, locals) => Ok(Value::Skipped),
+            result => result,
+        }
     }
 
     fn value(&mut self, e: &Expr, locals: &mut Locals) -> Result {
@@ -460,18 +541,19 @@ impl<'a> Eval<'a> {
             }
             ExprKind::Unary(op, a) => {
                 let a = self.expr(a, locals)?;
-                unary(program, *op, e.ty, &a)?
+                self.or_skipped(unary(program, *op, e.ty, &a))?
             }
             ExprKind::Binary(op, a, b) => {
                 let left = self.expr(a, locals)?;
                 let right = self.expr(b, locals)?;
-                self.binary(*op, a.ty, &left, &right)?
+                let result = self.binary(*op, a.ty, &left, &right);
+                self.or_skipped(result)?
             }
             ExprKind::And(a, b) => Value::Bool(self.truth(a, locals)? && self.truth(b, locals)?),
             ExprKind::Or(a, b) => Value::Bool(self.truth(a, locals)? || self.truth(b, locals)?),
             ExprKind::Convert(conversion, a) => {
                 let value = self.expr(a, locals)?;
-                convert(program, *conversion, a.ty, e.ty, value)?
+                self.or_skipped(convert(program, *conversion, a.ty, e.ty, value))?
             }
             ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
                 Value::Parts(self.all(parts, locals)?.into())
@@ -481,6 +563,7 @@ impl<'a> Eval<'a> {
             }
             ExprKind::Field(a, i) => match self.expr(a, locals)? {
                 Value::Parts(parts) => parts.get(*i as usize).cloned().ok_or(Stop::Unknown)?,
+                Value::Skipped => Value::Skipped,
                 _ => return Err(Stop::Unknown),
             },
             ExprKind::None => Value::None,
@@ -488,6 +571,7 @@ impl<'a> Eval<'a> {
             ExprKind::List(items) => {
                 let items = self.all(items, locals)?;
                 if is_set(program, e.ty) {
+                    items.iter().try_for_each(|item| self.whole(item))?;
                     Value::set(items)
                 } else {
                     Value::list(items)
@@ -497,16 +581,17 @@ impl<'a> Eval<'a> {
                 let mut map = Keyed::default();
                 for (k, v) in entries {
                     let key = self.expr(k, locals)?;
+                    self.whole(&key)?;
                     map.insert(key, self.expr(v, locals)?);
                 }
                 Value::Map(Arc::new(map))
             }
             ExprKind::Concat(parts) => {
                 let mut text = String::new();
-                for part in parts {
-                    match self.expr(part, locals)? {
+                for part in self.all(parts, locals)? {
+                    match part {
                         Value::Str(s) => text.push_str(&s),
-                        _ => return Err(Stop::Unknown),
+                        _ => return self.or_skipped(Err(Stop::Unknown)),
                     }
                 }
                 self.go_through(text.len() / 16)?;
@@ -517,8 +602,13 @@ impl<'a> Eval<'a> {
             }
             ExprKind::Call(func, types, args) => {
                 let args = self.all(args, locals)?;
+                if let Some(opened) = self.open(e, *func, &args) {
+                    return opened;
+                }
                 let inside = self.types_inside(*func, types);
-                self.call_generic(*func, inside, args)?
+                self.call_or_skip(*func, args, |eval, args| {
+                    eval.call_generic(*func, inside, args)
+                })?
             }
             ExprKind::CallMut(func, types, place, args) => {
                 let inside = self.types_inside(*func, types);
@@ -530,7 +620,9 @@ impl<'a> Eval<'a> {
                 self.call_value(&callee, args)?
             }
             ExprKind::Closure(func, captures) => {
-                Value::Func(*func, self.all(captures, locals)?.into())
+                let captures = self.all(captures, locals)?;
+                let types = self.types_inside(*func, &[]);
+                Value::Func(*func, captures.into(), types.into())
             }
             ExprKind::Block(stmts, value) => self.block(stmts, value.as_deref(), locals)?,
             ExprKind::If(cond, then, or_else) => {
@@ -603,7 +695,7 @@ impl<'a> Eval<'a> {
                     return Err(Stop::Unknown);
                 };
                 let values = self.all(values, locals)?;
-                self.call(func, values)?
+                self.call_or_skip(func, values, |eval, values| eval.call(func, values))?
             }
             ExprKind::Quantifier(q) => {
                 let items: Vec<Value> = match self.expr(&q.domain, locals)? {

@@ -13,9 +13,9 @@ export component Button {
   property icon_end: IconData? = none
   /// Words that need a second line make it higher. `use Small` and `use Large` set it.
   property height: px = control.height
-  /// `use Small` and `use Large` set it.
+  /// At most 64px. `use Small` and `use Large` set it.
   property icon_size: px = control.icon
-  /// At both sides of what is in it, and a little less beside an icon. `use Small` and `use Large` set it.
+  /// At both sides of what is in it, and a little less beside an icon. At most 64px. `use Small` and `use Large` set it.
   property room: px = space.lg
   /// Makes it a link to a route of the app such as `/settings`, to a web address, or to `mailto:ana@example.com` and `tel:+44…`. Then
   /// nobody has to handle `click`.
@@ -30,6 +30,11 @@ export component Button {
   property busy: bool = false
   /// It was pressed.
   event click()
+  /// One line fills it, as in a terminal. There the edges above and below would take a line each.
+  computed is_line = height <= font.label.line
+  // What is too much for a narrow window would push the words out of the button.
+  computed mark_size = min(icon_size, if is_line { max(height - 2px, 0px) } else { 64px })
+  computed side = min(room, 64px)
 
   Row(
     role: if href == "" { .button } else { .link },
@@ -37,12 +42,11 @@ export component Button {
     checked: if let on = active { on } else { .unset },
     // Beside the name, which stays the same.
     hint: if busy { "Loading" } else { "" },
-    // Not where one line fills it, as in a terminal: there the edges above and below would take a line each.
-    height: if height <= font.label.line { height } else { .hug },
+    height: if is_line { height } else { .hug },
     min_height: height,
-    pad_y: space.xxs,
-    pad_start: if icon == none { room } else { room - 4px },
-    pad_end: if icon_end == none { room } else { room - 4px },
+    pad_y: if is_line { 0px } else { space.xxs },
+    pad_start: if icon == none { side } else { side - 4px },
+    pad_end: if icon_end == none { side } else { side - 4px },
     gap: space.sm,
     justify: .center,
     background: color.surface_raised,
@@ -84,18 +88,18 @@ export component Button {
       Box(align: .center) {
         Row(gap: space.sm, opacity: 0%) {
           children
-          if let mark = icon_end { Icon(mark, size: icon_size) }
+          if let mark = icon_end { Icon(mark, size: mark_size) }
         }
-        Spinner(size: icon_size, hidden: true)
+        Spinner(size: mark_size, hidden: true)
       }
     } else {
       if busy {
-        Spinner(size: icon_size, hidden: true)
+        Spinner(size: mark_size, hidden: true)
       } else if let mark = icon {
-        Icon(mark, size: icon_size)
+        Icon(mark, size: mark_size)
       }
       children
-      if let mark = icon_end { Icon(mark, size: icon_size) }
+      if let mark = icon_end { Icon(mark, size: mark_size) }
     }
   }
 }
@@ -178,6 +182,8 @@ export component IconButton {
   property icon_size: px = 18px
   /// It was pressed.
   event click()
+  /// As large as its picture, except where that is one letter.
+  computed least = if control.height < 20px { 0px } else { icon_size }
 
   Box(
     role: .button,
@@ -185,6 +191,8 @@ export component IconButton {
     checked: if let on = active { on } else { .unset },
     width: control.square,
     height: control.height,
+    min_width: least,
+    min_height: least,
     radius: radius.md,
     align: .center,
     color: color.text_muted,

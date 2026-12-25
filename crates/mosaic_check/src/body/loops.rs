@@ -47,6 +47,7 @@ impl<'a> Body<'_, 'a> {
             self.forget_assigned(&assigned);
         }
         let before = self.flow.fork();
+        let block = body;
         let (condition, body, broke) = self.scoped(|b| {
             let condition = b.condition_list(condition, None);
             b.frame().loops.push(false);
@@ -56,6 +57,9 @@ impl<'a> Body<'_, 'a> {
         });
         self.flow.back(before);
         let is_endless = matches!(condition.kind, ExprKind::Const(Const::Bool(true))) && !broke;
+        if is_endless {
+            self.starts_without_end(span, block);
+        }
         out.push(Stmt {
             kind: StmtKind::While(condition, body),
             span,

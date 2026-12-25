@@ -12,6 +12,7 @@ mod events;
 pub(super) mod facts;
 pub(crate) mod html;
 mod meaning;
+mod motions;
 mod parts;
 mod place;
 pub(super) mod plan;
@@ -237,13 +238,6 @@ impl<'p> Gen<'p> {
     /// A statement that makes something.
     fn make(&mut self, stmt: Stmt) {
         self.frame().make.push(stmt);
-    }
-
-    /// Statements that `f` generates, among those that make the views.
-    fn making<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let (stmts, value) = self.apart(f);
-        self.frame().make.extend(stmts);
-        value
     }
 
     /// Something that is done when the views are made, and again when one of these cells has changed.

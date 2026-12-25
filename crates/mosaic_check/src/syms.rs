@@ -25,6 +25,7 @@ symbols! {
     name = "name",
     from = "from",
     json = "json",
+    url = "url",
     encode = "encode",
     decode = "decode",
     clamp = "clamp",
@@ -34,6 +35,7 @@ symbols! {
     over = "over",
     comparable = "Comparable",
     describable = "Describable",
+    optional_map = "optional.map",
     by = "string.by",
 }
 

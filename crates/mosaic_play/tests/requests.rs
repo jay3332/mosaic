@@ -559,3 +559,54 @@ fn requests_that_make_no_sense() {
         );
     }
 }
+
+/// Asks as an editor does about the place of a part of the text.
+#[cfg(feature = "ask")]
+fn hover(play: &mut Play, text: &str, part: &str) -> String {
+    let before = &text[..text.find(part).unwrap()];
+    let start = before.rfind('\n').map_or(0, |at| at + 1);
+    let place = obj! {
+        "line" => before.matches('\n').count(),
+        "character" => before[start..].encode_utf16().count(),
+    };
+    let params =
+        obj! { "textDocument" => obj! { "uri" => "play:///main.mos" }, "position" => place };
+    let message = obj! { "id" => 1, "method" => "textDocument/hover", "params" => params };
+    let more = obj! { "message" => message };
+    let answer = about(play, "ask", &[("main.mos", text)], more);
+    let [said] = list(&answer, "said") else {
+        panic!("{answer}");
+    };
+    string(said, "result.contents.value").to_owned()
+}
+
+#[cfg(feature = "ask")]
+#[test]
+fn editors_ask_about_the_newest_text() {
+    let mut play = Play::new();
+    let text = "// 😀\nconst   made = 1\nconst other = made\n";
+    assert!(hover(&mut play, text, "made\n").contains("const made: int"));
+    // With what `check` knows, and without.
+    let changed = text.replace("= 1", "= \"\"");
+    assert!(hover(&mut play, &changed, "made\n").contains("const made: string"));
+    assert!(is_ok(&about(
+        &mut play,
+        "check",
+        &[("main.mos", text)],
+        Json::Null
+    )));
+    assert!(hover(&mut play, text, "made\n").contains("const made: int"));
+    assert!(is_ok(&about(
+        &mut play,
+        "check",
+        &[("main.mos", &changed)],
+        Json::Null
+    )));
+    assert!(hover(&mut play, &changed, "made\n").contains("const made: string"));
+    // A request without files is about those that are there, also when formatting has moved them.
+    ask(&mut play, r#"{"do": "format"}"#);
+    let request = r#"{"do": "ask", "message": {"id": "b", "method": "textDocument/hover", "params": {
+        "textDocument": {"uri": "play:///main.mos"}, "position": {"line": 1, "character": 6}}}}"#;
+    let answer = ask(&mut play, request);
+    assert!(string(&list(&answer, "said")[0], "result.contents.value").contains("const made"));
+}

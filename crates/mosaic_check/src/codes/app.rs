@@ -134,8 +134,8 @@ app Greeter {
     ),
     error(
         "asset.constant",
-        "The path of an asset must be written out",
-        "A file that `asset` names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an `asset` for each.",
+        "The path of a file must be known while the program is built",
+        "A file that `asset` names comes with the program, so its path must be known while compiling. The same is true of `asset.text`, `asset.bytes`, `asset.value`, `asset.names` and `markdown.files`. A path can be made of constants, and of what a `for` around it gives that goes through a constant: `for name in asset.names(\"photos\") { Image(asset(\"photos/$name\"), label: name) }`. Every path that can come out is read, also where an `if` leaves it out, so `filter` the list to leave files out. A function that opens a path from its parameter can only be called with something that is known. State and properties only have a value when the program runs. Give a component the picture instead of its name. To choose one while the program runs, make a constant with all of them: `const photos: List<image> = names.map(name => asset(\"photos/$name\"))`.",
         r#"
 component Flag {
   property country: string
@@ -145,8 +145,34 @@ component Flag {
         r#"
 component Flag {
   property country: string
-  Image(image.url("https://example.com/$country.png"), label: country)
+  property flag: image
+  Image(flag, label: country)
 }
+"#,
+    ),
+    error(
+        "asset.content",
+        "A file with data, or the head of a text, has a mistake",
+        "`asset.value` reads JSON and TOML as `json.decode` does. Every field without a default must be there, and have the type that the program wants. The message is at the place in the file, and the second place is the call that reads it. A name that the type doesn't have is only a warning, because nobody reads what is written there. JSON has no comments and no comma after the last item, which TOML allows. `markdown.files` reads the head of each text in the same way, which stands between two lines `---` at the top of the file. It has lines with `name: value`, lists as `[a, b]` or with `- a` in lines of their own, and names with values below them, each behind two spaces. A value is what the type of its field says, so only a text that has signs such as `: ` or `#` in it needs quotes.",
+        r#"
+// file: main.mos
+struct Dish { name: string; price: float }
+const dishes: List<Dish> = asset.value("dishes.json")
+export func count() -> int = dishes.count
+// file: dishes.json
+[
+  { "name": "Rice", "price": "4.50" }
+]
+"#,
+        r#"
+// file: main.mos
+struct Dish { name: string; price: float }
+const dishes: List<Dish> = asset.value("dishes.json")
+export func count() -> int = dishes.count
+// file: dishes.json
+[
+  { "name": "Rice", "price": 4.50 }
+]
 "#,
     ),
     error(
@@ -163,9 +189,71 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
     error(
         "asset.missing",
         "The package has no such file",
-        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. A picture from the web is `image.url(\"https://…\")`.",
+        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A folder beside the package gets a name in `[assets]` of `mosaic.toml`, and then paths can begin with that. In a file that `asset.value` or `markdown.files` reads, the path of a picture is seen from that file. One in a text that isn't there is a warning, as is a folder without a text. A picture from the web is `image.url(\"https://…\")`.",
         r#"
 component Cover { Image(asset("no_such_cover.png"), label: "A desert under two moons") }
+"#,
+        r#"
+component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }
+"#,
+    ),
+    error(
+        "asset.outside",
+        "A package that others use reads files outside of its folder",
+        "`[assets]` in `mosaic.toml` has names for folders outside of the package. Only the package that is built can have it. One that others use comes to them without what is around it, so the files would be missing there. Put them into the package, or let the program read them and hand them to a function of the package.",
+        r#"
+# file: mosaic.toml
+name = "site"
+version = "1.0.0"
+source = "."
+dependencies.manual = { path = "manual" }
+# file: manual/mosaic.toml
+name = "manual"
+version = "1.0.0"
+source = "."
+assets = { guide = "../guide" }
+# file: guide/start.md
+Hello
+"#,
+        r#"
+# file: mosaic.toml
+name = "site"
+version = "1.0.0"
+source = "."
+dependencies.manual = { path = "manual" }
+# file: manual/mosaic.toml
+name = "manual"
+version = "1.0.0"
+source = "."
+# file: manual/guide/start.md
+Hello
+"#,
+    ),
+    error(
+        "asset.type",
+        "Nothing says what a file with data is",
+        "`asset.value` reads a file by its ending, `.json` or `.toml`, and as the type that is expected there: `const menu: Menu = asset.value(\"menu.toml\")`. Where nothing is expected, the type stands in the call: `asset.value<Menu>(\"menu.toml\")`. It can't be a type that whoever calls a function chooses. A TOML file is always a table with names, so it can't be read as a list. The same is true of the heads of texts, as in `markdown.files<Post>(\"posts\")`.",
+        r#"
+// file: main.mos
+const menu = asset.value("menu.toml")
+// file: menu.toml
+name = "Lunch"
+"#,
+        r#"
+// file: main.mos
+struct Menu { name: string }
+const menu: Menu = asset.value("menu.toml")
+export func name() -> string = menu.name
+// file: menu.toml
+name = "Lunch"
+"#,
+    ),
+    error(
+        "asset.unreadable",
+        "This file can't be part of the program",
+        "`asset.text` takes a text in UTF-8 of at most 1 MB, and makes it part of the program. `asset.bytes` and `asset.value` also take at most 1 MB, and `markdown.files` takes this much for each text. A longer file is better loaded while the program runs. A picture is `asset(\"logo.png\")`. `asset.names` takes a folder in which no link leads to a folder around it.",
+        r#"
+component Cover { Text(asset.text("cover.png")) }
 "#,
         r#"
 component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }

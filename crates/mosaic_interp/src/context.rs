@@ -152,7 +152,7 @@ impl Cx<'_> {
         self.runtime.request_focus(id);
     }
 
-    /// The window that `window.close` and `window.set_title` are about.
+    /// The window that `window.close` is about.
     pub fn window(&self) -> u32 {
         self.runtime.window_of_caller()
     }
@@ -258,6 +258,11 @@ impl Cx<'_> {
     /// Changes the size of the window of a test, and lets the program run until it is idle.
     pub fn resize(&mut self, window: u32, size: Size) -> Result<(), Trap> {
         self.runtime.resize_test(window, size)
+    }
+
+    /// The title that the components of a window say with `page`, or an empty text.
+    pub fn title(&mut self, window: u32) -> Result<Value, Trap> {
+        self.runtime.title(window)
     }
 
     /// The events that a rendered component told its parent, each as a case of `C.Event`.

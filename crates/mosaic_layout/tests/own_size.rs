@@ -306,6 +306,7 @@ const CHOICES: Choices = Choices {
     nodes: 60,
     programs: true,
     layers: true,
+    grids: true,
 };
 
 fn inside(arena: &Arena, top: u32) -> Vec<u32> {

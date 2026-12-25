@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, Symbol, obj};
-use mosaic_check::{DefinitionId, Here};
+use mosaic_check::{DefinitionId, Here, Project};
 use mosaic_syntax::ast::{ArgKind, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -35,7 +35,18 @@ const MOST: usize = 250;
 #[derive(Default)]
 pub struct Offered {
     number: u64,
-    analysis: Option<Arc<Analysis>>,
+    known: Option<Known>,
+}
+
+/// What checking has found out about a place. Only the word there is another one after the next letter, so this is still right.
+#[derive(Clone)]
+struct Known {
+    /// The files with a name in the place of the word.
+    project: Arc<Project>,
+    /// That name.
+    name: Span,
+    here: Arc<Here>,
+    analysis: Arc<Analysis>,
 }
 
 impl Offered {
@@ -44,8 +55,8 @@ impl Offered {
         let mut item = item.clone();
         let data = item.get("data").and_then(Json::as_arr).unwrap_or_default();
         let numbers: Vec<i64> = data.iter().filter_map(Json::as_i64).collect();
-        let docs = match (numbers.as_slice(), &self.analysis) {
-            ([number, id], Some(analysis)) if *number == self.number as i64 => {
+        let docs = match (numbers.as_slice(), &self.known) {
+            ([number, id], Some(Known { analysis, .. })) if *number == self.number as i64 => {
                 let id = u32::try_from(*id).ok().map(DefinitionId);
                 let id = id.filter(|id| (id.0 as usize) < analysis.index().definitions.len());
                 id.map(|id| hover::about(analysis, id, None))
@@ -63,11 +74,13 @@ impl Offered {
 pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), Problem> {
     let mut offered = Offered {
         number: before.number + 1,
-        analysis: None,
+        known: None,
     };
     let empty = obj! { "isIncomplete" => false, "items" => Json::Arr(Vec::new()) };
     let offset = question.offset()?;
-    let Some(probe) = Probe::new(question, offset) else {
+    let known = before.known.as_ref();
+    let known = known.map(|known| (&known.project, known.name));
+    let Some(probe) = Probe::new(question, offset, known) else {
         return Ok((empty, offered));
     };
     let place = probe.place();
@@ -80,7 +93,7 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
         question,
         probe: &probe,
         place: &place,
-        here: Here::default(),
+        here: Arc::default(),
         analysis: None,
         entries: Vec::new(),
         is_cut: false,
@@ -101,10 +114,23 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
             | Place::Arm
     );
     if needs_checking {
-        let looked = Analysis::here(probe.project.clone(), probe.name, question.stop);
-        let (analysis, here) = looked.ok_or(Problem::Canceled)?;
-        list.here = here;
-        list.analysis = Some(Arc::new(analysis));
+        let is_this = |known: &&Known| Arc::ptr_eq(&known.project, &probe.project);
+        let known = match before.known.as_ref().filter(is_this) {
+            Some(known) => known.clone(),
+            None => {
+                let looked = Analysis::here(probe.project.clone(), probe.name, question.stop);
+                let (analysis, here) = looked.ok_or(Problem::Canceled)?;
+                Known {
+                    project: probe.project.clone(),
+                    name: probe.name,
+                    here: Arc::new(here),
+                    analysis: Arc::new(analysis),
+                }
+            }
+        };
+        list.here = known.here.clone();
+        list.analysis = Some(known.analysis.clone());
+        offered.known = Some(known);
         // A space or colon alone asks for something only where few things fit.
         let is_open = matches!(place, Place::Value | Place::Argument);
         if matches!(trigger, Some(" " | ":" | "(" | "," | "{")) && is_open && !list.is_narrow() {
@@ -113,7 +139,6 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
     }
     list.fill();
     question.go_on()?;
-    offered.analysis = list.analysis.clone();
     Ok((list.json(offered.number), offered))
 }
 
@@ -154,7 +179,7 @@ struct List<'a> {
     question: &'a Question<'a>,
     probe: &'a Probe,
     place: &'a Place,
-    here: Here,
+    here: Arc<Here>,
     analysis: Option<Arc<Analysis>>,
     entries: Vec<Entry>,
     /// There is more than the list has.

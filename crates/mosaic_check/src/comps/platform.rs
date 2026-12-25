@@ -56,7 +56,8 @@ impl<'a> Checker<'a> {
             let ItemKind::Platform(ast) = &self.others[id].item.kind else {
                 continue;
             };
-            if !self.is_looked_at(self.others[id].module) {
+            let of = &self.others[id];
+            if !self.is_code_looked_at(of.module, Some(of.item.span)) {
                 continue;
             }
             let Some(sig) = self.view_sig(id) else {

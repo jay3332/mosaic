@@ -52,7 +52,9 @@ impl<'a> Browser<'a> {
             Binary::Add => {
                 let is_text = |v: &V| matches!(v, V::Str(_) | V::Obj(_));
                 if is_text(a) || is_text(b) {
-                    return Ok(V::str(self.text(a)?.to_string() + &self.text(b)?));
+                    let text = self.text(a)?.to_string() + &self.text(b)?;
+                    self.go_through(text.len())?;
+                    return Ok(V::str(text));
                 }
                 numbers().map(|(a, b)| V::Num(a + b))
             }

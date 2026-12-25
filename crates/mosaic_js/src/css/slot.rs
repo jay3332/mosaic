@@ -48,10 +48,14 @@ pub enum Format {
     Figures,
     /// `font-variant-ligatures` of a font.
     Ligatures,
-    /// `grid-template-columns`
+    /// `grid-template-columns`. While the program runs, it isn't asked for those of which as many as fit.
     Columns,
     /// The number of columns.
     ColumnCount,
+    /// The greatest number of columns, and a large one if there is none.
+    MostColumns,
+    /// `grid-template-rows`
+    Rows,
     /// How much wider an icon is drawn, for a `bool` that says whether it can be mirrored.
     Flip,
     /// Time, easing and delay.
@@ -77,6 +81,8 @@ pub enum Part {
     Whole,
     /// What the case of an enum holds.
     Payload,
+    /// The second thing that it holds.
+    Second,
     /// `stroke` of an `IconData`.
     IconStroke,
     /// `fill_rule` of an `IconData`.
@@ -101,6 +107,7 @@ impl Part {
         match self {
             Self::Whole => "",
             Self::Payload => "._0",
+            Self::Second => "._1",
             Self::IconStroke => ".$stroke",
             Self::IconRule => ".$fill_rule",
             Self::IconMirrored => ".$mirrored",
@@ -114,6 +121,7 @@ impl Part {
         let part = match self {
             Self::Whole => None,
             Self::Payload => case(e).and_then(|(_, parts)| parts.first()),
+            Self::Second => case(e).and_then(|(_, parts)| parts.get(1)),
             Self::IconStroke => value::parts(e).get(3),
             Self::IconRule => value::parts(e).get(4),
             Self::IconMirrored => value::parts(e).get(5),
@@ -168,7 +176,11 @@ impl Reading {
             Format::Figures => figures(value::tabular(e)).into(),
             Format::Ligatures => ligatures(value::ligatures(e)).into(),
             Format::Columns => value::columns(e).0,
-            Format::ColumnCount => value::columns(e).1.unwrap_or(1).to_string(),
+            Format::ColumnCount => value::columns(e).1.to_string(),
+            Format::MostColumns => value::most_columns(e)
+                .unwrap_or(value::NO_LIMIT)
+                .to_string(),
+            Format::Rows => value::rows(e),
             Format::Flip => if value::boolean(e) { FLIPPED } else { "1" }.into(),
             Format::Motion => Motion::new(e).text(),
         })
@@ -213,6 +225,8 @@ impl Reading {
             Format::Ligatures => format!("{v}.$ligatures?'normal':'none'"),
             Format::Columns => call("columnsText", ""),
             Format::ColumnCount => call("columnCount", ""),
+            Format::MostColumns => format!("{v}>0?Math.min({v},{n}):{n}", n = value::NO_LIMIT),
+            Format::Rows => call("rowsText", ""),
             Format::Flip => format!("{v}?'{FLIPPED}':1"),
             Format::Motion => call("motionText", ""),
         }
@@ -262,10 +276,14 @@ pub enum Test {
     Seen,
     /// It is one that can't.
     Clear,
-    /// `Tracks`: a list of columns none of which takes what is free. `.fit` is `Tag(1)`.
+    /// `Tracks`: a list of columns none of which takes what is free. As many as fit are `Tag(1)` and `Tag(3)`.
     Fixed,
-    /// Anything else, but `.fit`.
+    /// Anything else, but those.
     Shared,
+    /// Rows of which one takes what is free.
+    Sharing,
+    /// Rows of which none does.
+    Hugging,
     /// The stroke of an `IconData` is above 0.
     Stroked,
     /// It isn't.
@@ -288,8 +306,11 @@ impl Test {
                     || is_pair(Self::Seen, Self::Clear)
                     || is_pair(Self::Stroked, Self::Filled)
                     || is_pair(Self::Fixed, Self::Shared)
-                    || is_pair(Self::Fixed, Self::Tag(1))
-                    || is_pair(Self::Shared, Self::Tag(1))
+                    || is_pair(Self::Fixed, Self::Tag(value::FIT))
+                    || is_pair(Self::Shared, Self::Tag(value::FIT))
+                    || is_pair(Self::Fixed, Self::Tag(value::FILL))
+                    || is_pair(Self::Shared, Self::Tag(value::FILL))
+                    || is_pair(Self::Sharing, Self::Hugging)
             }
         }
     }
@@ -318,7 +339,9 @@ impl Test {
             Self::Clear => value::rgba(e) & 0xff == 0,
             Self::Tag(tag) | Self::Case(tag) => case(e)?.0 == u32::from(tag),
             Self::Fixed => !value::columns_fill(e),
-            Self::Shared => value::columns_fill(e) && !matches!(case(e), Some((1, _))),
+            Self::Shared => value::columns_fill(e) && !matches!(case(e), Some((1 | 3, _))),
+            Self::Sharing => value::rows_fill(e),
+            Self::Hugging => !value::rows_fill(e),
             Self::Stroked => stroke(),
             Self::Filled => !stroke(),
         })
@@ -346,6 +369,8 @@ impl Test {
             Self::Shared => {
                 format!("{value}?._tag===0||{value}?._tag===2&&{value}._0.some(c=>c._tag===2)")
             }
+            Self::Sharing => format!("{value}?._0.some(c=>c._tag===2)"),
+            Self::Hugging => format!("{value}?._0.some(c=>c._tag===2)===false"),
             Self::Stroked => format!("{value}.$stroke>0"),
             Self::Filled => format!("!({value}.$stroke>0)"),
         }
@@ -359,6 +384,8 @@ pub(crate) enum Kinds {
     Extent,
     /// `Tracks`
     Tracks,
+    /// `Tracks`, for rows.
+    Rows,
     /// Enums whose cases hold nothing.
     Cases,
     Bool,
@@ -378,6 +405,7 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
     Some(match prop {
         P::Width | P::Height => Kinds::Extent,
         P::Columns => Kinds::Tracks,
+        P::Rows => Kinds::Rows,
         P::AlignSelf
         | P::Align
         | P::Sticky
@@ -463,7 +491,7 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
             _ => return None,
         },
         Kinds::Tracks => match &inner.kind {
-            ExprKind::Variant(1, _) => Test::Tag(1),
+            ExprKind::Variant(tag @ (1 | 3), _) => Test::Tag(*tag as u8),
             ExprKind::Variant(2, parts) => match &parts[0].kind {
                 ExprKind::List(columns) if columns.iter().all(|c| case(c).is_some()) => {
                     if value::columns_fill(inner) {
@@ -476,6 +504,19 @@ pub(crate) fn test(kinds: Kinds, e: &Expr) -> Option<Test> {
             },
             ExprKind::Variant(..) => Test::Shared,
             _ if is_constant => Test::Shared,
+            _ => return None,
+        },
+        Kinds::Rows => match &inner.kind {
+            ExprKind::Variant(_, parts) => match &parts.first()?.kind {
+                ExprKind::List(rows) if rows.iter().all(|r| case(r).is_some()) => {
+                    if value::rows_fill(inner) {
+                        Test::Sharing
+                    } else {
+                        Test::Hugging
+                    }
+                }
+                _ => return None,
+            },
             _ => return None,
         },
         Kinds::Cases => Test::Case(case(inner)?.0 as u8),
@@ -523,7 +564,13 @@ fn any(program: &Program, prop: PropId, kinds: Kinds, ty: TyId, out: &mut BTreeS
         Kinds::Tracks if !matches!(program.types.get(ty), Ty::Enum(..)) => {
             out.insert(Test::Shared);
         }
-        Kinds::Tracks => out.extend([Test::Shared, Test::Tag(1), Test::Fixed]),
+        Kinds::Tracks => out.extend([
+            Test::Shared,
+            Test::Tag(value::FIT),
+            Test::Tag(value::FILL),
+            Test::Fixed,
+        ]),
+        Kinds::Rows => out.extend([Test::Sharing, Test::Hugging]),
         Kinds::Cases => out.extend((0..cases(prop)).map(Test::Case)),
         Kinds::Bool => out.extend([Test::True, Test::False]),
         Kinds::Positive => out.extend([Test::Positive, Test::Zero]),

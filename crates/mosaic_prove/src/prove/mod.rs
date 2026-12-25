@@ -33,9 +33,9 @@ pub(crate) fn slack_to_refute() -> Rational {
     Rational::new(1, 16)
 }
 
-/// How precisely an example has to meet the conditions of a `spec`, in px.
+/// How precisely an example has to meet the conditions of a `spec`, in px. They are about inputs, which no layout has rounded.
 pub(crate) fn slack_of_givens() -> Rational {
-    Rational::new(1, 64)
+    Rational::ZERO
 }
 
 /// The most reasons that an unknown answer names.
@@ -44,7 +44,11 @@ const MOST_REASONS: usize = 4;
 /// The most parts into which a statement is taken apart.
 const MOST_PARTS: usize = 200;
 
-/// All parts of a statement together may take as many steps as this many that are too hard.
+/// How many facts may be read in the round in which every part of a statement is asked with a few of them. In a view with ten thousands of facts,
+/// a few are thousands, and to read them for each part takes much longer than to think about them.
+const FIRST_ROUND: u64 = 300_000;
+
+/// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
 const HARD_PARTS: u64 = 4;
 
 /// How hard to try, and what else is known.
@@ -303,12 +307,23 @@ impl<'p> Prover<'p> {
         }
         group.cases.resize_with(MOST_AT_ONCE + 1, || None);
         let first = group.cases[1].get_or_insert_with(|| self.case(comp, givens, 1));
-        let met = match first.machine.g.cx.solver.check() {
+        let cx = &mut first.machine.g.cx;
+        let met = match cx.solver.check() {
+            // For products it knows only limits, and proofs look at them more closely.
+            Outcome::Sat(_)
+                if !givens.is_empty()
+                    && matches!(cx.prove_with_all(&Formula::FALSE), Outcome::Unsat(_)) =>
+            {
+                Met::No
+            }
             Outcome::Sat(_) => Met::Yes,
             Outcome::Unsat(_) => Met::No,
             Outcome::Unknown(_) => Met::TooHard,
         };
-        *group.met.insert(met)
+        let is_circular = met == Met::No && first.machine.scene.has_circle;
+        *group
+            .met
+            .insert(if is_circular { Met::TooHard } else { met })
     }
 
     /// Decides one statement about a component, for inputs that meet some conditions. The statement needn't be in a `spec` of the program:
@@ -351,11 +366,11 @@ impl<'p> Prover<'p> {
                 at_once = asked.needs;
                 continue;
             }
-            if self.prove(&mut case, &asked).is_ok() {
+            if self.prove(&mut case, &asked).is_ok() && !case.machine.scene.has_circle {
                 *speaks = case.machine.speaks();
                 return true;
             }
-            if case.machine.changing.is_empty() {
+            if case.machine.changing.is_empty() && !case.machine.scene.has_circle {
                 return false;
             }
             break;
@@ -405,6 +420,7 @@ impl<'p> Prover<'p> {
         if self.assumed.usual_texts {
             machine.texts.usual = Some(self.options.measure.clone());
         }
+        machine.has_cells = !self.assumed.usual_window;
         let scope = machine.show(comp);
         if self.assumed.usual_window {
             let g = &mut machine.g;
@@ -530,6 +546,10 @@ impl<'p> Prover<'p> {
                 continue;
             }
             return match self.prove(case, &asked) {
+                Ok(_) if case.machine.scene.has_circle => {
+                    let wrong = self.wrong_in_circles(comp, givens, statement, at_once);
+                    wrong.unwrap_or_else(|| Verdict::Proved(Stats::default()))
+                }
                 Ok(stats) => Verdict::Proved(stats),
                 Err(Some(reasons)) => Verdict::Unknown(reasons),
                 Err(None) => self.refute(comp, givens, statement, case, &asked),
@@ -559,12 +579,16 @@ impl<'p> Prover<'p> {
         let mut wrong = None;
         // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
         let mut parts = parts_of(&goal);
-        parts.retain(|part| match cx.prove_near(part) {
-            Some(proof) => {
-                steps += proof.len();
-                false
+        let end = cx.solver.facts_read() + FIRST_ROUND;
+        parts.retain(|part| {
+            let is_in_time = cx.solver.facts_read() < end;
+            match is_in_time.then(|| cx.prove_near(part)).flatten() {
+                Some(proof) => {
+                    steps += proof.len();
+                    false
+                }
+                None => true,
             }
-            None => true,
         });
         let most = self.options.steps.saturating_mul(HARD_PARTS);
         let end = cx.solver.steps_taken().saturating_add(most);

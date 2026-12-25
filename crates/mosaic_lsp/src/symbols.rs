@@ -1,6 +1,5 @@
 //! What is declared in a document or in a package.
 
-use std::io::Write;
 use std::sync::atomic::AtomicBool;
 
 use mosaic_base::json::Json;
@@ -10,12 +9,12 @@ use mosaic_syntax::ast::{
     TypeMember,
 };
 
+use crate::answers::Answers;
 use crate::declared::name_of;
 use crate::fuzzy;
 use crate::packages::Package;
 use crate::protocol::{Reply, range};
 use crate::question::Question;
-use crate::server::Server;
 
 /// The most symbols of a package in one answer. Nobody reads more, and a longer question finds the others.
 const MOST: usize = 400;
@@ -279,7 +278,7 @@ fn entry(entry: &ThemeEntry) -> Option<Symbol> {
 }
 
 /// Answers `workspace/symbol`.
-pub fn of_workspace<W: Write>(server: &mut Server<W>, params: &Json, stop: &AtomicBool) -> Reply {
+pub fn of_workspace(server: &Answers, params: &Json, stop: &AtomicBool) -> Reply {
     let query = params.get("query").and_then(Json::as_str).unwrap_or("");
     let mut found: Vec<(i32, Json)> = Vec::new();
     let packages = &server.packages;

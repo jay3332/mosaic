@@ -128,9 +128,12 @@ impl<'a> Library<'a> {
                 None => path.trim_start_matches("std/").trim_end_matches(".mos"),
                 Some(_) => "",
             };
-            let import = match reach(&name_in_std.replace('/', ".")) {
+            let name_in_std = name_in_std.replace('/', ".");
+            let import = match reach(&name_in_std) {
                 Reach::Everywhere => None,
                 Reach::Import(name) => Some(name),
+                // The members of `asset` have pages, though they are in a module that nobody can import.
+                Reach::Inside if prefix(path).is_some() => None,
                 Reach::Inside => continue,
             };
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
@@ -164,11 +167,10 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    let module = import.or((path == "std/core/json.mos").then_some("json"));
-                    if let Some(module) = module
+                    if let Some(before) = import.or(prefix(path))
                         && found.kind == Kind::Func
                     {
-                        let name = format!("{module}.{}", found.name);
+                        let name = format!("{before}.{}", found.name);
                         found.head = found.head.replacen(&found.name, &name, 1);
                         found.name = name;
                     }
@@ -520,6 +522,16 @@ impl<'a> Library<'a> {
             });
         }
         Ok(Docs::found(self, question, named, found))
+    }
+}
+
+/// What the name of a function begins with if it is only found through something else.
+fn prefix(path: &str) -> Option<&'static str> {
+    match path {
+        "std/core/json.mos" => Some("json"),
+        "std/core/url.mos" => Some("url"),
+        "std/core/asset.mos" => Some("asset"),
+        _ => None,
     }
 }
 

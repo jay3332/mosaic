@@ -464,28 +464,28 @@ impl<'a> Checker<'a> {
     }
 
     fn fill_prelude(&mut self) {
-        let json = sym().json;
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let module = &self.modules[id];
             if !module.is_std || reach(&module.path) != Reach::Everywhere {
                 continue;
             }
-            let is_json = module.path == "core.json";
-            if is_json {
+            let own = name_of_module(&module.path);
+            if let Some(name) = own {
                 let entry = Entry {
                     def: Def::Module(id),
                     exported: true,
                     span: Span::new(module.file, 0, 0),
                     import: None,
                 };
-                self.prelude.insert(json, entry);
+                self.prelude.insert(name, entry);
             }
+            // `json.encode` is only there with its module.
+            let is_hidden =
+                |name: &Symbol| own.is_some() && [sym().encode, sym().decode].contains(name);
             let mut names: Vec<(Symbol, Entry)> = module
                 .names
                 .iter()
-                .filter(|(name, e)| {
-                    e.exported && !(is_json && [sym().encode, sym().decode].contains(name))
-                })
+                .filter(|(name, e)| e.exported && !is_hidden(name))
                 .map(|(name, e)| (*name, *e))
                 .collect();
             names.sort_by_key(|(_, entry)| entry.span);
@@ -530,6 +530,15 @@ impl<'a> Checker<'a> {
             Def::Context(id) => self.contexts[id].def,
             Def::Other(id) => self.others[id].def,
         })
+    }
+}
+
+/// The name of a module of the library whose functions stand behind it: `json.encode(value)`, `url.encode(text)`.
+fn name_of_module(path: &str) -> Option<Symbol> {
+    match path {
+        "core.json" => Some(sym().json),
+        "core.url" => Some(sym().url),
+        _ => None,
     }
 }
 

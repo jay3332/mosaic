@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -118,10 +118,8 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
             mut subject,
             around,
         } = source;
-        let mut watcher = Watcher::for_sources(workspace.watched());
+        let mut watcher = Watcher::for_workspace(&workspace);
         let mut is_first = true;
-        // Pictures and fonts matter as much as the code that names them.
-        let mut assets = HashMap::new();
         loop {
             let play = subject
                 .after_change(&workspace, what.as_deref())
@@ -132,21 +130,14 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
                 });
             let news = match play.map(|play| (unshown(&workspace, &play), play)) {
                 Ok((None, play)) => {
-                    assets = places_of_assets(&workspace, &play);
-                    News::Program(Box::new(loaded(&workspace, play, assets.clone())))
+                    let assets = places_of_assets(&workspace, &play);
+                    News::Program(Box::new(loaded(&workspace, play, assets)))
                 }
                 Ok((Some(trouble), _)) => News::Trouble(trouble),
-                Err(refusal) => {
-                    let trouble = trouble(&workspace, &refusal);
-                    // Those of the last program stay, because its mistake may be somewhere else.
-                    assets.extend(missing_assets(&workspace, &trouble));
-                    News::Trouble(trouble)
-                }
+                Err(refusal) => News::Trouble(trouble(&workspace, &refusal)),
             };
-            let mut places = workspace.watched();
-            places.extend(assets.values().cloned());
-            places.sort();
-            watcher.set_places(places);
+            // Pictures and fonts matter as much as the code that names them, also those that are missing.
+            watcher.follow(&workspace);
             if !send(news) || !watches {
                 return;
             }
@@ -268,7 +259,7 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
     let id = play.program.app.as_ref().map(|app| app.id.clone());
     let id = id
         .filter(|id| !id.is_empty())
-        .unwrap_or_else(|| own_id(workspace));
+        .unwrap_or_else(|| workspace.name());
     Loaded {
         missing,
         program: own(play.program),
@@ -277,7 +268,7 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
         sources: own(play.sources),
         assets,
         address,
-        data: folder_for(&id),
+        data: folder_for(&of_this_folder(&id, &workspace.package().folder)),
     }
 }
 
@@ -303,9 +294,9 @@ fn provided(service: &str, all: &[String]) -> String {
     }
 }
 
-/// A name for a program that has none, because it isn't an app. Two files with the same name in two folders are two programs.
-fn own_id(workspace: &Workspace) -> String {
-    let folder = workspace.package().folder.as_path();
+/// A name for what a program keeps, with a part that its folder decides. The same program may be in two folders, such as two states of its repository, and
+/// two files with the same name are two programs. None of them should find what another one has stored.
+fn of_this_folder(name: &str, folder: &Path) -> String {
     let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
     // FNV: it is the same with each version of the command.
     let hash = folder
@@ -314,7 +305,7 @@ fn own_id(workspace: &Workspace) -> String {
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
         });
-    format!("{}-{:08x}", workspace.name(), hash as u32)
+    format!("{name}-{:08x}", hash as u32)
 }
 
 /// Where the files are that the program names with `asset`.
@@ -323,22 +314,6 @@ fn places_of_assets(workspace: &Workspace, play: &Play) -> HashMap<String, PathB
     let place =
         |asset: &mosaic_check::Asset| Some((asset.name.clone(), project.place_of_asset(asset)?));
     play.assets.iter().filter_map(place).collect()
-}
-
-/// Where the files should be that are missing.
-fn missing_assets(workspace: &Workspace, trouble: &Trouble) -> Vec<(String, PathBuf)> {
-    let missing = trouble.problems.iter();
-    let missing = missing.filter(|problem| problem.code == "asset.missing");
-    let name = |problem: &Diagnostic| {
-        let file = trouble.sources.file(problem.span.file);
-        let written = file
-            .text
-            .get(problem.span.start as usize..problem.span.end as usize)?;
-        let name = written.trim_matches('"').to_owned();
-        let place = workspace.package().folder.join(&name);
-        Some((name, place))
-    };
-    missing.filter_map(name).collect()
 }
 
 /// What the `app` of the package is made for, or nothing if it doesn't say.
@@ -474,6 +449,18 @@ mod tests {
     use mosaic_tools::{Style, View};
 
     use super::*;
+
+    #[test]
+    fn a_program_in_another_folder_keeps_its_own_things() {
+        let here = of_this_folder("org.example.notes", Path::new("/work/notes"));
+        let there = of_this_folder("org.example.notes", Path::new("/work/notes-2"));
+        assert_ne!(here, there);
+        assert_eq!(
+            here,
+            of_this_folder("org.example.notes", Path::new("/work/notes"))
+        );
+        assert!(here.starts_with("org.example.notes-"), "{here}");
+    }
 
     /// If it had one, `run` would go on without it, and nobody would see what is wrong with a program.
     #[test]

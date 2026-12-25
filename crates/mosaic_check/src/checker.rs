@@ -12,7 +12,7 @@ use mosaic_locale::files::{File, Texts};
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
-use crate::assets::Asset;
+use crate::assets::{Asset, Seen};
 use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
@@ -52,6 +52,9 @@ pub struct Checked {
     pub texts: Texts,
     /// The translations of the package that was checked, without those of its dependencies.
     pub translations: Vec<File>,
+    /// The other files and folders that matter to the program, as they were. Checking it again after one of them
+    /// [has changed](Seen::has_changed) can give something else.
+    pub seen: Vec<Seen>,
 }
 
 impl Checked {
@@ -114,6 +117,8 @@ pub(crate) struct Checker<'a> {
     pub project: &'a Project,
     /// What an editor asks.
     pub look: Look<'a>,
+    /// The declarations that [`Look::code`] is about.
+    pub only: Option<Span>,
     /// The answer.
     pub here: Here,
     pub program: Program,
@@ -180,6 +185,8 @@ pub(crate) struct Checker<'a> {
     pub implemented: Vec<(Span, ServiceId)>,
     /// Definitions of the states and computed values of services.
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
+    /// Values of services without a written type that need their own types, and where one is used that isn't known yet.
+    pub service_value_cycles: Vec<(Symbol, Span)>,
     /// Definitions of all members of services, by their names in the text.
     pub service_defs: Map<Span, DefinitionId>,
     /// The enums of the events of components.
@@ -190,6 +197,9 @@ pub(crate) struct Checker<'a> {
     pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
+    pub seen: Vec<Seen>,
+    /// Opens files whose path is computed.
+    pub opener: crate::paths::Opener<'a>,
     pub struct_sigs: Map<StructId, Arc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Arc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -286,9 +296,11 @@ pub fn check(project: &Project) -> Checked {
 
 impl<'a> Checker<'a> {
     pub fn new(project: &'a Project, look: Look<'a>) -> Self {
+        project.listed.clear();
         Self {
             project,
             look,
+            only: None,
             here: Here::default(),
             program: Program::default(),
             diagnostics: Vec::new(),
@@ -332,12 +344,15 @@ impl<'a> Checker<'a> {
             trait_names: IndexVec::new(),
             implemented: Vec::new(),
             service_cells: Map::default(),
+            service_value_cycles: Vec::new(),
             service_defs: Map::default(),
             event_enums: Map::default(),
             settings: Map::default(),
             test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
+            seen: Vec::new(),
+            opener: crate::paths::Opener::new(project),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -384,6 +399,7 @@ impl<'a> Checker<'a> {
     /// Does everything. `None` if it was stopped.
     pub fn run(mut self) -> Option<Looked> {
         self.take_syntax();
+        self.find_only();
         // Names, then types, then code: each step only needs what the ones before it have found.
         self.collect();
         self.signatures();
@@ -457,6 +473,7 @@ impl<'a> Checker<'a> {
             assets: self.assets,
             texts: self.texts,
             translations: self.translations,
+            seen: self.seen,
         };
         let here = self.here;
         Some(Looked { checked, here })

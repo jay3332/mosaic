@@ -11,7 +11,7 @@ use super::data::{
 use crate::Error;
 use crate::material::{Cover, Material};
 use crate::math::{sin_cos, to_linear, to_srgb};
-use crate::texture::{self, Edge, Laid, Look, Picture, Texture, Textures};
+use crate::texture::{self, Edge, Laid, Look, Meaning, Picture, Texture, Textures};
 
 /// A material, and which places in textures its meshes need as their first and second ones.
 #[derive(Clone)]
@@ -64,7 +64,7 @@ fn room(pictures: [&Option<Arc<Picture>>; 2], data: &mut Data) -> Result<()> {
     data.spend(size(|p| p.width) * size(|p| p.height), 6)
 }
 
-/// What a texture is for: its function in `texture`, and a number for the key.
+/// What a texture is for: its function in `texture`, a number for the key, and what the numbers of both pictures mean.
 type Pack = (
     fn(
         Option<&Picture>,
@@ -72,15 +72,30 @@ type Pack = (
         Look,
     ) -> std::result::Result<Option<Arc<Texture>>, Error>,
     u8,
+    [Meaning; 2],
 );
-const COLOR: Pack = (texture::color, 0);
-const RELIEF: Pack = (texture::relief, 1);
-const GLOW: Pack = (texture::glow, 2);
+const COLOR: Pack = (
+    |a, b, look| texture::color(a, b, false, look),
+    0,
+    [Meaning::Color, Meaning::Plain],
+);
+const RELIEF: Pack = (texture::relief, 1, [Meaning::Plain; 2]);
+const GLOW: Pack = (texture::glow, 2, [Meaning::Solid, Meaning::Plain]);
+const SOLID: Pack = (
+    |a, b, look| texture::color(a, b, true, look),
+    3,
+    [Meaning::Solid, Meaning::Plain],
+);
+
+/// The pixels of a picture. If it was too large, they are only right for one meaning.
+type Read = (Option<Meaning>, Arc<Picture>);
 
 pub(super) struct Surfaces {
     /// The files of all pictures, as they are, until one is needed.
     files: Vec<Vec<u8>>,
-    pictures: HashMap<usize, Arc<Picture>>,
+    /// How often each picture is used by materials that aren't made yet.
+    uses: Vec<u32>,
+    pictures: HashMap<usize, Vec<Read>>,
     /// The averages of pictures. Every material could ask for them.
     means: HashMap<usize, [f32; 4]>,
     textures: HashMap<Key, Arc<Texture>>,
@@ -93,6 +108,7 @@ impl Surfaces {
     pub fn new(json: &Json) -> Self {
         Self {
             files: Vec::new(),
+            uses: Vec::new(),
             pictures: HashMap::new(),
             means: HashMap::new(),
             textures: HashMap::new(),
@@ -108,17 +124,17 @@ impl Surfaces {
         file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Result<()> {
         let json = data.json;
-        let mut needed = vec![false; list(json, "images").len()];
+        self.uses = vec![0; list(json, "images").len()];
         for m in list(json, "materials") {
             for info in infos(m) {
-                if let Some(needed) = picture_of(json, info)?.and_then(|i| needed.get_mut(i)) {
-                    *needed = true;
+                if let Some(uses) = picture_of(json, info)?.and_then(|i| self.uses.get_mut(i)) {
+                    *uses += 1;
                 }
             }
         }
-        for (j, needed) in list(json, "images").iter().zip(needed) {
+        for (j, &uses) in list(json, "images").iter().zip(&self.uses) {
             let bytes = match whole(j, "bufferView")? {
-                _ if !needed => Vec::new(),
+                _ if uses == 0 => Vec::new(),
                 Some(view) => {
                     data.spend(data.view(view)?.0.len(), 1)?;
                     data.view(view)?.0.to_vec()
@@ -134,17 +150,23 @@ impl Surfaces {
         Ok(())
     }
 
-    fn picture(&mut self, index: usize, data: &mut Data) -> Result<Arc<Picture>> {
-        if let Some(p) = self.pictures.get(&index) {
+    /// A picture whose numbers mean this.
+    fn picture(&mut self, index: usize, meaning: Meaning, data: &mut Data) -> Result<Arc<Picture>> {
+        let mut made = self.pictures.get(&index).into_iter().flatten();
+        if let Some((_, p)) = made.find(|(own, _)| own.is_none_or(|own| own == meaning)) {
             return Ok(p.clone());
         }
         let Some(file) = self.files.get(index) else {
             return Err(Error::Damaged("a picture isn't there"));
         };
         // While it is decoded, it is there twice.
-        let picture = Arc::new(Picture::decode_up_to(file, data.left as u64 / 8)?);
+        let picture = Picture::decode_up_to(file, data.left as u64 / 8)?;
+        data.pass(picture.pixels.len() * 8)?;
+        let is_large = picture.width.max(picture.height) > Picture::LARGEST;
+        let picture = Arc::new(picture.small_enough(meaning));
         data.spend(picture.pixels.len(), 4)?;
-        self.pictures.insert(index, picture.clone());
+        let made = self.pictures.entry(index).or_default();
+        made.push((is_large.then_some(meaning), picture.clone()));
         Ok(picture)
     }
 
@@ -153,7 +175,7 @@ impl Surfaces {
         if let Some(&mean) = self.means.get(&index) {
             return Ok(mean);
         }
-        let mean = self.picture(index, data)?.mean();
+        let mean = self.picture(index, Meaning::Plain, data)?.mean();
         self.means.insert(index, mean);
         Ok(mean)
     }
@@ -174,8 +196,10 @@ impl Surfaces {
         let texture = if let Some(t) = self.textures.get(&key) {
             t.clone()
         } else {
-            let mut get = |index: Option<usize>| index.map(|i| self.picture(i, data)).transpose();
-            let (a, b) = (get(a)?, get(b)?);
+            let mut get = |index: Option<usize>, meaning| {
+                index.map(|i| self.picture(i, meaning, data)).transpose()
+            };
+            let (a, b) = (get(a, pack.2[0])?, get(b, pack.2[1])?);
             room([&a, &b], data)?;
             let texture = pack.0(a.as_deref(), b.as_deref(), lie.look)?;
             let texture = texture.expect("there is a picture");
@@ -233,8 +257,15 @@ impl Surfaces {
         let texture = if let Some(t) = self.glasses.get(&key) {
             t.clone()
         } else {
-            let mut get = |index: Option<usize>| index.map(|i| self.picture(i, data)).transpose();
-            let (a, b) = (get(a)?, get(b)?);
+            let mut get = |index: Option<usize>, meaning| {
+                index.map(|i| self.picture(i, meaning, data)).transpose()
+            };
+            let colors = if cover == Cover::Whole {
+                Meaning::Solid
+            } else {
+                Meaning::Color
+            };
+            let (a, b) = (get(a, colors)?, get(b, Meaning::Plain)?);
             room([&a, &b], data)?;
             let texture = texture::glass(a.as_deref(), b.as_deref(), factor, cover, lie.look)?;
             let texture = texture.expect("there is a picture");
@@ -256,7 +287,22 @@ impl Surfaces {
             Some(None) => {}
             None => return Err(Error::Damaged("a material isn't there")),
         }
-        let made = self.make(all.get(index).unwrap_or(&Json::Null), data)?;
+        let j = all.get(index).unwrap_or(&Json::Null);
+        let made = self.make(j, data)?;
+        // Its textures stay. The pixels of all pictures together would take nearly as much.
+        for info in infos(j) {
+            let Some(i) = picture_of(json, info)? else {
+                continue;
+            };
+            if let Some(uses) = self.uses.get_mut(i) {
+                *uses -= 1;
+                if *uses == 0 {
+                    for (_, picture) in self.pictures.remove(&i).into_iter().flatten() {
+                        data.left += picture.pixels.len() * 4;
+                    }
+                }
+            }
+        }
         self.made[index] = Some(made.clone());
         Ok(made)
     }
@@ -329,7 +375,8 @@ impl Surfaces {
         m.textures = Textures {
             color: match glass {
                 Some(glass) => self.glass(&glass, color, &mut m.color, data)?,
-                None => self.laid(COLOR, color, with_color, data)?,
+                None if m.cover == Cover::Whole => self.laid(SOLID, color, with_color, data)?,
+                None => self.laid(COLOR, color, None, data)?,
             },
             relief: self.laid(RELIEF, normal, rough_metal, data)?,
             glow: self.laid(GLOW, glow, with_glow, data)?,
@@ -454,20 +501,132 @@ fn numbers_of(j: &Json) -> Material {
     // What isn't lit has its color and nothing else. The light is for those who don't know the extension.
     let plain = extension(j, "KHR_materials_unlit").is_some();
     let glow = if plain { [0.0; 3] } else { glow };
+    // With more than all of it, there would be less than no light.
+    let part = |j: &Json, name: &str, or: f32| number(j, name, or).clamp(0.0, 1.0);
     Material {
         color: numbers(pbr, "baseColorFactor", [1.0; 4]),
         roughness: number(pbr, "roughnessFactor", 1.0),
         metal: number(pbr, "metallicFactor", 1.0),
         reflection: reflection * number(of("KHR_materials_specular"), "specularFactor", 1.0),
-        coat: number(coat, "clearcoatFactor", 0.0),
-        coat_roughness: number(coat, "clearcoatRoughnessFactor", 0.0),
+        coat: part(coat, "clearcoatFactor", 0.0),
+        coat_roughness: part(coat, "clearcoatRoughnessFactor", 0.0),
         glow: glow.into(),
         relief: number(object(j, "normalTexture"), "scale", 1.0),
-        occlusion: number(object(j, "occlusionTexture"), "strength", 1.0),
+        occlusion: part(object(j, "occlusionTexture"), "strength", 1.0),
         cover,
         both_sides: flag(j, "doubleSided"),
         plain,
         casts_shadow: true,
         textures: Textures::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Wide pictures are halved after they were decoded, so that little is kept of them, but each took its time.
+    #[test]
+    fn many_wide_pictures() {
+        let wide = mosaic_image::encode_png(&mosaic_image::Pixels {
+            width: 8192,
+            height: 2,
+            data: vec![255; 8192 * 2 * 4],
+        });
+        let json = Json::parse("{}").unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        data.passing = 8192 * 2 * 8 * 2;
+        let mut surfaces = Surfaces::new(&json);
+        surfaces.files = vec![wide.unwrap(); 3];
+        let mut read = |i| {
+            let picture = surfaces.picture(i, Meaning::Plain, &mut data);
+            picture.map(|p| (p.width, p.height))
+        };
+        assert_eq!(read(0), Ok((4096, 1)));
+        assert_eq!(read(1), Ok((4096, 1)));
+        assert_eq!(read(2), Err(Error::TooLarge("a model")));
+        // Those that are there already cost nothing.
+        assert_eq!(read(1), Ok((4096, 1)));
+    }
+
+    /// Black and white are gray in linear light where they are colors, and not where they are only numbers.
+    #[test]
+    fn wide_pictures_by_what_they_mean() {
+        let json = r#"{"images":[{"uri":"a"}],"textures":[{"source":0}],"materials":[{"emissiveTexture":{"index":0},
+            "pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicRoughnessTexture":{"index":0}}}]}"#;
+        let json = Json::parse(json).unwrap();
+        let stripes = mosaic_image::encode_png(&mosaic_image::Pixels {
+            width: 8192,
+            height: 1,
+            data: [0, 0, 0, 255, 255, 255, 255, 255].repeat(4096),
+        });
+        let stripes = stripes.unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut surfaces = Surfaces::new(&json);
+        let mut file = |_: &str| Some(stripes.clone());
+        surfaces.fetch(&mut data, &mut file).unwrap();
+        let made = surfaces.material(Some(0), &mut data).unwrap();
+        let t = &made.material.textures;
+        let first = |laid: &Option<Laid>| laid.as_ref().unwrap().texture.levels[0].pixels[0];
+        assert_eq!(first(&t.color), [188, 188, 188, 255]);
+        assert_eq!(first(&t.glow)[..3], [188; 3]);
+        assert_eq!(first(&t.relief), [128; 4]);
+    }
+
+    /// What is transparent in a picture counts for something opaque like the rest of it.
+    #[test]
+    fn opacity_that_does_not_count() {
+        let json = r#"{"images":[{"uri":"a"}],"textures":[{"source":0}],"materials":[
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}},
+            {"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"alphaMode":"MASK"}]}"#;
+        let json = Json::parse(json).unwrap();
+        let hidden = mosaic_image::encode_png(&mosaic_image::Pixels {
+            width: 2,
+            height: 1,
+            data: vec![255, 0, 0, 0, 0, 0, 255, 255],
+        });
+        let hidden = hidden.unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut surfaces = Surfaces::new(&json);
+        let mut file = |_: &str| Some(hidden.clone());
+        surfaces.fetch(&mut data, &mut file).unwrap();
+        for (i, right) in [[188, 0, 188], [0, 0, 255]].into_iter().enumerate() {
+            let made = surfaces.material(Some(i), &mut data).unwrap();
+            let color = made.material.textures.color.as_ref().unwrap();
+            let [r, g, b, _] = color.texture.levels[1].pixels[0];
+            assert_eq!([r, g, b], right);
+            // Its pixels stay as long as another material needs them.
+            assert_eq!(surfaces.pictures.len(), 1 - i);
+        }
+    }
+
+    /// There has to be room for all textures and one more picture, but not for all pictures.
+    #[test]
+    fn pictures_go_when_textures_are_there() {
+        let list = |item: &dyn Fn(usize) -> String| (0..10).map(item).collect::<Vec<_>>().join(",");
+        let json = format!(
+            r#"{{"images":[{}],"textures":[{}],"materials":[{}]}}"#,
+            list(&|i| format!(r#"{{"uri":"{i}"}}"#)),
+            list(&|i| format!(r#"{{"source":{i}}}"#)),
+            list(&|i| format!(r#"{{"emissiveTexture":{{"index":{i}}}}}"#)),
+        );
+        let json = Json::parse(&json).unwrap();
+        let picture = mosaic_image::encode_png(&mosaic_image::Pixels {
+            width: 64,
+            height: 64,
+            data: vec![255; 64 * 64 * 4],
+        });
+        let picture = picture.unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut surfaces = Surfaces::new(&json);
+        surfaces
+            .fetch(&mut data, &mut |_| Some(picture.clone()))
+            .unwrap();
+        // A texture takes at most 6 bytes for each pixel, and a picture 8 while it is decoded.
+        data.left = 64 * 64 * (10 * 6 + 8);
+        for i in 0..10 {
+            assert!(surfaces.material(Some(i), &mut data).is_ok(), "{i}");
+        }
+        assert_eq!(data.left, 64 * 64 * 8);
     }
 }

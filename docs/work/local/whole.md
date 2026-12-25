@@ -1,35 +1,44 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 16:40 UTC
+Updated: 2026-12-25 20:25 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means what is in the join. The task itself goes on.
 
 ## Now
 
-- **`local/join` is the shared branch `f71a7a58` of 15:51 with what is [below](#localjoin).**
+- **`local/join` is the shared branch `9cfcf4c7b` of 20:00 with what is [below](#localjoin).**
 - **Who corrects what:** what `Whole` finds on the shared branch is the cloud's. I do what it can't see: a real browser, windows, terminals, and what lies between two joined parts.
-- **`Whole` had no browser.** Its job `Web` left out all of `views` and the parts of `css` that ask Chromium, and said "ok". `Try` has one. In the join, `Whole` has one too.
-- **In work here at this moment:** all examples again, as pages, windows and in terminals.
+- **In work here at this moment:** `pages-2` with `library-4`, `pages-files` and `pages-contents` is joined with all of this on `local/pages-2-join`, and being compiled and tested. Then `live-2`.
 
 ## What fails
 
-On `f71a7a58`, from `Whole` 51810695491. `Prover`, `Interpreter`, `Editor server` and `Terminal` are green, and `Web` as far as it looked. `Web`, `Command`, `Tools`, `Previews` and `mosaic_shell` I also ran here.
+On `9cfcf4c7b`, from `Whole` 51840200222, and here with all parts that need a browser, a window or a terminal.
 
 | Where | What it says | Since | Whose part | State |
 | --- | --- | --- | --- | --- |
-| **Web** `states_look_as_if_written_down`, page 30, with a browser | **a real mistake**: where a token is a side, as in `text_align: if look.dark { .end } else { .center }`, a page from right to left had no `--end`, so the text stood on the wrong side | before `dd972407` | `mosaic_js/src/css/finish.rs` | **corrected in the join** |
-| **Web** `shows_the_same`, `from_the_right`, with a browser | a colored program is one text in the interpreter, and a piece for each color in what Chromium tells | `f71a7a58`: `Code` has colors | the test: it reads pieces of one text as one now | **corrected in the join** |
-| **Command** `gallery::rows` | a press on a tile does nothing. The program of the test forgot `selectable: true`, see *For others* | `42beeabb` | the test | **corrected in the join** |
-| **Programs** `fmt --check` | one line of `site/src/document.mos` | my last join | mine | **corrected in the join** |
-| **Tools** `what_is_offered_is_proved` | the prover no longer offers to "let long words of `note` break with `min_width: 0px`" | `de9f80a0` | `mosaic_prove/src/fix` | cloud |
-| **Checker** `components_with_two_ways_to_the_next` | `layout.cyclic` for 40 components in a chain that use their width | `dd972407` | `mosaic_check` | cloud |
-| **Checker** `golden`, `certain_fixes_are_what_was_meant` | `name.not_a_value: write …` is new in the second | `de9f80a0` | `mosaic_check` | cloud |
-| **Random programs** `codes_are_covered` | no program and no reason for `type.too_large` | `f71a7a58` | `mosaic_fuzz` | cloud |
-| **Previews** `types_of_the_library` | `RegexPlain` is missing in the list of `mosaic_bind` | `f71a7a58` | `mosaic_bind/src/names.rs` | cloud |
-| **Native** `blocks_of_the_library` | `in_background` isn't supported in compiled programs yet | `f71a7a58` | `background-3` | on its way |
-| **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | on its way |
-| **CI**, `mosaic_compute` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `nvidia-negations` | on its way |
+| **Interpreter** and **Web** `numbers` | `expect` stands in a loop on one line, and both tests read a file line by line | `9cfcf4c7b` | `mosaic_interp/tests/library/numbers.mos` | **corrected in the join** |
+| **Random programs** `codes_are_covered` | no program and no reason for `style.none` | `9cfcf4c7b` | `mosaic_fuzz` | **corrected in the join** |
+| **Checker** `what_nobody_uses_may_be_impossible` | `extend.clash`: two packages can't both give `int` a `step`, though each one's trait is its own, [below](#a-trait-that-nobody-else-can-see) | `604de1c9` | the Mac, `mosaic_check/src/member_blocks.rs` | reported |
+| **Command** `gallery::marked_things` | no thumb on the slider: the ring of the focus is drawn over it in a terminal | `c5d34535` | `mosaic_tui/src/draw/border.rs` | **corrected in the join** |
+| **Native**, most of its tests | `'mosaic/program.h' file not found` | `9cfcf4c7b` | cloud | cloud |
+| **Web** `sheet::a_rule_can_ask_for_the_widths_of_two_components` | a program without components in the test, and `css/finish.rs:124` asks for one | `9cfcf4c7b` | cloud | cloud |
+| **Web** `effects_see_words` | 134 pixels of 220,800 differ, 132 may | `0b6718ba` | mine | in work |
+| **Web** `rules_between_the_parts` | waits for one tile, but its program shows two: `0..rows` goes up to `rows` itself | `c5d34535`, unfinished work of 17:05 | `mosaic_js/tests/seams.rs` | **corrected in the join** |
+| **Prover** `problems_are_told_in_these_words`, `what_is_offered_helps` | ``no function `IconButton` ``: `tests/messages/specs.mos` uses `IconButton` and `Dialog`, which `tests/small/prelude.mos` doesn't have | `8e14e55b`, unfinished work of 18:20 | cloud | cloud |
+| **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | being joined |
+| **Vulkan**, seven tests | what a card gives and the interpreter doesn't | `0b6718ba` | cloud | cloud |
+| `mosaic_shader`, `browser`, both tests | SwiftShader rounds some functions in another way | before `dd972407` | `mosaic_shader` | only with a browser without a card, so not on GitHub |
+
+### A trait that nobody else can see
+
+```mosaic
+// The package `charts`, and the same in a package `main` that depends on it, without `import charts`:
+trait Steps { mutating func step() }
+extend int: Steps { mutating func step() { self += 1 } }
+```
+
+``error[extend.clash]: `int` already has a member with the name `step` `` in `charts`, which knows nothing about `main`. In `member_blocks.rs`, what an `extend` with a trait gives is seen by everybody who uses the package (`Visibility::Users`), even if the trait isn't exported. I would let nobody see it who can't see the trait: `Visibility::Module` or `Visibility::Package` then. The test is right, so I left it as it is.
 
 ## The examples, everywhere
 
@@ -124,13 +133,11 @@ What the pictures and the use of the programs showed, all **corrected in the joi
 
 ## `local/join`
 
-On top of `f71a7a58`:
+On top of `9cfcf4c7b`:
 
-- The corrections from the table above, and Chromium for `Whole`.
-- **`mosaic_js`, `library`: 17 seconds instead of four to ten minutes** for `examples`. Each of the 14 examples compared all functions of the library again, 21,000 values each time. Now each compares what the library doesn't have alone, with new types of generic functions too.
-- **`mosaic docs`** finds something for `stopwatch` and `game loop`, `files.list` says how to tell a folder from a file, and the skill says at the top that nothing scrolls by itself.
-
-**How it was tested**: here, `mosaic_js` with Chromium 159, `mosaic_shell` with windows on X11 and Wayland, `mosaic_cli`, `mosaic_tools`, `mosaic_mcp`, `mosaic_preview` and `mosaic_play`. And `effects-5` in a real window on Linux, which its report hadn't tried: an SVG of 16 px is sharp at 200 px, and a place whose picture of 4 million pixels changes every 0.4 s was never empty in 24 pictures of the window.
+- **Chapters 14 and 15** ([`attack-14-15-fixes`](attack-14-15-fixes.md)): a value that can't be worked out no longer stops a program that only asks whether it has changed, the inputs of an `async computed` are what its text names, a pause without `await` gets a warning, and more. **Pages and native programs don't follow the first rule yet**; the report says what to do in `mosaic_js` and `mosaic_c`.
+- **The playground knows what the editors know** ([`editor-preview-2`](editor-preview-2.md)): words, help, places and drawings while somebody types, from the same code as the language server.
+- The corrections of the table.
 
 ## Questions
 

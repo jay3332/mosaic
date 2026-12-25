@@ -131,6 +131,18 @@ fn hovers_know_themes_templates_and_apps() {
 }
 
 #[test]
+fn hovers_know_what_is_read_while_compiling() {
+    let mut session = Session::new("const notes = asset.text(\"notes.md\")");
+    let found = hover(&mut session, "asset.te‸xt");
+    assert!(
+        found.contains("func text(path: string) -> string"),
+        "{found}"
+    );
+    let found = hover(&mut session, "ass‸et.text");
+    assert!(found.contains("asset(path: string) -> image"), "{found}");
+}
+
+#[test]
 fn hovers_explain_the_words_of_the_language() {
     let mut session = Session::new(
         r#"app Small {

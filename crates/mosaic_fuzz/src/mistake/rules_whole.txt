@@ -25,6 +25,8 @@ component Bravo { state n = 0; ‹async ¦›func go_on() { n = «await alpha()�
 === async.forgotten
 async func alpha() -> int { return 1 }
 async func bravo() -> int needs { } { let a = ‹await ¦›«alpha()»; return 2 }
+=== async.no_pause warning
+component Bravo { consume clock; state n = 0; mount { ‹await ¦›«clock.sleep(1s)»; n = 1 }; "$n" }
 === async.old_value warning
 async func alpha() -> int { return 1 }
 component Bravo { state n = 0; Button("$n", on click { ‹let a = await alpha(); ¦›«n» += ‹a¦await alpha()› }) }

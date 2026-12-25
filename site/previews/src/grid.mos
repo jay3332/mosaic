@@ -17,7 +17,7 @@ component Tile {
 
 export component Preview {
   Grid(columns: .fit(min: 130px), gap: space.md) {
-    Tile(column_span: 2) {
+    Tile(column_span: .all) {
       Row {
         Text("6°", font: font.display, fill: true)
         Icon(.cloud_sun, size: 56px, stroke_width: 1.5, color: color.text_accent)

@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 17;
+pub const INTERFACE: u32 = 18;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -181,6 +181,18 @@ pub struct Extent {
     pub value: f64,
 }
 
+/// `mos_text_size`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TextSize {
+    /// The width of the widest line in px.
+    pub width: f64,
+    /// The height of all lines.
+    pub height: f64,
+    /// How many there are.
+    pub lines: i32,
+}
+
 /// `mos_font`
 #[repr(C)]
 pub struct Font {
@@ -331,10 +343,20 @@ pub struct Tracks {
 pub union TracksValue {
     /// Tag 0.
     pub count: i32,
-    /// Tag 1.
-    pub fit: f64,
+    /// Tag 1, and tag 3 when columns in which nothing stands are left out.
+    pub fit: FitTracks,
     /// Tag 2.
     pub list: *const List<Extent>,
+}
+
+/// The columns of [`Tracks`] that are as many as fit.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FitTracks {
+    /// Each is at least this wide.
+    pub min: f64,
+    /// There are never more; 0 or less is no limit.
+    pub most: i32,
 }
 
 /// `mos_icon`
@@ -612,8 +634,12 @@ pub struct Stroke {
     pub color: u32,
     /// `butt`, `round` or `square`.
     pub cap: u8,
+    /// `miter`, `round` or `bevel`.
+    pub join: u8,
     /// Lengths of dashes and gaps.
     pub dash: *const List<f64>,
+    /// Where in the pattern the line starts.
+    pub dash_offset: f64,
 }
 
 /// `mos_op`: something that a task waits for.
@@ -627,7 +653,7 @@ pub struct Op {
 pub struct Request {
     /// The address.
     pub url: TextRef,
-    /// GET, POST, PUT, PATCH, DELETE, HEAD.
+    /// GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS.
     pub method: u8,
     /// Names and values.
     pub headers: Dict,
@@ -635,18 +661,22 @@ pub struct Request {
     pub body: TextRef,
     /// In ms.
     pub timeout: f64,
+    /// Whether an answer that leads elsewhere is followed.
+    pub redirects: bool,
 }
 
 /// `mos_response`
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Response {
-    /// 200 to 299.
+    /// 200 to 299, or that of a redirect which wasn't followed.
     pub status: i32,
     /// Names in lower case, and values.
     pub headers: Dict,
     /// What came back.
     pub body: TextRef,
+    /// The address that answered.
+    pub url: TextRef,
 }
 
 /// `mos_http_error`
@@ -814,6 +844,8 @@ pub struct Surroundings {
     pub right_to_left: bool,
     pub theme: u8,
     pub can_hover: bool,
+    pub fonts: i32,
+    pub storage_problem: u8,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.

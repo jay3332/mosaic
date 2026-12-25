@@ -147,6 +147,14 @@ fn first_is(cases: &[(&str, &str)]) {
 }
 
 #[test]
+fn members_of_a_function() {
+    let mut editor = Editor::new();
+    let list = editor.complete("const notes = asset.‸");
+    assert_eq!(list.labels(), ["bytes", "names", "text", "value"]);
+    assert!(editor.complete("const logo = ass‸").has("asset"));
+}
+
+#[test]
 fn the_first_member_is_the_right_one() {
     first_is(&[
         ("func f(items: List<string>) -> int = items.cou‸", "count"),
@@ -488,6 +496,8 @@ fn imports_know_modules_and_names() {
         ("import garden.{Plant, ‸}", "Mood"),
         ("import sce‸", "scene3d"),
         ("import scene3d.{Me‸}", "Mesh"),
+        ("import std.icons.‸", "all"),
+        ("import std.icons.all.{‸}", "icons"),
     ]);
     let mut editor = Editor::new();
     let list = editor.complete("import garden.{Plant, ‸}");

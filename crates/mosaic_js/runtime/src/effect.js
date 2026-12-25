@@ -3,7 +3,7 @@
 // missing, and so are pictures from other servers that don't allow pages to read them.
 import { canvases, drawing, picture, readsFromRight } from './canvas.js';
 import { layers } from './layer.js';
-import { paintWith } from './shader.js';
+import { cardOf, paintWith } from './shader.js';
 
 /** `_all`: every effect, with the function that paints it. `_asked`: those to paint. `_late` tells of the end of a frame. `_canvas`: a 2D context to paint in, and `_ink` one
  * for lines under texts. `_cuts`: the lines that are seen of texts that are cut off. `_field`: an element that nobody sees, with the text of a field. */
@@ -68,7 +68,8 @@ export const boxOf = (el, s, turn) => {
   return box;
 };
 export const isGroup = s => s.opacity < 1 || s.filter !== 'none' || s.mixBlendMode !== 'normal';
-export const newCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height }).getContext('2d');
+/** Without a graphics card, `pixel` runs here and reads what is painted. */
+export const newCanvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height }).getContext('2d', { willReadFrequently: !cardOf() });
 
 /** A canvas with what is behind the content of `el`, since the nearest view around it that is painted as a whole. */
 export const paintBehind = (el, { $width: width, $height: height }) => {
@@ -342,7 +343,10 @@ export const paintWords = (c, node, s, base, turn, drawn, picked) => {
       range.setStart(node, Math.max(picked[0], from)), range.setEnd(node, Math.min(picked[1], to));
       // The end of a line is shown as a space.
       const box = range.getBoundingClientRect(), more = picked[1] > to && to < node.data.length ? c.measureText(' ').width : 0;
-      c.fillStyle = picked[2], c.fillRect(box.x - x - width / 2 - (isRight && more), -high / 2, box.width + more, high);
+      const m = c.getTransform(), start = box.x - x - width / 2 - (isRight && more);
+      // It begins and ends with whole pixels where nothing is turned.
+      const whole = at => m.b || m.c ? at : (Math.round(m.a * at + m.e) - m.e) / m.a, left = whole(start);
+      c.fillStyle = picked[2], c.fillRect(left, -high / 2, whole(start + box.width + more) - left, high);
     }
     c.direction = isRight ? 'rtl' : 'ltr', c.textAlign = 'center', c.fillStyle = s.color;
     const { fontBoundingBoxAscent: above, fontBoundingBoxDescent: below } = c.measureText(text), baseline = (above - below) / 2;

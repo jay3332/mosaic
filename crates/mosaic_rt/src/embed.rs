@@ -13,7 +13,7 @@ use mosaic_scene::{Ask, Button, Input, Modifiers, Point, PointerAction, PointerK
 
 use crate::abi::{App, Frame, Surroundings};
 use crate::front::surface::Surface;
-use crate::ops::{self, Answer, Arrival};
+use crate::ops::{self, Answer, Arrival, Sharing};
 use crate::runtime::{self, Main, at_work, with};
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance, Turns};
@@ -168,6 +168,8 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             right_to_left: appearance.right_to_left,
             theme,
             can_hover: appearance.can_hover,
+            fonts: 0,
+            storage_problem: rt.storage_problem as u8,
         }
     });
     let place = turns::open_with(
@@ -304,7 +306,10 @@ fn fulfill(wish: Wish) {
         Wish::Title(_, title) => tell("title", &title),
         Wish::Close(_) => tell("close", ""),
         Wish::OpenUrl(url) => tell("open", &url),
-        Wish::Copy(text) => tell("copy", &text),
+        Wish::Copy { ticket, text } => {
+            tell("copy", &text);
+            answer(ticket, Answer::Done(true));
+        }
         Wish::Paste(ticket) => {
             let text = Some(clipboard()).filter(|text| !text.is_empty());
             answer(ticket, Answer::Text(text));
@@ -312,6 +317,7 @@ fn fulfill(wish: Wish) {
         // Nobody can choose anything here.
         Wish::Choose { ticket, .. } => answer(ticket, Answer::Files(Vec::new())),
         Wish::SaveAs { ticket, .. } => answer(ticket, Answer::Done(false)),
+        Wish::AskToNotify(ticket) => answer(ticket, Answer::Done(true)),
         Wish::Notify {
             ticket,
             title,
@@ -329,7 +335,7 @@ fn fulfill(wish: Wish) {
             let parts = [title, text, url];
             let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
             tell("share", &parts.join("\n"));
-            answer(ticket, Answer::Done(true));
+            answer(ticket, Answer::Shared(Sharing::Shared));
         }
     }
 }

@@ -82,7 +82,9 @@ impl Facts {
             facts.funcs.push(FuncFacts {
                 pure: func.is_pure && !func.is_async,
                 size: mentioned.size,
-                on_cards: has_shaders && intrinsics::ON_CARDS.contains(&func.name.as_str()),
+                on_cards: has_shaders
+                    && intrinsics::ON_CARDS.contains(&func.name.as_str())
+                    && intrinsics::is_from_library(func),
                 ..FuncFacts::default()
             });
             calls.push(mentioned.funcs);

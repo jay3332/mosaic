@@ -3,9 +3,9 @@
 use mosaic_abi::{EventId, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::{Idx, Span, Symbol};
 use mosaic_ir::{
-    Attr, BlockId, CellKind, Code, CompId, CompUse, Event, ExprKind, Handler, HandlerEvent, Node,
-    Pattern, PatternVar, Prop, Rule, Spec, StyleCond, Ty, TyId, TypeTable as T, View, ViewArm,
-    builder::make,
+    Attr, BlockId, CellKind, Code, CompId, CompUse, Const, Event, ExprKind, Handler, HandlerEvent,
+    Node, Pattern, PatternVar, Prop, Rule, Spec, StyleCond, Ty, TyId, TypeTable as T, View,
+    ViewArm, builder::make,
 };
 use mosaic_syntax::ast::{self, ExprKind as E, MemberKind, StmtKind as S};
 
@@ -621,6 +621,11 @@ impl Small {
                 let ty = cell.map(|c| self.cell_ty(comp, c));
                 let is_optional = ty.is_some_and(|ty| matches!(self.base(ty), Ty::Optional(_)));
                 self.expr(value, want.filter(|_| !is_optional), &mut env)
+            }
+            // `ColumnSpan.all`
+            E::Implied(all) if prop == PropId::ColumnSpan && all.name == "all" => {
+                let all = Const::Int(i32::MAX.into());
+                at(ExprKind::Const(all), T::INT, value.span)
             }
             _ => self.expr(value, want, &mut env),
         };

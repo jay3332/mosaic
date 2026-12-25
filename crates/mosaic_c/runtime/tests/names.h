@@ -122,6 +122,7 @@ static const struct {
     {"max_width_size", KIND_EXTENT},
     {"min_height_size", KIND_EXTENT},
     {"max_height_size", KIND_EXTENT},
+    {"rows", KIND_TRACKS},
     {"direction", KIND_ENUM},
     {"at", KIND_NUMBERS},
     {"turn", KIND_NUMBERS},
@@ -147,7 +148,7 @@ static const char *const text_names[] = {"left_to_right", "right_to_left", 0};
 static const char *const text_align_names[] = {"start", "center", "end", "justify", 0};
 static const char *const repeat_names[] = {"once", "forever", "back_and_forth", 0};
 static const char *const line_names[] = {"solid", "dashed", "dotted", 0};
-static const char *const cursor_names[] = {"auto", "arrow", "pointer", "text", "grab", "grabbing", "crosshair", "move", "resize_horizontal", "resize_vertical", "not_allowed", "wait", "hidden", 0};
+static const char *const cursor_names[] = {"auto", "arrow", "pointer", "text", "grab", "grabbing", "crosshair", "move", "resize_horizontal", "resize_vertical", "resize_diagonal_up", "resize_diagonal_down", "not_allowed", "wait", "hidden", 0};
 static const char *const blend_names[] = {"normal", "multiply", "screen", "overlay", "darken", "lighten", "plus", "difference", 0};
 static const char *const fit_names[] = {"cover", "contain", "fill", "natural", 0};
 static const char *const anchor_names[] = {"window", "window_top", "window_bottom", "window_start", "window_end", "window_bottom_end", "window_top_end", "below", "below_end", "below_center", "above", "above_center", "after", "before", "pointer", 0};

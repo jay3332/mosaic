@@ -59,6 +59,10 @@ impl<'a> Checker<'a> {
             }
             let mut tokens: Vec<(TokenId, &'a ast::ThemeToken)> =
                 info.tokens.iter().map(|(id, ast)| (*id, *ast)).collect();
+            let is_there = |(_, ast): &(_, &ast::ThemeToken)| {
+                self.is_code_looked_at(info.module, Some(ast.name.span))
+            };
+            tokens.retain(is_there);
             tokens.sort_unstable_by_key(|(_, ast)| ast.name.span.start);
             for (id, ast) in tokens {
                 let value = self.own_value(theme, id, ast);
