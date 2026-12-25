@@ -1,6 +1,8 @@
 //! Calls of a painter as data, which can be random, repeated, and left out one by one until only those remain that make a
 //! difference.
 
+use std::fmt;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use mosaic_paint::{
@@ -106,6 +108,22 @@ pub enum Call {
     Backdrop(RRect, f32),
     Push(Layer),
     Pop,
+    Other(Other),
+}
+
+type Play = dyn Fn(&mut dyn Painter);
+
+/// A call that only some tests know.
+#[derive(Clone)]
+pub struct Other {
+    pub name: String,
+    pub paint: Rc<Play>,
+}
+
+impl fmt::Debug for Other {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.name)
+    }
 }
 
 impl Call {
@@ -139,6 +157,7 @@ impl Call {
             Self::Backdrop(shape, sigma) => p.backdrop_blur(shape, *sigma),
             Self::Push(layer) => p.push_layer(layer),
             Self::Pop => p.pop_layer(),
+            Self::Other(other) => (other.paint)(p),
         }
     }
 }
@@ -269,7 +288,7 @@ impl Random {
         Point::new(self.number(m), self.number(m))
     }
 
-    fn rect(&mut self, m: &Manner) -> Rect {
+    pub fn rect(&mut self, m: &Manner) -> Rect {
         let (a, b) = (self.point(m), self.point(m));
         if self.below(12) == 0 {
             // Possibly empty or the wrong way round.

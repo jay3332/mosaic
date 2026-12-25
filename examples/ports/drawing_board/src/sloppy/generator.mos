@@ -1,0 +1,191 @@
+//! Whole shapes drawn by hand: an outline, and what fills it.
+
+import sloppy.curves.{curves_through, points_on_curves, simplified}
+import sloppy.sketcher.{Hand, Op, Sketcher}
+import vec.{Vec}
+
+/// What some strokes are.
+export enum Part {
+  case outline
+  /// Painted inside.
+  case fill
+  /// Thin lines in the color of the fill.
+  case hatching
+}
+
+/// Strokes that are painted together.
+export struct Strokes {
+  part: Part
+  ops: List<Op>
+}
+
+/// A step of a path that is given exactly.
+export enum Leg {
+  case line(Vec)
+  /// A curve with one handle.
+  case quad(Vec, Vec)
+  case cubic(Vec, Vec, Vec)
+}
+
+/// One line instead of several: only the first `move` stays.
+func merged(ops: List<Op>) -> List<Op> =
+  ops.enumerated().filter(o => o.0 == 0 || !(o.1 is .move)).map(o => o.1)
+
+/// A quad as a cubic curve.
+func handles(from: Vec, handle: Vec, to: Vec) -> (Vec, Vec) = (
+  Vec(from.x + 2.0 * (handle.x - from.x) / 3.0, from.y + 2.0 * (handle.y - from.y) / 3.0),
+  Vec(to.x + 2.0 * (handle.x - to.x) / 3.0, to.y + 2.0 * (handle.y - to.y) / 3.0),
+)
+
+extend Sketcher {
+  mutating func closed_shape(outline: List<Op>, points: List<Vec>) -> List<Strokes> {
+    var parts: List<Strokes> = []
+    match hand.fill {
+      case solid => parts.push(Strokes(.fill, polygon(points)))
+      case none {}
+      case _ => parts.push(Strokes(.hatching, filled([points])))
+    }
+    if hand.has_outline { parts.push(Strokes(.outline, outline)) }
+    return parts
+  }
+
+  mutating func path(start: Vec, legs: List<Leg>) -> List<Op> {
+    var ops: List<Op> = []
+    var at = start
+    for leg in legs {
+      match leg {
+        case line(to) {
+          ops.append(line(at, to))
+          at = to
+        }
+        case quad(handle, to) {
+          let (out, into) = handles(at, handle, to)
+          ops.append(curve_to(at, out, into, to))
+          at = to
+        }
+        case cubic(out, into, to) {
+          ops.append(curve_to(at, out, into, to))
+          at = to
+        }
+      }
+    }
+    return ops
+  }
+}
+
+export func draw_line(from: Vec, to: Vec, hand: Hand) -> List<Strokes> {
+  var sketcher = Sketcher.with_hand(hand)
+  return [Strokes(.outline, sketcher.line(from, to))]
+}
+
+/// Lines from point to point, which aren't filled.
+export func draw_lines(points: List<Vec>, hand: Hand) -> List<Strokes> {
+  var sketcher = Sketcher.with_hand(hand)
+  return [Strokes(.outline, sketcher.lines(points))]
+}
+
+export func draw_polygon(points: List<Vec>, hand: Hand) -> List<Strokes> {
+  var sketcher = Sketcher.with_hand(hand)
+  let outline = sketcher.lines(points, closed: true)
+  return sketcher.closed_shape(outline, points)
+}
+
+export func draw_rectangle(corner: Vec, width: float, height: float, hand: Hand) -> List<Strokes> =
+  draw_polygon(
+    [
+      corner,
+      Vec(corner.x + width, corner.y),
+      Vec(corner.x + width, corner.y + height),
+      Vec(corner.x, corner.y + height),
+    ],
+    hand,
+  )
+
+export func draw_ellipse(center: Vec, width: float, height: float, hand: Hand) -> List<Strokes> {
+  var sketcher = Sketcher.with_hand(hand)
+  let radii = sketcher.radii(width, height)
+  let (outline, points) = sketcher.ellipse(center, radii)
+  var parts: List<Strokes> = []
+  match hand.fill {
+    case solid => parts.push(Strokes(.fill, sketcher.ellipse(center, radii).0))
+    case none {}
+    case _ => parts.push(Strokes(.hatching, sketcher.filled([points])))
+  }
+  if hand.has_outline { parts.push(Strokes(.outline, outline)) }
+  return parts
+}
+
+/// A curve through all of the points.
+export func draw_curve(points: List<Vec>, hand: Hand) -> List<Strokes> {
+  var sketcher = Sketcher.with_hand(hand)
+  let outline = sketcher.curve(points)
+  var parts: List<Strokes> = []
+  if points.count >= 3 {
+    match hand.fill {
+      case solid {
+        var rougher = sketcher.for_fill()
+        parts.push(Strokes(.fill, merged(rougher.curve(points))))
+      }
+      case none {}
+      case _ {
+        let around =
+          points_on_curves(curves_through(points), tolerance: 10.0, distance: (1.0 + hand.roughness) / 2.0)
+        parts.push(Strokes(.hatching, sketcher.filled([around])))
+      }
+    }
+  }
+  if hand.has_outline { parts.push(Strokes(.outline, outline)) }
+  return parts
+}
+
+/// A path that is given step by step.
+export func draw_path(start: Vec, legs: List<Leg>, hand: Hand) -> List<Strokes> {
+  var sketcher = Sketcher.with_hand(hand)
+  let outline = sketcher.path(start, legs)
+  var parts: List<Strokes> = []
+  match hand.fill {
+    case solid {
+      var rougher = sketcher.for_fill()
+      parts.push(Strokes(.fill, merged(rougher.path(start, legs))))
+    }
+    case none {}
+    case _ {
+      let around = simplified(path_points(start, legs), (1.0 + hand.roughness) / 2.0)
+      parts.push(Strokes(.hatching, sketcher.filled([around])))
+    }
+  }
+  if hand.has_outline { parts.push(Strokes(.outline, outline)) }
+  return parts
+}
+
+/// Places along a path.
+export func path_points(start: Vec, legs: List<Leg>, tolerance: float = 1.0) -> List<Vec> {
+  var places = [start]
+  // Curves that follow each other are one, so that a place between them counts once.
+  var pending: List<Vec> = []
+  var at = start
+  for leg in legs {
+    if let .line(to) = leg {
+      places.append(points_on_curves(pending, tolerance: tolerance))
+      pending = []
+      places.push(to)
+      at = to
+      continue
+    }
+    if pending.is_empty { pending.push(at) }
+    match leg {
+      case quad(handle, to) {
+        let (out, into) = handles(at, handle, to)
+        pending.append([out, into, to])
+        at = to
+      }
+      case cubic(out, into, to) {
+        pending.append([out, into, to])
+        at = to
+      }
+      case line(_) {}
+    }
+  }
+  places.append(points_on_curves(pending, tolerance: tolerance))
+  return places
+}

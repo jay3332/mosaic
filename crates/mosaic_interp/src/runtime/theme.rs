@@ -150,6 +150,9 @@ impl Runtime {
         scope: Option<&Rc<Scope>>,
         token: TokenId,
     ) -> Result<Value, Trap> {
+        if let Some((_, value)) = self.given_tokens.iter().find(|(id, _)| *id == token) {
+            return Ok(value.clone());
+        }
         let table = self.table(self.theme_for(scope));
         self.token_in(&table, token)
     }

@@ -31,6 +31,7 @@ component Order {
 - Change lists and structs in place: `items.push(x)`, `items[i].done = true`. An `item` from `for`, `find` or a parameter is a copy, and changing it does nothing to the list.
 - Give a `for` a `key` when its items hold state, focus or transitions: an `id`, or whatever stays the same while the item changes.
 - State is lost when its component goes away. To keep it, own it further out or in a service.
+- A component keeps its state when it gets another item. To begin anew, give it a key: `for one in [shown] key one.id { Details(monitor: one) }`.
 - `bind` doesn't go into a part of a property. A form owns its draft: `state draft = given`, `value: bind draft.title`, and `event save(draft: Person)` at the end.
 - A state can't hold a `View`, but a function that makes one: `state body: (() -> View)? = none`.
 
@@ -123,6 +124,8 @@ component Editor {
 - That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
 - `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
 - Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
+- A component that only does something needs a view that takes no place: `mount { … }` and `if false { Spacer() }`. A box of 0px counts for the `gap` around it.
+- An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
 
 ## Screens
 

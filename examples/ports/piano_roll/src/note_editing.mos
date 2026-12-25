@@ -1,0 +1,126 @@
+//! What can be done to notes that are chosen, apart from drags with the pointer.
+
+import snap.{Snap}
+import track.{Note, Track}
+
+export const highest_note: int = 127
+
+/// How a new velocity comes from the old one.
+export enum VelocityChange {
+  case set
+  case add
+  case multiply
+}
+
+export func transposed(note: Note, by: int) -> Note =
+  note.with(number: (note.number + by).clamp(0, highest_note))
+
+export func with_velocity(note: Note, change: VelocityChange, value: float) -> Note {
+  let new = match change {
+    case set => value
+    case add => float(note.velocity) + value
+    case multiply => float(note.velocity) * value
+  }
+  return note.with(velocity: new.clamp(1.0, 127.0).floor())
+}
+
+/// From the first start to the last start. So a copy of a chord that is put after it comes over it; when a part of
+/// the measure is chosen, its length counts instead.
+export func ticks_between(notes: List<Note>) -> int {
+  if notes.is_empty { return 0 }
+  let last = notes.max_by(n => n.end)?.tick ?? 0
+  return last - notes.map(n => n.tick).min()
+}
+
+/// The note before or after the first one of those chosen, by tick and then from low to high.
+export func neighbor(chosen: List<Note>, all: List<Note>, by: int) -> Note? {
+  let first = in_reading_order(chosen).first else { return none }
+  let ordered = in_reading_order(all)
+  let index = ordered.find_index(n => n.id == first.id) else { return none }
+  return ordered.get(index + by)
+}
+
+func in_reading_order(notes: List<Note>) -> List<Note> = notes.sorted(by: n => (n.tick, n.number))
+
+export extend Track {
+  func notes_with(ids: Set<int>) -> List<Note> = notes.filter(n => ids.contains(n.id))
+
+  mutating func transpose(ids: Set<int>, by: int) {
+    update_notes(notes_with(ids).map(n => transposed(n, by)))
+  }
+
+  mutating func quantize(ids: Set<int>, snap: Snap) {
+    update_notes(notes_with(ids).map(n => n.with(tick: snap.always_round(float(n.tick)))))
+  }
+
+  mutating func change_velocity(ids: Set<int>, change: VelocityChange, value: float) {
+    update_notes(notes_with(ids).map(n => with_velocity(n, change, value)))
+  }
+
+  /// Puts copies at another place and gives their numbers.
+  mutating func copy_notes(ids: Set<int>, by: int) -> Set<int> =
+    Set.from(add_notes(notes_with(ids).map(n => n.with(tick: n.tick + by))))
+}
+
+func piece(tick: int, number: int, velocity: int = 100) -> Note =
+  Note(tick: tick, duration: 10, number: number, velocity: velocity)
+
+func track_of(notes: List<Note>) -> Track {
+  var track = Track(channel: 0)
+  let _ = track.add_notes(notes)
+  return track
+}
+
+test "transposeNotes shifts the pitch of selected notes" {
+  var track = track_of([piece(10, 60), piece(20, 62)])
+  track.transpose([0], 5)
+  expect track.notes.map(n => n.number) == [65, 62]
+}
+
+test "a pitch stays on the keyboard" {
+  expect transposed(piece(0, 120), 12).number == 127
+  expect transposed(piece(0, 5), -12).number == 0
+}
+
+test "cloneNotes copies selected notes in place with new ids" {
+  var track = track_of([piece(10, 60)])
+  expect track.copy_notes([0], 0) == [1]
+  expect track.notes.map(n => (n.id, n.tick, n.number)) == [(0, 10, 60), (1, 10, 60)]
+}
+
+test "duplicateNotes uses selection span when initialDeltaTick is zero" {
+  var track = track_of([piece(10, 60), piece(30, 62)])
+  let span = ticks_between(track.notes)
+  expect span == 20
+  let ids = track.copy_notes([0, 1], span)
+  expect track.notes_with(ids).map(n => n.tick) == [30, 50]
+}
+
+test "quantizeNotes snaps a note's tick to the given rounding" {
+  var track = track_of([piece(130, 60), piece(130, 61)])
+  track.quantize([0], Snap())
+  expect track.note(0)?.tick == 240
+  expect track.note(1)?.tick == 130
+}
+
+test "a velocity is set, added to and multiplied, and stays from 1 to 127" {
+  let note = piece(0, 60, 80)
+  expect with_velocity(note, .set, 42.0).velocity == 42
+  expect with_velocity(note, .set, 0.0).velocity == 1
+  expect with_velocity(note, .add, -20.0).velocity == 60
+  expect with_velocity(note, .add, 90.0).velocity == 127
+  expect with_velocity(note, .multiply, 1.26).velocity == 100
+  expect with_velocity(note, .multiply, 1000000000.0).velocity == 127
+}
+
+test "the neighbor of a note" {
+  let track = track_of([piece(10, 64), piece(10, 60), piece(20, 50)])
+  let at = (id: int, by: int) => neighbor(track.notes_with([id]), track.notes, by)?.id
+  expect at(1, 1) == 0
+  expect at(0, 1) == 2
+  expect at(2, 1) == none
+  expect at(1, -1) == none
+  expect neighbor([], track.notes, 1) == none
+  // With more than one chosen, the first counts.
+  expect neighbor(track.notes, track.notes, 1)?.id == 0
+}

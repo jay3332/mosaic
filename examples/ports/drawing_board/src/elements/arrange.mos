@@ -1,0 +1,154 @@
+//! Moving elements, in one piece, in line with each other, or with the same space between them.
+
+import elements.board.{Board}
+import elements.element.{Element, Side}
+import elements.selection.{Selection}
+import vec.{Bounds, Vec}
+
+export extend Board {
+  /// Moves elements with their texts and their arrows. An arrow that is moved without its shapes lets go of them.
+  /// A bound arrow alone has to be pulled far enough first.
+  func moved(ids: List<string>, by: Vec) -> Board {
+    var out = self
+    let some = ids.compact_map(id => get(id))
+    if some.count == 1 && some[0].is_bound {
+      if some[0].is_elbow || max(by.x.abs(), by.y.abs()) <= 10.0 { return self }
+    }
+    for e in some {
+      out.change(e.id, e => e.moved(by))
+      if let label = label_of(e) { out.change(label.id, l => l.moved(by)) }
+    }
+    for e in some {
+      out.follow(e.id, except: Set.from(ids))
+      if e.kind == .arrow { out.keep_bindings_in(ids, e) }
+    }
+    return out
+  }
+
+  /// What can be put in line, where each group is one thing. An arrow between shapes isn't among it, as it goes where
+  /// they go.
+  func parts_in_line(selection: Selection) -> List<List<Element>> = in_bundles(selection).filter(
+    p => !without_labels(p).is_empty && !(without_labels(p).count == 1 && p[0].is_bound),
+  )
+
+  /// Puts everything that is selected to one side of its common box, or to the middle. Groups stay as they are.
+  func aligned(selection: Selection, side: Side, is_level: bool) -> Board {
+    let parts = parts_in_line(selection)
+    let whole = bounds_of(parts.flat_map(p => p))
+    var out = self
+    for part in parts {
+      let box = bounds_of(part)
+      let shift = match side {
+        case start => Vec(whole.left - box.left, whole.top - box.top)
+        case center => whole.center.minus(box.center)
+        case end => Vec(whole.right - box.right, whole.bottom - box.bottom)
+      }
+      out = out.moved(without_labels(part), if is_level { Vec(shift.x, 0.0) } else { Vec(0.0, shift.y) })
+    }
+    return out
+  }
+
+  /// Gives the same space between everything that is selected. If there is no space, the middles get the same
+  /// distance.
+  func distributed(selection: Selection, is_level: bool) -> Board {
+    // Everything is worked out along one direction: where it starts, and how long it is.
+    let start = (box: Bounds) => if is_level { box.left } else { box.top }
+    let extent = (box: Bounds) => if is_level { box.width } else { box.height }
+    let middle = (box: Bounds) => start(box) + extent(box) / 2.0
+    let parts =
+      parts_in_line(selection).map(p => (without_labels(p), bounds_of(p))).sorted(by: p => middle(p.1))
+    let whole = bounds_of(parts_in_line(selection).flat_map(p => p))
+    if parts.count < 2 { return self }
+    let span = parts.fold(0.0, (sum, p) => sum + extent(p.1))
+    let gap = (extent(whole) - span) / float(parts.count - 1)
+    var out = self
+    var at = start(whole)
+    if gap >= 0.0 {
+      for part in parts {
+        let shift = at - start(part.1)
+        out = out.moved(part.0, if is_level { Vec(shift, 0.0) } else { Vec(0.0, shift) })
+        at += gap + extent(part.1)
+      }
+      return out
+    }
+    let first = parts.find_index(p => start(p.1) == start(whole)) ?? 0
+    let end = start(whole) + extent(whole)
+    let last = parts.find_index(p => start(p.1) + extent(p.1) == end) ?? parts.count - 1
+    let step = (middle(parts[last].1) - middle(parts[first].1)) / float(parts.count - 1)
+    at = middle(parts[first].1)
+    for (i, part) in parts.enumerated() {
+      if i == first || i == last { continue }
+      at += step
+      let shift = at - middle(part.1)
+      out = out.moved(part.0, if is_level { Vec(shift, 0.0) } else { Vec(0.0, shift) })
+    }
+    return out
+  }
+}
+
+/// Texts move with their shapes, so they aren't moved twice.
+func without_labels(part: List<Element>) -> List<string> = part.filter(e => !e.is_label).map(e => e.id)
+
+const a = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 100.0)
+const b = a.with(id: "b", x: 110.0, y: 110.0)
+const c = a.with(id: "c", x: 300.0, y: 30.0, width: 50.0, height: 40.0)
+
+func places(board: Board) -> List<(float, float)> = board.all.map(e => (e.x, e.y))
+
+test "aligns two objects correctly to the top, left, middle and end" {
+  let board = Board.of([a, b])
+  let both = Selection.of(["a", "b"])
+  expect places(board.aligned(both, .start, is_level: false)) == [(0.0, 0.0), (110.0, 0.0)]
+  expect places(board.aligned(both, .end, is_level: false)) == [(0.0, 110.0), (110.0, 110.0)]
+  expect places(board.aligned(both, .start, is_level: true)) == [(0.0, 0.0), (0.0, 110.0)]
+  expect places(board.aligned(both, .center, is_level: true)) == [(55.0, 0.0), (55.0, 110.0)]
+}
+
+test "a group is aligned in one piece" {
+  let board = Board.of([a.with(groups: ["g"]), b.with(groups: ["g"]), c])
+  let all = board.grown_to_groups(.of(["a", "c"]))
+  expect places(board.aligned(all, .end, is_level: true)) == [(140.0, 0.0), (250.0, 110.0), (300.0, 30.0)]
+}
+
+test "aligns elements within a single-selected group correctly to the bottom" {
+  let board = Board.of([a.with(groups: ["g"]), b.with(groups: ["g"])])
+  let group = board.grown_to_groups(.of(["a"]))
+  expect places(board.aligned(group, .end, is_level: false)) == [(0.0, 110.0), (110.0, 110.0)]
+}
+
+test "arrows follow what is put in line" {
+  let line = Element(id: "x", kind: .arrow, x: 106.0, y: 50.0, width: 188.0, points: [.zero, Vec(188.0, 0.0)])
+  var board = Board.of([a, a.with(id: "b", x: 300.0, y: 40.0), line])
+  board.bind("x", at_start: true, target: "a", focus: Vec(50.0, 50.0), meeting: .orbit)
+  board.bind("x", at_start: false, target: "b", focus: Vec(350.0, 90.0), meeting: .orbit)
+  let after = board.aligned(.of(["a", "b", "x"]), .start, is_level: false)
+  let arrow = after.get("x") ?? line
+  expect after.get("b")?.y == 0.0 && arrow.start != none && arrow.end != none
+  expect (arrow.y - 50.0).abs() < 0.02 && arrow.height < 0.02
+}
+
+test "should distribute with the same space between" {
+  let board = Board.of([a, b, c])
+  let all = Selection.of(["a", "b", "c"])
+  expect places(board.distributed(all, is_level: true)) == [(0.0, 0.0), (150.0, 110.0), (300.0, 30.0)]
+}
+
+test "should distribute middles when there is no space" {
+  let board = Board.of([a, a.with(id: "b", x: 10.0), a.with(id: "c", x: 60.0)])
+  let all = Selection.of(["a", "b", "c"])
+  expect places(board.distributed(all, is_level: true)) == [(0.0, 0.0), (30.0, 0.0), (60.0, 0.0)]
+}
+
+test "an arrow moves with its shapes, or lets go of them" {
+  let line = Element(id: "x", kind: .arrow, x: 106.0, y: 50.0, width: 188.0, points: [.zero, Vec(188.0, 0.0)])
+  var board = Board.of([a, a.with(id: "b", x: 300.0), line])
+  board.bind("x", at_start: true, target: "a", focus: Vec(50.0, 50.0), meeting: .orbit)
+  board.bind("x", at_start: false, target: "b", focus: Vec(350.0, 50.0), meeting: .orbit)
+  let together = board.moved(["a", "b", "x"], by: Vec(10.0, 10.0))
+  expect together.get("x")?.at == Vec(116.0, 60.0) && together.get("x")?.start != none
+  let alone = board.moved(["x"], by: Vec(30.0, 0.0))
+  expect alone.get("x")?.start == none && alone.get("a")?.arrows == []
+  expect board.moved(["x"], by: Vec(8.0, 0.0)).get("x")?.start != none
+  let shape = board.moved(["b"], by: Vec(100.0, 0.0))
+  expect (shape.get("x")?.width ?? 0.0) > 280.0
+}

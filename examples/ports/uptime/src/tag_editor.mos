@@ -1,0 +1,126 @@
+//! The tags in the form of a monitor. New ones exist only here until the monitor is saved.
+
+import config.{config}
+import inputs.{ColorField}
+import pieces.{FormDialog, TagChip}
+import tags.{Label, LabelDraft, Tag, check_label, choices}
+import texts
+
+export component TagsField {
+  property labels: List<Label>
+  event labels_change(labels: List<Label>)
+  state is_adding = false
+
+  Column(gap: space.sm) {
+    Text(texts.tags, font: font.label)
+    if !labels.is_empty {
+      Flow(gap: space.xs) {
+        for tag in labels key "${tag.name} ${tag.value}" {
+          TagChip(tag, is_removable: true, on remove => labels_change(labels.filter(l => l != tag)))
+        }
+      }
+    }
+    Row {
+      Button(use Small, icon: .plus, on click => is_adding = true) { texts.add_tag }
+    }
+    if is_adding {
+      AddTags(labels, on add(new) => labels_change(labels.concat(new)), on close => is_adding = false)
+    }
+  }
+}
+
+/// Several tags can be put together before they go to the monitor.
+component AddTags {
+  property present: List<Label>
+  event add(labels: List<Label>)
+  event close()
+  consume config
+  state draft = LabelDraft()
+  state staged: List<Label> = []
+
+  computed tags: List<Tag> = choices(config.tags, present.concat(staged))
+  computed check = check_label(draft, tags, staged, present)
+  computed problem: string = if let .error(error) = check { error.message ?? "" } else { "" }
+
+  func stage() {
+    if let .ok(label) = check {
+      staged.push(label)
+      draft = LabelDraft()
+    }
+  }
+
+  func finish() {
+    stage()
+    if problem == "" {
+      add(staged)
+      close()
+    }
+  }
+
+  FormDialog(
+    title: texts.add_tag,
+    actions: Button(use Primary, disabled: staged.is_empty && check is .error(_), on click => finish()) {
+      texts.done
+    },
+    on close => close(),
+  ) {
+    if !staged.is_empty {
+      Flow(gap: space.xs) {
+        for tag in staged key "${tag.name} ${tag.value}" {
+          TagChip(tag, is_removable: true, on remove => staged = staged.filter(l => l != tag))
+        }
+      }
+    }
+    if !tags.is_empty {
+      Field(label: texts.existing_tag) {
+        Flow(gap: space.xs) {
+          for tag in tags key tag.name {
+            TagChoice(tag, is_on: draft.tag == tag, on choose => choose(tag))
+          }
+        }
+      }
+    }
+    if draft.tag == none {
+      TextField(label: texts.new_tag, value: bind draft.name, placeholder: texts.tag_name, error: problem)
+      ColorField(label: texts.tag_color, value: draft.color, on change(tint) => draft.color = tint)
+    }
+    TextField(
+      label: texts.tag_value,
+      value: bind draft.value,
+      error: if draft.tag == none { "" } else { problem },
+      on submit => stage(),
+    )
+    Row {
+      Button(use Small, icon: .plus, disabled: check is .error(_), on click => stage()) {
+        texts.add_another_tag
+      }
+    }
+  }
+
+  func choose(tag: Tag) {
+    draft.tag = if draft.tag == tag { none } else { tag }
+  }
+}
+
+component TagChoice {
+  property tag: Tag
+  property is_on: bool
+  event choose()
+  Row(
+    role: .checkbox,
+    label: tag.name,
+    checked: is_on,
+    height: 28px,
+    pad_x: space.md,
+    gap: space.xs,
+    radius: radius.full,
+    background: tag.color,
+    color: tag.color.readable(),
+    font: font.caption.medium,
+    cursor: .pointer,
+    on click => choose(),
+  ) {
+    if is_on { Icon(.check, size: 14px) }
+    Text(tag.name, overflow: .clip)
+  }
+}

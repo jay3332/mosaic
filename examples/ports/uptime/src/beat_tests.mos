@@ -1,0 +1,288 @@
+//! What a monitor says after its checks, one after the other.
+
+import beat_rules.{Outcome, is_important, is_worth_telling, next_beat, notice}
+import checks.{Answer, Reply, is_accepted, judge, judge_failure, judge_group, request}
+import monitor.{Monitor, Pace, Question}
+import push_rules.{Call, after_call, overdue, receive}
+import status.{Beat, Status}
+
+const start: Instant = Instant(1760000000000.0)
+const good: Answer = Answer(.up, message: "200 - OK", ping: 12)
+const bad: Answer = Answer(.down, message: "Request failed with status code 500")
+
+/// All beats of a monitor that gets these answers, each after its wait.
+func beats(monitor: Monitor, answers: List<Answer?>) -> List<Outcome> {
+  var all: List<Outcome> = []
+  var at = start
+  for answer in answers {
+    let next = next_beat(monitor, all.last?.beat, answer, at)
+    at = at.plus(next.wait)
+    all.push(next)
+  }
+  return all
+}
+
+func statuses(outcomes: List<Outcome>) -> string =
+  outcomes.map(o => o.beat.status.name.slice(0, 1).upper()).join("")
+
+test "important beats" {
+  // From, to, whether it is an event, whether somebody is told
+  let table: List<(Status?, Status, bool, bool)> = [
+    (none, .down, true, true),
+    (none, .up, true, true),
+    (.up, .up, false, false),
+    (.up, .down, true, true),
+    (.up, .pending, false, false),
+    (.up, .maintenance, true, false),
+    (.down, .up, true, true),
+    (.down, .down, false, false),
+    (.down, .pending, false, false),
+    (.down, .maintenance, true, false),
+    (.pending, .up, false, false),
+    (.pending, .down, true, true),
+    (.pending, .pending, false, false),
+    (.pending, .maintenance, false, false),
+    (.maintenance, .up, true, false),
+    (.maintenance, .down, true, true),
+    (.maintenance, .maintenance, false, false),
+    (.maintenance, .pending, false, false),
+  ]
+  for (from, to, event, told) in table {
+    expect (from, to, is_important(from, to)) == (from, to, event)
+    expect (from, to, is_worth_telling(from, to)) == (from, to, told)
+  }
+}
+
+test "without retries it is down at once" {
+  let all = beats(Monitor(), [good, good, bad, bad, good])
+  expect statuses(all) == "UUDDU"
+  expect all.map(o => o.beat.important) == [true, false, true, false, true]
+  // The first one is up, and that is no news
+  expect all.map(o => o.notifies) == [false, false, true, false, true]
+  expect all.map(o => o.beat.retries) == [0, 0, 1, 2, 0]
+}
+
+test "a new monitor that is down tells it" {
+  let first = next_beat(Monitor(), none, bad, start)
+  expect first.beat.important
+  expect first.notifies
+}
+
+test "it is asked again before it counts as down" {
+  let monitor = Monitor(pace: Pace(interval: 60, max_retries: 2, retry_interval: 20))
+  let all = beats(monitor, [good, bad, bad, bad, bad, good, bad, good])
+  expect statuses(all) == "UPPDDUPU"
+  expect all.map(o => o.beat.retries) == [0, 1, 2, 3, 4, 0, 1, 0]
+  expect all.map(o => (o.wait / 1s).round()) == [60, 20, 20, 60, 60, 60, 20, 60]
+  // Somebody hears of the third failure, and that it works again, but not of the short one
+  expect all.map(o => o.notifies) == [false, false, false, true, false, true, false, false]
+  expect all.map(o => o.beat.important) == [true, false, false, true, false, true, false, false]
+}
+
+test "it tells again while it stays down" {
+  let monitor = Monitor(pace: Pace(resend_every: 2))
+  let all = beats(monitor, [good, bad, bad, bad, bad, bad, good])
+  expect all.map(o => o.notifies) == [false, true, false, true, false, true, true]
+  expect all.map(o => o.beat.downs) == [0, 0, 1, 0, 1, 0, 0]
+}
+
+test "upside down" {
+  let monitor = Monitor(is_upside_down: true, pace: Pace(max_retries: 1))
+  let all = beats(monitor, [bad, good, good, bad])
+  expect statuses(all) == "UPDU"
+  expect all[0].beat.message == "Request failed with status code 500"
+  expect all[1].beat.message == "Flip UP to DOWN"
+  expect all.map(o => o.beat.retries) == [0, 1, 2, 0]
+}
+
+test "nobody is asked under maintenance" {
+  let all = beats(Monitor(pace: Pace(max_retries: 3)), [good, none, none, good, none, bad])
+  expect statuses(all) == "UMMUMP"
+  expect all[1].beat.message == "Monitor under maintenance"
+  expect all.map(o => o.beat.important) == [true, true, false, true, true, false]
+  expect all.all(o => !o.notifies)
+}
+
+test "a query that fails isn't asked again when only requests are" {
+  let failed = bad.with(is_final: true)
+  let monitor = Monitor(kind: .json_query, retries_only_requests: true, pace: Pace(max_retries: 3))
+  expect statuses(beats(monitor, [good, failed])) == "UD"
+  expect statuses(beats(monitor, [good, bad, failed])) == "UPD"
+  expect statuses(beats(monitor, [good, bad, bad])) == "UPP"
+}
+
+test "words of a notification" {
+  let monitor = Monitor(name: "Shop")
+  expect notice(monitor, Beat(.up, at: start, message: "200 - OK")) == ("[Shop] [✅ Up]", "200 - OK")
+  expect notice(monitor, Beat(.down, at: start)) == ("[Shop] [🔴 Down]", "N/A")
+}
+
+// What an answer means
+
+test "check status code" {
+  expect is_accepted(200, ["200-299"])
+  expect is_accepted(299, ["200-299"])
+  expect !is_accepted(300, ["200-299"])
+  expect is_accepted(404, ["200-299", "404"])
+  expect !is_accepted(200, [])
+  for text in ["", "abc", "200-", "-299", "200-250-299"] { expect !is_accepted(200, [text]) }
+}
+
+test "an answer over http" {
+  expect judge(Monitor(), Reply(200), took: 12) == Answer(.up, message: "200 - OK", ping: 12)
+  expect judge(Monitor(), Reply(404), took: 12)
+    == Answer(.down, message: "Request failed with status code 404")
+  let lenient = Monitor(question: Question(accepted: ["200-299", "404"]))
+  expect judge(lenient, Reply(404), took: 12).message == "404 - Not Found"
+  expect judge_failure(.timeout, timeout: 48s).message == "timeout of 48000ms exceeded"
+  expect judge_failure(.failed("connect ECONNREFUSED"), timeout: 48s).message == "connect ECONNREFUSED"
+}
+
+test "keyword" {
+  let monitor = Monitor(kind: .keyword, keyword: "welcome")
+  let page = Reply(200, body: "<html>\n<h1 class='a'>We are closed</h1>  for   a while, and nobody knows for how long</html>")
+  expect judge(monitor, Reply(200, body: "you are welcome"), took: 1).message == "200 - OK, keyword is found"
+  let missing = judge(monitor, page, took: 7)
+  expect missing.status is .down
+  expect missing.ping == 7
+  expect missing.message
+    == "200 - OK, but keyword is not in [We are closed  for a while, and nobody knows fo...]"
+  let inverted = monitor.with(is_inverted: true)
+  expect judge(inverted, page, took: 1).message == "200 - OK, keyword not found"
+  expect judge(inverted, Reply(200, body: "welcome"), took: 1).message
+    == "200 - OK, but keyword is present in [welcome]"
+}
+
+test "a keyword in JSON is looked for without the spaces of the server" {
+  let answer = (keyword: string, body: string) =>
+    judge(Monitor(kind: .keyword, keyword: keyword), Reply(200, body: body), took: 1)
+  let body = "{\n  \"state\": \"ok\",\n  \"load\": [1, 2.50]\n}"
+  expect answer("\"state\":\"ok\"", body).status is .up
+  expect answer("\"state\": \"ok\"", body).message
+    == "200 - OK, but keyword is not in [{\"state\":\"ok\",\"load\":[1,2.5]}]"
+  // A text alone loses its quotes
+  expect answer("\"up\"", "\"up\"").message == "200 - OK, but keyword is not in [up]"
+  expect answer("null", "null").status is .up
+  expect answer("ok", "").message == "200 - OK, but keyword is not in []"
+}
+
+test "the beginning of a page in a message" {
+  let monitor = Monitor(kind: .keyword, keyword: "?")
+  let said = (body: string) => {
+    let answer = judge(monitor, Reply(200, body: body), took: 1)
+    return answer.message.trim_prefix("200 - OK, but keyword is not in ")
+  }
+  // Spaces and tags before the first word don't count
+  expect said("${"<p>\n".repeated(300)}Closed") == "[Closed]"
+  expect said("${"a".repeated(50)}${"<br>".repeated(300)}") == "[${"a".repeated(50)}]"
+  expect said("a".repeated(51)) == "[${"a".repeated(47)}...]"
+  expect said("Closed${"<br>".repeated(300)}until May") == "[Closed${" ".repeated(41)}...]"
+  expect said("a\r\n b <unfinished") == "[a   b]"
+  expect said("Geöffnet 日本 👋") == "[Geöffnet 日本 👋]"
+  expect said("<html></html>") == "[]"
+}
+
+test "json query" {
+  let monitor = Monitor(
+    kind: .json_query,
+    json_path: "queue.waiting",
+    comparison: .less,
+    expected: "100",
+    retries_only_requests: true,
+  )
+  let passes = judge(monitor, Reply(200, body: "{\"queue\":{\"waiting\":7}}"), took: 1)
+  expect passes.message == "JSON query passes (comparing 7 < 100)"
+  let fails = judge(monitor, Reply(200, body: "{\"queue\":{\"waiting\":700}}"), took: 1)
+  expect fails.message == "JSON query does not pass (comparing 700 < 100)"
+  expect fails.is_final
+  let broken = judge(monitor, Reply(200, body: "<html>"), took: 1)
+  expect broken.status is .down
+  expect !broken.is_final
+}
+
+test "what is asked" {
+  let question = Question(
+    url: "https://example.com/a",
+    verb: .post,
+    body: "{\"a\": 1}",
+    headers: "{\"X-Key\": \"k\", \"X-Count\": 3}",
+    sign_in: .basic,
+    user: "ada",
+    password: "pw",
+    is_fresh: true,
+  )
+  let monitor = Monitor(question: question, pace: Pace(timeout: 5))
+  expect request(monitor, fresh: "x7").map(r => (r.url, r.body, r.timeout))
+    == .ok(("https://example.com/a?fresh=x7", "{\"a\": 1}", 5s))
+  let headers = request(monitor, fresh: "").map(r => r.headers).or([:])
+  expect headers["content-type"] == "application/json"
+  expect headers["authorization"] == "Basic YWRhOnB3"
+  expect headers["x-key"] == "k"
+  expect headers["x-count"] == "3"
+  let broken = Monitor(question: question.with(body: "[a]"))
+  expect request(broken, fresh: "") is .error("Your JSON body is invalid. Unexpected \"a\" at position 1")
+  // Nobody waits longer than 80% of the interval when no time is given
+  expect Monitor(pace: Pace(interval: 20, timeout: 0)).timeout == 16s
+}
+
+test "groups" {
+  let (a, b, c) = (Monitor(name: "a"), Monitor(name: "b"), Monitor(name: "c"))
+  let all_up = Answer(.up, message: "All children up and running")
+  expect judge_group([]) == Answer(.pending, message: "Group empty")
+  expect judge_group([(a, .up), (b, .maintenance)]) == all_up
+  expect judge_group([(a, .up), (b, .pending), (c, none)])
+    == Answer(.pending, message: "Pending child monitors: b, c")
+  expect judge_group([(a, .down), (b, .up), (c, .down)])
+    == Answer(.down, message: "Child monitors down: a, c")
+  expect judge_group([(a, .down), (b, none)]).message == "Child monitors down: a; pending: b"
+  // A group in which all are paused isn't empty
+  let resting = b.with(is_active: false)
+  expect judge_group([(a, .up), (resting, .down)]) == all_up
+  expect judge_group([(resting, .down)]) == all_up
+}
+
+// Push
+
+test "a call in time is enough" {
+  let monitor = Monitor(kind: .push)
+  let up = Beat(.up, at: start)
+  expect overdue(monitor, up, start.plus(61s)) == none
+  expect overdue(monitor, up, start.plus(62s))?.message == "No heartbeat in the time window"
+  expect overdue(monitor, none, start) != none
+  // After a call that was bad, each interval without a good one is another beat
+  expect overdue(monitor, Beat(.down, at: start), start.plus(1s)) != none
+  expect overdue(monitor.with(is_upside_down: true), Beat(.down, at: start), start.plus(1s)) == none
+}
+
+test "a call becomes a beat" {
+  let monitor = Monitor(kind: .push)
+  let after = (call: Call, previous: Beat?) =>
+    receive(monitor, previous, call, is_maintained: false, at: start.plus(30s), next_check: start.plus(60s))
+  expect after(Call(), none).map(o => o?.beat.message) == .ok("OK")
+  expect after(Call(message: "done", ping: 7), none).map(o => o?.beat.ping) == .ok(7.0)
+  expect after(Call(ping: 0), none).map(o => o?.beat.ping ?? none) == .ok(none)
+  expect after(Call(ping: -1), none) is .error("Invalid ping value. Must be between 0 and 100000000000 ms.")
+  // The same again in the same interval isn't written down, and something else is
+  let up = Beat(.up, at: start.plus(10s))
+  expect after(Call(), up) == .ok(none)
+  expect after(Call(status: "down"), up).map(o => o?.beat.status) == .ok(.down)
+  expect after(Call(), up.with(at: start.plus(-10s))).map(o => o == none) == .ok(false)
+  let maintained =
+    receive(monitor, up, Call(), is_maintained: true, at: start.plus(30s), next_check: start.plus(60s))
+  expect maintained.map(o => o?.beat.status) == .ok(.maintenance)
+}
+
+test "determine status" {
+  let pace = Pace(max_retries: 2)
+  let beat = (status: Status, retries: int) => Beat(status, at: start, retries: retries)
+  let after = (previous: Beat?) => after_call(.down, previous, pace, is_certain: false)
+  expect after(none) == (.pending, 1)
+  expect after(beat(.up, 0)) == (.pending, 1)
+  expect after(beat(.pending, 1)) == (.pending, 2)
+  expect after(beat(.pending, 2)) == (.down, 3)
+  expect after(beat(.down, 3)) == (.down, 4)
+  expect after_call(.down, beat(.up, 0), Pace(), is_certain: false) == (.down, 0)
+  expect after_call(.up, beat(.down, 3), pace, is_certain: false) == (.up, 0)
+  // Said in so many words
+  expect after_call(.down, beat(.up, 0), pace, is_certain: true) == (.down, 0)
+}

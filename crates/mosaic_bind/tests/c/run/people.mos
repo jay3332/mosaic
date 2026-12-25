@@ -1,0 +1,62 @@
+//! People in a database, written on top of the declarations that come from `sqlite3.h`. Nothing here knows C.
+
+import sqlite3.{
+  SQLITE_DONE, SQLITE_NULL, SQLITE_OK, SQLITE_ROW, SQLITE_TRANSIENT, Sqlite3, Sqlite3Stmt,
+  sqlite3_bind_double, sqlite3_bind_null, sqlite3_bind_text, sqlite3_column_double, sqlite3_column_int64,
+  sqlite3_column_text, sqlite3_column_type, sqlite3_errmsg, sqlite3_exec, sqlite3_open, sqlite3_prepare_v2,
+  sqlite3_step, sqlite3_text,
+}
+
+export struct Person {
+  id: int64
+  name: string
+  height: float?
+}
+
+/// Opens the file, and makes the table if it isn't there. Nobody has to close it.
+export func open(path: string) -> Result<Sqlite3, string> needs { files } {
+  let (code, db) = sqlite3_open(path)
+  let database = db else { return .error("no memory") }
+  if code != SQLITE_OK { return .error(problem(database)) }
+  let table = "create table if not exists person (id integer primary key, name text not null, height real)"
+  let (made, message) = sqlite3_exec(database, table)
+  if made == SQLITE_OK { return .ok(database) }
+  let said = if let text = message { sqlite3_text(text) } else { none }
+  return .error(said ?? "error $made")
+}
+
+export func add(db: Sqlite3, name: string, height: float? = none) -> Result<void, string> needs {} {
+  let statement = prepare(db, "insert into person (name, height) values (?, ?)")?
+  // The library has to copy the text, because Mosaic may free it after the call.
+  sqlite3_bind_text(statement, 1, name, -1, SQLITE_TRANSIENT)
+  if let known = height {
+    sqlite3_bind_double(statement, 2, known)
+  } else {
+    sqlite3_bind_null(statement, 2)
+  }
+  return if sqlite3_step(statement) == SQLITE_DONE { .ok } else { .error(problem(db)) }
+}
+
+export func everyone(db: Sqlite3) -> Result<List<Person>, string> needs {} {
+  let statement = prepare(db, "select id, name, height from person order by name")?
+  var people: List<Person> = []
+  var code = sqlite3_step(statement)
+  while code == SQLITE_ROW {
+    let has_height = sqlite3_column_type(statement, 2) != SQLITE_NULL
+    people.push(Person(
+      id: sqlite3_column_int64(statement, 0),
+      name: sqlite3_column_text(statement, 1) ?? "",
+      height: if has_height { sqlite3_column_double(statement, 2) } else { none },
+    ))
+    code = sqlite3_step(statement)
+  }
+  return if code == SQLITE_DONE { .ok(people) } else { .error(problem(db)) }
+}
+
+func prepare(db: Sqlite3, sql: string) -> Result<Sqlite3Stmt, string> needs {} {
+  let (code, statement) = sqlite3_prepare_v2(db, sql, -1)
+  let ready = statement else { return .error(problem(db)) }
+  return if code == SQLITE_OK { .ok(ready) } else { .error(problem(db)) }
+}
+
+func problem(db: Sqlite3) -> string needs {} = sqlite3_errmsg(db) ?? "an error without a message"

@@ -1,0 +1,339 @@
+//! What is painted for an element. Colors come later, so that dark mode only paints again and draws nothing anew.
+
+import elements.arrowheads.{head_shape}
+import elements.element.{Arrowhead, Element, Look}
+import freehand.constant.{constant_outline}
+import freehand.variable.{Pen, variable_outline}
+import sloppy.curves.{simplified}
+import sloppy.generator.{
+  Leg, Strokes, draw_curve, draw_ellipse, draw_line, draw_lines, draw_path, draw_polygon, draw_rectangle,
+}
+import sloppy.sketcher.{Hand, Op}
+import vec.{Vec}
+
+export enum Ink {
+  case stroke
+  case background
+  /// The color of the board, for heads of arrows that are empty.
+  case paper
+}
+
+/// Lines that are painted in one go.
+export struct Mark {
+  ops: List<Op>
+  ink: Ink
+  /// Painted inside, instead of along the line.
+  is_filled: bool = false
+  width: float = 1.0
+  /// How long a dash is, and how long the gap after it.
+  dash: (float, float)? = none
+}
+
+func dash_of(look: Look) -> (float, float)? = match look.dash {
+  case solid => none
+  case dashed => (8.0, 8.0 + look.width)
+  case dotted => (1.5, 6.0 + look.width)
+}
+
+/// Small shapes would be only noise with a rough hand.
+func calmed(element: Element) -> float {
+  let (width, height) = (element.width, element.height)
+  let (long, short) = (max(width, height), min(width, height))
+  if (short >= 20.0 && long >= 50.0)
+      || (short >= 15.0 && element.roundness != none && element.kind.has_edges)
+      || (element.kind.is_linear && long >= 50.0) {
+    return element.look.roughness
+  }
+  return min(element.look.roughness / if long < 10.0 { 3.0 } else { 2.0 }, 2.5)
+}
+
+export func hand_of(element: Element, is_one_line: bool = false) -> Hand {
+  let look = element.look
+  let is_solid = look.dash == .solid
+  let fills = element.has_fill && (!element.kind.has_points || element.is_loop())
+  return Hand(
+    seed: element.seed,
+    roughness: calmed(element),
+    curve_fitting: if element.kind == .ellipse { 1.0 } else { 0.95 },
+    // Two dashed lines on top of each other look like one that is hardly dashed.
+    is_single: !is_solid,
+    keeps_corners: is_one_line || look.roughness < 2.0,
+    fill: if fills { look.fill } else { none },
+    stroke_width: if is_solid { look.width } else { look.width + 0.5 },
+    hachure_gap: look.width * 4.0,
+  )
+}
+
+/// The outline of a rectangle with round corners.
+export func round_rectangle(width: float, height: float, radius: float) -> (Vec, List<Leg>) = (
+  Vec(radius, 0.0),
+  [
+    .line(Vec(width - radius, 0.0)),
+    .quad(Vec(width, 0.0), Vec(width, radius)),
+    .line(Vec(width, height - radius)),
+    .quad(Vec(width, height), Vec(width - radius, height)),
+    .line(Vec(radius, height)),
+    .quad(Vec(0.0, height), Vec(0.0, height - radius)),
+    .line(Vec(0.0, radius)),
+    .quad(.zero, Vec(radius, 0.0)),
+  ],
+)
+
+func round_diamond(element: Element) -> (Vec, List<Leg>) {
+  let tips = element.tips
+  let (top, right, bottom, left) = (tips[0], tips[1], tips[2], tips[3])
+  let roundness = element.roundness ?? .proportional
+  let across = roundness.radius((top.x - left.x).abs())
+  let down = roundness.radius((right.y - top.y).abs())
+  let start = Vec(top.x + across, top.y + down)
+  return (
+    start,
+    [
+      .line(Vec(right.x - across, right.y - down)),
+      .cubic(right, right, Vec(right.x - across, right.y + down)),
+      .line(Vec(bottom.x + across, bottom.y - down)),
+      .cubic(bottom, bottom, Vec(bottom.x - across, bottom.y - down)),
+      .line(Vec(left.x + across, left.y + down)),
+      .cubic(left, left, Vec(left.x + across, left.y - down)),
+      .line(Vec(top.x - across, top.y + down)),
+      .cubic(top, top, start),
+    ],
+  )
+}
+
+/// The way of an arrow with right angles, with round corners.
+func elbow(points: List<Vec>) -> (Vec, List<Leg>) {
+  var legs: List<Leg> = []
+  for i in 1..<max(1, points.count - 1) {
+    let (before, corner, after) = (points[i - 1], points[i], points[i + 1])
+    let round = min(16.0, min(corner.distance(after), corner.distance(before)) / 2.0)
+    legs.push(.line(corner.plus(before.minus(corner).unit().times(round))))
+    legs.push(.quad(corner, corner.plus(after.minus(corner).unit().times(round))))
+  }
+  legs.push(.line(points[points.count - 1]))
+  return (points[0], legs)
+}
+
+/// How a line or an arrow is drawn, without its heads.
+func line_strokes(element: Element) -> List<Strokes> {
+  let hand = hand_of(element)
+  let points = element.points
+  if points.is_empty { return [] }
+  if element.is_elbow {
+    let (start, legs) = elbow(points)
+    return draw_path(start, legs, hand_of(element, is_one_line: true))
+  }
+  if element.roundness != none { return draw_curve(points, hand) }
+  return if hand.fill == none { draw_lines(points, hand) } else { draw_polygon(points, hand) }
+}
+
+/// The line itself. Its curves decide how large the element is.
+export func line_ops(element: Element) -> List<Op> {
+  let bare = if element.has_fill {
+    element.with(look: element.look.with(background: "transparent"))
+  } else {
+    element
+  }
+  // A filled line is closed by one more stroke.
+  if element.has_fill && element.is_loop() && element.roundness == none {
+    return draw_polygon(element.points, hand_of(bare)).flat_map(s => s.ops)
+  }
+  return line_strokes(bare).flat_map(s => s.ops)
+}
+
+func with_ink(parts: List<Strokes>, element: Element, dash: (float, float)?) -> List<Mark> =
+  parts.map(p => match p.part {
+    case outline => Mark(p.ops, .stroke, width: hand_of(element).stroke_width, dash: dash)
+    case fill => Mark(p.ops, .background, is_filled: true)
+    case hatching => Mark(p.ops, .background, width: element.look.width / 2.0)
+  })
+
+/// An outline, and the same places as a filled shape below it.
+func filled_head(parts: List<Strokes>, is_hollow: bool, width: float) -> List<Mark> {
+  let ops = parts.flat_map(p => p.ops)
+  let inside = ops.enumerated().map(o => if o.1 is .move && o.0 > 0 { Op.line(o.1.end) } else { o.1 })
+  return [
+    Mark(inside, if is_hollow { .paper } else { .stroke }, is_filled: true),
+    Mark(ops, .stroke, width: width),
+  ]
+}
+
+func head_marks(element: Element, line: List<Op>, at_start: bool, head: Arrowhead) -> List<Mark> {
+  let hand = hand_of(element)
+  let width = hand.stroke_width
+  let dash: (float, float)? =
+    if element.look.dash == .dotted { (1.5, 5.0 + element.look.width - 1.0) } else { none }
+  let calm = hand.with(roughness: min(1.0, hand.roughness))
+  let shape = (kind: Arrowhead, offset: float) => head_shape(element, line, at_start, kind, offset)
+  let lines = (kind: Arrowhead, offset: float) => {
+    let pairs: List<(Vec, Vec)> = match shape(kind, offset) {
+      case sides(tip, left, right) => [(left, tip), (right, tip)]
+      case across(left, right) => [(left, right)]
+      case _ => []
+    }
+    return pairs.flat_map(p => with_ink(draw_line(p.0, p.1, calm), element, dash))
+  }
+  let circle = (kind: Arrowhead, offset: float, scale: float) => {
+    if let .circle(center, size) = shape(kind, offset) {
+      let still = hand.with(roughness: min(0.5, hand.roughness), is_single: true)
+      return filled_head(
+        draw_ellipse(center, size * scale, size * scale, still),
+        kind == .circle_outline,
+        width,
+      )
+    }
+    return []
+  }
+  return match head {
+    case circle => circle(head, 0.0, 1.0)
+    case circle_outline => circle(head, 0.0, 1.0)
+    case one_or_many => lines(.many, 0.0).concat(lines(.one, -0.25))
+    case exactly_one => lines(.one, -0.5).concat(lines(.one, 0.0))
+    case zero_or_one => circle(.circle_outline, 1.5, 0.8).concat(lines(.one, -0.5))
+    case zero_or_many => lines(.many, 0.0).concat(circle(.circle_outline, 1.5, 0.8))
+    case _ {
+      if let .corners(points) = shape(head, 0.0) {
+        let sharp = calm.with(is_single: true, keeps_corners: true)
+        return filled_head(
+          draw_polygon(points, sharp),
+          head == .triangle_outline || head == .diamond_outline,
+          width,
+        )
+      }
+      return lines(head, 0.0)
+    }
+  }
+}
+
+/// The outline of a freehand line.
+export func freehand_outline(element: Element) -> List<Vec> {
+  let (pressing, width) = (element.pressing, element.look.width)
+  if pressing.is_constant {
+    return constant_outline(element.points, width * 1.4, pressing.streamline)
+  }
+  let pen = Pen(size: width * 4.25, streamline: pressing.streamline, simulates: pressing.is_simulated)
+  return variable_outline(element.points, pressing.values, pen)
+}
+
+/// Curves from middle to middle, so that no corner of the outline shows.
+func smooth(outline: List<Vec>) -> List<Op> {
+  if outline.is_empty { return [] }
+  var ops: List<Op> = [.move(outline[0])]
+  var at = outline[0]
+  for (i, p) in outline.enumerated() {
+    let next = p.middle(outline[(i + 1) % outline.count])
+    ops.push(.curve(at.toward(p, 2.0 / 3.0), next.toward(p, 2.0 / 3.0), next))
+    at = next
+  }
+  return ops
+}
+
+/// The places that the fill of a freehand line follows.
+export func freehand_fill(element: Element) -> List<Vec> = simplified(element.points, 0.75)
+
+/// Everything there is to paint, from the bottom to the top. Places count from the left top corner of the element.
+export func marks_of(element: Element) -> List<Mark> {
+  let dash = dash_of(element.look)
+  let hand = hand_of(element)
+  match element.kind {
+    case rectangle {
+      let roundness = element.roundness else {
+        return with_ink(draw_rectangle(.zero, element.width, element.height, hand), element, dash)
+      }
+      let radius = roundness.radius(min(element.width, element.height))
+      let (start, legs) = round_rectangle(element.width, element.height, radius)
+      return with_ink(draw_path(start, legs, hand_of(element, is_one_line: true)), element, dash)
+    }
+    case diamond {
+      if element.roundness == none {
+        return with_ink(draw_polygon(element.tips, hand), element, dash)
+      }
+      let (start, legs) = round_diamond(element)
+      return with_ink(draw_path(start, legs, hand_of(element, is_one_line: true)), element, dash)
+    }
+    case ellipse {
+      let center = Vec(element.width / 2.0, element.height / 2.0)
+      return with_ink(draw_ellipse(center, element.width, element.height, hand), element, dash)
+    }
+    case line => return with_ink(line_strokes(element), element, dash)
+    case arrow {
+      let line = line_strokes(element)
+      let ops = line.flat_map(s => s.ops)
+      var marks = with_ink(line, element, dash)
+      if let head = element.start_head { marks.append(head_marks(element, ops, true, head)) }
+      if let head = element.end_head { marks.append(head_marks(element, ops, false, head)) }
+      return marks
+    }
+    case freehand {
+      var marks: List<Mark> = []
+      if element.is_loop() && hand.fill != none {
+        marks = with_ink(draw_curve(freehand_fill(element), hand.with(has_outline: false)), element, none)
+      }
+      marks.push(Mark(smooth(freehand_outline(element)), .stroke, is_filled: true))
+      return marks
+    }
+    case text => return []
+    case unknown => return []
+  }
+}
+
+const card = Element(id: "a", kind: .rectangle, x: 5.0, y: 5.0, width: 200.0, height: 100.0, seed: 7)
+
+test "a shape without a background has only its outline" {
+  let marks = marks_of(card)
+  expect marks.count == 1
+  expect marks[0].ink == .stroke && !marks[0].is_filled && marks[0].width == 2.0
+}
+
+test "the fill is below the outline" {
+  let marks = marks_of(card.with(look: Look(background: "#ffc9c9", fill: .hachure)))
+  expect marks.map(m => m.ink) == [.background, .stroke]
+  expect marks[0].width == 1.0
+  let solid = marks_of(card.with(look: Look(background: "#ffc9c9")))
+  expect solid[0].is_filled
+}
+
+test "dashed lines are drawn once, and a bit wider" {
+  let marks = marks_of(card.with(look: Look(dash: .dashed)))
+  expect marks[0].width == 2.5
+  expect marks[0].dash?.0 == 8.0 && marks[0].dash?.1 == 10.0
+  expect marks[0].ops.count == 8
+}
+
+test "small shapes are drawn with a calmer hand" {
+  expect hand_of(card).roughness == 1.0
+  expect hand_of(card.with(width: 30.0, height: 10.0)).roughness == 0.5
+  expect hand_of(card.with(width: 9.0, height: 9.0)).roughness == 1.0 / 3.0
+}
+
+test "every head of an arrow is drawn" {
+  let arrow = Element(id: "b", kind: .arrow, x: 0.0, y: 0.0, width: 100.0, points: [.zero, Vec(100.0, 0.0)])
+  let plain = marks_of(arrow).count
+  let more: List<(Arrowhead, int)> = [
+    (.arrow, 2),
+    (.bar, 2),
+    (.circle, 2),
+    (.circle_outline, 2),
+    (.triangle, 2),
+    (.triangle_outline, 2),
+    (.diamond, 2),
+    (.diamond_outline, 2),
+    (.one, 1),
+    (.many, 2),
+    (.one_or_many, 3),
+    (.exactly_one, 2),
+    (.zero_or_one, 3),
+    (.zero_or_many, 4),
+  ]
+  for pair in more {
+    expect marks_of(arrow.with(end_head: pair.0)).count == plain + pair.1
+  }
+}
+
+test "freehand lines are filled when they are closed" {
+  let around = (0..20).map(i => Vec(50.0 * (float(i) * 0.314).cos(), 50.0 * (float(i) * 0.314).sin()))
+  let loop =
+    Element(id: "c", kind: .freehand, x: 0.0, y: 0.0, points: around, look: Look(background: "#ffc9c9"))
+  expect marks_of(loop).count == 2
+  expect marks_of(loop.with(points: around.take(10))).count == 1
+}

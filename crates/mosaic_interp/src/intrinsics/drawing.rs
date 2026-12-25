@@ -1,4 +1,4 @@
-//! `Canvas` in a `draw`, and `Child` in a `layout`.
+//! `Canvas` in a `draw`, `Layer` in an effect, and `Child` in a `layout`.
 
 use std::rc::Rc;
 
@@ -94,6 +94,15 @@ pub(super) const TABLE: &Table = &[
     (
         "child.width",
         Now(|_, a| Ok(child(&a[0]).size.get().0.into())),
+    ),
+    (
+        "layer.at",
+        Now(|cx, a| {
+            let at = point(&a[1]);
+            let color = cx.behind()?.at(mosaic_paint::Point::new(at.x, at.y));
+            let parts = [color.r, color.g, color.b, color.a];
+            Ok(Value::Color(u32::from_be_bytes(parts)))
+        }),
     ),
 ];
 

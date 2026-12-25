@@ -22,7 +22,7 @@ const GLOBALS: [(&str, u32); 6] = [
 ];
 
 /// Requests that make an object, whose number is their first argument.
-const MAKES: [(&str, u16, &str); 16] = [
+const MAKES: [(&str, u16, &str); 19] = [
     ("wl_display", 0, "wl_callback"),
     ("wl_display", 1, "wl_registry"),
     ("wl_compositor", 0, "wl_surface"),
@@ -39,6 +39,13 @@ const MAKES: [(&str, u16, &str); 16] = [
     ("xdg_wm_base", 1, "xdg_positioner"),
     ("xdg_wm_base", 2, "xdg_surface"),
     ("xdg_surface", 1, "xdg_toplevel"),
+    ("xdg_activation_v1", 1, "xdg_activation_token_v1"),
+    ("wp_viewporter", 1, "wp_viewport"),
+    (
+        "wp_fractional_scale_manager_v1",
+        1,
+        "wp_fractional_scale_v1",
+    ),
 ];
 
 /// What the program has asked for.
@@ -75,6 +82,11 @@ pub struct Server {
 
 impl Server {
     pub fn start(name: &str) -> Self {
+        Self::start_with(name, &[])
+    }
+
+    /// The same, and it offers more.
+    pub fn start_with(name: &str, more: &'static [(&str, u32)]) -> Self {
         let folder = Folder::new(name);
         let listener = UnixListener::bind(folder.join("wayland-0")).unwrap();
         let state = Arc::default();
@@ -83,7 +95,7 @@ impl Server {
             let Ok((stream, _)) = listener.accept() else {
                 return;
             };
-            serve(stream, &shared);
+            serve(stream, more, &shared);
         });
         Self {
             folder,
@@ -129,6 +141,15 @@ impl Server {
         let of_kind = objects.iter().filter(|o| *o.1 == interface);
         // Those that the server makes come much later.
         *of_kind.map(|o| o.0).max().unwrap()
+    }
+
+    /// The title bar of the window, whose first part it is.
+    pub fn title_bar(&self) -> u32 {
+        let state = self.state();
+        let state = state.as_ref().unwrap();
+        let is_first =
+            |r: &&Request| r.interface == "wl_subcompositor" && r.words[2] == state.window;
+        state.requests.iter().find(is_first).unwrap().words[1]
     }
 
     /// The surface with the content of the window, and not one of its title bar.
@@ -226,19 +247,20 @@ pub fn clock() -> u32 {
     (t.tv_sec * 1000 + t.tv_nsec / 1_000_000) as u32
 }
 
-fn serve(mut stream: UnixStream, shared: &Mutex<Option<State>>) {
+fn serve(mut stream: UnixStream, more: &[(&'static str, u32)], shared: &Mutex<Option<State>>) {
     let lock = || {
         shared
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     };
+    let globals = (1..).zip(GLOBALS.iter().chain(more));
     *lock() = Some(State {
         stream: stream.try_clone().unwrap(),
         objects: HashMap::from([(1, "wl_display")]),
         requests: Vec::new(),
         attached: HashMap::new(),
         callbacks: Vec::new(),
-        globals: (1..).zip(GLOBALS).map(|(i, g)| (i, g.0, g.1)).collect(),
+        globals: globals.map(|(i, g)| (i, g.0, g.1)).collect(),
         window: 0,
         xdg_surface: 0,
         configured: false,
@@ -258,6 +280,12 @@ fn serve(mut stream: UnixStream, shared: &Mutex<Option<State>>) {
 
 impl State {
     fn send(&mut self, object: u32, event: u16, args: &[Arg<'_>]) {
+        // The only objects that the server makes.
+        if self.objects.get(&object) == Some(&"wl_data_device")
+            && let (0, [Number(offer)]) = (event, args)
+        {
+            self.objects.insert(*offer, "wl_data_offer");
+        }
         // The program may have ended, which is what the test looks for then.
         let _ = self.stream.write_all(&message(object, event, args));
     }
@@ -297,6 +325,7 @@ impl State {
                 (self.xdg_surface, self.window) = (words[0], words[1]);
                 (self.configured, self.shown) = (false, false);
             }
+            ("xdg_activation_token_v1", 3) => self.send(object, 0, &[Text("token")]),
             ("wl_surface", 1) => drop(self.attached.insert(object, words[0])),
             ("wl_surface", 3) => self.callbacks.push((object, words[0])),
             ("wl_surface", 6) => {

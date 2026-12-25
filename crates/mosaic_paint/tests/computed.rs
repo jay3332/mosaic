@@ -27,8 +27,12 @@ fn background(p: &mut dyn Painter) {
     }
 }
 
-fn computed<'a>(rect: Rect, is_effect: bool, reference: Reference<'a>) -> Computed<'a> {
-    let mut computed = Computed::new(rect, reference);
+fn computed<'a>(
+    rect: Rect,
+    is_effect: bool,
+    reference: &'a (dyn Fn(Point, &Backdrop) -> Color + Sync),
+) -> Computed<'a> {
+    let mut computed = Computed::new(rect, Reference::Shared(reference));
     computed.is_effect = is_effect;
     computed
 }
@@ -215,4 +219,78 @@ fn odd_numbers_paint_something_or_nothing() {
             }
         }
     });
+}
+
+/// With an opacity, there is as much of it as in a layer. Of an effect a part of what is behind stays, which no layer can do.
+#[test]
+fn an_opacity_leaves_something_of_what_is_behind() {
+    let rect = Rect::new(20.0, 30.0, 90.0, 70.0);
+    let faint = |is_effect: bool, opacity: f32| {
+        paint(&|p| {
+            background(p);
+            let color = |_: Point, _: &Backdrop| Color::rgba(200, 100, 0, 128);
+            let mut faint = computed(rect, is_effect, &color);
+            faint.opacity = opacity;
+            p.computed(&faint);
+        })
+    };
+    let before = paint(&background);
+    let in_a_layer = paint(&|p| {
+        background(p);
+        p.push_layer(&Layer {
+            opacity: 0.4,
+            ..Layer::new(rect)
+        });
+        p.computed(&computed(rect, false, &|_, _| {
+            Color::rgba(200, 100, 0, 128)
+        }));
+        p.pop_layer();
+    });
+    let color = Color::rgba(200, 100, 0, 128).premultiplied().to_le_bytes();
+    let (plain, effect) = (faint(false, 0.4), faint(true, 0.4));
+    for y in 0..SIZE as i32 {
+        for x in 0..SIZE as i32 {
+            let old = before.get(x, y).to_le_bytes().map(f32::from);
+            let inside = (20..110).contains(&x) && (30..100).contains(&y);
+            let part = if inside { 0.4 } else { 0.0 };
+            for i in 0..4 {
+                let channel = |p: &Pixmap| f32::from(p.get(x, y).to_le_bytes()[i]);
+                assert!((channel(&plain) - channel(&in_a_layer)).abs() <= 1.0);
+                let expected = old[i] * (1.0 - part) + f32::from(color[i]) * part;
+                assert!((channel(&effect) - expected).abs() <= 1.0, "{x} {y}");
+            }
+        }
+    }
+    for is_effect in [false, true] {
+        assert!(faint(is_effect, 0.0).pixels() == before.pixels());
+        assert!(faint(is_effect, f32::NAN).pixels() == before.pixels());
+    }
+}
+
+/// A function that only one thread can ask is asked for the same colors.
+#[test]
+fn one_thread_can_ask_alone() {
+    let asked = std::cell::Cell::new(0);
+    let own = |p: Point, behind: &Backdrop| {
+        asked.set(asked.get() + 1);
+        behind.at(Point::new(p.y, p.x))
+    };
+    let rect = Rect::new(20.0, 30.0, 90.0, 70.0);
+    let mut found = Pixmap::new(SIZE, SIZE);
+    let all = found.bounds();
+    let mut renderer = Renderer::new();
+    let mut p = renderer.paint(&mut found, all);
+    background(&mut p);
+    let mut alone = Computed::new(rect, Reference::Own(&own));
+    alone.is_effect = true;
+    p.computed(&alone);
+    drop(p);
+    let expected = paint(&|p| {
+        background(p);
+        p.computed(&computed(rect, true, &|p, behind| {
+            behind.at(Point::new(p.y, p.x))
+        }));
+    });
+    assert!(found.pixels() == expected.pixels());
+    assert_eq!(asked.get(), 90 * 70);
 }

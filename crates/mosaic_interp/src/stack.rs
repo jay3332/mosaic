@@ -7,9 +7,13 @@ use crate::code::{Chunk, Pc};
 use crate::instance::Scope;
 use crate::task::Task;
 
+/// How many numbers a call can have. A window with all of them can't be left with the name of a register, so nothing has to look for that.
+const WINDOW: usize = 1 << 16;
+
 /// Registers of all calls that run, and where each of them is.
 #[derive(Default)]
 pub(crate) struct Stack {
+    /// Always a whole window more than the last call begins with. What isn't used takes no memory.
     pub numbers: Vec<u64>,
     /// Those above the last frame are empty.
     pub values: Vec<Value>,
@@ -40,6 +44,14 @@ pub(crate) struct Saved {
     pub values: Box<[Value]>,
 }
 
+/// The numbers of a call that begin at `n`, all but the first of which may be those of calls that it makes.
+#[inline]
+pub(crate) fn window(numbers: &mut [u64], n: usize) -> &mut [u64; WINDOW] {
+    numbers[n..]
+        .first_chunk_mut()
+        .expect("there is a window for each call")
+}
+
 impl Stack {
     /// The first registers that nobody uses.
     pub(crate) fn top(&self) -> (u32, u32) {
@@ -55,16 +67,23 @@ impl Stack {
     /// Makes sure that there are registers for a call.
     #[inline]
     pub(crate) fn reserve(&mut self, n: u32, v: u32, chunk: &Chunk) {
-        let numbers = n as usize + chunk.size.numbers as usize;
-        if self.numbers.len() < numbers {
-            self.numbers
-                .resize(numbers.next_power_of_two().max(1024), 0);
+        if self.numbers.len() < n as usize + WINDOW {
+            self.more_numbers(n as usize + WINDOW);
         }
         let values = v as usize + chunk.size.values as usize;
         if self.values.len() < values {
             self.values
                 .resize_with(values.next_power_of_two().max(1024), Value::default);
         }
+    }
+
+    /// New zeros come from the system, which gives memory for them only when they are written.
+    #[cold]
+    #[inline(never)]
+    fn more_numbers(&mut self, count: usize) {
+        let mut numbers = vec![0; (count + 1).next_power_of_two()];
+        numbers[..self.numbers.len()].copy_from_slice(&self.numbers);
+        self.numbers = numbers;
     }
 
     /// Takes the last frame out, with its registers.

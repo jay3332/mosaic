@@ -1,0 +1,112 @@
+//! What is selected, and how groups are selected as one.
+
+import elements.board.{Board}
+import elements.element.{Element}
+import elements.hits.{outer_group}
+
+export struct Selection {
+  ids: Set<string> = []
+  /// The groups that are selected as a whole.
+  groups: Set<string> = []
+  /// The group that is open, so that its elements can be selected alone.
+  open: string? = none
+
+  static func of(ids: List<string>) -> Selection = Selection(ids: Set.from(ids))
+
+  /// The selected group that an element is in.
+  func group_of(element: Element) -> string? = element.groups.find(g => g != open && groups.contains(g))
+  func is_by_group(element: Element) -> bool = group_of(element) != none
+}
+
+export extend Board {
+  /// Without the texts inside of shapes.
+  func selected(selection: Selection) -> List<Element> = some(selection.ids).filter(e => !e.is_label)
+
+  func in_group(group: string) -> List<Element> = all.filter(e => e.groups.contains(group))
+
+  /// Selects the whole group of everything that is selected.
+  func grown_to_groups(selection: Selection) -> Selection {
+    let chosen = some(selection.ids)
+    if chosen.is_empty { return Selection() }
+    var groups: Set<string> = []
+    for e in chosen {
+      if let group = outer_group(e, selection.open) { groups.insert(group) }
+    }
+    var ids = selection.ids
+    for group in groups.to_list() {
+      let members = in_group(group)
+      // A single element is no group any more.
+      if members.count < 2 { groups.remove(group) }
+      for e in members { ids.insert(e.id) }
+    }
+    return Selection(ids, groups, selection.open)
+  }
+
+  /// Opens the innermost group of an element, and selects the element alone.
+  func opened(element: Element) -> Selection =
+    Selection(ids: Set.from([element.id]), open: element.groups.first)
+
+  /// The selected elements, where each group is one thing. Their texts are with them.
+  func in_bundles(selection: Selection) -> List<List<Element>> {
+    let chosen = selected(selection)
+    let is_one_group = selection.groups.count == 1 && chosen.all(e => selection.is_by_group(e))
+    var out: Map<string, List<Element>> = [:]
+    for e in chosen {
+      var key = "${e.id}_element"
+      if let group = e.groups.find(g => selection.groups.contains(g)) {
+        // Inside of a single group, the things are its parts.
+        let at = (e.groups.index_of(group) ?? 0) - (if is_one_group { 1 } else { 0 })
+        if at >= 0 { key = "${e.groups[at]}_group" }
+      }
+      let own = if let label = label_of(e) { [e, label] } else { [e] }
+      out[key] = (out[key] ?? []).concat(own)
+    }
+    return out.values
+  }
+}
+
+/// Puts a group around elements, inside of the group that is open.
+export func with_group(groups: List<string>, new: string, open: string?) -> List<string> {
+  var out = groups
+  out.insert(new, at: groups.index_of(open ?? "") ?? groups.count)
+  return out
+}
+
+const a = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 10.0, height: 10.0, groups: ["in", "out"])
+const b = a.with(id: "b")
+const c = a.with(id: "c", groups: ["out"])
+const d = a.with(id: "d", groups: [])
+
+test "selecting one of a group selects all" {
+  let board = Board.of([a, b, c, d])
+  let whole = board.grown_to_groups(.of(["a"]))
+  expect whole.ids == Set.from(["a", "b", "c"])
+  expect whole.groups == Set.from(["out"])
+  expect board.grown_to_groups(.of(["d"])).groups.is_empty
+}
+
+test "inside of an open group, the group below it is selected" {
+  let board = Board.of([a, b, c, d])
+  let inner = board.grown_to_groups(Selection.of(["a"]).with(open: "out"))
+  expect inner.ids == Set.from(["a", "b"]) && inner.groups == Set.from(["in"])
+  let single = board.grown_to_groups(board.opened(a))
+  expect single.ids == Set.from(["a"]) && single.open == "in" && single.groups.is_empty
+}
+
+test "a group of one is no group" {
+  let board = Board.of([a, d])
+  expect board.grown_to_groups(.of(["a"])).groups.is_empty
+}
+
+test "groups count as one thing" {
+  let board = Board.of([a, b, c, d])
+  let everything = board.grown_to_groups(.of(["a", "d"]))
+  expect board.in_bundles(everything).map(part => part.map(e => e.id)) == [["a", "b", "c"], ["d"]]
+  let one = board.grown_to_groups(.of(["a"]))
+  expect board.in_bundles(one).map(part => part.map(e => e.id)) == [["a", "b"], ["c"]]
+}
+
+test "a new group goes below the open one" {
+  expect with_group(["in", "out"], "new", open: none) == ["in", "out", "new"]
+  expect with_group(["in", "out"], "new", open: "out") == ["in", "new", "out"]
+}

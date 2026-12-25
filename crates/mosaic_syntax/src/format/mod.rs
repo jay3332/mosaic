@@ -63,6 +63,8 @@ pub fn format_range(text: &str, range: Range<u32>) -> Result<Option<Edit>, Vec<D
     let parsed = parse(FileId::default(), text);
     let walker = Walker::new(text, &parsed.tokens, &parsed.comments);
     let mut region: Option<(usize, usize, Range<u32>)> = None;
+    // Where the next item begins.
+    let mut limit = text.len() as u32;
     for (i, item) in parsed.module.items.iter().enumerate() {
         let extent = imports::extent(&walker, item);
         let comments = &parsed.comments[extent.comments];
@@ -77,16 +79,21 @@ pub fn format_range(text: &str, range: Range<u32>) -> Result<Option<Edit>, Vec<D
                 None => (i, i + 1, start..end),
                 Some((first, _, whole)) => (first, i + 1, whole.start..end),
             });
+        } else if region.is_some() {
+            limit = start;
+            break;
         }
     }
     let errors: Vec<Diagnostic> = parsed
         .diagnostics
         .iter()
         .filter(|d| {
+            // What is missing at the end of an item is reported after it.
+            let concerns = |part: &Range<u32>| {
+                (d.span.start <= part.end || d.span.start < limit) && part.start <= d.span.end
+            };
             d.severity == Severity::Error
-                && region
-                    .as_ref()
-                    .is_none_or(|(_, _, part)| d.span.start <= part.end && part.start <= d.span.end)
+                && region.as_ref().is_none_or(|(_, _, part)| concerns(part))
         })
         .cloned()
         .collect();
@@ -121,11 +128,12 @@ pub fn format_range(text: &str, range: Range<u32>) -> Result<Option<Edit>, Vec<D
     let items = &parsed.module.items[first..last];
     let mut printer = Printer::new((part.end - part.start) as usize);
     let walker = Walker::new(text, &tokens, &comments);
-    let whole = match Imports::of(&walker, items) {
+    let imports = Imports::of(&walker, items);
+    let whole = match &imports {
         None => print_items(walker, items.iter(), &mut printer),
-        Some(imports) => print_with_imports(text, &imports, items, &mut printer),
+        Some(imports) => print_with_imports(text, imports, items, &mut printer),
     };
-    let formatted = printer.finish_part();
+    let mut formatted = printer.finish_part();
     // Spaces before the item go too.
     let before = &text[..part.start as usize];
     let start = before.trim_end_matches([' ', '\t']).len();
@@ -136,6 +144,11 @@ pub fn format_range(text: &str, range: Range<u32>) -> Result<Option<Edit>, Vec<D
     };
     if !whole || text[start..part.end as usize] == *formatted {
         return Ok(None);
+    }
+    // Another import can be the last one now, with a comment after it.
+    let rest = text[part.end as usize..].split('\n').next();
+    if imports.is_some() && rest.is_some_and(|rest| !rest.trim().is_empty()) {
+        formatted.push('\n');
     }
     Ok(Some(Edit {
         span: Span::new(FileId::default(), start as u32, part.end),

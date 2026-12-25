@@ -110,7 +110,7 @@ It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
 - `sticky: .top` keeps a heading visible inside its `Scroll`. It needs a `background`, or what goes by below it shows through. In a `Row(align: .start)`, a column that stays beside a long one needs `height: .hug`, and room at its top with `pad_top`.
 - A `Scroll` cuts off everything that reaches out of it: the ring of the focus (give it 4px of `pad`), shadows, and what is being dragged.
 - Messages from `toasts` lie at the bottom, over the buttons there. Where these matter, as on a phone, say what happened in the row itself: "Removed. Put back".
-- What lies in front takes every press, also where it is empty. Make a box for messages as small as the message.
+- What lies in front takes every press, also where it is empty. Make a box for messages as small as the message. That is true for a `Column` that only arranges buttons over a map or a drawing, too: make each panel a child of the outermost `Box`, with its own `align_self`, `offset_x` and `offset_y`.
 - A cover, `Box(width: .fill, height: .fill, …)`, makes the `Box` around it as high as the window. Give that one `height: .hug`.
 
 ## When it looks wrong

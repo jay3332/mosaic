@@ -2,6 +2,7 @@
 
 use mosaic_paint::{
     Affine, Backdrop, Blend, Color, Computed, Layer, Painter, PixelShader, Point, RRect, Rect,
+    Reference as Asked,
 };
 
 pub const WIDTH: u32 = 320;
@@ -21,9 +22,13 @@ pub type Reference = fn(Point, Rect, &Backdrop) -> Color;
 
 impl Function {
     pub fn paint(&self, p: &mut dyn Painter, rect: Rect) {
+        self.paint_faint(p, rect, 1.0);
+    }
+
+    pub fn paint_faint(&self, p: &mut dyn Painter, rect: Rect, opacity: f32) {
         let [vertex, fragment] = &self.glsl;
         let reference = |at: Point, behind: &Backdrop| (self.reference)(at, rect, behind);
-        let mut computed = Computed::new(rect, &reference);
+        let mut computed = Computed::new(rect, Asked::Shared(&reference));
         computed.shader = Some(PixelShader {
             key: self.key,
             glsl: [vertex, fragment],
@@ -32,6 +37,7 @@ impl Function {
         });
         computed.values = &self.values;
         computed.is_effect = self.is_effect;
+        computed.opacity = opacity;
         p.computed(&computed);
     }
 }
@@ -206,7 +212,22 @@ pub fn scenes(functions: &[Function]) -> Vec<(&'static str, Draw<'_>)> {
                 p.pop_layer();
             }),
         ),
+        (
+            "faint",
+            Box::new(move |p| {
+                p.clip_rrect(&round);
+                places.paint_faint(p, large, 0.3);
+                stops.paint_faint(p, Rect::new(100.0, 60.0, 200.0, 150.0), 0.7);
+            }),
+        ),
         ("mirror", Box::new(move |p| mirror.paint(p, large))),
+        (
+            "mirror_faint",
+            Box::new(move |p| {
+                p.transform(&turned);
+                mirror.paint_faint(p, large, 0.6);
+            }),
+        ),
         (
             "mirror_turned",
             Box::new(move |p| {

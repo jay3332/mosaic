@@ -1,0 +1,33 @@
+//! A board to draw on, whose shapes look as if they were drawn by hand.
+
+import ui.window.{Window}
+
+export theme Chalk {
+  look {
+    hue = 285.0
+    tint = 0.6
+    roundness = 1.2
+  }
+  color {
+    /// The boxes and handles around what is selected.
+    sign: Color = if look.dark { #a8a5ff } else { #6965db }
+    /// The shape that an arrow would hold on to.
+    target: Color = if look.dark { #68b6f0 } else { #6abdfc }
+  }
+}
+
+/// For when the person wants it dark, and the system is light.
+export theme ChalkDark: Chalk {
+  look { dark = true }
+}
+
+app DrawingBoard {
+  id = "com.example.drawing-board"
+  title = "Drawing board"
+  theme = Chalk
+  window Main(width: 1280px, height: 800px, min_width: 320px, min_height: 320px) { Main() }
+}
+
+export component Main {
+  Window(light_look: Chalk, dark_look: ChalkDark)
+}

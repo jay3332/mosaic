@@ -1,0 +1,352 @@
+//! Runs commands, and takes things from the clipboard.
+
+import editor.camera.{Camera, Fit, Insets, zoom_step}
+import editor.commands_list.{Command, Stroke, command_for}
+import editor.editor.{Editor, Held}
+import elements.board.{Board}
+import elements.copies.{copies_of}
+import elements.element.{Element, Words}
+import elements.selection.{Selection}
+import elements.text.{tidy}
+import files.reading.{open_text}
+import files.writing.{clipboard_text}
+import vec.{Vec}
+
+export extend Editor {
+  /// Whether a command would do something now. Menus leave the others out.
+  func can(command: Command) -> bool = match command {
+    case undo => !history.past.is_empty
+    case redo => !history.future.is_empty
+    case cut => has_selection
+    case copy => has_selection
+    case copy_words => copied_words() != ""
+    case copy_style => has_selection
+    case paste_style => has_selection && !copied.is_empty
+    case duplicate => has_selection
+    case delete => has_selection
+    case group => can_group
+    case ungroup => can_ungroup
+    case lock => has_selection
+    case unlock_all => can_unlock_all
+    case to_back => has_selection
+    case backward => has_selection
+    case forward => has_selection
+    case to_front => has_selection
+    case align_top => can_align
+    case align_bottom => can_align
+    case align_left => can_align
+    case align_right => can_align
+    case center_level => can_align
+    case center_upright => can_align
+    case spread_level => can_distribute
+    case spread_upright => can_distribute
+    case flip_level => has_selection && !is_editing_line
+    case flip_upright => has_selection && !is_editing_line
+    case edit_line => can_edit_line
+    case bind_text => can_bind_text
+    case unbind_text => can_unbind_text
+    case wrap_text => can_wrap_text
+    case toggle_fit => selected.any(e => e.kind == .text)
+    case background_colors => shows_background
+    case stroke_colors => shows_panel
+    case fonts => shows_words
+    case _ => true
+  }
+
+  /// Runs a command. False says that it isn't about the board: the window has to do it.
+  mutating func perform(command: Command) -> bool {
+    match command {
+      case tool(next) {
+        // The key of the arrow tool also changes the kind of arrow.
+        if next == .arrow && tool == .arrow { style.has_round_arrows = !style.has_round_arrows }
+        take(next, toggles: true)
+      }
+      case keep_tool => keeps_tool = !keeps_tool
+      case undo => undo()
+      case redo => redo()
+      case duplicate => duplicate()
+      case delete => delete_selected()
+      case select_all => select_all()
+      case group => group()
+      case ungroup => ungroup()
+      case lock => toggle_lock()
+      case unlock_all => unlock_all()
+      case to_back => to_end(is_up: false)
+      case backward => by_one(is_up: false)
+      case forward => by_one(is_up: true)
+      case to_front => to_end(is_up: true)
+      case align_top => align(.start, is_level: false)
+      case align_bottom => align(.end, is_level: false)
+      case align_left => align(.start, is_level: true)
+      case align_right => align(.end, is_level: true)
+      case center_level => align(.center, is_level: true)
+      case center_upright => align(.center, is_level: false)
+      case spread_level => distribute(is_level: true)
+      case spread_upright => distribute(is_level: false)
+      case flip_level => flip(is_level: true)
+      case flip_upright => flip(is_level: false)
+      case edit => edit()
+      case edit_line {
+        if can_edit_line { toggle_line() }
+      }
+      case escape => escape()
+      case copy_style => copy_style()
+      case paste_style => paste_style()
+      case bind_text => bind_text()
+      case unbind_text => unbind_text()
+      case wrap_text => wrap_text()
+      case toggle_wrap => toggle_wrap()
+      case toggle_fit => toggle_fit()
+      case larger => scale_size(is_up: true)
+      case smaller => scale_size(is_up: false)
+      case zoom_in => camera = camera.zoomed(to: camera.zoom + zoom_step, around: camera.middle)
+      case zoom_out => camera = camera.zoomed(to: camera.zoom - zoom_step, around: camera.middle)
+      case zoom_reset => camera = camera.zoomed(to: 1.0, around: camera.middle)
+      case fit_all => camera = camera.fitted(board.bounds_of(board.all), fit: .shrink, covered: covered)
+      case show_selection => fit_selection(fit: .shrink)
+      case fit_selection => fit_selection(fit: .fill)
+      case page_up => camera = camera.scrolled(by: Vec(0.0, camera.size.y))
+      case page_down => camera = camera.scrolled(by: Vec(0.0, -camera.size.y))
+      case page_left => camera = camera.scrolled(by: Vec(camera.size.x, 0.0))
+      case page_right => camera = camera.scrolled(by: Vec(-camera.size.x, 0.0))
+      case grid => has_grid = !has_grid
+      case _ => return false
+    }
+    return true
+  }
+
+  mutating func fit_selection(fit: Fit) {
+    let some = if has_selection { selected } else { board.all }
+    camera = camera.fitted(board.bounds_of(some), fit, covered: covered)
+  }
+
+  /// Enter: ends a line, edits a line, or writes.
+  mutating func edit() {
+    if laying != none { return finish_line(keeps_last: false) }
+    if single?.kind == .line { toggle_line() } else { write_in_selected() }
+  }
+
+  /// Runs what a key means. A command that the window has to do comes back.
+  mutating func key(stroke: Stroke, is_apple: bool) -> Command? {
+    let ways: Map<string, Vec> =
+      ["Up": Vec(0.0, -1.0), "Down": Vec(0.0, 1.0), "Left": Vec(-1.0, 0.0), "Right": Vec(1.0, 0.0)]
+    if let way = ways[stroke.key] {
+      if !stroke.control && !stroke.alt {
+        if has_selection && act == .nothing { nudge(way, held_shift: stroke.shift) }
+        return none
+      }
+    }
+    let command = command_for(stroke, is_apple) else { return none }
+    // Nothing is changed in the middle of a pull.
+    if act != .nothing { return none }
+    return if perform(command) { none } else { command }
+  }
+
+  /// Puts texts into shapes, or takes them out. A rectangle that was only made for it goes again.
+  mutating func toggle_wrap() {
+    if can_bind_text { return bind_text() }
+    let labeled = selected.filter(e => e.label != none)
+    if can_wrap_text && selected.all(e => e.kind == .text || e.label != none) {
+      wrap_text()
+      let made = selection.ids
+      select(Selection.of(chosen.concat(labeled.map(e => e.id))))
+      wrapped = made
+      return
+    }
+    if labeled.is_empty || labeled.count < selected.count { return }
+    unbind_text(removes: wrapped)
+  }
+
+  // The clipboard
+
+  /// What goes to the clipboard: elements as the original writes them, so that both programs can take them.
+  func copied_text() -> string = clipboard_text(board, ids: selection.ids)
+
+  /// Only the words of what is selected.
+  func copied_words() -> string = board
+    .some(board.with_labels(selection.ids))
+    .filter(e => e.kind == .text)
+    .map(e => e.words.text)
+    .join("\n\n")
+
+  /// Puts elements or a text from the clipboard at a place on the screen.
+  mutating func paste(text: string, at: Vec, plain: bool = false) {
+    finish()
+    let place = camera.on_board(at)
+    if !plain {
+      if let opened = open_text(text, letters: board.letters, dice: dice) {
+        // What can't be seen would be pasted without a word.
+        return paste_elements(opened.board.all.filter(e => e.kind != .unknown), at: place)
+      }
+    }
+    let words = tidy(text).trim()
+    if words == "" { return }
+    let id = dice.id()
+    let element = style.element(.text, at: place, id: id, seed: dice.seed())
+    let free = element.words.with(original: words)
+    let is_wide = board.letters.size(words, free).x > longest_line
+    board.put(element.with(
+      width: if is_wide { longest_line } else { 0.0 },
+      words: free.with(is_loose: !is_wide),
+    ))
+    board.relabel(id)
+    board.change(id, e => e.with(x: place.x - e.width / 2.0, y: place.y - e.height / 2.0))
+    if tool != .selection { take(.selection) }
+    select_one(id)
+    commit()
+  }
+
+  /// Puts elements with new names above all others, with their middle at a place.
+  mutating func paste_elements(elements: List<Element>, at: Vec) {
+    if elements.is_empty { return }
+    let copies = copies_of(elements, open: none, dice: dice)
+    dice = copies.dice
+    var next = board
+    for e in copies.elements { next.put(e) }
+    let new = Board.of(copies.elements, letters: board.letters)
+    let box = new.bounds_of(new.all)
+    let corner = near(Vec(at.x - box.width / 2.0, at.y - box.height / 2.0), Held())
+    let by = corner.minus(Vec(box.left, box.top))
+    let ids = copies.elements.filter(e => !e.is_label).map(e => e.id)
+    if tool != .selection { take(.selection) }
+    board = next.moved(ids, by: by)
+    select(Selection.of(ids))
+    commit()
+  }
+}
+
+func editor_with(elements: List<Element>) -> Editor {
+  var editor = Editor()
+  editor.open(Board.of(elements))
+  return editor
+}
+
+func keys(editor: Editor, strokes: List<Stroke>) -> Editor {
+  var next = editor
+  for stroke in strokes { let _ = next.key(stroke, is_apple: false) }
+  return next
+}
+
+const card = Element(id: "a", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 100.0)
+
+test "copy and paste puts elements at the pointer, with new names" {
+  var editor = editor_with([card])
+  editor.select_one("a")
+  let text = editor.copied_text()
+  editor.paste(text, at: Vec(500.0, 400.0))
+  expect editor.board.all.count == 2
+  let copy = editor.board.all[1]
+  expect copy.id != "a" && copy.at == Vec(450.0, 350.0) && editor.chosen == [copy.id]
+}
+
+test "should paste text as one element, in the middle of the pointer" {
+  var editor = editor_with([])
+  editor.paste("one\ntwo", at: Vec(100.0, 100.0))
+  let text = editor.board.all[0]
+  expect text.words.lines == ["one", "two"] && text.box.center.distance(Vec(100.0, 100.0)) < 0.0001
+  expect editor.chosen == [text.id]
+}
+
+test "plain text is pasted even if it is a drawing" {
+  var editor = editor_with([card])
+  editor.select_one("a")
+  let text = editor.copied_text()
+  editor.paste(text, at: Vec(500.0, 400.0), plain: true)
+  expect editor.board.all[1].kind == .text
+}
+
+test "copies only the words" {
+  let word = (id: string, text: string) => Element(
+    id: id,
+    kind: .text,
+    x: 0.0,
+    y: 0.0,
+    width: 50.0,
+    height: 25.0,
+    words: Words(text: text, original: text),
+  )
+  var editor = editor_with([card, word("b", "one"), word("c", "two")])
+  editor.select_one("a")
+  expect !editor.can(.copy_words)
+  editor.add("b")
+  editor.add("c")
+  expect editor.can(.copy_words) && editor.copied_words() == "one\n\ntwo"
+}
+
+test "keys run commands" {
+  var editor = editor_with([card, card.with(id: "b", x: 200.0)])
+  editor =
+    keys(editor, [Stroke("a", control: true), Stroke("g", control: true), Stroke("Right", shift: true)])
+  expect editor.selection.groups.count == 1 && editor.board.get("b")?.x == 205.0
+  editor = keys(editor, [Stroke("z", control: true), Stroke("z", control: true)])
+  expect editor.board.get("b")?.x == 200.0 && editor.selection.groups.is_empty
+  editor = keys(editor, [Stroke("Delete")])
+  expect editor.board.all.is_empty
+}
+
+test "the key of the arrow tool changes the kind of arrow" {
+  var editor = keys(editor_with([]), [Stroke("a")])
+  expect editor.tool == .arrow && editor.style.has_round_arrows
+  editor = keys(editor, [Stroke("5")])
+  expect editor.tool == .arrow && !editor.style.has_round_arrows
+}
+
+test "commands of the window come back" {
+  var editor = editor_with([])
+  expect editor.key(Stroke("?", shift: true), is_apple: false) == .help
+  expect editor.key(Stroke("s", control: true), is_apple: false) == .save
+  expect editor.key(Stroke("v"), is_apple: false) == none
+}
+
+test "should wrap a text and unwrap it again" {
+  var editor = editor_with([])
+  editor.paste("Hello", at: Vec(100.0, 100.0))
+  let before = editor.board.all[0]
+  editor.toggle_wrap()
+  expect editor.board.all.count == 2
+  editor.toggle_wrap()
+  expect editor.board.all.count == 1 && editor.board.all[0].at.distance(before.at) < 0.8
+}
+
+test "unwrapping removes only the rectangles that were just drawn" {
+  var editor = editor_with([card])
+  editor.write_in_shape("a")
+  editor.write("One")
+  editor.finish_writing()
+  editor.paste("Two", at: Vec(400.0, 100.0))
+  let text = editor.chosen[0]
+  editor.select(Selection.of(["a", text]))
+  editor.toggle_wrap()
+  expect editor.board.all.count == 4 && editor.chosen.count == 2 && editor.chosen.contains("a")
+  editor.toggle_wrap()
+  expect editor.board.all.map(e => e.kind) == [.rectangle, .text, .text] && editor.chosen.count == 3
+  // Later, a rectangle stays.
+  editor.select_one(text)
+  editor.toggle_wrap()
+  let made = editor.chosen[0]
+  editor.select_none()
+  editor.select_one(made)
+  editor.toggle_wrap()
+  expect editor.board.get(made)?.label == none && editor.board.get(made) != none
+}
+
+test "a long line breaks at the edge of what can be seen" {
+  var editor = Editor(camera: Camera(size: Vec(640.0, 800.0)), covered: Insets(left: 240.0))
+  expect editor.longest_line == 360.0
+  editor.paste("a long text that has to break somewhere before the end of the board", at: .zero)
+  expect editor.board.all[0].width == 360.0 && editor.board.all[0].words.lines.count == 2
+  editor.camera = Camera(zoom: 0.5, size: Vec(2640.0, 800.0))
+  editor.covered = Insets()
+  expect editor.longest_line == 1600.0
+  editor.camera = Camera(zoom: 0.1, size: Vec(2640.0, 800.0))
+  expect editor.longest_line == 2000.0
+  editor.camera = Camera(zoom: 4.0, size: Vec(2640.0, 800.0))
+  expect editor.longest_line == 650.0
+}
+
+test "zoom to fit all elements leaves the panel free" {
+  var editor = editor_with([card.with(width: 2000.0)])
+  editor.covered = Insets(left: 280.0)
+  let _ = editor.perform(.fit_all)
+  expect editor.camera.zoom == 0.5 && editor.camera.on_screen(Vec(0.0, 0.0)).x == 280.0
+}
