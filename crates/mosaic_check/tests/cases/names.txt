@@ -338,6 +338,41 @@ func f(n: int) -> string = json.encode(n)
 ## json without import
 func f(n: int) -> string = json.encode(n)
 
+## importing code, whose name is also that of a group of tokens
+import code
+func f(text: string) -> int = code.parts(text, "sh").count
+func g() -> Color = code.word
+component A { Text("${code.parts("ls", "sh").count}", color: code.word) }
+
+## a part of the library that isn't imported
+component A { property text: string; Column { Markdown(text); Text(markdown.summary(text)); Markdown("again") } }
+func names(blocks: List<Block>) -> int = blocks.count
+func read(text: string) -> int = parse(text).count
+>> name.unknown 1:47 `Markdown`: there is no name `Markdown` here
+>>   note: the module `markdown` of the library exports it
+>>   fix (certain): import it from `markdown`: 1:1 `` -> `import markdown.{Markdown}\n\n`
+>> name.unknown 1:68 `markdown`: there is no name `markdown` here
+>>   note: `markdown` is a module, which can be imported
+>>   fix (certain): import `markdown`: 1:1 `` -> `import markdown\n\n`
+>> name.unknown 2:25 `Block`: there is no type `Block` here
+>>   note: the module `markdown` of the library exports it
+>>   fix (likely): import it from `markdown`: 1:1 `` -> `import markdown.{Block}\n\n`
+>> name.unknown 3:34 `parse`: there is no name `parse` here
+>>   note: the module `markdown` of the library exports it
+>>   fix (likely): import it from `markdown`: 1:1 `` -> `import markdown.{parse}\n\n`
+
+## a module with the name of one of the library
+// file: markdown.mos
+import markdown.{Markdown}
+export component Note { Markdown("*Rice*") }
+// file: main.mos
+import markdown.{Note}
+component Page { Note() }
+
+## importing items of code
+import code.{CodePart, parts}
+func f(text: string) -> List<CodePart> = parts(text, "sh")
+
 ## types used as values
 struct A { }
 enum B { case a }

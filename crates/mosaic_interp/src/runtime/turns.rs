@@ -178,7 +178,7 @@ impl Runtime {
             if !self.is_unsettled() {
                 // What is made outside of a turn may take any number of steps.
                 self.rounds_left = ROUNDS;
-                return Ok(());
+                return self.say_titles();
             }
         }
         Err(Trap::new(

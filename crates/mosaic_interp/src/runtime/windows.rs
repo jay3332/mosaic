@@ -6,6 +6,7 @@ use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
 use mosaic_scene::{Host, Input, NodeId, Scene, Size, StyleId};
 
+use super::page::Titled;
 use super::{Props, Runtime};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
 use crate::platform::{Answer, OperationId};
@@ -28,6 +29,8 @@ pub(super) struct Window {
     pub around: Around,
     /// Which window of the app it is.
     pub of_app: Option<usize>,
+    /// The title that a component has given it, and which one and when that was.
+    pub title: Option<Titled>,
     /// The time that a `TestClock` has to come to for the next frame.
     pub next: Option<f64>,
     /// Something has happened since the last frame.
@@ -165,6 +168,7 @@ impl Runtime {
             text_style: None,
             around,
             of_app: None,
+            title: None,
             next: None,
             is_stale: true,
             is_moving: false,

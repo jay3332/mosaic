@@ -164,6 +164,15 @@ impl<'p> Cx<'p> {
         Shape::of(self, host, needs, func).head(self, needs)
     }
 
+    /// The function that a value without captures calls, unless what it does stands in the value's own function.
+    pub(crate) fn behind_value(&self, func: FuncId) -> Option<FuncId> {
+        self.analysis.values.get(&func)?;
+        if self.analysis.is_lambda(self.program, func) {
+            return Some(func);
+        }
+        (!self.wrappers.contains_key(&func)).then(|| target(self.program, func))
+    }
+
     /// Declares a function as a value without captures.
     pub(crate) fn define_func_value(&self, out: &mut crate::file::Pieces, func: FuncId) {
         let mut needs = Needs::default();

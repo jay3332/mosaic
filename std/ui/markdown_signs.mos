@@ -1,0 +1,189 @@
+//! Characters of Markdown: which are signs, which can be written in another way, as in `\*`, `&amp;` and `&#42;`, and which stay in the `id` of a heading.
+
+/// The names of HTML 4, with what they stand for. The two thousand that HTML has beside them are for formulas.
+const table: string = """
+  quot " amp & lt < gt > apos ' nbsp \u{A0} iexcl ¡ cent ¢ pound £ curren ¤ yen ¥ brvbar ¦ sect § uml ¨ copy © ordf ª laquo « not ¬
+  shy \u{AD} reg ® macr ¯ deg ° plusmn ± sup2 ² sup3 ³ acute ´ micro µ para ¶ middot · cedil ¸ sup1 ¹ ordm º raquo » frac14 ¼
+  frac12 ½ frac34 ¾ iquest ¿ Agrave À Aacute Á Acirc Â Atilde Ã Auml Ä Aring Å AElig Æ Ccedil Ç Egrave È Eacute É Ecirc Ê Euml Ë
+  Igrave Ì Iacute Í Icirc Î Iuml Ï ETH Ð Ntilde Ñ Ograve Ò Oacute Ó Ocirc Ô Otilde Õ Ouml Ö times × Oslash Ø Ugrave Ù Uacute Ú
+  Ucirc Û Uuml Ü Yacute Ý THORN Þ szlig ß agrave à aacute á acirc â atilde ã auml ä aring å aelig æ ccedil ç egrave è eacute é
+  ecirc ê euml ë igrave ì iacute í icirc î iuml ï eth ð ntilde ñ ograve ò oacute ó ocirc ô otilde õ ouml ö divide ÷ oslash ø
+  ugrave ù uacute ú ucirc û uuml ü yacute ý thorn þ yuml ÿ OElig Œ oelig œ Scaron Š scaron š Yuml Ÿ fnof ƒ circ ˆ tilde ˜
+  Alpha Α Beta Β Gamma Γ Delta Δ Epsilon Ε Zeta Ζ Eta Η Theta Θ Iota Ι Kappa Κ Lambda Λ Mu Μ Nu Ν Xi Ξ Omicron Ο Pi Π Rho Ρ
+  Sigma Σ Tau Τ Upsilon Υ Phi Φ Chi Χ Psi Ψ Omega Ω alpha α beta β gamma γ delta δ epsilon ε zeta ζ eta η theta θ iota ι
+  kappa κ lambda λ mu μ nu ν xi ξ omicron ο pi π rho ρ sigmaf ς sigma σ tau τ upsilon υ phi φ chi χ psi ψ omega ω thetasym ϑ
+  upsih ϒ piv ϖ ensp \u{2002} emsp \u{2003} thinsp \u{2009} zwnj \u{200C} zwj \u{200D} lrm \u{200E} rlm \u{200F} ndash – mdash —
+  lsquo ‘ rsquo ’ sbquo ‚ ldquo “ rdquo ” bdquo „ dagger † Dagger ‡ bull • hellip … permil ‰ prime ′ Prime ″ lsaquo ‹ rsaquo ›
+  oline ‾ frasl ⁄ euro € image ℑ weierp ℘ real ℜ trade ™ alefsym ℵ larr ← uarr ↑ rarr → darr ↓ harr ↔ crarr ↵ lArr ⇐ uArr ⇑
+  rArr ⇒ dArr ⇓ hArr ⇔ forall ∀ part ∂ exist ∃ empty ∅ nabla ∇ isin ∈ notin ∉ ni ∋ prod ∏ sum ∑ minus − lowast ∗ radic √ prop ∝
+  infin ∞ ang ∠ and ∧ or ∨ cap ∩ cup ∪ int ∫ there4 ∴ sim ∼ cong ≅ asymp ≈ ne ≠ equiv ≡ le ≤ ge ≥ sub ⊂ sup ⊃ nsub ⊄ sube ⊆ supe ⊇
+  oplus ⊕ otimes ⊗ perp ⊥ sdot ⋅ lceil ⌈ rceil ⌉ lfloor ⌊ rfloor ⌋ lang 〈 rang 〉 loz ◊ spades ♠ clubs ♣ hearts ♥ diams ♦
+  """
+
+const names: Map<string, string> = read_names(table)
+
+func read_names(table: string) -> Map<string, string> {
+  var found: Map<string, string> = [:]
+  // Not `words()`: some of the characters are spaces themselves.
+  let words = table.replace("\n", " ").split(" ").filter(word => word != "")
+  for i in 0..<words.count / 2 { found[words[i * 2]] = words[i * 2 + 1] }
+  return found
+}
+
+/// Where signs stand in Unicode: the first and the last of each group that is in use. Letters in between are asked for before.
+const groups: List<(int, int)> = [
+  (0xa1, 0xbf),
+  (0xd7, 0xd7),
+  (0xf7, 0xf7),
+  (0x2c2, 0x2ff),
+  (0x37e, 0x387),
+  (0x55a, 0x58f),
+  (0x5be, 0x5be),
+  (0x5f3, 0x5f4),
+  (0x606, 0x60f),
+  (0x61b, 0x61f),
+  (0x66a, 0x66d),
+  (0x6d4, 0x6d4),
+  (0x964, 0x965),
+  (0xe3f, 0xe3f),
+  (0x104a, 0x104f),
+  (0x1360, 0x1368),
+  (0x17d4, 0x17db),
+  (0x2000, 0x20cf),
+  (0x2100, 0x2bff),
+  (0x2e00, 0x3029),
+  (0x3030, 0x303f),
+  (0x30a0, 0x30fb),
+  (0x3200, 0x33ff),
+  (0xfe10, 0xfe19),
+  (0xfe30, 0xfe6b),
+  (0xff01, 0xff0f),
+  (0xff1a, 0xff20),
+  (0xff3b, 0xff40),
+  (0xff5b, 0xff65),
+  (0xffe0, 0xffee),
+  (0x1f000, 0x1faff),
+]
+
+/// A punctuation mark or a symbol: no letter, no digit and no space.
+export func is_sign(c: char) -> bool {
+  let code = c.code
+  if code < 0x80 { return is_escapable(c) }
+  return !c.is_letter() && groups.any(group => code >= group.0 && code <= group.1)
+}
+
+/// A sign of ASCII, which a backslash can stand in front of.
+export func is_escapable(c: char) -> bool =
+  c >= '!' && c <= '/' || c >= ':' && c <= '@' || c >= '[' && c <= '`' || c >= '{' && c <= '~'
+
+/// A letter or a digit of ASCII.
+export func is_plain(c: char) -> bool = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+
+/// The character for what stands between `&` and `;`, or nothing.
+export func entity(name: string) -> string? {
+  if !name.starts_with("#") { return names[name] }
+  let is_hex = name.has("x", at: 1) || name.has("X", at: 1)
+  let digits = name.slice(if is_hex { 2 } else { 1 })
+  let code = number(digits, base: if is_hex { 16 } else { 10 }) else { return none }
+  return "${char.from_code(if code == 0 { 0xfffd } else { code }) ?? '\u{FFFD}'}"
+}
+
+/// Up to 7 digits, or 6 with a base of 16.
+func number(digits: string, base: int) -> int? {
+  if digits == "" || digits.count > (if base == 16 { 6 } else { 7 }) { return none }
+  var value = 0
+  for c in digits.lower().chars() {
+    let digit = "0123456789abcdef".index_of("$c") else { return none }
+    if digit >= base { return none }
+    value = value * base + digit
+  }
+  return value
+}
+
+/// The name of an entity that begins with the `&` at `at`, without its `;`.
+export func entity_name(chars: List<char>, at: int) -> string? {
+  var end = at + 1
+  while end < chars.count && end < at + 33 && (is_plain(chars[end]) || chars[end] == '#') { end += 1 }
+  return if chars.get(end) == ';' { string.from_chars(chars.slice(at + 1, end)) } else { none }
+}
+
+/// The text without backslashes in front of signs, and with characters for their names.
+export func unescaped(text: string) -> string {
+  if !text.contains("\\") && !text.contains("&") { return text }
+  let chars = text.chars()
+  var parts: List<string> = []
+  var start = 0
+  var at = 0
+  while at < chars.count {
+    var sign: string? = none
+    var end = at + 1
+    if chars[at] == '\\' && is_escapable(chars.get(at + 1) ?? ' ') {
+      sign = "${chars[at + 1]}"
+      end = at + 2
+    } else if chars[at] == '&', let name = entity_name(chars, at), let found = entity(name) {
+      sign = found
+      end = at + name.count + 2
+    }
+    if let sign = sign {
+      parts.push(string.from_chars(chars.slice(start, at)))
+      parts.push(sign)
+      start = end
+    }
+    at = end
+  }
+  parts.push(string.from_chars(chars.slice(start)))
+  return parts.join("")
+}
+
+/// The `id` that GitHub gives to a heading with this text: in small letters, with a `-` for each space, and without signs.
+export func slug(text: string) -> string {
+  let kept = text
+    .lower()
+    .chars()
+    .compact_map(
+      c => run(() => {
+        if c == ' ' { return '-' }
+        if is_plain(c) || c == '-' || c == '_' || c.is_letter() { return c }
+        // Accents and the digits of other scripts stay.
+        return if c.code < 0x300 || c.is_space() || is_sign(c) { none } else { c }
+      }),
+    )
+  return string.from_chars(kept)
+}
+
+test "signs with another name" {
+  expect entity("amp") == "&"
+  expect entity("nbsp") == "\u{A0}"
+  expect entity("diams") == "♦"
+  expect entity("#42") == "*"
+  expect entity("#x1F98A") == "🦊"
+  expect entity("#XE4") == "ä"
+  expect entity("#0") == "\u{FFFD}"
+  expect entity("#xD800") == "\u{FFFD}"
+  expect entity("nothing") == none
+  expect entity("#") == none
+  expect entity("#12345678") == none
+  expect entity("") == none
+}
+
+test "a text without its escapes" {
+  expect unescaped("a \\* b &lt; c") == "a * b < c"
+  expect unescaped("\\\\*") == "\\*"
+  expect unescaped("\\&amp;") == "&amp;"
+  expect unescaped("c:\\new & old; &what;") == "c:\\new & old; &what;"
+}
+
+test "what is a sign" {
+  for c in "!\"'*_~«»–…。？（€→★🎉".chars() { expect is_sign(c) }
+  for c in "aZ09 äß漢の\u{301}\u{FE0F}".chars() { expect !is_sign(c) }
+}
+
+test "ids of headings" {
+  expect slug("What's new?") == "whats-new"
+  expect slug("A  B") == "a--b"
+  expect slug("snake_case and `code`-like") == "snake_case-and-code-like"
+  expect slug("Größe & Maß") == "größe--maß"
+  expect slug("数据 類型") == "数据-類型"
+  expect slug("1.2 → 1.3") == "12--13"
+  expect slug("C++") == "c"
+}

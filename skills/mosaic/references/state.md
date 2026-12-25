@@ -224,7 +224,9 @@ component ProductScreen {
 }
 ```
 
-`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once.
+`page(title: product.name, description: "…")`, a member of a component like `semantics(…)`, says the title of the window and of the tab while the component is there. Of several components the innermost counts, and the title follows the state. Not `window.set_title` in a `mount` and a `watch`.
+
+`Link("Help", href: "/help")` goes to a place, and so do `Button`, `ListRow` and `NavItem` with `href`. In a handler, `router.push("/done")` and `router.back()` do it, with `consume router`. `router.back(to: "/")` leaves a flow of several pages at once. All three come true when the handler has ended, so `router.path` is still the old place in the next line.
 
 A `Scroll` around the `Router` stays where it is when the page changes. With `for path in [router.path] key path { Scroll(fill: true) { Router() } }` each page begins at its top.
 

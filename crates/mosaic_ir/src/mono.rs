@@ -789,6 +789,7 @@ impl<'a> Mono<'a> {
             funcs: Vec::new(),
             watches: source.watches.clone(),
             mounts: source.mounts.clone(),
+            page: source.page.clone(),
             blocks,
             implements: source.implements.clone(),
             specs: if self.options.specs || self.options.keep_all {
@@ -878,6 +879,7 @@ pub(crate) fn empty_component(of: &Component) -> Component {
         funcs: Vec::new(),
         watches: Vec::new(),
         mounts: Vec::new(),
+        page: Vec::new(),
         blocks: IndexVec::new(),
         implements: None,
         specs: Vec::new(),

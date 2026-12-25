@@ -14,6 +14,7 @@ mod locale;
 mod make;
 mod names;
 mod nodes;
+mod page;
 mod pixels;
 mod remove;
 mod routes;
@@ -116,6 +117,8 @@ pub struct Runtime {
     /// Facts for services without any window.
     nowhere: Around,
     look: Look,
+    /// Instances that give their page a title, in no order.
+    titled: Vec<Weak<Scope>>,
     /// Instances that are gone, but that something may still hold on to.
     removed: Vec<Weak<Scope>>,
     removed_before: usize,
@@ -342,6 +345,7 @@ impl Runtime {
             },
             look,
             removed: Vec::new(),
+            titled: Vec::new(),
             removed_before: 0,
             going: Default::default(),
             routes: Vec::new(),

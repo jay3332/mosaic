@@ -535,6 +535,10 @@ fn components_of_the_library_are_whole() {
             if component.is_intrinsic || !component.generics.is_empty() || !item.exported {
                 continue;
             }
+            // The parts of a `Markdown` get a look with functions, which can't be made up.
+            if path.starts_with("std/ui/markdown_") {
+                continue;
+            }
             let subject = Subject::Component {
                 file: path.clone(),
                 name: component.name.name.to_string(),

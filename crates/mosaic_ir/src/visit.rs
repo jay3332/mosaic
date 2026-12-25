@@ -518,6 +518,7 @@ macro_rules! visitor {
                     v.func_id(&$($m)? watch.func, None);
                 }
                 for func in &$($m)? c.mounts { v.func_id(func, None) }
+                for (_, code) in &$($m)? c.page { v.code(code) }
                 match &$($m)? c.kind {
                     CompKind::View | CompKind::Service | CompKind::Platform(_) => {}
                     CompKind::Gesture { phase, phases } => {

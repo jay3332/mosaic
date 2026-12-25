@@ -23,8 +23,8 @@ fn compile(project: &Project, options: &MonoOptions) -> Program {
     mono_with(checked.program, options).expect("a program that ends")
 }
 
-/// Runs a program as it is, and optimized.
-fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
+/// A program as it is, and optimized.
+fn optimized(program: &Program) -> impl Iterator<Item = (OptLevel, Rc<Program>)> {
     [OptLevel::None, OptLevel::Release]
         .into_iter()
         .map(|level| {
@@ -33,14 +33,21 @@ fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
                 keep_unused: true,
                 ..Default::default()
             };
-            let program = Rc::new(opt(program.clone(), &options));
-            let options = Options {
-                step_limit: Some(500_000_000),
-                ..Default::default()
-            };
-            let platform = Box::new(Memory::default());
-            (level, Runtime::new(program, platform, options))
+            (level, Rc::new(opt(program.clone(), &options)))
         })
+}
+
+fn runtime(program: Rc<Program>) -> Runtime {
+    let options = Options {
+        step_limit: Some(500_000_000),
+        ..Default::default()
+    };
+    Runtime::new(program, Box::new(Memory::default()), options)
+}
+
+/// Runs a program as it is, and optimized.
+fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
+    optimized(program).map(|(level, program)| (level, runtime(program)))
 }
 
 fn show(project: &Project, trap: &Trap) -> String {
@@ -69,8 +76,11 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(tests.len(), source.matches("\ntest \"").count());
-    for (level, mut runtime) in runtimes(&program) {
+    for (level, program) in optimized(&program) {
+        let mut found = Vec::new();
         for i in &tests {
+            // Each has its own, as in `mosaic test`: with a test, its services end.
+            let mut runtime = runtime(program.clone());
             let result = runtime.run_test(*i);
             let name = &program.tests[*i].name;
             assert!(
@@ -78,8 +88,9 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
                 "{name:?}, {level:?}: {}",
                 show(project, &result.unwrap_err())
             );
+            found.append(&mut printed_by(&mut runtime));
         }
-        assert_eq!(all_printed(&mut runtime), printed, "{level:?}");
+        assert_eq!(found.join("\n"), printed, "{level:?}");
     }
 }
 
@@ -129,9 +140,14 @@ fn find(program: &Program, file: FileId, name: &str) -> FuncId {
 }
 
 fn all_printed(runtime: &mut Runtime) -> String {
+    printed_by(runtime).join("\n")
+}
+
+/// The lines that a program has printed until now.
+fn printed_by(runtime: &mut Runtime) -> Vec<String> {
     let platform: &mut dyn std::any::Any = runtime.platform();
     let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
-    memory.printed.join("\n")
+    std::mem::take(&mut memory.printed)
 }
 
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
@@ -214,6 +230,42 @@ fn editing() {
 #[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
+}
+
+/// A finished program that shows this, printed.
+fn finished(shown: &str) -> String {
+    let source = format!(
+        "export component App {{\n  state name = \"js\"\n  Column {{\n    TextField(label: \"Name\", value: bind name)\n    {shown}\n  }}\n}}\n"
+    );
+    let project = Project::single("main.mos", source);
+    let mut checked = mosaic_check::check(&project);
+    mosaic_check::start(&project, &mut checked).expect("a component to start with");
+    let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let options = OptOptions {
+        level: OptLevel::Release,
+        ..Default::default()
+    };
+    mosaic_ir::print::program(&opt(program, &options))
+}
+
+/// The tables for the languages are only in programs that show one, and only that of the one if its name is constant. Each has a word that no other
+/// has. Where they stand is up to the optimizer.
+#[test]
+fn code_brings_only_the_languages_that_it_shows() {
+    let words = ["judge", "esac", "fileprivate", "ilike", "nonlocal"];
+    let brought = |shown: &str| {
+        let program = finished(shown);
+        words.map(|word| program.contains(word))
+    };
+    assert_eq!(brought("Code(name, block: true)"), [false; 5]);
+    assert_eq!(
+        brought("Code(name, block: true, language: \"python\")"),
+        [false, false, false, false, true]
+    );
+    assert_eq!(
+        brought("Code(name, block: true, language: name)"),
+        [true; 5]
+    );
 }
 
 /// A component of a program in a window without a display.
@@ -340,6 +392,11 @@ shapes.0.circle.radius: expected a number but found a text"#;
 #[test]
 fn json() {
     check_functions("json.mos", include_str!("library/json.mos"), JSON);
+}
+
+#[test]
+fn markdown() {
+    check_functions("markdown.mos", include_str!("library/markdown.mos"), "");
 }
 
 const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\n1500ms\nat /next";
@@ -504,7 +561,11 @@ fn the_pointer_in_a_component() {
 
 #[test]
 fn components_in_the_background() {
-    check("background.mos", include_str!("library/background.mos"), "");
+    check(
+        "without_a_view.mos",
+        include_str!("library/without_a_view.mos"),
+        "",
+    );
 }
 
 #[test]

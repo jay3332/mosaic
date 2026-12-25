@@ -37,6 +37,8 @@ pub struct Component {
     pub watches: Vec<Watch>,
     /// `mount` members: async functions without parameters.
     pub mounts: Vec<FuncId>,
+    /// What it says about the page that it is shown on, with `page(…)`: each fact at most once.
+    pub page: Vec<(PageFact, Code)>,
     /// View blocks. The first is the root, for kinds that have views.
     pub blocks: IndexVec<BlockId, Block>,
     /// The service it implements.
@@ -48,6 +50,52 @@ pub struct Component {
     pub uses_size: Option<Sides>,
     /// Where it is declared.
     pub span: Span,
+}
+
+/// Something that a page says about itself. Of all components that are shown, the last one that says it counts, in the order of the tree.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum PageFact {
+    /// `string`: the title of the window too, on every target.
+    Title,
+    /// `string`
+    Description,
+    /// `image?`: what is shown where people link to it.
+    Picture,
+    /// `bool`: whether search engines may list it.
+    Listed,
+    /// `Json?`: structured data.
+    About,
+    /// `List<string>`: addresses of other forms of it.
+    Also,
+}
+
+impl PageFact {
+    /// All of them.
+    pub const ALL: [Self; 6] = [
+        Self::Title,
+        Self::Description,
+        Self::Picture,
+        Self::Listed,
+        Self::About,
+        Self::Also,
+    ];
+
+    /// Its name in the program.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Description => "description",
+            Self::Picture => "picture",
+            Self::Listed => "listed",
+            Self::About => "about",
+            Self::Also => "also",
+        }
+    }
+
+    /// The one with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|fact| fact.name() == name)
+    }
 }
 
 /// Sides of a size.

@@ -208,6 +208,12 @@ impl<'a> Pieces<'a> {
             | Item::Context(_)
             | Item::Style(_)
             | Item::Token(_) => return self.need_view(item),
+            // The function comes first. One that passes itself on needs this value inside of itself, and that only needs the function to be declared.
+            Item::FuncValue(func) if !self.done.contains(&item) => {
+                if let Some(func) = cx.behind_value(func) {
+                    self.need_function(cx, func);
+                }
+            }
             _ => {}
         }
         if !self.done.insert(item) {
