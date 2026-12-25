@@ -22,7 +22,8 @@ use crate::names;
 pub(super) type Why = &'static str;
 
 pub(super) const COMPUTED: Why = "has a type that TypeScript computes, which this tool can't";
-pub(super) const ELSEWHERE: Why = "has a type from a package that isn't installed";
+pub(super) const ELSEWHERE: Why =
+    "has a type that isn't found, such as one of a package that isn't installed";
 pub(super) const SEVERAL: Why = "takes or gives one of several types";
 pub(super) const EMPTY: Why = "has only options that can't be given here";
 pub(super) const MIXED: Why = "takes or gives a value that Mosaic has no type for";

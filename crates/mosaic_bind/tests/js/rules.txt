@@ -513,7 +513,7 @@ export declare function render(element: Element): void;
 export declare function text(): string;
 =>
   func text() -> string
-// - has a type from a package that isn't installed: `render`
+// - has a type that isn't found, such as one of a package that isn't installed: `render`
 
 # A result with nothing that can be said.
 export interface Say { (issue: string): string }

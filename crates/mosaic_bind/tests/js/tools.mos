@@ -18,6 +18,11 @@ export extern js "@people/tools" version "2" {
     pieces: int
   }
 
+  /// Others can import it, because this file never says `export { … }`.
+  struct Part {
+    size: float
+  }
+
   struct DebounceSettings {
     /// Calls at the beginning too.
     leading: bool? = none
@@ -66,6 +71,7 @@ export extern js "@people/tools" version "2" {
   func fill(text: string, buffer: Bytes, offset: float? = none) -> Bytes
   func clean(text: string, settings: CleanSettings? = none) -> string =
     "(text, settings) => module.clean(text, { ...settings, ...(settings?.addresses != null && { addresses: new RegExp(settings?.addresses) }) })"
+  func grown(it: Part, by: float) -> Part
 
   /// Waits until nobody has called for `wait` milliseconds.
   func debounce(call: () -> void, wait: float? = none, settings: DebounceSettings? = none) -> Debounced
@@ -76,6 +82,7 @@ export extern js "@people/tools" version "2" {
   /// Half of a number.
   func halved(value: float) -> float
 
+  func part(size: float) -> Part
   func text(message: string? = none) -> Schema
   func object(shape: Map<string, Schema>) -> Schema = "(shape) => module.object(Object.fromEntries(shape))"
   func texts_pad(text: string, length: float, sign: string? = none) -> string =
