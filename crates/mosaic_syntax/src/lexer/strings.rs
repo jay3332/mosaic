@@ -814,8 +814,14 @@ impl Lexer<'_> {
         }
         better.push('"');
         let span = self.span(start, end + 1);
+        // Two lifetimes from Rust, as in `<'a>(x: &'a T)`, look like one string.
+        let before = start.checked_sub(1).map(|at| self.bytes[at]);
+        let status = match before {
+            Some(b'<' | b'&') => FixStatus::Likely,
+            _ => FixStatus::Certain,
+        };
         self.report(Diagnostic::error("syntax.quotes", span, message).fix(
-            FixStatus::Certain,
+            status,
             "use double quotes",
             span,
             better,
@@ -842,13 +848,18 @@ impl Lexer<'_> {
             text: "\"".to_owned(),
         };
         let edits = vec![quote(start, from), quote(from + at, end)];
+        // A `"` between them would end the string.
+        let status = match self.text[from..from + at].contains('"') {
+            true => FixStatus::Likely,
+            false => FixStatus::Certain,
+        };
         self.report(
             Diagnostic::error(
                 "syntax.quotes",
                 self.span(start, end),
                 "strings are written with straight quotes",
             )
-            .fix_edits(FixStatus::Certain, "use `\"`", edits),
+            .fix_edits(status, "use `\"`", edits),
         );
         self.pos = end;
         self.push(T::Str, start, end);

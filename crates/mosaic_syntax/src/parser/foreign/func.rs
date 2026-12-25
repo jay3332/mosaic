@@ -399,7 +399,7 @@ impl Parser<'_> {
     /// At `int x`, `List<int> xs` or `x int` where `x: int` belongs.
     pub(in super::super) fn at_type_then_name(&self) -> bool {
         self.tok.kind.is_name()
-            && (self.same_line_name(1)
+            && (self.same_line_name(1) && self.nth(2) != T::LParen
                 || (matches!(self.nth(1), T::Lt | T::Question)
                     && self.scan_type(self.pos, 0).is_some_and(|end| {
                         let name = self.tokens[end];

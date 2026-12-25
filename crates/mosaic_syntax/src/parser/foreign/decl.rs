@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 use super::super::Parser;
 use super::super::func::{Hiding, Modifiers};
 use super::super::naming::to_snake;
-use super::func::FUNC_WORDS;
+use super::func::{FUNC_WORDS, is_type_name};
 use super::view::is_view_base;
 use crate::ast::{Extend, Field, Ident, StrLit, Type};
 use crate::token::TokenKind as T;
@@ -95,6 +95,11 @@ impl Parser<'_> {
     /// Where the name of the function is at `int f(…) {`, from C, Java and others.
     fn typed_func(&self) -> Option<usize> {
         if !self.at(T::Ident) || !(self.same_line_name(1) || self.nth(1) == T::Lt) {
+            return None;
+        }
+        // Not `switch f(x) {`, `unless f(x) {` or `get f() {`.
+        let word = self.word();
+        if !(is_type_name(word) || matches!(word, "auto" | "byte" | "long" | "short")) {
             return None;
         }
         let name = self.scan_type(self.pos, 0)?;

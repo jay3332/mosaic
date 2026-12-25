@@ -174,7 +174,10 @@ impl Parser<'_> {
             return;
         }
         if self.at(T::Else) {
-            return self.stray_else();
+            if !self.ctx.colon {
+                self.stray_else();
+            }
+            return;
         }
         let starts = self.starts_operand() || self.tok.kind.is_word();
         let percent = self.prev.kind == T::Number && self.slice(self.prev.span).ends_with('%');
