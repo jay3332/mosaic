@@ -220,6 +220,12 @@ fn random_functions_do_the_same() {
 fn short_branches_do_the_same() {
     if let Some(compiler) = Compiler::new("branches") {
         let mut ways = with_vulkan();
+        // NVIDIA's compiler for Vulkan takes new values for old ones there. What Mosaic runs with Vulkan has barriers against that, but this text is
+        // for Direct3D: see the README of `mosaic_shader`.
+        ways.retain_mut(|way| {
+            let name = way.compute.card_name().unwrap_or_default();
+            !name.contains("NVIDIA")
+        });
         for seed in seeds() {
             println!("seed {seed}");
             let (program, cases) = branches(seed, 120);

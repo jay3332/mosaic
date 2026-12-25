@@ -72,7 +72,7 @@ The text is for shader model 5.0 and later. These compilers take it, and all of 
 | --- | --- |
 | Direct3D 11 and 12, with what every Windows has | `D3DCompile` in `d3dcompiler_47.dll` with `D3DCOMPILE_IEEE_STRICTNESS`, `cs_5_0` |
 | Direct3D 12 | `dxc -Gis -denorm preserve -T cs_6_2`. HLSL 2021, which it takes if nothing else is said, 2016, 2018 and 202x give the same results. Shader model 6.0 does if numbers near zero don't matter |
-| Vulkan | `dxc -Gis -T cs_6_0 -spirv -fspv-target-env=vulkan1.2`. Registers have to become different bindings: a kernel has `b0`, `u0`, `u1` and `t0`, so `-fvk-u-shift 1 0 -fvk-t-shift 3 0` puts them at 0 to 3 |
+| Vulkan | `dxc -Gis -T cs_6_0 -spirv -fspv-target-env=vulkan1.2`. Registers have to become different bindings: a kernel has `b0`, `u0`, `u1` and `t0`, so `-fvk-u-shift 1 0 -fvk-t-shift 3 0` puts them at 0 to 3. With `vulkan1.1`, `/Gis` ends in an error about `SignedZeroInfNanPreserve` |
 
 **`/Gis` makes all arithmetic `precise`.** Without it a compiler may compute `a * b + c` with one rounding, change the order of a sum, and assume that no
 number is NaN. Nothing in the text says `precise`, because the arithmetic of whoever calls these functions would need it as well. What it changes: DXIL loses
@@ -85,6 +85,11 @@ it is right.
 **Numbers below 1.2e-38** count as 0 in Direct3D, before and after each operation and in comparisons: `1e-45 > 0.0` is false. From shader model 6.2 on,
 `-denorm preserve` asks a card to keep them. With Vulkan, a card of NVIDIA takes them for 0, and Mesa's software keeps them. The option isn't for them: a
 driver has to offer `shaderDenormPreserveFloat32`, and NVIDIA's 580.159.04 and Mesa 23.2 don't.
+
+**Cards of NVIDIA with Vulkan** also compute wrong numbers around a short `if`, see above, and this text does nothing against it. Through `dxc`, 13 of 555 random
+functions with such branches and `float` were wrong, and 2 of 555 with whole numbers. A `DeviceMemoryBarrier()` in each branch makes all of them right. Products of
+two sums can be wrong as well: `(x * x) & 255` with `x = b * 5 + 8`. Mosaic doesn't take this way, because `mosaic_spirv` makes what it runs with Vulkan. Nobody
+has tried yet whether the driver for Direct3D makes the same mistakes.
 
 What Direct3D promises for the rest, by its [specification](https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm), in units in the
 last place where nothing else is said:
