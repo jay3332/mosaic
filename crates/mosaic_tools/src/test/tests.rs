@@ -47,3 +47,32 @@ fn texts_cant_change_the_terminal() {
         "{text}"
     );
 }
+
+/// The library is only checked where the program uses it, and here nothing names `TestClock` or `TestRandom`.
+#[test]
+fn tests_have_a_clock_that_nobody_names() {
+    let mut workspace = Workspace::in_memory("app");
+    let code = r#"component Now {
+  consume clock, random
+  state at = -1.0
+  state die = 0
+  Column {
+    Button("Look", on click {
+      at = clock.now().ms
+      die = random.int(1, 6)
+    })
+    Text("$at, $die")
+  }
+}
+
+test "begins at 0" {
+  let view = render Now()
+  view.find(.button, "Look").click()
+  expect view.has(.text, "0.0, 4") || view.has(.text, "0, 4")
+}
+"#;
+    workspace.set_modules(&[("a.mos", code)]);
+    let tested = run(&workspace, None, None).expect("it has no errors");
+    let text = tested.text(Style::default());
+    assert_eq!((tested.passed, tested.failed), (1, 0), "{text}");
+}
