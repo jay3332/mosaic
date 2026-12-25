@@ -87,6 +87,7 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
+    "crates/mosaic_interp/tests/library/own_sizes.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",

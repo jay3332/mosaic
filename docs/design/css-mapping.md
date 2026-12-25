@@ -252,7 +252,8 @@ Words used in the tables:
 | `column_span: n` above 1 | `sp` | `--span: n` |
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
-| It goes by its width | | `contain: inline-size`, which `container-type: inline-size` brings along, and `contain-intrinsic-inline-size: 0`, or the lengths among the `columns` of a `Grid` would still count. Not for a `<canvas>`: the style sheet gives it `contain: size` |
+| It goes by its width | | `contain: inline-size`, which `container-type: inline-size` brings along. A `Grid` also has `contain-intrinsic-inline-size: 0`, or the lengths among its `columns` would still count. Not for a `<canvas>`: the style sheet gives it `contain: size` |
+| It goes by its height and is in a `Column` | | `flex-basis: 0px`, because without a height around it the `0%` of the style sheet is the height of the content |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
 | Borders | | `border-block-width: top bottom; border-inline-width: start end`. Colors and styles of single edges are logical too: `border-block-start-color`, `border-inline-end-style` and so on. Browsers divide a corner between two edges along the line from its outer to its inner corner |
 
@@ -547,6 +548,7 @@ An `Image` that covers, or is filled y, is different: it fills x only for a pare
 
 - It has `clip` and isn't an `Image` or `Icon`.
 - It is a `TextInput` with several lines.
+- It goes by its height: it is the root view of a component that uses `self.height`.
 - Its content holds a scroll.
 - It is a `Column`, `Layer` or `Scroll`, and a child whose height is neither px nor `%` nor own with a ratio can be cut short.
 - It is a `Row` or `Box`, and such a child can be, and gets its height from there: it fills y, holds a scroll, or has the height `.auto` and is stretched.
