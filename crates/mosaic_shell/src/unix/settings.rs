@@ -321,8 +321,9 @@ fn entry<'a>(file: &'a str, group: &str, name: &str) -> Option<&'a str> {
 
 /// How bright `red,green,blue` is, from 0 to 255.
 fn brightness(color: &str) -> Option<u32> {
-    let mut parts = color.split(',').map(|c| c.trim().parse::<u32>().ok());
-    let (r, g, b) = (parts.next()??, parts.next()??, parts.next()??);
+    let mut parts = color.split(',').map(|c| c.trim().parse::<u8>().ok());
+    let mut next = || Some(u32::from(parts.next()??));
+    let (r, g, b) = (next()?, next()?, next()?);
     Some((r * 11 + g * 16 + b * 5) / 32)
 }
 
@@ -434,6 +435,15 @@ mod tests {
         settings.read_kde(&files, &mut look);
         assert!(!look.dark);
         std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn colors_of_kde() {
+        assert_eq!(brightness("255, 255,255"), Some(255));
+        assert_eq!(brightness("42,46,50,128"), Some(45));
+        for wrong in ["", "1,2", "a,b,c", "-1,0,0", "4000000000,4000000000,0"] {
+            assert_eq!(brightness(wrong), None, "{wrong}");
+        }
     }
 
     #[test]
