@@ -11,6 +11,7 @@
 
 pub mod answer;
 pub mod bind;
+#[cfg(not(target_family = "wasm"))]
 pub mod build;
 pub mod declarations;
 pub mod dependencies;

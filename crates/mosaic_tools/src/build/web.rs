@@ -10,13 +10,10 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
-use super::{Options, level};
+use super::{Options, Said, level};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
 use crate::workspace::Workspace;
-
-/// The files with their sizes, or what is wrong with the program.
-type Files = Result<Vec<(String, u64)>, Vec<Diagnostic>>;
 
 /// Builds a program that was checked and has an `app`.
 pub fn build(
@@ -24,7 +21,7 @@ pub fn build(
     checked: &Checked,
     options: &Options,
     place: &Path,
-) -> Result<Files, Failure> {
+) -> Result<Said, Failure> {
     // Before the work, so that nobody waits for a folder that can't be written.
     let mut folder = Folder::new(place)?;
     let app = checked.program.app.as_ref();
@@ -79,7 +76,11 @@ pub fn build(
     for package in &output.packages {
         script(workspace, package.as_str(), &mut folder)?;
     }
-    folder.finish().map(Ok)
+    let notes = output.empty.iter().map(|(place, why)| {
+        format!("The first screen of `{place}` appears only when the script runs, because it needs {why}.")
+    });
+    let notes = notes.collect();
+    folder.finish().map(|files| Ok((files, notes)))
 }
 
 /// Takes in a script that isn't Mosaic, if it is a file of the package. Browsers load others by their address.
