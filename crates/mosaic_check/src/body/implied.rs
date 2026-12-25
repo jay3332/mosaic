@@ -6,6 +6,7 @@ use mosaic_syntax::ast::Ident;
 
 use super::meant::{COLORS, ICON, WEIGHT, is_color_name};
 use super::members::Target;
+use super::shortcuts::named_key;
 use super::{Body, Want};
 use crate::members::{TypeOrName, Written};
 use crate::suggest::{DIRECTION, Use, font_weight, foreign, look_value};
@@ -86,6 +87,14 @@ impl<'a> Body<'_, 'a> {
                     .note(WEIGHT)
                     .fix(FixStatus::Likely, title, whole, weight),
             );
+            return;
+        }
+        if shown == "NamedKey"
+            && let Some(named) = named_key(&text.replace('_', " "))
+        {
+            // `.arrow_up`
+            let title = format!("use `.{named}`");
+            self.report(diagnostic.fix(FixStatus::Certain, title, name.span, named));
             return;
         }
         let gone = match shown.as_str() {

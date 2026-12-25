@@ -495,7 +495,7 @@ impl Generator<'_> {
                 self.block(2);
             }
             7 => {
-                self.put("semantics");
+                self.pick(&["semantics", "page"]);
                 self.args(1);
             }
             8 => {

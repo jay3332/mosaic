@@ -295,6 +295,8 @@ impl Turns<'_> {
             let inputs = inputs.into_iter();
             let inputs = inputs.map(|(id, now, before)| (id, self.m().join(&when, now, before)));
             due.loads[index].inputs = inputs.collect();
+            // If it only computes, the run before may go on for a while. Nothing tells that from a new one until it arrives: see
+            // [`Follow::loaded`](super::follow::Follow).
             self.only_if(&when, |t| {
                 t.cancel(RootCode::Load(cell), &scope);
                 t.m().set_cell(&scope, cell, Value::case(0, Vec::new()));

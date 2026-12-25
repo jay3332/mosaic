@@ -94,6 +94,10 @@ fn other_pixels(expected: &Pixmap, found: &Pixmap, close: Close) -> Option<Strin
     let stopped = u32::from_le_bytes([255, 0, 255, 255]);
     let (mut many, mut most, mut first) = (0, 0, None);
     for (at, (a, b)) in both.enumerate() {
+        // Nearly all are, and this file is compiled without optimization.
+        if a == b {
+            continue;
+        }
         let parts = a.to_ne_bytes().into_iter().zip(b.to_ne_bytes());
         let off = parts.map(|(a, b)| a.abs_diff(b)).fold(0, u8::max);
         if off <= close.most || (close.leaves_out_stops && *a == stopped) {

@@ -198,7 +198,7 @@ fn covering(css: &Css<'_>, web: &Web<'_, '_>) -> HashSet<ViewId> {
         let mut values = blocks.flat_map(|view| web.blocks[view.index()].iter().map(|b| &b.values));
         match web.kind(view) {
             // It is in front of everything.
-            NodeKind::Layer => return false,
+            NodeKind::Layer => false,
             NodeKind::Custom | NodeKind::Platform => true,
             // The one with the picture is placed in the other.
             _ if web.form(view) == Form::Over => true,
