@@ -13,6 +13,7 @@ const CHOICES: Choices = Choices {
     nodes: 60,
     programs: true,
     layers: true,
+    grids: false,
 };
 
 /// Changes something somewhere, and tells `layout` about it. Returns what it did.
@@ -40,7 +41,7 @@ fn edit(
         0..4 => {
             // One property of a random style.
             let other = random_style(rng, kind);
-            let which = rng.below(18);
+            let which = rng.below(19);
             if which == 17 {
                 arena.nodes[id as usize].apart =
                     rng.pick(&[None, Some(0.0), Some(-300.0), Some(70.5)]);
@@ -66,6 +67,7 @@ fn edit(
                 13 => style.justify = other.justify,
                 14 => (style.column_span, style.row_span) = (other.column_span, other.row_span),
                 16 | 17 => {}
+                18 => style.rows = other.rows,
                 _ => (style.columns, style.axis) = (other.columns, other.axis),
             }
             layout.changed_style(id);

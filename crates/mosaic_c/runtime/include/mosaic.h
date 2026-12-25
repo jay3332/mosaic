@@ -105,11 +105,15 @@ typedef struct mos_transition {
 } mos_transition;
 
 typedef struct mos_extents_data *mos_extents; // MOS_LIST(mos_extents, mos_extent, …)
+typedef struct mos_fit_tracks {
+  double min;
+  int32_t most; // 0 or less is no limit
+} mos_fit_tracks;
 typedef struct mos_tracks {
   uint8_t tag; // MOS_TRACKS_…
-  union { int32_t count; double fit; mos_extents list; } as;
+  union { int32_t count; mos_fit_tracks fit; mos_extents list; } as; // `fit` for both FIT and FILL
 } mos_tracks;
-enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST };
+enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST, MOS_TRACKS_FILL };
 
 typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrors; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
 

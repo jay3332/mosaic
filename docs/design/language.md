@@ -113,7 +113,7 @@ points don't, because the product of two lengths is no length. `dot`, `length`, 
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;
 `never → T`; and the style conversions `px | Ratio | fr → Extent`, `px → Insets`, `px → Corners`, `Color → Paint`,
 `Color → Border` (1px), `bool → Tristate`, `bool → fr` (`fill: true`), `string → Label`, `string → View` (a `Text`), component call → `View`.
-Also `int` and `List<Extent>` → `Tracks` (`columns: 3`) and `float32 → float`. Operands of arithmetic are never converted: with `count: int`, `count * 1.5` is an error and `float(count) * 1.5` is right.
+Also `int` and `List<Extent>` → `Tracks` (`columns: 3`), `int` → `ColumnSpan` (`column_span: 2`) and `float32 → float`. Operands of arithmetic are never converted: with `count: int`, `count * 1.5` is an error and `float(count) * 1.5` is right.
 Literals take the type that is expected, or that of the other side: `const half: float = 1 / 2` is 0.5.
 Calling a type converts without loss: `float(n)`, `int64(n)`, `px(x)`. Everything lossy has its own name: `x.round()`, `x.floor()`, `x.ceil()`, `x.truncate()` return `int` and stop on
 overflow; every integer type has `I.from(x)`, which returns `I?`.
@@ -391,7 +391,7 @@ Every view accepts these, including your own components, where they apply to the
 | Group | Arguments |
 |---|---|
 | Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: px`, `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
-| Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span row_span: int`, `sticky: .top` |
+| Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span: 2 \| .all`, `row_span: int`, `sticky: .top` |
 | Look | `background: Paint`, `border: Border` (and `border_x border_y border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
@@ -471,7 +471,7 @@ Layout is defined by this section, not by a browser. It was chosen so that it ca
 - `%` is of the parent's content box, in a `Box` or `Grid` of the cell, and in a `Scroll` of the visible part. It counts as `.auto` while a parent that hugs finds its own size.
 - In a `Row`, `Column` or `Flow`, a height in `%` stays `.auto` where the parent's height follows from its content. It doesn't when that height is a length, fills or is stretched, follows from `aspect`, or when the parent is itself in a `Column` whose height doesn't follow from its content, as the outermost view is.
 - `min_*`/`max_*` clamp the result; a minimum beats a maximum. Nothing is smaller than its own padding and border.
-- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column` and a `Layer` in the window, through a `Box` in which every child fills that axis, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
+- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column` and a `Layer` in the window, through a `Box` in which every child fills that axis, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, `.fill`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
 
 **Boxes.** Size includes padding and border. There are no margins. Border thickness takes up space inside the box.
 
@@ -489,7 +489,7 @@ Row's default `align` is `.center`; Column's is `.stretch`. `align_self` replace
 
 **Column** differs from this in two ways.
 - Where its height follows from its content, nothing grows or shrinks, and `.fill` children have their natural height.
-- Otherwise only a view that cuts or scrolls what doesn't fit becomes lower than its content, and only with a height of `.auto`, `.hug` or `.fill`: a `Scroll` and a view with `clip: true` down to 0, and a `TextInput` with `multiline` down to one line. So does a `Row`, `Column`, `Box` or horizontal `Scroll` that holds one and passes its height on to it, as a `Row` does only to children that it stretches. For all others the least height is the natural height at the width they have.
+- Otherwise only a view that cuts or scrolls what doesn't fit becomes lower than its content, and only with a height of `.auto`, `.hug` or `.fill`: a `Scroll` and a view with `clip: true` down to 0, and a `TextInput` with `multiline` down to one line. So does a `Row`, `Column`, `Box`, horizontal `Scroll` or `Grid` with an `fr` in its `rows` that holds one and passes its height on to it, as a `Row` does only to children that it stretches. For all others the least height is the natural height at the width they have.
 
 So that a vertical `Scroll` gets the space there is, one with the height `.auto`, or an `.auto` view that holds one, is as high as its `Row`, `Box`, cell or line whatever `align` is, unless it sets `align_self` or `max_height`.
 
@@ -500,10 +500,12 @@ Views that are stretched or have a height in `%` don't take part. In a `Column` 
 Children that fill an axis are as large as the others make the box, so a view with `fill: true` is a background or a cover for the rest. Only if all children fill does the box fill, too.
 In a `Row` and a `Column` only the part of these names that is across the axis counts.
 
-**Grid** `columns:` is a count, `.fit(min: 240px)`, or a list of `px`, `fr`, `.hug`.
-- Columns of a count or with `fr` share what the others leave by weight, whatever their content is. `.hug` columns are as wide as the widest child in them. `.fit` makes as many equal columns as there is room for, at least one, also when there are fewer children.
-- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and in a grid with `.fit` any span above 1 covers the whole line.
-- Row heights hug. If the grid is higher than its rows and `align` is `.stretch` (default), each row gets an equal part of the rest. A child is placed in its cell as in a `Box`, or lined up by baseline.
+**Grid** `columns:` is a count, `.fit(min: 240px)`, `.fill(min: 240px)`, or a list of `px`, `fr`, `.hug`. `rows:` is such a list too, or nothing.
+- Columns of a count or with `fr` share what the others leave by weight, whatever their content is. `.hug` columns are as wide as the widest child in them. `.fit` makes as many equal columns as there is room for, at least one, also when there are fewer children. `.fill` does the same and leaves out the columns in which nothing stands, so a few cards share the whole line. In both, `most: 3` is the greatest number.
+- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and `column_span: .all` covers the whole line. In a grid with `.fit` or `.fill` any span above 1 does that.
+- Rows are as high as their content, or as `rows: [.hug, 1fr, .hug]` says from the top on. The grid has all rows in this list, also empty ones, and more that hug if its children need them. Rows with `fr` share the height that the others leave by weight, whatever is in them, so a `Scroll` in one scrolls. They don't make the grid fill anything: where its height follows from its content, they are as high as that asks for.
+- If the grid is still higher than its rows and `align` is `.stretch` (default), each row that isn't in `rows` gets an equal part of the rest.
+- `align` and `align_self` say where a child stands in its cell. `.start .center .end .baseline` are the top, the middle, the bottom and the line of text, as in a `Row`, and the child is as wide as the cell. `.stretch` is both ways. `.top_start .top .top_end .bottom_start .bottom .bottom_end` are places in the cell, as in a `Box`.
 
 **Flow** wraps children onto new lines, each at its natural width, or least width if it fills. Each line is then laid out like a `Row`, with the height of its highest child. `gap` applies both ways; `line_gap` overrides it between lines.
 

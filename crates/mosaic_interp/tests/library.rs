@@ -396,6 +396,11 @@ fn views() {
 }
 
 #[test]
+fn grids() {
+    check("grids.mos", include_str!("library/grids.mos"), "");
+}
+
+#[test]
 fn moments() {
     // What the first two tests have rendered goes when they end.
     check(

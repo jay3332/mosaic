@@ -331,10 +331,20 @@ pub struct Tracks {
 pub union TracksValue {
     /// Tag 0.
     pub count: i32,
-    /// Tag 1.
-    pub fit: f64,
+    /// Tag 1, and tag 3 when columns in which nothing stands are left out.
+    pub fit: FitTracks,
     /// Tag 2.
     pub list: *const List<Extent>,
+}
+
+/// The columns of [`Tracks`] that are as many as fit.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct FitTracks {
+    /// Each is at least this wide.
+    pub min: f64,
+    /// There are never more; 0 or less is no limit.
+    pub most: i32,
 }
 
 /// `mos_icon`
