@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use mosaic_base::source::without_ending;
-use mosaic_base::{Diagnostic, FileId};
+use mosaic_base::{Diagnostic, FileId, Span};
 use mosaic_check::{Checked, Project, package::Loader};
 use mosaic_tools::Workspace;
 
@@ -32,8 +32,10 @@ pub struct Package {
     full: Option<(u64, Arc<Analysis>)>,
     /// The last checks of one file with what it needs, the same way.
     near: Vec<(FileId, Arc<Analysis>)>,
+    /// The last checks of single declarations, by their places.
+    around: Vec<(Span, Arc<Analysis>)>,
     /// Those from before the last changes. They are freed when nobody waits for an answer.
-    old: Vec<(FileId, Arc<Analysis>)>,
+    old: Vec<Arc<Analysis>>,
     /// The folders of the editor that are in it. With one, it stays open without documents.
     folders: Vec<PathBuf>,
     /// Files have changed on the disk since the last check, which editors don't know.
@@ -58,6 +60,7 @@ impl Package {
             project: None,
             full: None,
             near: Vec::new(),
+            around: Vec::new(),
             old: Vec::new(),
             folders: Vec::new(),
             is_other: false,
@@ -87,7 +90,9 @@ impl Package {
         if self.old.len() > MOST_OLD {
             self.old.clear();
         }
-        self.old.append(&mut self.near);
+        let near = self.near.drain(..).map(|(_, near)| near);
+        let around = self.around.drain(..).map(|(_, around)| around);
+        self.old.extend(near.chain(around));
     }
 
     /// Frees what isn't needed any more.
@@ -138,6 +143,25 @@ impl Package {
         let analysis = Analysis::among(self.snapshot(), &[file], stop).ok_or(Problem::Canceled)?;
         let analysis = Arc::new(analysis);
         self.near.push((file, analysis.clone()));
+        Ok(analysis)
+    }
+
+    /// What is known about the declaration at a place, or about more than that. This checks if it has to, but no other code.
+    pub fn around(&mut self, at: Span, stop: &AtomicBool) -> Result<Arc<Analysis>, Problem> {
+        let is_known = self.full().is_some() || self.near.iter().any(|(of, _)| *of == at.file);
+        if is_known {
+            return self.near(at.file, stop);
+        }
+        let project = self.snapshot();
+        let items = project.parsed(at.file).module.items.iter();
+        let touched = items.map(|item| item.span).filter(|item| item.touches(at.start));
+        let whole = touched.reduce(Span::to).unwrap_or(at);
+        if let Some((_, known)) = self.around.iter().find(|(of, _)| *of == whole) {
+            return Ok(known.clone());
+        }
+        let analysis = Analysis::around(project, at, stop).ok_or(Problem::Canceled)?;
+        let analysis = Arc::new(analysis);
+        self.around.push((whole, analysis.clone()));
         Ok(analysis)
     }
 

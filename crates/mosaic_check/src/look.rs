@@ -18,6 +18,9 @@ pub struct Look<'a> {
     /// The code of these files is checked. Of all others only what can be seen from outside is known, so the diagnostics
     /// and the program are incomplete. The index has everything about these files, and all definitions of others.
     pub files: Option<&'a [FileId]>,
+    /// Of these files, only the code of the declaration at this place is checked, with everything in it. The index has everything
+    /// about that, and of the other declarations what can be seen from outside.
+    pub code: Option<Span>,
     /// A name for which [`Looked::here`] tells what could stand in its place. It should be one that doesn't exist, because
     /// the program is checked with it. An empty span asks only for the call around it.
     pub at: Option<Span>,
@@ -171,7 +174,7 @@ pub struct Parameter {
 /// let file = project.find("a.mos").unwrap();
 /// let end = text.len() as u32;
 /// let at = Some(Span::new(file, end - 2, end));
-/// let looked = look(&project, &Look { files: Some(&[file]), at, stop: None }).unwrap();
+/// let looked = look(&project, &Look { files: Some(&[file]), at, ..Look::default() }).unwrap();
 /// assert_eq!(looked.here.choices[0].name, "size");
 /// ```
 pub fn look(project: &Project, look: &Look) -> Option<Looked> {
@@ -219,6 +222,30 @@ impl Checker<'_> {
     pub fn is_looked_at(&self, module: ModuleId) -> bool {
         let file = self.modules[module].file;
         self.look.files.is_none_or(|files| files.contains(&file))
+    }
+
+    /// The same for a declaration, or for code in it, whose place is this, if that is known.
+    pub fn is_code_looked_at(&self, module: ModuleId, place: Option<Span>) -> bool {
+        let is_there = |only: Span| {
+            place.is_none_or(|place| {
+                place.file == only.file && only.start <= place.start && place.end <= only.end
+            })
+        };
+        self.is_looked_at(module) && self.only.is_none_or(is_there)
+    }
+
+    /// Finds the declarations for [`Look::code`]. A place between two belongs to both.
+    pub fn find_only(&mut self) {
+        let Some(at) = self.look.code else {
+            return;
+        };
+        let modules = self.modules.iter();
+        let items = modules
+            .filter(|module| module.file == at.file)
+            .flat_map(|module| &module.ast.items);
+        let touched = items.map(|item| item.span);
+        let touched = touched.filter(|item| item.start <= at.end && at.start <= item.end);
+        self.only = Some(touched.reduce(Span::to).unwrap_or(at));
     }
 
     /// Whether an editor asks what could stand in the place of this name.
