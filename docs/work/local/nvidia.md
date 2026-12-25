@@ -1,6 +1,6 @@
 # Everything for graphics cards, on a card of NVIDIA
-Status: working
-Updated: 2026-12-25 15:15 UTC
+Status: ready
+Updated: 2026-12-25 15:55 UTC
 Paths: `crates/mosaic_shader`, `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d`, `crates/mosaic_paint`, `ci/share.py`, `bench/machines/linux-xeon-w5-2465x.md`
 
 All tests of the five crates ran on an RTX PRO 6000 Blackwell Max-Q with the driver 580.159.04. What they found is corrected, except for what stands under [What isn't done](#what-isnt-done). **The two worst mistakes were in NVIDIA's compilers.** One ended the process that draws in Chrome, the other gives wrong numbers without a word, and that one is corrected on [`local/nvidia-arms`](#what-goes-on-elsewhere), not here.
@@ -26,7 +26,7 @@ Nearly all of this is in the shared branch already, together with `nvidia-negati
 **`mosaic_compute`**
 - **Pieces of kernels are short enough for the screen**, and the card itself says how long they took: [its own report](nvidia-pieces.md).
 - A kernel that only the card stops is computed by the processor (`bb351b2a2`). After a context of OpenGL is lost, the crate no longer touches buffers of others, and it no longer computes with a list for which the card had no memory (`2e5238028`).
-- **In WebGL 2, a list that didn't reach the card for lack of memory counted as being there** (`7a94a08e7`), and later kernels computed with whatever was in its texture. Also, after a kernel had found no memory once, every later one for lists of that length went to the processor. `tests/memory.mjs` shows both in Node, with a pretended WebGL 2.
+- **In WebGL 2, a list that didn't reach the card for lack of memory counted as being there** (`7a94a08e7`), and later kernels computed with whatever was in its texture. Also, after a kernel had found no memory once, every later one for lists up to that length went to the processor. `tests/memory.mjs` shows both in Node, with a pretended WebGL 2.
 - The first choice between card and processor goes by the time that it saves, 25 µs or more (`59d6d306f`).
 
 **For tests**
@@ -48,17 +48,22 @@ On the card, through `ci/share.py`, with at most 12 threads and a third of the c
 
 | What | What came out |
 | --- | --- |
+| **The last state**, `cf76eca02`, with the shared branch `dd9724077` in it: `cargo test --profile quick` of all five crates | All pass, also `same` with scenes 148 and 645, except that three tests of `cuda` stopped in the first of five runs, probably for lack of memory: see [For others](#for-others). `x11` was skipped, because there was no X server |
+| The same state: `MOSAIC_RANDOM=20000` with `torture` | 20,000 random pictures, calls and functions pass, in 375 s |
+| The same state: `mosaic_compute --test browser` in Chrome on the card | WebGL 2 passes with seeds 1 to 6, through Vulkan and through OpenGL ES, and WebGPU with seeds 1 to 8. So the last `web/compute.js` has run on a real card, which the [report on the pieces](nvidia-pieces.md) still misses |
+| The same state: `tests/web.cjs` of `mosaic_gpu` with 1,000 pictures in Chrome on the card | `passed` through Vulkan and through OpenGL ES. Before `nvidia-dashes` it always ended with `failed` |
 | `cargo test --release` of `mosaic_gpu` at `b4984ecc6` | All pass. `x11` ran with Mesa's software on a private display |
 | 20,000 random pictures, calls and functions from 0 and from 1,000,000, and 10,000 from 7,000,000, at `b4984ecc6`, and 50,000 from 5,000,000 at `a0a99be6b` | Pass. Pictures 9807 and 5023734 are above the limit in one pixel each. 9807 was a mistake of the software painter, which `nvidia-dashes` has corrected since |
 | 20,000 random calls in Chrome on the card, through Vulkan and through OpenGL ES | Right |
 | `cargo test --release -p mosaic_3d --all-features` with `FILES=20000 SCENES=200` at `490fa1e2f` | All pass. 1,200 further scenes had no mistake before that commit |
-| `mosaic_shader` and `mosaic_compute` in Chrome on the card, WebGPU | Seeds 1 to 12 of `mosaic_shader` pass. Of `mosaic_compute`, seeds 1, 4, 5, 6, 9, 10, 12 and 13 do; six of these ended the driver's process before |
+| WebGPU in Chrome on the card, before that | Seeds 1 to 12 of `mosaic_shader` pass, and seeds 1, 4, 5, 6, 9, 10, 12 and 13 of `mosaic_compute`. Six of these ended the driver's process before |
 | 40 seeds of 4,000 cases for `functions` of `mosaic_compute` with OpenGL | Pass. Seed 60 doesn't, see below |
 | Corrections taken out one at a time, by a reviewer who wrote none of them | The 22 tests that belong to them all fail then. `direction` and `unit` of `ecf3540c4` had no test, so scenes 148 and 645 were added: without these two functions, 7.26 and 10.30 % of their pixels differ, instead of 0.00 and 0.05 %. Painting gray glass and flat clear things in one pass only saves time, and no test notices when that is lost |
 | The pieces of kernels | Two others read them, without a finding. What was run is in [their report](nvidia-pieces.md) |
 | 3,400 more random scenes in 3D, by the same reviewer | 12 are above the limits of the test. In 11 of them it is noise, and 3285 is a mistake, see below |
 | `node crates/mosaic_compute/tests/memory.mjs` | Passes. With the old script it fails, and also with each half of the correction alone |
-| GitHub, `try.yml` for the five crates at `5335b29d8` (51799095749) and `c421485b5` (51803941280) | Everything compiles, tests that need no card pass, and so do formatting and clippy. It has no driver for OpenGL, so all tests that need one were skipped |
+| GitHub, `try.yml`: the five crates at `5ce81e415`, which has the same code as the last state (51804563800) | Everything compiles, tests that need no card pass, and so do formatting and clippy. It has no driver for OpenGL, so all tests that need one were skipped |
+| GitHub, `try.yml`: `mosaic_interp` and `mosaic_scene` on arm64 at `c421485b5`, before the shared branch came in (51803944272) | All 837 tests pass |
 | clippy for macOS, Windows and WebAssembly | Clean for `mosaic_gpu` before `4d5000bb7`, not repeated after it |
 
 ## What isn't done
@@ -92,4 +97,5 @@ None.
 - **`mosaic_shell`** changes every window to the card as soon as that is ready (`src/gpu.rs:202`). By these numbers, a window without effects, 3D and blurs gains nothing from it, and pays 35 to 100 MB of memory, 53 to 125 MB of the card, and 0.1 to 0.5 s of another thread. What it should do instead is in the README of `mosaic_gpu`, under "Card or processor".
 - **Whoever writes shaders by hand**: no `!(a < b)` and no `!(a != b)` for OpenGL, `(a < b) == false` is right. NVIDIA's compiler for Vulkan also ends its process on `for (i < unknown) sum += i`, and on loops in loops that end at a masked number.
 - **`.github/workflows/try.yml:53`** should install `libegl1 libgl1-mesa-dri` as well, as `ci.yml:62` does. Without them, all tests of `mosaic_gpu` and `mosaic_compute` that need OpenGL are skipped there, and the run is green all the same.
+- **`cuda` of `mosaic_shader`, for `local/cuda`**: its nine tests run at once, and `on_large_stack` in `mosaic_check/src/look.rs:188` gives threads stacks of 256 MB. With 4 GB for one program, three of them once stopped with a panic in that line, whose message wasn't kept, and four more runs passed. With 2 GB, four stop there with `starting a thread: Resource temporarily unavailable`, and with `--test-threads 2` all nine pass. So fewer at once would do.
 - Several crates have an example called `speed`, and two have one called `web`. Cargo warns when they are built in one command, and says that this may become an error.
