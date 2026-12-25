@@ -430,7 +430,7 @@ impl Shown {
         options
     }
 
-    /// What the program wants from here since the last call.
+    /// What the program wants from the window since the last call.
     pub fn wishes(&self) -> Vec<Wish> {
         self.program
             .as_ref()
