@@ -26,6 +26,7 @@ test "a value on its way" {
   expect box.shown.box.x == start
   clock.advance(40ms)
   expect is_near((box.shown.box.x - start) / 1px, 40.0)
+  expect box.bounds.x == start + 160px
   clock.advance(1ms)
   expect is_near((box.shown.box.x - start) / 1px, 41.0)
   view.settle()

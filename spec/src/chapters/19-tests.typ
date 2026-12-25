@@ -166,6 +166,8 @@ In "Run until idle", a frame isn't needed because something moves.
   [`scale` `rotate`], [Those of the view itself, with its `enter` or `exit`],
 )
 
+`f.bounds` is the box that the view has when all that moves is at its end, repeating motion is at its start, and views on their way out are gone. Conditions about widths hold as they do at the moment.
+
 A view on its way out isn't found any more, but `shown` of one that was found before works until it is gone.
 
 #error-rule("test.motion")[`motion` is given and isn't `false`, and neither this `with` nor that of the test gives a `TestClock` as `clock`.]
@@ -224,7 +226,7 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
   [`f.text`], [All texts inside it, or its own],
   [`f.label` `f.value`], [As in the accessibility tree],
   [`f.checked` `f.selected` `f.disabled` `f.focused`], [Whether it is. `.mixed` counts as not checked],
-  [`f.bounds`], [Its box in the window, before rounding],
+  [`f.bounds`], [Its box in the window, before rounding, where it is without motion (#sec("tests-moments"))],
   [`f.shown`], [How it is painted at the moment, as in #sec("tests-moments")],
 )
 
