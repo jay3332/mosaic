@@ -155,7 +155,7 @@ impl Eval<'_> {
             };
             self.turn(|this| this.node_event(item.node, event, args))?;
         }
-        self.rest()
+        self.idle()
     }
 
     /// Does one step of a test.
@@ -191,7 +191,7 @@ impl Eval<'_> {
                     self.turn(|this| this.node_event(item.node, "change", vec![value]))?;
                     typed = self.text_of(item.node, "value");
                 }
-                self.rest()
+                self.idle()
             }
             Action::Advance(time) => self.advance(*time),
             Action::Resize(..) | Action::Press(_) => Ok(()),
