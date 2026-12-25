@@ -1,0 +1,6 @@
+name = "sqlime"
+version = "1.0.0"
+
+# The library that the system has, loaded when the program starts.
+[link.sqlite3]
+static = false

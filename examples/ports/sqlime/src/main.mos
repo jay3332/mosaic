@@ -1,0 +1,43 @@
+//! A playground for SQL: write a query, run it, and share it.
+
+import home.{Frame, Home}
+import library.{SqliteLibrary}
+import pages.{About, Settings}
+import sqlite.{sqlite}
+
+/// Black on white, and one blue.
+theme Paper {
+  look {
+    hue = 250.0
+    accent_hue = 250.0
+    tint = 0.2
+    roundness = 0.4
+    depth = 0.3
+  }
+  color {
+    surface = if look.dark { #181818 } else { #fafafa }
+    surface_raised = if look.dark { #222222 } else { #ffffff }
+    line = if look.dark { #444444 } else { #cccccc }
+  }
+  font {
+    code = Font(look.code_font, size: 15px, line: 22px)
+    heading = Font(look.title_font, size: 16px, line: 24px, weight: 600)
+  }
+}
+
+app Playground {
+  id = "com.example.sql-playground"
+  title = "SQLite Playground"
+  theme = Paper
+  // The library is written in C, which there isn't on the web.
+  targets { macos, windows, linux, ios, android }
+  provide sqlite = SqliteLibrary()
+
+  route "/" => Home()
+  route "/settings" => Settings()
+  route "/about" => About()
+
+  window Main(width: 1100px, height: 760px, min_width: 320px) {
+    Frame { Router() }
+  }
+}

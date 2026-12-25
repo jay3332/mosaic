@@ -1,0 +1,63 @@
+//! The keys at the bottom of the list: one line, or columns with all of them.
+
+import cells.{cells}
+import stash.{Stash, edges}
+
+export struct Entry {
+  key: string
+  text: string
+}
+
+/// Entries that belong together stand in one column.
+export func help_groups(stash: Stash) -> List<List<Entry>> {
+  let count = stash.visible.count
+  if stash.is_typing {
+    return [
+      match count {
+        case 0 => [Entry("enter/esc", "cancel")]
+        case 1 => [Entry("enter", "open"), Entry("esc", "cancel")]
+        case _ => [Entry("enter", "confirm"), Entry("esc", "cancel"), Entry("ctrl+j/ctrl+k ↑/↓", "choose")]
+      },
+    ]
+  }
+  let is_full = stash.has_full_help
+  let moving = when_true(count > 0 && is_full, "enter", "open")
+    .concat(when_true(count > 0 && is_full, "j/k ↑/↓", "choose"))
+    .concat(when_true(stash.sections.count > 1, if is_full { "tab/shift+tab" } else { "tab" }, "section"))
+    .concat(when_true(stash.pages > 1, "h/l ←/→", "page"))
+  let filtering = if stash.filter == .off {
+    [Entry("/", "find")]
+  } else {
+    [Entry("/", "edit search"), Entry("esc", "clear filter")]
+  }
+  return [moving, filtering, other_entries(stash)].filter(group => !group.is_empty)
+}
+
+func when_true(is_shown: bool, key: string, text: string) -> List<Entry> =
+  if is_shown { [Entry(key, text)] } else { [] }
+
+func other_entries(stash: Stash) -> List<Entry> = when_true(stash.error != none, "!", "errors")
+  .concat([Entry("r", "refresh")])
+  .concat(when_true(!stash.visible.is_empty, "e", "edit"))
+  // This one isn't in the original. It is only in the long help, as the short one has no room for more.
+  .concat(when_true(stash.has_full_help, "o", "open other"))
+  .concat([Entry("q", "quit")])
+  .concat([Entry("?", if stash.has_full_help { "close help" } else { "more" })])
+
+/// Rows that the help takes. The other columns have four entries at most, and whether they have them all depends on this
+/// height.
+export func help_height(stash: Stash) -> int =
+  if !stash.has_full_help { 1 } else if stash.is_typing { 5 } else { max(other_entries(stash).count, 5) }
+
+/// The entries of the help in one line for which there is room, and whether some are missing.
+export func short_help(stash: Stash) -> (List<Entry>, bool) {
+  let entries = help_groups(stash).flat_map(group => group)
+  var room = stash.width - edges - 1 - 2
+  room -= 2
+  for (i, entry) in entries.enumerated() {
+    let gap = if i < entries.count - 1 { 3 } else { 0 }
+    room -= cells(entry.key) + 1 + cells(entry.text) + gap
+    if room <= 0 { return (entries.take(i), true) }
+  }
+  return (entries, false)
+}

@@ -1,0 +1,32 @@
+//! What a key asks for that needs the outside: a file, the clipboard, the window.
+
+import documents.{Document}
+
+export enum Action {
+  case open(Document)
+  /// The document is closed, and nothing else has to be done.
+  case close
+  /// Read the document again.
+  case reload
+  /// Look for documents again.
+  case search
+  case edit(Document)
+  case copy(string)
+  /// Ask for a line as on the command line.
+  case ask
+  case quit
+}
+
+/// A key as the original calls it: `ctrl+k`, `shift+tab`, `esc`, `G`.
+export func name_of_key(k: Key) -> string {
+  let name = match k.named {
+    case character => k.text
+    case space => "space"
+    case escape => "esc"
+    case page_up => "pgup"
+    case page_down => "pgdown"
+    case _ => k.named.name
+  }
+  let is_shift = k.modifiers.shift && k.named != .character
+  return "${if k.modifiers.control { "ctrl+" } else { "" }}${if is_shift { "shift+" } else { "" }}$name"
+}

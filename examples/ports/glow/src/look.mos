@@ -1,0 +1,113 @@
+//! Colors. Those of the list and the bars are the ones of the original, those of Markdown and code are the styles "dark"
+//! and "light" of Glamour, which draws Markdown for it.
+
+import pieces.{Ink, Style}
+
+export const cell_width = 8px
+export const cell_height = 16px
+
+/// All colors, on a dark or a light background.
+export struct Palette {
+  is_dark: bool
+
+  func pick(light: Color, dark: Color) -> Color = if is_dark { dark } else { light }
+
+  // The list.
+  computed normal: Color = pick(#1a1a1a, #dddddd)
+  computed normal_dim: Color = pick(#a49fa5, #777777)
+  computed gray: Color = pick(#909090, #626262)
+  computed mid_gray: Color = pick(#b2b2b2, #4a4a4a)
+  computed dark_gray: Color = pick(#dddada, #3c3c3c)
+  computed bright_gray: Color = pick(#847a85, #979797)
+  computed dim_bright_gray: Color = pick(#c2b8c2, #4d4d4d)
+  computed fuchsia: Color = #ee6ff8
+  computed dim_fuchsia: Color = pick(#f1a8ff, #99519e)
+  computed dull_fuchsia: Color = pick(#f793ff, #ad58b4)
+  computed selected_tab: Color = pick(#333333, #979797)
+  computed prompt: Color = pick(#04b575, #ecfd65)
+  computed subtle: Color = pick(#9b9b9b, #5c5c5c)
+  computed cream: Color = #fffdf5
+  computed red: Color = pick(#ff4672, #ed567a)
+  computed logo: Color = #ecfd65
+  computed logo_background: Color = #ee6ff8
+
+  // The pager.
+  computed bar: Color = pick(#e6e6e6, #242424)
+  computed bar_text: Color = pick(#656565, #7d7d7d)
+  computed place: Color = pick(#949494, #5a5a5a)
+  computed help_button: Color = pick(#dcdcdc, #323232)
+  computed help: Color = pick(#f2f2f2, #1b1b1b)
+  computed message: Color = #89f0cb
+  computed message_background: Color = #1c8760
+  computed message_help: Color = #b6ffe4
+  computed message_help_background: Color = #04b575
+
+  /// Behind a document whose style is not that of everything around it.
+  computed paper: Color = pick(#ffffff, #161616)
+
+  computed body: Color = pick(#1c1c1c, #d0d0d0)
+
+  /// The color of the letters of a document.
+  func ink(ink: Ink) -> Color = match ink {
+    case body => body
+    case title => #ffff87
+    case heading => pick(#005fff, #00afff)
+    case small_heading => pick(#005fff, #00af5f)
+    case rule => pick(#b2b2b2, #585858)
+    case link => pick(#00af87, #008787)
+    case link_text => pick(#00875f, #00af5f)
+    case .image => pick(#ff5faf, #ff87d7)
+    case image_text => #767676
+    case code => #ff5f5f
+    case plain | name => pick(#2a2a2a, #c4c4c4)
+    case comment => pick(#8d8d8d, #676767)
+    case directive => #ff875f
+    case keyword => pick(#279efc, #00aaff)
+    case keyword_import => pick(#fb406f, #ff5f87)
+    case keyword_type => pick(#7049c2, #6e6ed8)
+    case operator => pick(#ff2626, #ef8080)
+    case punctuation => pick(#fa7878, #e8e8a8)
+    case name_builtin => pick(#0a1bb1, #ff8ec7)
+    case name_tag => pick(#581290, #b083ea)
+    case name_attribute => pick(#8362cb, #7a7ae6)
+    case name_class => pick(#212121, #f1f1f1)
+    case name_constant => pick(#581290, #c4c4c4)
+    case name_decorator => pick(#a3a322, #ffff87)
+    case name_function => pick(#019f57, #00d787)
+    case number => pick(#22ccae, #6eefc0)
+    case quoted => pick(#7e5b38, #c69669)
+    case escape => pick(#00aeae, #afffd7)
+    case deleted => #fd5b5b
+    case inserted => #00d787
+    case subheading => #777777
+  }
+
+  /// Behind the letters. Only the first heading and short pieces of code have something there.
+  func background(ink: Ink) -> Color = match ink {
+    case title => #5f5fff
+    case code => pick(#e4e4e4, #303030)
+    case _ => .clear
+  }
+}
+
+/// Letters of such fonts are 0.6 as wide as they are high. With this size they fill the cells, in a window as well.
+func in_cells(family: string) -> Font = Font(family, size: 40px / 3, line: cell_height)
+
+/// For windows.
+export theme Glow {
+  look { hue = 320.0  accent_hue = 320.0  tint = 0.2  roundness = 0.6 }
+  color { glow: Palette = Palette(is_dark: look.dark) }
+  font { code = in_cells(look.code_font) }
+}
+
+/// The same for terminals, where everything is one or more cells high.
+export theme GlowInTerminal: TerminalTheme {
+  color { glow: Palette = Palette(is_dark: look.dark) }
+  font { code = in_cells(look.code_font) }
+}
+
+/// The font of a piece of a document.
+export func font_of(style: Style) -> Font {
+  let base = if style.is_bold { font.code.bold } else { font.code }
+  return if style.is_italic { base.slanted } else { base }
+}

@@ -1,0 +1,222 @@
+//! What people see. The first tests are those of the original, with their names.
+
+import fakes.{FakeGitHub, Memory, credentials}
+import home.{Home}
+import pages.{Settings}
+import small.engine.{SmallSqlite}
+
+const gist = "e012594111ce51f91590c4737e41a046"
+
+/// A window at a place in the app.
+service At for router {
+  property place: string
+  state history: List<string> = [place]
+}
+
+test "new database" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
+  expect view.text.contains("new.db")
+  expect view.by_id("keys").value == ""
+  expect view.find(.button, label: "run").disabled
+  expect view.text.contains("demo database")
+  expect !view.has(.table)
+}
+
+test "execute query" {
+  let storage = Memory()
+  let view = render Home() with { sqlite: SmallSqlite(), storage }
+  view.type("select 'hello' as message")
+  view.find(.button, label: "run").click()
+  expect view.find(.table).text.contains("hello")
+  expect view.text.contains("1 row, took 0 ms")
+  expect storage.values["sqlime.query.new.db"] == "select 'hello' as message"
+}
+
+test "execute selection" {
+  let storage = Memory()
+  let view = render Home() with { sqlite: SmallSqlite(), storage }
+  view.type("select 54321, 17423")
+  for _ in 1..7 { view.press(.left, modifiers: Modifiers(shift: true)) }
+  view.press(.left)
+  view.press(.home, modifiers: Modifiers(shift: true))
+  view.find(.button, label: "run").click()
+  expect view.find(.table).text.contains("54321")
+  expect !view.find(.table).text.contains("17423")
+  expect storage.values["sqlime.query.new.db"] == "select 54321"
+}
+
+test "load demo" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
+  view.find(.button, label: "demo database").click()
+  expect view.text.contains("select * from employees limit 10")
+  expect view.text.contains("10 rows")
+  expect view.find(.table).text.contains("Diane")
+}
+
+test "load url" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#demo.db") }
+  expect view.text.contains("demo.db")
+  view.find(.button, label: "tables").click()
+  expect view.text.contains("2 tables:")
+}
+
+test "load invalid url" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#whatever") }
+  expect view.text.contains("Failed to load database from URL whatever")
+  expect view.by_id("keys").value == ""
+  expect !view.has(.table)
+}
+
+test "load gist" {
+  let view = render Home() with {
+    sqlite: SmallSqlite(),
+    storage: Memory(),
+    http: FakeGitHub(),
+    router: At("/#gist:$gist"),
+  }
+  expect view.text.contains("employees.en.db")
+  expect view.by_id("keys").value.starts_with("select name, city")
+  expect view.find(.table).text.contains("Henry")
+}
+
+test "load invalid gist" {
+  let view = render Home() with {
+    sqlite: SmallSqlite(),
+    storage: Memory(),
+    http: FakeGitHub(),
+    router: At("/#gist:42"),
+  }
+  expect view.text.contains("Failed to load database from ID gist:42: got 404 status code")
+  expect !view.has(.table)
+}
+
+test "show tables" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#demo.db") }
+  view.find(.button, label: "tables").click()
+  expect view.text.contains("2 tables:")
+  view.find(.button, label: "employees").click()
+  expect view.text.contains("/ employees:")
+  expect view.find(.table).text.contains("department")
+}
+
+test "save empty snippet" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(credentials), http: FakeGitHub() }
+  view.type("a")
+  view.press(.backspace)
+  view.find(.button, label: "share").click()
+  expect view.text.contains("Failed to save database to GitHub")
+}
+
+test "save snippet" {
+  let http = FakeGitHub()
+  let clipboard = TestClipboard()
+  let clock = TestClock()
+  let view =
+    render Home() with { sqlite: SmallSqlite(), storage: Memory(credentials), http, clipboard, clock }
+  view.type("select 'hello' as message")
+  view.find(.button, label: "share").click()
+  expect http.sent
+    == [
+      "{\"description\":\"new.db\",\"files\":{\"schema.sql\":{\"content\":\"--\"},\"query.sql\":{\"content\":\"select 'hello' as message\"}}}",
+    ]
+  expect view.text.contains("424242.db")
+  expect view.text.contains("Saved as")
+  view.find(.button, label: "copy share link").click()
+  expect clipboard.text == "https://gist.github.com/test/424242131313"
+  expect view.has(.button, label: "copied!")
+  clock.advance(500ms)
+  expect view.has(.button, label: "copy share link")
+}
+
+test "update snippet" {
+  let http = FakeGitHub()
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(credentials), http }
+  view.type("select 'created'")
+  view.find(.button, label: "share").click()
+  // Nothing has changed, so nothing is sent.
+  view.find(.button, label: "share").click()
+  expect http.sent.count == 1
+  view.shortcut("a")
+  view.type("select 'updated'")
+  view.find(.button, label: "share").click()
+  expect http.sent.count == 2
+  expect http.sent[1].contains("\"description\":\"424242.db\"") && http.sent[1].contains("select 'updated'")
+  expect view.text.contains("Saved as")
+}
+
+test "change database name" {
+  let storage = Memory(["sqlime.query.new.db": "select 1"])
+  let view = render Home() with { sqlite: SmallSqlite(), storage }
+  view.find(.button, label: "Rename new.db").click()
+  view.by_id("name").type("my.db")
+  view.press(.enter)
+  expect view.has(.button, label: "Rename my.db")
+  expect storage.values == ["sqlime.query.my.db": "select 1"]
+}
+
+test "starting from scratch leaves nothing to run" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#demo.db") }
+  expect !view.find(.button, label: "run").disabled
+  view.find(.link, label: "Start from scratch").click()
+  expect view.has(.button, label: "Rename new.db")
+  expect view.find(.button, label: "run").disabled
+  expect !view.has(.table)
+}
+
+test "Escape leaves the name as it was" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
+  view.find(.button, label: "Rename new.db").click()
+  view.by_id("name").type("my.db")
+  view.press(.escape)
+  expect view.has(.button, label: "Rename new.db")
+}
+
+test "a gist of somebody else is saved as a new one" {
+  let http = FakeGitHub()
+  let view = render Home() with {
+    sqlite: SmallSqlite(),
+    storage: Memory(credentials),
+    http,
+    router: At("/#gist:$gist"),
+  }
+  view.find(.button, label: "share").click()
+  expect http.gists.keys == [gist, "424242131313"]
+  expect http.sent[0].contains("INSERT INTO \\\"employees\\\" VALUES(11,'Diane','London','hr',70);")
+}
+
+test "an error is one line, and takes the result away" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory(), router: At("/#demo.db") }
+  view.shortcut("a")
+  view.type("selec 1")
+  view.press(.enter, modifiers: Modifiers(control: true))
+  expect view.text.contains("near \"selec\": syntax error")
+  expect !view.has(.table)
+}
+
+test "Tab writes two spaces, and Control and arrows go by words" {
+  let view = render Home() with { sqlite: SmallSqlite(), storage: Memory() }
+  view.type("a b")
+  view.press(.left, modifiers: Modifiers(control: true))
+  view.press(.tab)
+  expect view.by_id("keys").value == "a   b"
+}
+
+test "a phone has the same commands in a menu" {
+  let view = render Home() at (390px, 700px) with { sqlite: SmallSqlite(), storage: Memory() }
+  expect !view.has(.button, label: "open file")
+  view.find(.button, label: "More").click()
+  expect view.has(.menu_item, label: "Open file")
+}
+
+test "settings are kept while one types" {
+  let storage = Memory()
+  let view = render Settings() with { storage }
+  view.find(.text_field, label: "Username").type(" ana ")
+  expect storage.values == ["github.username": "ana"]
+}
+
+/// What was copied last.
+service TestClipboard for clipboard {
+  state text = ""
+  func write_text(text: string) { self.text = text }
+}

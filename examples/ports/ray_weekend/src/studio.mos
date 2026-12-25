@@ -1,0 +1,176 @@
+//! What goes on behind the window: which picture is made, in which size, and when it starts again. The original makes one and ends.
+
+import bvh.{Bvh}
+import camera.{Camera}
+import rendering.{Rendering}
+import scenes.{Scene}
+
+/// The width of the first picture, which is there at once.
+const coarse: int = 40
+
+/// A picture that starts small, so that there is something to see. It gets larger until it has the right size, and then better.
+export struct Studio {
+  scene: Scene
+  world: Bvh
+  /// What the picture is to be in the end.
+  camera: Camera
+  /// What is made now: that, or something smaller, or still something from before.
+  rendering: Rendering
+
+  static func of(scene: Scene, width: int) -> Studio {
+    let camera = scene.camera().with(image_width: width)
+    return Studio(scene, Bvh.of(scene.world()), camera, Rendering.of(small(camera)))
+  }
+
+  /// Whether the picture is of what the camera sees now.
+  computed is_current: bool = same_view(rendering.camera, camera)
+  /// Whether it has the right size too.
+  computed is_whole: bool = is_current && rendering.camera.image_width == camera.image_width
+  /// Samples of every pixel in the right size.
+  computed samples: int = if is_whole { rendering.samples } else { 0 }
+
+  /// How much of a picture with `goal` samples is done, from 0 to 1.
+  func part_of(goal: int) -> float =
+    if is_whole { min((float(samples) + rendering.part) / float(goal), 1.0) } else { 0.0 }
+
+  /// What is going on, in words.
+  func status(goal: int, is_running: bool) -> string {
+    if samples >= goal { return "Done: $samples samples per pixel" }
+    if !is_whole {
+      // Until it goes on, the picture may still be one of another view.
+      let made = if is_current { rendering.camera } else { small(camera) }
+      let size = "${made.image_width} × ${made.image_height}"
+      return if is_running { "A small picture first: $size" } else { "Stopped at a small picture: $size" }
+    }
+    let now = "$samples of $goal samples per pixel"
+    return if is_running { now } else { "Stopped: $now" }
+  }
+
+  /// Takes a sample for each of up to `pixels`. True when a round is done, so that there is a better picture.
+  mutating func go_on(pixels: int) -> bool {
+    let width = rendering.camera.image_width
+    // The first small picture of a view is finished also when there already is another view. Otherwise a moving camera would show nothing.
+    let is_first = width <= coarse && rendering.samples == 0 && rendering.next > 0
+    if !is_first {
+      if !is_current || width > camera.image_width {
+        rendering = Rendering.of(small(camera))
+      } else if width < camera.image_width && rendering.samples > 0 {
+        rendering = Rendering.of(camera.with(image_width: min(width * 2, camera.image_width)))
+      }
+    }
+    rendering.go_on(world, pixels)
+    return rendering.next == 0
+  }
+}
+
+func small(camera: Camera) -> Camera = camera.with(image_width: min(coarse, camera.image_width))
+
+/// The same but for the size. Without a lens everything is sharp, whatever distance is chosen, so that doesn't spoil what is done.
+func same_view(a: Camera, b: Camera) -> bool {
+  let focus_dist = if a.defocus_angle > 0deg { a.focus_dist } else { b.focus_dist }
+  return a.with(image_width: b.image_width, focus_dist: focus_dist) == b
+}
+
+/// How many samples to take before the next frame, when `pixels` took `took`. Something between a 100th and a 25th of a second is short enough
+/// for the window to answer.
+export func next_portion(pixels: int, took: Duration) -> int {
+  let next = if took > 40ms { pixels / 2 } else if took < 10ms { pixels * 2 } else { pixels }
+  return next.clamp(16, 4096)
+}
+
+/// Finishes a round, and says which width it had.
+func round(studio: Studio) -> (Studio, int) {
+  var next = studio
+  while !next.go_on(100) {}
+  return (next, next.rendering.camera.image_width)
+}
+
+test "the picture gets larger, and then better" {
+  var studio = Studio.of(.two_balls, 100)
+  var widths: List<int> = []
+  for _ in 0..<5 {
+    let (next, width) = round(studio)
+    studio = next
+    widths.push(width)
+  }
+  expect widths == [40, 80, 100, 100, 100]
+  expect studio.samples == 3
+}
+
+test "a picture that is small enough has only one size" {
+  let (studio, width) = round(Studio.of(.two_balls, 20))
+  expect (width, studio.samples) == (20, 1)
+}
+
+test "another view starts again" {
+  var (studio, _) = round(Studio.of(.two_balls, 60))
+  let _ = studio.go_on(5)
+  expect studio.rendering.camera.image_width == 60
+  studio.camera = studio.camera.turned(5deg, 0deg)
+  expect !studio.is_current
+  let _ = studio.go_on(5)
+  expect studio.is_current
+  expect (studio.rendering.camera.image_width, studio.rendering.next) == (40, 5)
+}
+
+test "without a lens, another distance for what is sharp changes nothing" {
+  var studio = round(Studio.of(.two_balls, 20)).0
+  studio.camera = studio.camera.with(focus_dist: 3.0)
+  expect (studio.is_whole, studio.samples) == (true, 1)
+  // With a lens it does, and that begins with the distance that was chosen before.
+  studio.camera = studio.camera.with(defocus_angle: 2deg)
+  expect !studio.is_current
+  studio = round(studio).0
+  expect (studio.is_whole, studio.rendering.camera.focus_dist) == (true, 3.0)
+  studio.camera = studio.camera.with(focus_dist: 4.0)
+  expect !studio.is_current
+}
+
+test "a camera that never stands still shows something nevertheless" {
+  var studio = Studio.of(.two_balls, 320)
+  var pictures = 0
+  for _ in 0..<60 {
+    studio.camera = studio.camera.turned(1deg, 0deg)
+    if studio.go_on(100) { pictures += 1 }
+  }
+  // A small picture has 880 pixels, which are nine portions.
+  expect pictures == 6
+}
+
+test "a smaller size starts again, and a larger one goes on from here" {
+  var studio = Studio.of(.two_balls, 80)
+  for _ in 0..<3 { studio = round(studio).0 }
+  expect studio.samples == 2
+  studio.camera = studio.camera.with(image_width: 120)
+  expect (studio.is_whole, studio.samples) == (false, 0)
+  expect round(studio).1 == 120
+  studio.camera = studio.camera.with(image_width: 60)
+  expect round(studio).1 == 40
+}
+
+test "what is going on, in words" {
+  var studio = Studio.of(.two_balls, 80)
+  expect studio.status(10, is_running: true) == "A small picture first: 40 × 22"
+  expect studio.status(10, is_running: false) == "Stopped at a small picture: 40 × 22"
+  expect studio.part_of(10) == 0.0
+  for _ in 0..<3 { studio = round(studio).0 }
+  expect studio.status(10, is_running: true) == "2 of 10 samples per pixel"
+  expect studio.status(10, is_running: false) == "Stopped: 2 of 10 samples per pixel"
+  expect studio.status(2, is_running: false) == "Done: 2 samples per pixel"
+  // The picture is still the old one, in its full size. The next will be small.
+  var turned = studio
+  turned.camera = turned.camera.turned(5deg, 0deg)
+  expect turned.status(10, is_running: true) == "A small picture first: 40 × 22"
+  expect studio.part_of(10) == 0.2
+  let _ = studio.go_on(80 * 45 / 2)
+  expect studio.part_of(10) == 0.25
+  expect studio.part_of(1) == 1.0
+}
+
+test "the portion follows the speed of the machine" {
+  expect next_portion(256, 5ms) == 512
+  expect next_portion(256, 20ms) == 256
+  expect next_portion(256, 90ms) == 128
+  expect next_portion(16, 1s) == 16
+  expect next_portion(4096, 0ms) == 4096
+}

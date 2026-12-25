@@ -1,0 +1,83 @@
+//! Questions to the server. An `Ask` is a request and a way to read its answer. It does nothing by itself, so all of them can be tested
+//! without a network. `answer` is what sends one.
+
+import json
+import models.{Activity, Booking, BookingSummary, Destination, Trouble, User}
+import wire.{
+  BookingEntry, Pass, read_activities, read_booking, read_bookings, read_continents, read_destinations,
+  read_pass, read_user, to_server, write_date,
+}
+
+/// Where the server of the original listens when somebody starts it.
+const address = "http://localhost:8080"
+
+export struct Ask<T> {
+  request: Request
+  /// Gives `none` for an answer that can't be understood.
+  read: (string) -> T?
+
+  func understand(answer: Result<Response, HttpError>) -> Result<T, Trouble> = match answer {
+    case ok(response) => read(response.body).ok_or(Trouble("Invalid response to ${request.url}"))
+    case error(e) => .error(Trouble("${e.message}: ${request.url}"))
+  }
+}
+
+/// Sends a question. What goes wrong is written to the log here, because the screens only say that something did.
+export async func answer<T>(question: Ask<T>) -> Result<T, Trouble> needs { http, log } {
+  let result = question.understand(await http.send(question.request))
+  if let .error(trouble) = result { log.error(trouble.why) }
+  return result
+}
+
+/// `token` is what somebody got who has signed in. The server answers nobody else, except for signing in.
+func ask<T>(
+  path: string,
+  token: string?,
+  read: (string) -> T?,
+  method: Method = .get,
+  body: string = "",
+) -> Ask<T> {
+  var headers: Map<string, string> = [:]
+  if let text = token { headers["authorization"] = "Bearer $text" }
+  if body != "" { headers["content-type"] = "application/json" }
+  return Ask(Request("$address$path", method: method, headers: headers, body: body), read: read)
+}
+
+export struct Login { email: string, password: string }
+
+export func login(form: Login) -> Ask<Pass> =
+  ask("/login", none, read: read_pass, method: .post, body: json.encode(form))
+
+export func continents(token: string?) -> Ask<List<string>> = ask("/continent", token, read: read_continents)
+
+export func destinations(token: string?) -> Ask<List<Destination>> =
+  ask("/destination", token, read: read_destinations)
+
+export func activities(destination: string, token: string?) -> Ask<List<Activity>> =
+  ask("/destination/$destination/activity", token, read: read_activities)
+
+export func user(token: string?) -> Ask<User> = ask("/user", token, read: read_user)
+
+export func bookings(token: string?) -> Ask<List<BookingSummary>> =
+  ask("/booking", token, read: read_bookings)
+
+export func booking(id: int, token: string?) -> Ask<BookingEntry> =
+  ask("/booking/$id", token, read: read_booking)
+
+/// Answers with the same booking and its number.
+export func create_booking(booking: Booking, token: string?) -> Ask<BookingEntry> = ask(
+  "/booking",
+  token,
+  read: read_booking,
+  method: .post,
+  body: to_server(json.encode(BookingEntry(
+    name: booking.name,
+    start_date: write_date(booking.dates.start),
+    end_date: write_date(booking.dates.end),
+    destination_ref: booking.destination.ref,
+    activities_ref: booking.activities.map(a => a.ref),
+  ))),
+)
+
+export func delete_booking(id: int, token: string?) -> Ask<bool> =
+  ask("/booking/$id", token, read: _ => true, method: .delete)

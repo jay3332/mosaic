@@ -1,0 +1,85 @@
+//! Trips from a server. What seldom changes is asked for once: places, activities and the name of the user.
+
+import api
+import api.{answer}
+import models.{Activity, Booking, BookingSummary, Destination, Trouble, User}
+import session.{session}
+import trips.{chosen, trips}
+import wire.{BookingEntry}
+
+/// The booking with all that belongs to it. The server only sends the names of the parts.
+export func joined(
+  entry: BookingEntry,
+  destinations: List<Destination>,
+  activities: List<Activity>,
+) -> Result<Booking, Trouble> {
+  let destination = destinations.find(d => d.ref == entry.destination_ref) else {
+    return .error(Trouble("Nobody knows the destination ${entry.destination_ref}"))
+  }
+  let dates = entry.dates else {
+    return .error(Trouble("The dates of the booking can't be understood"))
+  }
+  return .ok(Booking(
+    dates,
+    destination: destination,
+    activities: chosen(activities, refs: entry.activities_ref),
+  ))
+}
+
+export service ServerTrips for trips {
+  consume http
+  consume log
+  consume session
+  state known_user: User? = none
+  state known_continents: List<string>? = none
+  state known_destinations: List<Destination>? = none
+  state known_activities: Map<string, List<Activity>> = [:]
+
+  // The next one who signs in is somebody else.
+  watch session.token { known_user = none }
+
+  async func user() -> Result<User, Trouble> {
+    if let known = known_user { return .ok(known) }
+    let user = await answer(api.user(session.token))?
+    known_user = user
+    return .ok(user)
+  }
+
+  async func continents() -> Result<List<string>, Trouble> {
+    if let known = known_continents { return .ok(known) }
+    let continents = await answer(api.continents(session.token))?
+    known_continents = continents
+    return .ok(continents)
+  }
+
+  async func destinations() -> Result<List<Destination>, Trouble> {
+    if let known = known_destinations { return .ok(known) }
+    let destinations = await answer(api.destinations(session.token))?
+    known_destinations = destinations
+    return .ok(destinations)
+  }
+
+  async func activities(destination: string) -> Result<List<Activity>, Trouble> {
+    if let known = known_activities[destination] { return .ok(known) }
+    let activities = await answer(api.activities(destination, token: session.token))?
+    known_activities[destination] = activities
+    return .ok(activities)
+  }
+
+  async func bookings() -> Result<List<BookingSummary>, Trouble> = await answer(api.bookings(session.token))
+
+  async func booking(id: int) -> Result<Booking, Trouble> {
+    let entry = await answer(api.booking(id, token: session.token))?
+    let destinations = await destinations()?
+    let activities = await activities(entry.destination_ref)?
+    return joined(entry, destinations: destinations, activities: activities)
+  }
+
+  async func create(booking: Booking) -> Result<int, Trouble> {
+    let entry = await answer(api.create_booking(booking, token: session.token))?
+    return entry.id.ok_or(Trouble("The server gave the booking no number"))
+  }
+
+  async func delete(id: int) -> Result<void, Trouble> =
+    (await answer(api.delete_booking(id, token: session.token))).map(_ => {})
+}

@@ -1,0 +1,167 @@
+//! Three numbers, as a place, a direction or a color: `vec3.h`.
+
+import rtweekend.{Random}
+
+export struct Vec3 {
+  x: float
+  y: float
+  z: float
+
+  const zero: Vec3 = Vec3(0.0, 0.0, 0.0)
+
+  computed length: float = length_squared.sqrt()
+  computed length_squared: float = x * x + y * y + z * z
+  /// The same direction with the length 1.
+  computed unit: Vec3 = divided(by: length)
+  computed negated: Vec3 = Vec3(-x, -y, -z)
+  /// So short that its direction means nothing.
+  computed is_near_zero: bool = x.abs() < 1e-8 && y.abs() < 1e-8 && z.abs() < 1e-8
+
+  func plus(v: Vec3) -> Vec3 = Vec3(x + v.x, y + v.y, z + v.z)
+  func minus(v: Vec3) -> Vec3 = Vec3(x - v.x, y - v.y, z - v.z)
+  /// Each number times the one of `v` in the same place, as light is colored by what it hits.
+  func times(v: Vec3) -> Vec3 = Vec3(x * v.x, y * v.y, z * v.z)
+  func scaled(by: float) -> Vec3 = Vec3(by * x, by * y, by * z)
+  func divided(by: float) -> Vec3 = scaled(1.0 / by)
+  func dot(v: Vec3) -> float = x * v.x + y * v.y + z * v.z
+  func cross(v: Vec3) -> Vec3 = Vec3(y * v.z - z * v.y, z * v.x - x * v.z, x * v.y - y * v.x)
+
+  /// This direction after a mirror whose surface looks to `normal`.
+  func reflected(normal: Vec3) -> Vec3 = minus(normal.scaled(2.0 * dot(normal)))
+
+  /// This direction, which has the length 1, after it goes from one material into another. `ratio` is the refractive index of the first
+  /// one over that of the second.
+  func refracted(normal: Vec3, ratio: float) -> Vec3 {
+    let cos_theta = min(negated.dot(normal), 1.0)
+    let across = plus(normal.scaled(cos_theta)).scaled(ratio)
+    let along = normal.scaled(-(1.0 - across.length_squared).abs().sqrt())
+    return across.plus(along)
+  }
+}
+
+/// A place.
+export type Point3 = Vec3
+
+// C++ doesn't say in which order the arguments of a call are worked out. The final picture of the book has the balls that one gets by
+// beginning with the last one, so these do the same.
+export extend Random {
+  /// Three numbers from 0 to 1.
+  mutating func vec3() -> Vec3 = vec3_between(0.0, 1.0)
+
+  mutating func vec3_between(low: float, high: float) -> Vec3 {
+    let z = between(low, high)
+    let y = between(low, high)
+    let x = between(low, high)
+    return Vec3(x, y, z)
+  }
+
+  /// A place in the circle with the radius 1.
+  mutating func in_unit_disk() -> Vec3 {
+    while true {
+      let y = between(-1.0, 1.0)
+      let x = between(-1.0, 1.0)
+      let p = Vec3(x, y, 0.0)
+      if p.length_squared < 1.0 { return p }
+    }
+  }
+
+  /// Any direction, each as likely as the others.
+  mutating func unit_vector() -> Vec3 {
+    while true {
+      let p = vec3_between(-1.0, 1.0)
+      let length_squared = p.length_squared
+      // Shorter ones would become infinitely long.
+      if 1e-160 < length_squared && length_squared <= 1.0 { return p.divided(by: length_squared.sqrt()) }
+    }
+  }
+}
+
+test "vec3 adds, scales and multiplies as the operators do" {
+  let (a, b) = (Vec3(1.0, -2.0, 3.0), Vec3(4.0, 5.0, -6.0))
+  expect a.plus(b) == Vec3(5.0, 3.0, -3.0)
+  expect a.minus(b) == Vec3(-3.0, -7.0, 9.0)
+  expect a.times(b) == Vec3(4.0, -10.0, -18.0)
+  expect a.scaled(2.0) == Vec3(2.0, -4.0, 6.0)
+  expect a.negated == Vec3(-1.0, 2.0, -3.0)
+}
+
+test "dividing multiplies by 1 over the number, as the original does" {
+  // A division would give 0.6 here.
+  expect Vec3(3.0, 0.0, 0.0).divided(by: 5.0).x == 0.6000000000000001
+  expect Vec3(1.0, -2.0, 3.0).divided(by: 3.0) == Vec3(0.3333333333333333, -0.6666666666666666, 1.0)
+}
+
+test "dot, cross and length" {
+  let (a, b) = (Vec3(1.0, -2.0, 3.0), Vec3(4.0, 5.0, -6.0))
+  expect a.dot(b) == -24.0
+  expect a.cross(b) == Vec3(-3.0, 18.0, 13.0)
+  expect a.cross(b).dot(a) == 0.0
+  expect a.length_squared == 14.0
+  expect Vec3(2.0, -3.0, 6.0).length == 7.0
+}
+
+test "unit_vector keeps the direction" {
+  expect Vec3(1.0, -2.0, 3.0).unit == Vec3(0.2672612419124244, -0.5345224838248488, 0.8017837257372732)
+}
+
+test "near_zero asks all three" {
+  expect Vec3.zero.is_near_zero
+  expect Vec3(9e-9, -9e-9, 9e-9).is_near_zero
+  expect !Vec3(1e-8, 0.0, 0.0).is_near_zero
+  expect !Vec3(0.0, -1e-8, 0.0).is_near_zero
+  expect !Vec3(0.0, 0.0, 1.0).is_near_zero
+}
+
+test "reflect turns only the part against the surface" {
+  let up = Vec3(0.0, 1.0, 0.0)
+  expect Vec3(1.0, -1.0, 0.0).reflected(up) == Vec3(1.0, 1.0, 0.0)
+  expect Vec3(3.0, 0.0, 1.0).reflected(up) == Vec3(3.0, 0.0, 1.0)
+}
+
+test "refract goes steeper into glass and flatter out of it" {
+  let up = Vec3(0.0, 1.0, 0.0)
+  expect Vec3(1.0, -1.0, 0.0).unit.refracted(up, 1.0 / 1.5)
+    == Vec3(0.4714045207910316, -0.881917103688197, 0.0)
+  expect Vec3(1.0, -2.0, 0.0).unit.refracted(up, 1.5) == Vec3(0.6708203932499369, -0.7416198487095663, 0.0)
+  // Straight down it goes on straight.
+  expect Vec3(0.0, -1.0, 0.0).refracted(up, 1.0 / 1.5) == Vec3(0.0, -1.0, 0.0)
+}
+
+test "refract follows the law of Snell" {
+  let up = Vec3(0.0, 1.0, 0.0)
+  for step in 0..20 {
+    let angle = float(step) * 4deg
+    let out = Vec3(angle.sin(), -angle.cos(), 0.0).refracted(up, 1.0 / 1.5)
+    expect (out.x - angle.sin() / 1.5).abs() < 1e-12
+    expect (out.length - 1.0).abs() < 1e-12
+  }
+}
+
+test "random vectors are drawn from the last number to the first" {
+  var random = Random()
+  expect random.vec3() == Vec3(6334.0, 18467.0, 41.0).scaled(1.0 / 32768.0)
+  expect random.vec3_between(-1.0, 3.0) == Vec3(0.91943359375, 1.3399658203125, 2.23486328125)
+}
+
+test "random_in_unit_disk throws away what is outside" {
+  var random = Random()
+  // The first two numbers make -0.9975 and 0.127, which is just outside.
+  expect random.in_unit_disk() == Vec3(0.617431640625, -0.6134033203125, 0.0)
+  expect random.in_unit_disk() == Vec3(-0.040283203125, 0.16998291015625, 0.0)
+  for _ in 0..<500 {
+    let p = random.in_unit_disk()
+    expect p.z == 0.0 && p.length < 1.0
+  }
+}
+
+test "random_unit_vector has the length 1 and no favorite direction" {
+  var random = Random()
+  expect random.unit_vector() == Vec3(-0.06277881614023263, 0.2649075802281029, 0.9622280364766567)
+  var sum = Vec3.zero
+  for _ in 0..<2000 {
+    let v = random.unit_vector()
+    expect (v.length - 1.0).abs() < 1e-12
+    sum = sum.plus(v)
+  }
+  expect sum.length / 2000.0 < 0.05
+}
