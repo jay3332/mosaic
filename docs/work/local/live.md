@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 11:09 UTC
+Updated: 2026-12-25 11:36 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts. **The first**, which is being built now: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window. The others: log, `wait`, secrets, title, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -17,13 +17,13 @@ The task has three parts. **The first**, which is being built now: the crate, on
 - Tried by hand with `examples/todo.mos` in a real window on a private display (Xvfb, painted in software): `apps`, `tree`, `try` with typing and clicks, `state`, `resize`, `render`.
 
 ## Being built
-Written, and compiled at `646cb6a6` (`cargo check` of `mosaic_live`, `mosaic_scene`, `mosaic_interp`, `mosaic_tools`, `mosaic_preview`, `mosaic_cli` and `mosaic_mcp` with `--all-targets`), but the tests ran at `a4e0a5a1` for the last time. They are running now.
+Written, and compiled at `646cb6a6` (`cargo check` of `mosaic_live`, `mosaic_scene`, `mosaic_interp`, `mosaic_tools`, `mosaic_preview`, `mosaic_cli` and `mosaic_mcp` with `--all-targets`). At `7540048c`, all 26 tests of `mosaic_live` passed, and 23 of 24 in `mosaic_preview`; the last one compared with a stage that didn't note what the program did, and is corrected. The merge of 11:33 UTC hasn't been compiled yet. All other tests ran at `a4e0a5a1` for the last time and run again now.
 
 - What moves is told and painted where it comes to rest. Trying by hand showed that a dialog that has just been closed was still listed, with all its views, while it faded away, and that a button that fades in had the opacity of that moment. The scene could look at itself at rest already (`Scene::at_rest`).
 - `try` asks a running program for all its views once for each action, and not twice.
 - `mosaic apps` named the folder of a single file twice (`examples/examples/todo.mos`).
 - In a terminal, `mosaic tree 1` called every control too small, because it compared a line of 16 px with the 24 px that a mouse needs in a window, and it said that focus rings were cut off, which a terminal doesn't draw.
-- The shared branch of today and `local/seeing` (`0640370e`) are taken in. Conflicts: `mosaic_preview/src/{preview,source}.rs` and `mosaic_tools/src/stage/{mod,play}.rs` keep both sides, `mosaic_tui/tests/terminal/session.rs` is theirs, and what `seeing` says about typing into something that takes no text is in `stage/trying/refusal.rs` for running programs, too.
+- The shared branch of 11:20 UTC and `local/seeing` (`d5d7a5be`) are taken in. Conflicts: `mosaic_preview/src/{preview,source}.rs`, `mosaic_cli/src/commands.rs` and `mosaic_tools/src/stage/{mod,play}.rs` keep both sides, `mosaic_tui/tests/terminal/session.rs` is theirs, and what `seeing` says about typing into something that takes no text is in `stage/trying/refusal.rs` for running programs, too.
 
 ## Not begun
 - All measurements. `how_long_answers_take` in the tests of `mosaic_preview` is written for them.
@@ -69,8 +69,20 @@ Of this part, at `a4e0a5a1`, each with `RUST_TEST_THREADS=4` (with a thread for 
 Two things are different for a component on purpose, and no recorded answer has them: `type "Name" "Ana"` finds a field by its placeholder also when it isn't empty anymore, and "there is no number N" counts the views as the program counts them.
 
 ## Questions
-None yet.
+Both are about what comes after this part. Until there is an answer, the parts that need nobody else are built: `log`, `wait`, passwords, terminals, `mosaic mcp`.
+
+1. **Native programs, from `mosaic build --inspect`.** May we change `mosaic_rt` and `mosaic_c` for that now, while others work in both, or do we wait until they are free?
+   - `mosaic_rt`: a new file `src/inspect.rs`, about 450 lines, which opens the door of `mosaic_live` and answers from the scene, as `crates/mosaic_preview/src/live.rs` does. It is behind a feature `inspect`, which only the library for `--inspect` has, so no other program gets a byte of it. How views are found and used is in `src/testing` already, in the files that it shares with the interpreter. Outside of the new file about 20 lines change: `front/desktop.rs`, `front/terminal.rs` and `front/headless.rs` ask it once in each round of their loop.
+   - `mosaic_c`: a new file `src/views/inspect.rs`, about 250 lines, which writes a table with the names of components and states and the places in the source, and in `views/app.rs` one call in `main`. Both only with `--inspect`.
+   - `mosaic_tools/src/live`: `views.rs` and `act.rs` ask a `Session` today. What they ask becomes a small trait, about 60 lines, so that the words exist once.
+   - Without an answer: we begin on a branch of its own, `local/live-native`, with the two new files and what they need in `mosaic_tools`, and leave the changed lines in `front` and `views/app.rs` to the end, in one small commit.
+2. **Pages.** A page connects to the server of `mosaic run --target web`, which isn't there yet. Who makes the file for the page, somebody who knows `mosaic_js/runtime`, or we?
+   - `mosaic_js/runtime/src/live.js` would be new, about 350 lines: it takes questions from the server and answers from the elements of the page. `test.js` and `event.js` have most of what it needs to find and to use something. Only the page that `mosaic run` serves loads it. `mosaic build` never mentions it, so a page that is published gets not a byte of it.
+   - `mosaic_js` gives views the names of their components and their places in the source, about 50 lines, only with that option.
+   - The server opens a door for each page and passes questions on over a WebSocket at an address with a random word in it, about 200 lines in a file of its own next to the server.
+   - Without an answer: we make it after the native programs, and leave the server to whoever builds `mosaic run --target web`. The words are fixed and written down, so both sides can be built apart.
 
 ## For others
+- **`editor-preview`, for `mosaic run --follow`.** The door can carry that with one more action: `{"act": {"show": "src/card.mos", "at": [12, 3], "text": "…"}}`. `text` is the file as the editor has it, if it isn't saved. In `mosaic_preview`, the thread that reads the files gets it as an order, next to the one for fixes, looks for the component or `preview` around this place, and shows it as after an edit. The answer is what is shown then, with its name, or why nothing new is: mistakes, or no component there. The language server finds the window with `mosaic_live::apps`, by the folder of the package and a new field `follows` in the first words of the program. It sends a place only when the last one was answered, and always the newest, so fast typing can't pile up. A program that was started without `--follow` refuses. That is about 30 lines in `mosaic_live`, 100 in `mosaic_preview` and 60 in `mosaic_lsp`. The way back, a click in the window that leads to the line in the editor, needs a question that waits until something was chosen; `wait` is built for that.
 - With Cargo 1.101, test programs are in `target/debug/build/<crate>/<hash>/out` and no longer in `target/debug/deps`. `mosaic_shell` and `mosaic_rt` know that already, `mosaic_tui` does now.
 - `mosaic_live` gets this line in the table of `architecture.md`: "What a running program and a tool say to each other, how they find each other, and who may | base, abi".
