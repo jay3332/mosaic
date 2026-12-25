@@ -455,7 +455,7 @@ component ChartPanel {
   property name: string
   property series: List<Series>
   property index: int
-  property format: (float) -> string
+  property format: (float) -> string = short_number
   Column(
     pad_x: space.md,
     pad_y: space.sm,

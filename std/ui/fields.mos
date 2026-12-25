@@ -441,6 +441,8 @@ component RadioLine {
     width: if fills { .auto } else { .hug },
     align: .start,
     gap: space.sm,
+    // Without words it is a circle, and can still be hit.
+    min_width: control.small,
     pad_y: space.xxs,
     pad_end: if fills { 0px } else { space.xs },
     radius: radius.xs,
