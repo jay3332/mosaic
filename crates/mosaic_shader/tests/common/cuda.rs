@@ -417,7 +417,9 @@ impl Card {
     /// Has the driver make a program of PTX. It refuses what a newer compiler has written, but only because of the version in the first line:
     /// these programs have nothing in them that is new.
     pub fn load(&self, ptx: &str) -> Result<Program<'_>, String> {
-        let mut words = ptx.split_whitespace().skip_while(|word| *word != ".version");
+        let mut words = ptx
+            .split_whitespace()
+            .skip_while(|word| *word != ".version");
         let own = words.nth(1).unwrap_or_default();
         let mut loaded = self.load_as_it_is(ptx);
         let is_new = |loaded: &Result<_, String>| {

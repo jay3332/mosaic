@@ -70,6 +70,7 @@ same with both signs. A unit is one in the last place of the exact result, so th
 | `float32.pow` | 31 pairs | none | 0.50 |
 
 - None gives infinity or no number where the exact result is a number, or the other way round. Zeros have the right sign.
+- That is NVRTC 12.8. With 13.5, `cbrt` is off by at most 0.99 and `atan2` by 2.80, and all others are the same.
 - From 1.4e21 on, `float32.sin` of `math.mos` itself isn't the nearest number: see *For others*. With CUDA it gives what `math.mos` gives, for all numbers.
 - Angles are in degrees in Mosaic. So the last four functions of `float` were multiplied by 57.29578, and for this table by its inverse: two more roundings.
 
@@ -79,15 +80,17 @@ nothing else.
 
 | Function | Lists: the card's own, ours | Alone: the card's own, ours |
 | --- | --- | --- |
-| `sin` | 363, 267 | 1263, 399 |
-| `exp` | 383, 311 | 3635, 530 |
-| `pow(b)` | 312, 177 | 422, 205 |
-| `pow(2.4)` | 337, 198 | 530, 219 |
+| `sin` | 314, 238 | 1235, 386 |
+| `exp` | 338, 301 | 3602, 521 |
+| `pow(b)` | 301, 184 | 419, 203 |
+| `pow(2.4)` | 328, 186 | 524, 218 |
 
-- So an exact function takes 1.2 to 1.8 times as long in a kernel that does nothing else, and 2.1 to 6.9 times alone. Only with 64 bits, as in `math.mos`,
+- So an exact function takes 1.1 to 1.8 times as long in a kernel that does nothing else, and 2.1 to 6.9 times alone. Only with 64 bits, as in `math.mos`,
   it would be 14 billion sines, 19 billion exponentials and 9 billion powers a second.
 - Not sure with 32 bits, and computed again with 64: 0.10 % of the sines, 0.02 % of the exponentials, 0.10 to 1.0 % of the powers, and 5.4 % where exponents are
-  whole or half numbers up to 40, because those results are often exact.
+  whole or half numbers up to 40, because those results are often exact. The card computes 32 items together, and all wait for one that isn't sure. If that cost
+  nothing, the sine would reach 419, the exponential 593 and the powers 224 and 241 alone.
+- An exact root takes 1.8 times as long alone as `-prec-sqrt=false` would, and no longer in a kernel that reads and writes lists.
 - The card's own functions against what we wrote before: `asin`, `acos` and `atan` are 9 to 11 times as fast, `cbrt` 5, `atan2` 2.3, `hypot` 1.7, and those that
   only lost the checks around them 1.1 to 2.2 times.
 
@@ -97,10 +100,14 @@ On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux:
 
 | What | What came out |
 | --- | --- |
-| `cargo test -p mosaic_shader`, 09:49 UTC | Passes with NVRTC and `nvcc`, except for a test that was wrong itself. What came later hasn't been built yet |
-| `MOSAIC_CASES=20000 MOSAIC_SEED=77 cargo test -p mosaic_shader --test cuda functions_do` | Passes: 3,040,000 runs with each compiler |
-| `MOSAIC_NVCC=/none MOSAIC_SEED=9000 MOSAIC_SEEDS=60 MOSAIC_CASES=400 cargo test -p mosaic_shader --test cuda random` | Passes: 1,440,000 runs |
+| `MOSAIC_CLANG=…/clang++ cargo test -p mosaic_shader`, 11:28 UTC | Passes, and clippy has nothing to say. With each of the three compilers 67,600 runs with random arguments, and 397,669 at the edges |
+| `MOSAIC_NVRTC=…/libnvrtc.so.13 MOSAIC_NVCC=/none cargo test -p mosaic_shader --test cuda`, and so on | 8 passed with NVRTC 11.7, 12.0, 13.0 and 13.5 |
+| `MOSAIC_ALL=1 cargo test -p mosaic_shader --test cuda functions_of_float32` | Passes: `sin`, `exp` and `pow(1.0 / 2.4)` for all 2³² numbers, and 1.26 billion pairs for `pow` |
+| `MOSAIC_SEED=9000 MOSAIC_SEEDS=60 MOSAIC_CASES=400 cargo test -p mosaic_shader --test cuda random`, and with 20000, 80 and 300 | Passes: 2,880,000 runs of random functions, only with NVRTC |
+| `cargo test -p mosaic_compute` | 33 passed, with OpenGL on the same card |
 | `cargo test -p mosaic_shader --test cuda_functions -- --ignored --nocapture --test-threads 1` | The tables above |
+
+Not tried: other cards, older drivers, Windows, and `nvcc` of other versions.
 
 ## Questions
 None. What I would like somebody to decide is under *For others*.

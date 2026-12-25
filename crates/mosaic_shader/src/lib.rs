@@ -31,7 +31,7 @@
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
 //!   many digits before the point can be anything from -1 to 1.
 //! - With CUDA, though, `float32.sin`, `exp` and `pow` give the same bits as on the processor. They take two to seven times as long as the
-//!   card's, and 1.2 to 1.8 times in a kernel that does nothing else with its lists. An exponent has all of its digits only if it is a constant or
+//!   card's, and up to 1.8 times in a kernel that does nothing else with its lists. An exponent has all of its digits only if it is a constant or
 //!   a `float32`. So a function whose floating-point numbers are all `float32` gives the same with CUDA, and [`is_exact_with_cuda`] finds these.
 //! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
 //!   more than [`MOST_CARD_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it. The processor may go on for an item
