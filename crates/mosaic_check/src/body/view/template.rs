@@ -13,7 +13,7 @@ use super::fit::Fitter;
 use super::sheet::{Styling, alone};
 use crate::checker::Checker;
 use crate::comps::{CodeRole, Sort, ViewSig, ViewTarget};
-use crate::decl::{OtherId, Sig, TypeParams};
+use crate::decl::{Sig, TypeParams};
 use crate::effects::Effect;
 use crate::members::Env;
 use crate::templates::{TemplateId, Used};
@@ -159,8 +159,10 @@ impl<'a> Body<'_, 'a> {
         let args = asked.args.as_deref().unwrap_or(&[]);
         let id = match found {
             Some(Used::Template(id)) => id,
-            Some(Used::Gesture(gesture)) => {
-                self.gesture(gesture, asked);
+            // Those that stand directly at a view are found before.
+            Some(Used::Gesture) => {
+                self.gesture_in_rule(&asked.name);
+                self.unknown_arguments(args);
                 return Styling::default();
             }
             None => {
@@ -282,12 +284,6 @@ impl<'a> Body<'_, 'a> {
                 self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
             }
         }
-    }
-
-    /// Gestures aren't checked yet, so nothing is known of what this one does, and the module counts as checked in part.
-    fn gesture(&mut self, _gesture: OtherId, asked: &'a ast::Use) {
-        self.unknown_arguments(asked.args.as_deref().unwrap_or(&[]));
-        self.c.partial.insert(self.env.module);
     }
 
     /// Whether the code is that of a template.

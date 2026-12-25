@@ -605,13 +605,13 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) -> ViewSig {
         let is_layout = matches!(self.others[id].item.kind, ItemKind::Layout(_));
-        let node = match is_layout {
-            true => NodeKind::Custom,
-            false => NodeKind::Canvas,
+        let (node, wanted) = match is_layout {
+            true => (NodeKind::Custom, "arrange"),
+            false => (NodeKind::Canvas, "paint"),
         };
         let scope = TypeScope::module(module);
         let names = TypeParams::from([]);
-        // `primitives` finds its function when all types are known.
+        // Its function is known after the others, which it can call.
         let nowhere = mosaic_ir::FuncId(u32::MAX);
         let kind = match is_layout {
             true => CompKind::Layout(nowhere),

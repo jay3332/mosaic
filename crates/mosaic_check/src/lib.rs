@@ -33,6 +33,7 @@ mod needed;
 pub mod package;
 mod painters;
 pub mod patterns;
+mod primitives;
 mod project;
 pub mod refine;
 pub mod services;
