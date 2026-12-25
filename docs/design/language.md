@@ -593,7 +593,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 - Pointer events go to the topmost view under the pointer, also when it doesn't listen, and then outward. A `click` is handled by the innermost view with an `on click`.
 - A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.
-- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside.
+- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside. All of that is done before the next key is handed out, so what is typed right after a key that opens a field goes into the field.
 - Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
 - A handler given at a component's call site and one that its root view has both run, the inner one first.
 - A press outside a layer with `on dismiss` closes it and still does what it does there, except that a modal layer takes the whole press. Escape goes to the front layer.

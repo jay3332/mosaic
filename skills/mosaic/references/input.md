@@ -59,7 +59,7 @@ component TaskCard {
 ## Focus
 
 - Tab goes in the order of the source. `focus_group: .vertical` makes a list one stop with arrow keys inside.
-- `autofocus: true` is for the first field of a dialog or a search page.
+- `autofocus: true` is for the first field of a dialog or a search page. What is typed right after the key that opens it goes into it.
 - `focus.to("name")` with `consume focus` moves it to the view with `id: "name"`, such as the first field with a mistake. The `id` stands in the same component: on `VisitCard(id: "visit-3")` where that is used, not on something inside of `VisitCard`. If there is no such view, nothing happens and nothing is said, so try it.
 - Dialogs and sheets take the focus and give it back when they close. For another place then, or for a view that only comes with the same change, wait for the change: `watch visits { focus.to("visit-3") }`.
 - `focusable: true` on a `Section` and `focus.to` bring its beginning into view. That is how a list of contents works. A `Link(href: "#part")` leads nowhere.

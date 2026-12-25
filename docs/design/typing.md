@@ -2,7 +2,7 @@
 
 Typing into views of one's own, and shortcuts of the window. It answers [additions](additions.md) 17, "To be designed" 1 and 3, and there under "What is still missing" the numbers 9, 15 and 18, and of 22 `History<T>` and pasting files. The reports that asked for it are [`ports.md`](../work/local/ports.md) (21, 38), [`ports-2.md`](../work/local/ports-2.md), [`ports-3.md`](../work/local/ports-3.md) and the programs `kilo`, `sqlime`, `sheet`, `seven_guis`, `drawing_board` and `piano_roll`.
 
-**Everything here is designed, and only step 1 is built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
+**Everything here is designed, and only steps 1 and 3 are built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
 
 "Checked" means: the code ran in today's `mosaic check`, with stand-ins for `Key` and `graphemes`, which it doesn't have for constants. "Tried" means: a page that does it by hand ran in Chromium without a window, with composing played through its debugging protocol. Safari, Firefox, a real phone, a real input method and a real screen reader weren't there.
 
@@ -1021,7 +1021,7 @@ While a program is developed, the scene reports with its other problems (`Proble
 | --- | --- | --- | --- |
 | macOS | `NSTextInputClient` | all of it; the rectangle is that of the caret | nothing. Accents by holding a key come only with `selection`; elsewhere the key repeats |
 | iOS | `UITextInput` on a hidden view | all of it, but the rectangles of a selection are empty | `Purpose::Code`: no capital letters, corrections, spelling, curly quotes and dashes |
-| Android | `InputConnection` | commit, compose, delete around, select. A word that is taken in is **deleted first** and then composed | the word stays until the end (below). `Purpose::Code`: `TYPE_TEXT_FLAG_NO_SUGGESTIONS` with `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`, as terminals there do it, so that keyboards send letters one by one |
+| Android | `InputConnection` | commit, compose, delete around, select. A word that is composed again stays until something else is there | `Purpose::Code`: `TYPE_TEXT_FLAG_NO_SUGGESTIONS` with `TYPE_TEXT_VARIATION_VISIBLE_PASSWORD`, as terminals there do it, so that keyboards send letters one by one |
 | Windows | IMM32 | composing, place of the window | later: `WM_IME_REQUEST`, so that a finished word can be converted again and suggestions see the words around |
 | Wayland | `zwp_text_input_v3`, for ibus and fcitx | words around, kind, place, composing, deleting | purpose `terminal` for `Purpose::Code` |
 | X11 | XIM, for ibus and fcitx | composing in place, place of the window | nothing. XIM isn't told the words around |
