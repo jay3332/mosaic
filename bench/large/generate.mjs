@@ -114,6 +114,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const program = design(count)
   write(mosaic(program), join(out, 'mosaic'), ['mosaic', 'src'])
   write(slint(program), join(out, 'slint'), ['slint', 'ui'])
+  // The versions of all libraries are those of the small programs.
+  cpSync(join(here, '../native/apps/slint/Cargo.lock'), join(out, 'slint/Cargo.lock'))
   writeFileSync(join(out, 'plan.json'), `${JSON.stringify(plan(program), null, 2)}\n`)
   console.log(`${count} components: ${program.features.length} features in ${program.areas.length} areas`)
   for (const [name, folder, ending] of [['Mosaic', 'mosaic/src', '.mos'], ['Slint', 'slint/ui', '.slint']]) {
