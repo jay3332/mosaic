@@ -48,16 +48,16 @@ impl Cx<'_> {
         let is_none = self.is_unit(ret) || self.is_never(ret);
         !entry.outs.contains(&true)
             && (0..func.params).all(|p| {
-                self.fits(
-                    library,
-                    func.locals[LocalId(func.captures + p)].ty,
-                    &mut Vec::new(),
+                let ty = func.locals[LocalId(func.captures + p)].ty;
+                self.function_parts(ty).map_or_else(
+                    || self.fits(library, ty, &mut Vec::new()),
+                    |parts| self.fits_callback(library, parts),
                 )
             })
             && (is_none || self.fits(library, ret, &mut Vec::new()))
     }
 
-    fn fits(&self, library: ExternId, ty: TyId, inside: &mut Vec<StructId>) -> bool {
+    pub(super) fn fits(&self, library: ExternId, ty: TyId, inside: &mut Vec<StructId>) -> bool {
         let is_js = !self.is_rust(library);
         match &self.layouts.get(self.layouts.base(ty)).repr {
             Repr::Bool
@@ -143,6 +143,7 @@ impl Cx<'_> {
                 Repr::Struct(id) => {
                     waiting.extend(self.program.structs[*id].fields.iter().map(|f| f.ty))
                 }
+                Repr::Fn { params, .. } => waiting.extend(params),
                 _ => {}
             }
         }
@@ -260,6 +261,16 @@ impl Cx<'_> {
                 parts.iter().for_each(|part| self.signature(out, *part));
                 out.push(')');
             }
+            Repr::Fn { params, ret, .. } => {
+                out.push_str("&(");
+                params.iter().for_each(|param| self.signature(out, *param));
+                out.push(')');
+                if self.result_name(*ret).is_some() {
+                    self.signature(out, *ret);
+                } else {
+                    out.push('v');
+                }
+            }
             Repr::Struct(id) => {
                 out.push('{');
                 for (i, field) in self.program.structs[*id].fields.iter().enumerate() {
@@ -298,7 +309,6 @@ impl Cx<'_> {
         let is_rust = self.is_rust(library);
         let mut needs = Needs::default();
         let ret = self.result_ty(&mut needs, f.ret);
-        let ret_name = self.layouts.name(f.ret).to_owned();
         let name = self.packed_name(library, func);
         let mut params = Vec::new();
         let (mut body, mut after) = (String::new(), String::new());
@@ -321,6 +331,10 @@ impl Cx<'_> {
                         after.push_str("  mos_js_release(closed);\n");
                     }
                 }
+                Repr::Fn { .. } => {
+                    body += &self.pack_callback(&mut needs, func, local.ty, &value, p);
+                    _ = writeln!(after, "  mos_callback_left(callback_{p});");
+                }
                 _ => _ = writeln!(body, "  {};", self.pack_place(&mut needs, local.ty, &value)),
             }
         }
@@ -330,9 +344,35 @@ impl Cx<'_> {
         } else {
             format!("mos_js_call(&{name}, ")
         };
+        let taken = self.take_answer(&mut needs, func, false);
+        let ret_text = if self.result_name(f.ret).is_some() {
+            "  return result;\n"
+        } else {
+            ""
+        };
+        let text = format!(
+            "static {ret}{}({}) {{\n  MOS_UNUSED(at);\n  mos_pack args, *p = &args;\n  mos_pack_start(p);\n{body}  mos_answer answer = {{0}};\n  {call}args.at, args.count, &answer);\n  mos_pack_end(p);\n{after}{taken}  mos_answer_end(&answer);\n{ret_text}}}\n",
+            self.funcs[func],
+            params.join(", ")
+        );
+        out.need_all(self, &needs);
+        self.declare_once(out, library, func);
+        out.push_function(&text);
+        out.use_foreign(library, index);
+    }
+
+    /// The type of `result`, when a function gives something.
+    pub(super) fn result_name(&self, ret: TyId) -> Option<&str> {
+        (!self.is_unit(ret) && !self.is_never(ret)).then(|| self.layouts.name(ret))
+    }
+
+    /// Statements that turn `answer` into `result`, or stop. With `is_later`, a value that is wrong stops only if somebody still waits for it:
+    /// if `op` isn't null.
+    pub(super) fn take_answer(&self, needs: &mut Needs, func: FuncId, is_later: bool) -> String {
+        let f = &self.program.funcs[func];
         let of_result = self.of_result(f.ret);
         let given = of_result.unwrap_or(f.ret);
-        let has_value = !(self.is_unit(given) || self.is_never(given));
+        let has_value = self.result_name(given).is_some();
         let own_name = quoted(f.name.as_str());
         let shown = quoted(&mosaic_ir::print::ty(self.program, given).to_string());
         let take = |needs: &mut Needs, place: &str, indent: &str| {
@@ -341,55 +381,46 @@ impl Cx<'_> {
                 return format!("{indent}(void){answer};\n");
             }
             let get = self.unpack_place(needs, given, place);
+            let stop = format!("mos_stop_result({own_name}, \"a value\", {shown}, at);");
+            let otherwise = if is_later {
+                format!(
+                    "{{\n{indent}  if (op) {stop}\n{indent}  mos_answer_end(&answer);\n{indent}  return;\n{indent}}}"
+                )
+            } else {
+                stop
+            };
             format!(
-                "{indent}mos_unpack given = {answer}, *u = &given;\n{indent}if (!{get}) mos_stop_result({own_name}, \"a value\", {shown}, at);\n"
+                "{indent}mos_unpack given = {answer}, *u = &given;\n{indent}if (!{get}) {otherwise}\n"
             )
         };
-        let mut text = format!(
-            "static {ret}{}({}) {{\n  MOS_UNUSED(at);\n  mos_pack args, *p = &args;\n  mos_pack_start(p);\n{body}  mos_answer answer = {{0}};\n  {call}args.at, args.count, &answer);\n  mos_pack_end(p);\n",
-            self.funcs[func],
-            params.join(", ")
-        );
-        if of_result.is_some() {
-            let Places::Cases(cases) = self.places(f.ret) else {
-                return;
-            };
+        let mut text = String::new();
+        if let Some(name) = self.result_name(f.ret) {
+            _ = writeln!(text, "  {name} result;");
+        }
+        if of_result.is_some()
+            && let Places::Cases(cases) = self.places(f.ret)
+        {
             let place = |case: usize| {
                 cases[case]
                     .1
                     .first()
                     .map(|part| part.place.replace("x->", "result."))
             };
-            let ok = take(&mut needs, &place(0).unwrap_or_default(), "    ");
+            let ok = take(needs, &place(0).unwrap_or_default(), "    ");
             _ = write!(
                 text,
-                "  {ret_name} result;\n  if (answer.state == MOS_FAILED) {{\n    result.tag = {};\n    {} = mos_answer_message(&answer);\n  }} else {{\n    result.tag = {};\n{ok}  }}\n",
+                "  if (answer.state == MOS_FAILED) {{\n    result.tag = {};\n    {} = mos_answer_message(&answer);\n  }} else {{\n    result.tag = {};\n{ok}  }}\n",
                 cases[1].0,
                 place(1).unwrap_or_default(),
                 cases[0].0
             );
         } else {
-            if has_value {
-                _ = writeln!(text, "  {ret_name} result;");
-            }
-            text.push_str(&take(&mut needs, "result", "  "));
+            text.push_str(&take(needs, "result", "  "));
         }
-        _ = write!(
-            text,
-            "  mos_answer_end(&answer);\n{after}{}}}\n",
-            if has_value || of_result.is_some() {
-                "  return result;\n"
-            } else {
-                ""
-            }
-        );
-        out.need_all(self, &needs);
-        self.declare_once(out, library, func);
-        out.push_function(&text);
-        out.use_foreign(library, index);
+        text
     }
 
-    fn declare_once(&self, out: &mut Pieces, library: ExternId, func: FuncId) {
+    pub(super) fn declare_once(&self, out: &mut Pieces, library: ExternId, func: FuncId) {
         if out.declare_foreign(&self.packed_name(library, func)) {
             out.push(&self.declare_packed(library, func));
         }

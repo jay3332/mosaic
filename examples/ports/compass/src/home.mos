@@ -1,0 +1,192 @@
+//! The first screen: who is signed in, and the trips that are booked.
+
+import errands.{errands}
+import itinerary.{itinerary}
+import languages.{texts}
+import models.{BookingSummary, User}
+import pieces.{Loaded, Margins, Page, narrow}
+import places.{go}
+import session.{session}
+import swiping.{SwipeToDelete}
+import trips.{trips}
+
+export component Home {
+  consume errands, itinerary, router, session, texts, toasts, trips
+  async computed user = trips.user()
+  async computed bookings = trips.bookings()
+  /// The numbers of those that are being deleted.
+  state leaving: List<int> = []
+  computed shown: (User, List<BookingSummary>)? =
+    if let person = user.value, let list = bookings.value { (person, list) } else { none }
+
+  func reload() {
+    user.reload()
+    bookings.reload()
+  }
+
+  func delete(id: int) {
+    leaving.push(id)
+    errands.start(async () => {
+      if await trips.delete(id) is .error {
+        leaving.remove_where(i => i == id)
+        toasts.show(texts.error_deleting_booking, tone: .danger)
+      } else {
+        toasts.show(texts.booking_deleted)
+        bookings.reload()
+      }
+    })
+  }
+
+  func logout() {
+    itinerary.clear()
+    session.logout()
+  }
+
+  /// The button for a new trip floats in front of the list, where a thumb is, or else stands at the top.
+  let floats = self.width < narrow
+  Page(
+    floating: Box {
+      if floats { BookButton() }
+    },
+  ) {
+    Margins(widest: 760px, pad_top: space.gutter) {
+      Loaded(
+        shown,
+        failed: user is .failed || bookings is .failed,
+        trouble: texts.error_loading_home,
+        way_out: texts.try_again,
+        on leave => reload(),
+        view: both => {
+          let (person, list) = both
+          Column(width: .fill, gap: space.xl) {
+            Header(person.name, can_book: !floats, on logout => logout())
+            if list.is_empty { EmptyState(title: texts.no_trips, icon: .luggage) }
+            Column(role: .list, gap: space.md) {
+              for booking in list key booking.id {
+                SwipeToDelete(
+                  role: .list_item,
+                  leaving: booking.id in leaving,
+                  on delete => delete(booking.id),
+                ) {
+                  Ticket(booking, on open => go(.booking(booking.id)), on delete => delete(booking.id))
+                }
+              }
+            }
+          }
+        },
+      )
+    }
+  }
+}
+
+component BookButton {
+  consume router, texts
+  Button(use Primary, use Large, icon: .map_pin_plus, on click => go(.search)) { texts.book_new_trip }
+}
+
+component Header {
+  property name: string
+  /// Shows the button for a new trip.
+  property can_book: bool
+  event logout()
+  consume texts
+
+  Column(width: .fill, gap: space.lg) {
+    Row(gap: space.md) {
+      Avatar(name: name, diameter: 48px)
+      Spacer()
+      if can_book { BookButton() }
+      IconButton(icon: .log_out, label: texts.logout, size: control.large, on click => logout())
+    }
+    Title(texts.name_trips(name))
+  }
+}
+
+/// The name of the screen in two colors. A text can only have one, so the colors lie in front of it and show where it is dark, or where
+/// it is light on a dark background.
+component Title {
+  property text: string
+  // Without `.hug` the box would be as high as the page, because what lies in front fills it
+  Box(width: .hug, height: .hug, align_self: .start) {
+    Heading(text, level: 1, font: font.title)
+    Box(
+      width: .fill,
+      height: .fill,
+      hidden: true,
+      background: gradient([color.title_from, color.title_to], angle: 90deg),
+      blend: if look.dark { .darken } else { .lighten },
+    )
+  }
+}
+
+/// One booked trip.
+component Ticket {
+  property booking: BookingSummary
+  event open()
+  event delete()
+  consume texts
+  state asking = false
+
+  Row(
+    gap: space.xs,
+    pad_end: space.md,
+    background: color.surface_raised,
+    border: color.line,
+    radius: radius.xl,
+  ) {
+    Row(
+      role: .button,
+      label: "${booking.name}, ${texts.date_range(booking.dates)}",
+      fill: true,
+      gap: space.lg,
+      pad: space.md,
+      radius: radius.xl,
+      cursor: .pointer,
+      animate: motion.quick,
+      when hovered { set background = color.hover },
+      on click => open(),
+      on key(k) {
+        if !k.is(.delete) { return false }
+        asking = true
+        return true
+      },
+    ) {
+      Column(
+        size: 60px,
+        align: .center,
+        justify: .center,
+        radius: radius.lg,
+        background: gradient([color.title_from, color.title_to], angle: 150deg),
+        color: color.on_title_from,
+      ) {
+        Text("${booking.dates.start.day}", font: font.heading.with(size: 22px, line: 24px))
+        Text(texts.short_months[booking.dates.start.month - 1], font: font.above)
+      }
+      Column(fill: true, min_width: 0px, gap: space.xxs) {
+        Text(booking.name, font: font.heading, max_lines: 2, overflow: .ellipsis, min_width: 0px)
+        Text(texts.date_range(booking.dates), font: font.small, color: color.text_muted)
+      }
+    }
+    IconButton(icon: .trash, label: texts.delete, on click => asking = true)
+    if asking {
+      Dialog(
+        title: texts.delete_question(booking.name),
+        cancel: texts.cancel,
+        actions: Button(
+          use Danger,
+          on click {
+            asking = false
+            delete()
+          },
+        ) { texts.delete },
+        on close => asking = false,
+      ) { texts.date_range(booking.dates) }
+    }
+  }
+
+  spec {
+    // However long the name of a place is
+    given self.width in 280px..760px
+    assert forall c in self.controls { c.left >= self.left && c.right <= self.right }
+  }
+}

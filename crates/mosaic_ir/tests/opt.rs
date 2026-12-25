@@ -1090,3 +1090,84 @@ fn nothing_of_a_node_is_lost() {
     let after = run(b.finish(), &release());
     assert_eq!(attrs(&after, CompId::new(0)).len(), 2);
 }
+
+#[test]
+fn a_block_whose_names_nothing_sets_is_empty() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let count = b.state(page, "count", int(1));
+    let grow = b.method(page, ROOT, "grow", &[], T::VOID, |_| {
+        steps(vec![assign_cell(count, int(9))])
+    });
+    b.program.funcs[grow].is_async = true;
+    b.program.comps[page].mounts.push(grow);
+    let shown = b.block(page, ROOT);
+    let n = b.block_cell(page, shown, "n", T::INT, CellKind::Item);
+    let text = |id| {
+        let text = convert(Conversion::ToString, cell(id, T::INT), T::STR);
+        View::Node(Box::new(text_node(Code::constant(text))))
+    };
+    b.view(page, shown, text(n));
+    // The sum may be too large, so it stays. But nothing sets `n` after it.
+    let maybe = b.optional(T::INT);
+    let names = Pattern::Some(Box::new(Pattern::Bind(PatternVar::Cell(n))));
+    let never = make(
+        ExprKind::Is(Box::new(make(ExprKind::None, maybe)), Box::new(names)),
+        T::BOOL,
+    );
+    let two = eq(add(cell(count, T::INT), cell(count, T::INT)), int(2));
+    let branch = View::If {
+        cond: Code::constant(make(ExprKind::And(Box::new(two), Box::new(never)), T::BOOL)),
+        then: shown,
+        or_else: None,
+        span: Span::default(),
+    };
+    let root = column(vec![branch, text(count)]);
+    b.view(page, ROOT, View::Node(Box::new(root)));
+    let after = run(b.finish(), &release());
+    assert_eq!(
+        print::component(&after, CompId(0)),
+        r#"component Page export {
+  state @count: int = 1
+  mount grow#0
+  block 0() {
+    Column {
+      if ((@count + @count) == 2) && false deps {@count} => block 1
+      Text {
+        text = text(@count) deps {@count}
+      }
+    }
+  }
+  block 1 in 0() {}
+}
+"#
+    );
+}
+
+#[test]
+fn steps_before_a_test_with_names_stay_there() {
+    let mut b = Builder::new();
+    let maybe = b.optional(T::INT);
+    let params: &[(&str, TyId)] = &[("a", T::INT), ("x", maybe)];
+    b.func("f", params, T::INT, |f| {
+        let n = f.name("n", T::INT);
+        let is = make(
+            ExprKind::Is(
+                Box::new(f.param(1)),
+                Box::new(Pattern::Some(Box::new(bound(n)))),
+            ),
+            T::BOOL,
+        );
+        let and = |a, b| make(ExprKind::And(Box::new(a), Box::new(b)), T::BOOL);
+        let may_stop = discard(binary(BinaryOp::Div, int(1), f.param(0)));
+        let inner = and(block(vec![may_stop], lt(f.param(0), int(9))), is);
+        if_else(and(lt(int(-9), f.param(0)), inner), f.get(n), int(0))
+    });
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "f"),
+        "if (-9 < a) && ({
+  1 / a
+  a < 9
+} && (x is some(n))) then n else 0"
+    );
+}

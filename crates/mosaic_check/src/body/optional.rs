@@ -10,6 +10,29 @@ use mosaic_syntax::ast;
 use super::{Body, Ret, Want};
 
 impl<'a> Body<'_, 'a> {
+    /// Takes refinements away below `?`, for a value that meets others of the type `joined`: `Short.from(s) == "abc"`. An
+    /// implicit conversion leaves what is inside of a value as it is.
+    pub(super) fn below_optional(&mut self, value: Expr, joined: TyId) -> Expr {
+        let (Ty::Optional(from), Ty::Optional(to)) = (self.c.kind(value.ty), self.c.kind(joined))
+        else {
+            return value;
+        };
+        let (from, to) = (*from, *to);
+        if from == to || self.c.has_error(from) || self.c.has_error(to) {
+            return value;
+        }
+        let span = value.span;
+        let local = self.temporary(from, span);
+        let inner = Expr::new(ExprKind::Local(local), from, span);
+        let inner = self.below_optional(inner, to);
+        let Ok(inner) = self.try_convert(inner, to) else {
+            return value;
+        };
+        let some = Expr::new(ExprKind::Some(Box::new(inner)), joined, span);
+        let none = Expr::new(ExprKind::None, joined, span);
+        choose(value, local, some, none, joined, span)
+    }
+
     /// A chain of `.`, `( )` and `[ ]`. What follows a `?.` in it is only evaluated if there is a value.
     pub(super) fn chain(&mut self, e: &'a ast::Expr, want: Want) -> Expr {
         let Some((part, object, name)) = self.first_optional(e) else {
@@ -47,7 +70,36 @@ impl<'a> Body<'_, 'a> {
         self.chain.pop();
         let after = self.flow.fork();
         self.flow.join(before.clone(), &[before, after]);
+        if self.skipping.0 != e.span {
+            self.skipping = (e.span, Vec::new());
+        }
+        self.skipping.1.push(object.span.end);
         self.if_present(found, local, rest, e, task_ok)
+    }
+
+    /// `(a?).b` for a chain `a?.b` that was checked last, if a `?` there can return `none`.
+    pub(super) fn leaving_instead(&mut self, chain: Span) -> Option<String> {
+        if self.skipping.0 != chain || self.frame().in_defer {
+            return None;
+        }
+        let returns_none = match self.frame().ret {
+            Ret::Known(ret) => matches!(self.c.kind(self.c.underlying(ret)), Ty::Optional(_)),
+            Ret::Open(_) => true,
+            Ret::Nothing => false,
+        };
+        let mut text = self.c.text(chain).to_owned();
+        if !returns_none || text.contains('\n') {
+            return None;
+        }
+        // From the back, so that the places before stay where they are.
+        let mut ends = self.skipping.1.clone();
+        ends.sort_unstable_by(|a, b| b.cmp(a));
+        for end in &ends {
+            let at = (end - chain.start) as usize;
+            text.replace_range(at..text[at..].find('?')? + at + 1, "?)");
+        }
+        text.insert_str(0, &"(".repeat(ends.len()));
+        Some(text)
     }
 
     /// `none` if `found` is, and otherwise `rest`, in which `local` is the value.
@@ -242,9 +294,9 @@ impl<'a> Body<'_, 'a> {
             return left;
         };
         let before = self.flow.fork();
-        // An optional has a place for `none` itself.
-        let has_none = matches!(self.c.kind(inner), Ty::Optional(_));
-        let first = if super::expr::can_be_none(b) && !has_none {
+        // With a value that is optional itself, `none` can be one.
+        let is_double = matches!(self.c.kind(inner), Ty::Optional(_));
+        let first = if super::expr::can_be_none(b) && !is_double {
             left.ty
         } else {
             inner

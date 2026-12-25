@@ -426,7 +426,15 @@ In words: a lambda fits a function type if its body gives the result type when t
 Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.
 
 #error-rule("lambda.captured")[The body of a lambda assigns to a `var` or to `self` from outside, or calls a mutating function on it.]
-#error-rule("lambda.stale", severity: "warning")[A lambda mentions a `var` from outside, an assignment to it stands later in the text, and the lambda is kept. It isn't kept if it is called right where it stands, or is an argument of a call that isn't started as a task, whose function only calls it or gives it to other calls that don't keep it. A lambda with a name, one that is a part of a value or a result, and one in a view are always kept.]
+#error-rule("lambda.stale", severity: "warning")[A lambda that isn't used at once mentions a `var` from outside, and an assignment to it stands later in the text.]
+
+A lambda is _used at once_ if it is an argument of a call, and all of these hold. Every other lambda can be kept.
+
+- The parameter is declared with a function type, before type arguments are put in.
+- The function that is called is pure (#sec("statements-purity")). If it is `async`, `await` stands before the call.
+- Nothing that is left after the call can hold the lambda: neither the result type nor, for a `mutating` function, the type of the value that it is called on contains a function type or `View`.
+
+So the code of the function doesn't matter, only its head. `sizes.map(n => n * group.count)` uses its lambda at once. `jobs.push(() => n)`, `toasts.show("Gone", run: () => add(n))` and `let f = () => n` can keep it.
 
 #example[
 ```mosaic
@@ -587,7 +595,7 @@ A string with interpolations is evaluated from left to right. Each `$name` and `
   table.header[Type][Text],
   [integers], [the digits, with `-` in front of negative ones],
   [`float`], [as below],
-  [`float32`], [that of the `float` with the same value: `0.1` becomes `0.10000000149011612`],
+  [`float32`], [as below, but with the digits for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float32`: `0.1`],
   [`px` `fr` `deg`], [the number as for `float`, then the unit: `16px`],
   [`Duration`], [the number of milliseconds as for `float`, then `ms`: `1500ms`],
   [`Ratio`], [as below, then `%`],

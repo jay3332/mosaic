@@ -31,7 +31,8 @@
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
 //!   many digits before the point can be anything from -1 to 1.
 //! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
-//!   more than [`MOST_KERNEL_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it.
+//!   more than [`MOST_CARD_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it. The processor may go on for an item
+//!   until [`MOST_KERNEL_ROUNDS`].
 #![forbid(unsafe_code)]
 
 mod dialect;
@@ -54,6 +55,10 @@ pub const MOST_ROUNDS: u32 = 65_536;
 /// The same for an item of a [`Kernel`], which may go through a long list.
 pub const MOST_KERNEL_ROUNDS: u32 = 16_777_216;
 
+/// How many of these a graphics card does. An item can't be cut into pieces, and while it runs, the screen stands still. So the processor
+/// has to compute a kernel for which a card says [`Stop::TooLong`].
+pub const MOST_CARD_ROUNDS: u32 = 1_048_576;
+
 /// Why a run stopped. The number is what `run.stop` has in its last three bits.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
 #[repr(u32)]
@@ -70,7 +75,7 @@ pub enum Stop {
     ListIndex = 5,
     /// `panic`
     Panic = 6,
-    /// More than [`MOST_ROUNDS`] or [`MOST_KERNEL_ROUNDS`]. The only reason that the processor doesn't have.
+    /// More than [`MOST_ROUNDS`] or [`MOST_CARD_ROUNDS`]. The only reason that the processor doesn't have.
     TooLong = 7,
 }
 

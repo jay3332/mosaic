@@ -59,6 +59,18 @@ export const intFrom = a => (a | 0) === a ? a | 0 : undefined;
 export const compare = (a, b) => a < b ? -1 : a > b ? 1 : a === b ? 0 : NaN;
 
 // Text. `float` and integers print as `'' + a`, dimensions with their unit behind it; a ratio needs `percent`.
+/** A `float32`: the fewest digits that read back as the same one, by the same rules as in `mosaic_ir`. */
+export const float32Text = a => {
+  const size = Math.abs(a);
+  for (let digits = 0; size && size < Infinity && digits < 9; digits++) {
+    const [text, power] = size.toExponential(digits).split('e'), exact = size.toExponential(digits + 1).split('e')[0];
+    let number = +text.replace('.', '');
+    // Of two that are as near, the even one.
+    if (number % 2 && exact.endsWith('5') && +(exact + 'e' + power) === size) number--;
+    for (let near of [number, number + 1]) if (Math.fround(near = +(near + 'e' + (power - digits))) === size) return '' + (a < 0 ? -near : near);
+  }
+  return '' + a;
+};
 export const percent = a => a * 0 === 0 && a ? movePoint(String(a)) + '%' : a + 0 + '%';
 /** Multiplies the decimal number in a text by 100 without rounding. */
 export const movePoint = text => {
@@ -89,4 +101,4 @@ export const parseInteger = (text, least, greatest) => {
   return text >= least && text <= greatest ? text : undefined;
 };
 export const parseInt32 = text => /^[+-]?\d+$/.test(text) ? intFrom(+text) : undefined;
-export const parseFloat64 = text => /^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(text) ? +text : undefined;
+export const parseFloat64 = text => /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text) ? +text : undefined;

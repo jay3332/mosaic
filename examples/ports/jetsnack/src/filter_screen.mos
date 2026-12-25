@@ -1,0 +1,106 @@
+// Translated from Jetsnack, `ui/home/FilterScreen.kt`, and changed.
+// Copyright 2021 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! All filters, in front of the feed.
+
+import controls.{Round}
+import filter_bar.{FilterChip, filters_name}
+import filters.{FilterGroup, Sorting, category, lifestyle, price}
+
+/// The order and the calories begin anew whenever it opens, and the filters stay.
+export component FilterScreen {
+  event close()
+  state sorting: Sorting = .favorite
+  state most_calories = 0.0
+
+  Layer(
+    role: .dialog,
+    label: "Filters",
+    anchor: .window,
+    modal: true,
+    scrim: color.scrim,
+    gap: space.lg,
+    width: 400px,
+    enter: .fade,
+    exit: .fade,
+    on dismiss => close(),
+  ) {
+    Scroll(
+      max_height: 450px,
+      radius: radius.card,
+      background: color.surface_raised,
+      shadow: shadow.lg,
+      shared: filters_name,
+    ) {
+      Column(pad_x: space.xl, pad_y: space.lg) {
+        Box(min_height: 48px, pad_bottom: space.md, align: .center) {
+          Heading("Filters", level: 1, font: font.heading)
+          // The cross and the word stand in line with what is below them, and not the edges of the buttons
+          IconButton(
+            use Round,
+            icon: .x,
+            label: "Close",
+            color: color.text,
+            align_self: .start,
+            offset_x: -15px,
+            on click => close(),
+          )
+          Button(
+            use Quiet,
+            disabled: sorting is .favorite,
+            align_self: .end,
+            offset_x: space.lg,
+            on click => sorting = .favorite,
+          ) { "Reset" }
+        }
+        FilterTitle("Sort")
+        Column(pad_bottom: space.xl, role: .radio_group, label: "Sort", focus_group: .vertical) {
+          for choice in Sorting.cases key choice {
+            Row(
+              role: .radio,
+              checked: choice == sorting,
+              pad_top: raw 14px,
+              gap: raw 10px,
+              cursor: .pointer,
+              on click => sorting = choice,
+            ) {
+              Icon(choice.icon, size: 24px)
+              Text(choice.text, font: font.name, fill: true)
+              if choice == sorting {
+                Icon(.check, size: 24px, color: color.brand, enter: .grow, exit: .grow)
+              }
+            }
+          }
+        }
+        ChipSection(price)
+        ChipSection(category)
+        FilterTitle("Max Calories")
+        Slider(
+          label: "per serving",
+          low: 0.0,
+          high: 300.0,
+          step: 50.0,
+          value: bind most_calories,
+          pad_bottom: space.lg,
+        )
+        ChipSection(lifestyle)
+      }
+    }
+  }
+}
+
+component ChipSection {
+  property group: FilterGroup
+
+  Column {
+    FilterTitle(group.name)
+    Flow(pad_top: space.md, pad_bottom: space.lg, pad_x: space.xs, gap: space.sm) {
+      for choice in group.choices key choice { FilterChip(group: group, choice: choice) }
+    }
+  }
+}
+
+component FilterTitle {
+  property text: string
+  Heading(text, color: color.brand, pad_bottom: space.sm)
+}

@@ -132,6 +132,8 @@ def record(c):
         emoji_pres[c],
         ignorable[c],
         gc[c] in ("Mn", "Me", "Mc"),
+        gc[c] == "Ps",
+        gc[c] == "Pe",
     ]
     # An unassigned code point matters only when it is reserved for a pictograph (LB30b).
     flags[4] = flags[4] and flags[0]

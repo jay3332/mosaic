@@ -9,7 +9,7 @@ use crate::effects::{Effect, EffectKind, does_what};
 use crate::hash::Map;
 
 /// How much work computing one constant can be, in about as many expressions.
-const STEPS: u64 = 5_000_000;
+pub(crate) const STEPS: u64 = 5_000_000;
 
 /// A constant value for a refinement type, whose condition couldn't be proved.
 pub(crate) struct PendingProof {
@@ -51,6 +51,7 @@ impl<'a> Checker<'a> {
         }
         self.circles();
         self.evaluate();
+        self.count_samples();
     }
 
     /// Whether something isn't allowed in constants although it is no effect.
@@ -75,7 +76,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    fn constant_effects(&mut self, effects: &[Effect], of: &str) {
+    pub fn constant_effects(&mut self, effects: &[Effect], of: &str) {
         let bad = effects
             .iter()
             .find(|e| self.has_effect(e) || self.prints_or_reads(e));
@@ -157,7 +158,7 @@ impl<'a> Checker<'a> {
             return;
         }
         seen.push(ty);
-        let parts: Vec<TyId> = match self.kind(ty).clone() {
+        match *self.kind(ty) {
             Ty::View => {
                 *bad = Some(ty);
                 return;
@@ -168,25 +169,9 @@ impl<'a> Checker<'a> {
                 }
                 return;
             }
-            Ty::Struct(id, args) => {
-                let fields = self.program.structs[id].fields.iter();
-                let parts: Vec<TyId> = fields.map(|f| f.ty).collect();
-                self.subst_all(&parts, &args, None)
-            }
-            Ty::Enum(id, args) => {
-                let cases = self.program.enums[id].cases.iter();
-                let parts = cases.flat_map(|c| c.payload.iter().map(|(_, ty)| *ty));
-                let parts: Vec<TyId> = parts.collect();
-                self.subst_all(&parts, &args, None)
-            }
-            Ty::Refined(id) => vec![self.program.refined[id].base],
-            other => {
-                let mut parts = Vec::new();
-                crate::checker::each_part(&other, &mut |p| parts.push(p));
-                parts
-            }
-        };
-        for part in parts {
+            _ => {}
+        }
+        for part in self.parts_of(ty) {
             self.has_view_or_action(part, seen, bad);
         }
     }
@@ -349,7 +334,7 @@ impl<'a> Checker<'a> {
     }
 
     /// A constant that can't be computed. `places` lead from where it stops to the constant.
-    fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
+    pub fn stops(&self, name: Symbol, value: Span, places: &[Span], why: &Why) -> Diagnostic {
         let inside =
             |s: &&Span| s.file == value.file && value.start <= s.start && s.end <= value.end;
         let at = places.iter().find(inside).copied().unwrap_or(value);

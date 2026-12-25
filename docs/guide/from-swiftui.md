@@ -84,7 +84,7 @@ export component BookList {
 
 ## What works differently
 
-**The order of modifiers doesn't matter, because there are none.** `.padding().background()` and `.background().padding()` look different in SwiftUI. In Mosaic both are arguments of one view, and mean what they mean in CSS: the background is behind the padding. If you want space outside of the background, that is `margin`, or the `gap` of what is around it.
+**The order of modifiers doesn't matter, because there are none.** `.padding().background()` and `.background().padding()` look different in SwiftUI. In Mosaic both are arguments of one view, and mean what they mean in CSS: the background is behind the padding. A view has no space outside of its background: that is the `gap` of what is around it.
 
 **Views share space by one rule.** In SwiftUI, parents propose sizes and children answer. In Mosaic, rows and columns work like flexbox: each view says how large it wants to be, `fill: true` takes what is left, and what is too much is shared. You never need a `GeometryReader` to find out what goes on.
 
@@ -98,4 +98,4 @@ export component BookList {
 
 ---
 
-[Contents](README.md) · [From React](from-react.md)
+[Contents](README.md) · [From React](from-react.md) · [From Flutter and Jetpack Compose](from-flutter-and-compose.md) · [From Vue and Svelte](from-vue-and-svelte.md)

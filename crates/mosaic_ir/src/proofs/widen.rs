@@ -90,7 +90,12 @@ impl Widen<'_> {
         let Some((h, before)) = from.and_then(|h| Some((h, old?.phis.get(h)?))) else {
             self.is_stable = false;
             let (mut lo, mut hi) = m.range();
-            let grew = m.grew();
+            // What takes steps goes on with that. Anything else can already be all there is.
+            let grew = if m.is_step() {
+                m.grew()
+            } else {
+                (false, false)
+            };
             if grew.0 {
                 lo = jump_down(lo, self.round);
             }

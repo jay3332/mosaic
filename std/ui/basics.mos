@@ -238,7 +238,7 @@ export component Progress {
     value_now: value * 100.0,
     value_min: 0.0,
     value_max: 100.0,
-    value_text: "${(value * 100.0).round()}%",
+    value_text: value.text(digits: 0),
   ) {
     Box(
       align_self: .start,

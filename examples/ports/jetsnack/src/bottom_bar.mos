@@ -1,0 +1,75 @@
+// Translated from Jetsnack, `ui/home/Home.kt`, and changed.
+// Copyright 2020-2025 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! The bar at the bottom, with a ring that goes to the section that is chosen.
+
+import places.{Section}
+
+export const bar_height = 56px
+
+export component BottomBar {
+  property section: Section
+  event pick(section: Section)
+
+  Box(
+    align_self: .bottom,
+    width: .fill,
+    height: bar_height,
+    background: color.brand,
+    enter: Transition(opacity: 0%, offset_y: bar_height, motion: motion.settle),
+    exit: Transition(opacity: 0%, offset_y: bar_height, motion: motion.settle),
+  ) {
+    // The chosen tab has two parts of the width and the others one. The ring takes the same parts, so both move alike.
+    // The space around it is in a second box, because a `pad` of the first one would be added to its parts.
+    Row(size: 100%, hidden: true) {
+      Box(width: 1fr * section.index, animate: motion.settle)
+      Box(width: 2fr, height: .fill) {
+        Box(size: 100%, pad: space.sm) {
+          Box(size: 100%, radius: radius.full, border: Border(color.on_brand, 2px))
+        }
+      }
+      Box(width: 1fr * (Section.cases.count - 1 - section.index), animate: motion.settle)
+    }
+    Row(role: .tab_list, label: "Sections", size: 100%, focus_group: .horizontal) {
+      for item in Section.cases key item {
+        SectionTab(section: item, chosen: item == section, on click => pick(item))
+      }
+    }
+  }
+}
+
+component SectionTab {
+  property section: Section
+  property chosen: bool
+  event click()
+
+  Row(
+    role: .tab,
+    label: section.title,
+    selected: chosen,
+    width: if chosen { 2fr } else { 1fr },
+    height: .fill,
+    justify: .center,
+    clip: true,
+    // A ring would stand on the page behind the bar
+    focus_ring: .clear,
+    when focus_visible { set background = color.on_brand.faded(25%) },
+    color: if chosen { color.on_brand } else { color.on_brand_quiet },
+    cursor: .pointer,
+    animate: motion.settle,
+    on click => click(),
+  ) {
+    Icon(section.icon, size: 24px)
+    if chosen {
+      Text(
+        section.title.upper(),
+        font: font.button,
+        max_lines: 1,
+        pad_start: space.xs,
+        transform_origin: .start,
+        enter: Transition(opacity: 0%, scale: 0.6, collapse: true, motion: motion.settle),
+        exit: Transition(opacity: 0%, scale: 0.6, collapse: true, motion: motion.settle),
+      )
+    }
+  }
+}

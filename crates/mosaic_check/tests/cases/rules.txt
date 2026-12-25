@@ -1,0 +1,104 @@
+Rules that never do anything: `when` and `set` in calls and in templates.
+
+## rules that all can have an effect
+template Calm for Button {
+  set opacity = 90%
+  set pad = space.md
+  set pad_x = space.lg
+  when hovered { set opacity = 80% }
+  when hovered && focused { set opacity = 100% }
+  when window.width < 600px { set pad = space.sm }
+  when window.width < 400px { set pad = space.xs }
+}
+
+component Bar {
+  state open: bool = false
+  property count: int
+
+  Column {
+    Button("One", use Calm, opacity: 50%, when open { set opacity = 60% }, on click => open = !open)
+    Text("Two", when open { set opacity = 60% }, when !open { set opacity = 70% })
+    Text("Three", when count > 2 { set opacity = 60% }, when count > 3 { set opacity = 70% })
+  }
+}
+
+## a condition that can't hold
+component Bar {
+  state open: bool = false
+
+  Column(gap: space.md, on click => open = !open) {
+    Text("One", when open && !open { set opacity = 60% })
+    Text("Two", when hovered && !hovered { set opacity = 60% })
+    Text("Three", when window.width < 400px && window.width >= 600px { set opacity = 60% })
+    Text("Four", when 1 > 2 { set opacity = 60% })
+  }
+}
+>> warning style.never 6:22 `hovered && !hovered`: this rule can never apply, because its condition can't hold
+>> warning style.never 7:24 `window.width < 400px && window.width >= 600px`: this rule can never apply, because its condition can't hold
+>> warning style.never 8:23 `1 > 2`: this rule can never apply, because its condition can't hold
+
+## a condition that can't hold inside another one
+template Calm for Column {
+  when self.width < 600px {
+    set gap = space.sm
+    when self.width >= 900px { set gap = space.lg }
+  }
+}
+>> warning style.never 4:10 `self.width >= 900px`: this rule can never apply, because its condition can't hold
+>>   2:8 `self.width < 600px`: this has to hold too
+
+## a rule before one that holds whenever it does
+template Calm for Button {
+  when hovered && focused { set opacity = 100% }
+  when hovered { set opacity = 80% }
+}
+
+component Bar {
+  Text(
+    "Hi",
+    when window.width < 400px { set color = color.text_muted  set opacity = 60% },
+    when window.width < 600px { set opacity = 80% },
+  )
+}
+>> warning style.overridden 2:33 `opacity`: this never has an effect: `opacity` is always set again
+>>   3:22 `opacity`: this holds whenever the other one does, and wins
+>>   note: of two rules that hold, the later one wins, so the more special one goes last
+>> warning style.overridden 9:67 `opacity`: this never has an effect: `opacity` is always set again
+>>   10:37 `opacity`: this holds whenever the other one does, and wins
+>>   note: of two rules that hold, the later one wins, so the more special one goes last
+
+## the same property twice
+template Calm for Button {
+  set opacity = 90%
+  set radius = radius.sm
+  set opacity = 80%
+}
+>> warning style.overridden 2:7 `opacity`: this never has an effect: `opacity` is always set again
+>>   4:7 `opacity`: this comes later
+>>   fix (likely): leave it out: 1:27 `…` -> ``
+
+## all of a property is set again
+template Calm for Button {
+  set pad = space.sm
+  set pad_x = space.md
+  set pad_y = space.lg
+}
+>> warning style.overridden 2:7 `pad`: this never has an effect: `pad` is always set again
+>>   4:7 `pad_y`: this is more specific
+>>   fix (likely): leave it out: 1:27 `…` -> ``
+
+## a property of the component twice
+component Badge {
+  property level: int = 1
+
+  Text("${level}")
+}
+
+template Loud for Badge {
+  set level = 2
+  when self.width < 300px { set level = 3 }
+  when self.width < 500px { set level = 4 }
+}
+>> warning style.overridden 9:33 `level`: this never has an effect: `level` is always set again
+>>   10:33 `level`: this holds whenever the other one does, and wins
+>>   note: of two rules that hold, the later one wins, so the more special one goes last

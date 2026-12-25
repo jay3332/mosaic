@@ -1,0 +1,40 @@
+//! From light to the numbers in a picture: `color.h`.
+
+import interval.{Interval}
+
+/// What a screen is given, so that half of the light looks like half.
+func linear_to_gamma(linear: float) -> float = if linear > 0.0 { linear.sqrt() } else { 0.0 }
+
+const intensity: Interval = Interval(0.0, 0.999)
+
+/// An amount of light as a step from 0 to 255.
+export func to_byte(linear: float) -> uint8 =
+  uint8.clamped((256.0 * intensity.clamp(linear_to_gamma(linear))).truncate())
+
+test "linear_to_gamma is a square root, and 0 below 0" {
+  expect linear_to_gamma(0.25) == 0.5
+  expect linear_to_gamma(0.0) == 0.0
+  expect linear_to_gamma(-4.0) == 0.0
+}
+
+test "write_color makes steps from 0 to 255" {
+  let steps = [(0.0, 0), (0.01, 25), (0.1, 80), (0.25, 128), (0.5, 181), (0.998, 255), (1.0, 255)]
+  for (light, step) in steps { expect to_byte(light) == uint8.clamped(step) }
+}
+
+test "light that can't be shown is black or white" {
+  expect to_byte(-1.0) == 0
+  expect to_byte(2.0) == 255
+  expect to_byte(float.infinity) == 255
+  // The original has no test for a number that is none, and gets 0 as well.
+  expect to_byte(0.0 / 0.0) == 0
+}
+
+test "every step has its light" {
+  // The least light of a step is its square.
+  for step in 1..255 {
+    let light = float(step * step) / 65536.0
+    expect int(to_byte(light)) == step
+    expect int(to_byte(light - 1e-12)) == step - 1
+  }
+}

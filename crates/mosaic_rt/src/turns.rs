@@ -214,6 +214,7 @@ pub(crate) fn arrivals() {
     for arrival in ops::arrivals() {
         match arrival {
             Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
+            Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
             Arrival::Drop(position, files, text) => {

@@ -15,6 +15,8 @@ use crate::comps::{Change, InstanceKind};
 use crate::effects::EffectKind;
 use crate::kept::PendingStale;
 
+const OF_SERVICE: &str = "a value of a service, which only the service changes";
+
 /// What a place is needed for.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Use {
@@ -76,6 +78,7 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         };
         let outer = std::mem::replace(&mut self.growing, growing);
+        let ast_value = value;
         let value = match op {
             None => {
                 let Some(ty) = place.as_ref().map(|p| p.ty) else {
@@ -111,6 +114,7 @@ impl<'a> Body<'_, 'a> {
         };
         self.wrote(&place, target.span);
         self.assigned_part(&place, &read, &value);
+        self.held_over_wait(&place, target, op, ast_value, &value, span);
         let kind = match value.kind {
             ExprKind::Binary(op, _, right) if how == Use::Change && is_number => {
                 StmtKind::AssignOp(op, place, *right)
@@ -356,6 +360,12 @@ impl<'a> Body<'_, 'a> {
                 }
                 None
             }
+            ExprKind::Field(of, _)
+                if matches!(self.c.program.types.get(of.ty), Ty::Service(..)) =>
+            {
+                self.not_a_place(whole, how, OF_SERVICE);
+                None
+            }
             ExprKind::Field(of, i) => {
                 path.push(PlaceStep::Field(i));
                 self.steps_to(*of, whole, how, false, path, ty)
@@ -399,11 +409,7 @@ impl<'a> Body<'_, 'a> {
                 None
             }
             ExprKind::ServiceCell(..) => {
-                self.not_a_place(
-                    whole,
-                    how,
-                    "a value of a service, which only the service changes",
-                );
+                self.not_a_place(whole, how, OF_SERVICE);
                 None
             }
             ExprKind::Error => None,
@@ -428,11 +434,38 @@ impl<'a> Body<'_, 'a> {
                 self.not_a_place(whole, how, "a function");
                 None
             }
+            ExprKind::Tuple(_) if how == Use::Assign && self.c.text(span).starts_with('(') => {
+                self.several_places(span);
+                None
+            }
             _ => {
                 self.not_a_place(whole, how, "the result of an expression");
                 None
             }
         }
+    }
+
+    /// `(x, y) = (y, x)`
+    fn several_places(&mut self, span: Span) {
+        let text = self.c.text(span);
+        let inner = text.trim_start_matches('(').trim_end_matches(')');
+        let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+        let is_simple = |part: &&str| !part.is_empty() && !part.contains(['(', '\n', '"']);
+        let (x, y) = match parts[..] {
+            [x, y] if [x, y].iter().all(is_simple) => (x, y),
+            _ => ("x", "y"),
+        };
+        self.report(
+            Diagnostic::error(
+                "assign.target",
+                span,
+                "only one place can be assigned at a time, so assign one after the other",
+            )
+            .note(format!(
+                "to exchange two values, keep one of them: `let old = {x}; {x} = {y}; {y} = old`"
+            ))
+            .note("`let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then"),
+        );
     }
 
     fn not_a_place(&mut self, span: Span, how: Use, what: &str) {

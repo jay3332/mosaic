@@ -14,10 +14,10 @@ pub struct Item {
     pub value: String,
     /// Whether a checkbox is checked.
     pub checked: Option<bool>,
+    /// The level of a heading.
+    pub level: i128,
     /// Whether it does nothing when it is clicked.
     pub is_disabled: bool,
-    /// The level of a heading, or 0.
-    pub level: i128,
     node: usize,
 }
 
@@ -74,13 +74,13 @@ impl Eval<'_> {
                 label,
                 value: String::new(),
                 checked: None,
-                is_disabled,
                 level: 0,
+                is_disabled,
                 node,
             };
             let checked = || {
                 Some(matches!(
-                    self.value_of(node, "checked"),
+                    self.value_of(node, "value"),
                     Some(Value::Bool(true))
                 ))
             };
@@ -227,8 +227,8 @@ fn spoken(item: &Item) -> String {
     } else {
         item.role.replace('_', " ")
     };
-    let role = if item.level > 0 {
-        format!("{role} level {}", item.level)
+    let role = if item.role == "heading" {
+        format!("heading level {}", item.level)
     } else {
         role
     };

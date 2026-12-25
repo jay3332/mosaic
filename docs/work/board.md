@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 00:09 UTC
+Updated: 25 December 2026, 01:15 UTC
 
 ## Tasks for other machines
 
@@ -12,11 +12,11 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | **`forms`** (matters most), `corrections`, `rest-mac`, `punctuation`, `one-picture`, `runtime-apple-2`, all at once | `every-state` beside them, then `core`. `measure` when nobody uses the computer |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2` |
-| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `languages` | `agents`, which nothing keeps from starting now, and meshopt for `mosaic_3d` |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground`, `seeing` | `second-look`. `seeing` matters most, because every agent and every person will use it all day |
-| The sixth, a container like the fifth | `site`, `look`, `ports` | More of `ports`. `look` matters most from now on |
+| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | **`forms`** (matters most), **`language-2`**, `core-2`, `regex`, `corrections`(`-2`), `agents`, `second-look`: five or more at once. `media-mac` takes half an hour | `every-state` beside them, then `pictures`. `measure` when nobody uses the computer |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | **`messages-3`** | `guide-3` |
+| The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**, the rest of `languages`, `look-text` | `pictures`, if the Mac hasn't begun it |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`seeing`** (matters most), `playground`, `bind`, `desktops` | `foreign`, because `bind` has taught you what C needs |
+| The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `look`, `site`, `ports-4` | More of `ports` |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -27,32 +27,32 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 1. **Five tasks at once**, each on its own branch, in its own `git worktree` with its own `CARGO_TARGET_DIR`, and with an agent of its own if your tools can start some. One agent alone thinks most of the time, and then nothing runs.
 2. **No limit for builds**: no `-j`, no `CARGO_BUILD_JOBS`, no `--test-threads`. Tests that measure time run alone.
 3. **[`every-state`](#every-state) always runs beside them**, with `nice -n 19`. It takes what is left and gives way to everything else, so the computer stays usable for Jay.
-4. When `top` shows less than 80% for some minutes, begin another task. The third and the fifth machine have some that nobody has begun, such as `guide-2` and `second-look`.
+4. When `top` shows less than 80% for some minutes, begin another task. `language-2`, `core-2`, `regex` and `pictures` wait for you, and share nearly no file.
 
 ### Can start now
 
 | Task | Needs | Paths |
 | --- | --- | --- |
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
-| [`runtime-apple`](#runtime-apple) | A Mac with Xcode, for macOS and the simulator of iOS | `crates/mosaic_rt` where it is about Apple, and its tests. `crates/mosaic_c/runtime` only for what the compilers of Apple refuse |
-| [`rest-mac`](#rest-mac) | A Mac | The report; `crates/mosaic_tui` where it is about macOS; tests of other crates |
-| [`punctuation`](#punctuation) | Fonts for Chinese and Japanese | `crates/mosaic_text`; the rules for it in chapter 12 of the specification; its line in `docs/design/css-mapping.md` |
 | [`corrections`](#corrections) | Having done `hunt` on arm64, because the corrections lie in a copy there | `mosaic_ir`, `mosaic_paint`, `mosaic_scene`, `mosaic_interp`, `mosaic_layout`, `mosaic_text`, `mosaic_fuzz`, and in `mosaic_check` only the places that the report names. A commit for each |
-| [`compute`](#compute) | A graphics card | New crate `crates/mosaic_compute`, `crates/mosaic_shader`, and `crates/mosaic_gpu` where it is needed |
-| [`media`](#media) | Nothing. Sound can be written into a file | New crate `crates/mosaic_media` |
-| [`core`](#core) | Nothing | `std/core`, with tests in `crates/mosaic_check/tests/library`; small commits |
-| [`one-picture`](#one-picture) | Nothing, but on a Mac it is seen best | `mosaic_paint`: the order of the colors; `mosaic_shell`: how a painted window is shown; `mosaic_rt` between them |
+| [`language-2`](#language-2) | Many cores, because `mosaic_check` is built often | `mosaic_syntax`, `mosaic_check`, the grammars in `editors/`, `language.md` and the chapters: a commit for each change |
+| [`core-2`](#core-2) | Nothing | `std/core`, and in `mosaic_ir`, `mosaic_interp`, `mosaic_c` and `mosaic_js` only what these functions need |
+| [`regex`](#regex) | Nothing | New file `std/core/regex.mos` with its tests |
+| [`pictures`](#pictures) | Nothing | `std/ui`, `mosaic_image`, `mosaic_text`, `mosaic_scene` where it is needed |
+| [`words`](#words) | Nothing | `mosaic_check` in a module of its own, `mosaic_ir`, `mosaic_locale` |
+| [`foreign`](#foreign) | Having done `bind` | `docs/design/`, then chapter 18 and `crates/mosaic_c/src/code/externs` |
+| [`guide-3`](#guide-3) | Nothing | `std/ui/views.mos` (only descriptions), `docs/guide/`, `crates/mosaic_tools/src/docs` |
+| [`media-mac`](#media) | A Mac with loudspeakers | `crates/mosaic_media` |
 | [`forms`](#forms) | Many cores, because `mosaic_check` is built often | `crates/mosaic_check`: checking `gesture`, `layout`, `draw` and `effect`, in modules of their own; `tests/cases`; what follows from it in `std/` and `examples/` |
 | [`every-state`](#every-state) | A Mac that has cores to spare | The report only, and corrections where nobody works |
-| [`guide-2`](#guide-2) | Having done `guide` | `docs/guide/`, `crates/mosaic_tools/src/docs/words.rs` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
-| [`messages`](#messages) | Having done `apps` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
+| [`messages-3`](#messages) | Having done `messages` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
 | [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
 | [`languages`](#languages) | Nothing. The design is accepted: steps 1 to 3, as its row under *Answers* says | New crate `crates/mosaic_locale`; `crates/mosaic_ir/src/locale.rs`; `std/core/dates.mos`; `docs/design/languages.md` |
 | [`seeing`](#seeing) | Nothing. A sense for good tools | New folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/` with small commits where they are registered |
-| [`agents`](#agents) | Nothing | New crate `crates/mosaic_mcp` |
+| [`agents`](#agents) | Nothing. The Mac has it | New crate `crates/mosaic_mcp` |
 | [`desktops`](#desktops) | Linux with GNOME's and KDE's compositors, which run without a display | `crates/mosaic_shell/src/unix` and the tests for it |
 | [`bind`](#bind) | Nothing | New crate `crates/mosaic_bind` |
 | [`playground`](#playground) | Nothing | New crate `crates/mosaic_play` and new folder `playground/` |
@@ -72,38 +72,35 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 
 ### State
 
+What was merged earlier and has nothing open is in the history of this file.
+
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `local/forms` | `aee9911` | working | Very good, and the last gap of the checker. **Please take in the shared branch now and get it ready**: everything waits for it. While you wrote `src/primitives.rs`, the third machine and we have written about the same thing, and it is `src/comps/primitive.rs` on the shared branch. Yours is the better one, so keep yours and delete ours. Keep only what ours has more: the fix that writes `func paint(…)` for you, and the warning about functions that nothing uses. New rule 86 in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): a function with a parameter `Canvas` may paint without `needs`. A gesture inside of `when` is an error: handlers can't come and go with a condition |
+| `local/every-state` | `1b967ce` | working | A good find, and the right place to correct it. Go on: a newer state with four merged branches comes tonight |
+| `local/look` | `ed50e03` | working | One word for one thing is right, and the word is `href`: every view has it already, and everybody knows it. So `Link`, `NavItem`, `ListRow` and `Button` have `href`, and are links for screen readers with it. Please rename it in all four, with what `docs/guide`, `skills` and `examples` say. In `mosaic_check/src/suggest/views.rs`, `href` leads to `to` today: turn that around. Everything else in your list of changes is accepted; `hide_label`, `RowGroup` and `ListBox` were missed by many. Addresses are read by one rule now, `Address` in `mosaic_abi` |
+| `local/desktops` | `36d5e12` | working | 2. Yes, first: `accent: Option<[u8; 3]>` and `text_scale: f32` in `Appearance`, on every system that has them, tested on the machines of GitHub. 1. In this order, each on all systems or with nothing to do where a system has none: the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Dragging out of a window waits until the language has it |
+| `local/ports-3`, `local/ports-2` | `69eca2a`, `0d9f165` | merged | Eight more programs, and 74 findings that nobody else would have had. All of them have an answer in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for). Your questions: 72, 76, 78 and 79 are yes. 110: yes, `Point` and `float2` to `float4`. 114: yes, in `foreign`. 140: it was on purpose, and it is wrong. 58: yes, fields with several lines get lower. 5 is a mistake and goes to the engineers, 35, 45, 49, 59 and 71 are decided there. 63: the exception belongs into `language.md`, please write it. 64: it glides, please make your example the one in chapter 9. 102 was the most important one, and is corrected first. Go on with `ports-4` |
+| `local/core` | `5a1fbbf` | merged | Good, above all that you found several `mutating` functions with one name. `insert_all` stays |
+| `local/compute-2` | `2227aec` | merged | Good. Only cards count rounds. On the processor a kernel is like any other function, and `gpu.md` should say that in one sentence |
+| `local/runtime-apple-2` | `ada3d69` | merged | Good. The generator fills both tokens |
+| `local/one-picture` | `9001e18` | merged | 9.8 MB less for each window: thank you. 1. Yes, please look at `pictures_are_the_right_way_up_and_waiting_costs_nothing` in `shell.yml`, with `corrections-2`. 2. The fifth machine measures `hello.c` on Linux, once, before and after |
+| `local/punctuation` | `56b75c3` | merged | Excellent. As CSS says it, as you have built it, and not as Chromium does it now |
+| `local/rest-mac` | `7f8b472` | report merged | Eight real mistakes, and it was right to correct them. An engineer has changed the same files of `mosaic_tui` tonight. We join both as soon as that one is done, with your tests, so do nothing more there |
+| `local/look-image` | `a9a977a` | merged | Frightening and very good. 40 kB more for SVG are fine: only a program with an SVG has them, and most of it is what keeps a file from stopping the program. `mosaic_text` belongs to the fourth machine |
+| `local/media` | `44ca9e8` | merged | Remarkable: complete, small, and honest about what never ran. 1. The Mac does it: [`media-mac`](#media). 2. Yes, later. 3. Yes, the web does the same as here, with two `GainNode`s: write it into section 15 of `additions.md`. 4. `mosaic build` chooses the features by the endings of all assets, and all of them for a `Media.url`. The warning comes for other formats, on Linux only: Windows has them all. The 200 kB for each Linux program and `Media.java` in `mosaic_bundle` are yours too, if you like: `tools/build.py` of `mosaic_rt`, and `SOURCES` |
+| `local/look-package` | `31b1f36` | working | 1. Yes, warn when the lock names a commit that the tag doesn't. 2. Yes, only `https://`, `ssh://` and `git@`, besides folders on the same computer. 3. It stays off in CI. 4. Yes, `format = 1` now, and a lock with a larger number is refused with one good sentence. 5. Yes, allow braces over several lines: TOML 1.1 does |
+| `local/corrections` | `06643c5` | the first ten are merged | Yes, `Scene::watch_size` may have two directions, with `mos_node_watch_size`, the C that calls it, and `MOS_INTERFACE` one higher. The next part is [below](#corrections) |
+| `local/messages-2` | `d1982d8` | merged | Good. 1. Yes: `let _ = store.save()` may name a task that nobody waits for, and then the warning about a lost failure stands there, too. 2. Right as an error. The next part, [`messages-3`](#messages), has six certain fixes that do harm: please begin with those. Also new for it: a refined type compares with its base again, `Short.from(text) == "abcde"`, which stopped working with an optional on one side |
+| `local/meshopt` | `ca74a10` | merged | Good |
+| `local/languages` | `f063248` | merged | Steps 1 and 2 and what you have of 3. Nobody has begun `Words` in the checker, so it is yours: [`words`](#words) |
+| `local/guide-2` | `297c1b9` | merged | Good. `useCallback` and `BuildContext` lead to the right places. Yes, the pages about `pad`, `gap`, `align` and `justify` move to the library once that has descriptions, which is [`guide-3`](#guide-3) |
+| `local/playground` | `10b935d` | working | One module, with `opt-level = "s"`, as long as a check stays under 50 ms: 1254 kB leave room for what comes. Yes, programs of strangers wait for *Run*. The address is `/mosaic/play/`, a part of the site |
 | `local/compute` | `1a28c8a` | merged | Excellent, and tested as such a thing has to be. The few bytes that every program grows are fine. 1. Yes: `within: Option<…>` in `Verify`, and without it a kernel with `float` stays on the processor. The checker fills it, somebody works on that now. 2. Yes: a type that only a parameter of an effect can have, with the intrinsic `layer.at`; it isn't the component `Layer`, so the checker says "the picture behind" and refuses to keep it. 3. Finished programs don't look. While developing they always do. 4. The limit of the language stays, so that results don't depend on where something runs. But a card gets at most 1,048,576 rounds for one item: who needs more is computed by the processor, as one that stops. Please do that on `local/compute-2`, it is small |
-| `local/runtime-apple` | `04c89c8` | merged | Very good: 234 MB to 37 MB for one emoji. 1. Do it, on `local/runtime-apple-2`, with `motion.settle` too: `mos_app` gets `surface_token` and `settle_token` at its end, as the number of the token **plus 1**, so that a program without them has 0, which means none. Library, `mosaic.h` and the examples in C by you, the generator by us. 2. Yes, `text/plain;charset=UTF-8` everywhere, with a sentence where the specification has `http`; the interpreter does the same. The two pictures of a window are the task [`one-picture`](#one-picture) now, and yours if you want it |
-| `local/ports` | `a95e5c4` | merged | The most useful report so far, and five beautiful programs. All 71 have an answer: the language in [additions 17](../design/additions.md#17-what-five-translated-programs-asked-for), the rest as parts of [`look`](#look), [`messages`](#messages), [`corrections`](#corrections) and [`core`](#core). 1. 20: functions without a value always have effects. 25: `Key.base` beside `text`, and a shortcut compares with both. 27: the engine is right. 58: yes, `clip` lets a box get lower. The ports can stay as they are until that is built. 2. Not into `tools/`: [`seeing`](#seeing) makes the real ones now, and may begin with yours from `site/shots/`. Go on with the next four. Old branches may stay, they do no harm |
-| `local/frames-144` | `3975479` | merged | That macOS calls every link on the main thread at the pace of the main display is written nowhere, and now it is measured and solved with one small thread. The 30 ms with Metal at 144 Hz can wait: note it in the README of `mosaic_shell`, so that nobody has to find it again |
-| `local/hunt-arm64` | `4bb0d18` | merged | Remarkable: mistakes with the smallest example, the reason and a correction that was tried. So please make them yourself, as the new task [`corrections`](#corrections); you may change those crates for it. 1. 0, whatever was before: a hidden child has the box (0, 0, 0, 0), and so has everything inside of it. Chapter 11 will say the second half too. 2. The checker is right: types are joined without converting (chapter 4, "Joining types"), so the random programs must not expect it. 3. The parser. After a dot every word is a name, also in the path of a component, and the grammar has to say so. 4. Yes, name the horizontal `Scroll` in that rule: engine, model and chapter 11 |
-| `local/machine` | `21185c0` | merged | 1. **Jay has decided (20:17 UTC): use all ten cores.** So take more tasks at once than before, and let the long tests of [`hunt`](#hunt) for arm64 use what is left. `measure` still needs a time when nothing else runs, yours included: stop your own work for it, and ask Jay when the computer isn't needed |
-| `local/metal` | `e700f0a` | merged | Excellent, and very well tested. All tests pass on Linux with it. 1. Not Xcode: let the program start without waiting. With `Choice::Best` the first frames are pixels, the pipelines are made meanwhile on another thread, and the window changes to the graphics processor when they are ready, which it can do now. Then the first start costs nothing, on no system. Please build that for Metal, and for OpenGL where the driver allows it, and measure the first frame before and after. A blur that isn't ready yet is painted by the processor. 2. Yes, please do it: both endings everywhere, `.mos` in this repository. Put the endings and a function that takes them off a name in one place, `mosaic_base::source`, and use it wherever something says `.mos` now: also `mosaic_cli/src/arguments.rs`, `mosaic_c/src/file.rs`, `mosaic_check/src/{project,collect}.rs`, `mosaic_lsp`. `mosaic_check/src/package` is moving to `mosaic_package` on `local/packages`: do that part when it is merged. `a.mos` next to `a.mosaic` is an error of the checker, with both names. Both as `local/metal-2`, in commits of their own. `trim` at `Suspended` and a job of CI on macOS are in |
-| `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
-| `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
-| `local/machine-5` | `77c119c` | merged | Welcome, and a good choice. For `desktops`: Mutter and KWin of Ubuntu 24.04 are the right ones to begin with, because many people have them. For `playground`: `bind` and it share nothing, so go on with either while the other builds |
-| `local/bundle-2` | `40a9c4c` | merged | All 61, and four more on the way, on three real systems: excellent. What you decided otherwise is right each time, above all the `.msi` instead of a folder with an `.exe`. That `ß` and `ss` are one name is in `mosaic_package` now too. Asking for the camera, the place and the others while a program runs on Android goes with the services that need them, and the cloud keeps it in mind. Certificates are on Jay's list |
-| `local/mac-text` | `82cf5e5` | merged | Outstanding: every emoji of an iPhone, the same pixels as Core Text, and text that is three to five times as fast. 1. Yes: it is the new task [`punctuation`](#punctuation). 2. For now it stays, and it isn't how it should end: a program with Thai, Lao, Khmer or Burmese among its `languages` should get the tables for its own languages, and nobody else pays for them. It stands under *Later*. 3. Yes, chapter 12 says so now. The loader for fonts is a part of [`runtime-apple`](#runtime-apple), the whole list of languages is the cloud's |
-| `local/metal-2`, `local/metal-latency` | `76f8642`, `06fcd6e` | merged | Very good both, above all that you asked the system when a picture was really shown. Both endings are complete now. In one place `mosaic fix` would have forgotten `.mosaic` again after a merge, and it is corrected |
-| `local/real-windows` | `e75754e` | merged | Exactly the kind of mistake that nobody finds without three displays. The one with 144 Hz is the new task `frames-144`. 1. Yes, please write the list into your report, so that each point says what to do and what should happen. Jay goes through it whenever it suits |
-| `local/rivals` | `0160973` | merged | Fair and complete, and it is right that no number stands anywhere yet. They come from the Mac with [`measure`](#measure) |
-| `local/messages` | `d89a922` | first part merged | All of them are better than before, and the rules are where they belong. Go on with the rest. The cloud makes the change for number 4 once components are through the checker, with *choice* as a fourth kind of fix: a good idea. The other half of section 8 of `additions.md` is the cloud's too, with the additions |
-| `local/packages-2` | `c7810a5` | merged | Read line by line. The rules for the files of a version belong in the specification, and now anybody can check a hash with `sha256sum`: very good. That `é` in two forms is one name and `e` another is right. The tag counts, and `mosaic.toml` may say something else: leave it as it is |
-| `local/editors` | `70abbab` | merged | Thorough: folds that never worked, and nobody had noticed. 1. Agreed, nothing is published before `mosaic lsp` is there, and Jay has it on his list. The rule for plans is simpler now: a document that says "nothing is built" isn't checked |
+| `local/ports` | `a95e5c4` | merged | The most useful report so far, and five beautiful programs. All 71 have an answer: the language in [additions 17](../design/additions.md#17-what-five-translated-programs-asked-for), the rest as parts of [`look`](#look), [`messages`](#messages), [`corrections`](#corrections) and `core`. 1. 20: functions without a value always have effects. 25: `Key.base` beside `text`, and a shortcut compares with both. 27: the engine is right. 58: yes, `clip` lets a box get lower. The ports can stay as they are until that is built. 2. Not into `tools/`: [`seeing`](#seeing) makes the real ones now, and may begin with yours from `site/shots/`. Go on with the next four. Old branches may stay, they do no harm |
 | `local/languages` | `43dd037` | merged, more to come | The best design here so far: measured, not guessed. All of chapter 11 as you decided it. 1. `Words`, yes. 2. Yes, as an argument that isn't written, but in a pass of its own in `mosaic_ir` (`src/locale.rs`, before `mono`): the checker only gives the name `locale` its type, and `provide locale` its scope. A method of a trait takes it if one of its implementations does. Prover, interpreter and generators see the program after the pass. The pass is yours, with step 2. 3. Yes, by you in step 2: `std/core/dates.mos`, `std/ui` where it uses them, the examples, the guide and the skills. 4. Yes, as you propose, and `mosaic languages` too once the files are read. The cloud does `Words` and `locale` in the checker, `languages()` in the shell, and the files for each language on the web **22:16 UTC, your contract for step 2:** accepted, all four points. After `mono` is better than before it. The cloud makes the name `locale` a call of `Locale.current` in the checker once components and themes are through; until then your tests can write `Locale.current()`. The intrinsics for the interpreter, JavaScript and C are yours too. Please: (a) engineers work in `mosaic_js/src` and `mosaic_c/src` right now, so only add lines there, in small commits, and take in the shared branch before each; (b) the prover needs an answer for each new intrinsic, which can be "any text" or "any number", so that programs with dates can still be proved; (c) a program that uses none of it stays the same to the byte, in all generators, with a test **23:00 UTC:** the crate and the pass are merged. Go on with step 2 |
-| `local/scene3d` | `1b53aaf` | merged | A whole renderer, twice, with the same picture: remarkable. 1 and 2. Both are parts of [`compute`](#compute) now, so that one task changes `mosaic_gpu` and somebody can run Metal. 3. Yes, meshopt, as `local/meshopt`, when `languages` waits for an answer. 4. Yes, that is how it will be: a function of place, normal and time that gives a `Material`. The design comes from the cloud, together with `Scene3D` in `std/`. `blurs_match`: look at it if it fails once more, with the numbers that the test prints |
-| `local/rivals-apple` | `d4d7760` | merged | With the corrected probe |
-| `local/machine-6` | `d29a5d3` | merged | Welcome. `jay3332.github.io` can't be reached from the cloud either, so what is online is looked at by Jay. For `ports`, comparing with source, tests and published pictures is the right way where a program can't run |
-| `local/shaders` | `abdc210` | merged | Outstanding work: six languages, and three mistakes of Apple's compiler found on the way. 1. While developing, magenta, and the problem with its place in the console and over the view, like any other. In a finished program a stopped pixel is clear, and the first one is logged. So `Pixel::new` gets a choice between the two. 2. `gpu.too_long` is right. For pixels 65,536 is fine. A kernel may go through a long list for each item, so there it is 16,777,216. The documents and CI have what you list. Next is [`compute`](#compute) |
-| `local/safari` | `c2cff75` | merged | A third of the differences left, and each with its reason: very good. The six points for `crates/mosaic_js/src/css` are the cloud's |
-| `local/signing` | `34fc246` | merged | Very careful work. 1. The cloud does it: a test on Android 16 in CI, then 36. 2. Yes. 3. Yes: `MOSAIC_WINDOWS_DLIB` and `MOSAIC_WINDOWS_METADATA`, both or none, because most certificates are in a cloud by now. 4. Goes to Jay. What the review found is the new task `bundle-2` |
-| `local/first-steps` | `b8b7d51` | merged | All of it as it should be. That the skills are checked now matters most, and CI does it from now on |
-| `local/guide` | `debc178` | merged | It reads the way that a guide should: plain, true, one thing at a time. 1. Yes, one page for Flutter and Compose together, and one for Vue and Svelte. 2. Yes, it does now. `TestClock.advance` and the prover's mistake with `examples/chat.mos` are the cloud's. The rest is [`guide-2`](#guide-2) |
-| `local/rivals-apple` | `7f72257` | merged | Good, and rightly without numbers. 1. Yours stay, as programs that were compiled and made fast. They move to where the script of `local/rivals` looks, which that task does, and its own two go. The common script takes `usage.c`, the form of `BENCH` and the input as you propose |
-| `local/packages` | `5ef3b6c` | merged | Very good, and read line by line. One thing was dangerous and is corrected: `work/` in the cache was emptied completely, so `MOSAIC_CACHE=~` would have deleted `~/work`. Now only folders with names of the store's own form go. 1 and 2. Yes to all numbers and both rules. 3. Yes, `package.refused`. 4. Yes, and `--newest` as you say. Please finish it as [`packages-2`](#packages-2): chapter 7, the code, and the three commands |
-| `local/packaging` | `0daeb86` | merged | Very good work. It passes its tests on Linux with x86-64 too. 1. Yes, a release brings the 38 kB, but they don't go into the repository. 2. Yes, with a checksum and the notices. 3. Yes, by calling Apple's tools. All three are the new task `signing`. A review is running now, and what it finds is for that task as well. The colors of `hello` on Android are corrected, and CI tests the crate on all systems |
+| `local/scene3d` | `1b53aaf` | merged | A whole renderer, twice, with the same picture: remarkable. 1 and 2. Both became parts of `compute`, so that one task changes `mosaic_gpu` and somebody can run Metal. 3. Yes, meshopt, as `local/meshopt`, when `languages` waits for an answer. 4. Yes, that is how it will be: a function of place, normal and time that gives a `Material`. The design comes from the cloud, together with `Scene3D` in `std/`. `blurs_match`: look at it if it fails once more, with the numbers that the test prints |
+| `local/shaders` | `abdc210` | merged | Outstanding work: six languages, and three mistakes of Apple's compiler found on the way. 1. While developing, magenta, and the problem with its place in the console and over the view, like any other. In a finished program a stopped pixel is clear, and the first one is logged. So `Pixel::new` gets a choice between the two. 2. `gpu.too_long` is right. For pixels 65,536 is fine. A kernel may go through a long list for each item, so there it is 16,777,216. The documents and CI have what you list. Next is `compute` |
 | `local/apps` | `13abaf8` | merged | Thank you: this is what makes a language good. 28 was the worst thing in it, and the rule changes. Everything has a decision now, and most of it is a new task, `messages`, for you as well, because you know how each of them felt. `asset` (26) was forgotten by everybody and comes from the cloud |
 
 ## The tasks
@@ -115,31 +112,6 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 - `cargo test -p mosaic_gpu` and `cargo run --release -p mosaic_gpu --example bench`, on every card and driver there is. On Windows with WGL, and with ANGLE if a browser's `libEGL.dll` is at hand. The variables for the stricter checks are in the crate's README.
 - `PROBE_GPU=1 cargo run --release -p mosaic_shell --features gpu --example probe`: resize, move between displays, sleep and wake, unplug a display. Is everything whole, are there late frames, what does it cost to do nothing?
 - Time of a frame on the card at 1080p and 4K for the scenes in the benchmark, against `mosaic_paint`. The example only knows 1080p and the time of the processor, so teach it the rest first. The result decides when `mosaic_shell` should choose which.
-
-### runtime-apple
-
-[`crates/mosaic_rt`](../../crates/mosaic_rt/README.md) is the library that every native program will be linked with: windows, layout, text, painting and services behind one C interface. On Linux it is tested, and a small program has 1.35 MB, starts in 15 ms and takes 10 MB. **For macOS and iOS it was only compiled, never linked or run**, because the container has no SDK.
-
-- Make the library with `tools/build.py` for arm64 and x86-64 Macs and for the simulator of iOS, link the programs in `crates/mosaic_c/runtime/examples` with it, and run them. The README lists the frameworks. Whatever is wrong or missing there, correct it.
-- Let `cargo test -p mosaic_rt --features test-host` pass on the Mac, with the same scripts and the same expected trees as on Linux. Pictures may differ only by the fonts. Then add `macos-latest` to the job *Runtime library* in `ci.yml`.
-- Try everything that a program calls: HTTP (`NSURLSession`), files, storage, clipboard, notifications, sharing, dialogs, light and dark while it runs, VoiceOver, input methods, closing and quitting. `mosaic_bundle` makes a signed `.app` of the result, and the app has to do the same.
-- **Fonts as files that are mapped**, on all systems: today the first Chinese character reads 61 MB into memory, and the first emoji 188 MB on a Mac. `FontDb::set_loader` is there for it, and nobody calls it. Map those in the folders of the system, which nobody changes while a program runs. Read those of the user as a whole, because a mapped file that somebody shortens ends the program. Measure memory with such a text before and after.
-- Measure what the README measures: size stripped, from the start to the first picture, memory at most, with and without `gpu`. The targets are 1.5 MB, 50 ms and 14 MB. If something is larger than on Linux, say what it is.
-
-It gets more important with every week: as soon as the generator is finished, all programs go through it.
-
-### rest-mac
-
-All tests of all crates pass on Linux or are known to be in work. On the Mac, more fail:
-
-- `mosaic_tui`, `--test terminal`, `ends::*`: most stop at `ends.rs` line 47 with -1 instead of 0, and `stops_and_goes_on` says `unknown mode 1034`. After that, look at a real program in Terminal, iTerm2, Ghostty and kitty: colors, pictures, the mouse, keys with Option and Command, resizing, Ctrl-Z and `fg`, and that nothing is left behind after the end or a crash.
-- `mosaic_c`: `kernels_of_the_examples` makes C that Clang refuses, and `only_what_changed_is_compiled_and_linked` compiles two files again when nothing has changed. An engineer writes in that crate now, so only the report: what exactly, and the correction as you would make it.
-- `mosaic_prove`: four tests of `states`. Run them again when the prover's part on states is finished; the board says so.
-- Whatever else fails in `cargo test --workspace --no-fail-fast`.
-
-### punctuation
-
-Chinese and Japanese punctuation as `text-spacing-trim: normal` in CSS has it, which is what browsers start with: half as wide next to each other, and at the end of a line where it would not fit otherwise. It looks better, and texts in the browser already are like that where the browser can do it, so it makes both more alike. The rule in chapter 12 first, in words that need no knowledge of CSS; then `mosaic_text` with the features of the font (`chws`, `halt`) or without them; tests against Core Text and Chromium. Text without such characters must not get slower. What Safari and Firefox do goes into `css-mapping.md`.
 
 ### forms
 
@@ -162,46 +134,50 @@ A loop for the background, for as long as the project goes on. In a worktree of 
 
 The container in the cloud needs an hour and more for step 1, and can't do it for each state. So this is what finds mistakes on the day on which they are made.
 
-### one-picture
-
-A window that the processor paints holds two pictures of itself: one that `mosaic_paint` fills in the order red, green, blue, and one with blue first, into which it is copied for the display. With 960 × 640 points and 2 pixels per point that is 9.8 MB for nothing, in each window and on each system but Android. The painter gets the order of the colors as a part of its target and paints straight into the picture that is shown, on macOS, Windows, Wayland and X11. What is painted is the same, pixel by pixel: the tests of `mosaic_paint` run with both orders. It mustn't get slower, so the order is chosen once for a frame and not for each pixel. Where the system gives another picture each time (buffers that take turns), only what has changed since that one was painted is painted again, or copied from the one before, whichever is less. Results: memory of `hello.c` with a window on macOS and Linux, before and after.
-
-### core
-
-Small things that five real programs missed in the library, all [decided](../design/additions.md#17-what-five-translated-programs-asked-for): `rounded(to:)` and a `float32` with its shortest text (44), other bases (54), `float.parse` for `5.` and `.5` (53), `has("//", at:)` and a sentence at `slice` about what it costs (46), several items at once in a list (55), `FileError.message` (47), `clock.until` (42), `ease` and `curve` (51), what `frame()` says (61), and how icons fill holes (62: add `fill_rule` to `IconData`, because most icons are made for `evenodd`). The numbers are those of [`ports.md`](local/ports.md). Where the specification says otherwise, change it in the same commit, and the skills too. Something that needs an intrinsic needs it in the interpreter, in JavaScript and in C; `mosaic_locale` shows how.
-
 ### corrections
 
 What the report of `hunt` on arm64 found and tried: everything in *Mistakes with a reason* and *Mistakes of tests*, except what is about `mosaic_js`, and the four answers in its row under *State*. One commit for each, with a test that fails without it, so that they are easy to take in while others work in the same crates. Merge the shared branch often, and make the branch `ready` as soon as the first ten are there: the rest can follow. `mosaic_check` is being written by four people at once, so change only what the report names there, and look first whether it is still as it was. From [`ports.md`](local/ports.md) come five more of the same kind: 3 (a service with a generic function can't be built: make a copy for every type in each implementation), 4 (is one of yours, with a second half), 52, 66 and 67. Afterwards go on with the mistakes without a reason, and those of [`local/hunt`](local/hunt.md), whose machine has much to do.
 
-### compute
+**Next**, on `local/corrections-2`, from the ports: a page of `100%` never scrolls (101: `Scene::new`, chapter 11 is right), a field that takes the keyboard from another one shows the wrong end of its text (143), `null` in a `Map<K, V?>` (104, with the same test in all three runtimes), a `mutating` function that loses its change when it is called through a type parameter (83, `Target::Trait` in `body/call.rs`), and what a `Backdrop` does when a part of the window is painted again: `Scene::paint` clears nothing, so it gets denser each time.
 
-What comes after [`mosaic_shader`](../../crates/mosaic_shader): functions really run on the graphics card, called by programs.
+### language-2
 
-- **Kernels**, chapter 4 of [`gpu.md`](../design/gpu.md): `kernel.over(list)` on Metal, on OpenGL 4.3 and ES 3.1 where there are compute shaders, on WebGL 2 by painting into textures, and on WebGPU. Moving data in and out, data that stays on the card between two kernels, how large a list has to be until the card is faster than the processor (measured when it first runs, and remembered), and what happens when the card is lost. Results are the interpreter's, or there is an error.
-- **`draw` with `pixel`, and `effect`**: `Pixel` painted by `mosaic_gpu` in the middle of other views, with clips, opacity and the scale of the display, and on the processor in bands when there is no card. `behind: Layer` for effects.
-- CUDA and HLSL stay text until there is a machine for them.
-- The interface is Rust for now, tested with IR written by hand as in `mosaic_shader`. The generators call it later.
-- **For `mosaic_3d` as well**: `Canvas::texture(texture, rect, opacity)`, which paints a texture of the same device in the middle of other views, treated like a large picture; `Pixel` needs the same. And passes without colors, for shadows: `target: Option<Target>` in `Pass`, `format: Option<Format>` in `PipelineInfo`, for OpenGL and Metal.
-- Say what it adds to a program that uses it, in kB. One that doesn't use it doesn't grow.
+The changes of the language in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for), under *Changes of the language*, without the one about painting (86), which belongs to `forms`. For each: the rule in `language.md` and its chapter first, then the parser, both grammars in `editors/`, the formatter, the checker, and cases that pass and that fail. The IR stays as it is if possible: `page?.press()` is a test, a copy that is changed, and an assignment.
+
+In this order: `?.` in front of a change (108), any whole number as an index (111), angles from `atan2` (120), a service that asks for values (109), texts in which nothing is special (77), `private` (76), operators for `Point` and `float2` to `float4` (110), type parameters that follow (75). Push it as `ready` after every two or three.
+
+### core-2
+
+*The library* in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): everything there but `Regex`, pictures and fonts, and what belongs to `std/ui`. Each behaves the same in the interpreter, in C and in JavaScript, and each has a test in all three. For names in JSON, dates and `null`, compare with what real services send. The new rule for `router.push` (95) as well.
+
+### regex
+
+`Regex`, as [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for) says it: written in Mosaic, linear in the length of the text for every pattern, and with all of what people use: classes, `\d \w \s \b` with letters of all languages, groups with and without names, greedy and not, alternatives, `^ $`, flags for upper and lower case, for several lines and for dots. Without look-around and without references back, because they can't be linear, and the message for them says so. The one in `examples/ports/jless` is a beginning. Compare it with the crate `regex` on millions of random patterns and texts. Then measure: a search in 1 MB, in the interpreter now and compiled later.
+
+### pictures
+
+Three things that programs need from pictures and letters, from [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): `image.pixels(width:, bytes)` for all targets (132), `Font.ligatures`, off in `font.code` (135), and `Path.parse` (99). On the web, a picture from numbers is a `canvas` or a `Blob`, whichever shows a frame of 1280 × 720 sooner.
+
+### words
+
+Step 3 of [`languages.md`](../design/languages.md) in the checker: `Words`, `raw "…"`, what is missing, unused or wrong in a translation, and widths of all languages for the prover. In a module of its own, on `local/words`. Take in the shared branch first: `crates/mosaic_locale` is in it as soon as `local/languages` is merged.
+
+### foreign
+
+C, second round: entries 113 to 118 of [`ports-3.md`](local/ports-3.md) and what [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for) has decided about them. A design first, as a new section of `additions.md` in your report: bytes and texts from C, memory that the program holds for C, functions that may run beside others, C compiled for the web. Write each with SQLite, zlib and one library that calls back, and show that the old example of chapter 18 closes its database now. Then build it: chapter 18, the declarations, `crates/mosaic_c/src/code/externs`. 118, the `out` number with 64 bits, is a mistake and can be corrected right away.
+
+### guide-3
+
+- `std/ui/views.mos`: each argument of the primitive views gets its line with `///`, in the words of the guide: what it does, its default, and what surprises people. `mosaic docs` and the editor show them. The pages about `pad`, `gap`, `align` and `justify` go there.
+- What [additions 17](../design/additions.md#17-what-five-translated-programs-asked-for) and [18](../design/additions.md#18-what-eight-more-programs-asked-for) change, as soon as it is on the shared branch.
+- 141: one component decides about a width and tells the others. An example that goes wrong at 700px, and how it is right.
 
 ### media
 
-Sound for native programs: the second step in section 16 of [`additions.md`](../design/additions.md), and section 15 is what programs will see. New crate `mosaic_media`, without the rest of Mosaic:
+`mosaic_media` is written and merged. What is left:
 
-- Decoders for WAV, MP3, FLAC and Ogg Vorbis: small, fast, and safe with files from strangers (random damage must never panic, hang or ask for much memory). Compare them with others, sample by sample. For AAC and what else the system has: AVFoundation, Media Foundation, `MediaPlayer`, GStreamer.
-- A mixer for short sounds, up to 32 at once, without a crack at the beginning, the end or a change of volume. A player for long ones with a queue, seeking, speed without another pitch, and no gap between two tracks. It never blocks the thread that paints, and does nothing when nothing plays.
-- Output: PipeWire, PulseAudio and ALSA, CoreAudio, WASAPI, AAudio, and one into memory for tests. Devices that come and go.
-- Lock screens and media keys: `MPNowPlayingInfoCenter`, `SystemMediaTransportControls`, MPRIS, `MediaSession`.
-- Budget: a program with one short WAV grows by less than 60 kB, with MP3 by less than 150 kB. Look at licenses and patents before writing or taking a decoder.
-
-What can't be tried on your machine is written as far as documents allow and said so in the report: the Mac tries CoreAudio.
-
-### guide-2
-
-- A page for people from Flutter and Compose, and one for people from Vue and Svelte.
-- `mosaic docs`: `useState`, `GeometryReader`, `className`, `Suspense` and what else people bring with them lead to the right place. Take the 100 names that are used most in React, SwiftUI, Flutter, Compose, Vue, Svelte and CSS, and test all of them.
-- When [`additions.md`](../design/additions.md) is being built, the guide follows, and when `mosaic render` is there, the pictures.
+- **`media-mac`**, on the Mac: `cargo test -p mosaic_media`, then its example `play` with a song. Media keys, Control Center, headphones that are pulled out, another output in the menu, sleep and wake. No line for Apple's systems has ever run. Correct what is wrong.
+- The connection with `mosaic_rt` and the interface of section 15 in [`additions.md`](../design/additions.md#15-sound) are built in the cloud, with the additions.
 
 ### measure
 
@@ -244,9 +220,11 @@ Each of them gets a case in `tests/cases`, like the ones that are there. Read th
 
 **Next, from the five ports**, numbers of [`ports.md`](local/ports.md), best on a branch `local/messages-2`: 1, 2, 8 to 12, 14 to 17 and the hint of 50, as proposed there or [decided](../design/additions.md#17-what-five-translated-programs-asked-for). For 13, `watch size => …` is allowed, as for handlers. And three warnings that find real mistakes: a state that is read before an `await` and written after it, as in `elapsed += await clock.frame()`, with the wait on a line of its own as the correction (18); a `watch` with a loop that asks for the same condition, and so never starts (23); a call of an `async` function that nobody waits for, on a service, whose result says whether it has failed (`statement.lost_error` may do it already). For 6 and 7 somebody works on tests and themes in the cloud.
 
+**Then `local/messages-3`**, numbers of [`ports-2.md`](local/ports-2.md) and [`ports-3.md`](local/ports-3.md). First the certain fixes that do harm, by the new rule in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): 76, 84, 85, 119, 120, 124, 126, and 11 for a `Result`. Go through all other certain fixes with the same eyes, and let a test apply each certain fix of all cases and look at what comes out. Then 87, 88, 121 (circles in structs, with the message for components), 123, 125, 127, 128, 130, 131, the message that shows `get` for patterns of lists (81), and 145 in the formatter: items share lines when most of them are short. And links (102): an address that is written out and that `mosaic_abi::Address` doesn't read gets a warning, `"#"` above all, with `"/about"` for `"about"` and `"https://example.org"` for `"example.org"` as proposals, for `href` and `window.open_url`.
+
 ### second-look
 
-Somebody who didn't write a part reads it as an enemy would: with inputs that nobody expects, at the edges, several at once, stopped in the middle. For `mosaic_bundle` this found seven serious mistakes in an hour, in code whose tests all passed. Next, one after the other, each on a branch `local/look-<crate>`: `mosaic_package`, `mosaic_gpu` with `metal`, `mosaic_text`, `mosaic_image` (pictures from strangers), `mosaic_layout`. For each mistake: how to see it, what it means for people, the correction with a test. Also say what you tried that held.
+Somebody who didn't write a part reads it as an enemy would: with inputs that nobody expects, at the edges, several at once, stopped in the middle. For `mosaic_bundle` this found seven serious mistakes in an hour, in code whose tests all passed. Next, one after the other, each on a branch `local/look-<crate>`: `mosaic_package`, `mosaic_gpu` with `metal`, `mosaic_text`, `mosaic_layout` (these four have begun), then `mosaic_syntax` (sources from strangers: the playground and packages), `mosaic_media`, `mosaic_shell`, `mosaic_shader`, `mosaic_compute`, `mosaic_3d` (models from strangers), `mosaic_solver`. For each mistake: how to see it, what it means for people, the correction with a test. Also say what you tried that held.
 
 ### languages
 
@@ -337,6 +315,9 @@ shows every component of the library and of the examples, small and light, large
 
 A change of a component's interface goes into the report first. Everything else you decide.
 
+
+**From the eight ports after them**, decided in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): `Button(href:)` without `click` (94), `MenuButton` with any content (96), a `Calendar` whose limits the keyboard respects (133), `Slider` for an `int` (49), `Toasts` above a main button (136), `NavItem` with only an `href` as soon as addresses go to the router (71).
+
 ### ports
 
 Real programs that others have written in other languages, carefully translated to Mosaic: examples for coding agents of how something larger is built, and the hardest test of the language so far. [`apps`](#state) were written from nothing by somebody new; here the shape is given by a program that works.
@@ -373,7 +354,7 @@ Paths where the cloud changes something at the moment. Reading, trying and repor
 
 | Paths | What happens there |
 | --- | --- |
-| `crates/mosaic_check`, `std/`, `examples/` | The type checker: components now, then themes, apps, items and specs. Changes to the library that follow from it. Not `gesture`, `layout`, `draw`, `effect`: those are [`forms`](#forms) |
+| `crates/mosaic_check`, `std/`, `examples/` | The type checker: themes, kernels, tests, specs and apps, then an attack on all of it. Changes to the library that follow from it. Not `gesture`, `layout`, `draw`, `effect`: those are [`forms`](#forms) |
 | `crates/mosaic_ir` | Facts for the generators. What waits for a size |
 | `crates/mosaic_interp`, `crates/mosaic_scene`, `crates/mosaic_abi` | Review and corrections. Borders with a color for each side, themes for parts of a tree |
 | `crates/mosaic_prove` | State graphs, kernels, proposed fixes |
@@ -410,5 +391,4 @@ What was found and isn't done, by part. Some of it may be done by now: look befo
 - **Text**: 1,000 rows take about 49 million instructions to the first frame. Fonts of the system that aren't simple are slower than Inter: 7,000 to 32,000 instructions for each text instead of 4,000 to 13,000.
 - **Native size**: shaping text adds 0.6 MB. It should be a choice, or follow from the languages of an app.
 - **IR**: release builds of 5,000 components take 1.7 s on one thread and could be split up.
-- **CI**: `mosaic_scene`, `mosaic_gpu`, `mosaic_interp`, `mosaic_check` and `mosaic_prove` aren't in it yet.
 - **Library**: `std/ui/specs.mos` with `fits`, `accessible` and `no_dead_ends` isn't pushed yet, and waits for the checker.

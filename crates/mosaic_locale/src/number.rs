@@ -89,16 +89,17 @@ fn is_sign(c: char) -> bool {
     )
 }
 
-/// Whether it is a number with digits, and not `Infinity` or `NaN`.
-pub(crate) fn is_finite(number: &str) -> bool {
-    split_sign(number)
-        .1
-        .starts_with(|c: char| c.is_ascii_digit())
+/// Whether it is a number in the plain form. `Infinity`, `NaN` and any other text are written as they are.
+pub(crate) fn is_plain(number: &str) -> bool {
+    let number = split_sign(number).1;
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, "0"));
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    digits(whole) && digits(fraction)
 }
 
 /// `1.23` times ten to the power: `123` for 2.
 fn shift(number: &str, power: i32) -> String {
-    if !is_finite(number) {
+    if !is_plain(number) {
         return number.into();
     }
     let (sign, number) = split_sign(number);
@@ -212,7 +213,7 @@ impl<'a> Locale<'a> {
     }
 
     pub(crate) fn compact_parts(&self, number: &str) -> Compact<'a> {
-        if !is_finite(number) {
+        if !is_plain(number) {
             return Compact {
                 number: number.into(),
                 power: 0,
@@ -296,7 +297,7 @@ impl<'a> Locale<'a> {
 
     /// Digits with the marks and the digits of the language.
     fn digits(&self, number: &str, money: bool, compact: bool) -> String {
-        if !is_finite(number) {
+        if !is_plain(number) {
             return if number == "Infinity" {
                 "∞".into()
             } else {

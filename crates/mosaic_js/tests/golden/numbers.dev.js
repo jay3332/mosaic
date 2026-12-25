@@ -2,7 +2,7 @@ const main_gcd = (a, b) => {
   let x = a;
   let y = b;
   while (y !== 0) {
-    const rest = x % y | 0;
+    const rest = rem(x, y);
     x = y;
     y = rest;
   }
@@ -11,7 +11,7 @@ const main_gcd = (a, b) => {
 
 const main_squares = n => {
   let sum = 0;
-  for (let i = 0, end = min(n, 1000); i < end; i++) sum = add(sum, i * i);
+  for (let i = 0, end = min(n, 1000); i < end; i++) sum = add(sum, mul(i, i));
   return sum;
 };
 
@@ -37,7 +37,7 @@ const compare = (self, other) => {
   else return 1;
 };
 const repeated = (self, times) => filled(times, self).join('');
-const pad_start = (self, width, with2) => repeated(String.fromCodePoint(with2), max(width - count(self), 0)) + self;
+const pad_start = (self, width, with2) => repeated(String.fromCodePoint(with2), max(sub(width, count(self)), 0)) + self;
 
 const min = (a, b) => {
   const t = compare(b, a);

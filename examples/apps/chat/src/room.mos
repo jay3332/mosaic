@@ -39,8 +39,8 @@ func entries(messages: List<Message>, offset: Duration, today: Date) -> List<Ent
 func day_name(day: Date, today: Date) -> string = match today.days_since(day) {
   case 0 => "Today"
   case 1 => "Yesterday"
-  case 2..6 => day.weekday.title
-  case _ => day.long
+  case 2..6 => day.weekday.text()
+  case _ => day.text(.long)
 }
 
 export component RoomView {
@@ -183,7 +183,7 @@ component MessageRow {
   computed message = entry.message
   computed mine = message.from == me
   computed liked = message.hearts.contains(me)
-  computed time = Time.at(message.at, offset: offset).text
+  computed time = Time.at(message.at, offset: offset).text()
 
   Column(role: .list_item, gap: space.xs, pad_top: if entry.named { space.md } else { 0px }) {
     if let day = entry.day {
@@ -327,5 +327,5 @@ test "names days as people do" {
   expect day_name(today, today) == "Today"
   expect day_name(today.plus_days(-1), today) == "Yesterday"
   expect day_name(today.plus_days(-3), today) == "Sunday"
-  expect day_name(today.plus_days(-40), today) == "10 April 2026"
+  expect day_name(today.plus_days(-40), today) == "April 10, 2026"
 }

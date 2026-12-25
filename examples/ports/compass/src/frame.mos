@@ -1,0 +1,55 @@
+//! What is around all screens: the language, the way in, and the messages at the bottom.
+
+import activities.{Activities}
+import booking.{BookingScreen, NewBooking}
+import home.{Home}
+import languages.{texts, texts_for}
+import login.{LoginScreen}
+import places.{Place, detour, go_up}
+import results.{Results}
+import search.{Search}
+import session.{session}
+
+export component Frame {
+  consume system
+  state words = texts_for(system.language())
+
+  provide texts = words {
+    Box(width: .fill, height: .fill, background: color.surface, color: color.text) {
+      Gate()
+      // Above the button that floats at the bottom of some screens
+      Toasts(offset_y: -(control.large + space.xl))
+    }
+  }
+}
+
+/// Shows a screen, or leads to another one if this one isn't for whoever is there.
+component Gate {
+  consume router, session, texts
+  computed place = Place.of(router.path)
+  computed other: Place? = detour(place, signed_in: session.signed_in)
+
+  mount { lead_on() }
+  watch other { lead_on() }
+
+  func lead_on() {
+    if let better = other { router.replace(better.path) }
+  }
+
+  Box(width: .fill, height: .fill) {
+    if other == none {
+      match place {
+        case login => LoginScreen()
+        case home => Home()
+        case search => Search()
+        case results => Results()
+        case activities => Activities()
+        case book => NewBooking()
+        case booking(id) => BookingScreen(id)
+        case nowhere => EmptyState(title: texts.nothing_here, icon: .compass) {
+          Button(use Primary, on click => go_up(.home)) { texts.home }
+        }
+      }
+    }
+  }
+}

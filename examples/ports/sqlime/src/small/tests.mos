@@ -1,0 +1,232 @@
+//! What the small engine answers. Every answer here is also the one of SQLite 3.55.0, unless a test says otherwise.
+
+import small.engine.{Engine}
+import small.values.{quote}
+import sqlite.{Cell}
+
+const people = """
+  create table people (id integer primary key, name text, city varchar(20), pay integer, rate real, note);
+  insert into people values (1, 'Ana', 'London', 70, 1.5, null), (2, 'bob', 'Berlin', 84, 2, 'x'),
+    (3, 'Cid', 'London', null, 0.25, 5), (4, 'Dee', null, 104, -3, '10'), (5, 'eve', 'Oslo', 84, 1e10, x'00ff');
+  """
+
+/// `1|a` for each row, as the tool for the command line writes it, or the error.
+func answer(script: string) -> string {
+  var engine = Engine()
+  if let .error(e) = engine.run(people) { return "Error in the table: $e" }
+  return match engine.run(script) {
+    case ok(rows) => rows.values.map(r => r.map(shown).join("|")).join("\n")
+    case error(e) => "Error: $e"
+  }
+}
+
+func shown(cell: Cell) -> string = if let .text(t) = cell { t } else { quote(cell) }
+
+/// The scripts that don't give what they should, with what they gave.
+func wrong(cases: List<(string, string)>) -> List<string> =
+  cases.filter(c => answer(c.0) != c.1).map(c => "${c.0} => ${answer(c.0)}")
+
+test "calculates as SQLite does" {
+  let cases = [
+    ("select 1 + 2 * 3, 7 / 2, -7 / 2, -7 % 3, 7.0 / 2", "7|3|-3|-1|3.5"),
+    ("select 1 / 0, 1 % 0, null + 1, '3 apples' * 2", "NULL|NULL|NULL|6"),
+    ("select typeof(9223372036854775807), typeof(9223372036854775807 + 1)", "integer|real"),
+    ("select 'a' || 1 || 2.5, 'a' || null", "a12.5|NULL"),
+    ("select 5 - 2 - 1, 2 * 3 % 4, -(-5), 0.1 + 0.2 > 0.3", "2|2|5|1"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "integers stay integers up to the last one that has room" {
+  let least = "(-9223372036854775807 - 1)"
+  let cases = [
+    ("select 9223372036854775806 + 1, $least + 1 - 1", "9223372036854775807|-9223372036854775808"),
+    ("select typeof($least - 1), typeof(9223372036854775807 - -1)", "real|real"),
+    ("select typeof(3037000499 * 3037000499), typeof(3037000500 * 3037000500)", "integer|real"),
+    ("select 4611686018427387904 * -2 = $least, typeof(4611686018427387904 * 2)", "1|real"),
+    ("select typeof($least * -1), typeof(-1 * $least), typeof($least * 1)", "real|real|integer"),
+    ("select typeof($least / -1), $least % -1, 9223372036854775807 / -1", "real|0|-9223372036854775807"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "null is neither true nor false" {
+  let cases = [
+    ("select null and 0, null and 1, null or 1, null or 0, not null", "0|NULL|1|NULL|NULL"),
+    ("select null = null, null is null, 1 is not null, 1 notnull", "NULL|1|1|1"),
+    ("select 1 in (1, null), 2 in (1, null), 2 not in (1, 3), null in (1)", "1|NULL|1|NULL"),
+    ("select count(*) from people where pay > 80 or pay <= 80", "4"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "compares numbers with texts by the type of the column" {
+  let cases = [
+    ("select 1 = 1.0, 1 = '1', 'b' > 'a', 2 < '1'", "1|0|1|1"),
+    ("select name from people where pay = '84'", "bob\neve"),
+    ("select id from people where note = 5", "3"),
+    ("select id from people where name > 5 and id < 3", "1\n2"),
+    ("select name from people order by note", "Ana\nCid\nDee\nbob\neve"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "not takes all that follows, but not and and or" {
+  let cases = [
+    ("select not 1 = 2, not 1 in (1), not 0 and 0, 1 = not 0 = 1", "1|0|0|1"),
+    ("select 5 between 1 and 5 and 1, 5 not between 1 and 4, 'abc' not like 'A%'", "1|1|0"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "has the functions that people use most" {
+  let cases = [
+    (
+      "select iif(0, 'yes', 'no'), coalesce(null, null, 3), nullif(1, 1), typeof(1.0), typeof(null)",
+      "no|3|NULL|real|null",
+    ),
+    ("select upper('aé'), length('héllo'), trim('  a '), hex('é'), quote('it''s')", "Aé|5|a|C3A9|'it''s'"),
+    (
+      "select substr('hello', 2, 3), substr('hello', -3), replace('banana', 'an', 'x'), instr('banana', 'nan')",
+      "ell|llo|bxxa|3",
+    ),
+    ("select round(2.5), round(2.567, 2), abs(-5), abs('-3')", "3.0|2.57|5|3.0"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "sorts, and shows a part" {
+  let cases = [
+    ("select name from people order by pay desc, name desc", "Dee\neve\nbob\nAna\nCid"),
+    ("select pay * 2 from people order by 1 limit 2", "NULL\n140"),
+    ("select name as n from people order by n desc limit 2 offset 1", "bob\nDee"),
+    ("select id from people order by city, id limit -1 offset 3", "3\n5"),
+    ("select id from people order by id limit 0", ""),
+  ]
+  expect wrong(cases) == []
+}
+
+test "counts all rows, or group by group" {
+  let cases = [
+    (
+      "select count(*), count(pay), sum(pay), avg(pay), min(name), max(rate) from people",
+      "5|4|342|85.5|Ana|10000000000.0",
+    ),
+    ("select count(*), sum(pay), total(pay) from people where 0", "0|NULL|0.0"),
+    (
+      "select city, count(*) as many from people group by city order by many desc, city",
+      "London|2\nNULL|1\nBerlin|1\nOslo|1",
+    ),
+    ("select group_concat(name, '-') from people where id < 4", "Ana-bob-Cid"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "inserts, changes and deletes" {
+  let cases = [
+    (
+      "insert into people (name) values ('new'); select id, name, pay from people where id > 4",
+      "5|eve|84\n6|new|NULL",
+    ),
+    (
+      "insert into people values (9, 1, 2, '3', '4', '5'); select * from people where id = 9",
+      "9|1|2|3|4.0|5",
+    ),
+    (
+      "update people set pay = pay + 1, name = upper(name) where city = 'London'; select id, name, pay from people",
+      "1|ANA|71\n2|bob|84\n3|CID|NULL\n4|Dee|104\n5|eve|84",
+    ),
+    ("update people set id = 0 where name = 'eve'; select id from people", "0\n1\n2\n3\n4"),
+    ("delete from people where pay is null; select count(*) from people", "4"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "a statement does all of its work or nothing" {
+  let cases = [
+    ("insert into people (id) values (20), (1); select 1", "Error: UNIQUE constraint failed: people.id"),
+    (
+      "create table t (a primary key, b not null); insert into t values (1, 2), (1, 3)",
+      "Error: UNIQUE constraint failed: t.a",
+    ),
+    (
+      "create table t (a, b, primary key (a, b)); insert into t values (1, 1), (1, 2); insert into t values (1, 1)",
+      "Error: UNIQUE constraint failed: t.a, t.b",
+    ),
+    (
+      "create table t (a primary key, b not null); insert into t values (1, null)",
+      "Error: NOT NULL constraint failed: t.b",
+    ),
+    ("insert into people (id) values ('one')", "Error: datatype mismatch"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "takes a transaction back" {
+  let cases = [
+    ("begin; delete from people; rollback; select count(*) from people", "5"),
+    ("begin transaction; delete from people; commit; select count(*) from people", "0"),
+    ("commit", "Error: cannot commit - no transaction is active"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "tells about its tables" {
+  let cases = [
+    (
+      "create table if not exists \"two words\" (a  integer, b varchar(5) not null); select name, sql from sqlite_schema where name like 'two%'",
+      "two words|CREATE TABLE \"two words\" (a  integer, b varchar(5) not null)",
+    ),
+    (
+      "create table t (a int primary key, b varchar(5) not null default 'x'); select name, type, \"notnull\", pk from pragma_table_info('t')",
+      "a|INT|0|1\nb|varchar(5)|1|0",
+    ),
+    ("pragma table_info(nothing_like_it)", ""),
+    ("pragma foreign_keys = on; select 1", "1"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "runs one statement after the other" {
+  let cases = [
+    ("select 1; select 2", "1"),
+    ("select 1 where 0; select 5", ""),
+    ("; ; -- nothing\n", ""),
+    ("create table t (a); insert into t values ('last'); select a from t /* the end */;", "last"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "says what is wrong" {
+  let cases = [
+    ("selec 1", "Error: near \"selec\": syntax error"),
+    ("select 1 2", "Error: near \"2\": syntax error"),
+    ("select * from nowhere", "Error: no such table: nowhere"),
+    ("select nope from people", "Error: no such column: nope"),
+    ("select p.name from people", "Error: no such column: p.name"),
+    ("select foo(1)", "Error: no such function: foo"),
+    ("select abs()", "Error: wrong number of arguments to function abs()"),
+    ("create table people (a)", "Error: table people already exists"),
+    ("insert into people values (1, 2)", "Error: table people has 6 columns but 2 values were supplied"),
+    ("insert into people (id, name) values (9)", "Error: 1 values for 2 columns"),
+    ("insert into people (nope) values (9)", "Error: table people has no column named nope"),
+    ("drop table nowhere", "Error: no such table: nowhere"),
+    ("select # from people", "Error: unrecognized token: \"#\""),
+    ("select 'abc", "Error: unrecognized token: \"'abc\""),
+    ("select id from people order by 2", "Error: 1st ORDER BY term out of range - should be between 1 and 1"),
+  ]
+  expect wrong(cases) == []
+}
+
+test "says what it can't do, and not that the person has made a mistake" {
+  let cases = [
+    ("select * from people join people", "Error: JOIN is more than the small engine knows"),
+    ("select a from a, b", "Error: JOIN is more than the small engine knows"),
+    ("with a as (select 1) select * from a", "Error: WITH is more than the small engine knows"),
+    ("select * from (select 1)", "Error: SELECT inside of another is more than the small engine knows"),
+    ("create index i on people (name)", "Error: INDEX is more than the small engine knows"),
+    ("select case 1 when 1 then 2 end", "Error: CASE is more than the small engine knows"),
+    ("select cast(1 as text)", "Error: CAST is more than the small engine knows"),
+  ]
+  expect wrong(cases) == []
+}

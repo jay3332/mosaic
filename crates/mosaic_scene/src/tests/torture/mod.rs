@@ -43,6 +43,8 @@ struct Stage {
     now: f64,
     /// By how much colors may be different from painting everything: only edges of turned or scaled views that moved.
     allowed: u8,
+    /// Whether some pixels may still be of a picture that wasn't compared.
+    unsure: bool,
     size: (f32, f32),
     scale: f32,
     /// Where the mouse was last.
@@ -90,6 +92,7 @@ impl Stage {
             terminal: terminal.then(Terminal::default),
             now: 0.0,
             allowed: 0,
+            unsure: false,
             size: (
                 120.0 + random.below(100) as f32,
                 100.0 + random.below(80) as f32,
@@ -165,8 +168,14 @@ impl Stage {
             node.look.transforms()
                 || more.is_some_and(|e| (e.scale, e.rotate, e.stretch) != (1.0, 0.0, (1.0, 1.0)))
         };
-        if !frame.moves.is_empty() && self.scene.nodes.alive().any(turns) {
-            self.allowed = 1;
+        // Wide blurs are calculated with larger pixels, which don't move along.
+        let blurs = |ix| self.scene.nodes[ix].look.blur * self.scene.window.scale >= 6.0;
+        if !frame.moves.is_empty() {
+            if self.scene.nodes.alive().any(blurs) {
+                self.allowed = 3;
+            } else if self.scene.nodes.alive().any(turns) {
+                self.allowed = self.allowed.max(1);
+            }
         }
         if frame.damage.contains(&window) {
             self.allowed = 0;
@@ -218,15 +227,26 @@ impl Stage {
 
     fn looks_right(&mut self) -> Result<(), String> {
         if facts::is_enormous(&self.scene) {
+            self.unsure = true;
             return Ok(());
         }
-        if let Some(terminal) = &self.terminal {
-            return match terminal.difference(&Terminal::of(&self.scene)) {
+        let unsure = std::mem::take(&mut self.unsure);
+        if let Some(terminal) = &mut self.terminal {
+            let whole = Terminal::of(&self.scene);
+            if unsure {
+                *terminal = whole;
+                return Ok(());
+            }
+            return match terminal.difference(&whole) {
                 Some(what) => Err(format!("damage: {what}")),
                 None => Ok(()),
             };
         }
         let whole = Self::whole(&mut self.scene, &mut self.renderer);
+        if unsure {
+            self.pixels = whole;
+            return Ok(());
+        }
         match difference_beyond(&self.pixels, &whole, self.allowed) {
             Some(what) => {
                 save("wrong", &self.pixels);

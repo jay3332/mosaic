@@ -1,0 +1,179 @@
+//! Finds the tents without guessing. The two levels of difficulty are two sets of conclusions.
+
+import frame.puzzle.{Verdict}
+import tents.squares.{Grid, Square}
+
+export enum Level {
+  /// Only joins tents to trees. This is no level for a player: the generator uses it to see that
+  /// an easy puzzle isn't too easy.
+  case trivial
+  case easy
+  case tricky
+}
+
+struct Solver {
+  grid: Grid
+  numbers: List<int>
+  level: Level
+  squares: List<Square>
+  /// The way from a tent to its tree or back, as `Grid.beside` counts them, or -1.
+  links: List<int>
+  has_found: bool = false
+
+  mutating func set(square: int, to: Square) {
+    squares[square] = to
+    has_found = true
+  }
+
+  mutating func link(square: int, way: int) {
+    links[square] = way
+    if let other = grid.beside(square, way) { links[other] = 3 - way }
+    has_found = true
+  }
+
+  func is_free(square: int, kind: Square) -> bool = squares[square] == kind && links[square] < 0
+
+  /// The ways to neighbors that could be the partner of this tree or tent.
+  func partners(of: int) -> List<int> {
+    let wants_tree = squares[of] != .tree
+    return (0..<4).filter(way => match grid.beside(of, way) {
+      case other if wants_tree => is_free(other, .tree)
+      case other => squares[other] == .blank || is_free(other, .tent)
+      case none => false
+    })
+  }
+
+  /// A tent with one free tree beside it belongs to that tree. `false` when a tent has none.
+  mutating func link_tents() -> bool {
+    for i in 0..<grid.count {
+      if !is_free(i, .tent) { continue }
+      let trees = partners(i)
+      if trees.is_empty { return false }
+      if trees.count == 1 { link(i, trees[0]) }
+    }
+    return true
+  }
+
+  /// No tent without a free tree beside it.
+  mutating func clear_far() {
+    for i in 0..<grid.count {
+      if squares[i] == .blank && partners(i).is_empty { set(i, .grass) }
+    }
+  }
+
+  /// No tent beside another one, and not over a corner.
+  mutating func clear_near() {
+    for i in 0..<grid.count {
+      if squares[i] == .blank && has_tent_around(i) { set(i, .grass) }
+    }
+  }
+
+  func has_tent_around(square: int) -> bool = grid.around(square).any(at => squares[at] == .tent)
+
+  /// A tree with one place left has its tent there. `false` when a tree has no place.
+  mutating func link_trees() -> bool {
+    for i in 0..<grid.count {
+      if !is_free(i, .tree) { continue }
+      let places = partners(i)
+      if places.is_empty { return false }
+      if places.count == 1 {
+        if let tent = grid.beside(i, places[0]) { squares[tent] = .tent }
+        link(i, places[0])
+      } else if places.count == 2 && places[0] + places[1] != 3 && level == .tricky {
+        // The two places meet at a corner. Wherever the tent is, the square between them is free.
+        let first = grid.beside(i, places[0]) ?? i
+        let between = grid.beside(first, places[1]) ?? i
+        if squares[between] == .blank { set(between, .grass) }
+      }
+    }
+    return true
+  }
+
+  func blanks(line: List<int>) -> List<int> = line.indices.filter(j => squares[line[j]] == .blank)
+  func tents(line: List<int>) -> int = line.count_where(at => squares[at] == .tent)
+
+  /// Looks at every way to put the missing tents of a line, and keeps what is the same in all.
+  /// `false` when there is no way.
+  mutating func fill_line(i: int) -> bool {
+    let line = grid.line(i)
+    let free = blanks(line)
+    if free.is_empty { return true }
+    let missing = numbers[i] - tents(line)
+    let ways = placements(free, missing.clamp(0, free.count))
+    if ways.is_empty { return false }
+    for j in line.indices {
+      if squares[line[j]] == .blank {
+        if ways.all(way => way.contains(j)) {
+          set(line[j], .tent)
+        } else if !ways.any(way => way.contains(j)) {
+          set(line[j], .grass)
+        }
+      }
+      if level != .tricky { continue }
+      // The lines on both sides can't have a tent next to one of this line.
+      for back in [true, false] {
+        let other = if i < grid.w {
+          if back { 1 } else { 2 }
+        } else if back {
+          0
+        } else {
+          3
+        }
+        if let at = grid.beside(line[j], other) {
+          if squares[at] == .blank && ways.all(way => way.any(t => (t - j).abs() <= 1)) { set(at, .grass) }
+        }
+      }
+    }
+    return true
+  }
+}
+
+/// All ways to put `count` tents on these places of a line, so that no two are side by side.
+func placements(free: List<int>, count: int) -> List<List<int>> {
+  var out: List<List<int>> = [[]]
+  for left in (0..<count).reversed() {
+    out = out.flat_map(way => {
+      let from = match way.last {
+        case last => free.indices.filter(i => free[i] > last + 1)
+        case none => free.indices
+      }
+      return from.filter(i => i + left < free.count).map(i => way.concat([free[i]]))
+    })
+  }
+  return out
+}
+
+/// Solves as far as it goes with this set of conclusions.
+export func solved(grid: Grid, squares: List<Square>, numbers: List<int>, level: Level) -> (
+  Verdict,
+  List<Square>,
+) {
+  var solver =
+    Solver(grid: grid, numbers: numbers, level: level, squares: squares, links: List.filled(grid.count, -1))
+  // The simple conclusions come first, and after each success it starts with them again.
+  while true {
+    solver.has_found = false
+    if !solver.link_tents() { return (.impossible, solver.squares) }
+    if solver.has_found { continue }
+    if level == .trivial { break }
+    solver.clear_far()
+    if solver.has_found { continue }
+    solver.clear_near()
+    if solver.has_found { continue }
+    if !solver.link_trees() { return (.impossible, solver.squares) }
+    if solver.has_found { continue }
+    for i in 0..<grid.w + grid.h {
+      if !solver.fill_line(i) { return (.impossible, solver.squares) }
+    }
+    if !solver.has_found { break }
+  }
+  let is_done = (0..<grid.count).all(i => solver.squares[i] == .grass || solver.links[i] >= 0)
+  return (if is_done { .solved } else { .open }, solver.squares)
+}
+
+test "the ways to put tents on a line" {
+  expect placements([0, 1, 2, 3], 2) == [[0, 2], [0, 3], [1, 3]]
+  expect placements([0, 1], 2) == []
+  expect placements([4, 7], 0) == [[]]
+  expect placements([4, 7], 2) == [[4, 7]]
+}

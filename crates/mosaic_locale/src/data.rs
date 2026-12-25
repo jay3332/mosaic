@@ -1,9 +1,12 @@
 //! The tables of all languages, and making those of a program from them. For tools: a program has only its own.
 
+use crate::Languages;
 use crate::choose::Tag;
+use crate::table::base;
 
 const TABLES: &str = include_str!("../data/cldr.txt");
 const NAMES: &str = include_str!("../data/names.txt");
+const ENGLISH: &str = include_str!("../data/english.txt");
 const RULES: &str = include_str!("../data/matching.txt");
 
 /// What a program uses of a language.
@@ -82,6 +85,35 @@ pub fn language_of(tag: &str) -> Option<&'static str> {
     languages().find(|language| *language == base)
 }
 
+/// A tag without what is usual: `de` for `de-DE`, `zh-Hant` for `zh-TW`. Nothing if there is no table for the language.
+pub fn plain(tag: &str) -> Option<String> {
+    let own = Tag::read(RULES, tag)?;
+    let language = language_of(tag)?;
+    Some(match own.region {
+        Some(region) => [language, "-", &region].concat(),
+        None => language.to_owned(),
+    })
+}
+
+/// The language that most people speak in the country with this code: `el` for `GR`. Only for those that some language has as its own.
+pub fn language_of_region(region: &str) -> Option<&'static str> {
+    let usual = RULES.lines().filter_map(|line| line.strip_prefix("usual "));
+    let tag = usual
+        .into_iter()
+        .find(|tag| tag.rsplit('-').next() == Some(region))?;
+    language_of(tag)
+}
+
+/// Whether there is a region with this code.
+pub fn is_region(region: &str) -> bool {
+    let has = |list: &str| list.split([' ', '-']).any(|word| word == region);
+    let of_tables = || TABLES.lines().filter_map(|line| line.strip_prefix('@'));
+    region.len() > 1
+        && (RULES.lines().any(has)
+            || crate::region::SHARED.lines().any(has)
+            || of_tables().any(|line| line.split(['<', ' ']).any(|word| word == region)))
+}
+
 /// The whole table of a language.
 pub fn table(tag: &str) -> Option<&'static str> {
     let language = language_of(tag)?;
@@ -94,11 +126,41 @@ pub fn table(tag: &str) -> Option<&'static str> {
     Some(rest.find("\n=").map_or(rest, |end| &rest[..=end]))
 }
 
+/// The one of `tags` from which a language takes what it doesn't have itself: `de` for `de-AT`, `es-419` before `es` for `es-MX`.
+pub fn above<'a>(tag: &str, tags: &[&'a str]) -> Option<&'a str> {
+    let own = Tag::read(RULES, tag)?;
+    let others: Vec<(&str, Tag)> = tags
+        .iter()
+        .filter_map(|tag| Some((*tag, Tag::read(RULES, tag)?)))
+        .filter(|(_, other)| other.base == own.base)
+        .collect();
+    own.chain(RULES).iter().skip(1).find_map(|region| {
+        let is_it = |other: &Tag| other.region.as_deref().unwrap_or("") == region;
+        others
+            .iter()
+            .find(|(_, other)| is_it(other))
+            .map(|(tag, _)| *tag)
+    })
+}
+
 /// What a language or a region of it is called by those who speak it: `Deutsch`, `Österreichisches Deutsch`.
 pub fn name(tag: &str) -> Option<&'static str> {
     let own = Tag::read(RULES, tag)?;
     let named = |tag: &str| {
         NAMES
+            .lines()
+            .find_map(|line| line.strip_prefix(tag)?.strip_prefix('='))
+    };
+    own.region
+        .and_then(|region| named(&[&own.base, "-", &region].concat()))
+        .or_else(|| named(&own.base))
+}
+
+/// What a language is called in English, for messages to people who write programs: `German`, `German (Belgium)`.
+pub fn english_name(tag: &str) -> Option<&'static str> {
+    let own = Tag::read(RULES, tag)?;
+    let named = |tag: &str| {
+        ENGLISH
             .lines()
             .find_map(|line| line.strip_prefix(tag)?.strip_prefix('='))
     };
@@ -203,6 +265,124 @@ pub fn rules(languages: &[&str]) -> String {
     out
 }
 
+/// The names of languages in the form that [`Languages::name`] wants, to be added to their rules.
+pub fn names(languages: &[&str]) -> String {
+    let bases: Vec<&str> = languages
+        .iter()
+        .filter_map(|tag| language_of(tag))
+        .collect();
+    let mut out = String::new();
+    for (tag, name) in NAMES.lines().filter_map(|line| line.split_once('=')) {
+        if bases.contains(&base(tag)) {
+            out.push_str(&["name ", tag, " ", name, "\n"].concat());
+        }
+    }
+    out
+}
+
+/// What a finished program has of its languages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packed {
+    /// The rules for [`Languages::new`].
+    pub rules: String,
+    /// Lines about regions, which the functions for browsers want behind the rules. Those of this crate have them already.
+    pub regions: String,
+    /// The tag and the table of each language. The first one is the program's own.
+    pub tables: Vec<(String, String)>,
+}
+
+impl Packed {
+    /// Everything as one text, which [`Languages::read`] takes apart: the rules, then `=de` before each table.
+    pub fn text(&self) -> String {
+        let mut text = self.rules.clone();
+        for (tag, table) in &self.tables {
+            text += &["=", tag, "\n", table].concat();
+        }
+        text
+    }
+}
+
+/// Packs what a program needs. `functions` are those of the standard library that it calls, by their names there. The units that it
+/// uses are among `words`, which may have any other text too. A language without a table is left out, and with none it is English.
+pub fn packed(languages: &[&str], functions: &[&str], words: &[&str]) -> Packed {
+    let mut uses: Vec<Use> = Vec::new();
+    for function in functions {
+        uses.extend(uses_of(function));
+    }
+    if functions.contains(&"unit_text") {
+        uses.extend(words.iter().map(|word| Use::Unit(word)));
+    }
+    let tags = known(languages);
+    let mut rules = rules(&tags);
+    if functions.contains(&"locale_name") {
+        rules += &names(&tags);
+    }
+    let mut regions = String::new();
+    for line in crate::region::SHARED.lines() {
+        let (kind, names) = line.split_once(' ').unwrap_or((line, ""));
+        let (kind, value) = kind.split_once('-').unwrap_or((kind, "12"));
+        let used = match kind {
+            "digits" => functions.contains(&"money_digits"),
+            "twelve" => uses.iter().any(|u| u.parts().contains('t')),
+            "first" => functions.contains(&"locale_first_weekday"),
+            _ => functions.contains(&"locale_is_weekend"),
+        };
+        if used {
+            regions += &[kind, " ", value, " ", names, "\n"].concat();
+        }
+    }
+    let tables = tags
+        .iter()
+        .filter_map(|tag| Some((String::from(*tag), pack(tag, &uses)?)));
+    Packed {
+        rules,
+        regions,
+        tables: tables.collect(),
+    }
+}
+
+/// Those that have a table, or English.
+fn known<'a>(languages: &[&'a str]) -> Vec<&'a str> {
+    let mut tags = languages.to_vec();
+    tags.retain(|tag| table(tag).is_some());
+    if tags.is_empty() {
+        tags.push("en");
+    }
+    tags
+}
+
+/// Languages with everything that there is about them, for programs that run without being built. Those without a table are left
+/// out, and with none at all it is English.
+pub fn whole(languages: &[&str]) -> Languages {
+    let tags = known(languages);
+    let tables = tags
+        .iter()
+        .filter_map(|tag| Some((String::from(*tag).into(), table(tag)?)));
+    Languages::new(rules(&tags) + &names(&tags), tables.collect())
+}
+
+/// What a function of the standard library needs, by its name there. Nothing for those that need no table.
+pub fn uses_of(function: &str) -> &'static [Use<'static>] {
+    match function {
+        "number_text" | "read_number" | "percent_text" => &[Use::Numbers],
+        "compact_text" => &[Use::Compact],
+        "money_text" => &[Use::Money],
+        // The units themselves are found out by who asks.
+        "unit_text" => &[Use::Numbers, Use::Plural],
+        "duration_text" => &[Use::Durations],
+        "list_text" => &[Use::Lists],
+        "date_text" => &[Use::Dates],
+        "dates_text" => &[Use::DateRanges],
+        "time_text" | "locale_has_24_hours" => &[Use::Times],
+        "times_text" => &[Use::TimeRanges],
+        "moment_text" => &[Use::Dates, Use::Times],
+        "weekday_text" | "locale_first_weekday" | "locale_is_weekend" => &[Use::Weeks],
+        "month_text" => &[Use::Dates],
+        "ago_text" | "days_ago_text" => &[Use::Ago],
+        _ => &[],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,6 +405,42 @@ mod tests {
         assert!(regions("de").contains(&"AT"));
     }
 
+    /// `en-US` is written as `en`, and not as English is in the rest of the world.
+    #[test]
+    fn a_language_is_that_of_its_usual_region() {
+        let day = Date {
+            year: 2026,
+            month: 1,
+            day: 24,
+        };
+        let evening = crate::Time {
+            hour: 18,
+            minute: 5,
+            second: 0,
+        };
+        // Arabic without a region is that of the whole world, with other digits than in Egypt.
+        for language in languages().filter(|language| *language != "ar") {
+            let (own, script) = language.split_once('-').unwrap_or((language, ""));
+            let usual = RULES.lines().find_map(|line| {
+                let (script_there, region) = line
+                    .strip_prefix("usual ")?
+                    .strip_prefix(own)?
+                    .strip_prefix('-')?
+                    .split_once('-')?;
+                (script.is_empty() || script == script_there).then_some(region)
+            });
+            let tag = [language, "-", usual.unwrap_or("")].concat();
+            let whole = table(language).unwrap_or("");
+            let texts = |tag: &str| {
+                let locale = Locale::new(whole, tag);
+                let dates = DateStyle::ALL.map(|style| locale.moment(day, evening, style));
+                let money = locale.money("-1234567.50", "USD");
+                (dates, money, locale.first_weekday(), locale.weekend())
+            };
+            assert_eq!(texts(language), texts(&tag), "{tag}");
+        }
+    }
+
     #[test]
     fn programs_have_only_what_they_use() {
         let day = Date {
@@ -242,6 +458,28 @@ mod tests {
             }
         }
         assert!(pack("tlh", &[]).is_none());
+    }
+
+    #[test]
+    fn a_program_can_have_everything_in_one_text() {
+        for tags in [&["en"][..], &["de", "en", "zh-Hant"], &["no language"]] {
+            let packed = packed(tags, &["date_text", "locale_name"], &[]);
+            let tables = packed.tables.iter().map(|(tag, table)| {
+                let table: &str = Box::leak(table.clone().into_boxed_str());
+                (tag.clone().into(), table)
+            });
+            let apart = Languages::new(packed.rules.clone(), tables.collect());
+            let read = Languages::read(Box::leak(packed.text().into_boxed_str()));
+            for tag in ["en-GB", "de-AT", "zh-TW", "fr"] {
+                assert_eq!(read.choose(&[tag]), apart.choose(&[tag]));
+                assert_eq!(read.name(tag), apart.name(tag));
+                let text = |languages: &Languages| languages.date_text(2026, 12, 24, 3, tag);
+                assert_eq!(text(&read), text(&apart));
+                assert!(text(&read).len() > 10, "{}", text(&read));
+            }
+        }
+        // Something that isn't such a text gives a program without marks and names, as one without a table.
+        assert_eq!(Languages::read("").number_text("1234", "en"), "1234");
     }
 
     #[test]

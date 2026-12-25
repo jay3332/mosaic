@@ -95,9 +95,7 @@ fn is_right(
         Outcome::TooLong => return None,
         Outcome::Trap(span) => is_stopped && traced.stops.iter().any(|stop| stop.span == *span),
         Outcome::Value(expected) => {
-            let Some(expected) = value(g, program, ret, expected) else {
-                return None;
-            };
+            let expected = value(g, program, ret, expected)?;
             let same = traced
                 .value
                 .as_ref()

@@ -1,5 +1,6 @@
 //! Throws random and senseless calls at the renderer. Nothing may panic, and all ways to paint must agree.
 
+mod orders;
 mod random;
 
 use mosaic_paint::kernels::Kernels;
@@ -13,7 +14,7 @@ const PICTURES: u64 = 400;
 fn paint(renderer: &mut Renderer, area: IRect, draw: &dyn Fn(&mut dyn Painter)) -> Pixmap {
     let mut pixmap = Pixmap::new(AREA.width() as u32, AREA.height() as u32);
     pixmap.pixels_mut().fill(0xff30_60a0);
-    draw(&mut renderer.paint(&mut pixmap, area));
+    orders::paint(renderer, &mut pixmap, area, draw);
     pixmap
 }
 
@@ -64,7 +65,7 @@ fn parts_equal_the_whole() {
             IRect::new(0, y, x, 64 - y),
             IRect::new(x, y, 80 - x, 64 - y),
         ] {
-            draw(&mut b.paint(&mut parts, part));
+            orders::paint(&mut b, &mut parts, part, draw);
         }
         if parts.pixels() != whole.pixels() {
             let mut pairs = parts.pixels().iter().zip(whole.pixels());

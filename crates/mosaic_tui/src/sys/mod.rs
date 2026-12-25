@@ -8,11 +8,11 @@ use std::process::{Command, Stdio};
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
-pub(crate) use unix::{Terminal, Wake, restore};
+pub(crate) use unix::{Terminal, Wake, nudge, restore};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub(crate) use windows::{Terminal, Wake, restore};
+pub(crate) use windows::{Terminal, Wake, nudge, restore};
 
 /// Why waiting ended.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -4,6 +4,7 @@ use std::borrow::Cow;
 
 use mosaic_base::json::Json;
 
+use super::packed::{Filter, Mode, unpack};
 use crate::Error;
 
 pub(super) type Result<T> = std::result::Result<T, Error>;
@@ -155,10 +156,17 @@ pub(super) fn fetch(uri: &str, file: &mut dyn FnMut(&str) -> Option<Vec<u8>>) ->
     file(&name).ok_or(Error::Missing(name))
 }
 
+/// What says that a part of a buffer is packed, or that a buffer is only there for those who can't unpack.
+fn packing(j: &Json) -> Option<&Json> {
+    extension(j, "KHR_meshopt_compression").or_else(|| extension(j, "EXT_meshopt_compression"))
+}
+
 /// The numbers of a file.
 pub(super) struct Data<'a> {
     pub json: &'a Json,
     pub buffers: Vec<Cow<'a, [u8]>>,
+    /// The parts of buffers that were packed, by their places among all parts.
+    unpacked: Vec<Option<Vec<u8>>>,
     /// How many bytes may still be used.
     pub left: usize,
 }
@@ -240,19 +248,58 @@ impl<'a> Data<'a> {
         let mut data = Self {
             json,
             buffers: Vec::new(),
+            unpacked: Vec::new(),
             left: MOST,
         };
         for (i, buffer) in list(json, "buffers").iter().enumerate() {
-            let bytes = match (buffer.get("uri").and_then(Json::as_str), own) {
+            let is_needed = !packing(buffer).is_some_and(|j| flag(j, "fallback"));
+            let uri = buffer.get("uri").and_then(Json::as_str);
+            let bytes = match (uri.filter(|_| is_needed), own) {
                 (Some(uri), _) => Cow::Owned(fetch(uri, file)?),
-                (None, Some(own)) if i == 0 => Cow::Borrowed(own),
+                (None, Some(own)) if i == 0 && is_needed => Cow::Borrowed(own),
                 // Extensions put something else in the place of this one.
                 _ => Cow::Borrowed(&[][..]),
             };
             data.spend(bytes.len(), 1)?;
             data.buffers.push(bytes);
         }
+        for view in list(json, "bufferViews") {
+            let unpacked = packing(view).map(|j| data.unpack(j)).transpose()?;
+            data.unpacked.push(unpacked);
+        }
         Ok(data)
+    }
+
+    /// Unpacks a part of a buffer.
+    fn unpack(&mut self, j: &Json) -> Result<Vec<u8>> {
+        let mode = match text(j, "mode") {
+            "ATTRIBUTES" => Mode::Attributes,
+            "TRIANGLES" => Mode::Triangles,
+            "INDICES" => Mode::Indices,
+            _ => return damaged("numbers that are packed in an unknown way"),
+        };
+        let filter = match text(j, "filter") {
+            "" | "NONE" => Filter::None,
+            "OCTAHEDRAL" => Filter::Octahedral,
+            "QUATERNION" => Filter::Quaternion,
+            "EXPONENTIAL" => Filter::Exponential,
+            "COLOR" => Filter::Color,
+            _ => return damaged("numbers that are packed in an unknown way"),
+        };
+        let (count, stride) = (whole_or(j, "count", 0)?, whole_or(j, "byteStride", 0)?);
+        self.spend(count, stride)?;
+        let unpacked = unpack(self.part(j)?, count, stride, mode, filter);
+        unpacked.ok_or(Error::Damaged("packed numbers are damaged"))
+    }
+
+    /// The bytes that something says that it has.
+    fn part(&self, j: &Json) -> Result<&[u8]> {
+        let buffer = whole_or(j, "buffer", usize::MAX)?;
+        let from = whole_or(j, "byteOffset", 0)?;
+        let length = whole_or(j, "byteLength", 0)?;
+        let bytes = self.buffers.get(buffer);
+        let bytes = bytes.and_then(|b| b.get(from..from.checked_add(length)?));
+        bytes.ok_or(Error::Damaged("a buffer ends early"))
     }
 
     /// Counts what is about to be kept.
@@ -272,20 +319,11 @@ impl<'a> Data<'a> {
         let Some(view) = list(self.json, "bufferViews").get(index) else {
             return damaged("a part of a buffer isn't there");
         };
-        for name in ["EXT_meshopt_compression", "KHR_meshopt_compression"] {
-            if extension(view, name).is_some() {
-                return Err(Error::Unsupported(name.into()));
-            }
-        }
-        let buffer = whole_or(view, "buffer", usize::MAX)?;
-        let from = whole_or(view, "byteOffset", 0)?;
-        let length = whole_or(view, "byteLength", 0)?;
-        let bytes = self.buffers.get(buffer);
-        let bytes = bytes.and_then(|b| b.get(from..from.checked_add(length)?));
-        match bytes {
-            Some(bytes) => Ok((bytes, whole_or(view, "byteStride", 0)?)),
-            None => damaged("a buffer ends early"),
-        }
+        let bytes = match self.unpacked.get(index) {
+            Some(Some(bytes)) => bytes,
+            _ => self.part(view)?,
+        };
+        Ok((bytes, whole_or(view, "byteStride", 0)?))
     }
 
     /// Bytes for items of a size, from a place in a part of a buffer.

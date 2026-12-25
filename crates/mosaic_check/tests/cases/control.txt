@@ -603,3 +603,25 @@ func d() -> List<int> {
 }
 >> warning lambda.stale 26:20 `found`: this lambda keeps the value that `found` has now
 >>   27:3 `found`: `found` gets another value here, which the lambda doesn't see
+
+## several places at once
+func f(at: int) -> int {
+  var x = 1
+  var y = 2
+  (x, y) = (y, x)
+  var xs = [1, 2]
+  (xs[at], xs[1]) = (xs[1], xs[at])
+  (x, y) = g()
+  (x) = 3
+  return x + y + xs[0]
+}
+func g() -> (int, int) = (1, 2)
+>> assign.target 4:3 `(x, y)`: only one place can be assigned at a time, so assign one after the other
+>>   note: to exchange two values, keep one of them: `let old = x; x = y; y = old`
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then
+>> assign.target 6:3 `(xs[at], xs[1])`: only one place can be assigned at a time, so assign one after the other
+>>   note: to exchange two values, keep one of them: `let old = xs[at]; xs[at] = xs[1]; xs[1] = old`
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then
+>> assign.target 7:3 `(x, y)`: only one place can be assigned at a time, so assign one after the other
+>>   note: to exchange two values, keep one of them: `let old = x; x = y; y = old`
+>>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then

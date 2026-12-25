@@ -7,7 +7,8 @@ export component Calendar {
   /// Days before and after these can't be chosen.
   property earliest: Date? = none
   property latest: Date? = none
-  property week_starts: Weekday = .monday
+  /// The day in the first column. Without it, the one that weeks begin with where the person lives.
+  property week_starts: Weekday? = none
   /// Marks days, for example those with events.
   property marked: (Date) -> bool = _ => false
   event change(value: Date)
@@ -17,7 +18,8 @@ export component Calendar {
   state month: Date = (value ?? today).first_of_month
   /// The day the arrow keys start from.
   state cursor: Date = value ?? today
-  computed first_shown = month.plus_days(-(month.weekday.number - week_starts.number).modulo(7))
+  computed first_weekday: Weekday = week_starts ?? Locale.current().first_weekday
+  computed first_shown = month.plus_days(-(month.weekday.number - first_weekday.number).modulo(7))
 
   func possible(day: Date) -> bool =
     (earliest == none || day >= (earliest ?? day)) && (latest == none || day <= (latest ?? day))
@@ -57,7 +59,7 @@ export component Calendar {
   ) {
     Row(gap: space.xs) {
       Text(
-        "${month.month_name} ${month.year}",
+        month.text(.month),
         font: font.label.semibold,
         fill: true,
         pad_start: space.sm,
@@ -68,10 +70,10 @@ export component Calendar {
     }
     Grid(columns: 7, gap: 0px, line_gap: space.xxs) {
       for i in 0..<7 {
-        let name = Weekday.cases[(week_starts.number + i) % 7].title
+        let weekday = Weekday.cases[(first_weekday.number + i) % 7]
         Text(
-          name.slice(0, 2),
-          label: name,
+          weekday.text(.narrow),
+          label: weekday.text(),
           font: font.caption,
           color: color.text_muted,
           text_align: .center,
@@ -111,7 +113,7 @@ component DayCell {
   Box(
     id: day.iso,
     role: .button,
-    label: day.long,
+    label: day.text(.full),
     selected: chosen,
     height: control.height,
     align: .center,
@@ -162,7 +164,7 @@ export component DateField {
     Row(
       role: .button,
       label: label,
-      value_text: value.map(d => d.long) ?? "No date",
+      value_text: value.map(d => d.text()) ?? "No date",
       expanded: open,
       height: control.height,
       pad_x: space.md,
@@ -174,7 +176,7 @@ export component DateField {
       on click => open = !open,
     ) {
       Text(
-        value.map(d => d.long) ?? "Choose a date",
+        value.map(d => d.text()) ?? "Choose a date",
         fill: true,
         font: font.small,
         color: if value == none { color.text_muted } else { color.text },
@@ -223,7 +225,7 @@ export component TimeField {
     Row(
       role: .button,
       label: label,
-      value_text: value.map(t => t.text) ?? "No time",
+      value_text: value.map(t => t.text()) ?? "No time",
       expanded: open,
       height: control.height,
       pad_x: space.md,
@@ -235,7 +237,7 @@ export component TimeField {
       on click => open = !open,
     ) {
       Text(
-        value.map(t => t.text) ?? "Choose a time",
+        value.map(t => t.text()) ?? "Choose a time",
         fill: true,
         font: font.small,
         color: if value == none { color.text_muted } else { color.text },
@@ -310,7 +312,7 @@ test "keys and buttons move through the calendar" {
   expect view.text.contains("January 2026")
   view.find(.button, "Next month").click()
   expect view.text.contains("February 2026")
-  view.find(.button, "28 February 2026").click()
+  view.find(.button, "Saturday, February 28, 2026").click()
   expect view.events == [.change(Date(2026, 2, 28))]
 }
 

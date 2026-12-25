@@ -1,11 +1,13 @@
 //! Operands and calls from other languages.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::super::expr::starts_operand;
 use super::super::recover::is_closer;
 use super::super::{Ctx, Parser};
-use crate::ast::{Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Ident, Lambda, Param};
+use crate::ast::{
+    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Ident, Lambda, Param, Stmt, StmtKind,
+};
 use crate::token::TokenKind as T;
 
 /// How a trailing closure names its parameters.
@@ -16,7 +18,144 @@ pub(in super::super) enum ClosureNames {
     Numbered,
 }
 
+/// `e ?? return x`, which `let` can still make something of.
+pub(in super::super) struct Leaving {
+    /// The expression before the `??`.
+    value: Expr,
+    question: Span,
+    /// `return x`, `break` or `continue`.
+    stmt: Stmt,
+}
+
 impl Parser<'_> {
+    /// `?? return x`, from Kotlin, at the `return`.
+    #[cold]
+    pub(in super::super) fn leaves_instead(&mut self, value: Expr) -> Expr {
+        let question = self.prev.span;
+        let start = value.span.start;
+        let (word, at) = (self.word(), self.tok.span);
+        let kind = match self.tok.kind {
+            T::Return => self.return_stmt(),
+            T::Break => {
+                self.bump();
+                StmtKind::Break
+            }
+            _ => {
+                self.bump();
+                StmtKind::Continue
+            }
+        };
+        let stmt = Stmt {
+            span: self.span_from(at.start),
+            kind,
+        };
+        let note =
+            format!("`{word}` can stand in the `else` of a `let`: `let x = … else {{ {word} }}`");
+        self.report(
+            Diagnostic::error(
+                "syntax.expected",
+                at,
+                format!("`??` needs another value, and `{word}` gives none"),
+            )
+            .note(note),
+        );
+        self.recovery.leaving = Some(Leaving {
+            value,
+            question,
+            stmt,
+        });
+        Expr {
+            span: self.span_from(start),
+            kind: ExprKind::Error,
+        }
+    }
+
+    /// The `else { return x }` that is meant after `let … = e ?? return x`, whose value becomes `e`.
+    pub(in super::super) fn else_leaves(&mut self, value: &mut Expr) -> Option<Block> {
+        let leaving = self.recovery.leaving.take()?;
+        let stmt = leaving.stmt;
+        if !matches!(value.kind, ExprKind::Error) || value.span != leaving.value.span.to(stmt.span)
+        {
+            return None;
+        }
+        let mut diagnostics = self.diagnostics.iter_mut().rev();
+        let diagnostic = diagnostics.find(|d| d.span.start == stmt.span.start)?;
+        diagnostic.notes.clear();
+        let shown = &self.text[stmt.span.start as usize..stmt.span.end as usize];
+        let shown = if shown.contains('\n') { "…" } else { shown };
+        let before = leaving.question.to(stmt.span.at_start());
+        *diagnostic = diagnostic.clone().fix_edits(
+            FixStatus::Certain,
+            format!("write `else {{ {shown} }}`"),
+            vec![
+                Edit {
+                    span: before,
+                    text: "else { ".into(),
+                },
+                Edit {
+                    span: stmt.span.at_end(),
+                    text: " }".into(),
+                },
+            ],
+        );
+        *value = leaving.value;
+        Some(Block {
+            span: leaving.question.to(stmt.span),
+            stmts: vec![stmt],
+        })
+    }
+
+    /// `f(())`, from Rust, after the bracket at `open`. What has no value isn't given.
+    #[cold]
+    fn unit_inside(&mut self, open: usize) {
+        let mut callee = self.tokens[open - 1].span;
+        if open > 1 && self.tokens[open - 2].kind == T::Dot {
+            callee.start = self.tokens[open - 2].span.start;
+        }
+        let callee = self.slice(callee).to_string();
+        let span = self.tok.span.to(self.nth_token(1).span);
+        self.report(
+            Diagnostic::error(
+                "syntax.unexpected",
+                span,
+                "`()` is not a value, so nothing stands between the parentheses",
+            )
+            .fix(FixStatus::Certain, format!("write `{callee}()`"), span, ""),
+        );
+        self.bump();
+        self.bump();
+    }
+
+    /// Passes over the `()` in `.ok(())`, at the first argument of the call whose bracket is at `open`.
+    pub(in super::super) fn nothing_inside(&mut self, open: usize) -> bool {
+        let is_unit = self.pos == open + 1
+            && self.at(T::LParen)
+            && self.nth(1) == T::RParen
+            && self.nth(2) == T::RParen;
+        if is_unit {
+            self.unit_inside(open);
+        }
+        is_unit
+    }
+
+    /// `return ()`, at the bracket.
+    #[cold]
+    pub(in super::super) fn returns_nothing(&mut self) {
+        let word = self.prev.span;
+        let span = self.tok.span.to(self.nth_token(1).span);
+        let after_word = Span::new(span.file, word.end, span.end);
+        self.report(
+            Diagnostic::error(
+                "syntax.unexpected",
+                span,
+                "`()` is not a value, and `return` needs none here",
+            )
+            .fix(FixStatus::Certain, "write `return`", after_word, ""),
+        );
+        self.bump();
+        self.bump();
+    }
+
     /// At `{` in `({ id, name }) => …`: the names as a tuple.
     #[cold]
     pub(in super::super) fn object_pattern(&mut self) -> Option<Expr> {

@@ -4,9 +4,10 @@
 //! cargo run --release -p mosaic_text --example core_text -- lines en
 //! ```
 //!
-//! What to compare is `lines`, `breaks`, `characters`, `metrics` or `outlines`, and then come the language of the user
-//! and how many examples to print of each difference. `lines` also takes words that a text has to contain,
-//! and `characters` and `outlines` a generic family.
+//! What to compare is `lines`, `breaks`, `characters`, `metrics`, `outlines` or `glyphs`, and then come the language of
+//! the user and how many examples to print of each difference. `lines` also takes words that a text has to contain,
+//! `characters` and `outlines` a generic family, and `glyphs` a character: it compares all glyphs of the font that
+//! character is from, in all weights.
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 #[path = "../tests/core_text/compare.rs"]
@@ -70,6 +71,35 @@ fn main() {
                     for ems in [3.0, 5.0, 8.0, 13.0] {
                         add(compare::breaks(&mut fonts, text, &look, look.size * ems));
                     }
+                }
+            }
+        }
+        "glyphs" => {
+            let c = only.chars().next().unwrap_or('字');
+            for (size, weight) in (1..=9).flat_map(|n| [(16.0, n * 100), (40.0, n * 100)]) {
+                let look = Look {
+                    size,
+                    weight,
+                    ..Look::default()
+                };
+                let (id, theirs) = compare::both(&mut fonts, c, &look).expect("the same font");
+                let count = unsafe { theirs.glyph_count() } as u32;
+                for glyph in 0..count {
+                    let (mut a, mut b) = (Shape::default(), Shape::default());
+                    fonts.db.font(id).outline(glyph, size, &mut a);
+                    reference::outline(&theirs, glyph, &mut b);
+                    let distance = a.distance(&b);
+                    add((distance > 0.005 * f64::from(size)).then(|| Difference {
+                        kind: Kind::Glyph,
+                        what: format!(
+                            "{} {:?}",
+                            fonts.name(id).shown,
+                            reference::variation(&theirs)
+                        ),
+                        detail: format!(
+                            "{glyph} at {size} {distance:.3}\n    ours   {a:?}\n    theirs {b:?}"
+                        ),
+                    }));
                 }
             }
         }

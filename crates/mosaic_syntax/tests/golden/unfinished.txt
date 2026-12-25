@@ -472,6 +472,12 @@ component A { consume }
 ---
 (module (component A (view consume)))
 
+=== watch with an arrow
+component A { watch a => }
+---
+(module (component A (watch a block)))
+1:26 error syntax.expected at `}`: expected a value or statement after `=>`, but found `}`
+
 === watch
 component A { watch }
 ---

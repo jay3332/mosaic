@@ -114,6 +114,10 @@ For `m[k] = e` on a `Map<K, V>`, $T$ is `V`. The entry is added or replaced (#se
   + Give $x$ the value that differs from this one only at the end of $pi$, where it has $w$.
 ]
 
+So if `e` waits (#sec("async-tasks")), `t += e` writes what $t$ was before the wait, and what has changed $t$ in the meantime is lost.
+
+#error-rule("async.old_value", severity: "warning")[The value that is assigned to a state is made from what that state was before an `await` in the same assignment, as in `t += await f()` and `t = t + await f()`.]
+
 #infer(
   name: "E-Assign",
   $sigma tack i arrow.b.double n tack.l sigma_1$,

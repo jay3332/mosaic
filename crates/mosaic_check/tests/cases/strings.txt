@@ -46,3 +46,52 @@ func c(n: int) -> never = panic(n)
 >>   fix (certain): put it into a text: 1:24 `n` -> `"$n"`
 >> type.mismatch 3:33 `n`: this is an `int`, and a `string` is expected
 >>   fix (certain): put it into a text: 3:33 `n` -> `"$n"`
+
+## `in` with a text
+func is_separator(c: char) -> bool = c in ",.()+-/*"
+func has_star(name: string) -> bool = '*' in name || '"' in name || '\'' in name || '$' in name || '\n' in name
+func has(name: string, part: string, chars: List<char>) -> bool = part in name || chars[0] in name
+func joined(a: string, b: string) -> bool = "x" in "$a$b" && x in a + b
+func given(name: string) -> bool = name.contains('a')
+>> type.operator 1:43 `",.()+-/*"`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 1:38 `c in ",.()+-/*"` -> `",.()+-/*".contains("$c")`
+>> type.operator 2:46 `name`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 2:39 `'*' in name` -> `name.contains("*")`
+>> type.operator 2:61 `name`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 2:54 `'"' in name` -> `name.contains("\"")`
+>> type.operator 2:77 `name`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 2:69 `'\'' in name` -> `name.contains("'")`
+>> type.operator 2:92 `name`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 2:85 `'$' in name` -> `name.contains("\$")`
+>> type.operator 2:108 `name`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 2:100 `'\n' in name` -> `name.contains("\n")`
+>> type.operator 3:75 `name`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 3:67 `part in name` -> `name.contains(part)`
+>> type.operator 3:95 `name`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 3:83 `chars[0] in name` -> `name.contains("${chars[0]}")`
+>> type.operator 4:52 `"$a$b"`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 4:45 `"x" in "$a$b"` -> `"$a$b".contains("x")`
+>> name.unknown 4:62 `x`: there is no name `x` here
+>> type.operator 4:67 `a + b`: `in` looks into a list, a set, the keys of a map or a range, and this is a `string`
+>>   fix (likely): use `contains`: 4:62 `x in a + b` -> `(a + b).contains(x)`
+>> type.mismatch 5:50 `'a'`: this is a `char`, and a `string` is expected
+>>   fix (certain): put it into a text: 5:50 `'a'` -> `"a"`
+
+## a dollar sign in a text
+func shell(home: string) -> string {
+  let paths = "$PATH:${HOME}/bin"
+  return "$paths $hom $USD $price \$home $5 ${price * 2}"
+}
+>> name.unknown 2:17 `PATH`: there is no name `PATH` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>>   fix (likely): keep it as text: 2:16 `` -> `\`
+>> name.unknown 2:24 `HOME`: there is no name `HOME` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>>   fix (likely): keep it as text: 2:22 `` -> `\`
+>> name.unknown 3:19 `hom`: there is no name `hom` here
+>>   fix (likely): use `home`: 3:19 `hom` -> `home`
+>> name.unknown 3:24 `USD`: there is no name `USD` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
+>>   fix (likely): keep it as text: 3:23 `` -> `\`
+>> name.unknown 3:29 `price`: there is no name `price` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`

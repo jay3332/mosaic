@@ -50,6 +50,8 @@ test('gives each part its token', () => {
     'case .failed(_) => none': 'keyword enum-case constant',
     'a.b.first == .first': 'enum-case',
     'let c = #1a73e8': 'keyword color',
+    '0xc2..0xdf': 'number number',
+    '1..9': 'number number',
     'struct Point { x: T }': 'keyword declaration argument class-name',
     'func area() -> float': 'keyword function-declaration class-name',
     "'\\u{41}' + self.x": 'char self',

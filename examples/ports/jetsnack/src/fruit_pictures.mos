@@ -1,0 +1,199 @@
+// Written for this translation of Jetsnack, instead of the photographs in `model/Snack.kt`.
+// Jetsnack: Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Fruit, and what is made of it.
+
+import shapes.{at, blob, block, go, oval, polygon}
+import sweet_pictures.{dim, ground, thick, white}
+
+func leaf(canvas: Canvas, x: int, y: int, turn: deg) {
+  go(canvas, x, y, turn)
+  canvas.fill_path(blob([(0, 0), (12, -16), (38, -14), (48, 0), (36, 12), (12, 12)]), #4fa65a)
+  canvas.line(at(4, 0), at(36, -1), Stroke(2px, #2f7d3d, cap: .round))
+  canvas.restore()
+}
+
+func apple(canvas: Canvas) {
+  canvas.fill_path(
+    blob([
+      (100, 76),
+      (138, 54),
+      (168, 82),
+      (160, 132),
+      (126, 172),
+      (100, 162),
+      (74, 172),
+      (40, 132),
+      (32, 82),
+      (62, 54),
+    ]),
+    #c81f3f,
+  )
+  canvas.fill_path(
+    blob([
+      (98, 78),
+      (134, 58),
+      (160, 82),
+      (152, 126),
+      (122, 162),
+      (98, 154),
+      (72, 164),
+      (42, 128),
+      (36, 84),
+      (62, 58),
+    ]),
+    #ec3b58,
+  )
+  canvas.fill_path(oval(100, 74, 17, 6), #a5152f)
+  thick(canvas, [(100, 76), (98, 56), (108, 40)], 6px, #75431f)
+  thick(canvas, [(54, 112), (46, 92), (62, 76)], 8px, #ff93a4)
+}
+
+export func apples(canvas: Canvas) {
+  ground(canvas, 102, 166, 52)
+  leaf(canvas, 104, 52, -18deg)
+  apple(canvas)
+}
+
+export func apple_sauce(canvas: Canvas) {
+  ground(canvas, 100, 172, 50)
+  canvas.fill_rect(block(52, 62, 96, 110), #ffffffb8, radius: 18px)
+  canvas.fill_rect(block(58, 76, 84, 90), #e9b949, radius: 13px)
+  canvas.fill_path(oval(100, 78, 40, 8), #f6d477)
+  canvas.fill_rect(block(58, 40, 84, 24), #d9264f, radius: 7px)
+  canvas.fill_rect(block(58, 40, 84, 9), #f05a78, radius: 5px)
+  canvas.fill_rect(block(66, 96, 68, 48), #fffaf0, radius: 7px)
+  canvas.save()
+  canvas.translate(at(79, 97))
+  canvas.scale(0.21)
+  leaf(canvas, 104, 52, -18deg)
+  apple(canvas)
+  canvas.restore()
+  canvas.line(at(63, 84), at(63, 150), Stroke(4px, #ffffff90, cap: .round))
+}
+
+export func apple_chips(canvas: Canvas) {
+  for (x, y, turn) in [(70, 72, 10deg), (132, 82, 40deg), (64, 134, -12deg), (126, 140, 24deg)] {
+    go(canvas, x, y, turn)
+    canvas.fill_circle(at(4, 6), 35px, dim)
+    canvas.fill_path(
+      blob([(0, -34), (26, -38), (42, -4), (26, 34), (0, 32), (-26, 34), (-42, -4), (-26, -38)]),
+      #d3364f,
+    )
+    canvas.fill_path(
+      blob([(0, -29), (24, -34), (37, -4), (23, 29), (0, 28), (-23, 29), (-37, -4), (-24, -34)]),
+      #fff1c4,
+    )
+    for i in 0..<5 {
+      go(canvas, 0, 0, 72deg * i - 90deg)
+      canvas.fill_path(blob([(1, 0), (8, -5), (16, 0), (8, 5)]), #e2bd76)
+      canvas.fill_path(oval(9, 0, 4, 2), #70401d)
+      canvas.restore()
+    }
+    canvas.restore()
+  }
+}
+
+export func apple_juice(canvas: Canvas) {
+  ground(canvas, 100, 174, 44)
+  canvas.line(at(120, 70), at(140, 22), Stroke(8px, #7057f5, cap: .round))
+  canvas.line(at(140, 22), at(160, 28), Stroke(8px, #7057f5, cap: .round))
+  canvas.fill_rect(block(58, 48, 84, 126), #ffffffa8, radius: 12px)
+  canvas.fill_rect(block(63, 70, 74, 99), gradient([#ffd34d, #f0a01e]), radius: 9px)
+  canvas.fill_path(oval(100, 71, 37, 7), #ffe58c)
+  for (x, y, turn) in [(84, 92, 14deg), (112, 98, -20deg)] {
+    go(canvas, x, y, turn)
+    canvas.fill_rect(block(-13, -13, 26, 26), #ffffff8c, radius: 5px)
+    canvas.stroke_rect(block(-13, -13, 26, 26), Stroke(2px, #ffffffc0), radius: 5px)
+    canvas.restore()
+  }
+  canvas.line(at(71, 84), at(71, 152), Stroke(5px, #ffffff80, cap: .round))
+  leaf(canvas, 104, 134, -14deg)
+  canvas.fill_circle(at(98, 142), 15px, #ec3b58)
+  canvas.fill_circle(at(93, 137), 4px, #ff93a4)
+}
+
+export func apple_pie(canvas: Canvas) {
+  canvas.fill_path(oval(104, 140, 74, 20), dim)
+  canvas.fill_path(oval(100, 134, 76, 20), white)
+  canvas.fill_path(oval(100, 131, 62, 14), #e4e9f7)
+  canvas.fill_path(polygon([(40, 100), (150, 88), (150, 124), (46, 134)]), #f5d06a)
+  for (x, y) in [(62, 116), (86, 112), (112, 109), (136, 105), (76, 124), (102, 120), (126, 117)] {
+    canvas.fill_path(oval(x, y, 13, 6), #ffeaa6)
+    canvas.fill_path(oval(x, y + 2, 9, 3), #e9b949)
+  }
+  canvas.fill_path(polygon([(44, 126), (150, 116), (150, 126), (48, 136)]), #c98443)
+  canvas.fill_path(
+    blob([(26, 92), (40, 86), (112, 50), (150, 58), (166, 76), (162, 98), (140, 94), (90, 102), (44, 110)]),
+    #c98443,
+  )
+  canvas.fill_path(
+    blob([(28, 88), (42, 82), (112, 46), (148, 54), (162, 72), (156, 90), (136, 88), (88, 96), (44, 104)]),
+    #efbc72,
+  )
+  for (x, y) in [(150, 66), (158, 80), (152, 93), (134, 55)] { canvas.fill_circle(at(x, y), 9px, #f8d294) }
+  for (x, y) in [(80, 82), (104, 72), (112, 86)] {
+    canvas.line(at(x, y), at(x + 13, y - 5), Stroke(5px, #a8642a, cap: .round))
+  }
+}
+
+export func grapes(canvas: Canvas) {
+  thick(canvas, [(104, 62), (102, 44), (116, 28)], 7px, #75431f)
+  leaf(canvas, 98, 46, 196deg)
+  let bunch = [
+    (70, 78),
+    (97, 74),
+    (124, 78),
+    (56, 100),
+    (83, 99),
+    (111, 99),
+    (138, 100),
+    (70, 122),
+    (97, 123),
+    (124, 122),
+    (84, 145),
+    (111, 145),
+    (98, 166),
+  ]
+  for (x, y) in bunch { canvas.fill_circle(at(x + 4, y + 6), 16px, dim) }
+  for (i, (x, y)) in bunch.enumerated() {
+    canvas.fill_circle(at(x, y), 16px, #4f2f9e)
+    canvas.fill_circle(at(x - 1, y - 1), 14px, if i % 3 == 1 { #7b4fd0 } else { #6b40c2 })
+    canvas.fill_circle(at(x - 5, y - 5), 4px, #b99bf0)
+  }
+}
+
+export func kiwi(canvas: Canvas) {
+  canvas.fill_path(oval(106, 110, 68, 60), dim)
+  canvas.fill_path(oval(100, 101, 68, 61), #7a5327)
+  canvas.fill_path(oval(99, 99, 63, 56), #d7ea8a)
+  canvas.fill_path(oval(99, 99, 59, 52), #7cc242)
+  for i in 0..<24 {
+    go(canvas, 99, 99, 15deg * i)
+    canvas.line(at(18, 0), at(46, 0), Stroke(2px, #a5da66, cap: .round))
+    canvas.restore()
+  }
+  for i in 0..<16 {
+    go(canvas, 99, 99, 22.5deg * i + 6deg)
+    canvas.fill_path(oval(if i % 2 == 0 { 28 } else { 35 }, 0, 5, 3), #23311a)
+    canvas.restore()
+  }
+  canvas.fill_path(oval(99, 99, 17, 14), #f3f6cf)
+  canvas.arc(at(99, 101), 50px, start: 200deg, sweep: 46deg, stroke: Stroke(5px, #ffffff70, cap: .round))
+}
+
+export func mango(canvas: Canvas) {
+  ground(canvas, 104, 160, 56)
+  leaf(canvas, 126, 46, -34deg)
+  let skin =
+    blob([(118, 40), (156, 52), (170, 96), (150, 142), (100, 164), (50, 156), (28, 122), (40, 84), (78, 60)])
+  canvas.fill_path(
+    skin,
+    .linear(135deg, [Stop(#ffd23f, at: 0%), Stop(#ff9d2e, at: 45%), Stop(#ee4a4f, at: 100%)]),
+  )
+  thick(canvas, [(124, 50), (124, 38), (134, 30)], 6px, #75431f)
+  thick(canvas, [(50, 120), (52, 94), (80, 78)], 9px, #fff0a8)
+  for (x, y) in [(92, 128), (110, 104), (80, 140), (128, 122), (138, 90), (112, 142)] {
+    canvas.fill_circle(at(x, y), 2px, #ffe07a)
+  }
+}

@@ -19,6 +19,28 @@ pub(crate) fn list_of_names<T: Display>(names: impl Iterator<Item = T>) -> Strin
     }
 }
 
+/// A text that holds only a value, whose source is given: `"$name"` or `"${a + b}"`.
+pub(crate) fn in_text(value: &str) -> String {
+    let is_name = value.chars().all(|c| c.is_alphanumeric() || c == '_')
+        && value.starts_with(|c: char| c.is_lowercase());
+    match is_name {
+        true => format!("\"${value}\""),
+        false => format!("\"${{{value}}}\""),
+    }
+}
+
+/// A text that holds only a `char`, whose source is given: `"a"` for `'a'`, and `"$c"` for `c`.
+pub(crate) fn char_as_text(value: &str) -> String {
+    let literal = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\''));
+    match literal {
+        Some("\"") => "\"\\\"\"".into(),
+        Some("$") => "\"\\$\"".into(),
+        Some("\\'") => "\"'\"".into(),
+        Some(other) => format!("\"{other}\""),
+        None => in_text(value),
+    }
+}
+
 /// `1 argument`, `2 arguments`
 pub(crate) fn count_of(count: usize, word: &str) -> String {
     match count {
