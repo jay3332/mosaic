@@ -113,6 +113,38 @@ fn what_waits_for_a_size_is_the_same_on_every_level() {
     }
 }
 
+/// `let card = Card(unused: self.width > 100px)`: the value of `unused` has a code of its own inside of the code of `card`.
+#[test]
+fn a_view_in_a_value_waits_for_a_size() {
+    let mut b = Builder::new();
+    let card = b.component("Card");
+    let unused = b.prop(card, "unused", T::BOOL, None);
+    b.view(card, ROOT, text("card"));
+    let page = b.component("Page");
+    let width = b.cell(page, "self.width", T::PX, CellKind::SelfWidth);
+    let view = |value: Expr| {
+        let usage = instance(card, vec![(unused, value)]);
+        make(ExprKind::MakeView(Box::new(usage)), T::VIEW)
+    };
+    let wide = view(lt(px(100.0), cell(width, T::PX)));
+    for value in [wide, view(boolean(true))] {
+        let value = Code::constant(value);
+        let span = Span::default();
+        b.view(page, ROOT, View::Slot { value, span });
+    }
+    let program = mono(b.finish()).expect("nothing is generic");
+    assert_valid(&program, Stage::Mono);
+    let views = &comp(&program, "Page").blocks[ROOT].views;
+    let inner = views.iter().map(|view| match view {
+        View::Slot { value, .. } => match &value.expr.kind {
+            ExprKind::MakeView(usage) => (value.needs_size, usage.props[0].1.needs_size),
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(inner.collect::<Vec<_>>(), [(true, true), (false, false)]);
+}
+
 #[test]
 fn inputs_stay_when_nothing_reads_them_anymore() {
     let program = mono(sample().program).expect("the sample is right");

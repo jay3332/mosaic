@@ -29,6 +29,7 @@ name.not_a_value: use the member with this name: `…`
 name.unknown: import `…`
 name.unknown: import it from `…`
 name.unknown: use `…`
+name.unknown: write `…`
 name.unused: only test whether there is a value
 name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`

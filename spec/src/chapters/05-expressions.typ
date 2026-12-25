@@ -197,11 +197,11 @@ A function whose result is `never` doesn't return. What follows it in the same b
 === Arithmetic <expressions-arithmetic>
 
 `+`, `-`, `*`, `/` and `%` work on two values of the same number type, and on dimensions as #sec("types-dimensions") says.
-`-e` works on numbers and dimensions.
+`-e` works on dimensions and on the number types that have negative numbers, so not on a `uint8`.
 
 #rules(
   infer(inline: true, name: "T-Arith", $N "is a number type"$, $Gamma tack a => N$, $Gamma tack b => N$, $Gamma tack a plus.o b => N$),
-  infer(inline: true, name: "T-Neg", $N "is a number type or dimension"$, $Gamma tack a => N$, $Gamma tack code("-") a => N$),
+  infer(inline: true, name: "T-Neg", $N "is a number type with negative numbers, or a dimension"$, $Gamma tack a => N$, $Gamma tack code("-") a => N$),
 )
 
 Here $plus.o$ is any of the five operators, and a refinement type counts as its base.

@@ -286,3 +286,49 @@ export component Part {
 }
 
 export func unasked() -> int = 3
+
+## what an extend of another file gives needs self.
+// file: main.mos
+func half(n: int) -> int = n / 2
+extend int { func quarter() -> int = half(half(self)) }
+extend int { func far() -> int = distance() + self.distance() }
+export struct Track {
+  title: string
+  func shown() -> string = describe() + self.describe()
+  func heard() -> string = twice()
+}
+// file: other.mos
+trait Halved { func half() -> float  func distance() -> int }
+extend int: Halved { func half() -> float = 0.5  func distance() -> int = self }
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+extend Track: Told { func describe() -> string = title }
+import main.{Track}
+>> name.unknown 3:34 `distance`: `distance` comes from an `extend` of another module, so it needs `self.`
+>>   other.mos:2:55 `distance`: it is here
+>>   fix (certain): write `self.distance`: 3:34 `` -> `self.`
+>> name.unknown 6:28 `describe`: `describe` comes from an `extend` of another module, so it needs `self.`
+>>   other.mos:4:27 `describe`: it is here
+>>   fix (certain): write `self.describe`: 6:28 `` -> `self.`
+>> name.unknown 7:28 `twice`: `twice` comes from an `extend` of another module, so it needs `self.`
+>>   fix (certain): write `self.twice`: 7:28 `` -> `self.`
+
+## what an exported extend gives needs no self.
+// file: main.mos
+export struct Track {
+  title: string
+  func shown() -> string = describe() + twice() + long()
+}
+extend int { func quarter() -> int = half() / 2 }
+// file: other.mos
+import main.{Track}
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+export extend Track: Told { func describe() -> string = title }
+export extend Track { func long() -> string = twice() + shown() }
+export extend int { func half() -> int = self / 2 }
+
+## an extend finds what its own module adds without self.
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+struct Track { title: string  func shown() -> string = describe() + twice() }
+extend Track: Told { func describe() -> string = title + long() }
+extend Track { func long() -> string = twice() + shown() }
+extend int: Told { func describe() -> string = "$self" + twice() }

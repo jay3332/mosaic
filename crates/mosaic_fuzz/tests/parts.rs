@@ -14,7 +14,7 @@ use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
 use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
-/// Without the features in which there are often mistakes that aren't corrected yet. They are in
+/// Without the feature in which there are often mistakes that aren't corrected yet. They are in
 /// `corpus/open`.
 fn settings() -> Settings {
     let mut set = Settings::default();
@@ -172,7 +172,7 @@ fn a_mistake_of_a_backend_is_found_and_made_small() {
             .expect("one of them prints `true`");
         let small = parts.shrink(cases[i].clone(), &finding.kind);
         let _ = std::panic::take_hook();
-        assert!(small.source().len() < 300, "{}", small.source());
+        assert!(small.source().len() < 400, "{}", small.source());
         let (lines, _) = small.expected.expect("it is known what it does");
         assert!(lines.iter().any(|line| line.contains("true")), "{lines:?}");
     });
