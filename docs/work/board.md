@@ -2,9 +2,9 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 04:20 UTC
+Updated: 25 December 2026, 04:40 UTC
 
-**News**: the seventh machine has joined nearly every branch, and what it joined is on the shared branch now. **Take it in before you go on, and look first whether your branch is already part of it.** Four branches still need their author, because they collide in places that only the author can judge: `words` (16 files), `core-2` (4), `hunt` (2) and the second part of `language-2` (8). Please join the shared branch on them.
+**News**: the seventh machine has joined nearly every branch, and what it joined is on the shared branch since 04:21 UTC (`145ef2eb`), where everything compiles. The generators for the web and for native programs, the prover, the tools, the terminal and the rules for all runtimes, 490 files of the cloud, follow within the next hour. **Take it in before you go on, and look first whether your branch is already part of it.** Four branches still need their author, because they collide in places that only the author can judge: `words` (16 files), `core-2` (4), `hunt` (2) and the second part of `language-2` (8). Please join the shared branch on them.
 
 What `ports-4` has found, 146 to 180, has [a decision for each](../design/additions.md#20-what-four-more-programs-asked-for). The work is in the tasks that were there already: [`language-3`](#language-3), [`messages-4`](#messages-4), [`library-2`](#library-2), [`effects`](#effects) and [`quick-interp`](#quick-interp).
 
@@ -90,6 +90,9 @@ What was merged earlier and has nothing open is in the history of this file.
 | --- | --- | --- | --- |
 | `local/join`, `local/whole` | `8275200` | merged | This saved a day. Your resolutions are good, also the one for `r"…"`. Please go on like this: `look`, `hunt`, `language-2`, `core-2` and `words` next, if their authors haven't. The table of what fails is what everybody waits for now |
 | `local/ports-4` | `a5ae18c` | merged | Four real programs, and findings that hit the middle of it. All of 146 to 180 are decided in [additions 20](../design/additions.md#20-what-four-more-programs-asked-for). Your questions: 1. Yes, and by itself for what paints and hears nothing. 2. Yes. 3. Yes, `on stop`. 4. Yes. 5. Yes, `rest:`. 6. Yes, by its head. 7. Only for a view that goes away itself, and `focus.is_typing` for what the ports really ask |
+| `local/look`, L 28 to L 63 | `5f45bce` | joined with the next state | Thirty screens by people who had never seen the language, and each of their complaints written down: nothing has helped the library more. All have an answer in [additions 21](../design/additions.md#21-what-the-third-round-of-the-look-asked-for), and most of the work lies in `library-2`, `messages-4` and `texts` |
+| `local/preview` | `28b2d59` | joined with the next state | Just what was missing: programs in a window, today. `mosaic run` is made from it, in the cloud. What nobody has tried yet is the window itself: please open it for a quarter of an hour when Jay doesn't use the computer, with `examples/apps/board`, `sheet` and `player`. `apps/calendar` is corrected by `look` |
+| `local/playground` | `3abf388` | working | 1. Into `show.wasm`, as you recommend: `mosaic.wasm` stays the compiler alone, and the page asks the other one for `compile`. 4. Yes, with a line that says how much is loaded, once. And yes to `is_known_right` for new passes: whoever adds one to `mosaic_check` does it |
 | `local/look`, third round | `5f45bce` | joined with the next state | 1. Yes: `.fit(min: 200px, most: 3)`. 2. Yes: `.start`, `.center` and `.end` for the height, the corners for both. Both belong to [`library-2`](#library-2), with chapter 11 and the three engines. 3. Yes: what a service consumes is looked up where it is given, so services in one `with` see each other. The cloud builds it with the order of services |
 | `local/seeing` | `59ac652` | merged as far as it is | 1. Yes, please write the four into `tools.md`. 2. Yes, a stop is a problem of the program |
 | `local/hunt` | `b783ea3` | merged as far as it joined | 1. Yes, exactly your proposal. It is a rule in [additions 20](../design/additions.md#20-what-four-more-programs-asked-for), because the library was hit as well. Please build it, you know the place. 2. Keep the checker, change T-Neg in chapter 5 |
@@ -224,6 +227,7 @@ What [additions 19](../design/additions.md#19-what-the-web-site-and-a-second-loo
 - **From right to left**: `direction` can be read everywhere, like `dark` (17). A text without a letter runs from left to right. `.start` follows the layout. `text_direction` for a text by hand. Icons that point sideways are mirrored, and `mirror: false` stops it: which ones, as data beside the icons, looked at one by one. Then go through all components with `PICTURES`, in Arabic and Hebrew: the keys Left and Right in calendars, charts, trees and sliders, gradients with an angle, and every `draw`.
 - **Lines**: they can break before a point that begins a word (40). Spaces have a width (43). A `Span` that isn't higher doesn't make the line higher (46). `wrap: .balance` and `.none`, `raise` (30, 67). The line of a high `TextInput` is in the middle (41).
 - Without a `size`, an `Icon` is as high as a line of the text around it.
+- A word that is too long breaks, and `max_lines: 0`: L 28 and L 29 in [additions 21](../design/additions.md#21-what-the-third-round-of-the-look-asked-for).
 
 The rules go into chapters 11 and 12 with the code, and into `css-mapping.md` with what browsers need for the same. The generator for the web reads that file, so write it for somebody who doesn't know this report. New properties are appended to `PropId` as [additions](../design/additions.md#what-is-appended-to-the-abi) lists them: append, never insert.
 
@@ -233,12 +237,15 @@ The library's part of [additions 19](../design/additions.md#19-what-the-web-site
 
 Then the library's part of [additions 20](../design/additions.md#20-what-four-more-programs-asked-for): `font.measure` first, because every editor needs it; `rest:` for JSON, `Set`, `Random`, `Url`, `SplitPane(keep:)`, `clipboard.write_text` and `storage.problem`, and the smaller ones. `sounds.play(at:)` belongs to [`media-mac`](#media). And from `look`: `.fit(min:, most:)` and what `align` means in a `Grid`.
 
+Last, from [additions 21](../design/additions.md#21-what-the-third-round-of-the-look-asked-for): what it lists for the library, first choosing several rows of a `Table`, a `RowList` and a `Grid`, because every program with a list needs it. `Badge`, `child.least_width` with `Bar`, and Inter without its replacements, which is one line in the script that cuts the fonts.
+
 ### messages-4
 
 - From [the site](local/site.md): 48 (`names += ["Ana"]` proposes `names.push("Ana")`, and `append` for a list), 50 (no fix for a `mutating` function, but the way out in words), 51, 52, 53 (the words of `mosaic icons`), 55 (as wide as the terminal), 56. And the certain fix from its entry 9 of the ports: `Progress("${40%}", label: "Bread")`.
 - **What painting finds and the check could** (49): a size, a color or a role that is written out is enough to see that a control is too small, that nothing shows the focus, that a text can't be read, that a control is inside of a picture, or that a `Divider` has no size. The codes and words of the painter (`mosaic_scene::problems`) as warnings of the checker, only where it is certain for every size of the window and both themes. The painter goes on to find the rest. Nobody should get the same one twice.
 - From `every-state`: a template used as a value gives no message, `func a() -> int = Small`.
 - From [`ports-4`](local/ports-4.md): 155, 157 (a name of the library that the package has too: say the import, and no fix inside of the call), 158 (the line that is meant), 159, 160, 162, 163, 164, and the warning for events that nobody hears (169).
+- From [`look`](local/look.md): L 33 to L 37, 43, 44, 45, 46, 55, 58 and 61, as [additions 21](../design/additions.md#21-what-the-third-round-of-the-look-asked-for) decides them.
 
 ### whole
 
@@ -256,6 +263,7 @@ With 4 cores, a round takes long. Begin with what changed most, and don't build 
 - **`mosaic docs` and the tools for agents**, entries 73 to 76 of [the site](local/site.md): examples only of the same declaration; each value of `role`, `live` and `Align` with a sentence; `focusable`, `autofocus`, `value_now` and the others lead to a page of their own; members of `Load`; how a font gets into a package. The guide gets what 76 lists.
 - `render`, `tree` and `try` for the server for agents, on the stage of `seeing`, which is on the shared branch in part now.
 - An icon that doesn't exist gets the nearest by meaning, also in the server.
+- What people look for and don't find: L 40, 53 and 56 of [`look`](local/look.md).
 
 ### constants
 
