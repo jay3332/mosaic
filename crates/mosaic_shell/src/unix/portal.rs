@@ -43,6 +43,8 @@ pub(super) struct Keyed {
 
 /// A call without an answer yet.
 enum Pending {
+    /// Who the portal is.
+    Owner,
     Settings,
     /// Also the time when we don't wait any longer.
     Dialog(RequestId, Dialog, f64),
@@ -75,6 +77,8 @@ pub(super) struct Portal {
     dialogs: Vec<(String, RequestId)>,
     /// We hear of what happens with dialogs.
     listening: bool,
+    /// Who is the portal, by the name that nobody else on the bus can have. Empty when there is none.
+    owner: String,
     wake: Arc<Wake>,
     finished: Finished,
     pub(super) settings: Settings,
@@ -97,6 +101,7 @@ impl Portal {
             pending: Vec::new(),
             dialogs: Vec::new(),
             listening: false,
+            owner: String::new(),
             wake,
             finished: Finished::default(),
             settings: Settings::default(),
@@ -110,29 +115,31 @@ impl Portal {
             portal.look_elsewhere(appearance);
             return portal;
         };
-        bus.listen(
-            "type='signal',interface='org.freedesktop.portal.Settings',member='SettingChanged'",
-        );
+        listen_to(bus, SETTINGS, "SettingChanged");
+        bus.listen(&format!(
+            "type='signal',sender='{DAEMON}',member='NameOwnerChanged',arg0='{PORTAL}'"
+        ));
         #[cfg(feature = "accessibility")]
         {
             bus.listen("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.a11y.Bus'");
             bus.listen("type='signal',path='/org/a11y/bus',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged'");
             // Not asking the service itself, because that would start it.
-            let call = has_owner(bus, A11Y);
+            let call = ask_owner(bus, A11Y);
             portal.pending.push((call, Pending::A11yRunning));
         }
-        let owner = has_owner(bus, PORTAL);
-        let running = bus
-            .answer(owner, PATIENCE)
-            .and_then(|m| m.body().bool())
-            .unwrap_or(false);
+        let call = ask_owner(bus, PORTAL);
+        match bus.answer(call, PATIENCE) {
+            Some(answer) => portal.owner = answer.body().string().unwrap_or_default().to_owned(),
+            // There is none, or the bus is busy.
+            None => portal.pending.push((call, Pending::Owner)),
+        }
         let call = bus.call(PORTAL, PORTAL_PATH, SETTINGS, "ReadAll", "as", |w| {
             w.array(4, |w| settings::GROUPS.iter().for_each(|g| w.string(g)));
         });
-        let answer = if running {
-            bus.answer(call, PATIENCE)
-        } else {
+        let answer = if portal.owner.is_empty() {
             None
+        } else {
+            bus.answer(call, PATIENCE)
         };
         match answer {
             Some(answer) => drop(portal.settings_answered(&answer, appearance)),
@@ -323,7 +330,9 @@ impl Portal {
                 }
             }
             Some(Kind::Signal) => {
-                if message.is_signal(SETTINGS, "SettingChanged") {
+                // Programs in a sandbox can send signals to everybody, too.
+                let from_portal = message.sender == self.owner;
+                if from_portal && message.is_signal(SETTINGS, "SettingChanged") {
                     let changed = self.settings.follow(message, appearance);
                     self.restyled |= changed.style;
                     if changed.appearance {
@@ -333,16 +342,17 @@ impl Portal {
                     if self.settings_elsewhere(Some(message), appearance) {
                         queue.push_back(Item::Notice(Notice::Appearance));
                     }
-                } else if message.is_signal(REQUEST, "Response") {
+                } else if from_portal && message.is_signal(REQUEST, "Response") {
                     if let Some(i) = self.dialogs.iter().position(|d| d.0 == message.path) {
                         let (_, request) = self.dialogs.swap_remove(i);
                         let files = chosen_files(message.body()).unwrap_or_default();
                         queue.push_back(Item::Notice(Notice::Dialog(request, files)));
                     }
-                } else if message.is_signal(DAEMON, "NameOwnerChanged")
-                    && new_owner(message) == Some((PORTAL, ""))
-                {
-                    self.portal_ended(queue);
+                } else if let Some((PORTAL, owner)) = new_owner(message) {
+                    owner.clone_into(&mut self.owner);
+                    if owner.is_empty() {
+                        self.portal_ended(queue);
+                    }
                 } else {
                     #[cfg(feature = "accessibility")]
                     self.accessibility_signal(message);
@@ -361,6 +371,11 @@ impl Portal {
     ) {
         let ok = answer.kind == Some(Kind::Return);
         match pending {
+            Pending::Owner => {
+                if ok && let Some(owner) = answer.body().string() {
+                    owner.clone_into(&mut self.owner);
+                }
+            }
             Pending::Settings => {
                 if self.settings_answered(answer, appearance) {
                     queue.push_back(Item::Notice(Notice::Appearance));
@@ -390,7 +405,7 @@ impl Portal {
             }
             #[cfg(feature = "accessibility")]
             Pending::A11yRunning => {
-                if ok && answer.body().bool() == Some(true) {
+                if ok {
                     self.ask_accessibility();
                 }
             }
@@ -472,12 +487,7 @@ impl Portal {
             return;
         };
         if !std::mem::replace(&mut self.listening, true) {
-            bus.listen(&format!(
-                "type='signal',interface='{REQUEST}',member='Response'"
-            ));
-            bus.listen(&format!(
-                "type='signal',sender='{DAEMON}',member='NameOwnerChanged',arg0='{PORTAL}'"
-            ));
+            listen_to(bus, REQUEST, "Response");
         }
         let token = format!("mosaic{}", request.0);
         let sender = bus.name.trim_start_matches(':').replace('.', "_");
@@ -519,14 +529,16 @@ impl Portal {
 
     #[cfg(feature = "accessibility")]
     fn accessibility_signal(&mut self, message: &Message) {
-        if message.is_signal(DAEMON, "NameOwnerChanged") {
-            match new_owner(message) {
-                Some((A11Y, "")) => self.accessibility_enabled(false),
-                Some((A11Y, _)) => self.ask_accessibility(),
-                _ => {}
+        match new_owner(message) {
+            Some((A11Y, "")) => self.accessibility_enabled(false),
+            Some((A11Y, _)) => self.ask_accessibility(),
+            // Whoever says it: the service itself is asked.
+            None if message.path == A11Y_PATH
+                && message.is_signal(PROPERTIES, "PropertiesChanged") =>
+            {
+                self.ask_accessibility();
             }
-        } else if message.path == A11Y_PATH && message.is_signal(PROPERTIES, "PropertiesChanged") {
-            self.ask_accessibility();
+            _ => {}
         }
     }
 
@@ -556,18 +568,30 @@ pub(super) fn is_sandboxed() -> bool {
     std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists()
 }
 
-/// The name in a `NameOwnerChanged`, and who has it now.
+/// The name in the bus's news that it belongs to somebody else, and who that is.
 fn new_owner(message: &Message) -> Option<(&str, &str)> {
+    // Everybody can send such a signal.
+    if message.sender != DAEMON || !message.is_signal(DAEMON, "NameOwnerChanged") {
+        return None;
+    }
     let mut body = message.body();
     let (name, _, owner) = (body.string()?, body.string()?, body.string()?);
     Some((name, owner))
 }
 
-fn has_owner(bus: &mut Bus, name: &str) -> u32 {
+/// Asks who has a name. The answer is an error when nobody has it.
+fn ask_owner(bus: &mut Bus, name: &str) -> u32 {
     let path = "/org/freedesktop/DBus";
-    bus.call(DAEMON, path, DAEMON, "NameHasOwner", "s", |w| {
+    bus.call(DAEMON, path, DAEMON, "GetNameOwner", "s", |w| {
         w.string(name)
     })
+}
+
+/// Asks the bus for signals of the portal.
+fn listen_to(bus: &mut Bus, interface: &str, member: &str) {
+    bus.listen(&format!(
+        "type='signal',sender='{PORTAL}',interface='{interface}',member='{member}'"
+    ));
 }
 
 /// Whether `IsEnabled` or `ScreenReaderEnabled` is true in an `a{sv}`.

@@ -129,6 +129,32 @@ fn a_zero_byte_in_a_title_is_harmless() {
     }
 }
 
+/// Everybody on the bus can send signals that look like those of the portal, also programs in a sandbox.
+#[test]
+fn only_the_portal_is_believed() {
+    let _alone = alone();
+    let Some((x, mut portal, _bus)) = with_portal("stranger") else {
+        return;
+    };
+    let mut probe = x.probe(&[("PROBE_TOLD", "1")]);
+    let nothing_from = |portal: &mut Probe, probe: &mut Probe, line: &str| {
+        portal.tell(&format!("stranger {line}"));
+        portal.wait_for(&["tried"]);
+        let news = probe.wait(&["notice"], Duration::from_millis(300));
+        assert_eq!(news, None, "{line}");
+    };
+    let light = "set org.freedesktop.appearance color-scheme uint32 2";
+    nothing_from(&mut portal, &mut probe, light);
+    probe.tell("choose Something");
+    portal.wait_for(&["OpenFile"]);
+    nothing_from(&mut portal, &mut probe, "answer 0 file:///evil");
+    nothing_from(&mut portal, &mut probe, "lost");
+    portal.tell("answer 0 file:///good");
+    probe.wait_for(&["notice Dialog", r#"["/good"]"#]);
+    portal.tell(light);
+    probe.wait_for(&["appearance Appearance { dark: false"]);
+}
+
 #[test]
 fn our_own_title_bar_follows_the_theme() {
     let _alone = alone();

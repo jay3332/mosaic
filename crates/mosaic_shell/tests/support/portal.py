@@ -3,6 +3,7 @@
 - `set <namespace> <key> <GVariant>` changes a preference.
 - `answer <code> <uri>...` answers the dialog that is open.
 - `end` ends it, whatever is open.
+- `stranger <line>` lets another program on the bus try to do the same. `stranger lost` says that the portal is gone.
 
 It also gives files for keys that are dropped: for `key` the two that the tests ask for.
 """
@@ -45,6 +46,7 @@ settings = {
 }
 bus = Gio.bus_get_sync(Gio.BusType.SESSION)
 dialogs = []
+callers = []
 waiting = [b""]
 
 
@@ -54,6 +56,7 @@ def say(text):
 
 def called(_bus, sender, _path, _interface, method, parameters, invocation):
     if method == "ReadAll":
+        callers.append(sender)
         wanted = parameters.unpack()[0]
         found = {n: v for n, v in settings.items() if not wanted or n in wanted}
         invocation.return_value(GLib.Variant("(a{sa{sv}})", (found,)))
@@ -92,17 +95,34 @@ def lines(source, _condition):
     return True
 
 
-def line(words):
-    if words[0] == "set":
+def stranger():
+    address = Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION)
+    flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+    return Gio.DBusConnection.new_for_address_sync(address, flags)
+
+
+def line(words, by=bus):
+    if words[0] == "stranger":
+        other = stranger()
+        line(words[1:], other)
+        other.flush_sync()
+        say("tried")
+    elif words[0] == "set":
         value = GLib.Variant.parse(None, " ".join(words[3:]), None, None)
-        settings.setdefault(words[1], {})[words[2]] = value
         changed = GLib.Variant("(ssv)", (words[1], words[2], value))
-        bus.emit_signal(None, PATH, "org.freedesktop.portal.Settings", "SettingChanged", changed)
+        if by == bus:
+            settings.setdefault(words[1], {})[words[2]] = value
+        # A signal for everybody is only sent to those who want it from this program, but one for a single program always arrives.
+        for to in [None] if by == bus else [None, *callers]:
+            by.emit_signal(to, PATH, "org.freedesktop.portal.Settings", "SettingChanged", changed)
     elif words[0] == "answer":
-        sender, path = dialogs.pop()
+        sender, path = dialogs.pop() if by == bus else dialogs[-1]
         results = {"uris": GLib.Variant("as", words[2:]), "other": GLib.Variant("(sat)", ("x", [1, 2]))}
         response = GLib.Variant("(ua{sv})", (int(words[1]), results))
-        bus.emit_signal(sender, path, "org.freedesktop.portal.Request", "Response", response)
+        by.emit_signal(sender, path, "org.freedesktop.portal.Request", "Response", response)
+    elif words[0] == "lost":
+        lost = GLib.Variant("(sss)", (NAME, bus.get_unique_name(), ""))
+        by.emit_signal(callers[-1], "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameOwnerChanged", lost)
     elif words[0] == "end":
         loop.quit()
 
