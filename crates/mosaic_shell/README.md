@@ -38,8 +38,8 @@ one codegen unit, `panic = "abort"`, stripped.
 
 | Size in bytes | empty Rust program | winit 0.30 + softbuffer 0.4 | mosaic_shell without accessibility | with accessibility |
 | --- | ---: | ---: | ---: | ---: |
-| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 639,016 | 818,288 |
-| Linux x86-64, only X11 / only Wayland | | | 509,048 / 544,888 | |
+| Linux x86-64, X11 and Wayland | 289,544 | 2,074,944 | 713,536 | 891,760 |
+| Linux x86-64, only X11 / only Wayland | | | 549,896 / 620,936 | |
 | Windows x86-64 (gnu) | 245,760 | 461,824 | 311,808 | 502,272 |
 | macOS arm64 | 285,888 | 425,280 | 389,168 | 527,952 |
 | iOS arm64 | | | 387,648 | 556,164 |
@@ -57,8 +57,8 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 | iOS, arm64 | | 403,992 | 556,168 | | | |
 | Android, arm64 (`.so`) | | 438,184 | 578,568 | | | |
 
-The start is the median of 20, with accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the
-system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
+The sizes for Ubuntu there are older than what GNOME and KDE needed, which is 75 kB for both systems together. The start is the median of 20, with
+accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and the same program can take two or three
 times as long in the next run; both times in a row are from one run. From `App::start` to the first frame it takes 70 to 150 ms in the iOS simulator.
 An Android app of only this has 332,289 bytes for one processor, 34,120 of them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.1 to 1.9
 s (Android 15) from the launcher's intent to the first frame, and 36 and 27 MB of memory (PSS). Ten seconds of waiting cost 0.00 ms of processor time
