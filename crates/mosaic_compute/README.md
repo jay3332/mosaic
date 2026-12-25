@@ -84,6 +84,8 @@ What it adds to a program that uses it, with `opt-level = 3`, thin LTO and `pani
 | --- | ---: | ---: | ---: |
 | macOS arm64 | 510,752 | 583,904 | 73,152 |
 | WebAssembly | 244,105 | 288,949 | 44,844, compressed 15,047 |
+| Linux x86-64, only the processor | 465,648 | 550,024 | 84,376 |
+| Linux x86-64, with the feature `vulkan` | 465,648 | 618,872 | 153,224 |
 
 Pages also need `web/compute.js`: 22,308 bytes, compressed 7,128. A program that doesn't use the crate doesn't have it.
 
