@@ -79,7 +79,7 @@ In the first turn each program is started in the private display. It has to show
 generate.mjs        writes the two programs
 parts/              what differs between features: words, the generated components in both languages, and the changes that are measured
 shared/             the components that are written by hand, in both languages
-measure.mjs         measures the preview and the editor
+measure.mjs         measures the preview and the editor, and prints the tables
 lib/screen.mjs      the private display
 lib/client.mjs      an editor, for a language server
 lib/changes.mjs     changes the files, and takes that back

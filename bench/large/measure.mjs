@@ -6,7 +6,7 @@
 // README.md says what is measured, and which programs this needs.
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { availableParallelism, cpus, getPriority } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builds } from './lib/builds.mjs'
@@ -32,6 +32,7 @@ if (!folder) {
 }
 const base = resolve(folder)
 const plan = JSON.parse(readFileSync(join(base, 'plan.json'), 'utf8'))
+if (pictures) mkdirSync(pictures, { recursive: true })
 
 const programs = {
   mosaic: process.env.MOSAIC ?? 'mosaic',
