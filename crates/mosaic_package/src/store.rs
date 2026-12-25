@@ -6,6 +6,7 @@
 //! packages/charts-1f0c2b9a4d11/2.1.0                      the commit that the tag named
 //! packages/charts-1f0c2b9a4d11/lock                       held by who writes there
 //! work/                                                   what isn't finished
+//! changes.lock                                            held by who writes a `mosaic.toml`
 //! ```
 //!
 //! **Stopped at any moment.** Files are written in `work`, and their folder is moved to its place as a whole. Only then the
@@ -417,6 +418,15 @@ fn open_lock(place: &Path) -> io::Result<fs::File> {
         .truncate(false)
         .write(true)
         .open(place)
+}
+
+impl Store {
+    /// Waits until no other command writes a `mosaic.toml`, and keeps others from it as long as the result is there. `None` where
+    /// files can't be held, or nothing can be written.
+    pub(crate) fn hold_changes(&self) -> Option<fs::File> {
+        fs::create_dir_all(&self.cache).ok()?;
+        hold(&self.cache.join("changes.lock")).ok()
+    }
 }
 
 /// Waits until nobody else holds a file. Whoever is stopped lets go of it. Where files can't be held, this goes on

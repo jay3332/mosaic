@@ -58,7 +58,14 @@ export component Calendar {
     },
   ) {
     Row(gap: space.xs) {
-      Text(month.text(.month), font: font.label.semibold, fill: true, pad_start: space.sm, live: .polite)
+      Text(
+        month.text(.month),
+        font: font.label.semibold,
+        fill: true,
+        overflow: .ellipsis,
+        pad_start: space.sm,
+        live: .polite,
+      )
       IconButton(icon: .chevron_left, label: "Previous month", on click => turn(-1))
       IconButton(icon: .chevron_right, label: "Next month", on click => turn(1))
     }
@@ -130,7 +137,7 @@ component DayCell {
     when disabled { set opacity = 35%  set cursor = .not_allowed },
     on click => choose(),
   ) {
-    Text("${day.day}")
+    Text("${day.day}", overflow: .ellipsis)
     if marked {
       Box(
         size: 4px,
@@ -174,6 +181,7 @@ export component DateField {
       Text(
         value.map(d => d.text()) ?? "Choose a date",
         fill: true,
+        overflow: .ellipsis,
         font: font.small,
         color: if value == none { color.text_muted } else { color.text },
       )
@@ -235,6 +243,7 @@ export component TimeField {
       Text(
         value.map(t => t.text()) ?? "Choose a time",
         fill: true,
+        overflow: .ellipsis,
         font: font.small,
         color: if value == none { color.text_muted } else { color.text },
       )
@@ -299,7 +308,7 @@ component TimeCell {
     when hovered && !chosen { set background = color.hover },
     when disabled { set opacity = 35%  set cursor = .not_allowed },
     on click => choose(),
-  ) { text }
+  ) { Text(text, overflow: .ellipsis) }
 }
 
 test "keys and buttons move through the calendar" {

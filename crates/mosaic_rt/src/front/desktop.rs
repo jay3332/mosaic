@@ -145,6 +145,7 @@ impl Program {
             view.place = Some(place);
             cx.request_frame(view.window);
         }
+        super::places::show();
     }
 
     /// Opens a window, which has no content yet.
@@ -630,6 +631,9 @@ impl App for Program {
     }
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        if let Notice::Open(addresses) = &notice {
+            super::places::arrived(addresses);
+        }
         if !self.is_open {
             return;
         }
@@ -644,7 +648,8 @@ impl App for Program {
                 #[cfg(feature = "gpu")]
                 self.graphics.trim();
             }
-            Notice::Open(_) | Notice::Resumed => {}
+            Notice::Open(_) => super::places::show(),
+            Notice::Resumed => {}
         }
         self.views.iter().for_each(|view| cx.request_frame(view.window));
         self.after(cx);

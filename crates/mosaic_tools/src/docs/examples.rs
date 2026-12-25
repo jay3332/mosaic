@@ -33,8 +33,16 @@ enum Pattern {
     Service(String),
     /// `use Primary`, `gradient(…)`, `Border(…)`: the line around it.
     Name(String),
-    /// `files.read`, `color.accent`, `.sorted`: the line around it. The first part can be missing.
+    /// `files.read`, `color.accent`: the line around it. Without the first part, `.black` and `mood.happy` both are uses.
     Member(Option<String>, String),
+    /// `names.sorted()`: the line around something that values of a type have.
+    Method(String),
+    /// `Font(size: 20px)`, and `font.size` if nothing else has this name: the line around it.
+    Field {
+        of: String,
+        name: String,
+        is_only: bool,
+    },
     /// `Row(pad: space.md)`, `Box(on hover(inside) => …)`: the view that is given an argument or listens to an event. The
     /// second part has the names of the views that it can be.
     Argument(String, Vec<String>),
@@ -70,6 +78,17 @@ impl Library<'_> {
                 let views = views.map(|page| page.name.clone()).collect();
                 Pattern::Argument(part.name.clone(), views)
             }
+            Some((_, part)) if part.kind == PartKind::Field => Pattern::Field {
+                of: page.name.clone(),
+                name: part.name.clone(),
+                is_only: self.is_only(&part.name),
+            },
+            Some((_, part))
+                if matches!(part.kind, PartKind::Func | PartKind::Computed)
+                    && first.kind != Kind::Service =>
+            {
+                Pattern::Method(part.name.clone())
+            }
             Some((_, part)) => {
                 let name = part.name.rsplit('.').next().unwrap_or_default().to_owned();
                 let owner = match (first.kind, part.kind) {
@@ -81,6 +100,13 @@ impl Library<'_> {
             }
         };
         self.programs(&pattern)
+    }
+
+    /// Whether a single thing in the library has a part with this name.
+    fn is_only(&self, name: &str) -> bool {
+        let all = self.pages.iter().flat_map(|page| &page.declarations);
+        let parts = all.flat_map(|declaration| &declaration.parts);
+        parts.filter(|part| part.name == name).count() == 1
     }
 
     fn programs(&self, pattern: &Pattern) -> Option<Example> {
@@ -192,7 +218,13 @@ fn find(
                 let Some(line) = line_around(text, tokens, at) else {
                     continue;
                 };
-                (line.0, line.1, usize::from(before_kind != T::Colon))
+                // `Font(…)` and `Font.of(…)` say more than a type does, and that more than `-> Font`.
+                let richness = match (kind(at + 1), before_kind) {
+                    (T::LParen | T::Dot, _) => 2,
+                    (_, T::Colon | T::Arrow | T::Lt) => 0,
+                    _ => 1,
+                };
+                (line.0, line.1, richness)
             }
             Pattern::Service(name)
                 if word(at) == name && kind(at + 1) == T::Dot && before_kind != T::Dot =>
@@ -213,6 +245,24 @@ fn find(
                     continue;
                 };
                 (line.0, line.1, usize::from(kind(at + 1) == T::LParen))
+            }
+            Pattern::Method(name) if word(at) == name && is_of_value(tokens, at) => {
+                let Some(line) = line_around(text, tokens, at) else {
+                    continue;
+                };
+                (line.0, line.1, usize::from(kind(at + 1) == T::LParen))
+            }
+            Pattern::Field { of, name, is_only } if word(at) == name => {
+                let is_given = matches!(before_kind, T::LParen | T::Comma)
+                    && kind(at + 1) == T::Colon
+                    && callee(tokens, at).is_some_and(|callee| word(callee) == of);
+                if !is_given && !(*is_only && is_of_value(tokens, at)) {
+                    continue;
+                }
+                let Some(line) = line_around(text, tokens, at) else {
+                    continue;
+                };
+                (line.0, line.1, usize::from(is_given))
             }
             Pattern::Argument(name, views) if word(at) == name => {
                 let is_argument =
@@ -250,6 +300,29 @@ fn find(
             *best = Some((score, example));
         }
     }
+}
+
+/// Whether a name is that of a member of the value before it, as in `a.b`. In `case .b` and `f(.b)`, there is none.
+fn is_of_value(tokens: &[Token], at: usize) -> bool {
+    let Some([value, dot]) = at.checked_sub(2).map(|from| [tokens[from], tokens[from + 1]]) else {
+        return false;
+    };
+    matches!(dot.kind, T::Dot | T::QuestionDot) && value.span.end == dot.span.start
+}
+
+/// What the brackets around a token belong to: `Font` for `size` in `Font(size: 20px)`.
+fn callee(tokens: &[Token], at: usize) -> Option<usize> {
+    let mut depth = 0;
+    for before in (0..at).rev() {
+        match tokens[before].kind {
+            T::RParen | T::RBrace | T::RBracket | T::StrClose => depth += 1,
+            T::LParen | T::LBrace | T::LBracket | T::StrOpen if depth > 0 => depth -= 1,
+            T::LParen => return before.checked_sub(1),
+            T::LBrace | T::LBracket | T::StrOpen => return None,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The token that closes the bracket at `open`.
@@ -316,6 +389,20 @@ fn line_around(text: &str, tokens: &[Token], at: usize) -> Option<(usize, usize)
                 && matching(tokens, *at) > last
         })?;
         last = matching(tokens, open);
+    }
+    // A line that goes on with the value before it, or isn't complete without the next one, can't be understood alone either.
+    let before = first.checked_sub(1).map_or(T::Eof, |at| tokens[at].kind);
+    let starts_value = matches!(
+        before,
+        T::LParen | T::LBracket | T::LBrace | T::Comma | T::Eq | T::FatArrow | T::Colon
+    );
+    let goes_on = matches!(tokens[first].kind, T::Dot | T::QuestionDot) && !starts_value;
+    if goes_on || matches!(tokens[last].kind, T::Eq | T::FatArrow) {
+        return None;
+    }
+    // `icon: .trash,` is an argument, and the comma belongs to the next one.
+    if last > first && tokens[last].kind == T::Comma {
+        last -= 1;
     }
     Some((first, last))
 }

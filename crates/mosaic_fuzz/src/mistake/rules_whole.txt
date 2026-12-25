@@ -74,6 +74,8 @@ component Alpha { "alpha"; spec { budget self.update_time ‹<=¦>=› 10ms } }
 component Alpha { "alpha"; spec { budget self.update_time <= 10ms on .‹mid_android¦no_such_device› } }
 === budget.form
 component Alpha { "alpha"; spec { budget self.‹update_time¦texts.count› <= ‹10ms¦2› } }
+=== kernel.itself
+kernel alpha(n: int) -> int { reference = if n > 0 { ‹n¦alpha(n - 1)› } else { 0 } }
 === kernel.type
 kernel alpha(n: ‹int¦() -> int›) -> int { reference = ‹n¦n()› }
 === kernel.nothing_to_verify warning

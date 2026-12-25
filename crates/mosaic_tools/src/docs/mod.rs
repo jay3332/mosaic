@@ -18,7 +18,7 @@ use crate::search::{Index, words};
 use crate::workspace::Workspace;
 
 pub use examples::Example;
-pub use language::Entry;
+pub use language::{Entry, entry_of};
 pub use show::Docs;
 
 /// Everything that is documented.

@@ -64,6 +64,10 @@ def main():
         env["RUSTC_BOOTSTRAP"] = "1"
         flags += ["-Zunstable-options", "-Cpanic=immediate-abort"]
         command.append("-Zbuild-std=std,panic_abort")
+    if "musl" in target:
+        # The one of GCC is for the other C library of Linux, and doesn't fit together with musl.
+        folder = Path(said("rustc", "--print", "sysroot").strip(), "lib/rustlib", target, "lib/self-contained")
+        command += ["--", "-L", f"native={folder}", "-l", "static:+bundle=unwind"]
     env["RUSTFLAGS"] = " ".join([env.get("RUSTFLAGS", ""), *flags]).strip()
     subprocess.run(command, cwd=ROOT, env=env, check=True)
     folder = Path(env.get("CARGO_TARGET_DIR") or ROOT / "target", target, "release")

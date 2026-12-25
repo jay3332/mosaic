@@ -453,7 +453,7 @@ fn a_ring_can_be_clear_in_one_theme_only() {
     };
     let text = sheet(&two, Options::default(), &[(NodeKind::Column, style)]);
     let (light, dark) = own(&text).split_once(".a{").expect("a rule of the view");
-    assert!(!light.contains("--ring"), "{text}");
+    assert!(!light.contains("--ring"), "{light}");
     assert!(dark.starts_with("--ring:red}"), "{dark}");
     assert!(dark.contains("prefers-color-scheme:dark"), "{dark}");
     assert!(

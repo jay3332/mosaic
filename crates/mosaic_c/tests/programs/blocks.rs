@@ -102,7 +102,7 @@ fn blocks_of_the_library() {
         })
         .collect();
     cases.extend(Case::all(&root().join("crates/mosaic_interp/tests/library")));
-    for name in ["blocks", "focus", "lazy", "pages", "settled"] {
+    for name in ["blocks", "focus", "lazy", "owners", "pages", "settled"] {
         cases.push(Case::new(&root().join(format!("crates/mosaic_c/tests/programs/{name}.mos"))));
     }
     each(&cases, &compare);

@@ -66,6 +66,7 @@ impl<'a> Body<'_, 'a> {
         match target {
             Target::Error => {
                 self.quietly(given);
+                self.called_on_first(given);
                 self.error(given.span)
             }
             Target::Value(value) => self.call_value(value, given, want),

@@ -108,7 +108,8 @@ fn formats(source: &str, parsed: &Parsed) -> Result<(), Finding> {
 
 /// What the parser may reject although the productions match, because a rule in words says so.
 /// `import a.B` names a module like a type, so it is wrong anyway.
-const BY_WORDS: [&str; 8] = [
+const BY_WORDS: [&str; 9] = [
+    "syntax.children",
     "syntax.modifier",
     "syntax.missing_body",
     "syntax.duplicate",

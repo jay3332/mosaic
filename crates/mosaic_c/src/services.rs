@@ -9,8 +9,8 @@ use std::collections::HashSet;
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    BlockId, Cell, CellKind, CompId, CompKind, Component, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, Program,
-    Provided, ServiceId, Ty, View,
+    BlockId, Cell, CellKind, CompId, CompKind, Component, Expr, ExprKind, FuncBody, FuncId, Place,
+    PlaceRoot, Program, Provided, ServiceId, Ty, View,
 };
 
 /// Which services are only functions. See the [module](self).
@@ -59,7 +59,10 @@ impl Services {
             all: tests,
             some: BitSet::new(),
         };
-        program.comps.iter().for_each(|comp| read::walk_component(&mut split, comp));
+        program
+            .comps
+            .iter()
+            .for_each(|comp| read::walk_component(&mut split, comp));
         let plain = program
             .comps
             .iter_enumerated()
@@ -156,10 +159,22 @@ impl Services {
         };
         let sees = spread(themed, &is_free);
         // A value of a function keeps the instance that made it, and finds the theme from there.
-        placed.extend(lambdas.iter().map(|func| func.index()).filter(|func| sees.contains(*func)));
+        placed.extend(
+            lambdas
+                .iter()
+                .map(|func| func.index())
+                .filter(|func| sees.contains(*func)),
+        );
         self.placed = spread(placed, &is_free);
-        self.themed = sees.iter().filter(|func| !self.placed.contains(*func)).collect();
-        let of_callers = self.placed.iter().chain(self.themed.iter()).flat_map(|func| &calls[func]);
+        self.themed = sees
+            .iter()
+            .filter(|func| !self.placed.contains(*func))
+            .collect();
+        let of_callers = self
+            .placed
+            .iter()
+            .chain(self.themed.iter())
+            .flat_map(|func| &calls[func]);
         found.extend(of_callers.copied().filter(|func| !is_free(*func)));
         self.instance = spread(found, &|func| !is_free(func));
     }
@@ -214,7 +229,9 @@ fn works_on_instance(name: &str) -> bool {
 /// Whether a library function is one of a clock or of random numbers for tests: a C function that gets the instance.
 pub fn is_test_service(name: &str) -> bool {
     let name = &*mosaic_ir::intrinsics::normalized(name);
-    ["testclock.", "testrandom."].iter().any(|t| name.starts_with(t))
+    ["testclock.", "testrandom."]
+        .iter()
+        .any(|t| name.starts_with(t))
 }
 
 /// Whether an expression calls an async function.
@@ -282,7 +299,8 @@ struct Scan<'p> {
 impl Visitor for Scan<'_> {
     fn expr(&mut self, e: &Expr) {
         // A task that nobody waits for belongs to the instance. A function that gives one to its caller gets it too, which does no harm.
-        let is_awaited = std::mem::replace(&mut self.is_awaited, matches!(e.kind, ExprKind::Await(_)));
+        let is_awaited =
+            std::mem::replace(&mut self.is_awaited, matches!(e.kind, ExprKind::Await(_)));
         let is_loose = !is_awaited && is_async_call(self.program, e);
         self.uses |= is_loose;
         self.needs_user |= is_loose;
@@ -352,7 +370,8 @@ struct Loose<'p> {
 
 impl Visitor for Loose<'_> {
     fn expr(&mut self, e: &Expr) {
-        let is_awaited = std::mem::replace(&mut self.is_awaited, matches!(e.kind, ExprKind::Await(_)));
+        let is_awaited =
+            std::mem::replace(&mut self.is_awaited, matches!(e.kind, ExprKind::Await(_)));
         match &e.kind {
             ExprKind::Tuple(all) if is_awaited => {
                 for e in all {
@@ -362,7 +381,9 @@ impl Visitor for Loose<'_> {
                 self.is_awaited = false;
                 return;
             }
-            ExprKind::CallService(service, method, _) if !is_awaited && is_async_call(self.program, e) => {
+            ExprKind::CallService(service, method, _)
+                if !is_awaited && is_async_call(self.program, e) =>
+            {
                 self.found.insert((*service, *method));
             }
             _ => {}
@@ -398,5 +419,58 @@ impl Visitor for Made {
     fn provided(&mut self, provided: &Provided) {
         self.0.insert(provided.comp.index());
         read::walk_provided(self, provided);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Services;
+    use mosaic_base::Idx;
+    use mosaic_check::{Project, check};
+    use mosaic_ir::ServiceId;
+
+    /// Whoever starts a function of the system's without waiting for it can be gone before it ends. Then the task belongs to the service, which needs
+    /// an instance for that. Nothing else does.
+    #[test]
+    fn tasks_of_a_service_of_the_system() {
+        let source = "
+component App {
+  consume clipboard
+  consume share
+  consume files
+  async computed text = files.read(\"a.txt\")
+  async func copy() {
+    await share.send(\"a text\")
+    let task = spawn clipboard.read_text()
+    print(await task ?? \"\")
+  }
+  Column(on click => copy()) { Text(\"copy\") }
+}
+";
+        let checked = check(&Project::single("test.mos", source));
+        let wrong: Vec<_> = checked.diagnostics.iter().map(|d| &d.message).collect();
+        assert!(checked.is_ok(), "{wrong:?}");
+        let program = checked.program;
+        let services = Services::of(&program, false);
+        let is_function = |service: &str, method: &str| {
+            let at = program.services.iter().position(|s| s.name == service);
+            let id = ServiceId::new(at.expect(service));
+            let has_name = |func| {
+                program.funcs[func]
+                    .name
+                    .as_str()
+                    .ends_with(&format!(".{method}"))
+            };
+            let number = program.services[id]
+                .methods
+                .iter()
+                .position(|func| has_name(*func));
+            let number = number.expect(method) as u32;
+            services.function(&program, id, number).is_some()
+        };
+        assert!(is_function("share", "send"));
+        assert!(is_function("files", "read"));
+        assert!(!is_function("clipboard", "read_text"));
+        assert!(is_function("clipboard", "write_text"));
     }
 }

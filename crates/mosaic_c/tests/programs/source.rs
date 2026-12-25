@@ -11,7 +11,7 @@ use mosaic_scene::Size;
 
 use crate::monkey::Monkey;
 use crate::person::Person;
-use crate::{PICTURES, Step};
+use crate::{PICTURES, PICTURES_ALWAYS, Step};
 
 /// A program to try.
 pub struct Case {
@@ -118,7 +118,7 @@ impl Case {
     }
 }
 
-/// The best component of a file that isn't an `app`: the last exported one that needs nothing.
+/// The best component of a file that isn't an `app`: the last exported one that needs nothing. `None` if all of them do.
 fn shown(project: &Project, program: &Program) -> Option<CompId> {
     let is_own = |(_, c): &(CompId, &Component)| {
         matches!(c.kind, CompKind::View)
@@ -128,8 +128,7 @@ fn shown(project: &Project, program: &Program) -> Option<CompId> {
     let own = || program.comps.iter_enumerated().rev().filter(is_own);
     let is_complete = |(_, c): &(CompId, &Component)| c.props.iter().all(|p| p.default.is_some());
     let main = own().find(|c| c.1.exported && is_complete(c));
-    let main = main.or_else(|| own().find(is_complete));
-    main.or_else(|| own().next()).map(|(id, _)| id)
+    main.or_else(|| own().find(is_complete)).map(|(id, _)| id)
 }
 
 impl Source {
@@ -139,6 +138,7 @@ impl Source {
         let mut person = Person::new(&Rc::new(program), Size::new(800.0, 600.0));
         let mut monkey = Monkey::new(seed);
         let mut all = Vec::new();
+        let every = if PICTURES_ALWAYS.contains(&&*self.name) { 1 } else { PICTURES };
         for at in 0..=steps {
             let line = match person.scene() {
                 Some(scene) if at > 0 => monkey.next(scene),
@@ -153,7 +153,7 @@ impl Source {
                 line,
                 printed: person.printed(),
                 tree: if is_over { String::new() } else { person.dump() },
-                picture: (at % PICTURES == 0 && !is_over).then(|| person.picture()),
+                picture: (at % every == 0 && !is_over).then(|| person.picture()),
                 stopped,
             });
             if is_over {

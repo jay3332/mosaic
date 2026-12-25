@@ -399,7 +399,15 @@ impl<'a> Checker<'a> {
             other => other,
         };
         if ty == TypeTable::ERROR {
+            self.homeless.extend(ast.members.iter().map(|m| match m {
+                TypeMember::Func(func) => func.name.name,
+                TypeMember::Const(_, of) => of.name.name,
+                TypeMember::Computed { name, .. } => name.name,
+            }));
             return;
+        }
+        if implements == Some(None) {
+            self.without_trait.push((ty, generics.len()));
         }
         let is_impl = implements.is_some();
         let block = self.extends.push(Extend {

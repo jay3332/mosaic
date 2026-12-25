@@ -218,6 +218,12 @@ pub(crate) struct Checker<'a> {
     pub partial: Set<ModuleId>,
     /// Mistakes in how files are written.
     pub broken: Broken,
+    /// Members of extensions of types that don't exist. They are missing where they were meant to be.
+    pub homeless: Set<Symbol>,
+    /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
+    pub without_trait: Vec<(TyId, usize)>,
+    /// Names of type parameters with a bound that doesn't exist.
+    pub unbound: Set<Symbol>,
     flags: Vec<Flags>,
 }
 
@@ -312,6 +318,9 @@ impl<'a> Checker<'a> {
             mutating: Set::default(),
             partial: Set::default(),
             broken: Broken::default(),
+            homeless: Set::default(),
+            without_trait: Vec::new(),
+            unbound: Set::default(),
             flags: Vec::new(),
         }
     }
@@ -508,6 +517,19 @@ impl<'a> Checker<'a> {
                 _ => None,
             }
         })
+    }
+
+    /// Which unknowns of a call occur in a type.
+    pub fn unknowns(&mut self, ty: TyId) -> Vec<usize> {
+        let mut seen = Vec::new();
+        self.replace(ty, &mut |c, ty| {
+            if let Ty::Infer(i) = c.kind(ty) {
+                seen.push(*i as usize);
+            }
+            let is_done = !c.is_open(ty) || matches!(c.kind(ty), Ty::Infer(_));
+            is_done.then_some(ty)
+        });
+        seen
     }
 
     /// Makes a type anew from its parts, where `f` doesn't say what a part becomes.

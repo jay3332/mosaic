@@ -30,7 +30,7 @@ impl Listener {
     }
 }
 
-/// A press of a pointer on a node with more than one listener.
+/// A press of a pointer on a node with more than one listener, or one that its only listener has claimed.
 pub(crate) struct Press {
     pub pointer: (PointerKind, i32),
     /// Which listener has claimed it, by its `cx`.

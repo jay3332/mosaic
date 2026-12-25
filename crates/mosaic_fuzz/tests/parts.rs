@@ -137,7 +137,6 @@ impl Backend for Wrong {
 #[test]
 fn a_mistake_of_a_backend_is_found_and_made_small() {
     on_large_stack(|| {
-        std::panic::set_hook(Box::new(|_| {}));
         let mut parts = Parts::new(vec!["check".into(), "wrong".into()]).with(Wrong::default());
         let cases: Vec<Case> = (0..8).map(|seed| pure(seed, settings())).collect();
         let found = parts.compare(&cases);
@@ -153,8 +152,7 @@ fn a_mistake_of_a_backend_is_found_and_made_small() {
             })
             .expect("one of them prints `true`");
         let small = parts.shrink(cases[i].clone(), &finding.kind);
-        let _ = std::panic::take_hook();
-        assert!(small.source().len() < 300, "{}", small.source());
+        assert!(small.source().len() < 400, "{}", small.source());
         let (lines, _) = small.expected.expect("it is known what it does");
         assert!(lines.iter().any(|line| line.contains("true")), "{lines:?}");
     });

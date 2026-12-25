@@ -44,11 +44,11 @@ static const mos_icon list_checks = {MOS_STR(s_list_checks), 24, MOS_STR(s_list_
 static const mos_transition check_enter = {0, 0, 0, 0.4, 0, false, {{MOS_MOTION_CURVE, {.curve = {120, 0, 0, 0.58, 1, 0}}}, true}, 0, MOS_REPEAT_ONCE, true};
 static const mos_icon check = {MOS_STR(s_check), 24, MOS_STR(s_check_path), 2, 0};
 static const mos_transition toast_enter = {0, 0, 16, 0.96, 0, false, {{MOS_MOTION_SPRING, {.spring = {420, 38, 1, 0}}}, true}, 0, MOS_REPEAT_ONCE, true};
-static const mos_transition toast_exit = {0, 0, 0, 0.96, 0, false, {0}, 0, MOS_REPEAT_ONCE, true};
+static const mos_transition toast_exit = {0, 0, 0, 0.96, 0, false, {{0}, false}, 0, MOS_REPEAT_ONCE, true};
 static const mos_icon circle_check = {MOS_STR(s_circle_check), 24, MOS_STR(s_circle_check_path), 2, 0};
 static const mos_icon circle_exclamation_point = {MOS_STR(s_circle_exclamation_point), 24, MOS_STR(s_circle_exclamation_point_path), 2, 0};
 static const mos_font font_label_semibold = {MOS_STR(s_system), 14, 20, 600, 0, false, false};
-static const mos_transition expand = {0, 0, 0, 1, 0, true, {0}, 0, MOS_REPEAT_ONCE, true};
+static const mos_transition expand = {0, 0, 0, 1, 0, true, {{0}, false}, 0, MOS_REPEAT_ONCE, true};
 static const mos_font font_label_small = {MOS_STR(s_system), 13, 18, 500, 0, false, false};
 static MOS_LIST_LITERAL(shadow_sm_layers, mos_shadow_layer, 1) = MOS_ITEMS(1, {0, 1, 2, 0, 0x050B180F, false});
 static const mos_shadow shadow_sm = {MOS_LIST_OF(mos_shadow_layers, shadow_sm_layers)};

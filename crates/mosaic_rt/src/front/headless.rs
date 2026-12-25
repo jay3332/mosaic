@@ -18,7 +18,7 @@ use mosaic_scene::{Input, Size};
 use super::surface::Surface;
 use super::var;
 use crate::ops::{self, Answer};
-use crate::runtime::{at_work, with};
+use crate::runtime::{Runtime, at_work, with};
 use crate::services::clock::Fake;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
@@ -101,6 +101,7 @@ impl Headless {
             (Size::new(or(width, 800.0), or(height, 600.0)), 1.0)
         });
         turns::open(super::new_scene(), resize(size), appearance);
+        super::places::show();
         let mut this = Self {
             now: 0.0,
             appearance,
@@ -120,6 +121,13 @@ impl Headless {
         let used = turns::input(0, input);
         self.settle();
         used
+    }
+
+    /// Somebody wants to see this place. False if the program has none like it.
+    pub fn open_place(&mut self, place: &str) -> bool {
+        let is_place = turns::open_place(0, place);
+        self.settle();
+        is_place
     }
 
     pub fn resize(&mut self, size: (Size, f32)) {
@@ -172,7 +180,12 @@ impl Headless {
     /// Lets time pass, with a frame whenever the program or the scene wants one.
     pub fn wait(&mut self, ms: f64) {
         let until = self.now + ms;
-        while !self.is_closed {
+        loop {
+            // How long another thread needs for a picture has nothing to do with this clock.
+            self.wait_while(|rt| rt.images.are_coming());
+            if self.is_closed {
+                break;
+            }
             let next = [self.next, turns::wake_at()].into_iter().flatten();
             let next = next.fold(f64::INFINITY, f64::min);
             // What wants the next picture gets it after the time of one.
@@ -192,8 +205,12 @@ impl Headless {
 
     /// Waits for what other threads do: files, pictures, answers of servers.
     pub fn wait_for_others(&mut self) {
+        self.wait_while(|rt| rt.images.are_coming() || rt.ops.work_goes_on());
+    }
+
+    fn wait_while(&mut self, goes_on: fn(&Runtime) -> bool) {
         let start = Instant::now();
-        while with(|rt| rt.images.are_coming() || rt.ops.work_goes_on()) && !self.is_closed {
+        while with(|rt| goes_on(rt)) && !self.is_closed {
             if ops::has_arrivals() {
                 turns::arrivals();
                 self.settle();

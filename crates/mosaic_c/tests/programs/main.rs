@@ -22,6 +22,8 @@ use source::Case;
 
 /// After every so many steps the pictures are compared.
 const PICTURES: usize = 20;
+/// Programs in which each picture says something that is nowhere else: how a view leaves, and what its edges look like.
+const PICTURES_ALWAYS: &[&str] = &["leaving", "looks"];
 
 fn root() -> PathBuf {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -128,6 +130,10 @@ fn compare(expected: &[Step], found: &[Step], end: &str, folder: &Path) -> Resul
 /// Plays with a program here and there.
 fn try_one(case: &Case, native: &Native, seed: u64, steps: usize) -> Result<(), String> {
     let source = case.read()?;
+    if source.program.app.is_none() {
+        // Nothing in it can be shown by itself. If it has tests, they run in `blocks.rs`.
+        return Ok(());
+    }
     let expected = source.play(seed, steps)?;
     let made = match (native.build(&source), &expected[0].stopped) {
         // Nobody can open it here and there.
@@ -204,7 +210,7 @@ fn library() {
         })
         .into();
     cases.push(Case::new(&gallery));
-    for name in ["pages", "corners"] {
+    for name in ["pages", "corners", "leaving", "looks"] {
         cases.push(Case::new(&root().join(format!("crates/mosaic_c/tests/programs/{name}.mos"))));
     }
     try_all(&cases);

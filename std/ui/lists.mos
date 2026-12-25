@@ -30,7 +30,7 @@ export component ListRow {
   property children: View
   Row(pad_x: space.lg, pad_y: space.row, gap: space.md) {
     if let start = lead { start }
-    Column(fill: true, gap: space.xxs) {
+    Column(fill: true, min_width: 0px, gap: space.xxs) {
       Text(title, font: font.label, overflow: .ellipsis)
       if text != "" {
         Text(text, font: font.small, color: color.text_muted, overflow: .ellipsis)
@@ -60,7 +60,7 @@ export component Table<T> {
   property rows: List<T>
   property key: (T) -> string
   property columns: List<TableColumn<T>>
-  /// Least width before it scrolls sideways.
+  /// Least width before it scrolls sideways. With many columns it is more, so that there is room for something in each.
   property least_width: px = 560px
   /// Makes rows pressable.
   property selectable: bool = false
@@ -80,7 +80,13 @@ export component Table<T> {
   }
 
   Scroll(axis: .horizontal, background: color.surface_raised, border: color.line, radius: radius.lg) {
-    Column(role: .table, label: label, min_width: least_width, width: .fill, font: font.small) {
+    Column(
+      role: .table,
+      label: label,
+      min_width: max(least_width, columns.count * least_column),
+      width: .fill,
+      font: font.small,
+    ) {
       Row(
         role: .table_row,
         height: control.line,
@@ -126,6 +132,9 @@ export component Table<T> {
   }
 }
 
+/// The least room for each column of a table, with the gap beside it.
+const least_column = 48px
+
 component TableLine<T> {
   property item: T
   property columns: List<TableColumn<T>>
@@ -135,6 +144,7 @@ component TableLine<T> {
   Row(
     role: .table_row,
     focusable: pressable,
+    min_width: columns.count * least_column,
     min_height: control.line + 4px,
     pad_x: space.lg,
     pad_y: space.sm,
@@ -144,7 +154,7 @@ component TableLine<T> {
     on click => if pressable { press() },
   ) {
     for column in columns key column.title {
-      Box(role: .cell, width: column.width) {
+      Box(role: .cell, width: column.width, min_width: 0px) {
         if let view = column.view {
           view(item)
         } else {

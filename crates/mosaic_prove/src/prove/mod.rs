@@ -13,7 +13,7 @@ use mosaic_solver::{Formula, Outcome, Rational, Term};
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
 use crate::exec::{Issue, IssueKind, Limits, Machine};
-use crate::math::{Cx, is_false};
+use crate::math::Cx;
 use crate::scene::Names;
 use crate::scope::Scope;
 use crate::spec::{MOST_AT_ONCE, MoreFacts};
@@ -44,7 +44,7 @@ const MOST_REASONS: usize = 4;
 const MOST_PARTS: usize = 200;
 
 /// All parts of a statement together may take as many steps as this many that are too hard.
-const HARD_PARTS: u64 = 8;
+const HARD_PARTS: u64 = 4;
 
 /// How hard to try, and what else is known.
 #[derive(Clone)]

@@ -27,12 +27,13 @@ resolver.remove(folder, &["charts"], &mut sources)?;
     2.1.0-9b1d6c3a5e7f.commit    a note: the commit, the hash, the folder, and a stamp
     lock                         held by who writes here
   work/                          what isn't finished
+  changes.lock                   held by who writes a `mosaic.toml`
 ```
 
 - **Nothing to do is cheap.** The stamp is made of the names, sizes and times of all files. While it fits, no file is read. Otherwise they are hashed, and fetched again only if the hash is another one.
 - **A folder never changes.** Files are written in `work/` and moved to their place when all are there; then comes the note, without which the folder doesn't count. If somebody has changed files, the right ones get another folder, because a process may be reading the old one, which goes away after a day.
 - **Stopping is fine at any moment.** What a killed process leaves in `work/` is removed by the next one that is alone there.
-- **Several at once are fine.** Readers need no lock. Who fetches from the same repository waits for the other, so nothing is fetched twice.
+- **Several at once are fine.** Readers need no lock. Who fetches from the same repository waits for the other, so nothing is fetched twice. Who changes a `mosaic.toml` waits as well, and starts again with the text that is there then, so two commands never undo each other.
 
 ## What a repository can't do
 

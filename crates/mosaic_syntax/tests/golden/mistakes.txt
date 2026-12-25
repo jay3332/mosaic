@@ -607,6 +607,28 @@ component A { Button(on_click: { save() }) }
 ---
 component A { Button(on click { save() }) }
 
+=== onClick with a function in braces
+component A { Button(onClick={() => count += 1}, onChange={(v) => { a(v); b() }}, onFocus={save}) }
+---
+1:22 error syntax.handler at `onClick`: a handler is written `on click => …`
+    fix (Certain): write `on click`
+1:50 error syntax.handler at `onChange`: a handler is written `on change => …`
+    fix (Certain): write `on change`
+1:83 error syntax.handler at `onFocus`: a handler is written `on focus => …`
+    fix (Likely): write `on focus`
+---
+component A { Button(on click => count += 1, on change(v) { a(v); b() }, on focus => save()) }
+
+=== onClick with an assignment
+component A { Button(onclick: count = count + 1, onHover: () => is_open = true) }
+---
+1:22 error syntax.handler at `onclick`: a handler is written `on click => …`
+    fix (Certain): write `on click`
+1:50 error syntax.handler at `onHover`: a handler is written `on hover => …`
+    fix (Certain): write `on hover`
+---
+component A { Button(on click => count = count + 1, on hover => is_open = true) }
+
 === on click with a colon
 component A { Button(on click: save()) }
 ---

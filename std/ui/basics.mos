@@ -90,6 +90,7 @@ export component Keys {
     radius: radius.xs,
     pad_x: raw 5px,
     pad_y: raw 1px,
+    overflow: .ellipsis,
   )
 }
 
@@ -231,6 +232,7 @@ export component Progress {
   property label: string
   /// From 0% to 100%.
   property value: Ratio
+  computed shown = value.clamp(0%, 100%)
   Box(
     height: 6px,
     radius: radius.full,
@@ -238,14 +240,14 @@ export component Progress {
     clip: true,
     role: .progress,
     label: label,
-    value_now: value * 100.0,
+    value_now: shown * 100.0,
     value_min: 0.0,
     value_max: 100.0,
-    value_text: value.text(digits: 0),
+    value_text: shown.text(digits: 0),
   ) {
     Box(
       align_self: .start,
-      width: value,
+      width: shown,
       height: 6px,
       radius: radius.full,
       background: color.accent,
@@ -342,7 +344,7 @@ export component Callout {
       size: 18px,
       offset_y: 1px,
     )
-    Column(fill: true, gap: space.xs) {
+    Column(fill: true, min_width: 0px, gap: space.xs) {
       if title != "" { Text(title, font: font.label.semibold) }
       Text(text)
       children
@@ -372,10 +374,10 @@ export component Stat {
   /// Such as "+12%".
   property change: string = ""
   property tone: Tone = .neutral
-  Column(gap: space.xs, align: .start) {
+  Column(gap: space.xs) {
     Text(label, font: font.small, color: color.text_muted)
     Row(gap: space.sm, align: .baseline) {
-      Text(value, font: font.title.numeric)
+      Text(value, font: font.title.numeric, min_width: 0px)
       if change != "" { Badge(change, tone: tone) }
     }
   }

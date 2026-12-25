@@ -20,6 +20,9 @@ use super::version::Version;
 /// How often everything starts again because somebody else changed `mosaic.toml` in the meantime.
 const MOST_TRIES: usize = 5;
 
+/// How many names a message lists.
+const MOST_SHOWN: usize = 6;
+
 /// Where a package is that somebody wants to add.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Place {
@@ -276,6 +279,7 @@ impl Resolver {
             })
         };
         let mut text = read()?;
+        let mut alone = None;
         for _ in 0..MOST_TRIES {
             let (old, errors) = read_manifest(FileId(0), &text);
             if !errors.is_empty() {
@@ -310,7 +314,11 @@ impl Resolver {
             }
             let changes = changes(&old, new, &touched);
 
-            // Somebody may have changed the file while versions were fetched.
+            // Somebody may have changed the file while versions were fetched. Other commands wait from here on, also when this
+            // starts again, so of many at once each comes to its turn.
+            if alone.is_none() {
+                alone = self.store.hold_changes();
+            }
             let now = read()?;
             if now != text {
                 text = now;
@@ -433,8 +441,18 @@ fn find<'m>(manifest: &'m Manifest, name: &str) -> Result<&'m Dependency, NotCha
     found.ok_or_else(|| {
         let names = manifest.dependencies.iter().map(|other| &*other.name);
         let mut message = format!("there is no dependency `{name}`");
-        if let Some(better) = mosaic_base::diagnostic::closest(name, names) {
+        if let Some(better) = mosaic_base::diagnostic::closest(name, names.clone()) {
             message += &format!(", but `{better}`");
+        } else {
+            let known: Vec<String> = names.map(|name| format!("`{name}`")).collect();
+            message += &match known.len() {
+                0 => ", and also no other".to_owned(),
+                1..=MOST_SHOWN => format!(", only {}", known.join(", ")),
+                more => {
+                    let some = known[..MOST_SHOWN].join(", ");
+                    format!(", only {some} and {} more", more - MOST_SHOWN)
+                }
+            };
         }
         NotChanged::Asked(message)
     })

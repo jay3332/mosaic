@@ -108,7 +108,7 @@ export component SidebarLayout {
         }
         if let end = footer { end }
       }
-      Scroll(fill: true, role: .main) { children }
+      Scroll(fill: true, min_width: 0px, role: .main) { children }
     }
   } else {
     Column(width: .fill, height: .fill) {
@@ -137,9 +137,9 @@ export component Breadcrumbs {
     for (i, item) in items.enumerated() {
       if i > 0 { Icon(.chevron_right, size: 14px) }
       if i == items.count - 1 {
-        Text(item.0, color: color.text)
+        Text(item.0, min_width: 0px, color: color.text)
       } else {
-        Link(item.0, to: item.1, color: color.text_muted)
+        Link(item.0, to: item.1, min_width: 0px, color: color.text_muted)
       }
     }
   }
@@ -163,7 +163,7 @@ export component Page {
       when self.width < 600px { set pad_x = space.lg  set pad_y = space.xl },
     ) {
       Flow(gap: space.lg, justify: .between, align: .end) {
-        Column(gap: space.xs) {
+        Column(gap: space.xs, min_width: 0px) {
           Heading(title, level: 1)
           if subtitle != "" { Text(subtitle, color: color.text_muted) }
         }
@@ -202,7 +202,7 @@ export component Disclosure {
       role: .button,
       label: title,
       expanded: open,
-      height: control.large,
+      min_height: control.large,
       gap: space.sm,
       cursor: .pointer,
       radius: radius.sm,
@@ -215,7 +215,7 @@ export component Disclosure {
         rotate: if open { 90deg } else { 0deg },
         animate: motion.settle,
       )
-      Text(title, font: font.label, fill: true)
+      Text(title, font: font.label, fill: true, min_width: 0px)
     }
     if open {
       Box(pad_start: control.icon + space.sm, pad_bottom: space.md, enter: .expand, exit: .expand) {

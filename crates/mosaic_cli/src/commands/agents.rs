@@ -1,7 +1,7 @@
 //! `mosaic mcp` and `mosaic skills`
 
 use std::env;
-use std::io::ErrorKind;
+use std::io::{self, ErrorKind, IsTerminal};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 
@@ -19,6 +19,11 @@ pub fn mcp(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     env::set_current_dir(project.root())
         .map_err(|error| no_folder(project.root(), &describe(&error)))?;
     let Some(port) = call.value("http") else {
+        if io::stdin().is_terminal() {
+            output.note(
+                "This waits for a coding agent, which starts it by itself. `mosaic help mcp` says how. Ctrl+C stops it.",
+            );
+        }
         return match mosaic_mcp::run(project) {
             Ok(()) => Ok(Exit::Fine),
             // The agent is gone.

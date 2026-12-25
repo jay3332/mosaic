@@ -83,12 +83,16 @@ impl<'a> Checker<'a> {
             EffectKind::Print
             | EffectKind::Read(_)
             | EffectKind::Token(_)
-            | EffectKind::Local => false,
+            | EffectKind::Local
+            | EffectKind::Refused => false,
             _ => true,
         }
     }
 
     pub fn constant_effects(&mut self, effects: &[Effect], of: &str) {
+        if effects.iter().any(|e| e.kind == EffectKind::Refused) {
+            return;
+        }
         let bad = effects
             .iter()
             .find(|e| self.has_effect(e) || self.prints_or_reads(e));

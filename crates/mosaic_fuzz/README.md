@@ -114,7 +114,7 @@ The last line is `ends`, `stops with` and a code, `takes too long`, or `breaks "
 
 ## Corpus
 
-`corpus/` has programs that once showed a mistake, with what is right in comments at the end; a test runs them all. `corpus/open/` has those that still do, each with the rule of the specification. `mosaic-fuzz corpus crates/mosaic_fuzz/corpus/open` shows which are right by now: these move to `corpus/`. With `--parts` a program runs in other parts too.
+`corpus/` has programs that once showed a mistake, with what is right in comments at the end; a test runs them all. `corpus/open/` has those that still do, each with the rule of the specification. `mosaic-fuzz corpus crates/mosaic_fuzz/corpus/open` shows which are right by now: these move to `corpus/`. Without `--parts`, only the five parts are asked, so files whose names begin with `c_` or `js_` need `--parts interp,c` or `--parts interp,js`.
 
 ## Features of the crate
 

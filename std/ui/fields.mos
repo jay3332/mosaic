@@ -13,7 +13,7 @@ export component Field {
     if error != "" {
       Row(gap: space.xs, color: color.text_danger, live: .polite, enter: .expand) {
         Icon(.circle_exclamation_point, size: 14px)
-        Text(error, font: font.caption, fill: true)
+        Text(error, font: font.caption, fill: true, min_width: 0px)
       }
     } else if hint != "" {
       Text(hint, font: font.caption, color: color.text_muted)
@@ -94,6 +94,8 @@ export component TextArea {
 
   Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
     Box(
+      // The outline stays around these lines where there is too little room for all of them.
+      min_height: 20px * rows + space.sm * 2 + 2px,
       pad_x: space.md,
       pad_y: space.sm,
       background: color.surface_raised,
@@ -110,7 +112,6 @@ export component TextArea {
         label: label,
         placeholder: placeholder,
         multiline: true,
-        min_height: 20px * rows,
         font: font.small,
         placeholder_color: color.text_muted,
         caret_color: color.accent,
@@ -194,7 +195,7 @@ export component Checkbox {
         )
       }
     }
-    Column(fill: true) {
+    Column(fill: true, min_width: 0px) {
       Text(label, font: font.small)
       if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
     }
@@ -218,7 +219,7 @@ export component Switch {
     when disabled { set opacity = 50% },
     on click => change(!value),
   ) {
-    Column(fill: true) {
+    Column(fill: true, min_width: 0px) {
       Text(label, font: font.small)
       if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
     }
@@ -276,7 +277,7 @@ export component RadioGroup<T: Equatable> {
             if chosen { 5px } else { 1px },
           ),
         )
-        Text(name(option), font: font.small)
+        Text(name(option), font: font.small, min_width: 0px)
       }
     }
   }
@@ -291,7 +292,7 @@ export component Segments<T: Equatable> {
   property value: T
   event change(value: T)
 
-  Row(
+  Flow(
     role: .radio_group,
     label: label,
     pad: raw 3px,
@@ -443,8 +444,8 @@ export component Slider {
 
   Column(gap: raw 6px) {
     Row(hidden: true) {
-      Text(label, font: font.label, fill: true)
-      Text(name(value), font: font.small.numeric, color: color.text_muted)
+      Text(label, font: font.label, fill: true, min_width: 0px)
+      Text(name(value), font: font.small.numeric, color: color.text_muted, overflow: .ellipsis)
     }
     Row(
       role: .slider,
@@ -529,7 +530,14 @@ export component NumberField {
       on decrement => change(max(value - 1, low)),
     ) {
       StepButton(icon: .minus, label: "Less", disabled: value <= low, on click => change(max(value - 1, low)))
-      Text(value.text(), font: font.small.numeric, fill: true, min_width: 40px, text_align: .center)
+      Text(
+        value.text(),
+        font: font.small.numeric,
+        fill: true,
+        min_width: 40px,
+        text_align: .center,
+        overflow: .ellipsis,
+      )
       StepButton(
         icon: .plus,
         label: "More",

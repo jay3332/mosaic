@@ -154,6 +154,8 @@ export component Chart {
   computed colors = [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6]
   computed scale = ChartScale.covering(series.flat_map(s => s.values), from_zero: kind is .bars)
   computed every = max((names.count + 7) / 8, 1)
+  /// There is room for at least two words beside it.
+  computed tall = max(plot_height, 40px)
 
   func index_at(x: Ratio) -> int? {
     let last = names.count - 1
@@ -168,29 +170,31 @@ export component Chart {
     if series.count > 1 {
       Flow(gap: space.lg, font: font.caption, color: color.text_muted, hidden: true) {
         for (i, one) in series.enumerated() {
-          Row(gap: space.xs) {
+          Row(gap: space.xs, min_width: 0px) {
             Box(size: 8px, radius: raw 2px, background: series_color(i, colors))
-            one.name
+            Text(one.name, min_width: 0px)
           }
         }
       }
     }
+    // Half of a word above the plot and half of one below it. In a terminal words are lines, so they stay beside it.
+    let over = if control.height < 20px { 0px } else { 8px }
     Row(gap: space.sm, align: .stretch, hidden: true) {
-      Box(height: plot_height, font: font.caption.numeric, color: color.text_muted) {
+      Box(max_width: 96px, height: tall + over * 2, font: font.caption.numeric, color: color.text_muted) {
         for mark in scale.marks {
-          // In the middle of its line. In a terminal it is the line, so it stays beside the chart.
-          let y = plot_height * (1.0 - scale.part(mark)) - 8px
+          // In the middle of its line.
+          let y = tall * (1.0 - scale.part(mark)) - 8px + over
           Text(
             format(mark),
-            overflow: .clip,
+            overflow: .ellipsis,
             align_self: .top_end,
-            offset_y: if control.height < 20px { y.clamp(0px, plot_height - 16px) } else { y },
+            offset_y: max(min(y, tall + over * 2 - 16px), 0px),
           )
         }
       }
-      Column(fill: true, gap: space.sm) {
+      Column(fill: true, min_width: 0px, gap: space.sm, pad_top: over) {
         Box(
-          height: plot_height,
+          height: tall,
           on pointer_move(p) =>
             marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0)),
           on hover(inside) => if !inside { marked = none },
@@ -208,23 +212,27 @@ export component Chart {
             )
           }
           if let i = marked {
-            Column(
+            Scroll(
               align_self: if i * 2 < names.count { .top_end } else { .top_start },
-              pad: space.sm,
-              gap: space.xxs,
+              max_height: tall,
+              min_width: 0px,
               background: color.surface_raised,
               border: color.line,
               radius: radius.sm,
               shadow: shadow.md,
               font: font.caption,
             ) {
-              Text(names[i], font: font.caption.semibold)
-              for (index, one) in series.enumerated() {
-                if let v = one.values.get(i) {
-                  Row(gap: space.xs) {
-                    Box(size: 8px, radius: raw 2px, background: series_color(index, colors))
-                    if series.count > 1 { Text(one.name, color: color.text_muted) }
-                    Text(format(v), font: font.caption.numeric)
+              Column(pad: space.sm, gap: space.xxs) {
+                Text(names[i], overflow: .ellipsis, font: font.caption.semibold)
+                for (index, one) in series.enumerated() {
+                  if let v = one.values.get(i) {
+                    Row(gap: space.xs, min_width: 0px) {
+                      Box(size: 8px, radius: raw 2px, background: series_color(index, colors))
+                      if series.count > 1 {
+                        Text(one.name, overflow: .ellipsis, color: color.text_muted)
+                      }
+                      Text(format(v), font: font.caption.numeric, overflow: .ellipsis)
+                    }
                   }
                 }
               }
@@ -237,7 +245,7 @@ export component Chart {
           color: color.text_muted,
         ) {
           for (i, name) in names.enumerated() {
-            if i % every == 0 { Text(name, overflow: .clip) }
+            if i % every == 0 { Text(name, overflow: .ellipsis) }
           }
         }
       }
@@ -299,8 +307,8 @@ export component Donut {
       for (i, part) in parts.enumerated() {
         Row(gap: space.sm, font: font.small) {
           Box(size: 10px, radius: raw 3px, background: series_color(i, colors))
-          Text(part.0, fill: true)
-          Text(format(part.1), font: font.small.numeric, color: color.text_muted)
+          Text(part.0, fill: true, min_width: 0px)
+          Text(format(part.1), font: font.small.numeric, color: color.text_muted, overflow: .ellipsis)
         }
       }
     }

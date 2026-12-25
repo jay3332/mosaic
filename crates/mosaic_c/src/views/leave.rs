@@ -7,8 +7,8 @@ use mosaic_ir::CompId;
 use mosaic_ir::style::{Source as From, StyleValue, Styles};
 
 use super::frame::Writer;
-use super::nodes::ROOT;
 use super::plan::{ChoicePiece, LayerPiece, Piece, Plan, UsePiece, Yield, yield_of};
+use super::site::Site;
 use super::text::Text;
 use crate::maps::HashSet;
 
@@ -48,7 +48,10 @@ impl Leaves {
             goes_on = false;
             for plan in plans.iter().flatten() {
                 if !leaves.comps.contains(&plan.id)
-                    && plan.frames.iter().any(|frame| leaves.has(plan, &frame.views))
+                    && plan
+                        .frames
+                        .iter()
+                        .any(|frame| leaves.has(plan, &frame.views))
                 {
                     leaves.comps.insert(plan.id);
                     goes_on = true;
@@ -91,7 +94,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     /// Whether a choice has a function for it.
     pub(super) fn can_leave(&self, choice: &ChoicePiece<'p>) -> bool {
         let leaves = &self.views.leaves;
-        choice.branches.iter().any(|branch| leaves.has(self.plan, &branch.views))
+        choice
+            .branches
+            .iter()
+            .any(|branch| leaves.has(self.plan, &branch.views))
     }
 
     /// The function that does it for the branch that is there.
@@ -105,7 +111,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         for (i, branch) in choice.branches.iter().enumerate() {
             let text = t.aside(1, |t| self.leave_list(t, &branch.views));
             if !text.is_empty() {
-                t.braces(&format!("{word} ({var}->{} == {})", choice.name, i + 1), &text);
+                t.braces(
+                    &format!("{word} ({var}->{} == {})", choice.name, i + 1),
+                    &text,
+                );
                 word = "else if";
             }
         }
@@ -132,7 +141,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 Piece::Comp(usage) => self.leave_use(t, usage),
                 Piece::Choice(choice) => {
-                    t.line(&format!("{}({var});", self.named(&format!("{}_leave", choice.name))));
+                    t.line(&format!(
+                        "{}({var});",
+                        self.named(&format!("{}_leave", choice.name))
+                    ));
                 }
                 Piece::For(each) => {
                     let list = if each.lazy { ".each" } else { "" };
@@ -154,7 +166,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if views.leaves.comps.contains(&comp) {
             t.line(&format!("mos_frame_leave(&{field}->inst.frame);"));
         }
-        let Some(outer) = usage.outer.as_ref().filter(|outer| views.leaves.layer(outer)) else {
+        let Some(outer) = usage
+            .outer
+            .as_ref()
+            .filter(|outer| views.leaves.layer(outer))
+        else {
             return;
         };
         let around = self.spot;
@@ -171,13 +187,31 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Sets the `exit` of one layer, whether anything has changed or not.
-    fn exits(&mut self, t: &mut Text<'v, 'c, 'p>, layer: &LayerPiece<'p>, place: &str, number: &str) {
-        let (views, site) = (self.views, self.site());
+    fn exits(
+        &mut self,
+        t: &mut Text<'v, 'c, 'p>,
+        layer: &LayerPiece<'p>,
+        place: &str,
+        number: &str,
+    ) {
+        let views = self.views;
+        // The fields of `let` have the values of the last update, so they are computed for it.
+        let site = Site {
+            is_show: false,
+            ..self.site()
+        };
         let of_exit = &views.leaves.slots[layer.made.style.index()];
-        for slot in layer.made.slots.iter().filter(|slot| of_exit.contains(&slot.index)) {
+        for slot in layer
+            .made
+            .slots
+            .iter()
+            .filter(|slot| of_exit.contains(&slot.index))
+        {
             if let From::Code { code, expr } = slot.source {
                 t.mark(expr.span);
-                t.code(&site, code, &mut |f| views.set_slot(f, place, number, slot, expr));
+                t.code(&site, code, &mut |f| {
+                    views.set_slot(f, place, number, slot, expr)
+                });
             }
         }
     }

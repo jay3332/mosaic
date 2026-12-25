@@ -1,5 +1,8 @@
 //! Dividing space, going through things, and taking files.
 
+/// How much room the line between two parts takes.
+const pane_line = 9px
+
 /// Two parts with a line between them that can be dragged.
 export component SplitPane {
   property first: View
@@ -15,35 +18,38 @@ export component SplitPane {
   state now = size
   state before = size
   computed across = axis is .horizontal
+  /// The second part keeps the least size too, as long as there is room for it.
+  computed shown =
+    min(now, max((if across { self.width } else { self.height }) - pane_line - max(least, 0px), 0px))
 
   func resize(to: px) { now = to.clamp(least, greatest) }
 
   if across {
     Row(width: .fill, height: .fill, align: .stretch) {
-      Box(width: now) { first }
+      Box(width: shown) { first }
       PaneLine(
         axis: axis,
-        value: now,
+        value: shown,
         least: least,
         greatest: greatest,
-        on start => before = now,
+        on start => before = shown,
         on move(by) => resize(before + by),
-        on step(by) => resize(now + by),
+        on step(by) => resize(shown + by),
         on done => change(now),
       )
       Box(fill: true) { second }
     }
   } else {
     Column(width: .fill, height: .fill) {
-      Box(height: now) { first }
+      Box(height: shown) { first }
       PaneLine(
         axis: axis,
-        value: now,
+        value: shown,
         least: least,
         greatest: greatest,
-        on start => before = now,
+        on start => before = shown,
         on move(by) => resize(before + by),
-        on step(by) => resize(now + by),
+        on step(by) => resize(shown + by),
         on done => change(now),
       )
       Box(fill: true) { second }
@@ -69,8 +75,8 @@ component PaneLine {
     value_now: value / 1px,
     value_min: least / 1px,
     value_max: greatest / 1px,
-    width: if across { 9px } else { .fill },
-    height: if across { .fill } else { 9px },
+    width: if across { pane_line } else { .fill },
+    height: if across { .fill } else { pane_line },
     cursor: if across { .resize_horizontal } else { .resize_vertical },
     on drag(d) => match d.phase {
       case started => start()
@@ -211,7 +217,7 @@ export component Pagination {
     return out
   })
 
-  Row(role: .navigation, label: "Pages", gap: space.xxs) {
+  Flow(role: .navigation, label: "Pages", gap: space.xxs) {
     IconButton(icon: .chevron_left, label: "Previous page", disabled: page <= 1, on click => change(page - 1))
     for n in shown {
       if n == 0 {
@@ -249,9 +255,9 @@ export component Steps {
   property titles: List<string>
   /// The step being done, from 0. The ones before it are finished.
   property current: int
-  Row(role: .list, label: "Steps", gap: space.sm, align: .start) {
+  Flow(role: .list, label: "Steps", gap: space.sm, align: .start) {
     for (i, title) in titles.enumerated() {
-      Column(role: .list_item, label: "Step ${i + 1}: $title", fill: true, gap: space.sm) {
+      Column(role: .list_item, label: "Step ${i + 1}: $title", fill: true, min_width: 40px, gap: space.sm) {
         Box(
           height: 4px,
           radius: radius.full,
@@ -276,7 +282,7 @@ export component Rating {
   property high: int = 5
   property read_only: bool = false
   event change?(value: int)
-  Row(role: .radio_group, label: "$label: $value of $high", gap: space.xxs, focus_group: .horizontal) {
+  Flow(role: .radio_group, label: "$label: $value of $high", gap: space.xxs, focus_group: .horizontal) {
     for n in 1..high {
       let filled = n <= value
       Box(

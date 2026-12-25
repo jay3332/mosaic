@@ -27,8 +27,10 @@ export component Tooltip {
       font: font.caption,
       shadow: shadow.md,
     ) {
-      Text(text)
-      if keys != "" { Text(keys, color: color.surface.faded(70%)) }
+      Text(text, max_lines: 8, overflow: .ellipsis)
+      if keys != "" {
+        Text(keys, overflow: .ellipsis, color: color.surface.faded(70%))
+      }
     }
   }
 }
@@ -38,15 +40,9 @@ export component Popover {
   property children: View
   event close()
   Layer(anchor: .below, gap: space.sm, role: .dialog, on dismiss => close(), enter: .grow, exit: .fade) {
-    Column(
-      pad: space.lg,
-      gap: space.md,
-      background: color.surface_raised,
-      border: color.line,
-      radius: radius.lg,
-      shadow: shadow.lg,
-      min_width: 200px,
-    ) { children }
+    Scroll(background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.lg) {
+      Column(pad: space.lg, gap: space.md, min_width: 200px) { children }
+    }
   }
 }
 
@@ -114,7 +110,7 @@ export component MenuItem {
     Text(text, fill: true, overflow: .ellipsis)
     if checked { Icon(.check, size: control.icon) }
     if keys != "" {
-      Text(keys, font: font.caption, color: color.text_muted, hidden: true)
+      Text(keys, font: font.caption, color: color.text_muted, overflow: .ellipsis, hidden: true)
     }
   }
 }
@@ -131,7 +127,7 @@ export component MenuButton {
   property children: View
   state open = false
   Button(icon: icon, expanded: open, on click => open = !open) {
-    label
+    Text(label, overflow: .ellipsis)
     Icon(.chevron_down, size: control.icon, color: color.text_muted)
     if open {
       Menu(label: label, on close => open = false) { children }
@@ -176,13 +172,21 @@ export component Dialog {
       shadow: shadow.lg,
       clip: true,
     ) {
-      Heading(title, level: 2, pad_x: space.xl, pad_top: space.xl, pad_bottom: space.sm)
+      Heading(
+        title,
+        level: 2,
+        max_lines: 3,
+        overflow: .ellipsis,
+        pad_x: space.xl,
+        pad_top: space.xl,
+        pad_bottom: space.sm,
+      )
       Scroll(pad_x: space.xl, pad_bottom: space.xl) {
         Column(gap: space.lg, font: font.small, color: color.text_muted) { children }
       }
       if let buttons = actions {
         Flow(pad_x: space.xl, pad_bottom: space.xl, gap: space.sm, justify: .end) {
-          Button(on click => close()) { cancel }
+          Button(on click => close()) { Text(cancel, overflow: .ellipsis) }
           buttons
         }
       }
@@ -226,7 +230,7 @@ export component Sheet {
       radius: if from_bottom { Corners.top(radius.xl) } else { 0px },
     ) {
       Row(pad_x: space.xl, pad_y: space.lg, gap: space.md) {
-        Heading(title, level: 2, fill: true)
+        Heading(title, level: 2, max_lines: 2, overflow: .ellipsis, fill: true)
         IconButton(icon: .x, label: "Close", on click => close())
       }
       Scroll(fill: true, pad_x: space.xl, pad_bottom: space.xl) {
@@ -279,7 +283,8 @@ export component Toasts {
     // In front of dialogs, where it can be used too.
     Layer(anchor: .window_bottom, gap: space.lg, z: 1) {
       Column(gap: space.sm, align: .center, live: .polite) {
-        for toast in toasts.shown key toast.id {
+        // The newest ones, as many as a small window has room for.
+        for toast in toasts.shown.drop(toasts.shown.count - 4) key toast.id {
           Row(
             role: .status,
             height: control.large,
@@ -316,7 +321,7 @@ export component Toasts {
                   toasts.close(toast.id)
                   toast.run()
                 },
-              ) { Text(toast.action) }
+              ) { Text(toast.action, overflow: .ellipsis) }
             }
           }
         }

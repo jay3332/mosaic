@@ -841,5 +841,7 @@ export layout Rows(kind: Kind) {
   func arrange(children: Children, limits: Limits) -> Size = if kind == .a { Size(limits.width, 1px) } else { Size(1px, 1px) }
 }
 export draw Dot(kind: Kind) {
-  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), if kind == .a { .black } else { .white }) }
+  func paint(canvas: Canvas, size: Size) {
+    if kind == .a { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), color.accent) }
+  }
 }
