@@ -239,10 +239,24 @@ These are checked in every component, without a spec:
   [`match` covers every value], [#code-ref("match.missing")],
   [Events that aren't optional have a handler], [#code-ref("event.unhandled")],
   [A control of the library isn't made too small], [`access.small_target`],
+  [Other views that can be pressed aren't too small, a warning], [`access.small_view`],
+  [No control is inside of a picture, a warning], [`access.in_picture`],
+  [A `Divider` can be seen, a warning], [`layout.no_size`],
+  [Something shows who has the focus, a warning], [`access.focus_ring`],
+  [Colors that are written out can be read, a warning], [`access.contrast`],
+  [What is said for people who only hear the program is heard, a warning], [`access.no_effect`],
   [Children fit into their line, a warning], [#code-ref("layout.overflow")],
 )
 
-#error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px.]
+#error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px. In a program whose `app` names `terminal` among its `targets`, a height of 16px is enough, which is one line there.]
+#error-rule("access.small_view", severity: "warning")[A view with a handler for `click` always has a size that isn't enough for a control of the library either. Nothing makes it larger, sticks out of it, or takes the click around it. `Text`, and views with the role `.separator`, are left out.]
+#error-rule("access.in_picture", severity: "warning")[Something that can be pressed or changed is inside of a view with the role `.image`.]
+#error-rule("layout.no_size", severity: "warning")[A `Divider` has the length 0: a horizontal one directly in a `Row` or `Flow`, or in a `Column` with an `align` that isn't `.stretch`, or a vertical one directly in a `Column`, without an argument that gives it a length.]
+#error-rule("access.focus_ring", severity: "warning")[The `focus_ring` of a view with a handler for `click` or an `href`, or of a control of the library, is always transparent, and neither it nor something around or inside it has a rule with `focused` or `focus_visible` or a handler for `focus` or `blur`. A `TextInput` is left out, because it has a caret.]
+#error-rule("access.contrast", severity: "warning")[A `Text` always has a contrast below 3 to the opaque `background` that is directly behind it, or below 4.5 if its font is written out and small, and at least one of the two colors isn't one of the theme's.]
+#error-rule("access.no_effect", severity: "warning")[A `label` that isn't empty is given to a view inside of a control whose label comes from its texts (#sec("tests-accessibility")). The view is neither a control itself nor an `Image` or `Icon`. Or `value_text` is given to a `TextInput`.]
+
+The last six are reported where the code decides it for every size of the window and every theme. What depends on more is found when a window is painted.
 
 `mosaic check --strict` adds `given self.width in 320px..7680px` and `assert fits(self)` to each component that has no `given` for its width. The codes are then #code-ref("spec.refuted") and #code-ref("spec.unknown").
 

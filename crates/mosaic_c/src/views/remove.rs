@@ -2,15 +2,12 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::CompKind;
-
 use super::frame::Writer;
 use super::nodes::{ROOT, node_ref};
 use super::plan::{
     ChoicePiece, FrameKind, NodePiece, Piece, ProvidePiece, Provides, UsePiece, Yield,
 };
 use super::text::Text;
-use crate::code::function::mentions;
 
 impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     /// Takes the contents away, last to first.
@@ -186,7 +183,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             if is_outer {
                 cases.push_str("    case 0:\n");
             }
-            if !self.cases(views, var, &mut cases) {
+            if !self.cases(views, var, !is_outer, &mut cases) {
                 jump(&mut cases, end);
             }
             // Branches are lists too, which go on behind their `if`.
@@ -216,8 +213,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// The cases for the views in a list, each falling through to the next. Ends after the first node, behind which nobody asks.
-    fn cases(&self, views: &[Piece<'p>], var: &str, out: &mut String) -> bool {
-        let mut is_ended = false;
+    /// `is_ended` is whether something ended before the list, so that only a `case` gets into it.
+    fn cases(&self, views: &[Piece<'p>], var: &str, mut is_ended: bool, out: &mut String) -> bool {
         for piece in views {
             match piece {
                 Piece::Node(node) => {
@@ -267,7 +264,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 Piece::Provide(provide) => {
                     if is_ended && has_places(&provide.views) || !is_ended {
-                        is_ended = self.cases(&provide.views, var, out);
+                        is_ended = self.cases(&provide.views, var, is_ended, out);
                     }
                 }
             }
@@ -292,7 +289,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     }
 
     /// Where a node is kept.
-    fn node_text(&self, node: &NodePiece<'p>) -> String {
+    pub(super) fn node_text(&self, node: &NodePiece<'p>) -> String {
         if self.has_root() && self.is_top(node) {
             ROOT.to_owned()
         } else {
@@ -308,7 +305,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     for branch in &choice.branches {
                         if has_places(&branch.views) {
                             *goes_on = true;
-                            if !self.cases(&branch.views, var, out) {
+                            if !self.cases(&branch.views, var, true, out) {
                                 jump(out, &format!("pos = {}; continue;", choice.pos + 1));
                             }
                         }
@@ -321,11 +318,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// Whether a node is the outermost one of the frame.
+    /// Whether a node is the outermost one of the frame, always or in one of the branches.
     fn is_top(&self, node: &NodePiece<'p>) -> bool {
-        top_nodes(&self.frame().views)
-            .iter()
-            .any(|top| top.name == node.name)
+        fn has(views: &[Piece], name: &str) -> bool {
+            views.iter().any(|piece| match piece {
+                Piece::Node(top) => top.name == name,
+                Piece::Provide(provide) => has(&provide.views, name),
+                Piece::Choice(choice) => choice.branches.iter().any(|b| has(&b.views, name)),
+                _ => false,
+            })
+        }
+        has(&self.frame().views, &node.name)
     }
 
     /// `nodes`, which goes through the outermost nodes.
@@ -343,7 +346,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let var = self.frame().var();
         for piece in views {
             match piece {
-                Piece::Node(node) => t.line(&format!("each({});", node_ref(&node.name, false))),
+                Piece::Node(node) => t.line(&format!("each({});", self.node_text(node))),
                 Piece::Comp(usage) => t.line(&format!(
                     "mos_frame_nodes((mos_frame *){var}->{}, each);",
                     usage.name

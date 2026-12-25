@@ -1,17 +1,30 @@
 //! What every front does with the program: opening windows, input, frames, time and results that arrive, always in the same order.
 
 use mosaic_abi::Address;
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
+use mosaic_scene::System;
 #[cfg(any(feature = "desktop", target_family = "wasm"))]
 use mosaic_scene::{DropItem, Str};
-use mosaic_scene::{Frame, Input, Scene, Size, System};
+use mosaic_scene::{Frame, Input, Scene, Size};
 
 use crate::abi::{self, Surroundings};
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
+use crate::core::mos_window_open;
 use crate::core::{
-    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_open,
-    take, turn,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, take, turn,
 };
 use crate::host::Program;
-use crate::ops::{self, Answer, Arrival};
+use crate::ops::{self, Answer, Arrival, FrameWait};
 use crate::runtime::{Window, at_work, with};
 use crate::services::clock;
 
@@ -29,6 +42,12 @@ pub(crate) fn pass_time(now: f64) {
 }
 
 /// The keys and habits of the system.
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
 const SYSTEM: System = if cfg!(target_vendor = "apple") {
     System::Apple
 } else if cfg!(windows) {
@@ -58,40 +77,118 @@ pub(crate) struct Appearance {
     pub right_to_left: bool,
 }
 
-/// Opens a window of the app, whose content has this size. Gives its place in the list of windows.
-pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appearance) -> usize {
+/// Opens the first window of the app, whose content has this size.
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
+pub(crate) fn open(scene: Scene, size: Input, appearance: Appearance) {
+    open_all([(0, scene, size)], appearance);
+}
+
+/// Opens windows of the app in one turn, each with its number there and the size of its content. Gives their places in the list of windows.
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
+pub(crate) fn open_all(
+    windows: impl IntoIterator<Item = (u16, Scene, Input)>,
+    appearance: Appearance,
+) -> Vec<usize> {
+    let one = |(number, scene, size)| open_one(number, scene, size, appearance);
+    let places = windows.into_iter().map(one).collect();
+    settle();
+    places
+}
+
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
+fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) -> usize {
     let Input::Resize { size: content, .. } = size else {
         unreachable!("a window opens with a size")
     };
     scene.set_system(SYSTEM);
-    let window = with(|rt| {
+    let around = with(|rt| {
         let theme = rt.theme_for(appearance.dark);
-        let around = Surroundings {
+        Surroundings {
             window_width: content.width.into(),
             window_height: content.height.into(),
             dark: rt.sheet.is_dark(theme),
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
             theme,
-        };
+        }
+    });
+    make_window(scene, size, around, |root, around| {
+        // SAFETY: the program has this window, and nothing of it runs.
+        unsafe { mos_window_open(number.into(), root, around) }
+    })
+}
+
+/// Opens a window whose content the program makes with a function: for a root node, and with what is around it. Gives its place in the list.
+#[cfg(any(feature = "test", feature = "embed"))]
+pub(crate) fn open_with(
+    scene: Scene,
+    size: Input,
+    around: Surroundings,
+    make: impl FnOnce(u32, *const Surroundings) -> *mut abi::Frame,
+) -> usize {
+    let window = make_window(scene, size, around, make);
+    settle();
+    window
+}
+
+fn make_window(
+    scene: Scene,
+    size: Input,
+    around: Surroundings,
+    make: impl FnOnce(u32, *const Surroundings) -> *mut abi::Frame,
+) -> usize {
+    let window = with(|rt| {
         let root = scene.root();
-        rt.windows.push(Window::new(scene, around));
-        let place = rt.windows.len() - 1;
+        let new = Window::new(scene, around);
+        let place = match rt.windows.iter().position(Window::is_free) {
+            Some(place) => {
+                rt.windows[place] = new;
+                place
+            }
+            None => {
+                rt.windows.push(new);
+                rt.windows.len() - 1
+            }
+        };
         rt.windows[place].root = rt.nodes.add(place as u16, root, 0);
         rt.show_around(place);
         place
     });
     at_work(window, |scene| scene.input(size, &mut Program { window }));
     let (root, around) = with(|rt| (rt.windows[window].root, rt.windows[window].around));
-    // SAFETY: the program has this window, and nothing of it runs.
-    let frame = unsafe { mos_window_open(number.into(), root, &raw const around) };
+    let frame = make(root, &raw const around);
     with(|rt| rt.windows[window].frame = frame);
-    settle();
     window
 }
 
+/// Closes a window while others stay open, which is a turn.
+#[cfg(any(feature = "desktop", feature = "test", feature = "embed"))]
+pub(crate) fn close(window: usize) {
+    let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
+    if !frame.is_null() {
+        // SAFETY: the window was open, and nothing of the program runs.
+        unsafe { crate::core::mos_window_closed(frame) };
+        crate::host::turn_is_over();
+    }
+}
+
 /// Ends a turn, and does what it has left for the library.
-fn settle() {
+pub(crate) fn settle() {
     // SAFETY: the function of the program that began the turn has returned.
     unsafe { mos_settle() };
     crate::host::turn_is_over();
@@ -166,30 +263,42 @@ pub(crate) fn input(window: usize, input: Input) -> bool {
             tell_around(frame, &around);
         }
     }
-    let (used, places) = at_work(window, |scene| {
-        let used = scene.input(input, &mut Program { window });
-        (used, scene.take_places())
-    });
-    for place in places {
-        open_place(&place);
-    }
-    with(|rt| rt.tidy());
-    used
+    act(window, |scene, program| scene.input(input, program))
 }
 
-/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it. False if the address isn't one of a place, or the
-/// program has no routes.
-pub(crate) fn open_place(address: &str) -> bool {
+/// Does something with a scene, which can call the program, and then follows the links that this has pressed.
+pub(crate) fn act<R>(window: usize, f: impl FnOnce(&mut Scene, &mut Program) -> R) -> R {
+    let (result, places) = at_work(window, |scene| {
+        let result = f(scene, &mut Program { window });
+        (result, scene.take_places())
+    });
+    for place in places {
+        open_place(window, &place);
+    }
+    with(|rt| rt.tidy());
+    result
+}
+
+/// Shows a place in the program, such as `/notes/7`: somebody has followed a link to it in this window. False if the address isn't one of a
+/// place, or the program has no routes.
+pub(crate) fn open_place(window: usize, address: &str) -> bool {
     let Some(Address::Inside(path)) = Address::read(address) else {
         return false;
     };
-    let Some(push) = with(|rt| rt.app.push) else {
+    let (push, frame) = with(|rt| {
+        let shown = rt.windows.get(window);
+        (
+            rt.app.push,
+            shown.map_or(std::ptr::null_mut(), |shown| shown.frame),
+        )
+    });
+    let Some(push) = push else {
         return false;
     };
     let path = give_new(path);
     // SAFETY: nothing of the program runs. The text is only lent to it, so it is freed here.
     unsafe {
-        push(path);
+        push(frame, path);
         drop(take(path));
     }
     settle();
@@ -242,17 +351,22 @@ pub(crate) fn frame(window: usize, now: f64) -> Frame {
     pass_time(now);
     let now = with(|rt| rt.time);
     // What these start waits for the next frame, and that of another window at the same time isn't the next one.
-    let waiting = with(|rt| {
-        let all = std::mem::take(&mut rt.ops.frames);
-        let (due, rest) = all.into_iter().partition(|(_, since)| *since < now);
+    let waiting: Vec<FrameWait> = with(|rt| {
+        rt.last_frame = now;
+        let (due, rest) =
+            (std::mem::take(&mut rt.ops.frames).into_iter()).partition(|wait| wait.last < now);
         rt.ops.frames = rest;
-        let due: Vec<_> = due;
         due
     });
-    for (ticket, since) in waiting {
-        ops::finish(ticket, &Answer::Frame(now - since));
+    for wait in waiting {
+        ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
     }
     timers();
+    layout(window, now)
+}
+
+/// Lays a window out for its next picture, and tells the program about new sizes until nothing changes any more.
+pub(crate) fn layout(window: usize, now: f64) -> Frame {
     with(|rt| {
         rt.rounds = 0;
         rt.goes_on = false;
@@ -291,11 +405,11 @@ pub(crate) fn arrivals() {
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
-            Arrival::Drop(position, files, text) => {
+            Arrival::Drop(window, position, files, text) => {
                 let mut items: Vec<_> = files.iter().map(ops::dropped_file).collect();
                 let text = text.map(|text| DropItem::Text(Str::new(&text)));
                 items.extend(text);
-                input(0, Input::Drop { position, items });
+                input(window, Input::Drop { position, items });
             }
         }
     }
@@ -337,7 +451,13 @@ pub(crate) fn end() {
     });
 }
 
-/// The windows of the app. The first one opens at the start.
+/// The windows of the app.
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "terminal",
+    target_family = "wasm"
+))]
 pub(crate) fn app_windows(app: &'static abi::App) -> &'static [abi::Window] {
     // SAFETY: the program has as many as it says.
     unsafe { abi::slice(app.windows, usize::from(app.window_count)) }
@@ -349,6 +469,12 @@ pub(crate) struct Turns(u32);
 impl Turns {
     pub fn new() -> Self {
         Self(turn())
+    }
+
+    /// The same, without forgetting them.
+    #[cfg(feature = "embed")]
+    pub fn are_passed(&self) -> bool {
+        turn() != self.0
     }
 
     pub fn have_passed(&mut self) -> bool {

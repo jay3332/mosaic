@@ -184,13 +184,23 @@ struct S {
   async static func a() { }
   mutating pure func b() { }
   pure static async func c() { }
+  const   static func d() { }
+  const e = 1
+  const pure = 2
+  const pure func f() { }
 }
+const func g() { }
 ---
 struct S {
   async static func a() {}
   mutating pure func b() {}
   async static pure func c() {}
+  static const func d() {}
+  const e = 1
+  const pure = 2
+  const pure func f() {}
 }
+const func g() {}
 
 === structs
 struct Empty { }
@@ -406,6 +416,19 @@ component C {
     when hovered && !pressed { set opacity = 50%  set color = raw #ff0000 },
     when a {},
     id: "x",
+  )
+}
+
+=== raw in a branch
+component C {
+  Box(pad: if a{raw   7px}else{space.sm}, gap: match b{case none=>raw 3px
+    case _{raw -(1px+x)}})
+}
+---
+component C {
+  Box(
+    pad: if a { raw 7px } else { space.sm },
+    gap: match b { case none => raw 3px  case _ { raw -(1px + x) } },
   )
 }
 
@@ -1028,3 +1051,14 @@ service s {
   /// Doc.
   private func e()
 }
+
+=== a try at the end of a key
+func f() -> int? { let a = [ b? :1,c()?:2 ] }
+---
+func f() -> int? { let a = [b?: 1, c()?: 2] }
+
+=== defaults of what a case holds
+enum Block { case heading(words:string,number:string="",int=2)
+  case line(int  =  3,) }
+---
+enum Block { case heading(words: string, number: string = "", int = 2)  case line(int = 3) }

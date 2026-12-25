@@ -36,6 +36,7 @@ mod pattern;
 mod place;
 mod platform;
 pub mod task;
+pub(crate) mod testing;
 mod text;
 mod tidy;
 pub mod value;

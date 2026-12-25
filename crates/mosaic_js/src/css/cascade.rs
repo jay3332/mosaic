@@ -547,6 +547,8 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     match kind {
         NodeKind::Layer => size.extend([P::Anchor, P::Gap]),
         NodeKind::Image => size.push(P::Source),
+        // Columns that share the width fill, and others don't.
+        NodeKind::Grid => size.push(P::Columns),
         _ => {}
     }
     if blocks
@@ -579,6 +581,8 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
             Vec::new()
         },
         vec![P::Font],
+        // One that can't be seen is set in another way.
+        vec![P::FocusRing],
         vec![P::Columns, P::Align],
     ];
     for prop in taken_back(blocks) {

@@ -50,6 +50,12 @@ impl List<'_> {
                 kind,
                 self.rank(&analysis, choice, in_view),
             );
+            // No view begins with a type, and few components have themselves inside.
+            entry.is_unlikely = in_view
+                && (matches!(choice.kind, ChoiceKind::Type | ChoiceKind::Trait)
+                    || choice.kind == ChoiceKind::Component
+                        && choice.origin == Origin::Module
+                        && self.is_around(choice.name));
             entry.definition = choice.definition;
             if let Some(ty) = choice
                 .ty
@@ -72,6 +78,31 @@ impl List<'_> {
             self.entries.push(entry);
         }
         self.here.choices = choices;
+        if self.place == &Place::Dot && before.is_some_and(|name| self.is_kernel(name)) {
+            let mut entry = Entry::new("over", Kind::Method, 0);
+            entry.insert = if self.is_called() { "over" } else { "over($0)" }.to_owned();
+            entry.docs = Some(
+                "The result for many values: every parameter is a list, or one value used for all."
+                    .into(),
+            );
+            self.entries.push(entry);
+        }
+    }
+
+    /// Whether a name is that of what the place is in.
+    fn is_around(&self, name: Symbol) -> bool {
+        let items = &self.probe.parsed().module.items;
+        let around = item_at(items, self.probe.name.start).and_then(name_of);
+        around.is_some_and(|around| around.name == name)
+    }
+
+    /// Whether a name is that of a kernel, here or in a module that is imported.
+    fn is_kernel(&self, name: Symbol) -> bool {
+        let project = &self.probe.project;
+        let mut items = project
+            .files()
+            .flat_map(|file| &project.parsed(file).module.items);
+        items.any(|item| matches!(&item.kind, ItemKind::Kernel(it) if it.name.name == name))
     }
 
     /// The name before the dot after which something is typed.
@@ -96,6 +127,21 @@ impl List<'_> {
             {
                 return true;
             }
+        }
+        // `"$name"`: everything else needs braces.
+        if self.probe.is_in_text()
+            && !matches!(
+                choice.kind,
+                ChoiceKind::Variable
+                    | ChoiceKind::Property
+                    | ChoiceKind::State
+                    | ChoiceKind::Computed
+                    | ChoiceKind::Field
+                    | ChoiceKind::Const
+                    | ChoiceKind::Fact
+            )
+        {
+            return true;
         }
         let before = self.probe.around.before.map(|token| token.kind);
         match self.place {
@@ -129,6 +175,27 @@ impl List<'_> {
                 _ => 24,
             };
         }
+        // `type Small = int where self < 10`
+        if choice.name == "self" && matches!(self.probe.item_around(), Some(ItemKind::Alias(_))) {
+            return -100;
+        }
+        if choice.name.as_str().starts_with("Test") && self.probe.is_in_test() {
+            rank -= 30;
+        }
+        // What somebody has declared says more about the place than what is there everywhere.
+        if choice.kind == ChoiceKind::Fact || choice.name == "self" {
+            rank += 8;
+        }
+        let before = self.probe.around.before.map(|token| token.kind);
+        if self.place == &Place::Value && before == Some(TokenKind::In) {
+            let types = &analysis.checked.program.types;
+            let ty = choice.ty.map(|ty| types.get(below(analysis, ty)));
+            let is_many = matches!(ty, Some(Ty::List(_) | Ty::Set(_) | Ty::Map(..)));
+            return rank + if is_many { -30 } else { 5 };
+        }
+        if self.is_theme_wanted() && self.is_theme(analysis, choice) {
+            return rank - 60;
+        }
         if choice.origin == Origin::Library {
             rank -= match self.place {
                 Place::Type if USUAL_TYPES.contains(&choice.name.as_str()) => 15,
@@ -160,6 +227,33 @@ impl List<'_> {
             };
         }
         rank
+    }
+
+    /// Whether the theme of an app is typed.
+    fn is_theme_wanted(&self) -> bool {
+        self.place == &Place::Value
+            && matches!(self.probe.item_around(), Some(ItemKind::App(_)))
+            && self.name_before(TokenKind::Eq).as_deref() == Some("theme")
+    }
+
+    fn is_theme(&self, analysis: &Analysis, choice: &Choice) -> bool {
+        let item = choice.definition.and_then(|id| item_of(analysis, id));
+        item.is_some_and(|item| matches!(item.kind, ItemKind::Theme(_)))
+    }
+
+    /// Whether the argument whose value is typed can also take changes back: its component tells when it changes. `None` if
+    /// nothing is known about it.
+    pub fn is_bindable(&self) -> Option<bool> {
+        let (analysis, call) = (self.analysis.as_ref()?, self.here.call.as_ref()?);
+        let name = self.name_before(TokenKind::Colon)?;
+        let mut events = call.events.iter().take(call.own_events);
+        Some(events.any(|event| match event.name.as_str() {
+            "change" => {
+                let params = event.definition.and_then(|id| event_params(analysis, id));
+                params.is_some_and(|params| params.contains(&name))
+            }
+            event => event.strip_suffix("_change") == Some(name.as_str()),
+        }))
     }
 
     /// How something is written: with parentheses if it is called.
@@ -230,9 +324,12 @@ impl List<'_> {
         let Some(analysis) = self.analysis.clone() else {
             return;
         };
+        if self.probe.is_in_text() {
+            return;
+        }
         let look = Look::of(&self.probe.project);
         let text = self.question.text();
-        let param = self.param_name();
+        let param = self.name_before(TokenKind::Colon);
         let is_many = self.here.implied.len() > 40;
         for choice in &std::mem::take(&mut self.here.implied) {
             let name = choice.name.as_str();
@@ -284,12 +381,12 @@ impl List<'_> {
         }
     }
 
-    /// The name of the argument whose value is typed.
-    fn param_name(&self) -> Option<String> {
+    /// The name before the colon or `=` after which a value is typed.
+    fn name_before(&self, sign: TokenKind) -> Option<String> {
         let tokens = &self.probe.project.parsed(self.probe.name.file).tokens;
         let at = tokens.partition_point(|token| token.span.start < self.probe.name.start);
         match tokens[..at] {
-            [.., name, colon] if colon.kind == TokenKind::Colon && name.kind.is_word() => {
+            [.., name, last] if last.kind == sign && name.kind.is_word() => {
                 Some(self.probe.project.sources().slice(name.span).to_owned())
             }
             _ => None,

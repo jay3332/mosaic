@@ -232,3 +232,36 @@ test('the real clock', async () => {
   turn(() => start(o, function* () { yield* sleep(30); const ms = performance.now() - from; const f = yield* m.frame(); done([ms >= 29, typeof f, f >= 0]) }()));
   same(await finished, [true, 'number', true]);
 });
+test('frames in a loop: each time is that between two frames, and the turn has the time of its frame', async () => {
+  realClock();
+  const o = root(), { now } = m, loops = [[], []], real = [];
+  // The browser is busy at the start of each frame, so what comes later in it could take the time for a later one.
+  const busy = time => { real.push(time); for (const end = performance.now() + 12; performance.now() < end;); going = requestAnimationFrame(busy) };
+  let going = requestAnimationFrame(busy), left = 2, finish;
+  const finished = new Promise(f => finish = f);
+  const loop = seen => function* () {
+    let from = now._clock ??= m.clock._now();
+    for (let i = 0; i < 12; i++) {
+      const ms = yield* m.frame(), at = now._clock, date = Date.now() - performance.now() + at;
+      seen.push([at, ms === Math.max(at - from, 0), Math.abs(m.turnTime() - date)]), from = at;
+      // The second one also does something else in between, as programs do.
+      if (seen === loops[1] && i % 3 === 0) yield* sleep(1), from = now._clock ??= m.clock._now();
+    }
+    --left || finish();
+  };
+  loops.forEach(seen => turn(() => start(o, loop(seen)())));
+  await finished, cancelAnimationFrame(going), same([o._tasks.length, timers._list.length], [0, 0]);
+  for (const seen of loops) {
+    same(seen.map(s => s[1]), seen.map(() => true));
+    same(seen.every(([at], i) => real.includes(at) && (!i || at > seen[i - 1][0])), true, 'each is another frame of the browser');
+    // The browser counts whole milliseconds since 1970, and may pause between two looks at its clocks.
+    same(seen.map(s => s[2]).sort((a, b) => a - b)[6] < 3, true, `${seen.map(s => s[2])}`);
+  }
+});
+test('a frame that began before the call comes after no time', async () => {
+  realClock();
+  const o = root(), ask = globalThis.requestAnimationFrame;
+  globalThis.requestAnimationFrame = f => setTimeout(() => f(performance.now() - 1000));
+  const ms = await new Promise(done => turn(() => start(o, function* () { const before = m.turnTime(), ms = yield* m.frame(); done([ms, m.turnTime() >= before]) }())));
+  globalThis.requestAnimationFrame = ask, same(ms, [0, true]);
+});

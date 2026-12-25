@@ -39,10 +39,11 @@ fn serves_an_agent() {
     assert!(failure.contains("no folder `nowhere`"), "{failure}");
 }
 
-#[test]
-fn serves_over_http() {
-    let folder = Folder::package("func f() {}\n");
-    let mut command = folder.command(&["mcp", "--http", "0"]);
+/// Starts a server over HTTP. Gives where it is and the word behind that, and what it answers there and without the word.
+fn over_http(folder: &Folder, options: &[&str]) -> (String, String, [String; 2]) {
+    let mut words = vec!["mcp", "--http", "0"];
+    words.extend(options);
+    let mut command = folder.command(&words);
     let mut server = command
         .stdout(Stdio::piped())
         .spawn()
@@ -51,33 +52,57 @@ fn serves_over_http() {
     BufReader::new(server.stdout.take().expect("it is piped"))
         .read_line(&mut line)
         .expect("a line");
-    let address = line
-        .trim_end()
-        .strip_prefix("http://")
-        .and_then(|line| line.strip_suffix("/mcp"));
-    let address = address.expect("an address");
-    assert!(address.starts_with("127.0.0.1:"));
+    let address = line.trim_end().strip_prefix("http://");
+    let (address, key) = address
+        .and_then(|address| address.split_once('/'))
+        .expect("an address");
     let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check"}}"#;
-    let mut stream = TcpStream::connect(address).expect("it listens");
-    let head = format!(
-        "POST /mcp HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json"
-    );
-    write!(
-        stream,
-        "{head}\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    )
-    .expect("it reads");
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer).expect("an answer");
+    let answers = [key, "mcp"].map(|path| {
+        let mut stream = TcpStream::connect(address).expect("it listens");
+        let head = format!(
+            "POST /{path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json"
+        );
+        write!(
+            stream,
+            "{head}\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .expect("it reads");
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).expect("an answer");
+        answer
+    });
     server.kill().expect("it runs");
     server.wait().expect("it ends");
+    (address.to_owned(), key.to_owned(), answers)
+}
+
+#[test]
+fn serves_over_http() {
+    let folder = Folder::package("func f() {}\n");
+    let (address, key, [answer, without]) = over_http(&folder, &[]);
+    assert!(address.starts_with("127.0.0.1:"), "{address}");
+    assert!(
+        key.len() == 32 && key.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        "{key}"
+    );
     assert!(
         answer.starts_with("HTTP/1.1 200 OK") && answer.contains("no problems"),
         "{answer}"
     );
+    assert!(without.starts_with("HTTP/1.1 404 "), "{without}");
+    // Another one each time, unless somebody has chosen it.
+    assert_ne!(over_http(&folder, &[]).1, key);
+    let (_, key, [answer, _]) = over_http(&folder, &["--key", "a-Word_1"]);
+    assert_eq!(key, "a-Word_1");
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+
     let failure = folder.run(&["mcp", "--http", "x"]).ended(2);
     assert!(failure.contains("isn't a port"), "{failure}");
+    let failure = folder.run(&["mcp", "--http", "0", "--key", "a/b"]).ended(2);
+    assert!(failure.contains("can't be `a/b`"), "{failure}");
+    let failure = folder.run(&["mcp", "--key", "a"]).ended(2);
+    assert!(failure.contains("--http 8000 --key"), "{failure}");
 }
 
 #[test]

@@ -165,6 +165,14 @@ impl<'a> Body<'_, 'a> {
         self.find(name).is_some()
     }
 
+    /// The member of the component that a name stands for by itself.
+    pub(super) fn member_here(&mut self, name: Symbol) -> Option<InstanceName> {
+        match self.find(name)? {
+            Named::Instance(member) => Some(member),
+            _ => None,
+        }
+    }
+
     /// Looks for a name in all places, from the nearest one.
     fn find(&mut self, name: Symbol) -> Option<Named> {
         let module = self.env.module;
@@ -671,6 +679,16 @@ impl<'a> Body<'_, 'a> {
             );
             return;
         }
+        // A name in `needs` or `consume` that doesn't exist was meant to be this one.
+        let in_needs = self.needs.iter().any(|n| n.what == Needed::Error);
+        let in_comp = self.comp().is_some_and(|comp| {
+            let mut consumed = self.c.comps[comp].consumed.iter();
+            consumed.any(|c| c.what == Needed::Error)
+        });
+        if in_needs || in_comp {
+            self.needs_wrong = true;
+            return;
+        }
         let mut diagnostic = Diagnostic::error(
             "context.not_consumed",
             name.span,
@@ -681,6 +699,17 @@ impl<'a> Body<'_, 'a> {
         );
         // Not once more for each function that is called.
         self.needs_wrong = true;
+        if let Some(func) = self.func
+            && let Some(ast) = self.c.funcs[func].source.func()
+            && ast.is_mutating
+        {
+            let why = "a `mutating` function only changes its value, so it can't have `needs`";
+            self.report(diagnostic.note(why).note(format!(
+                "ask `{}` where `{}` is called, and give it what comes out as a parameter",
+                name.name, ast.name.name
+            )));
+            return;
+        }
         if let Some(func) = self.func
             && self.default_of.is_none()
             && !self.c.is_in_drawing(func)
@@ -715,6 +744,7 @@ impl<'a> Body<'_, 'a> {
         let what = match self.default_of {
             _ if name.name == "self" => "`self`".to_string(),
             Some(DefaultOf::Field(..)) => format!("the field `{}`", name.name),
+            Some(DefaultOf::Part(..)) => format!("the part `{}`", name.name),
             _ => format!("the parameter `{}`", name.name),
         };
         self.report(
@@ -745,6 +775,10 @@ impl<'a> Body<'_, 'a> {
             Some(DefaultOf::Field(id, _)) => {
                 let fields = &self.c.program.structs[id].fields;
                 fields.iter().any(|f| f.name == name)
+            }
+            Some(DefaultOf::Part(id, case, _)) => {
+                let parts = &self.c.program.enums[id].cases[case as usize].payload;
+                parts.iter().any(|(part, _)| *part == Some(name))
             }
             None => match self.comp().map(|comp| self.c.comps[comp].sort) {
                 Some(Sort::Template(id)) if self.role == Some(CodeRole::Default) => {
@@ -903,6 +937,14 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Whether `()` is enough to call a component.
+    pub(super) fn needs_no_arguments(&mut self, view: OtherId) -> bool {
+        let sig = self.c.view_sig(view);
+        sig.is_some_and(|sig| {
+            sig.sig.params.iter().all(|p| p.has_default) && sig.events.iter().all(|e| e.optional)
+        })
+    }
+
     /// Something with a name that isn't a value.
     pub(super) fn not_a_value(&mut self, def: Def, span: Span) {
         let what = self.c.what(def);
@@ -927,12 +969,7 @@ impl<'a> Body<'_, 'a> {
                 if (self.c.others[id].is_view() || self.c.others[id].is_service())
                     && !self.is_constant =>
             {
-                let sig = self.c.view_sig(id);
-                let is_enough = sig.is_some_and(|sig| {
-                    sig.sig.params.iter().all(|p| p.has_default)
-                        && sig.events.iter().all(|e| e.optional)
-                });
-                diagnostic = match is_enough {
+                diagnostic = match self.needs_no_arguments(id) {
                     true => diagnostic.fix(FixStatus::Likely, "make one", span.at_end(), "()"),
                     false => diagnostic.note(format!("`{text}(…)` makes one")),
                 };

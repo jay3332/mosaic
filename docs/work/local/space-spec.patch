@@ -1,0 +1,473 @@
+diff --git a/docs/design/language.md b/docs/design/language.md
+index ad6ec2f..421d043 100644
+--- a/docs/design/language.md
++++ b/docs/design/language.md
+@@ -92,6 +92,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
+ | `(A, B) -> R`, `async (A) -> R` | functions |
+ | `View` | a piece of interface. `View` may be empty |
+ | `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, `image.values(numbers, width: 2)` for one `float32` of each |
++| `ModelData` | a model: `asset("chair.glb")`, or `ModelData.read(bytes)` for a file that somebody brings. `Model` shows it ([things in space](space.md)) |
+ | `void`, `never` | no value; does not return |
+ 
+ **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a
+diff --git a/spec/src/chapters/07-declarations.typ b/spec/src/chapters/07-declarations.typ
+index 4dc6939..cb4ef49 100644
+--- a/spec/src/chapters/07-declarations.typ
++++ b/spec/src/chapters/07-declarations.typ
+@@ -122,8 +122,8 @@ So a new version of a dependency or of the library never changes which module an
+ 
+ === The prelude <declarations-prelude>
+ 
+-The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
+-In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
++The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`, and all of `ui/scene3d.mos`. The former are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere, and `import json` is allowed and changes nothing.
++The latter is the standard module `scene3d` (#sec("space")). Its items have to be imported, as in `import scene3d.{Mesh, Scene3D}`, because most programs use none of them and give such names to types of their own. In 0.1 there are no other standard modules with a name. The icons are constants of `IconData`, so `.star` works where one is expected.
+ 
+ == Exports <declarations-exports>
+ 
+diff --git a/spec/src/chapters/08-components.typ b/spec/src/chapters/08-components.typ
+index 67056b4..b668b95 100644
+--- a/spec/src/chapters/08-components.typ
++++ b/spec/src/chapters/08-components.typ
+@@ -30,7 +30,7 @@ Members can be written in any order and mixed with views. A member can be used b
+ *The root view.* The views in the body of a component are its root block. It must show exactly one thing, the #term("root view")[root view]:
+ 
+ + Of the statements among the members, exactly one isn't a `let`. This is the root statement.
+-+ The root statement is a call of a component, a string, a call of a function that returns a `View` and whose own result fits this list, or an `if`, `match` or `provide`.
+++ The root statement is a call of a component, a string, a call of a function that returns a `View` or a `ScenePart` and whose own result fits this list, or an `if`, `match` or `provide`.
+ + Each block of such an `if`, `match` or `provide` holds `let`s and at most one other statement, which fits this list too.
+ 
+ A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches.
+@@ -88,7 +88,7 @@ Whenever the owner's views are updated, the property gets the new value of its a
+   $Gamma tack C#code("(") p_1 #code(":") e_1 #code(",") ... #code(")") : code("View")$,
+ )
+ 
+-In words: a call of a component is a `View` if each argument fits the type of its property and every property without a default has an argument.
++In words: a call of a component is a `View` if each argument fits the type of its property and every property without a default has an argument. If the component is a thing in space, it is a `ScenePart` instead (#sec("space-kinds")).
+ Implicit conversions apply (#sec("types-conversions")).
+ 
+ - The first property declared may be given without its name, as the first argument: `Text("Hi")`. All others need their name.
+@@ -102,7 +102,7 @@ Implicit conversions apply (#sec("types-conversions")).
+ #error-rule("component.default")[The default of a property uses a state, a computed value or a service.]
+ #error-rule("component.assign_property")[A property is assigned to.]
+ 
+-*Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot].
++*Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot]. So is one with `ScenePart` in the place of `View`, and all that follows holds for it too.
+ 
+ - What stands in braces after the call is the argument for the property named `children`, whose type must be `View` or `View?`.
+ - A slot of type `View` without an argument and without a default is empty: it shows nothing. All other types need a default or an argument, also `View?`.
+diff --git a/spec/src/chapters/09-views.typ b/spec/src/chapters/09-views.typ
+index f8925cf..e3bca2c 100644
+--- a/spec/src/chapters/09-views.typ
++++ b/spec/src/chapters/09-views.typ
+@@ -21,6 +21,7 @@ It isn't run like the body of a function. It describes a list of views, in the o
+   [`provide c = e { … }`], [The views of the block, which see the value (#sec("components-contexts"))],
+ )
+ 
++In a block for things in space, the views have the type `ScenePart`, and a string isn't one of them (#sec("space-kinds")).
+ An expression that converts to `string` or `View` only through an interpolation isn't enough: `count` is wrong where `"$count"` is right.
+ A `View?` is unwrapped with `if let`. An arm of `match` may have a single statement after `=>` instead of a block.
+ 
+@@ -155,6 +156,7 @@ These are implemented by each target. Everything else in the standard library is
+   [`TextInput`], [Text that can be edited], [#sec("text-editing")],
+   [`Image`, `Icon`], [A picture, and a drawing in the text color], [#sec("layout-pictures")],
+   [`Layer`], [Children in front of everything else in the window], [#sec("layout-layer")],
++  [`Scene3D`], [Things in space, and with `Pin` flat views at places in space], [#sec("space")],
+ )
+ 
+ Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer. The `z` of a `Layer` is compared with that of all layers of the window, also of those inside of other layers. Of layers with the same `z`, one that was made later is in front.
+@@ -169,7 +171,7 @@ An item stays, however far away it is, while it or something in it has the focus
+ 
+ == Universal arguments <views-arguments>
+ 
+-Every view, built in or not, accepts the #term("universal argument")[universal arguments]:
++Every view with a box in the window, built in or not, accepts the #term("universal argument")[universal arguments]. Things in space have a list of their own (#sec("appendix-properties-things")), for which the steps below are the same.
+ 
+ #table(
+   columns: (auto, 1fr),
+@@ -217,6 +219,7 @@ A click prints `tag`, then `example`.]
+ 
+ Motion changes only how frames look between two states of the program. For the program, a change has happened at once: cells have their new values, and a view that is leaving is gone.
+ Only what reports the boxes of a frame follows a motion: `self.width` and `self.height`, and the events `resize` and `scroll`.
++#Sec("space-motion") says what moves in space.
+ 
+ === Progress <views-motion-progress>
+ 
+diff --git a/spec/src/chapters/10-style.typ b/spec/src/chapters/10-style.typ
+index b707da1..9378359 100644
+--- a/spec/src/chapters/10-style.typ
++++ b/spec/src/chapters/10-style.typ
+@@ -254,7 +254,7 @@ Colors, distances, corners, fonts, shadows and motions belong into tokens, so th
+ 
+ #error-rule("style.literal", severity: "warning")[A literal value is given to a property with a token, and has no `raw` in front.]
+ 
+-The rule is about arguments and `set`s for `background`, `color`, `border` and its edges, `focus_ring`, `scrim`, `caret_color`, `selection_color`, `placeholder_color`, `pad` and its edges, `gap`, `line_gap`, `radius`, `font`, `shadow` and `animate`.
++The rule is about arguments and `set`s for `background`, `color`, `border` and its edges, `focus_ring`, `scrim`, `caret_color`, `selection_color`, `placeholder_color`, `pad` and its edges, `gap`, `line_gap`, `radius`, `font`, `shadow` and `animate`. It isn't about the `color` of a `Light`, because no theme says which color light has.
+ 
+ - An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
+ - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
+diff --git a/spec/src/chapters/11-layout.typ b/spec/src/chapters/11-layout.typ
+index 2f924b1..3f11a3b 100644
+--- a/spec/src/chapters/11-layout.typ
++++ b/spec/src/chapters/11-layout.typ
+@@ -89,6 +89,7 @@ $N(v)$ and $L(v)$ are those of the content. $n(v)$ and $l(v)$ are what $v$ count
+   [`Scroll` both ways], [largest $n(c)$], [$L(v)$ is the border alone],
+   [`Grid`], [see #sec("layout-grid")], [see #sec("layout-grid")],
+   [`layout`, `draw`, `platform`], [see #sec("layout-custom")], [see #sec("layout-custom")],
++  [`Scene3D`], [320], [0],
+   [`Image`, `Icon`], [see #sec("layout-pictures")], [see #sec("layout-pictures")],
+ )
+ 
+@@ -103,7 +104,7 @@ If $X$ of $c$ is a length $w$, then $n(c) = l(c) = "limit"_x (c, w)$. Otherwise
+ - In a `Box`, if $X$ isn't a length and `min_width` is set, $l(c) = max("min_width", "frame"_x (c))$.
+ - In a horizontal `Scroll`, if $X$ is a weight, and in a `Scroll` both ways, if $X$ is neither a length nor a percentage: $n(c) = N(c)$, unless `min_width` is set. Where space is unlimited, nothing is narrower than its content.
+ 
+-*Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, and for a `draw` it is $"inset"_y$.
++*Heights.* $H(v)$ is the height of the content with padding and border, at the width that $v$ has. The sections on the containers and pictures define it. For a `Text` or `TextInput` it is the height of its lines (#sec("text-measuring")) and $"inset"_y$, for a `draw` it is $"inset"_y$, and for a `Scene3D` it is 240 and $"inset"_y$.
+ The #term[own height] of a view is what it has when nothing around it decides: $h(v) = "limit"_y (v, y)$ if $Y$ is the length $y$, and $h(v) = "limit"_y (v, H(v))$ otherwise.
+ 
+ *Shrinking.* A view _holds a scroll_ if it is a `Scroll` that is vertical or goes both ways, or if it is a `Row`, `Column`, `Box`, `Layer` or horizontal `Scroll` with a child that holds one and whose $Y$ is `.auto`, `.hug` or a weight.
+@@ -392,7 +393,7 @@ In words: it stops at the edge of what is visible, but never leaves its parent.
+ 
+ A `Layer` takes no part in the layout of its parent. It doesn't count as a child there, also not for gaps. Its own children are laid out like those of a `Column` without a gap and `justify`, with its `align`.
+ 
+-*Anchor.* The anchors `.window`, `.window_top` and so on refer to the window. All others except `.pointer` refer to the parent: the view that the layer is directly in, with its box as painted, after scrolling and offsets.
++*Anchor.* The anchors `.window`, `.window_top` and so on refer to the window. All others except `.pointer` refer to the parent: the view that the layer is directly in, with its box as painted, after scrolling and offsets. For a thing in space, this is the box of its picture (#sec("space-picture")).
+ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also with `.pointer`. What fills in such a layer doesn't make the layer fill (#sec("layout-extents")): it is as wide as its content asks, at most the room, unless its own `width` is a weight.
+ 
+ *Room.* The room for a layer is the size of the window. For `.window`, twice the `gap` is taken off its width and height. For the anchors that name an edge of the window, one `gap` is taken off along the axis of each edge that is named.
+@@ -539,7 +540,7 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
+ 
+ `pixel` runs on the graphics card if there is one, for many pixels at the same time. So neither it nor anything that it calls can do everything:
+ 
+-#error-rule("gpu.unsupported")[A function `pixel`, or a function that it calls, uses something else than numbers with at most 32 bits, `float`, `bool`, dimensions, colors, pictures, enums whose cases hold nothing, structs, tuples and lists of these whose number of items is known when compiling, and what the language and the library do with them. It uses `while`, or calls itself. What it reads besides its parameters doesn't fit into 39 numbers of 32 bits, or 49 without `Layer`, where an integer, a color or a picture takes two, or there are more than 4 pictures. It makes a picture, or compares some. Or `at` or `value` of a picture is used anywhere else than in such functions, or a `Layer` is used for something else than `at` and being passed to a parameter of the type `Layer`.]
++#error-rule("gpu.unsupported")[A function `pixel`, one for `surface` (#sec("space-surface")), or a function that one of them calls, uses something else than numbers with at most 32 bits, `float`, `bool`, dimensions, colors, pictures, enums whose cases hold nothing, structs, tuples and lists of these whose number of items is known when compiling, and what the language and the library do with them. It uses `while`, or calls itself. What it reads besides its parameters doesn't fit into 39 numbers of 32 bits, or 49 without `Layer`, where an integer, a color or a picture takes two, or there are more than 4 pictures. It makes a picture, or compares some. Or `at` or `value` of a picture is used anywhere else than in such functions, or a `Layer` is used for something else than `at` and being passed to a parameter of the type `Layer`.]
+ 
+ A function in a module, in an `extend` or in the `draw` can have a parameter of the type `Layer`, and so help an effect. It can't be `async` or give the parameter a default. Nothing else can have the type `Layer`.
+ 
+diff --git a/spec/src/chapters/13-input.typ b/spec/src/chapters/13-input.typ
+index 0db6472..5182241 100644
+--- a/spec/src/chapters/13-input.typ
++++ b/spec/src/chapters/13-input.typ
+@@ -40,6 +40,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
+ `appear`, `disappear` and `resize` follow from the tree and its layout (#sec("views-updating"), #sec("execution-layout")), and `scroll` from #sec("input-wheel"). `change` and `submit` are defined in #sec("text-editing").
+ 
+ Positions in `Pointer` and `Drag` are in the coordinates of the view that gets the event, from its top start corner, with its transforms undone. `x` grows toward the end.
++#Sec("space-events") says what things in space are told.
+ `clicks` counts presses with the same button that follow each other within 500ms and 10px, or within what the user has set in the system. It starts at 1.
+ 
+ #choice[An implementation may join movements of a pointer or a wheel that arrive before the next frame into one, with the last position and the sum of the deltas.]
+@@ -57,7 +58,8 @@ The view that is _hit_ is the topmost one at a point. It doesn't matter whether
+   + Undo the view's `rotate`, `scale`, `offset_x` and `offset_y`, and its movement by motion or `sticky`, on the point.
+   + If the view is a `Scroll` or has `clip`, and the point isn't in the part that it shows, the result is nothing.
+   + Go through the children that aren't layers in the reverse order of painting (#sec("views-builtin")). If something in a child is hit, that is the result.
+-  + If the point is in the view's box, the result is the view. Otherwise it is nothing.
++  + If the point isn't in the view's box, the result is nothing.
++  + If the view is a `Scene3D`, the result is what is hit in the scene (#sec("space-hit")). Otherwise it is the view.
+ ]
+ 
+ A box includes its top and start edges and excludes the bottom and end ones. So a box without width or height is never hit, and two boxes that meet are never both hit. The corners that `radius` cuts off don't belong to the box.
+@@ -121,7 +123,7 @@ An `href` that is followed is either a path, which begins with `/` and not with
+ So a press can be taken back by moving away before letting go. A button inside a link or a clickable row is clicked alone, and the link isn't followed.
+ If the platform opens links in another window or tab with a modifier key, it does that instead of both steps.
+ 
+-`click` also runs when the control has the focus and Enter or Space goes down (#sec("input-keyboard")), and when assistive technology presses it. Then `position` is the middle of the view, `kind` is `.mouse`, `button` is `.primary` and `clicks` is 1.
++`click` also runs when the control has the focus and Enter or Space goes down (#sec("input-keyboard")), and when assistive technology presses it. Then `position` is the middle of the view, or for a thing in space the point where it is pressed (#sec("space-events")), `kind` is `.mouse`, `button` is `.primary` and `clicks` is 1.
+ Such a click has no `pointer_down` and no `pointer_up`, and doesn't make the view `pressed`.
+ 
+ With a finger, a long press without a handler for `long_press` in the chain runs `context_menu`. After a `long_press` or a `context_menu` by a finger there is no click.
+@@ -150,7 +152,7 @@ component Mail {
+ 
+ == Wheel and scrolling <input-wheel>
+ 
+-A wheel or trackpad goes to the chain of the view that is hit. From the inside out, the first view decides that has a handler for `wheel`, or that is a `Scroll` which can still move in this direction. The view gets the event, or the `Scroll` moves.
++A wheel or trackpad goes to the chain of the view that is hit. From the inside out, the first view decides that has a handler for `wheel`, that is a `Scroll` which can still move in this direction, or that is a `Scene3D` with a handler for `camera_change`, if `wheel_zooms` is set or Control or Command is held. The view gets the event, the `Scroll` moves, or the camera comes closer.
+ `delta` is in `px`. A wheel that counts lines or pages is converted with 20px and the height of the window.
+ 
+ A `Scroll` that has moved calls `scroll` with its new position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
+@@ -257,7 +259,7 @@ If the view with the focus is removed or can't have it any longer, nothing has t
+ *Layers.* When a layer is shown that is modal, or in which something has `autofocus`, it takes the focus: the first view with `autofocus`, or else the first stop, or else the layer itself.
+ When it goes away, and the focus is in it or nowhere, the focus returns to the view that had it before, if that can still have it.
+ 
+-*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
++*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, or from that of its picture for a thing in space, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
+ The view should then show in another way that it has the focus.
+ 
+ When a view gets the focus by a key or from code, every `Scroll` around it moves as little as needed to show all of it, or its top start corner if it is too large.
+diff --git a/spec/src/chapters/14-execution.typ b/spec/src/chapters/14-execution.typ
+index 4dd8873..9172b96 100644
+--- a/spec/src/chapters/14-execution.typ
++++ b/spec/src/chapters/14-execution.typ
+@@ -135,7 +135,7 @@ In words: the cell has the new value afterwards. It counts as a change only if t
+ 
+ === Waiting for a size <execution-size>
+ 
+-The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`.
++The #term("own size")[size] of an instance is _unknown_ until a layout has found it (#sec("execution-layout")). Read while it is unknown, `self.width` gives `window.width`, and `self.height` gives `window.height`. A component that is a thing in space has no size (#code-ref("space.argument")).
+ 
+ Code _needs the size_ of the instance that it belongs to if `self.width` or `self.height` stands in it, or the name of a computed value, a `let`, a default or a function of the component that needs it. The text alone decides this, not what runs: a name counts in a branch that is never taken too. Bodies of handlers and lambdas count as code of their own.
+ 
+diff --git a/spec/src/chapters/19-tests.typ b/spec/src/chapters/19-tests.typ
+index c742c6e..4641099 100644
+--- a/spec/src/chapters/19-tests.typ
++++ b/spec/src/chapters/19-tests.typ
+@@ -196,6 +196,8 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
+   [any other with a label that isn't empty], [`.group`],
+ )
+ 
++#Sec("space-picture") has the roles of a `Scene3D` and of things in space.
++
+ - _Label:_ the argument `label`. Without it, for `.text`, `.heading`, `.link`, `.button`, `.checkbox`, `.switch`, `.radio`, `.option`, `.tab`, `.menu_item`, `.tree_item`, `.cell` and `.column_header`, the texts and the labels of pictures inside, in tree order, with a space in between. For others it is `""`.
+ - _Value:_ for a text field its text, or as many `•` as a `secure` one shows. For others `value_text`, or else `value_now` as text, unless it is 0 and `value_min` equals `value_max`: then nothing was given.
+ - _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts.
+@@ -232,6 +234,7 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
+ 
+ Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
+ Clicking a disabled control is possible, and nothing happens, as in reality.
++For things in space, #sec("space-painting") says where the mouse goes.
+ 
+ *Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each character of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too.
+ Between two texts there is a space if they are next to each other, that is, if the heights at which their boxes are have more than half of the lower box in common. Otherwise there is a line break. Texts are given in full, also where they are cut.
+diff --git a/spec/src/chapters/21-space.typ b/spec/src/chapters/21-space.typ
+new file mode 100644
+index 0000000..b58d354
+--- /dev/null
++++ b/spec/src/chapters/21-space.typ
+@@ -0,0 +1,210 @@
++#import "../lib/spec.typ": *
++
++= Things in space <space>
++
++A `Scene3D` shows things that have a place in space, as a camera sees them. This chapter says where they are seen, what they are told, and how assistive technology and tests find them.
++The names are those of the standard module `scene3d` (#sec("declarations-prelude")). What people do to move the camera is code of that module, and isn't defined here.
++
++== Two kinds of views <space-kinds>
++
++A #term("flat view")[flat view] has a box in the window and the type `View`. A #term[thing] has a place in space and the type `ScenePart`. Every view is one or the other, and neither type converts to the other.
++
++`Group`, `Mesh`, `Model`, `Part`, `Line`, `Light` and `Pin` are things. All other built-in views are flat. The children of a `Scene3D` and of things are things, except for those of a `Pin`, which are flat.
++
++- _A component is what its root view is._ It is a thing if its root statement (#sec("components-instances")) can show one, with all branches of `if`, `match` and `provide`. If it can only show nothing or itself, it is flat. The root statements alone decide this.
++- _A slot_ whose type is `ScenePart`, `ScenePart?` or a function that returns `ScenePart` holds things. What #sec("components-properties") says about `View` in slots is true for it too.
++- _In a block for things_, a string isn't a view. A `Layer`, or a component whose root view is one, may stand there. It is attached to the thing that it is directly in, and has the box of the picture of that thing (#sec("space-picture")) where #sec("layout-layer") needs a box.
++
++#error-rule("space.outside")[A thing stands where a flat view belongs.]
++#error-rule("space.flat")[A string, or a flat view that isn't a layer, stands where a thing belongs.]
++#error-rule("space.mixed")[The root statement of a component can show a thing and a flat view.]
++
++Things accept the arguments and events in #sec("appendix-properties-things"), and no others. Layout doesn't know them, so they have no size.
++
++#error-rule("space.argument")[A call of a thing has an argument or a handler that it doesn't accept, or `.stretch` or `.baseline` for `origin`. Or a component that is a thing uses `self.width` or `self.height`.]
++
++#example[`Bar` is a thing, so it accepts `at` and `label`, though it declares neither.
++```mosaic
++import scene3d.{Mesh, Scene3D}
++
++component Bar {
++  property high: float
++  Mesh(.box(0.6, high, 0.6), origin: .bottom)
++}
++
++component Chart {
++  property values: List<float>
++  Scene3D("Rain in mm") {
++    for (i, value) in values.enumerated() {
++      Bar(high: value, at: float3(i, 0, 0), label: "$value mm")
++    }
++  }
++}
++```]
++
++== Places and angles <space-places>
++
++A #term("place in space")[place] is a `float3` $(x, y, z)$: $x$ grows to the right, $y$ up, and $z$ toward the viewer. This is so in a window from right to left, too. Lengths in space are numbers without a unit.
++
++#error-rule("space.px")[A value in `px` is given for a place or a length in space.]
++
++A thing with the place $p$ (`at`), the angles $a$ (`turn`), $b$ (`tilt`) and $c$ (`roll`) and the size $s$ (`scale`) puts what is at $q$ in it at $p + s dot.c T_a (U_b (R_c (q)))$ in what it is in:
++
++#table(
++  columns: (1fr, 1.3fr),
++  table.header[Angle][Takes $(x, y, z)$ to],
++  [$R_c$ goes clockwise as seen from the front], [$(x cos c + y sin c, y cos c - x sin c, z)$],
++  [$U_b$ raises the front], [$(x, y cos b + z sin b, z cos b - y sin b)$],
++  [$T_a$ turns the front to the right side], [$(x cos a + z sin a, y, z cos a - x sin a)$],
++)
++
++Places in a thing count from its _origin_:
++
++- For a `Mesh` or `Model` with `origin`, it is a point of the box around its shape, in the thing's own directions: `start` is the smallest $x$, `end` the largest, `bottom` the smallest $y$ and `top` the largest. It is in the middle in each direction that the name leaves out, and in $z$.
++- Without `origin`, it is the middle of that box. But for `.heights` it is the middle of the ground, for `.rod` and `.triangles` the 0 of the places that they are given, and for a `Model` that of the file.
++- All others have no box, and their origin is 0.
++
++A `Part` is where the file and its movements put the node with its name. Its own place, angles and size are added inside of these, so `turn` turns it around the 0 of the node. If it isn't in a `Model`, it is like a `Group`.
++
++== The camera <space-camera>
++
++A camera with the angles $a$ (`turn`) and $b$ (`tilt`) looks at a place $m$ from the distance $D$. Its directions are $d$ from $m$ toward the camera, $r$ to the right in the picture, and $u$ up:
++
++$ d = (sin a cos b, sin b, cos a cos b) quad r = (cos a, 0, -sin a) quad u = d times r $
++
++Let $w$ and $h$ be the width and the height of the content box of the scene, and $f = min(w, h) \/ (2 tan 20 degree)$. For a place $p$, let $q = p - m$. Its _depth_ is $z = D - q dot.c d$, and it is seen at the point $(w\/2 + f (q dot.c r)\/z, h\/2 - f (q dot.c u)\/z)$, counted from the top left. With `parallel`, that point has $D$ in the place of $z$. What isn't deeper than 0 isn't seen.
++
++- $m$ is `look_at`, or the middle of everything if that is `none`. With `follow`, if a thing in the scene has this `id`, $m$ is the place of its origin in the scene, plus `look_at` if there is one.
++- $D$ is $F$ divided by `zoom`. With `shows`, $F$ is `shows` divided by $sin 20 degree$. Otherwise it is the smallest distance from which all of everything is seen, whatever `turn` is, to within 0.01%.
++
++_Everything_ is an upright cylinder. It comes from the _corners_: those of the boxes around the shape of each `Mesh` and `Model`, where they are without motion. A model that isn't loaded has the box that its data says. A `Mesh` with `Material.shadow` has no corners.
++
++#algorithm("Find everything", takes: [the corners, and the cylinder from before], gives: [a cylinder])[
++  + If a thing has come or gone, forget the cylinder from before. If not, and no corner is outside of it, it is the result.
++  + Take the smallest box along the three axes around all corners and the cylinder from before. The result has its middle and its height.
++  + Its radius is the smallest one with which all corners and the cylinder from before are inside.
++]
++
++So everything doesn't become smaller while things only move. Without corners it is at 0, with the radius 1 and the height 0. During a press in the scene, it isn't looked for.
++
++`camera_change` asks for another camera. The scene shows the one that it is given.
++
++== Motion in space <space-motion>
++
++#Sec("views-motion") holds for things, with these additions.
++
++#table(
++  columns: (1fr, 1.4fr),
++  table.header[Argument][What moves with `animate`],
++  [`at`, `turn`, `tilt`, `roll`, `scale`, `opacity`, and `look_at` of a `Light`], [each number],
++  [`shape`, and `kind` of a `Light`], [each number, if it is the same case. `.heights` and `.triangles` change at once],
++  [`material`, `materials`, `colors`, and `color` of a `Light` or `Line`], [each number and each color],
++  [`poses`], [each number. One that isn't there counts as 0],
++  [`clip`], [the movement from before is mixed with the new one, with the shares $1 - p$ and $p$],
++  [`environment`], [`strength` and `lamp`],
++  [`camera`], [see below],
++  [all others], [nothing: they change at once],
++)
++
++- The place of a thing is its `at` alone. A change among its siblings moves nothing.
++- In `enter` and `exit`, `rotate` is added to `turn`. `offset_x`, `offset_y` and `collapse` have no effect.
++- While `reduced_motion` is on, and in tests without `motion`, clips stand at their beginning.
++
++*The camera* moves with `animate` of the `Scene3D`. $m$ moves like a place and `tilt` like a number. `turn` goes to the angle that differs from the new one by a multiple of 360deg and is nearest to the one that is shown. $D$ goes from $D_0$ to $D_1$ as $D_0 (D_1\/D_0)^p$. `parallel` changes at once.
++A thing that `follow` names takes $m$ along at once. If `follow` or `look_at` changes, the way from the old $m$ to the new one is added, and goes to 0.
++A camera that changes in the turn in which `camera_change` is called is shown at once.
++
++== What is hit <space-hit>
++
++A press or a pointer that is in the box of a `Scene3D` hits this:
++
++#algorithm("Hit in a scene", takes: [a point in the box of a `Scene3D`], gives: [a view])[
++  + Go through the pins that are shown (#sec("space-pins")), from the front to the back. If a view in one is hit that hears something, that is the result.
++  + Follow the ray from the camera through the point, to the first surface of a `Mesh` or `Model`. Leave out what is `inert` or in something `inert`, what has `Material.shadow`, and flat shapes that are met from behind and whose material doesn't have `both_sides`.
++  + If there is such a surface, the result is its `Mesh`. In a `Model` it is the innermost `Part` around it, or else the `Model`.
++  + Otherwise it is the scene.
++]
++
++The chain of a view in a pin goes on with the things around the pin. That of a thing goes on with the things around it, then the scene, and the views around that.
++
++== Events of things <space-events>
++
++#table(
++  columns: (1fr, 1fr),
++  table.header[Event][The handler gets],
++  [`click`, `double_click`, `long_press`, `context_menu`], [a `Hit`],
++  [`drag`], [a `Drag3D`],
++  [`hover`, `key`, `focus`, `blur`, `increment`, `decrement`, `appear`, `disappear`], [the same as in a flat view],
++)
++
++They are offered as #sec("input-events") says. All other events pass things by.
++
++*A hit.* Let $P$ be the place in the scene where the ray has met the surface. If a view in a pin was hit, it is the place of the pin. In the `Hit` that a thing gets, `at` is $P$ in the thing, `normal` is the direction in which the surface looks there, in the thing and with the length 1, `scene_at` is $P$, and `pointer` has positions and a size as for the scene. For a pin, `normal` leads to the camera.
++
++*A drag.* All places in a `Drag3D` count in what the thing is in:
++
++- `began` is the `at` that the thing had when the press began, and `taken` is $P$ of that moment.
++- `eye` and `way` are the ray through the pointer now: where it begins, and its direction with the length 1.
++- `over` is what is hit at the point where `began` was seen when the press began, moved by `offset`. Pins, the thing itself and what is in it are left out. It is `none` if no thing is hit there.
++- `pointer` is what the scene would get.
++
++*Without a pointer.* A key, assistive technology and tests press a thing at a point in the box of its picture. Divide that box into 16 by 16 equal parts. Of the middles of these parts where the thing or something in it is hit, the point is the one nearest to the middle of the box. If there is none, a key and assistive technology press it at its origin, and `normal` leads to the camera.
++
++== Pins <space-pins>
++
++The views in a `Pin` are laid out like those in a layer that belongs to no view, with the content box of the scene as their room. The point of their box that `origin` names, with `start` on the left, is where the place of the pin is seen. They are never scaled or turned.
++
++They are painted after all things, those of deeper pins first, and those with `in_front` last. The scene cuts them only if it has `clip`.
++
++A pin with the depth $z$ isn't _shown_ if $z <= 0$, or if a surface with a depth of less than $0.99 z$ is before it, unless `in_front` is set or something in the pin has the focus. This doesn't count surfaces that can be seen through, nor those of a closed shape in which the place of the pin is. A pin that isn't shown isn't painted or hit. It is in the accessibility tree.
++
++== Boxes, focus and meaning <space-picture>
++
++The #term("box of a picture")[box of the picture] of a thing is the smallest upright rectangle around everything in it as it is seen, cut at the box of the scene. If nothing of it is seen, it is the box of the scene. It is the box for a focus ring, a layer, `bounds`, and assistive technology.
++
++The accessibility tree has things in the order of the program, whether they are seen or not. Their roles come after "any with `role`" in the table of #sec("tests-accessibility"):
++
++#table(
++  columns: (1.6fr, auto),
++  table.header[Node][Role],
++  [a `Scene3D` with a handler for `camera_change`, or with a control or a thing with a `label` in it], [`.group`],
++  [other `Scene3D` with a handler for `click`], [`.button`],
++  [other `Scene3D` with a label that isn't empty], [`.image`],
++  [a thing with a handler for `click`], [`.button`],
++  [other things with a label that isn't empty], [`.group` if an item is in it, otherwise `.image`],
++)
++
++In the name of what is around it, the label of a thing with the role `.image` counts like that of a picture.
++
++== Surfaces <space-surface>
++
++`surface` is a lambda or the name of a function, with a `Surface` as its parameter and a `Material` as its result. It says what the material is at each place of the shape that is seen. What #sec("layout-custom") says about `pixel` is true for it: what it can do, what it can read, and what happens when it stops. It has the limits of a `pixel` without `Layer`, and can't read pictures.
++
++`Surface.material` is what `material`, `picture` or the file say at the place. `cover`, `lit` and `both_sides` of the result have no effect, and whether the shape can be seen through and which shadow it casts follow from `material`.
++`time` is the time since the thing was made. While `reduced_motion` is on, and in tests without `motion`, it is `0s`. If the function reads it, the scene is painted in every frame.
++
++#error-rule("space.surface")[The argument for `surface` is neither a lambda nor the name of a function. Or the function gives a value for `cover`, `lit` or `both_sides`.]
++
++== Models <space-models>
++
++`asset(path)` with a path that ends in `.glb` is a `ModelData`. The file is binary glTF 2.0. It is read when the program is built, so that `clips`, `materials`, `parts`, `size` and `triangles` are known.
++
++#error-rule("model.file")[The file is damaged, or needs something that the implementation doesn't have.]
++#error-rule("model.name")[A name that is written out isn't in the file: in `clip`, `poses`, `colors` or `materials` of a `Model` whose data is an `asset`, or of a `Part` written in its braces.]
++
++Any other name that isn't in the file has no effect. Several nodes with one name are all the same `Part`.
++`await ModelData.read(bytes)` reads a file while the program runs.
++
++The models that are there when a scene is made appear together, when the last of them is loaded. One that comes later appears when it is loaded, with its `enter`. One that can't be loaded isn't there, and a development build prints why.
++
++== Painting and tests <space-painting>
++
++The picture of a scene covers its box inside of the border, over the `background`. Boxes, pins and what is hit are always those of the picture that is shown.
++
++#choice[The colors of a picture are those of the reference implementation, `mosaic_3d`, with its middle quality. While something moves, there may be fewer pixels, and with `.exact` fidelity too: only `matches_picture` always has all of them.]
++
++For tests, #sec("tests-searching") has these additions:
++
++- Where it says that the mouse goes to the middle of a view, for a thing it goes to the point where the thing is pressed without a pointer. If there is none, the test fails with `test.gone`.
++- `f.drag` moves the mouse by `px` in the window. The clock and `f.shown` work as for flat views.
++- Each frame of a test has its picture at once.
+diff --git a/spec/src/chapters/b-properties.typ b/spec/src/chapters/b-properties.typ
+index 0986fb5..20fc296 100644
+--- a/spec/src/chapters/b-properties.typ
++++ b/spec/src/chapters/b-properties.typ
+@@ -18,6 +18,10 @@ A default in slanted type isn't a value that a program could write. _unset_ mean
+ 
+ `children: View` of `Row`, `Column`, `Box`, `Grid`, `Flow`, `Scroll`, `Text` and `Layer` isn't in the table.
+ 
++== Arguments and events of things in space <appendix-properties-things>
++
++Every thing accepts those of `ScenePart` (#sec("space-kinds")), with these exceptions: `Light` and `Line` accept only `at`, `animate`, `enter`, `exit` and `id`, and `Pin` no angles, no `scale` and no events. `spec/properties.py` makes the table from `std/ui/scene3d.mos` as soon as that file is there.
++
+ == Built-in events <appendix-properties-events>
+ 
+ #Sec("input-events") says when each is sent and to which view.
+diff --git a/spec/src/index.typ b/spec/src/index.typ
+index 2fb7105..d5d9b88 100644
+--- a/spec/src/index.typ
++++ b/spec/src/index.typ
+@@ -24,6 +24,7 @@
+   "18-interop",
+   "19-tests",
+   "20-apps",
++  "21-space",
+ )
+ 
+ #let appendices = ("a-grammar", "b-properties", "c-diagnostics", "d-limits", "e-stops")

@@ -573,7 +573,7 @@ app Needle {
 }
 ```
 
-**`asset(path)`** is a constant for a file of the package. The path is a string without computed parts, from the folder of `mosaic.toml`. The ending says the type, without regard to capital letters, and one table in one place has them: `png jpg jpeg webp gif svg` give `image`; `mp3 wav flac m4a ogg opus mp4 webm` give `Media`; `vtt` gives `string`; `glb` gives `Bytes`. For a `Media`, the tool reads `length` and `size` while it builds. `image` and `asset` for pictures come first, as entry 26 needs them.
+**`asset(path)`** is a constant for a file of the package. The path is a string without computed parts, from the folder of `mosaic.toml`. The ending says the type, without regard to capital letters, and one table in one place has them: `png jpg jpeg webp gif svg` give `image`; `mp3 wav flac m4a ogg opus mp4 webm` give `Media`; `vtt` gives `string`; `glb` gives `ModelData` ([things in space](space.md)). For a `Media`, the tool reads `length` and `size` while it builds. `image` and `asset` for pictures come first, as entry 26 needs them.
 
 **`Media`** has `address: string`, `title`, `by`, `album`, `cover: image?`, `length: Duration?`, `size: Size?`, and `Media.url("https://…")`. Two with the same address are the same recording, whatever their titles are.
 
@@ -896,7 +896,7 @@ Only the real ones, ranked by what they are worth for what they cost. Size in br
 
 9. **Caret and selection of a field** (medium): `selection: bind selection` on `TextInput`, for mentions and smileys. Positions count scalar values like `slice`, and are always between two clusters.
 10. **Several windows** (medium): first a level for each window in chapter 15, with `router`, `window` and `focus` in it; then the windows of chapter 20; then `window.open("/notes/7")`.
-11. **Choosing several rows** (medium): a value `Chosen<K>` with keys, for `Table`, `Tree` and `RowList`: click, Shift, arrows, long press.
+11. **Choosing several rows of a `Tree`** (small), as `RowList`, `Table` and `TileList` do it ([21](#21-what-the-third-round-of-the-look-asked-for)). To assistive technology, a property that says that several can be chosen.
 12. **HTTP that lasts** (medium): `await http.send(request, part: bytes => …)`. A socket is an instance of a service, `provide socket = Socket(url) { … }`, with `send`, `next` and `connected`. No handles in states.
 13. **`InputKind`** (small): user name, street, postal code, city, country, card. Without `username`, password managers guess.
 14. **Addresses that arrive while a program runs** (small): links and files opened by the system. `desktop.rs` drops them. Signing in needs this first.
@@ -944,6 +944,16 @@ Ten more screens and all pictures of the site, painted with the new library ([`l
 
 **Messages:** L 33 to L 37, 44, 46, 55, 58 and 61, as they are described there. A type of one's own that hides a component of the library stays allowed, and each message about it says so (L 37).
 
-**For the library:** choosing several rows or tiles, with Shift, a mark for each and a bar for what can be done with them; amounts of money; a countdown; days with rooms as columns; a viewer for photos; steps with numbers. One and many ("1 answer", "2 answers") belongs to `Words` ([`languages.md`](languages.md)), and reading a number in the user's form too (L 57).
+**For the library:** amounts of money; days with rooms as columns. One and many ("1 answer", "2 answers") belongs to `Words` ([`languages.md`](languages.md)), and reading a number in the user's form too (L 57).
+
+**In the library:** choosing several of many, a countdown, a viewer for photos and steps with numbers. The rules, so that others follow them:
+
+- `chosen: bind picked` is a `Set<string>` of keys, on `RowList`, `Table`, `TileList` and `Tree`, where an open folder and what is in it are chosen each for itself. What is chosen is `checked`, and has a box. The one that is open stays `selected`, and both can be used at the same time.
+- A press on the box changes one. Where a press on the row opens nothing, it changes the row too. Shift takes everything from the last one that was changed. Shift and an arrow key take one more, or give one back on the way back. Space changes one, Control or Command and A choose all, and Escape lets go of all.
+- The box at the head of a table chooses the rows that are shown. Keys of rows that are filtered away stay chosen, so a program that filters decides what happens with them.
+- `SelectionBar` takes the place of what stands above the list as long as something is chosen. It has the same height, so that nothing jumps.
+- `TileList` shows its boxes under the pointer, on a touch screen, and as long as something is chosen.
+- `Countdown` reckons from the moment that it goes to, so it is never late. It says aloud what is left only at a few marks, and not each second.
+- `PhotoViewer` has the colors of the app and isn't always dark. `theme: BaseDark` makes it so.
 
 **Not changed:** `mosaic fmt` still writes one argument on each line when a call doesn't fit into 110 columns (L 39). Four short arguments on six lines are easier to compare than a line that breaks in the middle, and one rule for all is worth more than the lines.

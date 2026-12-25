@@ -2,7 +2,7 @@
 //
 // A motion is `{ _ease, _ms, _wait, _spring }`: a CSS easing, times in ms, and `[stiffness, damping, mass]` for springs.
 // A transition is `{ _look, _motion, _collapse }`: CSS properties where it starts or ends. One of `exit` that also runs together with its surroundings has the
-// attribute `data-leave`; `enter` that does so, or that repeats, is an animation of the style sheet.
+// attribute `data-leave`, and `_alone` in `_exit` if the program has computed that it doesn't now; `enter` that does so, or that repeats, is an animation of the style sheet.
 //
 // All of these go from what the last frame showed to what the next one will, however many turns there are in between. So places are read once, before the
 // first change since the last frame, when nothing has to be laid out for it, and everything starts once, in `playNow`, after the layout of the next frame and
@@ -68,7 +68,7 @@ export const enter = b => {
   const nodes = freshNodes(), late = isFresh(parent), from = b._up._leaving?.get(b._id);
   elementsOf(b).forEach((el, i) => {
     nodes.add(el);
-    if (el._motion || el._exit) addStage(parent);               //?STAGE
+    if (el._motion || el._exit || el._goes) addStage(parent);   //?STAGE
     if (el._enter && !late && !document.hidden) entering.set(el, from?.[i]);
     else from?.[i]?.remove();
   });
@@ -85,6 +85,11 @@ export const addStage = parent => {
   stages.set(parent, 0);
   if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
 };
+/** `_goes` works out `_exit` where it isn't always the same. Whoever leaves does so once more, with the states as they are then. */
+export const lastExit = b => elementsOf(b).forEach(el => {
+  el._goes?.();
+  el.querySelectorAll('[data-leave]').forEach(n => n._goes?.());   //?DEEP
+});
 /** What was seen there: for each of these views its place, whether that is near what is visible, and for `exit` its box. */
 export const seen = new Map;
 /** From the top start corner of the parent. */
@@ -95,10 +100,10 @@ export const lookAt = (state, parent) => {
   stages.set(parent, 1);
   let outer;
   for (const el of parent.children) {
-    let goes = el._exit && !el._exit._collapse;                 //?EXIT
+    let goes = el._goes || el._exit && !el._exit._collapse;     //?EXIT
     goes ||= el.querySelector('[data-leave]') && !el._exit;     //?DEEP
     if (el._leaves || fresh._nodes?.has(el) || !(el._motion || el._exit
-      || goes                                                   //?DEEP
+      || goes                                                   //?EXIT
     )) continue;
     outer ||= parent.getBoundingClientRect();
     const own = el.getBoundingClientRect(), at = { _at: placeIn(own, outer), _near: isNear(own), _box: undefined };
@@ -114,7 +119,7 @@ export const beforeChange = r => {
   const parent = parentOf(r);
   if (!parent.isConnected || document.hidden || adopting._nodes) return;
   // Views that came with the parent, and not one by one.
-  if (!r._looked) r._looked = true, [...parent.children].some(el => el._motion || el._exit) && addStage(parent);
+  if (!r._looked) r._looked = true, [...parent.children].some(el => el._motion || el._exit || el._goes) && addStage(parent);
   if (!stages.get(parent)) {
     if (parent.querySelector('[data-leave]')) addStage(parent);   //?DEEP
     if (!stages.has(parent) || fresh._nodes && isFresh(parent)) return;
@@ -132,7 +137,7 @@ export const leave = b => {
   // With holes, so that each has the number that it has in the block.
   const last = lastOf(b), list = elementsOf(b).map(el => {
     const at = seen.get(el), nodes = at?._box || at && el._exit?._collapse ? [el
-      , ...el.querySelectorAll('[data-leave]')                  //?DEEP
+      , ...[...el.querySelectorAll('[data-leave]')].filter(n => !n._exit?._alone)   //?DEEP
     ].filter(n => n._exit && !n._leaves) : [];
     if (!nodes[0]) return;
     leaving.push([el, nodes, () => {
@@ -146,7 +151,7 @@ export const leave = b => {
       el.classList.add('leaves');                               //?EXIT
       for (const name in at._box) el.style.setProperty(name, at._box[name], 'important');
     }
-    el.querySelectorAll('[popover]:not([data-leave]):popover-open').forEach(layer => layer.hidePopover());   //?LAYER
+    el.querySelectorAll('[popover]:popover-open').forEach(layer => nodes.includes(layer) || layer.hidePopover());   //?LAYER
     return el;
   });
   if (!list.find(el => el)) return false;
@@ -255,6 +260,7 @@ export const transitionOf = (t, usual) => {
     _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(${t.$rotate}deg)` },
     _motion: { ...m, _wait: m._wait + t.$delay },
     _collapse: t.$collapse,
+    _alone: !t.$with_parent,                                    //?DEEP
   };
 };
 

@@ -246,7 +246,9 @@ static bool Mount_run(mos_task *task) {
       mos_str upper = mos_unicode_upper(T("stra\xC3\x9F" "e"));
       say("upper", upper), mos_str_drop(upper);
       say_languages();
-      mos_window_set_title(T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
+      // Nobody ever writes this one. That holds nothing up.
+      mos_task_own(&f->self->inst, WITH(void_op, mos_files_changed(op, T("never.txt"))));
+      mos_window_set_title(0, T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
     }
       AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"), true)))
       say_done("write", &f->got.done);
@@ -288,7 +290,10 @@ static bool Mount_run(mos_task *task) {
       AWAIT(15, WITH(items_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
       printf("chosen: %u\n", f->got.items->head.count), drop_items(&f->got.items);
       AWAIT(16, WITH(double_op, mos_clock_frame(op)))
-      printf("frame: %d\n", f->got.ms > 0);
+      printf("frame: %g\n", f->got.ms);
+      // Called in the turn of a frame, so the time to the next one.
+      AWAIT(26, WITH(double_op, mos_clock_frame(op)))
+      printf("frame after it: %g\n", f->got.ms);
 
       AWAIT(17, send(0, "/hello", MOS_EMPTY, 20000))
       say_http("get", &f->got.http, T("x-answer"));
@@ -320,7 +325,7 @@ static bool Mount_run(mos_task *task) {
       mos_foreign_drop(f->box);
       AWAIT(25, mos_sleep(20))
       printf("end\n");
-      mos_window_close();
+      mos_window_close(0);
   }
   return true;
 }

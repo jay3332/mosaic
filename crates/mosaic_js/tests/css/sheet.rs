@@ -460,11 +460,34 @@ fn a_ring_that_cant_be_seen_stays_with_its_view() {
     };
     assert_eq!(
         hovered(0x0000_ffff),
-        "body{color:#123}.a{--ring:red}.a:focus{--ring:#00f}"
+        "body{color:#123}.a{--ring:red}.a:focus-within{--ring:#00f}"
     );
     // What is inside has the one from around the view then.
     assert_eq!(
         hovered(0),
-        "body{color:#123}.a{--ring:red}.a:focus{--ring:inherit;outline-color:#0000}"
+        "body{color:#123}.a{--ring:red}.a:focus-within{outline-color:#0000;--ring:inherit}"
+    );
+}
+
+/// Each theme says for itself whether its ring can be seen.
+#[test]
+fn a_ring_can_be_clear_in_one_theme_only() {
+    let two = program(&[
+        ("color.text", colors([0x1122_33ff, 0xffff_ffff])),
+        ("color.ring", colors([0xff00_00ff, 0])),
+    ]);
+    let ring = vec![(PropId::FocusRing, StyleValue::Token(TokenId(1)))];
+    let style = Style {
+        base: ring,
+        rules: Vec::new(),
+    };
+    let text = sheet(&two, Options::default(), &[(NodeKind::Column, style)]);
+    let (light, dark) = own(&text).split_once(".a{").expect("a rule of the view");
+    assert!(!light.contains("--ring"), "{light}");
+    assert!(dark.starts_with("--ring:red}"), "{dark}");
+    assert!(dark.contains("prefers-color-scheme:dark"), "{dark}");
+    assert!(
+        dark.contains(".a{outline-color:#0000;--ring:inherit}"),
+        "{dark}"
     );
 }

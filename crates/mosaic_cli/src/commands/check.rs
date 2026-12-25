@@ -17,24 +17,46 @@ pub fn check(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let limit = limit(call)?;
     let path = call.path();
     let mut workspace = Workspace::open(&path)?;
+    again(call, output, &mut workspace, |workspace, output| {
+        output.answer(&workspace.report(view(workspace, &path, limit)))
+    })
+}
+
+/// Gives an answer, and with `--watch` another one after each change of the files.
+pub fn again(
+    call: &Call,
+    output: &mut Output,
+    workspace: &mut Workspace,
+    answer: impl Fn(&Workspace, &mut Output) -> Result<Exit, Failure>,
+) -> Result<Exit, Failure> {
     let mut watcher = call
         .has("watch")
         .then(|| Watcher::for_sources(workspace.watched()));
+    let mut is_first = true;
     loop {
-        let exit = output.answer(&workspace.report(view(&workspace, &path, limit)))?;
+        let exit = match answer(workspace, output) {
+            // What was asked for can be gone for a while, such as a test that gets another name.
+            Err(failure) if !is_first => output.failure(&failure),
+            answered => answered?,
+        };
+        is_first = false;
         let Some(watcher) = &mut watcher else {
             return Ok(exit);
         };
         if !output.json {
-            let stop = output
-                .style
-                .dim("Checks again when a file changes. Ctrl+C stops it.");
+            let stop = output.style.dim(&format!(
+                "{} again when a file changes. Ctrl+C stops it.",
+                match call.command {
+                    Some(command) if command.name == "test" => "Tests",
+                    _ => "Checks",
+                }
+            ));
             output.write(&format!("\n{stop}\n"))?;
         }
         if output.closed {
             return Ok(exit);
         }
-        while !wait(&mut workspace, watcher, output)? {}
+        while !wait(workspace, watcher, output)? {}
         if output.style.width.is_some() && !output.json {
             output.write(CLEAR)?;
         }
@@ -67,11 +89,12 @@ fn wait(
 }
 
 pub fn fix(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let limit = limit(call)?;
     let path = call.path();
     let mut workspace = Workspace::open(&path)?;
     let fixes = fix_all(&mut workspace, call.has("all"))?;
-    let rest = workspace.report(view(&workspace, &path, View::default().limit));
-    output.answer(&FixReport { fixes, rest })
+    let rest = workspace.report(view(&workspace, &path, limit));
+    output.answer(&FixReport { fixes, rest, limit })
 }
 
 /// What was asked for comes first.

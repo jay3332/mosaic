@@ -9,15 +9,19 @@ mod calls;
 mod cells;
 mod choice;
 mod codes;
+mod exports;
 mod facts;
 mod frame;
 mod gesture;
+mod held;
 mod inst;
+mod leave;
 mod lists;
 mod loads;
 mod made;
 mod nodes;
 mod pieces;
+mod pixel;
 mod plan;
 mod reach;
 mod reads;
@@ -25,6 +29,7 @@ mod remove;
 mod site;
 mod structs;
 mod style;
+mod testing;
 mod text;
 mod themed;
 
@@ -35,7 +40,7 @@ use mosaic_ir::style::{StyleId, Styles};
 use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncId, ServiceId, TyId};
 
 use crate::code::Fun;
-use crate::code::value::{Fx, Own, Val};
+use crate::code::value::{Fx, Val};
 use crate::context::Cx;
 use crate::file::Pieces;
 use crate::host::{Host, Instance};
@@ -44,6 +49,7 @@ use crate::names::{self, Names};
 use crate::types::layout::Repr;
 
 pub use app::Roots;
+pub(crate) use exports::Border;
 use frame::Written;
 use plan::{LinkTo, Plan};
 use site::Site;
@@ -56,6 +62,8 @@ pub struct Views<'c, 'p> {
     plans: Vec<Option<Plan<'p>>>,
     written: Vec<OnceLock<Vec<Written>>>,
     styles: Styles,
+    named: facts::Named,
+    leaves: leave::Leaves,
     sheet: Sheet,
     style_names: IndexVec<StyleId, String>,
     /// The struct of each context, and the start of the names of its functions.
@@ -79,11 +87,20 @@ impl<'c, 'p> Views<'c, 'p> {
         let program = cx.program;
         let reached = reach::reach(cx, &roots);
         let mut names = cx.names.clone();
-        for name in ["themes", "constants", "files", "windows", "app", "main"] {
+        for name in [
+            "themes",
+            "constants",
+            "files",
+            "windows",
+            "app",
+            "main",
+            "tests",
+            "all_tests",
+        ] {
             names.reserve(name);
         }
         let mut styles = Styles::new(program);
-        let facts = facts::facts(cx);
+        let facts = facts::facts(cx, roots.exports.as_ref());
         let mut comp_names: Vec<Option<String>> = vec![None; program.comps.len()];
         for (id, comp) in program.comps.iter_enumerated() {
             if reached.contains(&id) {
@@ -97,6 +114,7 @@ impl<'c, 'p> Views<'c, 'p> {
                 Some(build::plan(cx, &mut styles, &mut names, id, name?, &facts))
             })
             .collect();
+        let leaves = leave::Leaves::of(&styles, &plans);
         let sheet = {
             let mut extra = app::tokens(program);
             extra.extend(codes::chosen_tokens(program, &reached));
@@ -170,6 +188,8 @@ impl<'c, 'p> Views<'c, 'p> {
             written: plans.iter().map(|_| OnceLock::new()).collect(),
             plans,
             styles,
+            named: facts.named,
+            leaves,
             sheet,
             style_names,
             context_names,
@@ -249,7 +269,10 @@ impl<'c, 'p> Views<'c, 'p> {
         let layout = self.cx.layouts.get(ty);
         layout.counted
             && !layout.is_pointer()
-            && !matches!(layout.repr, Repr::View | Repr::OptView | Repr::Opt(_))
+            && !matches!(
+                layout.repr,
+                Repr::View | Repr::OptView | Repr::Opt(_) | Repr::OptPointer(_) | Repr::OptBox(_)
+            )
     }
 
     /// Stores an owned value in a place that maybe has none yet: then all of it is zero, and so is `flag`.
@@ -313,8 +336,9 @@ impl Host for Views<'_, '_> {
                 Some(fun.called(text, e.ty, fx))
             }
             ExprKind::MakeView(usage) => self.make_view(fun, usage),
-            ExprKind::MakeService(comp, props) => self.make_service(fun, *comp, props),
+            ExprKind::MakeService(comp, props) => self.make_service(None, fun, *comp, props),
             ExprKind::Field(of, field) => self.service_field(fun, of, *field, e),
+            ExprKind::Render(render) => self.render(fun, render, e),
             _ => None,
         }
     }
@@ -322,6 +346,9 @@ impl Host for Views<'_, '_> {
     fn for_function(&self, func: FuncId) -> Option<Box<dyn Host + '_>> {
         if self.cx.services.is_themed(func) {
             return Some(Box::new(themed::Themed(self)));
+        }
+        if self.cx.services.is_placed(func) {
+            return Some(Box::new(themed::Placed(self)));
         }
         let (comp, block) = self.cx.program.funcs[func].owner?;
         let plan = self.plan_of(comp)?;
@@ -335,6 +362,14 @@ impl Host for Views<'_, '_> {
                 ty: "const mos_around".into(),
                 name: "around".into(),
                 frame: String::new(),
+                is_block: false,
+            });
+        }
+        if self.cx.services.is_placed(func) {
+            return Some(Instance {
+                ty: "mos_inst".into(),
+                name: "user".into(),
+                frame: "frame".into(),
                 is_block: false,
             });
         }
@@ -416,8 +451,11 @@ impl Host for Views<'_, '_> {
             }
             Item::Computed(comp, cell) => self.define_computed(out, comp, cell),
             Item::Setter(comp, cell) => self.define_setter(out, comp, cell),
+            Item::Usual(comp, cell) => self.define_usual(out, comp, cell),
             Item::Shown(comp, frame) => self.define_shown_name(out, comp, frame),
+            Item::Lazy(comp, frame) => self.define_lazy(out, comp, frame),
             Item::Made(comp) => self.define_made(out, comp),
+            Item::Level(comp) => self.define_level(out, comp),
             Item::StandIn(comp) => {
                 out.need(cx, Item::Tokens);
                 if let Some(plan) = self.plan_of(comp) {

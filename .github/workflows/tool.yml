@@ -1,0 +1,47 @@
+name: Tool
+
+# The command `mosaic` as a file, for machines that are too small to compile it. It is made in Debian 12, so that it also
+# starts on systems that are some years old.
+on:
+  push:
+    branches: ["claude/**", local/tool]
+    paths-ignore: [docs/work/**, docs/design/**]
+  workflow_dispatch:
+
+concurrency:
+  group: tool-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  # Made in half the time, and fast enough for trying.
+  CARGO_PROFILE_RELEASE_LTO: "off"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: 16
+
+jobs:
+  linux:
+    name: For Linux
+    runs-on: ubuntu-latest
+    container: rust:1-bookworm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p mosaic_cli
+      - name: Try it outside of the repository
+        run: |
+          mkdir -p /tmp/try && cp target/release/mosaic /tmp/try/ && cp examples/dashboard.mos /tmp/try/ && cd /tmp/try
+          ./mosaic --version
+          ./mosaic check dashboard.mos
+      - run: echo "$GITHUB_SHA $GITHUB_REF_NAME" > target/release/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mosaic-linux-x64
+          path: |
+            target/release/mosaic
+            target/release/commit.txt
+          if-no-files-found: error
+          retention-days: 3

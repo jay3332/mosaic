@@ -69,3 +69,76 @@ const sorted_numbers = [3, 1, 2].sorted()
 const total = sorted_numbers.sum()
 const label = "${total} in all"
 const words = "a b c".split(" ")
+
+## a token that is used through functions
+func gap() -> px = space.md
+
+func wide(n: int) -> px = gap() * n
+
+const alpha = gap()
+
+const bravo = wide(2)
+
+const charlie = space.md
+
+service sizes {
+  state width = wide(3)
+  func padding() -> px = gap()
+  func margin() -> px = space.md
+}
+
+component App {
+  consume sizes
+  Box(width: sizes.width, height: wide(3))
+}
+>> token.no_theme 5:15 `gap`: `gap` uses the token `space.md`, and a constant has its value before there is a theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 7:15 `wide`: `wide` uses the token `space.md`, and a constant has its value before there is a theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 9:23 `md`: `md` is a token, and a constant has its value before there is a theme
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 12:17 `wide`: `wide` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 13:26 `gap`: `gap` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 14:31 `md`: `md` is a token, and a service belongs to no place on the screen, so it has no theme
+>>   note: components, templates and functions that they call can use tokens
+
+## a token through functions
+func gap() -> px = space.md
+func wide() -> px = gap() * 2.0
+const near = gap()
+const far = wide()
+>> token.no_theme 3:14 `gap`: `gap` uses the token `space.md`, and a constant has its value before there is a theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 4:13 `wide`: `wide` uses the token `space.md`, and a constant has its value before there is a theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+
+## tokens in the defaults of functions and fields
+struct Look { tint: Color = color.accent  size: px = 8px }
+func badge(text: string, tint: Color = color.accent, gap: px = space.sm * 2) -> View = Box(background: tint, pad: gap) { text }
+func shade(look: Look = Look()) -> Color = look.tint
+component Page { Column(background: shade()) { badge("a"); badge("b", tint: color.danger); badge("c", gap: Look().size) } }
+const dark = shade()
+const look = Look(size: 3px)
+service painter { computed tint = Look().tint  func paint() -> Color = shade(Look(tint: #ffffff)) }
+>> token.no_theme 5:14 `shade()`: `shade.look` uses the token `color.accent`, and a constant has its value before there is a theme
+>>   1:35 `accent`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 6:14 `Look(size: 3px)`: `Look.tint` uses the token `color.accent`, and a constant has its value before there is a theme
+>>   1:35 `accent`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 7:35 `Look()`: `Look.tint` uses the token `color.accent`, and a service belongs to no place on the screen, so it has no theme
+>>   1:35 `accent`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+
+## a token without its group in a default
+func badge(text: string, tint: Color = accent) -> View = Box(background: tint) { text }
+>> name.unknown 1:40 `accent`: there is no name `accent` here
+>>   fix (certain): use `color.accent`: 1:40 `accent` -> `color.accent`

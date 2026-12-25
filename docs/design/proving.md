@@ -34,7 +34,7 @@ Every item is either covered by a containment test or is a limit of this list, n
 - `px` are exact real numbers in code. `float` and `float32` are rounded after each operation, and a result that doesn't fit is *unknown*.
 - A font can make a text as wide as it wants within limits: a digit, a sign or a small letter of ASCII is at most as wide as its size, and any other letter that is usual in texts of the program (Latin, Greek, Cyrillic, `m`, `w`, `%`, `&`, `@`) 1.5 times, or 8 px if that is more. So `"99+"` at 12 px surely fits into 36 px, as does a number that is known to have at most three digits, and a text from outside, which can have any letters and any number of them, has no limit. Equal texts in the same font have the same width, the least width is that of the longest word or less, and the baseline is within one size of the middle of the line. `tests/fonts.rs` asks the bundled fonts about the letters; a font that somebody brings along and that is wider than that is a limit of the model.
 - What a component gets as `children` can be any views of any size. Their boxes are among `children` and `descendants`. What they are and what is inside of them belongs to whoever passes them in, so `texts`, `images` and `controls` don't have them.
-- With an `app`, only its themes are in use. Without one, any theme of the program may be, except for `TerminalTheme`, whose sizes are for cells of a terminal.
+- With an `app`, only its themes are in use. Without one, any theme of the program may be, except for `TerminalTheme` and `TerminalThemeDark`, whose sizes are for cells of a terminal.
 - The locale is one that `Locale.of` or the settings of a person can give: a language that the program has, with any region or none. Statements hold in all of them. A `Locale` that a program makes by hand from a tag that it doesn't have is a limit of the model. The direction of the layout isn't tied to the language, because `direction` can be set by itself.
 - What a function from outside gives (`format` of a property, for example) can be anything at every call. In an example it gives the same each time.
 
@@ -50,7 +50,7 @@ An expression of the program is evaluated symbolically.
 | enum, optional | Tag (one boolean per case, exactly one holds) and the payloads of each case, made when first needed |
 | struct, tuple | Its parts |
 | `Locale` | A tag that is one of the languages of the program, or one of them with an unknown region. Texts of the program are known for each. A program with many languages is looked at in four of them at a time, because the solver gives up on all at once. What a function such as `date.text()` gives is any text, a different one for each language. An example says "the language is `de`" |
-| `string` | Unknown text with `count` ≥ 0, its natural and least width per font (`string` constants included, since fonts differ), and equality with constants |
+| `string` | Unknown text with `count` ≥ 0, its natural and least width per font (`string` constants included, since fonts differ), and equality with constants. A text that can be more than 256 different ones, because of the ways through the code, is any text |
 | list, map, set | Count ≥ 0, and items made when first needed: item *i* for a symbolic *i* satisfies the item type |
 | `Color` | Constant, or unknown |
 | functions | The code, when known |
@@ -62,6 +62,8 @@ An expression of the program is evaluated symbolically.
 - `Service` results: unknown values of their type. A call that is awaited runs at once; what else can happen meanwhile is up to the state graph.
 - Cells of services keep their value until the code calls or awaits something, writes to a cell of a service, or tells the parent something. A call on a value of an implementation (`clock.advance(1s)`) isn't followed.
 - All of this counts steps. A function that takes more than 200,000 gives an unknown value, with that reason.
+
+**The question.** A statement is taken apart into questions that all have to hold, 200 at most. Each is asked up to three times. First with only the facts that say how its quantities came about, which are found by going back from each variable to older ones: of the thousands of facts about a page, a dozen say whether a title fits. Then also with those that say something about its quantities and newer ones, such as that a row and its height fit into a page. What follows from a few facts follows from all, so both can only give *proved*. What has no such proof is asked with all facts, which also gives the example if the answer is no. These questions together may take four times as many steps as one of them, and then the answer is *unknown*, because it takes too long.
 
 ## Layout
 
@@ -77,9 +79,9 @@ Images have their declared sizes or unknown natural ones.
 - Positions are sums. `justify` spreads the rest exactly, since counts are constant (or see lists).
 
 **Column, cross axis, Box, percent, aspect, min and max**: exact, linear. **Natural and least widths** of containers: sums and maxima, exact.
-**Grid**: column count constant, or for `.fit(min)` a condition per count between the bounds of the width, at most 24, beyond that things are only known to be inside. **Flow**: which child starts a line is a boolean per child, at most 12 children, otherwise only containment and order.
+**Grid**: column count constant, or for `.fit(min)` a condition per count between the bounds of the width, at most 24, beyond that things are only known to be inside. **Flow**: which child starts a line is a boolean per child, at most 12 children. For more, or for a list: containment, order, and that the lines are as high as one view if all fit on one line, and as all views below each other at most.
 **Heights** of wrapping text: `k · line` with an integer *k* ≥ 1, `k = 1` when the width is at least *n* and the words have no line breaks (constants are looked at; other strings may have them, unless their type says `where !contains("\n")`), and *k* grows when the width shrinks.
-**Scroll**: content is free along the axis and can be scrolled by any distance that it allows; the viewport's box is exact. **Layer**: placed relative to anchor or window by the engine's rule, exact. **Custom layouts** (`arrange`): children are anywhere, with any size within their limits. **Lazy lists**: any of the items are there.
+**Scroll**: content is free along the axis and can be scrolled by any distance that it allows; the viewport's box is exact. **Smaller than its content** can be what cuts it (`clip`, `Scroll`, a field with several lines, a text with one line), and what has such a thing in a direction in which it is stretched. In a row this shrinks to its own least size, elsewhere to its frame. **Layer**: placed relative to anchor or window by the engine's rule, exact. **Custom layouts** (`arrange`): children are anywhere, with any size within their limits. **Lazy lists**: any of the items are there.
 **Transforms** don't change boxes. `offset_x`, `offset_y` do.
 
 **Conditions.** There is one tree for all inputs: every `if`, `match` and `when` is in it with all its ways, and each node has a formula that says when it is there. A size is a term whose facts depend on these formulas, made only when something asks for it, and the solver splits cases where it has to. (One question per combination was the first plan. It costs more, because most facts don't depend on most conditions.) A `when hovered` rule is a free boolean.
@@ -116,6 +118,8 @@ States are put into finitely many **classes** by *aspects*:
 - how many tasks wait at each point: none, one, or several.
 
 The options of an aspect are formulas about the state. So a class is a condition too, and nothing is lost by what it doesn't say. If there are more than 4,096 classes, conditions of the component are left out, then what is deeper in values. If that isn't enough, the answer is *unknown*.
+
+What cells have in common is only known as far as an option says it. If a `watch` keeps `b` at twice `a`, the graph can have classes in which it isn't, to which no run gets: what is wrong only there is *unknown*, never *refuted*.
 
 ### Turns
 
@@ -259,11 +263,11 @@ Independent of specs, and cheap because it asks the same model:
 | Contrast of theme pairs | By the checker, exact |
 | Target size of library controls | `access.small_target`: a call that sets a constant size below 24 px. No solver, since the size is in the IR |
 | Lines that overflow | `layout.overflow`, a warning: a child of a `Row`, `Column` or `Flow` sticks out, for widths 320 px to 7680 px and with words of usual length. Only what has an example is reported, never *unknown*. After the first finding the same is asked without the line that it is about, up to four times |
-| `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for widths 320 px to 7680 px and any text. *refuted* and *unknown* are errors |
+| `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for 320 px to 7680 px of room and any text. A component whose root has a width of its own takes that instead. *refuted* and *unknown* are errors |
 
 Nobody wrote the last two into the program, so they are only about what people do with it:
 
-- What is passed as `children` fits where the component puts it, has a height of its own and stays where it is put. Whoever passes it is asked as well, with its real size. (A `Scroll` that is passed to a `Column` could make it as high as the window, however low that is.)
+- What is passed as `children` or as another `View` is used well: it fits where the component puts it, needs no more width than the views around it leave, and has a height of its own with which everything around it still fits into the window or into the height that the component sets. It doesn't align or move itself. An `Extent` that is passed, such as the width of a column of a `Table`, is a share of what there is (`.fill`, `2fr`). What goes wrong when nothing is passed is still found, and whoever passes something is asked as well, with its real size. (A `Scroll` that is passed to a `Column` could make it as high as the window, however low that is. And no dialog has room for a hundred buttons.)
 - The window is at least 320 px wide and 256 px high: what is left of 1280 by 1024 at a zoom of 400%, as WCAG 2 asks for in 1.4.10. The component is at least that high, and at most as large as the window.
 - If it isn't clear whether the component gets into a state in which something doesn't fit, the search for a way to it is short.
 
@@ -290,4 +294,4 @@ The hash is that of the meaning of the new specs, so an approval ends with the n
 - **Agreement**: a *proved* assertion must hold in random runs of the component (150 per assertion by default, any number on request), and a *refuted* one comes with a replay that fails. Answers about random functions are compared with the reference evaluator.
 - **Precision**: about 370 assertions on 105 hand-made components, each with the answer that a person would give. *unknown* there is a failure, unless a person would say so too.
 - **Kernels**: the simplifying graph, its columns, the normal form, the bits that a part depends on, circuits and the search are each compared with trying all inputs of random calculations. The checker of proofs gets wrong ones. Runs of random functions are compared with the reference evaluator, and the graph for all inputs with single runs. Each function of `Lanes` is compared with the table in the specification. Every kernel of the examples gets mistakes, and each has to be found.
-- **Speed**: `InviteRow` with its five assertions in under 10 ms, any component in the library with `fits` in under 100 ms.
+- **Speed**: `InviteRow` with its five assertions in under 10 ms, any component in the library whose `fits` can be decided in under 100 ms. The few that can't, such as a table whose cells come from outside, or a chart of any numbers, take up to half a second to say so.

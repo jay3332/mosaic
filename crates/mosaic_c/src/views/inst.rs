@@ -6,7 +6,7 @@ use mosaic_ir::{CellId, CellKind, CompKind};
 
 use super::build::BITS;
 use super::frame::Writer;
-use super::plan::{FrameKind, How, LinkTo, Piece, Plan, Provides, Source};
+use super::plan::{How, LinkTo, Piece, Plan, Provides, Source};
 use super::site::Site;
 use super::structs::DRESS;
 use super::text::Text;
@@ -157,7 +157,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         let site = Site::new(views, plan, 0);
         for prop in &plan.comp.props {
-            let field = crate::names::local(plan.comp.cells[prop.cell].name.as_str());
+            let field = crate::names::property(plan.comp.cells[prop.cell].name.as_str());
             let place = site.place(prop.cell);
             t.line(&format!("{place} = {field};"));
             let ty = plan.comp.cells[prop.cell].ty;
@@ -205,6 +205,10 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                     self.named(&format!("{}_start", load.name))
                 ));
             }
+        }
+        if has_show && plan.loads.iter().any(|load| !load.waits) {
+            // One that is over already has changed something, which the views below see anyway.
+            t.line("f->dirty = 0;");
         }
         self.fill(&mut t, &make.out, has_show);
         self.behind(&mut t);
@@ -617,10 +621,11 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             let Some(number) = views.number(to) else {
                 continue;
             };
-            let test = format!(
-                "if (id == {number} && pos > {} && pos < {})",
-                piece.pos, piece.end
-            );
+            let mut test = format!("if (id == {number} && pos > {}", piece.pos);
+            if views.level_of(plan.id).is_none() {
+                _ = write!(test, " && pos < {}", piece.end);
+            }
+            test.push(')');
             let field = format!("{var}->{}", piece.name);
             if !is_service {
                 t.line(&format!("{test} return &{field};"));
@@ -654,97 +659,6 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             t,
         );
         vec![("provided".into(), name)]
-    }
-
-    /// Ends everything that the frame has.
-    pub(super) fn drop_cells(&mut self) -> Text<'v, 'c, 'p> {
-        let (views, plan, cx) = (self.views, self.plan, self.views.cx);
-        let mut t = Text::new(views);
-        let frame = self.frame();
-        let var = frame.var();
-        if self.is_instance() {
-            for load in &plan.loads {
-                for (i, input) in load.inputs.iter().enumerate() {
-                    let ty = plan.comp.cells[*input].ty;
-                    let field = format!("self->{}_for_{i}", load.name);
-                    let flag = format!("self->has_{}_for_{i}", load.name);
-                    if let Some(drop) = views.drop_new(&mut t.needs, ty, &field, &flag) {
-                        t.line(&format!("{drop};"));
-                    }
-                }
-            }
-            for (i, watch) in plan.comp.watches.iter().enumerate() {
-                let ty = watch.value.expr.ty;
-                let field = format!("self->{}", plan.watches[i]);
-                let drop = if super::plan::waits(cx, plan.id, &watch.value) {
-                    let flag = format!("self->has_{}", plan.watches[i]);
-                    views.drop_new(&mut t.needs, ty, &field, &flag)
-                } else {
-                    cx.drop(&mut t.needs, ty, &field)
-                };
-                if let Some(drop) = drop {
-                    t.line(&format!("{drop};"));
-                }
-            }
-        }
-        for spot in plan.spots.iter().filter(|spot| spot.frame == self.at) {
-            let field = &spot.field;
-            t.line(&format!(
-                "mos_around_leave(&{var}->{field}, &{var}->link_{field});"
-            ));
-        }
-        provides(&frame.views, &mut |piece| {
-            if let Provides::Context(context, _) = piece.what {
-                let ty = cx.program.contexts[context].ty;
-                let place = format!("{var}->{}", piece.name);
-                let drop = views.drop_new(
-                    &mut t.needs,
-                    ty,
-                    &format!("{place}.value"),
-                    &format!("{place}.has"),
-                );
-                if let Some(drop) = drop {
-                    t.line(&format!("{drop};"));
-                }
-            }
-        });
-        let cells: Vec<CellId> = self.own_cells().collect();
-        for cell in cells.into_iter().rev() {
-            let of = &plan.comp.cells[cell];
-            let place = format!("{var}->{}", plan.cells[cell].field);
-            if matches!(of.kind, CellKind::SelfWidth | CellKind::SelfHeight)
-                || plan.cells[cell].how == How::Fresh
-            {
-                continue;
-            }
-            let drop = if views.can_be_missing(plan, cell) {
-                let flag = format!("{var}->{}", flag_of(plan, cell));
-                views.drop_new(&mut t.needs, of.ty, &place, &flag)
-            } else {
-                cx.drop(&mut t.needs, of.ty, &place)
-            };
-            if let Some(drop) = drop {
-                t.line(&format!("{drop};"));
-            }
-        }
-        if self.is_instance() {
-            for (to, field) in plan.links.iter().rev() {
-                t.line(&format!(
-                    "if (self->link_{field}.to) mos_follow_end(&self->link_{field});"
-                ));
-                t.line(&match to {
-                    LinkTo::Around => format!("mos_around_drop(self->{field});"),
-                    LinkTo::Context(context) => {
-                        format!("{}_leave(self->{field});", views.context_names[*context])
-                    }
-                    LinkTo::Service(_) => format!("mos_frame_drop(&self->{field}->inst.frame);"),
-                });
-            }
-        }
-        if frame.kind == FrameKind::Shown {
-            t.line(&format!("mos_shown_drop(&{var}->shown);"));
-        }
-        t
     }
 }
 

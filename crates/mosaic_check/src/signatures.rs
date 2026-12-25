@@ -3,17 +3,17 @@
 use std::collections::hash_map::Entry;
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Case, ContextId, EnumId, Field, FuncBody, FuncId, GenericParam, GlobalId, Local, ServiceId,
     StructId, TraitId, Ty, TyId, TypeTable,
 };
-use mosaic_syntax::ast::{self, Ident, ItemKind, TypeMember};
+use mosaic_syntax::ast::{self, Ident, ItemKind, TypeKind, TypeMember};
 
 use crate::checker::{Checker, GlobalInfo, GlobalState, ServiceMember};
 use crate::decl::{
-    AliasId, Extend, ExtendId, FuncInfo, Head, Member, MemberKind, ModuleId, OpaqueDeclId, Owner,
-    ParamSig, Sig, Source, TypeParams, Visibility,
+    AliasId, Def, Extend, ExtendId, FuncInfo, Head, Member, MemberKind, ModuleId, OpaqueDeclId,
+    Owner, ParamSig, Sig, Source, TypeParams, Visibility,
 };
 use crate::functions::intrinsic_name;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
@@ -117,10 +117,25 @@ impl<'a> Checker<'a> {
         }
         for id in ids!(self.opaque_decls, OpaqueDeclId) {
             let decl = &self.opaque_decls[id];
-            let Some(ItemKind::IntrinsicType(_, generics)) = decl.item.map(|i| &i.kind) else {
+            let Some(item) = decl.item else {
+                continue;
+            };
+            let ItemKind::IntrinsicType(_, generics) = &item.kind else {
                 continue;
             };
             let module = decl.module;
+            if !self.modules[module].is_std {
+                let start = item.span.start;
+                let word = Span::new(item.span.file, start, start + "intrinsic".len() as u32);
+                self.report(
+                    Diagnostic::error(
+                        "syntax.reserved",
+                        word,
+                        "an `intrinsic` type is part of the compiler, so only the standard library has them",
+                    )
+                    .note("`struct`, `enum` and `type` declare types"),
+                );
+            }
             let (params, names) = self.generics(generics, &TypeScope::module(module));
             self.opaque_decls[id].generics = params;
             let scope = self.declared_scope(module, &names);
@@ -193,11 +208,12 @@ impl<'a> Checker<'a> {
             let payload = case
                 .payload
                 .iter()
-                .map(|(name, ty)| (name.map(|n| n.name), self.written(ty, &scope)))
+                .map(|part| (part.name.map(|n| n.name), self.written(&part.ty, &scope)))
                 .collect();
             cases.push(Case {
                 name: case.name.name,
                 payload,
+                defaults: Vec::new(),
             });
         }
         let mut generics = std::mem::take(&mut self.program.enums[id].generics);
@@ -323,9 +339,9 @@ impl<'a> Checker<'a> {
                     Some(place.def),
                 );
                 self.member(block, case.name, MemberKind::Case(i as u32), def, false);
-                for (part, (name, _)) in case.payload.iter().enumerate() {
-                    let ty = self.program.enums[id].cases[i].payload[part].1;
-                    if let Some(name) = name {
+                for (at, part) in case.payload.iter().enumerate() {
+                    let ty = self.program.enums[id].cases[i].payload[at].1;
+                    if let Some(name) = part.name {
                         self.index.define_param(name.name, name.span, ty, Some(def));
                     }
                 }
@@ -347,7 +363,10 @@ impl<'a> Checker<'a> {
         let (mut generics, names) = self.generics(&ast.generics, &TypeScope::module(module));
         let scope = self.declared_scope(module, &names);
         self.bounds(&ast.generics, &mut generics, &scope);
-        let mut ty = self.written(&ast.ty, &scope);
+        let mut ty = match self.lacks_parameters(ast, &scope) {
+            true => TypeTable::ERROR,
+            false => self.written(&ast.ty, &scope),
+        };
         if ty != TypeTable::ERROR && self.head(ty).is_none_or(|h| h == Head::View) {
             let shown = self.show(ty);
             let mut diagnostic = Diagnostic::error(
@@ -387,7 +406,15 @@ impl<'a> Checker<'a> {
             _ => seen_alone,
         };
         if ty == TypeTable::ERROR {
+            self.homeless.extend(ast.members.iter().map(|m| match m {
+                TypeMember::Func(func) => func.name.name,
+                TypeMember::Const { decl: of, .. } => of.name.name,
+                TypeMember::Computed { name, .. } => name.name,
+            }));
             return;
+        }
+        if implements == Some(None) {
+            self.without_trait.push((ty, generics.len()));
         }
         let is_impl = implements.is_some();
         let block = self.extends.push(Extend {
@@ -404,6 +431,61 @@ impl<'a> Checker<'a> {
         });
         let parent = self.type_definition(ty);
         self.block_members(block, &ast.members, parent, exported || is_impl);
+    }
+
+    /// Reports `extend Stack` for a `Stack<T>`: the parameters are written at the extension too.
+    fn lacks_parameters(&mut self, ast: &ast::Extend, scope: &TypeScope) -> bool {
+        let TypeKind::Named(path, args) = &ast.ty.kind else {
+            return false;
+        };
+        if !args.is_empty() || !ast.generics.is_empty() || path.parts.len() != 1 {
+            return false;
+        }
+        let name = path.parts[0];
+        let Some(Def::Type(def)) = self.lookup(scope.module, name.name).map(|e| e.def) else {
+            return false;
+        };
+        let params: Vec<String> = self
+            .type_params(def)
+            .iter()
+            .map(|p| p.name.to_string())
+            .collect();
+        if params.is_empty() {
+            return false;
+        }
+        // The editor learns which type is meant.
+        self.type_name(path, scope);
+        let params = format!("<{}>", params.join(", "));
+        let file = name.span.file;
+        let before = self
+            .text(Span::new(file, 0, name.span.start))
+            .trim_end()
+            .len() as u32;
+        self.report(
+            Diagnostic::error(
+                "type.arguments",
+                ast.ty.span,
+                format!(
+                    "`{}` is generic, and an `extend` names its type parameters",
+                    name.name
+                ),
+            )
+            .fix_edits(
+                FixStatus::Certain,
+                format!("write `extend{params} {}{params}`", name.name),
+                vec![
+                    Edit {
+                        span: Span::new(file, before, before),
+                        text: params.clone(),
+                    },
+                    Edit {
+                        span: name.span.at_end(),
+                        text: params,
+                    },
+                ],
+            ),
+        );
+        true
     }
 
     /// The package that declares a type, if one does.
@@ -536,7 +618,7 @@ impl<'a> Checker<'a> {
                     let mut generics = generics.clone();
                     self.settle(from, &mut generics);
                     if *is_intrinsic && !self.modules[module].is_std {
-                        self.modifier_place(name.span, "intrinsic", "the standard library");
+                        self.is_reserved(name.span);
                     }
                     let source = match value {
                         Some(value) => Source::Value(value),
@@ -804,10 +886,10 @@ impl<'a> Checker<'a> {
                 .map(|(i, (name, ty))| ParamSig {
                     name: name.unwrap_or(Symbol::EMPTY),
                     ty: *ty,
-                    has_default: false,
+                    has_default: ast.is_some_and(|ast| ast.payload[i].default.is_some()),
                     span: ast.map_or(declared.span, |ast| {
-                        let (name, ty) = &ast.payload[i];
-                        name.map_or(ty.span, |name| name.span)
+                        let part = &ast.payload[i];
+                        part.name.map_or(part.ty.span, |name| name.span)
                     }),
                 })
                 .collect(),

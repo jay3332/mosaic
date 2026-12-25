@@ -14,7 +14,7 @@ cargo run -p mosaic_cli -- check garden --watch
 |---|---|
 | `src/commands.rs` | The table of commands, with their arguments, options, help and example |
 | `src/commands/` | What each command does: usually opening a package and giving an answer of `mosaic_tools` |
-| `src/arguments.rs` | Reads words with that table. What isn't in it is answered with the most similar thing that is |
+| `src/arguments.rs` | Reads words with that table. What isn't in it is answered with the most similar thing that is, and what people know from other tools with what to do here (`dev`, `build`, `test`) |
 | `src/output.rs` | Writes answers as text or JSON, with colors only on terminals, and stops quietly when nobody reads anymore |
 | `src/help.rs` | `help`, `--help` and `--version`, made from the table |
 | `src/complete.rs`, `src/scripts/` | Completion in bash, zsh and fish. The scripts ask the program itself, so they never go out of date |
@@ -27,7 +27,8 @@ cargo run -p mosaic_cli -- check garden --watch
    A command that shows a program takes its options from `commands/seeing.rs`, where those for what is around it are defined once.
 3. Test it in `tests/program/`, which runs the real program in folders of its own.
 
-A command that waits for something else to exist isn't in the table until it does.
+A command that waits for something else to exist isn't in the table until it does. `MISSING` in `src/arguments.rs` says what helps until then; a test fails
+when a command is in both.
 
 ## What others rely on
 
@@ -35,12 +36,18 @@ A command that waits for something else to exist isn't in the table until it doe
   couldn't do its work.
 - With `--json`, exactly one JSON value on standard output, also for failures; with `--watch`, one for each check, each on its own line.
 - Without it, answers are on standard output and failures on standard error.
+- `lsp` and `mcp` say on standard error what they wait for if a person has started them in a terminal, and nothing otherwise.
 
 ## Tests
 
 ```sh
 cargo test -p mosaic_cli
 ```
+
+`tests/terminal` runs programs with `mosaic run` in a pseudo-terminal, whose other end is the emulator of `mosaic_tui`: every example that makes sense in
+a terminal is started, looked at and ended (`everything.rs`), every component of `std/ui` is used with keys and the mouse (`gallery.rs`, with the program
+`gallery.mos`), and files change while a program runs (`running.rs`). For looking at a program while working on it there is `stage.rs`, which plays a script and
+writes pictures; how to start it is at its beginning. It also takes compiled programs.
 
 Tests of completion run in the shells that are installed and pass without those that aren't. Tests of missing permissions pass without a check
 for administrators, who may read and write everything.

@@ -57,6 +57,8 @@ Nobody pays for what is left out.
 | `locale` | numbers, dates, units and lists in the languages of the program. Always there with the others; by itself it is what tests of functions need |
 | `images` | all formats of pictures: `png`, `jpeg`, `webp`, `gif`, `svg` |
 | `bundled-fonts` | Inter and JetBrains Mono inside of the program |
+| `test` | for a program that runs its `test` blocks: `render`, `find`, `click` and the rest of `mosaic/test.h`. The hands of a person are those of `mosaic_interp`, so a test means the same in both |
+| `embed` | for a library that is used by a program in C: `mosaic/library.h`. With `desktop`, it can open windows too |
 | `test-host` | only for the tests of this crate |
 
 What they cost, on Linux for x86-64, with `--optimize size` and the command above. The program is `examples/hello.c` of the core:
@@ -90,6 +92,8 @@ Without any of them only `mosaic_rt::notices` is left, for tools: `notices(targe
 The library tries what it has, in this order: a window, a terminal. If there is no display, a program with both runs in the terminal. The program starts only when the window or terminal is there, so nothing of it ever starts twice. If there is neither, it writes `platform.none` and why, and ends with 1. If its output goes into a pipe or a file, a program for terminals writes the text of its first picture there.
 
 The graphics processor paints if the program has `gpu` and the machine offers one, unless the program was made for little memory: drivers alone take more than the whole program. If something is wrong with it, the processor paints.
+
+A place in the program that begins with `/` goes to `router.push`, as when a link to it is followed: `notes /notes/7` starts with it. The same is done for an address with a scheme that the package of the program has registered, `notes:/notes/7` or `notes://notes/7`, when the system starts the program for it, or gives it to the one that runs (macOS, iOS, Android). Files that the system wants opened are left out: the standard library has no way to hear of them.
 
 Environment variables, for tests and measurements:
 
@@ -138,6 +142,8 @@ What takes time runs on another thread: files, HTTP, decoding of pictures. The r
 | `foreign.rs` | async functions of foreign libraries, on threads of their own |
 | `images.rs`, `services/` | pictures, and the platform |
 | `front/` | windows, terminals, scripts, browsers |
+| `testing/` | what a `test` block does with its windows |
+| `embed.rs`, `front/desktop/library.rs` | components in the program of somebody else: their pictures, sizes and input; and windows for them |
 | `web/mosaic.js`, `web/include` | the page around a program for WebAssembly, and the headers of C that it needs |
 | `android/java` | the part of an Android app that must be Java |
 

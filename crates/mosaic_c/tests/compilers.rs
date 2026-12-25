@@ -11,7 +11,7 @@ use mosaic_c::{Options, Target};
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{FuncBody, FuncId, Optimize};
+use mosaic_ir::{FuncBody, FuncId, Optimize, Ty};
 
 const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -24,13 +24,9 @@ const COMPILERS: &[(&str, &[&str], &str, bool)] = &[
         "x86_64-linux-gnu",
         true,
     ),
-    // Some warnings of GCC come from its optimizer.
-    (
-        "gcc",
-        &["-O2", "-S", "-o", "/dev/null"],
-        "x86_64-linux-gnu",
-        false,
-    ),
+    // Some warnings of GCC come from its optimizer. It writes to the standard output, because it deletes the file for its output when there is a
+    // mistake, and `/dev/null` with it if it may.
+    ("gcc", &["-O2", "-S", "-o", "-"], "x86_64-linux-gnu", false),
     // The dialect and the predefined names of Visual C++, whose library is in `tests/msvc` as far as it is needed. It says nothing about
     // functions that aren't used.
     (
@@ -47,7 +43,7 @@ const COMPILERS: &[(&str, &[&str], &str, bool)] = &[
     ),
     (
         "x86_64-w64-mingw32-gcc",
-        &["-O1", "-S", "-o", "/dev/null"],
+        &["-O1", "-S", "-o", "-"],
         "x86_64-windows-gnu",
         false,
     ),
@@ -116,11 +112,21 @@ fn no_compiler_warns() {
                 Options::release(target, Optimize::Speed)
             };
             let in_components = in_components(&program, &[]);
+            // What sees the layer behind an effect only runs as a shader.
+            let sees_layer = |id: FuncId| {
+                let func = &program.funcs[id];
+                let mut params = func.locals.raw.iter().take(func.params as usize);
+                params.any(|local| match program.types.get(local.ty) {
+                    Ty::Opaque(id) => program.opaques[*id].name.as_str() == "Layer",
+                    _ => false,
+                })
+            };
             // All of the library is compiled once, with the functions that use it.
             let is_wanted = |id: FuncId| name == "std" || program.funcs[id].span.file == file;
             let has_c = |id: FuncId| {
                 is_wanted(id)
                     && !in_components[id.index()]
+                    && !sees_layer(id)
                     && program.funcs[id].captures == 0
                     && program.funcs[id].owner.is_none()
                     && !matches!(program.funcs[id].body, FuncBody::None)

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod again;
+mod ahead;
 mod apps;
 mod assets;
 mod body;
@@ -19,8 +20,10 @@ mod expansion;
 mod exports;
 mod externs;
 mod finish;
+mod finite;
 mod functions;
 mod hash;
+mod heard;
 mod idle;
 mod index;
 mod kept;
@@ -38,6 +41,7 @@ mod painters;
 pub mod patterns;
 mod primitives;
 mod private;
+mod problems;
 mod project;
 pub mod refine;
 pub mod services;
@@ -51,10 +55,11 @@ mod themes;
 mod tokens;
 mod traits;
 mod types;
+mod unheard;
 mod unused;
 mod used;
 
-pub use apps::start;
+pub use apps::{Exports, exports, start};
 pub use assets::Asset;
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};

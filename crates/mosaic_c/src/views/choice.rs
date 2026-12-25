@@ -86,6 +86,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         t.needs.extend(&body.needs);
         let head = format!("void {name}({ty} *{var}, uint32_t dirty)");
         let contents = self.contents_bits(choice);
+        self.leave_choice(choice);
         self.remove_choice(choice, &inner);
         self.function(&head, body, &["dirty"]);
         let all = bits | contents;
@@ -190,7 +191,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         if choice.waits {
             t.line(&format!("uint8_t branch = {waiting};"));
             let body = t.aside(1, |t| {
-                if waiting != 0 && !matches!(choice.on, On::Size) {
+                let has_else = matches!(choice.on, On::If(_)) && choice.branches.len() > 1;
+                if waiting != 0 && !matches!(choice.on, On::Size) && !has_else {
                     t.line("branch = 0;");
                 }
                 write(t);
@@ -204,6 +206,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
         // Another branch.
         let body = t.aside(1, |t| {
+            if self.can_leave(choice) {
+                t.line(&format!("{name}_leave({var});"));
+            }
             t.line(&format!("{name}_remove({var}, true);"));
             let needs_before = place.end == "before";
             if needs_before {
@@ -448,7 +453,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             place.parent, place.end
         ));
         self.new_root(t);
-        if self.plan.is_dressed {
+        if self.tells_root() {
             t.line(&format!(
                 "if (self->dress) self->dress(self->cx, f, {ROOT});"
             ));
@@ -500,14 +505,14 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
 
     /// Tells the use that the root is about to go.
     pub(super) fn undress(&mut self, t: &mut Text<'v, 'c, 'p>) {
-        if self.plan.is_dressed {
+        if self.tells_root() {
             t.line("if (self->dress) self->dress(self->cx, f, 0);");
         }
     }
 }
 
 /// The view at the root of a branch.
-fn root_piece<'a, 'p>(views: &'a [Piece<'p>]) -> Option<&'a Piece<'p>> {
+pub(super) fn root_piece<'a, 'p>(views: &'a [Piece<'p>]) -> Option<&'a Piece<'p>> {
     match views.first()? {
         Piece::Provide(provide) => root_piece(&provide.views),
         piece => Some(piece),

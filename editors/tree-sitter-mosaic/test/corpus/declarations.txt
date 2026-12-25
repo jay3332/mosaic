@@ -279,6 +279,32 @@ struct Empty { }
     (struct_body)))
 
 ================================================================================
+Defaults of what a case holds
+================================================================================
+
+enum Block { case heading(words: string, number: string = "", int = 2) }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (enum_declaration
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (identifier)
+            (type_identifier))
+          (payload_part
+            (identifier)
+            (type_identifier)
+            (string))
+          (payload_part
+            (type_identifier)
+            (integer)))))))
+
+================================================================================
 Enums
 ================================================================================
 
@@ -532,6 +558,8 @@ Private members
 struct Token {
   private secret: string
   private static func a() -> int = 1
+  private static const func of() -> int = 1
+  const func c() -> int = 1
   private const b = 2
   private: bool
 }
@@ -552,6 +580,17 @@ service session {
         (type_identifier))
       (function_declaration
         (modifiers)
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (integer))
+      (function_declaration
+        (modifiers)
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (integer))
+      (function_declaration
         (identifier)
         (parameters)
         (type_identifier)

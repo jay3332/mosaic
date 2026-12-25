@@ -226,13 +226,16 @@ impl<'a> Walker<'a> {
         self.space();
         self.any();
         if self.next() == T::LParen {
-            self.list(T::LParen, T::RParen, &case.payload, |w, (name, ty)| {
-                if name.is_some() {
+            self.list(T::LParen, T::RParen, &case.payload, |w, part| {
+                if part.name.is_some() {
                     w.any();
                     w.tok(T::Colon);
                     w.space();
                 }
-                w.ty(ty);
+                w.ty(&part.ty);
+                if let Some(default) = &part.default {
+                    w.equals(default);
+                }
             });
         }
     }
