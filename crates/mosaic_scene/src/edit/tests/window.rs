@@ -374,9 +374,11 @@ fn a_field_that_moves() {
 
 #[test]
 fn a_field_that_gets_the_keyboard_shows_its_caret() {
-    let mut window = Window::new(column().with([field()
-        .size(100.0, 30.0)
-        .p(PropId::Autofocus, Value::Bool(true))]));
+    let mut window = Window::new(
+        column().with([field()
+            .size(100.0, 30.0)
+            .p(PropId::Autofocus, Value::Bool(true))]),
+    );
     let long = field()
         .size(100.0, 30.0)
         .p(PropId::Autofocus, Value::Bool(true));

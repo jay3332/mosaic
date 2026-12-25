@@ -426,3 +426,22 @@ fn the_direction_changes() {
         );
     }
 }
+
+#[test]
+fn a_backdrop_that_is_not_opaque_stays_as_it_is() {
+    let mut world = World::new(100.0, 50.0);
+    let node = world.add(block(10.0, 10.0, RED).slot(PropId::Background, 0));
+    world.scene.set_backdrop(0xff00_0080);
+    let corner = |world: &World| world.pixels.pixels()[99].to_ne_bytes();
+    for color in [GREEN, BLUE, GREEN] {
+        world.set(node, 0, Value::Color(color));
+        world.check();
+        assert_eq!(corner(&world), [255, 127, 127, 255]);
+    }
+    world.paint(IRect::new(0, 0, 100, 50));
+    assert_eq!(corner(&world), [255, 127, 127, 255]);
+    // In the dark, there is black behind it.
+    world.scene.set_theme(Vec::new(), true);
+    world.check();
+    assert_eq!(corner(&world), [128, 0, 0, 255]);
+}

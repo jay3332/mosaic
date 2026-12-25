@@ -63,8 +63,8 @@ pub struct Scene {
     pub(crate) reduced_motion: bool,
     pub(crate) rtl: bool,
     pub(crate) system: System,
-    /// Fills the window behind everything, as `0xRRGGBBAA`.
-    pub(crate) backdrop: u32,
+    /// Fills the window behind everything, as `0xRRGGBBAA`, if anything does.
+    pub(crate) backdrop: Option<u32>,
     /// In a cell because text is measured while layout reads the tree.
     pub(crate) fonts: RefCell<FontDb>,
     pub(crate) pictures: Pictures,
@@ -142,7 +142,7 @@ impl Scene {
             reduced_motion: false,
             rtl: false,
             system: System::default(),
-            backdrop: 0xffff_ffff,
+            backdrop: Some(0xffff_ffff),
             fonts: RefCell::new(fonts),
             pictures: Pictures::default(),
             glyphs: Glyphs::default(),
@@ -245,10 +245,17 @@ impl Scene {
         }
     }
 
-    /// The color behind everything, as `0xRRGGBBAA`. White at first. If it isn't opaque, whoever calls
-    /// [`paint`](Self::paint) has to clear the area before.
+    /// The color behind everything, as `0xRRGGBBAA`. White at first. If it isn't opaque, it is painted over white, or
+    /// over black in a dark theme.
     pub fn set_backdrop(&mut self, color: u32) {
-        if std::mem::replace(&mut self.backdrop, color) != color {
+        if self.backdrop.replace(color) != Some(color) {
+            self.damage.all();
+        }
+    }
+
+    /// Paints nothing behind the views. Whoever calls [`paint`](Self::paint) has to clear the area before.
+    pub fn remove_backdrop(&mut self) {
+        if self.backdrop.take().is_some() {
             self.damage.all();
         }
     }
