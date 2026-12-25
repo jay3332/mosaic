@@ -34,9 +34,10 @@ pub(crate) fn pictures(text: &str) -> Vec<Address> {
         let (inside, is_item) = inside(line);
         let is_quote = line.trim_start().starts_with('>');
         if let Some(before) = &fence {
-            // A quote ends with its last line, whatever is in it.
+            // A quote ends with its last line, whatever is in it. What looks like an end in a quote or an item is a line of the program.
             let is_over = before.is_quote && !is_quote;
-            if is_over || before.ends_with(inside) {
+            let is_end = before.is_quote == is_quote && !is_item && before.ends_with(inside);
+            if is_over || is_end {
                 fence = None;
             }
             open = start..start;
@@ -505,6 +506,11 @@ mod tests {
         ] {
             assert_eq!(found(text), [address], "{text}");
         }
+            (
+                "```\n> ```\n> ![b](b.png)\n> ```\n```\n![a](a.png)",
+                "a.png",
+            ),
+            ("```\n- ```\n  ![b](b.png)\n```\n![a](a.png)", "a.png"),
     }
 
     #[test]
