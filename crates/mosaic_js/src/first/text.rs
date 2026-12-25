@@ -4,7 +4,7 @@ use mosaic_base::Symbol;
 
 use super::library::place;
 use super::regex::{Found, Regex};
-use super::run::{Browser, Result, asks};
+use super::run::{Browser, Result, asks, type_error};
 use super::value::{Kind, V, fixed, number_text};
 
 fn regex<'a>(text: Symbol) -> Result<'a, Regex> {
@@ -12,6 +12,37 @@ fn regex<'a>(text: Symbol) -> Result<'a, Regex> {
 }
 
 impl<'a> Browser<'a> {
+    /// What the runtime asks an object for that takes texts apart: `new TextEncoder().encode(text)` and so on.
+    pub fn tool_of_text(&self, tool: &str, given: &V<'a>) -> Result<'a> {
+        if tool == "TextDecoder" {
+            let numbers = self.items(given)?;
+            let bytes = numbers
+                .iter()
+                .map(|byte| Ok(self.number(byte)? as i64 as u8))
+                .collect::<Result<'a, Vec<u8>>>()?;
+            return match String::from_utf8(bytes) {
+                Ok(text) => Ok(V::str(text)),
+                Err(_) => type_error("this isn't UTF-8"),
+            };
+        }
+        let text = self.text(given)?;
+        if tool == "TextEncoder" {
+            let bytes = text.bytes().map(|byte| V::Num(f64::from(byte)));
+            return Ok(V::list(bytes.collect()));
+        }
+        // Below the first mark that joins the character before it, only one pair belongs together.
+        if text.contains("\r\n") || text.chars().any(|c| c >= '\u{300}') {
+            return asks("where characters of this text end");
+        }
+        let parts = text.chars().map(|c| {
+            let part = V::object(Kind::Plain);
+            let c = V::str(c.encode_utf8(&mut [0; 4]));
+            self.set_at(&part, &V::str("segment"), c)?;
+            Ok(part)
+        });
+        Ok(V::list(parts.collect::<Result<'a, _>>()?))
+    }
+
     pub fn text_method(&self, own: &str, name: &str, args: &[V<'a>]) -> Result<'a> {
         let text = |i: usize| match args.get(i) {
             Some(v) => self.text(v),
@@ -234,7 +265,7 @@ impl<'a> Browser<'a> {
                         let mut args = self.items(&self.found(&text, &found)?)?;
                         args.push(V::int(text[..start].iter().map(|c| c.len_utf16()).sum()));
                         args.push(V::str(own));
-                        out.push_str(&*self.text(&self.call(&new, args)?)?);
+                        out.push_str(&self.text(&self.call(&new, args)?)?);
                         continue;
                     }
                     let new = self.text(&new)?;

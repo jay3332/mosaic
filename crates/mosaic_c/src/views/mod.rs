@@ -4,6 +4,7 @@
 //! what code needs to know of instances, as the [`Host`] of the code generator.
 
 mod app;
+mod border;
 mod build;
 mod calls;
 mod cells;
@@ -21,6 +22,7 @@ mod loads;
 mod made;
 mod nodes;
 mod pieces;
+mod pixel;
 mod plan;
 mod reach;
 mod reads;
@@ -48,7 +50,7 @@ use crate::names::{self, Names};
 use crate::types::layout::Repr;
 
 pub use app::Roots;
-pub(crate) use exports::Border;
+pub(crate) use border::Border;
 use frame::Written;
 use plan::{LinkTo, Plan};
 use site::Site;

@@ -10,8 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
-use super::better::ICON;
-use super::meant::{COLORS, WEIGHT, is_color_name};
+use super::meant::{COLORS, ICON, WEIGHT, is_color_name};
 use super::names::Prefix;
 use super::target::known_types;
 use super::{Body, Want};
@@ -986,6 +985,16 @@ impl<'a> Body<'_, 'a> {
                 "`mosaic icons {}` looks for icons by what they show or mean",
                 text.replace('_', " ")
             ));
+        } else if ty == TypeTable::STR {
+            // `system.platform() == .web`
+            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
+            let title = "texts stand in quotes";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, whole, format!("\"{text}\""));
+        } else if let Ty::Func { params, .. } = self.c.kind(ty)
+            && params.is_empty()
+        {
+            // `system.platform == .web`
+            diagnostic = diagnostic.note("a function without `()` after it isn't called");
         } else if names.is_empty() {
             diagnostic = diagnostic.note(format!("a `{shown}` has no cases or constants"));
         } else {

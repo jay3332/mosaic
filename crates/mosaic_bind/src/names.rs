@@ -125,6 +125,7 @@ const LIBRARY: &[&str] = &[
     "TextAlign",
     "TextDirection",
     "TextLength",
+    "TextWrap",
     "Theme",
     "Time",
     "Tracks",

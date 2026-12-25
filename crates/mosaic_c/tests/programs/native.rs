@@ -18,9 +18,27 @@ const NOWHERE: &str = "http://127.0.0.1:9";
 /// How programs are built.
 pub struct Native {
     root: PathBuf,
+    /// For the programs of one test: two of different tests can have the same name.
     folder: PathBuf,
+    /// What all programs share.
+    cache: PathBuf,
     library: Option<PathBuf>,
     test_library: Option<PathBuf>,
+}
+
+/// What is built.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// A program that is being written.
+    Develop,
+    /// A finished one.
+    Release,
+    /// The same, which looks after its memory.
+    Checked,
+    /// Its `test` blocks.
+    Tests,
+    /// The same, looking after their memory.
+    CheckedTests,
 }
 
 /// A program that was built.
@@ -30,9 +48,13 @@ pub struct Made {
 
 impl Native {
     pub fn new(root: &Path) -> Self {
+        let folder = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("programs");
+        let thread = std::thread::current();
+        let test = thread.name().unwrap_or("other").replace("::", "_");
         Self {
             root: root.to_owned(),
-            folder: PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("programs"),
+            cache: folder.join("cache"),
+            folder: folder.join(test),
             library: std::env::var_os("MOSAIC_LIBRARY").map(PathBuf::from),
             test_library: std::env::var_os("MOSAIC_TEST_LIBRARY").map(PathBuf::from),
         }
@@ -40,20 +62,30 @@ impl Native {
 
     /// Builds a program that looks after its memory.
     pub fn build(&self, source: &Source) -> Result<Made, String> {
-        self.build_with(source, true, false)
+        self.build_with(source, Kind::Checked)
     }
 
     /// Builds the `test` blocks of a program.
     pub fn build_tests(&self, source: &Source, sanitize: bool) -> Result<Made, String> {
-        self.build_with(source, sanitize, true)
+        let kind = if sanitize {
+            Kind::CheckedTests
+        } else {
+            Kind::Tests
+        };
+        self.build_with(source, kind)
     }
 
-    fn build_with(&self, source: &Source, sanitize: bool, tests: bool) -> Result<Made, String> {
+    pub fn build_with(&self, source: &Source, kind: Kind) -> Result<Made, String> {
+        let is_checked = matches!(kind, Kind::Checked | Kind::CheckedTests);
+        let tests = matches!(kind, Kind::Tests | Kind::CheckedTests);
         let options = Options {
-            sanitize,
-            check_core: sanitize,
+            sanitize: is_checked,
+            check_core: is_checked,
             tests,
-            ..Options::release(Target::host(), mosaic_ir::Optimize::Balanced)
+            ..match kind {
+                Kind::Develop => Options::develop(Target::host()),
+                _ => Options::release(Target::host(), mosaic_ir::Optimize::Balanced),
+            }
         };
         let folder = self.folder.join(&source.name);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -78,7 +110,7 @@ impl Native {
             extra: &[],
             link: &[],
             links: &source.links,
-            cache: &self.folder.join("cache"),
+            cache: &self.cache,
             program: &folder.join("app"),
         };
         mosaic_c::whole::link(&output, &whole).map_err(|error| error.to_string())?;

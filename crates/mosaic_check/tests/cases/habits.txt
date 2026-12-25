@@ -692,7 +692,7 @@ func f() -> Color = .accent
 theme Sea { color { line = .accent; mine = accent; other: Color = "accent" } }
 component Page { Box(background: f()) { "a" } }
 >> type.unknown 1:15 `accent`: nothing here says which type `.accent` belongs to
->>   note: write the type before it: `Direction.accent`
+>>   fix (likely): write `Tone.accent`: 1:14 `` -> `Tone`
 >> type.unknown_implied 2:22 `accent`: `Color` has nothing named `.accent`
 >>   note: it has `.black`, `.clear`, `.from_channels`, `.parse` and `.white`
 >> type.unknown_implied 3:27 `accent`: `Color` has nothing named `.accent`
@@ -719,6 +719,7 @@ component Page { Column { Text("a", font: font.body.with(weight: .bold)); Text("
 
 ## shadows and borders with other values
 component Page { Column { Box(shadow: Shadow(0px, 1px, 2px, #00000033)) { "a" }; Box(border: Border(1px, .solid, color.line)) { "a" }; Box(border: Border(color.line, "solid", 3, 4)) { "a" } } }
+>> type.mismatch 1:46 `0px`: this is a `px`, and a `List<ShadowLayer>` is expected
 >> call.arguments 1:51 `1px, 2px, #00000033`: `Shadow` takes 1 argument, and is given 4
 >>   note: its parameters: `layers: List<ShadowLayer>`
 >> call.arguments 1:94 `Border`: none of these values fits what `Border` takes
@@ -770,3 +771,80 @@ component Home { Button("a", on click => navigate("/")) }
 >>   fix (likely): write `/*rest`: 6:9 `"*"` -> `"/*rest"`
 >> name.unknown 8:42 `navigate`: there is no name `navigate` here
 >>   note: `router.path` is the current page, `router.push("/path")` opens another, and `router.back()` goes back.
+
+## functions that belong to a value
+struct Item { name: string, price: float }
+func a(x: float, n: int, xs: List<int>, items: List<Item>, s: string) -> float {
+  let a = [sin(x * 10), Math.abs(n - 3), math.pow(x, 2.0), sqrt(n), floor(x), tan(x)]
+  let b = [len(xs), sum(xs), map(items, i => i.price).count, filter(items, i => i.price > 2.0).count]
+  let c = [reversed(xs), sorted(xs)]
+  let d = [trim(s), uppercased(s)]
+  return x + float(a.count + b.count + c.count + d.count)
+}
+>> name.unknown 3:12 `sin`: there is no name `sin` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `float`: 3:12 `sin(x * 10)` -> `(x * 10).sin()`
+>> name.unknown 3:25 `Math`: there is no name `Math` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `int`: 3:25 `Math.abs(n - 3)` -> `(n - 3).abs()`
+>> name.unknown 3:42 `math`: there is no name `math` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `float`: 3:42 `math.pow(x, 2.0)` -> `x.pow(2.0)`
+>> name.unknown 3:60 `sqrt`: there is no name `sqrt` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `int`: 3:60 `sqrt(n)` -> `float(n).sqrt()`
+>> name.unknown 3:69 `floor`: there is no name `floor` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `float`: 3:69 `floor(x)` -> `x.floor()`
+>> name.unknown 3:79 `tan`: there is no name `tan` here
+>>   note: Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.
+>>   fix (likely): call it on the `float`: 3:79 `tan(x)` -> `x.tan()`
+>> name.unknown 4:12 `len`: there is no name `len` here
+>>   note: it is `items.count` in Mosaic
+>>   fix (likely): call it on the `List<int>`: 4:12 `len(xs)` -> `xs.count`
+>> name.unknown 4:21 `sum`: there is no name `sum` here
+>>   fix (likely): call it on the `List<int>`: 4:21 `sum(xs)` -> `xs.sum()`
+>> name.unknown 4:30 `map`: there is no name `map` here
+>>   fix (likely): call it on the `List<Item>`: 4:30 `map(items, i => i.price)` -> `items.map(i => i.price)`
+>> name.unknown 4:62 `filter`: there is no name `filter` here
+>>   fix (likely): call it on the `List<Item>`: 4:62 `filter(items, i => i.price > 2.0)` -> `items.filter(i => i.price > 2.0)`
+>> name.unknown 5:12 `reversed`: there is no name `reversed` here
+>>   fix (likely): call it on the `List<int>`: 5:12 `reversed(xs)` -> `xs.reversed()`
+>> name.unknown 5:26 `sorted`: there is no name `sorted` here
+>>   note: it is `items.sorted()` in Mosaic
+>>   fix (likely): call it on the `List<int>`: 5:26 `sorted(xs)` -> `xs.sorted()`
+>> name.unknown 6:12 `trim`: there is no name `trim` here
+>>   fix (likely): call it on the `string`: 6:12 `trim(s)` -> `s.trim()`
+>> name.unknown 6:21 `uppercased`: there is no name `uppercased` here
+>>   fix (likely): call it on the `string`: 6:21 `uppercased(s)` -> `s.upper()`
+
+## platforms under other names
+component Page {
+  consume system
+  Column {
+    if platform == .ios { "a" }
+    if Platform.OS == "ios" { "b" }
+    if system.platform == .web { "c" }
+    if system.platform == "web" { "c" }
+    if system.platform() == .web { "d" }
+    if isWeb { "e" }
+  }
+}
+>> name.unknown 4:8 `platform`: there is no name `platform` here
+>>   note: `system.platform()` is a text such as `"web"`, `"ios"` or `"macos"`.
+>> name.unknown 5:8 `Platform`: there is no name `Platform` here
+>>   note: `system.platform()` is a text such as `"web"`, `"ios"` or `"macos"`.
+>> type.unknown_implied 6:28 `web`: `() -> string` has nothing named `.web`
+>>   note: a function without `()` after it isn't called
+>> type.operator 7:8 `system.platform == "web"`: `==` can't compare a `() -> string` with a `string`
+>>   fix (likely): call it: 7:23 `` -> `()`
+>> type.unknown_implied 8:30 `web`: `string` has nothing named `.web`
+>>   fix (likely): texts stand in quotes: 8:29 `.web` -> `"web"`
+>> name.unknown 9:8 `isWeb`: there is no name `isWeb` here
+>>   note: it is `system.platform() == "web"` in Mosaic
+
+## a drawing as a background
+draw Waves() { func pixel(at: Point, size: Size) -> Color { return #ffffff } }
+component Card { Box(background: Waves(), width: 100px, height: 100px) }
+>> type.mismatch 2:34 `Waves()`: this is a `View`, and a `Paint` is expected
+>>   note: a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`

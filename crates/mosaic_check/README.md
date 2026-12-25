@@ -24,7 +24,7 @@ Each step needs only what the ones before it have found, and none goes back. `Ch
 | Code | the type and the meaning of every expression, as IR | `body` |
 | Views | which value of a property counts, and what each view updates for | `body/view`, `comps` |
 | Apps | routes, windows, settings, tests, `explore` | `apps`, `body/test`, `body/view/render` |
-| The whole program | effects, services that nobody provides, themes with values that can't be read, code for graphics cards | `comps/rules`, `effects`, `themes`, `shaders`, `kernels` |
+| The whole program | effects, services that nobody provides, computed values that need themselves, themes with values that can't be read, code for graphics cards | `comps/rules`, `effects`, `circles`, `themes`, `shaders`, `kernels` |
 
 ### Which value counts
 
@@ -32,11 +32,11 @@ A property of a view can have a value from its call, from templates, from rules,
 
 ### Refinement types
 
-`int where self >= 0 && self <= 256` is a type of its own. That a value has it is proved from what is known at the place: conditions around it, other types, what a loop counts (`refine`, `body/proof`). What can't be proved is an error that says what is missing.
+`int where self >= 0 && self <= 256` is a type of its own. That a value has it is proved from what is known at the place: conditions around it, other types, what a loop counts (`refine`, `body/proof`). What can't be proved is an error that says what is missing, with an example that was computed (`refine/example`), so that it is always one that really happens.
 
 ### Code that is checked in several ways
 
-The type of an expression can depend on what it is for: in `a ?? b`, `b` can be an optional or not, and `[.up, .down]` has the type of what is looked for in it. `Body::first_right` in `body/attempt.rs` checks an expression in one way after the other until there is no error. What a failed attempt has found is taken back, with its diagnostics, names and facts, and the last way stays with its errors. This only costs something in code with mistakes, and attempts inside of attempts are limited, so that they don't multiply.
+The type of an expression can depend on what it is for: in `a ?? b`, `b` can be an optional or not, and `[.up, .down]` has the type of what is looked for in it. `Body::first_right` in `body/attempt.rs` checks an expression in one way after the other until there is no error. What a failed attempt has found is taken back, with its diagnostics, names and facts, and the last way stays with its errors. This only costs something in code with mistakes. Attempts inside of attempts could multiply, so altogether at most 64 times as much code is checked again as the outermost expression has.
 
 ## Speed
 
@@ -62,12 +62,14 @@ Things that follow from an error elsewhere are left out in `finish.rs`: a name i
 
 | Test | What it does |
 |---|---|
-| `golden` | the programs in `tests/cases`, with exactly the diagnostics that stand there. Every fix is applied, and has to help. Programs without errors go through all steps of the IR |
+| `golden` | the programs in `tests/cases`, with exactly the diagnostics that stand there. Every fix is applied, and has to help. Programs without errors go through all steps of the IR. `habits.txt` and `habits_in_tests.txt` have what people write who know other languages and frameworks |
 | `lowered` | what becomes of components, as text |
 | `spec` | every example and every error rule of the specification |
 | `examples`, `documents` | everything in `examples`, the guide, the skills and what `mosaic new` starts with: nothing is said about it |
 | `precedence` | which value counts, against the algorithm of the specification |
 | `random` | programs that were changed at random: no panic, places that exist, fixes that don't break anything |
+| `random_packages` | the same for packages that use each other |
+| `large` | deep nesting, long chains, big literals and many components end in time and without a full stack |
 | `index…`, `look` | what tools ask |
 | `library`, `themes` | the library in `std` by itself, and its colors for every hue |
 
@@ -75,4 +77,5 @@ Things that follow from an error elsewhere are left out in `finish.rs`: a name i
 UPDATE=1 cargo test -p mosaic_check --test golden          # writes what was found; look at the changes
 CASES=themes,style cargo test -p mosaic_check --test golden
 ROUNDS=100000 SEED=7 cargo test -p mosaic_check --test random
+LAST=folder cargo test -p mosaic_check --test random       # keeps what each thread is at, for a program that never ends
 ```

@@ -172,8 +172,10 @@ right and that somebody can decide in a minute.
   `memoize(load)` or `customRandom(alphabet, size, random)` is not. The name, the result and the class say whether a function is kept.
 - **A function in an object of options** becomes a parameter next to it, because a struct can't hold one: `on_click: (() -> void)? = none`. If there are
   more than eight, those that nobody has to give are left out.
-- **A function that is given** is a handle with a function that calls it, because the checker refuses functions as results. All that take and give the
-  same share one: `type FloatToString = "Function"` and `float_to_string_call(it, value)`. See question 3 of the report.
+- **A function that is given** is a value like others if it has no result, such as `watch(run) -> () -> void`, or if somebody says `--pure` for what
+  gives it: `interpolateRgb("red", "blue")(0.5)`. Others are a handle with a function that calls it, because calling a function value with a result
+  never counts as an effect in Mosaic, and this tool promises nothing. All that take and give the same share one: `type FloatToString = "Function"`
+  and `float_to_string_call(it, value)`.
 - **Events have a function each** if the declarations have their names: `map.on("click", …)` is `map_on_click(map, listener)`. `once` and `off` are left
   out: a function of Mosaic is another one for JavaScript each time, so nothing could be taken away.
 
@@ -231,8 +233,8 @@ right and that somebody can decide in a minute.
 - **`pure` is a promise, and this tool makes none of its own.** With it, calls are moved, repeated and dropped. The one exception is
   `__attribute__((const))`, which is the same promise by the library itself. `--pure crc32` is the person's. Without it, everything works, only
   slower and not in `derived`.
-- **A callback with a result has to be pure** (`effect.hidden`), so `sumBy(values, it => float.parse(js_json(it) ?? "") ?? 0.0)` is refused as it is.
-  `js_json` and what reads a handle aren't pure, because JavaScript can change every object. If nobody changes these, `--pure js_json` says so.
+- **A callback with a result may ask foreign functions**, as in `sumBy(values, it => float.parse(js_json(it) ?? "") ?? 0.0)`, and do nothing else. Only
+  if `sumBy` is `pure` itself has the whole call the effects of its callback.
 
 ### Doubts
 

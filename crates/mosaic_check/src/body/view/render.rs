@@ -96,11 +96,11 @@ impl<'a> Body<'_, 'a> {
         let Some(part) = part else {
             return false;
         };
-        let marks = self.c.diagnostics.len();
+        let mark = self.mark();
         let target = self.target_of(&call.callee);
         let is_view = matches!(target, Some(Target::Other(id)) if self.c.others[id].is_view());
         if !is_view {
-            self.c.diagnostics.truncate(marks);
+            self.undo(mark, call.callee.span, &[]);
             return false;
         }
         let shown = self.shorten(call.callee.span);

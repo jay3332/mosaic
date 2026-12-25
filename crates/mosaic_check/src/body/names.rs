@@ -679,6 +679,16 @@ impl<'a> Body<'_, 'a> {
             );
             return;
         }
+        // A name in `needs` or `consume` that doesn't exist was meant to be this one.
+        let in_needs = self.needs.iter().any(|n| n.what == Needed::Error);
+        let in_comp = self.comp().is_some_and(|comp| {
+            let mut consumed = self.c.comps[comp].consumed.iter();
+            consumed.any(|c| c.what == Needed::Error)
+        });
+        if in_needs || in_comp {
+            self.needs_wrong = true;
+            return;
+        }
         let mut diagnostic = Diagnostic::error(
             "context.not_consumed",
             name.span,
@@ -788,7 +798,7 @@ impl<'a> Body<'_, 'a> {
             self.c.fix_again(name);
             return;
         }
-        if self.report_meant(name) || self.report_setter(name) {
+        if self.report_meant(name) || self.report_setter(name) || self.report_let_of_view(name) {
             return;
         }
         if FACTS.iter().any(|f| name.name == **f) {

@@ -122,7 +122,7 @@ impl<'a> Browser<'a> {
             "childNodes" => nodes(dom.children(id).to_vec()),
             "children" => nodes(elements().collect()),
             "firstElementChild" => self.node_or_null(elements().next()),
-            "lastElementChild" => self.node_or_null(elements().last()),
+            "lastElementChild" => self.node_or_null(elements().next_back()),
             "childElementCount" => V::int(elements().count()),
             "isConnected" => V::Bool(self.is_in_page(id)),
             "nodeType" => V::Num(match dom.what(id) {
@@ -288,7 +288,8 @@ impl<'a> Browser<'a> {
                     return asks("HTML that isn't written as this compiler does");
                 }
                 // The program makes it again.
-                for child in dom.children(id)[before..].to_vec() {
+                let added = dom.children(id)[before..].to_vec();
+                for child in added {
                     dom.leave_out(child);
                 }
                 V::Undefined
@@ -585,10 +586,11 @@ impl<'a> Browser<'a> {
                 self.node_or_null(dom.inside(self.root).into_iter().find(has_it))
             }
             ("document", _) => return asks(format!("`document.{name}`")),
-            ("TextEncoder", "encode") => {
-                let bytes = self.text(&first)?;
-                V::list(bytes.bytes().map(|byte| V::Num(f64::from(byte))).collect())
+            ("TextEncoder" | "TextDecoder" | "Intl.Segmenter", _) => {
+                return self.tool_of_text(global, &first);
             }
+            // It says only whether the runtime has to help, which changes no nodes.
+            ("CSS", "supports") => V::Bool(true),
             _ => return self.standard(global, name, &args),
         })
     }
@@ -637,7 +639,9 @@ impl<'a> Browser<'a> {
                 return Ok(V::object(Kind::Watcher));
             }
             "Array" => return self.convert("Array", &args),
-            "TextEncoder" => return Ok(V::object(Kind::Global(name))),
+            "TextEncoder" | "TextDecoder" | "Intl.Segmenter" => {
+                return Ok(V::object(Kind::Global(name)));
+            }
             "Uint8Array" if matches!(args.first().and_then(V::kind), Some(Kind::List(_))) => {
                 return self.items(&args[0]).map(V::list);
             }
@@ -691,6 +695,7 @@ const KNOWN: &[&str] = &[
     "location",
     "history",
     "console",
+    "CSS",
     "Math",
     "Object",
     "Array",

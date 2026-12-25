@@ -194,6 +194,7 @@ pub(super) fn to_scene(
                     1 => FillRule::EvenOdd,
                     _ => FillRule::NonZero,
                 },
+                mirrored: parts[5].as_bool(),
             }))
         }
         // No view has it yet.

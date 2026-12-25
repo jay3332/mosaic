@@ -506,6 +506,14 @@ enum Step2 {
   computed before: int = next - 1
 }
 struct Pair2<T> { a: T; computed b: T = c; computed c: T = b }
+>> computed.cycle 3:25 `height`: `width` needs its own value
+>>   note: `width` uses `height`, which uses `double`, which uses `width`
+>> computed.cycle 5:24 `area`: `area` needs its own value
+>> computed.cycle 7:40 `x => x + all.count`: `all` needs its own value
+>> computed.cycle 20:67 `before`: `next` needs its own value
+>>   note: `next` uses `before`, which uses `next`
+>> computed.cycle 23:41 `c`: `b` needs its own value
+>>   note: `b` uses `c`, which uses `b`
 
 ## a list that is written in front of a dot
 func at_once(bytes: Bytes) -> Bytes = [0].concat(bytes)
@@ -550,6 +558,12 @@ export component Page {
     Table(label: "Toys", rows: toys, key: p => p.name, columns: [TableColumn("Name", text: p => p.name)].filter(_ => true))
   }
 }
+>> export.private_type 4:23 `Pet`: this is exported, but the type `Pet` in it isn't, so others couldn't name it
+>>   1:8 `Pet`: `Pet` is declared here
+>>   fix (likely): export `Pet` too: 1:1 `` -> `export `
+>> export.private_type 5:23 `Toy`: this is exported, but the type `Toy` in it isn't, so others couldn't name it
+>>   2:8 `Toy`: `Toy` is declared here
+>>   fix (likely): export `Toy` too: 2:1 `` -> `export `
 >> type.unknown 6:16 `p`: nothing here says which type `p` has
 >>   note: `Pet` has everything that is read from it here
 >>   fix (likely): write `(p: Pet)`: 6:16 `p` -> `(p: Pet)`
@@ -607,3 +621,34 @@ func g(b: Block) -> bool = b is .heading("a")
 >>   5:22 `int`: declared here
 >> match.payload 8:33 `.heading("a")`: the case `heading` has 2 parts, and this pattern is for 1
 >>   fix (likely): use `_` for the parts that don't matter: 8:45 `` -> `, _`
+
+## a type that does not fit the value, and uses that are right
+struct Note { text: string, weight: float = "heavy" }
+const limit: string = 10
+func title(done: bool) -> int {
+  if done { return "Done" }
+  return "Open"
+}
+component Timer {
+  property step: bool = 1
+  state left: float = 25min
+  computed shown: List<int> = ["a", "b"]
+  watch left { left = left - 1s }
+  Column {
+    Text(left.clock_text())
+    Text(title(left <= 0ms))
+    Text(shown.join(", "))
+    if limit > 3 { Timer(step: 2) }
+  }
+}
+func weigh(note: Note) -> float {
+  let factor: string = 1.5
+  return note.weight + factor
+}
+
+## a wrong value that nothing else follows from
+component Timer {
+  state left: Duration = "25min"
+  computed twice: Duration = left * 2.0
+  Text(if left > 3 { left } else { twice.clock_text() })
+}

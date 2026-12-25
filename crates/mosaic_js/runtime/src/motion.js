@@ -281,7 +281,7 @@ export const motionsOf = (given, usual, wait = 0) => {
 /** Turns a `Transition` that the program computed into the form above. `usual` is the theme's motion. A view with one has its opacity as `--fade`. */
 export const transitionOf = (t, usual) => {
   return {
-    _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(${t.$rotate}deg)` },
+    _look: { ...t.$opacity !== 1 && { opacity: t.$opacity && `calc(var(--fade,1)*${t.$opacity})` }, transform: `translate(calc(${t.$offset_x}px*var(--dir,1)),${t.$offset_y}px) scale(${t.$scale}) rotate(calc(var(--flip,1)*${t.$rotate}deg))` },
     _motion: motionsOf(t.$motion, usual, t.$delay),
     _collapse: t.$collapse,
     _alone: !t.$with_parent,                                    //?DEEP

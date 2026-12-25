@@ -8,8 +8,9 @@
 export component Tooltip {
   /// A few words. Say the same with a `label`, because screen readers don't get this.
   property text: Words
-  /// A shortcut for the same thing, such as "⌘C".
-  property keys: string = ""
+  /// A shortcut for the same thing, such as `Shortcut("c")`.
+  property keys: Shortcut? = none
+  consume system
   Layer(
     anchor: .above_center,
     hover_only: true,
@@ -31,8 +32,10 @@ export component Tooltip {
       text_align: .start,
       shadow: shadow.md,
     ) {
-      Text(text)
-      if keys != "" { Text(keys, color: color.surface.faded(70%)) }
+      Text(text, max_lines: 8, overflow: .ellipsis)
+      if let shown = keys {
+        Text(shown.label(), overflow: .ellipsis, color: color.surface.faded(70%))
+      }
     }
   }
 }
@@ -254,8 +257,10 @@ export component MenuItem {
   property text: Words
   /// Before the words.
   property icon: IconData? = none
-  /// Its shortcut, such as "⌘C". Handling the shortcut is up to the app.
-  property keys: string = ""
+  /// Its shortcut, such as `Shortcut("c")`. Handling the shortcut is up to the app.
+  property keys: Shortcut? = none
+  /// A few more words at the end, such as how many there are. They stand in front of the shortcut.
+  property detail: Words = ""
   /// Destroys something.
   property danger: bool = false
   /// For what can be switched on and off, or is one of several to choose from. `none` for everything else.
@@ -264,7 +269,7 @@ export component MenuItem {
   property disabled: bool = false
   /// It was chosen. The menu gets `close` before.
   event click()
-  consume menu, focus
+  consume menu, focus, system
   Row(
     id: "entry",
     role: .menu_item,
@@ -315,8 +320,11 @@ export component MenuItem {
     }
     Text(text, overflow: .ellipsis)
     Spacer()
-    if keys != "" {
-      Text(keys, pad_start: space.sm, font: font.caption, color: color.text_muted, hidden: true)
+    if detail != "" {
+      Text(detail, pad_start: space.sm, font: font.caption, color: color.text_muted)
+    }
+    if let shown = keys {
+      Text(shown.label(), pad_start: space.sm, font: font.caption, color: color.text_muted, hidden: true)
     }
     if menu.has_checks {
       Box(size: control.icon) {

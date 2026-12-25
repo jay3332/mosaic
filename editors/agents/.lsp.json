@@ -1,0 +1,7 @@
+{
+  "mosaic": {
+    "command": "mosaic",
+    "args": ["lsp"],
+    "extensionToLanguage": { ".mos": "mosaic" }
+  }
+}

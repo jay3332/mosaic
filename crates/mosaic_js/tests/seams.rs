@@ -3,7 +3,13 @@
 
 mod common;
 
+use std::any::Any;
+use std::rc::Rc;
+
+use common::app::{build, run_tests};
 use mosaic_check::Project;
+use mosaic_interp::Runtime;
+use mosaic_interp::platform::Memory;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_js::{Entry, Options, generate};
@@ -98,8 +104,13 @@ component Main {
   Column(height: 300px, width: 200px) {
     Field(autofocus: true)
     Button(inert: true, id: "asleep", on click => used += 1) { "used $used" }
-    Column(focusable: true, id: "around", fill: 1, on key(e) if e.key == .end => used += 10) {
-      Scroll(id: "list", fill: 1) {
+    Column(focusable: true, id: "around", fill: true, on key(k) {
+      if k.is(.end) {
+        used += 10
+        return true
+      }
+    }) {
+      Scroll(id: "list", fill: true) {
         for i in 0..100 { Text("$i", height: 20px) }
       }
     }
@@ -165,5 +176,32 @@ fn rules_between_the_parts() {
             }
             common::node(&folder, script, &[name]);
         }
+    }
+}
+
+/// `press` in a `test` block scrolls the same as in the interpreter.
+#[test]
+fn keys_scroll_in_tests() {
+    if !common::has_browser() {
+        return;
+    }
+    for is_dev in [true, false] {
+        let app = build(
+            "crates/mosaic_js/tests/programs/keys.mos",
+            &Entry::Tests,
+            is_dev,
+        );
+        let program = Rc::clone(&app.program);
+        let found = run_tests(&[app]).remove(0).remove(0);
+        assert_eq!(found.error, None, "{}", found.printed);
+        let mut runtime = Runtime::new(program, Box::new(Memory::default()), Default::default());
+        runtime.run_test(0).expect("a test that is right");
+        let platform: &mut dyn Any = runtime.platform();
+        let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
+        let wanted = memory.printed.join("\n");
+        for line in ["first 0 60", "insert", "second 0 400", "wide 260 0"] {
+            assert!(wanted.contains(line), "{line} in\n{wanted}");
+        }
+        assert_eq!(found.printed, wanted, "is_dev: {is_dev}");
     }
 }
