@@ -83,11 +83,9 @@ None. The three from before are answered: small commits in the generators are fi
 
 **Numbers of `PropId`:** `Loop`, `Stagger` and `SharedAt` take the three after `Theme`. `local/library-2-grid` wants the first of them for `Rows`. Whoever lands later moves up.
 
-**The interface for C** changes: `MOS_INTERFACE` is 9 (8 on the shared branch). New: `MOS_MOTION_STEPS`, `mos_motions`, `mos_opt_motions`, `mos_set_motions` and `MOS_PROP_MOTIONS`, and `mos_transition.motion` is a `mos_opt_motions`. For tests: `mos_test_look.motion`, `mos_found_shown`, `mos_test_settle` and `mos_test_clock_made`.
+**The interface for C** changes: `MOS_INTERFACE` is 11 (10 on the shared branch). Whoever comes next takes 12. New: `MOS_MOTION_STEPS`, `mos_motions`, `mos_opt_motions`, `mos_set_motions` and `MOS_PROP_MOTIONS`, and `mos_transition.motion` is a `mos_opt_motions`. For tests: `mos_test_look.motion`, `mos_found_shown`, `mos_test_settle` and `mos_test_clock_made`.
 
 **On the web**, `crates/mosaic_js/src/css/{look,motion,slot}.rs` and `runtime/src/motion.js` changed. `transition` names the properties of each part with its motion, `animation` has keyframes for each part with a motion of its own, and the runtime plays one animation for each. A program without `Motions` gets the same text as before. A computed `Motions` has a custom property for each part.
-
-**Native programs in tests:** all threads of a process built the runtime library into one file with the number of the process, the first took it away, and the others failed with "`build.py` didn't work: No such file or directory". That is most of what `programs` of `mosaic_c` says in Whole. Each thread has its own file now (`whole/library.rs`, a commit of its own).
 
 **A message has changed:** where `animate` gets something else, it says "a `Motions` is expected" and not "a `Motion`" (three lines in `habits.txt`, under "animations").
 

@@ -1,13 +1,16 @@
 //! Services that need no instance: the platform's, such as `http` and `clock`. Their functions are functions of the runtime library or plain
-//! functions around those. They become calls like any other, unless something in the program puts another implementation in their place.
+//! functions around those. They become calls like any other, unless something in the program puts another implementation in their place, or starts
+//! one without waiting for it: that is a task of the service, which needs an instance then.
 //!
 //! And which functions of components need the instance that they are written in.
+
+use std::collections::HashSet;
 
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    BlockId, CompId, CompKind, Component, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot,
-    Program, Provided, ServiceId, Ty, View,
+    BlockId, Cell, CellKind, CompId, CompKind, Component, Expr, ExprKind, FuncBody, FuncId, Place,
+    PlaceRoot, Program, Provided, ServiceId, Ty, View,
 };
 
 /// Which services are only functions. See the [module](self).
@@ -16,6 +19,8 @@ pub struct Services {
     plain: BitSet,
     /// Components that the program makes services of.
     made: BitSet,
+    /// Functions of services that are started somewhere without an `await`.
+    loose: HashSet<(ServiceId, u32)>,
     /// Functions that need their instance.
     instance: BitSet,
     /// Functions outside of components that look at values of the theme. They get what is around the code that calls them.
@@ -44,6 +49,12 @@ impl Services {
     pub fn of(program: &Program, tests: bool) -> Self {
         let mut found = Made(BitSet::new());
         read::walk_program(&mut found, program);
+        let mut loose = Loose {
+            program,
+            is_awaited: false,
+            found: HashSet::new(),
+        };
+        read::walk_program(&mut loose, program);
         let mut split = Split {
             all: tests,
             some: BitSet::new(),
@@ -61,6 +72,7 @@ impl Services {
         let mut services = Self {
             plain,
             made: found.0,
+            loose: loose.found,
             instance: BitSet::new(),
             themed: BitSet::new(),
             placed: BitSet::new(),
@@ -169,6 +181,9 @@ impl Services {
 
     /// The function behind a function of a service, when it is always the same one and needs no instance.
     pub fn function(&self, program: &Program, service: ServiceId, method: u32) -> Option<FuncId> {
+        if self.loose.contains(&(service, method)) {
+            return None;
+        }
         let default = program.services[service].default?;
         let of = |comp: CompId| {
             program.comps[comp]
@@ -243,7 +258,12 @@ fn starts_tasks(program: &Program, func: FuncId) -> bool {
     impl Visitor for Starts<'_> {
         fn expr(&mut self, e: &Expr) {
             match &e.kind {
-                ExprKind::Await(of) => return read::walk_expr(self, of),
+                ExprKind::Await(of) => {
+                    return match &of.kind {
+                        ExprKind::Tuple(all) => all.iter().for_each(|e| read::walk_expr(self, e)),
+                        _ => read::walk_expr(self, of),
+                    };
+                }
                 ExprKind::Spawn(_) => self.1 = true,
                 ExprKind::Closure(func, _) => self.1 |= starts_tasks(self.0, *func),
                 _ => self.1 |= is_async_call(self.0, e),
@@ -285,6 +305,15 @@ impl Visitor for Scan<'_> {
         self.uses |= is_loose;
         self.needs_user |= is_loose;
         match &e.kind {
+            // `await (a(), b())` waits for all of them.
+            ExprKind::Tuple(all) if is_awaited => {
+                for e in all {
+                    self.is_awaited = true;
+                    self.expr(e);
+                }
+                self.is_awaited = false;
+                return;
+            }
             ExprKind::Token(_) => self.sees_theme = true,
             ExprKind::Cell(_)
             | ExprKind::Emit(..)
@@ -328,6 +357,44 @@ impl Scan<'_> {
     fn call(&mut self, func: FuncId) {
         self.calls.push(func);
         self.uses |= matches!(&self.program.funcs[func].body, FuncBody::Intrinsic(name) if works_on_instance(name.as_str()));
+    }
+}
+
+/// Looks for functions of services that nobody waits for.
+struct Loose<'p> {
+    program: &'p Program,
+    /// The next expression is what an `await` waits for.
+    is_awaited: bool,
+    found: HashSet<(ServiceId, u32)>,
+}
+
+impl Visitor for Loose<'_> {
+    fn expr(&mut self, e: &Expr) {
+        let is_awaited =
+            std::mem::replace(&mut self.is_awaited, matches!(e.kind, ExprKind::Await(_)));
+        match &e.kind {
+            ExprKind::Tuple(all) if is_awaited => {
+                for e in all {
+                    self.is_awaited = true;
+                    self.expr(e);
+                }
+                self.is_awaited = false;
+                return;
+            }
+            ExprKind::CallService(service, method, _)
+                if !is_awaited && is_async_call(self.program, e) =>
+            {
+                self.found.insert((*service, *method));
+            }
+            _ => {}
+        }
+        read::walk_expr(self, e);
+    }
+    /// The instance with an `async computed` waits for its call.
+    fn cell_decl(&mut self, cell: &Cell) {
+        self.is_awaited = matches!(cell.kind, CellKind::Async { .. });
+        read::walk_cell(self, cell);
+        self.is_awaited = false;
     }
 }
 

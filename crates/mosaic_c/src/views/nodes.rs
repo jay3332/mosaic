@@ -87,7 +87,14 @@ pub(super) fn by_pointer(
 
 impl<'c, 'p> super::Views<'c, 'p> {
     /// Sets a slot of a node to a value.
-    fn set_slot(&self, f: &mut Fun<'_, 'p>, node: &str, layer: &str, slot: &Slot<'p>, e: &'p Expr) {
+    pub(super) fn set_slot(
+        &self,
+        f: &mut Fun<'_, 'p>,
+        node: &str,
+        layer: &str,
+        slot: &Slot<'p>,
+        e: &'p Expr,
+    ) {
         let at = |index: u8| format!("MOS_AT_SLOT({layer}, {index})");
         let place = at(slot.index);
         match &e.kind {
@@ -249,6 +256,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             "{to}mos_node_new({parent}, {before}, {}, &{style});",
             kind_name(node.kind)
         ));
+        if self.views.named.node(node, self.root_of(is_root)) {
+            t.line(&format!("mos_node_named({place}, self);"));
+        }
         self.listen(t, &piece.layer, &place);
         if let [Piece::For(each)] = piece.children.as_slice()
             && each.lazy

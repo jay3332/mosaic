@@ -20,6 +20,15 @@ fn makes_a_page() {
     let ran = folder.run(&["build", "-t", "web", "--develop"]);
     assert_eq!(ran.code, Some(0), "{}", ran.err);
     assert!(folder.path().join("dist/web/app.js.map").exists());
+    let map = folder.read("dist/web/app.js.map");
+    assert!(
+        map.contains("\"src/main.mos\""),
+        "{}",
+        &map[..map.len().min(400)]
+    );
+    let place = folder.path().file_name().expect("a name").to_string_lossy();
+    assert!(!map.contains(&*place), "the map says where it was built");
+    assert!(!folder.read("dist/web/app.js").contains(&*place));
 }
 
 #[test]
@@ -54,7 +63,7 @@ fn takes_files_along() {
     assert_eq!(folder.read("dist/web/assets/a b.svg"), picture);
     assert!(
         folder
-            .read("dist/web/ui/twice.js")
+            .read("dist/web/scripts/ui/twice.js")
             .contains("export const twice")
     );
 }
@@ -107,11 +116,14 @@ fn says_what_is_in_the_way() {
     folder.write("src/main.mos", format!("{APP}extern js \"marked\" version \"18\" {{\n  pure func parse(text: string) -> string\n}}\n").replace("\"Hello\"", "Text(parse(\"a\"))"));
     let ran = folder.run(&["build", "-t", "web"]);
     assert!(
-        ran.err.contains("the program uses `marked`"),
+        ran.err.contains("`marked` isn't there"),
         "{}{}",
         ran.out,
         ran.err
     );
+    let ran = folder.run(&["build", "-t", "web", "--base", "shop"]);
+    assert!(ran.err.contains("such as `/shop/`"), "{}", ran.err);
+    assert_eq!(ran.code, Some(2));
 }
 
 /// Compiles the library with windows and text the first time, unless `MOSAIC_LIBRARY` or the cache has it.
@@ -133,7 +145,11 @@ fn makes_programs() {
     let ran = folder.run(&["build", "-t", "terminal"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     let name = format!("small-o{}", std::env::consts::EXE_SUFFIX);
-    assert!(folder.path().join("dist/terminal").join(&name).is_file());
+    let program = fs::read(folder.path().join("dist/terminal").join(&name)).expect("a program");
+    let home = std::env::home_dir().expect("a home").into_os_string();
+    let mut parts = program.windows(home.len());
+    let tells = parts.any(|part| part == home.as_encoded_bytes());
+    assert!(!tells, "the program says who built it");
     assert!(
         folder
             .read("dist/terminal/licenses.txt")
@@ -144,9 +160,19 @@ fn makes_programs() {
             .read("dist/terminal/assets/dot.svg")
             .starts_with("<svg")
     );
-    let ran = folder.run(&["build", "-t", "terminal", "-o", "again", "--json"]);
-    let answer = Json::parse(&ran.out).expect("JSON");
-    assert!(answer.get("built").is_some(), "{}", ran.out);
+    let ran = folder.run(&["build", "-t", "terminal", "-o", "again", "--explain-size"]);
+    // Microsoft's linker has no list of this kind.
+    if !cfg!(target_env = "msvc") {
+        for part in [
+            "What takes the space",
+            "The program",
+            "Hello",
+            "Controls",
+            "mosaic_tui",
+        ] {
+            assert!(ran.out.contains(part), "{part}: {}", ran.out);
+        }
+    }
     let system = std::env::consts::OS;
     let ran = folder.run(&["build", "-t", system]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
@@ -193,4 +219,58 @@ fn says_what_it_leaves_out() {
     let ran = folder.run(&["build"]);
     let message = "programs can't be built for `android` and `ios` here";
     assert!(ran.err.contains(message), "{}", ran.err);
+}
+
+#[test]
+fn says_what_takes_the_space_in_a_page() {
+    let folder = Folder::package(APP);
+    let ran = folder.run(&["build", "-t", "web", "--explain-size", "--json"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let answer = Json::parse(&ran.out).expect("JSON");
+    let Some(Json::Arr(built)) = answer.get("built") else {
+        panic!("{}", ran.out);
+    };
+    let Some(Json::Arr(parts)) = built[0].get("parts") else {
+        panic!("{}", ran.out);
+    };
+    let of = |part: &Json| part.get("size").and_then(Json::as_f64).expect("a size");
+    let sum: f64 = parts.iter().map(of).sum();
+    let script = folder.read("dist/web/app.js");
+    // The map stands behind the script in the measured one.
+    assert!(
+        (sum - script.len() as f64).abs() < 60.0,
+        "{sum}, {}",
+        script.len()
+    );
+}
+
+#[test]
+fn takes_packages_along() {
+    let main = "app Small {\n  window Main { Hello() }\n}\nextern js \"twice\" version \"1\" {\n  pure func twice(text: string) -> string\n}\n\
+                component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\n";
+    let folder = Folder::new(&[
+        ("mosaic.toml", MANIFEST),
+        ("src/main.mos", main),
+        (
+            "node_modules/twice/package.json",
+            "{\"name\":\"twice\",\"version\":\"1.0.0\",\"module\":\"twice.js\"}",
+        ),
+        (
+            "node_modules/twice/twice.js",
+            "export { twice } from './more';\n",
+        ),
+        (
+            "node_modules/twice/more.js",
+            "export const twice = text => text + text;\n",
+        ),
+        ("node_modules/twice/LICENSE", "MIT"),
+    ]);
+    let ran = folder.run(&["build", "-t", "web", "--base", "/shop/", "--explain-size"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("Packages and scripts"), "{}", ran.out);
+    let script = folder.read("dist/web/app.js");
+    assert!(script.contains("\"./packages/twice/twice.js\""), "{script}");
+    let first = folder.read("dist/web/packages/twice/twice.js");
+    assert_eq!(first, "export { twice } from \"./more.js\";\n");
+    assert_eq!(folder.read("dist/web/packages/twice/LICENSE"), "MIT");
 }

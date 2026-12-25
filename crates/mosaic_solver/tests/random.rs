@@ -202,7 +202,11 @@ fn earlier_questions_leave_no_trace() {
                 let goal = style.prop(&mut random, &problem, 1);
                 let goal = names.prop(&mut solver, &goal);
                 let near = solver.prove_near(&goal, 100_000);
+                let beside = solver.prove_beside(&goal, 100_000);
                 let answer = solver.prove(&goal);
+                if beside.is_some() {
+                    assert!(!matches!(answer, Outcome::Sat(_)));
+                }
                 if near.is_some() {
                     near_ones += 1;
                     assert!(!matches!(answer, Outcome::Sat(_)));

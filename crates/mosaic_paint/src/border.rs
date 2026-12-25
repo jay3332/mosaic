@@ -254,7 +254,7 @@ fn even_gap(length: f64, dash: f64, gap: f64, closed: bool) -> Option<f64> {
     let few = ((length + extra) / (dash + gap)).floor();
     let gap_for = |dashes: f64| {
         let gaps = if closed { dashes } else { dashes - 1.0 };
-        (gaps >= 1.0).then(|| (length - dashes * dash) / gaps)
+        (gaps >= 1.0).then_some((length - dashes * dash) / gaps)
     };
     let wide = gap_for(few);
     let narrow = gap_for(few + 1.0).filter(|g| *g > 0.0);

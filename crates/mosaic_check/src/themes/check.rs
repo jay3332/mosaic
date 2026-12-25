@@ -234,10 +234,10 @@ impl Checker<'_> {
             let better_name = self.program.themes[*better].name;
             diagnostic = diagnostic.note(format!("the theme `{better_name}` has a value"));
             if theme.is_implied
-                && let Some(edit) = self.app_theme_edit(&format!("theme = {better_name}"))
+                && let Some(edits) = self.app_theme_edits(*better)
             {
                 let title = format!("use the theme `{better_name}` for the app");
-                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, vec![edit]);
+                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
             } else if !theme.is_implied && !is_own && place != at {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
@@ -251,14 +251,18 @@ impl Checker<'_> {
     }
 
     /// The edit that adds a setting at the start of the `app`.
-    fn app_theme_edit(&self, line: &str) -> Option<Edit> {
+    fn app_theme_edits(&self, theme: ThemeId) -> Option<Vec<Edit>> {
         let app = self.others.iter().find(|other| {
             matches!(other.item.kind, ItemKind::App(_)) && !self.modules[other.module].is_std
         })?;
         let ItemKind::App(ast) = &app.item.kind else {
             return None;
         };
-        self.first_line_edit(ast.name.span, "  ", line)
+        let name = self.program.themes[theme].name;
+        let def = self.others[self.themes.infos[theme].item?].def;
+        let mut edits = self.reach(app.module, name, def)?;
+        edits.push(self.first_line_edit(ast.name.span, "  ", &format!("theme = {name}"))?);
+        Some(edits)
     }
 
     /// The edit that puts a line behind the first `{` after a place.

@@ -3,7 +3,9 @@
 
 func Alpha() -> int = 1
 
-component App { Row(gap: 3px) { "${Alpha()}" } }
+component App {
+  Row(gap: 3px) { "a" }
+}
 
 test "a" { render App() }
 
