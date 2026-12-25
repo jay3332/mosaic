@@ -98,6 +98,16 @@ impl Folder {
         Ok(())
     }
 
+    /// Where it is until it is finished, for those who write into it themselves. They say with [`Self::has`] what they have made.
+    pub fn path(&self) -> &Path {
+        &self.new
+    }
+
+    /// Something is in it now that was made in another way: a file, or a folder that people see as one thing.
+    pub fn has(&mut self, name: &str, size: u64) {
+        self.files.push((name.to_owned(), size));
+    }
+
     /// Writes a file. Its path has `/` between its parts.
     pub fn write(&mut self, path: &str, bytes: &[u8]) -> Result<(), Failure> {
         let place = self.new.join(path);
@@ -113,8 +123,10 @@ impl Folder {
     /// Puts it in its place, and gives the files with their sizes.
     pub fn finish(mut self) -> Result<Vec<(String, u64)>, Failure> {
         let mut list = String::new();
-        for (path, _) in &self.files {
-            list.push_str(path);
+        for path in others(&self.new)? {
+            // With `/` on every system, and what isn't text is no file of a build.
+            let parts = path.iter().map(|part| part.to_string_lossy());
+            list.push_str(&parts.collect::<Vec<_>>().join("/"));
             list.push('\n');
         }
         fs::write(self.new.join(LIST), list).map_err(|e| cannot(&self.place, "written", &e))?;
