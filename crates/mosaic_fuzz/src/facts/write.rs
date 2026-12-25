@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::expr::{Flag, Gives, Route};
 use super::known::{Doubt, Facts, Known};
-use super::places::{Base, Home, Kind, Place, Refined, Var, read};
+use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var, read};
 use super::{Ask, Ways, Written};
 use crate::rng::Rng;
 
@@ -103,6 +103,10 @@ const SHARED: &[(&str, &str)] = &[
     (
         "Stock",
         "struct Stock {\n  left: int\n  rows: List<int>\n  part: float\n  sign: char\n  inner: Inner\n  func size() -> int = left\n}\n",
+    ),
+    (
+        "Safe",
+        "type Digit = int where self in 0..9\ntype Share = float where self in 0.0..1.0\ntype Small = char where self in 'a'..'z'\nstruct Safe { one: Digit, all: List<Share>, map: Map<string, Small> }\n",
     ),
     (
         "Way",
@@ -219,14 +223,15 @@ impl Writer {
         let count = self.rng.range(2, 4) as usize;
         let mut kinds: Vec<Kind> = Vec::new();
         for _ in 0..count {
-            let kind = match self.rng.weighted([5, 2, 1, 5, 4, 2, 1]) {
+            let kind = match self.rng.weighted([5, 2, 1, 5, 4, 2, 1, 2]) {
                 0 => Kind::Int,
                 1 => Kind::Float,
                 2 => Kind::Char,
                 3 => Kind::Stock,
                 4 => Kind::List,
                 5 => Kind::Tuple,
-                _ => Kind::Map,
+                6 => Kind::Map,
+                _ => Kind::Safe,
             };
             kinds.push(kind);
         }
@@ -276,7 +281,11 @@ impl Writer {
             };
             place = place.read_by(|_| text);
         }
-        let ty = Refined::random(&mut self.rng, place.base);
+        let mut ty = Refined::random(&mut self.rng, place.base);
+        // Some value is in both types, if the place has one of its own.
+        while (place.within).is_some_and(|within| !within.iter().any(|n| ty.fits(*n))) {
+            ty = Refined::random(&mut self.rng, place.base);
+        }
         let homes: Vec<Home> = place.vars.iter().map(|var| self.vars[*var].home).collect();
         let is_own = homes.iter().all(|home| *home == self.home) && self.home != Home::Local;
         let has_state = homes.contains(&Home::State);
@@ -324,7 +333,18 @@ impl Writer {
         }
         let (ty, name_of) = (self.type_of(ty), None);
         self.foci.push(Focus { place, ty, name_of });
-        self.facts.push(Known::No);
+        let known = match self.is_certain(self.foci.len() - 1) {
+            true => self.just_known(None),
+            false => Known::No,
+        };
+        self.facts.push(known);
+    }
+
+    /// Whether the place of a value has a type of its own that fits already, so that nothing ends what is known.
+    pub fn is_certain(&self, focus: usize) -> bool {
+        let Focus { place, ty, .. } = &self.foci[focus];
+        let fits = |n: &i64| self.types[*ty].fits(*n);
+        place.within.is_some_and(|within| within.iter().all(fits))
     }
 
     /// All variables that are declared in the same place.
@@ -536,6 +556,14 @@ impl Writer {
                 format!("[{}]", items.join(", "))
             }
             Kind::Tuple => format!("({}, {})", number(rng), of(rng, Base::Float, "50.0")),
+            Kind::Safe => {
+                let [one, all, map] = SAFE.map(|(_, base, [first, last])| {
+                    let ty = types.iter().find(|ty| ty.base == base);
+                    let n = ty.map_or(first, |ty| ty.bad(rng).clamp(first, last));
+                    base.literal(n)
+                });
+                format!("Safe({one}, [{all}], [\"a\": {map}])")
+            }
             Kind::Map if rng.chance(50) => "[:]".to_string(),
             Kind::Map => format!("[\"a\": {}]", number(rng)),
         }

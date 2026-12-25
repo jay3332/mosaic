@@ -3,7 +3,7 @@
 use super::Ways;
 use super::expr::{Gives, Route};
 use super::known::{Doubt, Facts, Known, joined};
-use super::places::{Base, Home, Kind, Place, Refined, Var};
+use super::places::{Base, Home, Kind, Place, Refined, SAFE, Var};
 use super::write::{Focus, Writer};
 
 /// How a block was left: whether its end is never reached, and what is known there.
@@ -145,6 +145,14 @@ impl Writer {
             self.line(&format!("return {value}"));
             return true;
         }
+        if let Some((var, place)) = self.taker(ty)
+            && self.rng.chance(50)
+        {
+            let value = self.ask(focus);
+            self.line(&format!("{place} = {value}"));
+            self.assigned(var);
+            return false;
+        }
         let text = match self.rng.below(11) {
             0 => format!("let _: {name} = {}", self.ask(focus)),
             1 => format!("let _: {name}? = {}", self.ask(focus)),
@@ -173,6 +181,19 @@ impl Writer {
         };
         self.line(&text);
         false
+    }
+
+    /// A variable with a part whose own refinement type takes all values of this one, and that part.
+    fn taker(&self, ty: usize) -> Option<(usize, String)> {
+        let is_safe = |var: &usize| self.vars[*var].kind == Kind::Safe && self.is_changeable(*var);
+        let var = (0..self.vars.len()).find(is_safe)?;
+        let ty = self.types[ty];
+        let takes = |part: &&(&str, Base, [i64; 2])| {
+            let (_, base, [first, last]) = **part;
+            base == ty.base && ty.first >= Some(first) && ty.last.is_some_and(|n| n <= last)
+        };
+        let (part, ..) = SAFE.iter().find(takes)?;
+        (!self.is_hiding()).then(|| (var, format!("{}{part}", self.vars[var].name)))
     }
 
     /// Brings any value between the ends of a type.
@@ -324,7 +345,8 @@ impl Writer {
         let mut good = || {
             // Where the place moves to is in the list then.
             let is_near = place.is_own_index && ty.fits(1) && self.rng.chance(70);
-            ty.value(if is_near { 1 } else { ty.good(&mut self.rng) })
+            let n = if is_near { 1 } else { ty.good(&mut self.rng) };
+            ty.value(place.within.map_or(n, |[first, last]| n.clamp(first, last)))
         };
         let [good, other] = [good(), good()];
         // The two numbers of a component are properties, which end what is known with them when a state changes.
@@ -452,7 +474,10 @@ impl Writer {
     /// Something that a range can end with, often made of what the loop changes.
     fn end(&mut self, may: Option<usize>) -> Place {
         let places = self.foci.iter().map(|focus| &focus.place);
-        let places = places.filter(|place| place.base == Base::Int && place.is_same);
+        // A range that begins with a refinement type also ends with it.
+        let is_end =
+            |place: &&Place| place.base == Base::Int && place.is_same && place.within.is_none();
+        let places = places.filter(is_end);
         let places: Vec<&Place> = places.collect();
         let is_changing = |place: &&&Place| may.is_some_and(|may| place.vars.contains(&may));
         let changing: Vec<&Place> = places.iter().filter(is_changing).copied().collect();
@@ -561,7 +586,7 @@ impl Writer {
         let mut others = self.facts.clone();
         if !place.is_same {
             self.fails(focus);
-        } else if same_expression || conditions {
+        } else if (same_expression || conditions) && !self.is_certain(focus) {
             let ways = Ways {
                 same_expression,
                 conditions,

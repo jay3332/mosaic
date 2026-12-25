@@ -14,6 +14,17 @@ pub(super) enum Base {
     Stock,
 }
 
+impl Base {
+    /// A number as it is written. For a `float` they count halves, and for a `char` they are codes.
+    pub fn literal(self, n: i64) -> String {
+        match self {
+            Self::Float => format!("{:?}", n as f64 / 2.0),
+            Self::Char => format!("{:?}", char::from_u32(n as u32).unwrap_or('?')),
+            _ => n.to_string(),
+        }
+    }
+}
+
 /// A refinement type with a first number, a last one or both. For a `float` they count halves, and for a `char` they are codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Refined {
@@ -78,11 +89,7 @@ impl Refined {
 
     /// One of the numbers that are compared, as it is written.
     pub fn literal(self, n: i64) -> String {
-        match self.base {
-            Base::Float => format!("{:?}", n as f64 / 2.0),
-            Base::Char => format!("{:?}", char::from_u32(n as u32).unwrap_or('?')),
-            _ => n.to_string(),
-        }
+        self.base.literal(n)
     }
 
     /// The declaration.
@@ -149,6 +156,13 @@ impl Refined {
     }
 }
 
+/// The parts of a `Safe`: where each is, what it is, and the first and the last number of its own refinement type.
+pub(super) const SAFE: [(&str, Base, [i64; 2]); 3] = [
+    (".one", Base::Int, [0, 9]),
+    (".all[0]", Base::Float, [0, 2]),
+    (".map[\"a\"]", Base::Char, ['a' as i64, 'z' as i64]),
+];
+
 /// What a variable is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Kind {
@@ -161,6 +175,8 @@ pub(super) enum Kind {
     List,
     Tuple,
     Map,
+    /// A struct with a field, a list and a map of refinement types.
+    Safe,
 }
 
 impl Kind {
@@ -174,6 +190,7 @@ impl Kind {
             Self::List => "xs",
             Self::Tuple => "pair",
             Self::Map => "map",
+            Self::Safe => "safe",
         }
     }
 
@@ -186,6 +203,7 @@ impl Kind {
             Self::List => "List<int>",
             Self::Tuple => "(int, float)",
             Self::Map => "Map<string, int>",
+            Self::Safe => "Safe",
         }
     }
 
@@ -202,6 +220,9 @@ impl Kind {
             Self::List => format!("[{}, {one}, {two}]", rng.pick(&[0, 0, 1, 2])),
             Self::Tuple => format!("({one}, real({two}))"),
             Self::Map => format!("[\"a\": {one}, \"b\": {two}]"),
+            Self::Safe => format!(
+                "Safe(Digit.clamp({one}), [Share.clamp(real({two}))], [\"a\": Small.clamp(letter({one}))])"
+            ),
         }
     }
 
@@ -224,6 +245,7 @@ impl Kind {
             Self::List => &[("", Self::List), ("[0]", Self::Int), ("[1]", Self::Int)],
             Self::Tuple => &[(".0", Self::Int), (".1", Self::Float)],
             Self::Map => &[("", Self::Map)],
+            Self::Safe => &[("", Self::Safe)],
         }
     }
 }
@@ -255,6 +277,8 @@ pub(super) struct Place {
     pub base: Base,
     /// The variables that it reads.
     pub vars: Vec<usize>,
+    /// The first and the last number of its own refinement type, if it has one. Nothing brings it out of that.
+    pub within: Option<[i64; 2]>,
     pub is_target: bool,
     /// Whether an assignment to it can change where it is.
     pub is_own_index: bool,
@@ -271,6 +295,7 @@ impl Place {
             text,
             base,
             vars,
+            within: None,
             is_target: true,
             is_own_index: false,
             is_function_value: false,
@@ -283,6 +308,7 @@ impl Place {
     pub fn read_by(self, write: impl FnOnce(&str) -> String) -> Self {
         Self {
             text: write(&self.text),
+            within: None,
             is_target: false,
             ..self
         }
@@ -314,6 +340,21 @@ pub(super) fn read(rng: &mut Rng, vars: &[Var], var: usize) -> Place {
             is_same: false,
             ..count("")
         },
+        Kind::Safe => {
+            let (part, base, within) = *rng.pick(&SAFE);
+            // An entry of a map may be missing, and the checker doesn't see that it is the same value twice (4.40).
+            let is_entry = base == Base::Char;
+            let text = match is_entry {
+                true => format!("({name}{part} ?? 'c')"),
+                false => format!("{name}{part}"),
+            };
+            Place {
+                within: Some(within),
+                is_target: !is_entry,
+                is_same: !is_entry,
+                ..Place::new(text, base, vec![var])
+            }
+        }
         Kind::Stock => match rng.weighted([8, 3, 3, 2, 3, 2, 2, 2, 3]) {
             0 => place(".left", Base::Int),
             1 => place(".inner.level", Base::Int),

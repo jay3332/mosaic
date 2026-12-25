@@ -68,7 +68,9 @@ impl Writer {
             vars: self.foci[focus].place.vars.clone(),
         };
         for other in 0..self.foci.len() {
-            if other == focus || self.is_name(other, focus) || self.is_name(focus, other) {
+            let is_same =
+                other == focus || self.is_name(other, focus) || self.is_name(focus, other);
+            if is_same && !self.is_certain(other) {
                 self.facts[other] = known.clone();
             }
         }
@@ -140,6 +142,9 @@ impl Writer {
 
     /// Something may have changed a value.
     pub fn doubt(&mut self, focus: usize, mut ways: Ways) {
+        if self.is_certain(focus) {
+            return;
+        }
         ways.function_values |= self.foci[focus].place.is_function_value;
         let mut doubt = match &self.facts[focus] {
             Known::No => return,
