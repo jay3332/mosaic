@@ -1,5 +1,5 @@
 use mosaic_base::json::Json;
-use mosaic_live::{Lost, Moment, Program, Question};
+use mosaic_live::{Lost, Moment, Program, Question, Until, Wait};
 
 use super::super::seen::ALL;
 use super::{Attempt, Steps, Tried};
@@ -48,6 +48,32 @@ fn tried(text: &str, actions: &str) -> Tried {
     assert_eq!(far.json().to_string(), near.json().to_string());
     assert_eq!(far.text(Default::default()), near.text(Default::default()));
     near
+}
+
+/// A program that goes on by itself: half a second passes before each question.
+struct Runs {
+    stage: Stage,
+    /// How often somebody has asked for all views.
+    looks: usize,
+}
+
+impl Program for Runs {
+    fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
+        let wait = Wait {
+            until: Until::Over,
+            within: 500.0,
+        };
+        self.stage.ask(&Question {
+            wait: Some(wait),
+            ..Question::default()
+        })?;
+        self.looks += usize::from(question.look.is_some());
+        let moment = self.stage.ask(question)?;
+        Ok(Moment {
+            is_still: false,
+            ..moment
+        })
+    }
 }
 
 /// The lines about states after one click on "Go".
@@ -193,6 +219,48 @@ fn a_film() {
     // The window is higher than the button, but the pictures aren't.
     let (width, height) = sizes[0];
     assert!(height < width / 2, "{sizes:?}");
+}
+
+/// All views of a large window take the longest, so they are only asked for once more if something can't be done, because it may be
+/// different by now.
+#[test]
+fn a_program_that_goes_on_by_itself() {
+    let text = "\
+component App {
+  consume clock
+  state count = 0
+  state is_late = false
+  Column {
+    Button(\"Add\", on click => count += 1)
+    if is_late { Button(\"Late\", on click => count += 10) }
+  }
+  watch count {
+    if count == 1 {
+      await clock.sleep(1s)
+      is_late = true
+    }
+  }
+}
+";
+    let mut program = Runs {
+        stage: stage(text),
+        looks: 0,
+    };
+    let mut attempt = Attempt::running(&mut program, None).unwrap();
+    let steps = Steps::read("click \"Add\"; click \"Late\"; click \"Later\"").unwrap();
+    attempt.act_all(&steps, true);
+    let tried = attempt.end();
+    let refused = |at: usize| tried.steps[at].refused.as_deref();
+    assert_eq!([refused(0), refused(1)], [None; 2]);
+    assert!(refused(2).is_some_and(|why| why.contains("There is button \"Late\"")));
+    let states = |at: usize| {
+        let states = tried.steps[at].states.iter();
+        states.map(|state| state.name.as_str()).collect::<Vec<_>>()
+    };
+    assert_eq!(states(0), ["App.count"]);
+    // It came by itself after the first click.
+    assert_eq!(states(1), ["App.is_late", "App.count"]);
+    assert_eq!(program.looks, 5);
 }
 
 #[test]

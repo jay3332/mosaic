@@ -167,6 +167,25 @@ fn a_program_is_found_seen_and_used() {
     );
 }
 
+/// Whoever is in another folder than the file sees the way to it, with nothing twice in it.
+#[test]
+fn where_a_file_is_that_runs() {
+    let folder = Folder::new(&[(
+        "parts/one.mos",
+        "app Small { window Main { Text(\"One\") } }\n\ncomponent Other { Text(\"Two\") }\n",
+    )]);
+    let mut program = Running::start(&folder, &["parts/one.mos"]);
+    program.number();
+    let mut other = Running::start(&folder, &["parts/one.mos:Other"]);
+    other.number();
+    let apps = run(&folder, &["apps"]).ended(0);
+    let places: Vec<_> = apps.lines().map(|line| line.rsplit("  ").next()).collect();
+    assert_eq!(places, [Some("parts/one.mos"); 2], "{apps}");
+    drop(other);
+    let tree = run(&folder, &["tree", "parts/one.mos", "--live"]).ended(0);
+    assert!(tree.contains("Text \"One\""), "{tree}");
+}
+
 #[test]
 fn a_change_of_the_files_is_there_for_tools_too() {
     let folder = Folder::package(BOARD);

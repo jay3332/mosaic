@@ -271,7 +271,18 @@ impl<P: Program> Attempt<P> {
     }
 
     fn try_to(&mut self, action: &Action) -> Result<Step, Lost> {
-        let (window, found) = self.find(action)?;
+        let (mut window, mut found) = self.find(action)?;
+        let mut last = None;
+        if !self.seen.moment.is_still
+            && refusal::before(action, &found, &self.seen).is_some()
+        {
+            // That goes by what there was to see a moment ago, and the program goes on by itself.
+            let old = std::mem::take(&mut self.seen);
+            self.look_at(old.moment.window, &Question::default())?;
+            let (other, now) = self.find(action)?;
+            (window, found) = (window.or(other), now);
+            last = Some(old).filter(|old| old.moment.window == self.seen.moment.window);
+        }
         let mut step = Step {
             window,
             ..Step::default()
@@ -294,20 +305,23 @@ impl<P: Program> Attempt<P> {
             }),
             _ => None,
         };
+        // What has happened by itself since the last answer belongs to this one.
+        let since = last.as_ref().unwrap_or(&self.seen).moment.entry;
         let mut now = self.program.ask(&Question {
             window: Some(self.seen.moment.window),
             act: act_of(action, view),
             wait,
             look: Some(self.look.clone()),
             notes: self.with_notes,
-            since: Some(self.seen.moment.entry),
+            since: Some(since),
             ..Question::default()
         })?;
         if let Some(refused) = &now.refused {
             let covered = refusal::covered(refused, view, &self.seen);
             step.refused = Some(covered.unwrap_or_else(|| refused.why.clone()));
         }
-        let before = std::mem::take(&mut self.seen);
+        let seen = std::mem::take(&mut self.seen);
+        let before = last.unwrap_or(seen);
         let notes = Notes::of(&mut now);
         step.states = std::mem::take(&mut now.changed);
         step.sent = std::mem::take(&mut now.sent);
@@ -357,11 +371,9 @@ impl<P: Program> Attempt<P> {
             find: Found::names(action),
             ..Question::default()
         };
-        if !self.seen.moment.is_still {
-            self.look_at(before, &question)?;
-        } else if !question.find.is_empty() {
-            // Everything else is as it was after the last action.
-            self.seen.moment.found = self.program.ask(&question)?.found;
+        if !question.find.is_empty() {
+            let now = self.program.ask(&question)?;
+            (self.seen.moment.found, self.seen.moment.windows) = (now.found, now.windows);
         }
         let open = self.seen.moment.windows.iter().map(|one| one.number);
         let open: Vec<u32> = open.collect();
