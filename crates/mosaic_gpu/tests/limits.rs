@@ -813,6 +813,74 @@ fn nothing_is_left_after_thousands_of_frames() {
     assert!(seen.pipelines <= 5);
 }
 
+/// Lines three texels wide, one across the other, so that half the size looks different.
+fn grid(width: u32, height: u32) -> Image {
+    let texel = |i: u32| {
+        let (x, y) = (i % width, i / width);
+        let color = 0xff00_0000 | (x / 16 % 256) << 16 | (y / 16 % 256) << 8;
+        color | if (x / 3 + y / 3) % 2 == 0 { 255 } else { 0 }
+    };
+    let pixels = (0..width * height).map(texel).collect();
+    Image::new(Pixmap::from_pixels(width, height, pixels).unwrap())
+}
+
+#[test]
+fn pictures_that_are_longer_than_a_texture_stay_sharp() {
+    let Some((gpu, seen)) = checked(1024) else {
+        return;
+    };
+    for (width, height) in [(3000, 90), (200, 5000), (2100, 2300)] {
+        let image = grid(width, height);
+        let (w, h) = (width as f32, height as f32);
+        for at in [0.0, 0.31, 0.5, 0.97] {
+            let (x, y) = ((-at * w).round(), (-at * h).round());
+            let rect = Rect::new(x, y, w, h);
+            same(&gpu, 400, 300, &|p| p.image(&image, rect, 1.0));
+            // Between the texels, enlarged, mirrored and turned.
+            same(&gpu, 400, 300, &|p| {
+                p.image(&image, Rect::new(x + 0.4, y + 0.3, w * 1.3, h * 1.2), 0.7);
+            });
+            same(&gpu, 400, 300, &|p| {
+                p.transform(&Affine::new(-1.0, 0.0, 0.0, 1.0, 300.0, 10.0));
+                p.image(&image, rect, 1.0);
+            });
+            same(&gpu, 400, 300, &|p| {
+                p.transform(&Affine::new(0.8, 0.6, -0.6, 0.8, 200.0, 20.0));
+                p.image(&image, rect, 1.0);
+            });
+            // Its last texels go on beyond its edges.
+            same(&gpu, 400, 300, &|p| {
+                let paint = Paint::Image(ImagePaint {
+                    image: &image,
+                    rect: Rect::new(x - 500.0, y - 450.0, w, h),
+                    opacity: 1.0,
+                });
+                p.fill_rrect(
+                    &RRect::uniform(Rect::new(20.0, 20.0, 300.0, 200.0), 9.0),
+                    &paint,
+                );
+            });
+        }
+    }
+    // Scrolling sends it in parts, now and then, and painting only a few pixels doesn't send others.
+    let image = grid(300, 8000);
+    let place = target(&gpu, 400, 300);
+    let all = IRect::new(0, 0, 400, 300);
+    let (mut most, mut sum) = (0, 0);
+    for i in 0..300 {
+        let few = IRect::new(i % 90, 100, 20, 10);
+        for parts in [all, few] {
+            let stats = paint(&gpu, (place, 400, 300), &mut vec![parts], &mut |p| {
+                p.image(&image, Rect::new(0.0, i as f32 * -20.0, 300.0, 8000.0), 1.0);
+            });
+            (most, sum) = (most.max(stats.bytes), sum + stats.bytes);
+        }
+    }
+    assert!(most < 300 * 1024 * 4 + 5000, "{most}");
+    assert!(sum < 40_000_000, "{sum}");
+    assert!(seen.borrow().bytes() < 100_000_000);
+}
+
 #[test]
 fn a_refused_shader_does_not_take_the_others_with_it() {
     let Some((gpu, seen)) = checked(16384) else {

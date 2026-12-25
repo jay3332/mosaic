@@ -1,6 +1,6 @@
 //! What a frame consists of, before it is known where everything goes.
 
-use mosaic_paint::{Affine, Blend, Coverage, IRect, Image};
+use mosaic_paint::{Affine, Blend, Coverage, Fingerprint, IRect, Image};
 
 use crate::atlas::Atlas;
 use crate::device::{Device, Format, Mix, Texture, TextureInfo};
@@ -398,9 +398,16 @@ pub(crate) struct Pictures {
 const SPARE_PICTURES: usize = 64 << 20;
 
 impl Pictures {
-    /// Finds a picture, or sends it to the device.
-    pub fn get(&mut self, image: &Image, device: &mut dyn Device) -> u32 {
-        let key = image.id();
+    /// Finds a part of a picture, or sends it to the device.
+    pub fn get(&mut self, image: &Image, part: &IRect, device: &mut dyn Device) -> u32 {
+        let all = image.pixmap().bounds();
+        let mut key = image.id();
+        if *part != all {
+            let mut parts = Fingerprint::new(key);
+            parts.add(u64::from(part.left as u32) << 32 | u64::from(part.top as u32));
+            parts.add(u64::from(part.right as u32) << 32 | u64::from(part.bottom as u32));
+            key = parts.value();
+        }
         let found = self.all.iter_mut().enumerate().find_map(|(i, p)| {
             let p = p.as_mut().filter(|p| p.key == key)?;
             p.used = self.now;
@@ -409,10 +416,22 @@ impl Pictures {
         if let Some(i) = found {
             return i as u32;
         }
-        let (width, height) = (image.width(), image.height());
-        let texture = device.texture(&TextureInfo::new(width, height, Format::Rgba8));
-        let pixels = image.pixmap().bytes();
-        device.write_texture(texture, 0, image.pixmap().bounds(), pixels);
+        let (width, height) = (part.width(), part.height());
+        let info = TextureInfo::new(width as u32, height as u32, Format::Rgba8);
+        let texture = device.texture(&info);
+        let area = IRect::new(0, 0, width as i32, height as i32);
+        let row = all.width() * 4;
+        let rows = &image.pixmap().bytes()[part.top as usize * row..][..height * row];
+        let gathered: Vec<u8>;
+        let pixels = if width == all.width() {
+            rows
+        } else {
+            let rows = rows.chunks_exact(row);
+            let cut = rows.map(|r| &r[part.left as usize * 4..][..width * 4]);
+            gathered = cut.collect::<Vec<_>>().concat();
+            &gathered
+        };
+        device.write_texture(texture, 0, area, pixels);
         self.sent += pixels.len();
         let picture = Some(Picture {
             key,
