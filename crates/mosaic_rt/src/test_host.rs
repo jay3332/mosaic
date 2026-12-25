@@ -432,3 +432,17 @@ extern "C" fn fake_total(node: Number) -> u32 {
         .find(|(other, _)| *other == node)
         .map_or(0, |(_, total)| *total)
 }
+
+/// What a program brings along. The unit tests of this crate have none and never begin one, but they have to be linked.
+#[cfg(test)]
+mod without_program {
+    use std::ptr;
+    use std::sync::atomic::{AtomicI64, AtomicPtr};
+
+    use crate::abi::App;
+
+    #[unsafe(no_mangle)]
+    static mos_program: AtomicPtr<App> = AtomicPtr::new(ptr::null_mut());
+    #[unsafe(no_mangle)]
+    static mos_blocks: AtomicI64 = AtomicI64::new(0);
+}

@@ -21,7 +21,11 @@ use mosaic_ir::{
 fn is_left_out(name: &str) -> bool {
     let left_out = [
         "Color.",
+        "oklch",
         "Theme.",
+        "Base.tone",
+        "palette",
+        "string.cells",
         "int.padded",
         "string.pad_",
         "string.repeated",
@@ -250,6 +254,10 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
         let mut wrong: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for (ran, (right, case, name)) in ran.into_iter().zip(&finished) {
             let ran = ran.comparable();
+            // The program has less memory than the interpreter, and an argument can ask for a text of any length.
+            if matches!(&ran.end, End::Stop { code, .. } if code == "program.out_of_memory") {
+                continue;
+            }
             if ran != *right {
                 let FuncBody::Expr(body) = &program.funcs[*case].body else {
                     continue;

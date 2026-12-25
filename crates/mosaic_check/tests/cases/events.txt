@@ -326,6 +326,8 @@ component Page {
 >>   fix (certain): return it: 19:65 `` -> `return `, 19:94 `` -> `return `
 >> function.missing_return 20:12 `key`: this never says whether it has used the key, so the key also goes to the views around
 >>   note: write `return true` where the key is used, and `return false` where it isn't
+>> function.missing_return 21:12 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
 
 ## the arguments of an event
 component Field {
@@ -657,3 +659,10 @@ component Main {
 >>   fix (likely): let it run on its own: 9:13 `` -> `spawn `
 >> warning statement.lost_error 17:24 `store.save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
+
+## a key handler that waits
+
+async func known(key: Key) -> bool needs {} = key.text == "a"
+component Page {
+  Box(on key(k) => await known(k)) { "" }
+}

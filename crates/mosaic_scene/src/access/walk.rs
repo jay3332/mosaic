@@ -72,8 +72,8 @@ impl Known {
         let mut work = vec![ix];
         while let Some(at) = work.pop() {
             let node = &scene.nodes[at];
-            if at != ix && (node.is_layer() || !is_shown(scene, at) || self.fact(scene, at).hidden)
-            {
+            let is_out = node.is_layer() || node.is_inert() || !is_shown(scene, at);
+            if at != ix && (is_out || self.fact(scene, at).hidden) {
                 continue;
             }
             let part = match node.kind {
@@ -178,7 +178,7 @@ pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
             continue;
         }
         let fact = known.fact(scene, ix);
-        if fact.hidden && !is_root {
+        if (fact.hidden || node.is_inert()) && !is_root {
             continue;
         }
         around.live = around.live.max(fact.live);
@@ -237,15 +237,15 @@ pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
             geometry.cut(&mut around.found, ix, When::Now);
         }
         around.is_in_scroll |= node.kind == NodeKind::Scroll;
-        let rows = node.lazy().map(|lazy| lazy.numbers());
-        let mut next = rows.map_or(0, |(first, _)| first);
+        let rows = node.lazy();
+        let mut next = 0;
         let from = work.len();
         for &child in list {
             let row = match &rows {
-                Some((_, count)) => Some((next, *count)),
+                Some(lazy) => lazy.number(next).map(|number| (number, lazy.count())),
                 None => around.row,
             };
-            next += u32::from(!scene.nodes[child].has(Flags::LEAVING));
+            next += usize::from(!scene.nodes[child].has(Flags::LEAVING));
             work.push((child, Around { row, ..around }));
         }
         work[from..].reverse();

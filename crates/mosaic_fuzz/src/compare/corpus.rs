@@ -21,9 +21,9 @@ use std::path::{Path, PathBuf};
 
 use mosaic_base::Severity;
 
-use super::check::{Checker, checked};
-use super::interp::Interpreter;
-use super::{Ending, Finding, Job, Outcome, compare, report, syntax};
+use super::check::checked;
+use super::parts::Parts;
+use super::{Ending, Finding, Job, Outcome, report};
 
 /// A file of the corpus.
 #[derive(Clone, Debug)]
@@ -89,21 +89,13 @@ impl Entry {
         Some(format!("{}\n\n{comments}", source.trim_end()))
     }
 
-    /// What isn't right about it with the parts of this build.
-    pub fn findings(&self) -> Vec<Finding> {
+    /// What isn't right about it with these parts.
+    pub fn findings(&self, parts: &mut Parts) -> Vec<Finding> {
         let mut found: Vec<Finding> = Vec::new();
         match &self.right {
             Right::Runs(right) => {
-                found.extend(syntax::accepts(&self.source).err());
-                match Checker::default().accepts(&[&self.source]).remove(0) {
-                    Ok(accepted) => {
-                        let job = Job::of_file(self.source.clone());
-                        let run = |program| Interpreter::run_program(program, accepted.file, &job);
-                        found.extend(compare(right, "interp", &run(&accepted.program)).err());
-                        found.extend(compare(right, "opt", &run(&accepted.fast)).err());
-                    }
-                    Err(finding) => found.push(finding),
-                }
+                let job = Job::of_file(self.source.clone());
+                found = parts.look_at_file(job, Some(right.clone())).1;
             }
             Right::Says(right) => {
                 let (project, checked) = checked(&self.source);

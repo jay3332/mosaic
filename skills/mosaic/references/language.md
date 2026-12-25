@@ -26,7 +26,7 @@ func demo() -> string {
 | `T?` | `none`, or any `T` |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 
-Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`.
+Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`. Operators also work on `Point` and on `float2`, `float3`, `float4` (`x`, `y`, `z`, `w`): `(a + b) * 0.5`. Your own structs have none; give them functions.
 
 ### Texts for people
 
@@ -118,6 +118,7 @@ func describe(step: Step, track: Track) -> string = match step {
 - Make one with `Track(id: 1, title: "Intro")`, and a changed copy with `track.with(title: "Outro")`.
 - Write `.done` where the type is known, `Step.done` elsewhere. `step is .payment` tests a case, and `if let .payment(card) = step { … }` takes it apart.
 - A line that begins with a dot goes on with the line above. At the end of a block write `return .ball(size)`, or `Shape.ball(size)` where the block is a value.
+- `private` in front of a field or function keeps it to its file: `private uses: int = 0`. If a private field has no default, only that file can make the struct, so give it a `static func new(…)`. `extend Token: Codable { }` there allows JSON for it.
 - `match` must cover every case.
 - `match` on an optional enum uses the plain cases and `none`: `case top => …`, `case none => …`.
 - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.

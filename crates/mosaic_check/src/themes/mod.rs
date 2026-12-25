@@ -13,6 +13,7 @@ mod contrast;
 mod cycle;
 pub(crate) mod list;
 pub(crate) mod literals;
+mod misspelled;
 mod shades;
 mod uses;
 mod values;

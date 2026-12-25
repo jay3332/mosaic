@@ -14,6 +14,7 @@ use std::rc::Rc;
 use mosaic_ir::BinaryOp;
 
 use self::arithmetic::{bytes_op, int_op, overflow};
+pub(crate) use self::parts::to_text;
 use crate::code::{Chunk, Op, Pc, Register, Repr, bits};
 use crate::context::Outside;
 use crate::instance::Scope;
@@ -410,8 +411,8 @@ impl Runtime {
                             v[map as usize] = to;
                         }
                         Op::Concat { d, at, n: count } => {
-                            let text =
-                                check!(parts::concat(&mut v[at as usize..][..count as usize]));
+                            let some = &mut v[at as usize..][..count as usize];
+                            let text = check!(parts::concat(some, &mut self.joined));
                             v[d as usize].put(text);
                         }
                         Op::Field { d, s, i } => {

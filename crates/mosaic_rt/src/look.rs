@@ -1,6 +1,7 @@
 //! Letters and colors: the same functions that the compiler uses for constants.
 
 use mosaic_ir::const_intrinsics as same;
+use mosaic_text::count_cells;
 use mosaic_text::unicode::{Graphemes, Props};
 
 use crate::abi::{List, TextRef};
@@ -36,6 +37,16 @@ pub unsafe extern "C" fn mos_unicode_graphemes(s: TextRef) -> *mut List<TextRef>
     let text = unsafe { borrow(s) };
     let all: Vec<TextRef> = clusters(text).map(give_new).collect();
     give_list(all.into_iter())
+}
+
+/// `text.cells`: how many cells of a terminal it takes.
+///
+/// # Safety
+/// `s` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_unicode_cells(s: TextRef) -> i32 {
+    // SAFETY: the caller promises it.
+    count_cells(unsafe { borrow(s) }) as i32
 }
 
 fn clusters(text: &str) -> impl Iterator<Item = &str> {

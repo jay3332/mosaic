@@ -1,0 +1,66 @@
+# mosaic_check
+
+Reads the syntax trees of a package, finds out what each name and each expression means, says what is wrong, and gives the program in the form that all later steps use ([mosaic_ir](../mosaic_ir)).
+
+```rust
+let project = mosaic_check::load(path).project;
+let checked = mosaic_check::check(&project);
+for diagnostic in &checked.diagnostics {
+    print!("{}", mosaic_base::render::text(project.sources(), diagnostic, false));
+}
+```
+
+`checked.program` is only complete if no diagnostic is an error. `checked.index` says for tools where each thing is declared and used. Editors ask `look`, which checks only the files that are visible, says what can stand at a place, and can be stopped.
+
+## The way of a program
+
+Each step needs only what the ones before it have found, and none goes back. `Checker::run` in `checker.rs` is the list.
+
+| Step | What it knows afterwards | Where |
+|---|---|---|
+| Names | what each module declares, imports and exports | `collect`, `names`, `declarations` |
+| Types | the type of each field, parameter, property and result | `types`, `signatures`, `traits` |
+| Templates and tokens | what a template can set, which groups of tokens there are | `templates`, `tokens`, `themes/uses` |
+| Code | the type and the meaning of every expression, as IR | `body` |
+| Views | which value of a property counts, and what each view updates for | `body/view`, `comps` |
+| Apps | routes, windows, settings, tests, `explore` | `apps`, `body/test`, `body/view/render` |
+| The whole program | effects, services that nobody provides, themes with values that can't be read, code for graphics cards | `comps/rules`, `effects`, `themes`, `shaders`, `kernels` |
+
+### Which value counts
+
+A property of a view can have a value from its call, from templates, from rules, from a theme and from the component itself. The checker decides as much as it can: a `Sheet` (`body/view/sheet.rs`) has at most one value that always holds for each property, and rules that can still win over it. So a running program never looks for templates, and an argument that is always there leaves nothing of what it hides. `tests/precedence.rs` has the algorithm of the specification in its simplest form, and compares both for programs made at random.
+
+### Refinement types
+
+`int where self >= 0 && self <= 256` is a type of its own. That a value has it is proved from what is known at the place: conditions around it, other types, what a loop counts (`refine`, `body/proof`). What can't be proved is an error that says what is missing.
+
+## Diagnostics
+
+A diagnostic is for somebody who doesn't know yet what the rule is.
+
+- One mistake gives one error, at the place that has to change. After an error an expression has the type `Error`, which fits everywhere, so that nothing else is said about it.
+- The message says what is there and what is needed, in words from the program. Notes say why, or what can be done instead.
+- A fix is offered when it is clear what was meant, and it leads to a program without this error. `Certain` is for what `mosaic fix` may do by itself.
+- Names from other languages are known: `hover` in a rule, `useState`, `.flex_start`, `string.length`. See `suggest` and `body/meant.rs`.
+- Every code has an entry in `codes`, with an example that is wrong and one that is right. Both are checked by a test, and `mosaic explain` shows them.
+
+Things that follow from an error elsewhere are left out in `finish.rs`: a name isn't unused if the code that would use it couldn't be read.
+
+## Tests
+
+| Test | What it does |
+|---|---|
+| `golden` | the programs in `tests/cases`, with exactly the diagnostics that stand there. Every fix is applied, and has to help. Programs without errors go through all steps of the IR |
+| `lowered` | what becomes of components, as text |
+| `spec` | every example and every error rule of the specification |
+| `examples`, `documents` | everything in `examples`, the guide, the skills and what `mosaic new` starts with: nothing is said about it |
+| `precedence` | which value counts, against the algorithm of the specification |
+| `random` | programs that were changed at random: no panic, places that exist, fixes that don't break anything |
+| `index…`, `look` | what tools ask |
+| `library`, `themes` | the library in `std` by itself, and its colors for every hue |
+
+```sh
+UPDATE=1 cargo test -p mosaic_check --test golden          # writes what was found; look at the changes
+CASES=themes,style cargo test -p mosaic_check --test golden
+ROUNDS=100000 SEED=7 cargo test -p mosaic_check --test random
+```

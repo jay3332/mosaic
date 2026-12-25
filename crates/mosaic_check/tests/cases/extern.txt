@@ -39,12 +39,12 @@ async func run(statement: Statement) -> bool needs {} = await sqlite3_step(state
 >>   4:8 `Database`: `Database` is declared here
 >>   fix (likely): export `Database` too: 3:1 `` -> `export `
 >> name.unknown 20:12 `error`: there is no name `error` here
->>   note: `.ok(value)` and `.error(reason)` make a `Result`.
+>>   fix (certain): use `.error`: 20:12 `error` -> `.error`
 >> name.duplicate 22:7 `db`: this block already has a `db`
 >>   18:14 `db`: the first one is here
 >>   note: a `var` can get a new value: leave out the `let`
 >> name.unknown 25:10 `ok`: there is no name `ok` here
->>   note: `.ok(value)` and `.error(reason)` make a `Result`.
+>>   fix (certain): use `.ok`: 25:10 `ok` -> `.ok`
 
 ## structs and lists in C
 

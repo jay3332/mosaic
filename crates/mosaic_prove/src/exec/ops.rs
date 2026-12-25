@@ -433,7 +433,9 @@ impl Machine<'_> {
     pub(super) fn append(&mut self, a: &Value, b: &Value) -> Value {
         let (x, y) = (self.settle(a), self.settle(b));
         match (&x, &y) {
-            (Value::Str(x), Value::Str(y)) => Value::Str(Text::joined([x.clone(), y.clone()])),
+            (Value::Str(x), Value::Str(y)) => {
+                Value::Str(self.one_of_few(Text::joined([x.clone(), y.clone()])))
+            }
             (Value::List(List::Known(x)), Value::List(List::Known(y))) => {
                 Value::list(x.iter().chain(y.iter()).cloned().collect())
             }

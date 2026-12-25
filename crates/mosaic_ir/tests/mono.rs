@@ -323,6 +323,33 @@ fn tuples_and_refined_types_can_be_compared() {
         "{text}"
     );
 
+    // A number with a unit is compared as a `float`, for which NaN has a place. `ByteSize` is a whole number.
+    let mut b = Builder::new();
+    let (of, order) = comparable(&mut b);
+    for (name, dim) in [("time", Dim::Duration), ("size", Dim::Bytes)] {
+        let ty = b.ty(Ty::Dim(dim));
+        b.func(name, &[("a", ty)], order, |f| {
+            let kind = ExprKind::CallTrait {
+                of,
+                args: vec![],
+                method: 0,
+                self_ty: ty,
+                type_args: vec![],
+                values: vec![f.param(0), f.param(0)],
+            };
+            make(kind, order)
+        });
+    }
+    let options = MonoOptions {
+        keep_all: true,
+        ..MonoOptions::default()
+    };
+    let p = mono_with(b.finish(), &options).unwrap();
+    assert_valid(&p, Stage::Mono);
+    let text = |name: &str| print::func(&p, find(&p, name)[0]);
+    assert!(text("Duration.compare").contains("compare#"));
+    assert!(text("ByteSize.compare").contains("if self < other"));
+
     // Views can't be compared.
     let mut b = Builder::new();
     let (of, order) = comparable(&mut b);

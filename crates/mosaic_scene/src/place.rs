@@ -5,9 +5,18 @@ use mosaic_paint::{IRect, Rect as PxRect};
 /// Halves, and sums that come out a little below a half, round up.
 const ROUND: f32 = 0.5 + 1.0 / 64.0;
 
+/// In cells, halves round down. They are large there: something in the middle of a few cells is often half a cell away from
+/// them, and terminal programs have it nearer to the start then.
+const ROUND_CELLS: f32 = 0.5 - 1.0 / 64.0;
+
 /// Rounds a position in device pixels to an edge between pixels.
 pub(crate) fn round(v: f32) -> i32 {
     (v + ROUND).floor() as i32
+}
+
+/// Rounds a position in cells to an edge between cells.
+pub(crate) fn round_cells(v: f32) -> i32 {
+    (v + ROUND_CELLS).floor() as i32
 }
 
 /// What positions are rounded to, in device pixels: 1 by 1, or the cells of a terminal.
@@ -42,7 +51,7 @@ impl Grid {
     fn side(v: f32, step: u8) -> i32 {
         match step {
             1 => round(v),
-            step => round(v / f32::from(step)).saturating_mul(i32::from(step)),
+            step => round_cells(v / f32::from(step)).saturating_mul(i32::from(step)),
         }
     }
 }

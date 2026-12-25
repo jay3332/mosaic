@@ -94,6 +94,7 @@ fn what_a_drag_says() {
             delta: Point::default(),
             velocity: Point::default(),
             size: Size::new(100.0, 60.0),
+            claimed: false,
         }
     );
     let sum = all
@@ -102,6 +103,10 @@ fn what_a_drag_says() {
     assert_eq!(sum, (100.0, 20.0));
     let last = all[21];
     assert_eq!(last.phase, DragPhase::Ended);
+    // The first ones could still have been a click.
+    let taken: Vec<bool> = all.iter().map(|d| d.claimed).collect();
+    assert_eq!(taken[..4], [false, true, true, true]);
+    assert!(taken[1..].iter().all(|claimed| *claimed));
     assert_eq!(
         (last.offset, last.delta),
         (Point::new(100.0, 20.0), Point::default())
