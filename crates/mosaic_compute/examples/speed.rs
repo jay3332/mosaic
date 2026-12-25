@@ -450,7 +450,9 @@ fn table(rest: u64) -> Result<(), String> {
 fn pieces() -> Result<(), String> {
     let gpu = Gpu::offscreen()?;
     let works = all();
-    let work = &works[4];
+    let [.., work, same] = &works[..] else {
+        return Err("there is no kernel".into());
+    };
     let words: Rc<[u32]> = (0..12_000_000).collect();
     println!(
         "{:<36} {:>6} {:<22} {:>6} {:>8}  learned, in picoseconds per item: one thread, all threads, the card",
@@ -466,7 +468,10 @@ fn pieces() -> Result<(), String> {
         let mut compute = connect_with(Some(gpu.clone()), has_clock)();
         compute.only(Some(Place::Card));
         for _ in 0..3 {
-            let args = lists(&compute, work, &words);
+            // The clock of the card also goes on while the processor copies a list for it, so that is done before.
+            let args = lists(&compute, same, &words);
+            let there = run(&mut compute, same, args);
+            let args = arguments(work, || there.clone());
             let job = compute.over(&work.kernel, args);
             let mut job = job.map_err(|e| e.to_string())?;
             // Asking a clock waits for the card, so that is for later.
@@ -494,7 +499,7 @@ fn pieces() -> Result<(), String> {
                 }
             }
             let memory = compute.memory();
-            let learned = memory.lines().nth(1).map_or("", |line| &line[17..]);
+            let learned = memory.lines().last().map_or("", |line| line[17..].trim());
             println!(
                 "{how:<36} {:>6} {times:<22} {:>6.1} {all:>8.1}  {learned}",
                 times.len(),
