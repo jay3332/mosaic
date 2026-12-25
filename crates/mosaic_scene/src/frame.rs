@@ -211,6 +211,7 @@ impl Scene {
             }
             motion::start_exits(self);
             self.update_styles();
+            self.sort_layers();
             motion::start_enters(self);
             self.update_paragraphs();
             let laid_out = self.update_layout(host) || unknown;
