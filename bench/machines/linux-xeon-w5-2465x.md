@@ -144,8 +144,53 @@ moves. The card was at 457 MHz in the middle (172 to 2,287) for the small pictur
 
 ## Kernels
 
-`cargo run --release -p mosaic_compute --example speed`: ten runs one after the other. The card was at 675 MHz in the middle (180 to 2,295) and its bus mostly at
-PCIe 1.0.
+`cargo run --release -p mosaic_compute --example speed`: ten runs one after the other. First with a card that was awake all the time (2,272 MHz, PCIe 5.0):
+
+One addition:
+
+| Items | The processor | The card, there and back | Reading a result | The card, if everything stays there |
+| --- | ---: | ---: | ---: | ---: |
+| 100 | 0.0006 (0.0005 to 0.0007) | 0.042 (0.041 to 0.045) | 0.022 (0.022 to 0.023) | 0.018 (0.017 to 0.019) |
+| 1,000 | 0.0017 (0.0012 to 0.0021) | 0.043 (0.042 to 0.048) | 0.023 (0.022 to 0.024) | 0.018 (0.017 to 0.021) |
+| 10,000 | 0.011 (0.0061 to 0.011) | 0.048 (0.044 to 0.054) | 0.027 (0.025 to 0.029) | 0.018 (0.017 to 0.020) |
+| 100,000 | 0.080 (0.075 to 0.097) | 0.10 (0.096 to 0.18) | 0.063 (0.057 to 0.11) | 0.019 (0.018 to 0.023) |
+| 1,000,000 | 1.77 (0.94 to 2.38) | 2.45 (0.98 to 2.87) | 2.08 (0.66 to 2.55) | 0.028 (0.028 to 0.031) |
+| 10,000,000 | 24.0 (22.6 to 28.5) | 59.4 (42.2 to 71.2) | 55.8 (38.6 to 67.1) | 0.14 (0.14 to 0.14) |
+
+The mean of 9 neighbours:
+
+| Items | The processor | The card, there and back | Reading a result | The card, if everything stays there |
+| --- | ---: | ---: | ---: | ---: |
+| 100 | 0.0012 (0.0011 to 0.0017) | 0.047 (0.045 to 0.054) | 0.023 (0.023 to 0.025) | 0.019 (0.018 to 0.024) |
+| 1,000 | 0.0070 (0.0069 to 0.0094) | 0.046 (0.046 to 0.055) | 0.023 (0.023 to 0.026) | 0.019 (0.019 to 0.023) |
+| 10,000 | 0.066 (0.063 to 0.088) | 0.055 (0.052 to 0.072) | 0.029 (0.026 to 0.033) | 0.019 (0.019 to 0.023) |
+| 100,000 | 0.58 (0.47 to 1.04) | 0.18 (0.14 to 0.30) | 0.083 (0.065 to 0.095) | 0.021 (0.020 to 0.026) |
+| 1,000,000 | 3.50 (2.12 to 7.74) | 2.76 (1.24 to 2.94) | 2.18 (0.69 to 2.43) | 0.034 (0.029 to 0.037) |
+| 10,000,000 | 39.3 (34.9 to 53.8) | 58.0 (45.7 to 66.8) | 51.3 (39.0 to 60.0) | 0.15 (0.15 to 0.18) |
+
+A hash with 16 multiplications:
+
+| Items | The processor | The card, there and back | Reading a result | The card, if everything stays there |
+| --- | ---: | ---: | ---: | ---: |
+| 100 | 0.0011 (0.0010 to 0.0013) | 0.042 (0.041 to 0.048) | 0.022 (0.022 to 0.024) | 0.017 (0.017 to 0.021) |
+| 1,000 | 0.0071 (0.0068 to 0.0079) | 0.042 (0.041 to 0.050) | 0.022 (0.022 to 0.025) | 0.018 (0.017 to 0.022) |
+| 10,000 | 0.064 (0.061 to 0.072) | 0.049 (0.046 to 0.060) | 0.027 (0.025 to 0.028) | 0.018 (0.016 to 0.022) |
+| 100,000 | 1.40 (0.48 to 2.84) | 0.19 (0.13 to 0.27) | 0.087 (0.062 to 0.097) | 0.020 (0.020 to 0.027) |
+| 1,000,000 | 2.00 (1.70 to 3.69) | 1.50 (1.01 to 3.02) | 0.92 (0.66 to 2.60) | 0.030 (0.028 to 0.038) |
+| 10,000,000 | 35.1 (32.6 to 52.7) | 57.9 (45.9 to 70.2) | 54.3 (41.8 to 65.9) | 0.14 (0.14 to 0.16) |
+
+1,000 rounds of a loop:
+
+| Items | The processor | The card, there and back | Reading a result | The card, if everything stays there |
+| --- | ---: | ---: | ---: | ---: |
+| 100 | 0.017 (0.017 to 0.019) | 0.043 (0.043 to 0.049) | 0.022 (0.020 to 0.024) | 0.019 (0.019 to 0.023) |
+| 1,000 | 0.17 (0.17 to 0.17) | 0.043 (0.043 to 0.050) | 0.022 (0.022 to 0.026) | 0.020 (0.019 to 0.023) |
+| 10,000 | 0.48 (0.45 to 0.54) | 0.082 (0.063 to 0.14) | 0.031 (0.029 to 0.038) | 0.020 (0.019 to 0.025) |
+| 100,000 | 3.30 (2.64 to 4.35) | 0.15 (0.12 to 0.18) | 0.074 (0.061 to 0.091) | 0.026 (0.024 to 0.029) |
+| 1,000,000 | 29.5 (27.1 to 33.6) | 1.34 (1.04 to 3.35) | 0.73 (0.62 to 2.77) | 0.058 (0.058 to 0.062) |
+| 10,000,000 | 342 (311 to 383) | 59.8 (47.8 to 61.1) | 55.7 (43.7 to 57.2) | 0.43 (0.43 to 0.43) |
+
+The same with a card that slept most of the time (675 MHz in the middle, 180 to 2,295, mostly PCIe 1.0):
 
 One addition:
 
@@ -237,3 +282,16 @@ A hash with 16 multiplications:
 | 100,000 | 4.93 (2.90 to 8.44) | 0.51 (0.38 to 0.85) | 0.16 (0.10 to 0.22) | 0.25 (0.20 to 0.60) |
 | 1,000,000 | 42.3 (29.5 to 58.0) | 2.19 (1.38 to 3.98) | 1.21 (0.67 to 1.77) | 0.28 (0.24 to 0.56) |
 | 10,000,000 | 474 (340 to 663) | 70.2 (53.8 to 74.1) | 57.9 (49.0 to 65.3) | 0.93 (0.80 to 1.33) |
+
+The first time that a program uses a kernel on the card (`speed start`):
+
+| Kernel | The driver has kept | Connecting | The first run | The second run |
+| --- | --- | ---: | ---: | ---: |
+| One addition | nothing | 344 (298 to 367) | 10.4 (6.71 to 15.8) | 0.055 (0.053 to 0.061) |
+| One addition | the shaders | 114 (73.4 to 140) | 3.07 (1.76 to 12.4) | 0.061 (0.056 to 0.067) |
+| The mean of 9 neighbours | nothing | 272 (265 to 284) | 15.4 (15.3 to 15.9) | 0.057 (0.055 to 0.060) |
+| The mean of 9 neighbours | the shaders | 63.8 (58.9 to 71.8) | 2.01 (1.69 to 2.43) | 0.058 (0.056 to 0.068) |
+| A hash with 16 multiplications | nothing | 296 (276 to 321) | 6.67 (6.41 to 7.57) | 0.053 (0.052 to 0.059) |
+| A hash with 16 multiplications | the shaders | 61.6 (58.1 to 65.3) | 1.59 (1.54 to 1.74) | 0.054 (0.052 to 0.064) |
+| 1,000 rounds of a loop | nothing | 299 (267 to 359) | 31.2 (30.1 to 34.1) | 0.056 (0.054 to 0.067) |
+| 1,000 rounds of a loop | the shaders | 68.1 (59.8 to 100) | 1.95 (1.57 to 2.24) | 0.063 (0.054 to 0.49) |
