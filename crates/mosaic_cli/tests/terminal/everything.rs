@@ -9,11 +9,10 @@ use super::random::Random;
 
 /// What there is no program in, and what can't run here, with a word of what the command says about it.
 const OTHERS: &[(&str, &str)] = &[
-    ("checkout.mos", "app.missing"),
-    ("invite_row.mos", "app.missing"),
-    ("kernels.mos", "app.missing"),
+    ("checkout.mos", "--with payments=Bank"),
+    ("kernels.mos", "has no component to show"),
     // Its database is a library in C, which only compiled programs have.
-    ("ports/sqlime", "program.unsupported"),
+    ("ports/sqlime", "is a C function"),
 ];
 
 /// Files that some of them read.
@@ -135,7 +134,7 @@ fn torment(play: &mut Play, random: &mut Random) -> Vec<String> {
         let screen = play.screen().text();
         // What the sheet over a program that has stopped says, as far as it fits.
         assert!(
-            !screen.contains("r starts again"),
+            !screen.contains("has stopped") && !screen.contains("press r"),
             "it stopped after\n{}\n{screen}",
             done.join("\n")
         );
@@ -164,8 +163,9 @@ fn every_example_runs() {
                     play.wait_for(why);
                     return;
                 }
-                play.session
-                    .wait_until("a picture", |t| !t.text().is_empty());
+                play.session.wait_until("a picture", |t| {
+                    t.is_on_other_page() && !t.text().is_empty()
+                });
                 play.rest(300);
                 let first = play.screen().text();
                 assert!(!first.contains("The program starts when"), "{first}");

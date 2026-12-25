@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use mosaic_base::source::is_code_at;
 use mosaic_base::{Diagnostic, SourceMap, Span};
-use mosaic_interp::Trap;
+use mosaic_interp::{Code, Trap};
 use mosaic_ir::Program;
 use mosaic_syntax::ast::ItemKind;
 use mosaic_tools::fix::fix;
@@ -19,6 +19,7 @@ use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
 use mosaic_tools::watch::Watcher;
 use mosaic_tools::{Answer, Failure, Workspace};
 
+use crate::preview::PATIENCE;
 use crate::tell;
 use crate::trouble::Trouble;
 
@@ -344,11 +345,15 @@ pub fn title(workspace: &Workspace, subject: &Subject) -> String {
 
 /// Tells why a program stopped, and gives what the window shows of it. `missing` are the services that nothing provides.
 pub fn stop(sources: &SourceMap, trap: &Trap, missing: &[(String, String)]) -> Trouble {
-    let mut found = Diagnostic::error(
-        trap.code().name(),
-        trap.span().unwrap_or_default(),
-        trap.message(),
-    );
+    let message = match trap.code() {
+        // Nobody but the watchdog interrupts a program here.
+        Code::Interrupted => {
+            let time = PATIENCE.as_secs();
+            format!("this was still running after {time} seconds, so it was stopped")
+        }
+        _ => trap.message().to_owned(),
+    };
+    let mut found = Diagnostic::error(trap.code().name(), trap.span().unwrap_or_default(), message);
     if let Some([left, right]) = trap.sides() {
         found = found.note(format!("left is {left}, right is {right}"));
     }

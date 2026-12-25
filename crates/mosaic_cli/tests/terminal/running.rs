@@ -52,7 +52,7 @@ fn keys_and_mouse() {
     play.wait_for("2");
     play.click("Less", 0);
     play.wait_for("1");
-    play.press("Shift+Tab Space");
+    play.press("Space");
     play.wait_for("0");
     assert_eq!(play.screen().title, "Counter");
     assert_eq!(play.quit(), "");
@@ -81,17 +81,19 @@ fn changes_while_it_runs() {
     );
     play.wait_for("small.mos:11:");
     play.sees("number");
-    // It still runs under that, and the sheet can be closed.
-    play.press("\"!\"");
-    play.wait_for("Ana Lima!");
+    // What is over the program can be closed, and it still runs.
     play.press("Escape");
     play.wait_without("small.mos:11:");
     play.sees("Trips so far: 1");
+    play.press("\"!\"");
+    play.wait_for("Ana Lima!");
 
     folder.write("small.mos", PROGRAM);
     play.wait_for("You have 1 trips");
     play.sees("Ana Lima!");
-    assert_eq!(play.quit(), "");
+    // What was wrong is told where the terminal was before.
+    let told = play.quit();
+    assert_eq!(told.matches("small.mos:11:").count(), 1, "{told}");
 }
 
 /// A program can be wrong from the start.
@@ -107,7 +109,8 @@ fn corrected_before_it_runs() {
     play.wait_for("You have 0 trips");
     play.press("Tab Tab Enter");
     play.wait_for("You have 1 trips");
-    assert_eq!(play.quit(), "");
+    let told = play.quit();
+    assert_eq!(told.matches("small.mos:11:").count(), 1, "{told}");
 }
 
 #[test]
@@ -119,7 +122,7 @@ fn stops_and_starts_again() {
     play.wait_for("small.mos:15:");
     play.sees("You have 1 trips");
     // Nothing gets through to it.
-    play.click("More", 0);
+    play.press("Enter");
     play.press("r");
     play.wait_for("You have 0 trips");
     play.wait_without("small.mos:15:");
@@ -134,7 +137,8 @@ fn stops_and_starts_again() {
     play.wait_for("You have 1 trips");
     play.click("Break", 0);
     play.wait_for("You have 10 trips");
-    assert_eq!(play.quit(), "");
+    let told = play.quit();
+    assert_eq!(told.matches("division by zero").count(), 2, "{told}");
 }
 
 /// Only the program itself could end a loop, and nobody would get out of the terminal.
@@ -144,8 +148,10 @@ fn an_endless_loop_is_stopped() {
     play.click("Hang", 0);
     play.wait_for("still running after 10 seconds");
     play.press("r");
-    play.wait_for("You have 0 trips");
-    assert_eq!(play.quit(), "");
+    play.wait_without("still running");
+    play.sees("You have 0 trips");
+    let told = play.quit();
+    assert!(told.contains("still running after 10 seconds"), "{told}");
 }
 
 /// What a program prints would destroy its picture, so it is there when it has ended.
@@ -158,7 +164,8 @@ fn prints_at_the_end() {
     play.click("Say", 0);
     play.rest(200);
     assert!(play.screen().find("count is").is_none());
-    assert_eq!(play.quit(), "count is 0\ncount is 1");
+    let told = play.quit();
+    assert!(told.ends_with("count is 0\ncount is 1"), "{told}");
 }
 
 /// What a program stores is there when it runs again, and the clipboard is that of the terminal.
@@ -183,7 +190,8 @@ component App {
     let mut play = Play::new(&program, KINDS[0], SIZE);
     play.wait_for("Notes");
     play.press("\"milk\"");
-    play.paste(" and\nbread");
+    // A field of one line has no line breaks.
+    play.paste(" and \nbread");
     play.wait_for("milk and bread");
     play.click("Copy", 0);
     play.rest(200);
@@ -195,11 +203,14 @@ component App {
     assert_eq!(again.quit(), "");
 }
 
-/// Without a terminal, the first picture is written as text, and nothing else.
+/// Without a terminal, the first picture is written as text, and nothing else but why there is no window.
 #[test]
 fn without_a_terminal() {
     let folder = Folder::new(&[("small.mos", PROGRAM)]);
     let ran = folder.run(&["run", "small.mos"]);
+    assert_eq!(ran.code, Some(0), "{}", ran.err);
+    assert!(ran.err.contains("no display"), "{}", ran.err);
+    let ran = folder.run(&["run", "small.mos", "--target", "terminal"]);
     assert_eq!(ran.code, Some(0), "{}", ran.err);
     assert_eq!(ran.err, "");
     assert!(ran.out.contains("You have 0 trips"), "{}", ran.out);

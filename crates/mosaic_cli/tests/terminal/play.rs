@@ -250,7 +250,11 @@ impl Play {
         let screen = self.screen();
         assert!(!screen.is_on_other_page(), "{text}");
         assert_eq!(screen.title, "sh", "{text}");
-        (text, self.data)
+        // What was in the terminal before the program.
+        let text = text
+            .strip_prefix("$ ls\na  b  c\n$ program")
+            .unwrap_or(&text);
+        (text.trim_start_matches('\n').to_owned(), self.data)
     }
 }
 

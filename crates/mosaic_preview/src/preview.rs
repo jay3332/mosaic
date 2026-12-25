@@ -1,7 +1,7 @@
 //! A running program that is replaced when it is saved, without anything of the window around it.
 
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_abi::Cursor;
 use mosaic_base::json::Json;
@@ -69,6 +69,8 @@ pub struct Preview {
     is_clear: bool,
     /// When the scene wants its next frame.
     next: Option<f64>,
+    /// How the clocks here differ from UTC, now and in half a year, and when to look again.
+    offsets: Option<([f64; 2], f64)>,
     /// The pointer and the field that has the focus, as the window was told last.
     cursor: Cursor,
     field: Option<TextInputState>,
@@ -122,6 +124,7 @@ impl Preview {
             has_more: false,
             is_clear: false,
             next: None,
+            offsets: None,
             cursor: Cursor::Auto,
             field: None,
         };
@@ -291,7 +294,25 @@ impl Preview {
     pub fn pass(&mut self, now: f64) {
         let now = now - self.start;
         self.run(|session| session.runtime().wake(now));
+        self.follow_clocks(now);
         self.settle();
+    }
+
+    /// Tells the program when the computer has got to another time zone. Nothing says so by itself, so it is looked for once a second, but only
+    /// when something else happens too.
+    fn follow_clocks(&mut self, now: f64) {
+        const HALF_A_YEAR: f64 = 182.0 * 86_400_000.0;
+        if self.offsets.is_some_and(|(_, next)| now < next) {
+            return;
+        }
+        let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
+        let at = since_1970.unwrap_or_default().as_secs_f64() * 1000.0;
+        // Both, because two places can have the same time in one half of the year only.
+        let offsets = [at, at + HALF_A_YEAR].map(mosaic_tui::utc_offset);
+        let before = self.offsets.replace((offsets, now + 1000.0));
+        if before.is_some_and(|(before, _)| before != offsets) {
+            self.run(Session::travelled);
+        }
     }
 
     /// Gives the program what is there already, tells what it has printed, and says why it has stopped, if it has.
