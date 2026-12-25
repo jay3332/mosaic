@@ -9,10 +9,13 @@ mod depend;
 mod edit;
 mod find;
 mod languages;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 mod live;
 mod lsp;
 mod prove;
 mod render;
+mod running;
 mod seeing;
 mod shells;
 mod tests;

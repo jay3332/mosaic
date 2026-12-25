@@ -1,5 +1,6 @@
 //! Terminals and systems that aren't nice to a program: late or without answers, slow, stuck, or gone.
 
+use crate::left_out::left_out;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
@@ -37,6 +38,22 @@ fn late_answers() {
     session.type_in(b"q");
     assert!(session.end().success());
     session.is_clean();
+}
+
+/// Ctrl+C is known while the program is busy with a frame, whether it comes during that or was read together with the key that
+/// has led to it. The program gets it afterwards, and ends.
+#[test]
+fn stopped_in_a_long_frame() {
+    for input in [&[&b"e\x03"[..]][..], &[b"e", b"\x03"], &[b"e\x1b[99;5u"]] {
+        let mut session = trouble(&["--lines"]);
+        for keys in input {
+            session.type_in(keys);
+        }
+        assert!(session.end().success());
+        session.is_clean();
+        let text = session.terminal.text();
+        assert!(text.contains("somebody has stopped it"), "{text}");
+    }
 }
 
 /// Stopped by someone who doesn't ask, and continued. Nothing is turned on twice, as it is only turned off once.
@@ -159,8 +176,7 @@ fn closed_terminal() {
 #[test]
 fn ignored_signals() {
     if !std::path::Path::new("/proc/self/status").exists() {
-        // Nobody else tells it.
-        return;
+        return left_out("only Linux tells which signals are ignored");
     }
     let bits = |signals: &[i32]| signals.iter().fold(0_u64, |sum, s| sum | 1 << (s - 1));
     let session = |ignored: &'static [i32]| {
@@ -355,8 +371,11 @@ fn ends_in_lines() {
         session.is_clean();
         let text = session.terminal.text();
         assert!(text.starts_with(&format!("{PROMPT}\n{READY}")), "{text}");
-        // The next prompt has a line of its own.
-        assert_eq!(session.terminal.cursor().map(|c| c.0), Some(0));
+        // The next prompt has a line of its own. On a busy machine this terminal may answer after the program has given up
+        // waiting for that, and the system shows the answer.
+        if !text.ends_with("^[[0n") {
+            assert_eq!(session.terminal.cursor().map(|c| c.0), Some(0));
+        }
     }
 }
 

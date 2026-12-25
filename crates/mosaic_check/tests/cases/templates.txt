@@ -183,6 +183,13 @@ template Calm for Button {
 >> template.property 6:7 `theme`: a template can't set the theme, which decides what tokens and templates mean
 >>   note: give the view an argument `theme: …` where the template is used
 
+## the direction in a template
+template Quoted for View {
+  set direction = .right_to_left
+}
+>> template.property 2:7 `direction`: a template can't set the direction, which all code in the view reads
+>>   note: give the view an argument `direction: …` where the template is used
+
 ## a value that doesn't fit
 template Calm for Button {
   set opacity = "half"

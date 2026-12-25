@@ -33,7 +33,8 @@ pub(crate) struct Used {
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
 /// the code that the program uses is checked.
 ///
-/// The library has no mistakes, so the diagnostics are the same. In the program, functions, constants and components of the
+/// The library has no mistakes, so the diagnostics are the same, except that a translation of a text that only the rest of the
+/// library has is of no use here (`language.unused`). In the program, functions, constants and components of the
 /// library that nothing uses have no code, and the index has no references from there. So this is for telling what is wrong.
 /// To run the program, take [`check_for`].
 ///
