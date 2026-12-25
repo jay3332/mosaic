@@ -1,7 +1,7 @@
 # The first steps of web sites made of files
 
 Status: working
-Updated: 2026-12-25 11:45 UTC
+Updated: 2026-12-25 12:39 UTC
 Paths: `std/core/services.mos` for the router; `std/ui/{markdown*,code}.mos`; `page(…)` in `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `editors/`
 
 On [the sixth machine](machine-6.md). These are steps 3, 4 and 7 of [the design](../../design/websites.md#21-in-which-order). Steps 1 and 6 come on a branch of their own.
