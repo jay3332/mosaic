@@ -247,6 +247,9 @@ component A {
 >>   fix (certain): use `hovered`: 6:10 `hover` -> `hovered`
 >> style.condition 7:10 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
 >>   fix (certain): write `hovered`: 7:10 `hovered == true` -> `hovered`
+>> warning style.overridden 7:32 `opacity`: this never has an effect: `opacity` is always set again
+>>   11:24 `opacity`: this holds whenever the other one does, and wins
+>>   note: of two rules that hold, the later one wins, so the more special one goes last
 >> style.condition 8:13 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
 >> type.mismatch 9:10 `active`: a condition is a `bool`, and this is a `string`
 >>   fix (likely): test whether it has something: 9:16 `` -> `.count > 0`
