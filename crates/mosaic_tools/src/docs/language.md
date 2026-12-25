@@ -530,6 +530,8 @@ draw Ring(part: Ratio, tint: Color = #3366cc) {
 }
 ```
 
+A shape from an SVG file is the text in the `d` of its `path`: `Path.parse("M4 12h16")`, or `none` if that isn't one.
+
 ## gesture, go
 
 Turns presses into events of its own, for what `on drag` and `on long_press` don't cover. The first `when` is where it starts, and `go` changes the phase. `claim()` takes the press away from everybody else. A view takes it with `use`: `Box(use Swipe(on left => next()))`.
