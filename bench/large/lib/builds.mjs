@@ -40,7 +40,7 @@ export async function run(command, options = {}) {
 
 /** What a program shows in its window. */
 const look = (program, picture) => shown([program], {}, async (screen, child, began) => {
-  await screen.watch(began, child, { limit: 60_000 })
+  await screen.watch(began, child)
   if (picture) screen.save(picture)
   return screen.last
 })
