@@ -2,7 +2,10 @@
 #![cfg(target_os = "macos")]
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::ffi::{CString, c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
 
@@ -267,7 +270,7 @@ const VERSION: &str = "#version 330 core\n";
 
 fn compare(program: &Program, cases: &[Case]) {
     let Some(context) = Context::new() else {
-        println!("there is no OpenGL");
+        left_out("there is no OpenGL");
         return;
     };
     let mut judge = Judge::new("OpenGL", false);
@@ -334,7 +337,7 @@ const PIXEL: &str = "vec2 pixel(){return vec2(gl_FragCoord.x,target.z<0.?target.
 #[test]
 fn functions_paint_rectangles() {
     let Some(context) = Context::new() else {
-        println!("there is no OpenGL");
+        left_out("there is no OpenGL");
         return;
     };
     for picture in pictures() {

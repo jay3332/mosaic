@@ -3,9 +3,12 @@
 #![allow(dead_code)]
 
 pub mod cc;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 pub mod node;
 pub mod web;
 
+pub use left_out::left_out;
 use std::path::{Path, PathBuf};
 
 use mosaic_bind::{Args, Bound, rules};

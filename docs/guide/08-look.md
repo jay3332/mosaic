@@ -99,6 +99,18 @@ component Home {
 
 If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`. In an `if`, it can stand in the branch that needs it: `if gold { raw #ffd700 } else { color.surface }`.
 
+## Your own font
+
+Put the file of a font into a folder `fonts` beside `mosaic.toml`. Its family is then there under its name, in `mosaic run`, on pages and in apps, on every computer:
+
+```mosaic
+theme Library {
+  look { title_font = "Source Sans 3" }
+}
+```
+
+A `.ttf` or `.otf` works everywhere. If you also have it as `.woff2` with the same name, pages take that one, because it is smaller. Look at the license of a font before you give it away with your program: most of them want their text beside it, which can be in the same folder.
+
 ## Under the pointer
 
 `when` changes arguments as long as something is true:

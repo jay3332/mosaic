@@ -76,8 +76,9 @@ program ─ Facts ─ Gen ─────────────── Script �
 `runtime/README.md` says what the generated code of views looks like. It is made in two passes:
 
 1. `view/plan.rs` looks at the whole program: every node and every call of a component that can be shown (`plan/search.rs`), what can be directly in
-   what and what is never there together (`plan/items.rs`), which element each node is (`element.rs`, `plan/elements.rs`), which components are
-   measured or fill the window (`plan/sizes.rs`), and the style of each node for `css/`. Then the style sheet is finished, and all classes are known.
+   what and what is never there together (`plan/items.rs`, and `plan/loose.rs` for views that are values), which element each node is
+   (`element.rs`, `plan/elements.rs`), which components are measured or fill the window (`plan/sizes.rs`), and the style of each node for `css/`.
+   Then the style sheet is finished, and all classes are known.
 2. `view/component.rs` generates a function for each component, `(up, …properties, …events) => instance`.
 
 | File | What it does |
@@ -154,7 +155,7 @@ Not there yet:
 | `tests/tests.rs` | Test blocks that show nothing (tasks, services, `with`, the library), against the interpreter. What the services do there is `runtime/src/outside.js` |
 | `tests/foreign.rs` | Functions, values, callbacks and objects of a library in JavaScript (`extern js`) |
 | `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`: functions, and `list.mos` with views. `UPDATE=1` writes the files. Also that no rule looks for views that are never there together |
-| `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `tests/programs/views.mos` has what was wrong once. `pages.mos` is there for the first screen: which nodes stay when the script takes them, for four visitors. `MOSAIC_ALL=1` takes all programs. That needs Playwright. The scenarios and test blocks also run in Node with the small DOM, for which nothing has to be installed |
+| `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `tests/programs/views.mos` has what was wrong once. `values.mos` shows views that are values, whose width decides that of what is around them. `pages.mos` is there for the first screen: which nodes stay when the script takes them, for four visitors. `MOSAIC_ALL=1` takes all programs. That needs Playwright. The scenarios and test blocks also run in Node with the small DOM, for which nothing has to be installed |
 | `tests/leaving.rs` | A view that leaves knows why, in the browser |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |
 | `tests/measure.rs` | Prints sizes and the time for a program of 50,000 lines: `cargo test --release -p mosaic_js --test measure -- --ignored --nocapture` |

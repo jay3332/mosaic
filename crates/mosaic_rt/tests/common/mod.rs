@@ -2,6 +2,10 @@
 
 #![allow(dead_code)] // Not every test uses all of it.
 
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
+
+pub use left_out::left_out;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
@@ -21,27 +25,29 @@ pub fn folder() -> PathBuf {
     folder
 }
 
+fn is_installed(program: &str) -> bool {
+    let paths = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&paths).any(|path| path.join(program).is_file())
+}
+
 /// Whether a program is installed. Tests that need one that isn't there say so and pass.
 pub fn has(program: &str) -> bool {
-    static MISSING: OnceLock<std::sync::Mutex<Vec<String>>> = OnceLock::new();
-    let paths = std::env::var_os("PATH").unwrap_or_default();
-    let found = std::env::split_paths(&paths).any(|path| path.join(program).is_file());
+    let found = is_installed(program);
     if !found {
-        let mut missing = MISSING
-            .get_or_init(Default::default)
-            .lock()
-            .expect("no panics");
-        if !missing.iter().any(|other| other == program) {
-            eprintln!("{program} isn't installed: some tests do nothing");
-            missing.push(program.to_owned());
-        }
+        left_out(format_args!("{program} isn't installed"));
     }
     found
 }
 
 /// The C compiler that is there.
 pub fn compiler() -> Option<&'static str> {
-    ["clang", "cc", "gcc"].into_iter().find(|name| has(name))
+    let found = ["clang", "cc", "gcc"]
+        .into_iter()
+        .find(|name| is_installed(name));
+    if found.is_none() {
+        left_out("there is no C compiler");
+    }
+    found
 }
 
 /// The static library that cargo made for this test, beside it.

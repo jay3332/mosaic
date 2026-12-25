@@ -424,10 +424,10 @@ impl Scene {
             let by = (all.width() / own_width).max(all.height() / own_height);
             f(image, by * self.enlarged(ix));
         };
-        let rect = node.full_rect(self.rtl);
+        let rect = node.full_rect();
         match &node.content {
             Content::Image(own) => {
-                let [top, right, bottom, left] = self.geometry().insets(&node.layout);
+                let [top, right, bottom, left] = self.geometry().insets(node);
                 let (width, height) = (rect.width - left - right, rect.height - top - bottom);
                 tell(own.source, own.fit, width, height, scale);
             }

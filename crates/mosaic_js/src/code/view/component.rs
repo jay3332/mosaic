@@ -139,7 +139,7 @@ impl<'p> Gen<'p> {
         let js::Expr::Var(o) = self.owner() else {
             unreachable!("an instance is a variable");
         };
-        let made = self.call("child", vec![up.into()], Span::default());
+        let made = self.new_instance(comp, up);
         self.out.push(Stmt::constant(o, made));
         let mut next_bit = self.give_bits(comp);
 

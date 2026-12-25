@@ -1,7 +1,9 @@
 # Builds for the web that grow with the size of the project
 Status: working
-Updated: 2026-12-25 16:25 UTC
+Updated: 2026-12-25 18:25 UTC
 Paths: `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code`, `crates/mosaic_js/src/small`, `crates/mosaic_js/src/first`, `crates/mosaic_js/src/js`, `crates/mosaic_js/tests/growth.rs`, `crates/mosaic_ir/src/uses`, `crates/mosaic_check/src/comps/rules/sizes.rs`
+
+*Taken over by the fourth machine on 25 December, 18:05 UTC.*
 
 ## Done
 `mosaic build --target web` takes time in proportion to the project now, and writes the same bytes as before. The projects of `bench/large` (branch `local/race`), `--develop`, processor time, rough (measured under limits, times vary):

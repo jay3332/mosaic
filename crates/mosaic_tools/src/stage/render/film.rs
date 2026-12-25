@@ -1,14 +1,17 @@
 //! Pictures of a program at several moments: before anything is done, and after each action.
 
+use mosaic_live::{Lost, Moment, Program};
 use mosaic_paint::Pixmap;
 use mosaic_scene::Size;
 
 use super::pen::{Pen, Words};
 use super::sheet::{self, Cell, Sheet};
-use super::{EDGE, Fit, Picture, Place, Room, choose, is_mostly_empty, scale_of_one};
-use crate::stage::{Stage, bottom};
+use super::{
+    EDGE, Fit, Picture, Place, Room, choose, is_mostly_empty, most_of, paint, scale_of_one,
+};
+use crate::stage::{Surroundings, heading};
 
-/// Pictures of the window of a stage, each taken when it looks like that.
+/// Pictures of the window of a program, each taken when it looks like that.
 pub struct Film {
     /// How many pixels there are for each px.
     scale: f32,
@@ -31,14 +34,23 @@ struct Frame {
 
 impl Film {
     /// Gets ready for pictures with these labels, but takes none yet. How many there are decides how large they can be on one sheet. With
-    /// a `scale` they are as large as that.
-    pub fn new(stage: &mut Stage, labels: &[String], scale: Option<f32>) -> Self {
-        let size = stage.session().scene().window_size();
+    /// a `scale` they are as large as that. `moment` is how the program is before the first one.
+    pub fn new(
+        moment: &Moment,
+        around: &Surroundings,
+        labels: &[String],
+        scale: Option<f32>,
+    ) -> Self {
+        let mut windows = moment.windows.iter();
+        let window = windows.find(|window| window.number == moment.window);
+        let [width, height] = window.map_or([1.0; 2], |window| window.size);
+        let size = Size::new(width, height);
+        let most = most_of(moment);
         let mut pen = Pen::new();
-        let title = stage.name();
+        let title = heading(moment);
         let fit = Fit::from(scale);
         let picked = match labels {
-            [] | [_] => choose(fit, |scale, room| scale_of_one(size, scale, room)),
+            [] | [_] => choose(fit, most, |scale, room| scale_of_one(size, scale, room)),
             labels => {
                 let cells = labels
                     .iter()
@@ -54,33 +66,46 @@ impl Film {
                     cells: &cells,
                     group: 0,
                 };
-                choose(fit, |scale, room| {
+                choose(fit, most, |scale, room| {
                     let plan = sheet.plan(scale, room);
                     (plan.scale == scale, plan.scale)
                 })
             }
         };
-        stage.session().rescale(picked);
         Self {
             scale: picked,
             is_smaller: scale.is_none() && picked < 1.0,
             title,
-            is_dark: stage.play().around.dark,
+            is_dark: around.dark,
             frames: Vec::new(),
             pen,
         }
     }
 
-    /// Takes a picture of the window as it is now.
-    pub fn take(&mut self, stage: &mut Stage, label: &str) {
-        let session = stage.session();
-        session.rescale(self.scale);
+    /// Takes a picture of a window as it is now. One that is closed looks as it did last.
+    pub fn take(
+        &mut self,
+        program: &mut dyn Program,
+        window: u32,
+        label: &str,
+    ) -> Result<(), Lost> {
+        let (moment, pixels) = paint(program, window, self.scale, None)?;
+        let last = self.frames.last();
+        let mut windows = moment.windows.iter();
+        let window = windows.find(|one| one.number == window);
+        let size = match (window, last) {
+            (Some(window), _) => Size::new(window.size[0], window.size[1]),
+            (None, Some(last)) => last.size,
+            (None, None) => Size::default(),
+        };
+        let pixels = pixels.or_else(|| last.map(|last| last.pixels.clone()));
         self.frames.push(Frame {
             label: label.to_owned(),
-            size: session.scene().window_size(),
-            pixels: session.picture(),
-            bottom: bottom(session),
+            size,
+            pixels: pixels.unwrap_or_else(|| Pixmap::new(1, 1)),
+            bottom: window.and_then(|window| window.bottom),
         });
+        Ok(())
     }
 
     /// How many pictures there are.

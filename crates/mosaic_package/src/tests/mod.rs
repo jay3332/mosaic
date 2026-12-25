@@ -8,6 +8,7 @@ mod locks;
 mod settings;
 mod stores;
 
+use crate::left_out::left_out;
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 use std::thread;
@@ -580,6 +581,12 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "renderer = \"cpu\"",
+            "\"cpu\"",
+            "there is no `cpu` here",
+            Some("renderer = \"software\""),
+        ),
+        (
             "[publish]\nmaintainer = \"ada@example.com\"",
             "\"ada@example.com\"",
             "this should be a name with an address for mail",
@@ -1142,7 +1149,7 @@ fn hashes_are_sha_256() {
     // Every length around the size of a block, against Python.
     let script = "import hashlib\nfor n in range(260): print(hashlib.sha256(bytes(i * 7 % 256 for i in range(n))).hexdigest())";
     let Ok(output) = Command::new("python3").args(["-I", "-c", script]).output() else {
-        return;
+        return left_out("Python isn't there");
     };
     let output = String::from_utf8(output.stdout).unwrap();
     for (n, expected) in output.lines().enumerate() {
@@ -1174,6 +1181,20 @@ fn addresses_of_the_same_repository() {
         same("https://github.com/ana/charts"),
         same("https://github.com/ana/charts2")
     );
+}
+
+#[test]
+fn what_programs_are_painted_with() {
+    for (line, renderer) in [
+        ("", None),
+        ("renderer = \"gpu\"\n", Some("gpu")),
+        ("renderer = \"software\"\n", Some("software")),
+    ] {
+        let text = format!("name = \"a\"\nversion = \"1.0.0\"\n{line}");
+        let (manifest, errors) = read_manifest(FILE, &text);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(manifest.renderer.as_deref(), renderer);
+    }
 }
 
 #[test]

@@ -283,6 +283,52 @@ fn drawings_in_few_colors() {
     }
 }
 
+/// Strong rings and a disc on something pale. That is gray with 16 colors, and the soft edges are no third color.
+#[test]
+fn a_pale_drawing_in_few_colors() {
+    for background in [0x1313_16ff, 0xfbfb_fcff] {
+        let mut world = World::with(40, 20, Abilities::default(), |c| Capabilities {
+            colors: Depth::Ansi,
+            background,
+            ..c
+        });
+        world.host.draw = Some(Box::new(|_, canvas, size: Size| {
+            let all = Rect {
+                origin: Point::new(0.0, 0.0),
+                size,
+            };
+            canvas.fill_rect(all, &Paint::Solid(0xa9e4_eeff), 0.0);
+            let unit = size.width / 12.0;
+            for n in 1..7 {
+                let ring = Stroke {
+                    width: unit * 0.32,
+                    color: 0x0055_5fff,
+                    cap: Cap::Butt,
+                    dash: Vec::new(),
+                };
+                let middle = Point::new(size.width * 0.38, size.height * 0.62);
+                canvas.stroke_circle(middle, n as f32 * unit, ring);
+            }
+            let spot = Point::new(size.width * 0.78, size.height * 0.24);
+            canvas.fill_circle(spot, unit * 1.5, &Paint::Solid(0x2a9d_ffff));
+        }));
+        world.add(&view(NodeKind::Canvas).size(320.0, 320.0));
+        world.check();
+        let mut found = std::collections::BTreeMap::new();
+        for y in 0..20 {
+            for x in 0..40 {
+                let cell = world.terminal.cell(x, y);
+                let letters = (!cell.text.trim().is_empty()).then_some(cell.pen.fg);
+                for color in letters.into_iter().chain([cell.pen.bg]) {
+                    *found.entry(format!("{color:?}")).or_insert(0) += 1;
+                }
+            }
+        }
+        let known: Vec<_> = found.keys().map(String::as_str).collect();
+        assert_eq!(known, ["Number(6)", "Number(7)"], "{found:?}");
+    }
+}
+
 /// Where three things meet in a cell that has room for two colors, one of them is left out rather than mixed.
 #[test]
 fn three_colors_in_a_cell() {

@@ -1,15 +1,15 @@
 //! Why something can't be done, and what could be done instead.
 
 use mosaic_abi::{EventId, NodeKind, Role};
-use mosaic_base::Span;
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
-use mosaic_interp::testing::Item;
-use mosaic_interp::tools::{Action, Session, Target};
-use mosaic_scene::{NodeId, Place, Point, Scene};
+use mosaic_interp::tools::{Action, Target};
+use mosaic_live::{Item, Moment, Refused, View};
+use mosaic_scene::Place;
 
 use super::super::tree::{Tree, TreeLine};
 use super::changes::called;
+use super::{Found, Seen};
 
 /// Views that a message lists, at most.
 const MOST: usize = 8;
@@ -28,85 +28,85 @@ pub(super) fn target_of(action: &Action) -> Option<&Target> {
     }
 }
 
-/// Says why an action can't be done, as far as that is known before. `tree` is what is on the screen.
-pub(super) fn before(action: &Action, session: &mut Session, tree: &Tree) -> Option<String> {
+/// A view as names find it.
+#[derive(Clone, Copy)]
+struct Named<'a> {
+    view: u64,
+    item: &'a Item,
+}
+
+/// All views that names find, in the order of the window.
+fn items(views: &[View]) -> Vec<Named<'_>> {
+    let items = views.iter().filter_map(|view| {
+        let item = view.item.as_ref()?;
+        Some(Named {
+            view: view.number,
+            item,
+        })
+    });
+    items.collect()
+}
+
+/// Says why an action can't be done, as far as that is known before.
+pub(super) fn before(action: &Action, found: &Found, seen: &Seen) -> Option<String> {
     let target = target_of(action)?;
-    let found = session.find(target);
-    let items = session.items();
-    match found[..] {
-        [node] => {
-            let uses = !matches!(action, Action::Hover(_) | Action::Scroll(..));
-            let item = items.iter().find(|item| item.node == node)?;
-            if uses && item.disabled {
-                return Some(format!("{} is disabled", named(item)));
-            }
-            let types = matches!(action, Action::Type(..));
-            (types && !takes_text(session.scene(), node)).then(|| {
-                let fields = items.iter().filter(|item| is_field(item));
-                let fields: Vec<_> = fields.take(MOST).map(named).collect();
-                let there_is = match fields.is_empty() {
-                    true => "There is none".to_owned(),
-                    false => format!("There is {}", fields.join(", ")),
-                };
-                format!("{} is no text field. {there_is}", named(item))
-            })
+    let items = items(&seen.moment.views);
+    if let Some(view) = found.the_one() {
+        let uses = !matches!(action, Action::Hover(_) | Action::Scroll(..));
+        let one = items.iter().find(|one| one.view == view)?;
+        if uses && one.item.is_disabled {
+            return Some(format!("{} is disabled", named(one.item)));
         }
-        [] => Some(missing(target, &items, tree)),
-        // A text field is found by itself among several views with the same words.
-        _ if matches!(action, Action::Type(..)) && fields(&items, &found) == 1 => None,
-        _ => Some(several(target, &found, &items, tree)),
+        let types = matches!(action, Action::Type(..));
+        return (types && !takes_text(view, &seen.moment)).then(|| {
+            let fields = items.iter().filter(|one| is_field(one.item));
+            let fields: Vec<_> = fields.take(MOST).map(|one| named(one.item)).collect();
+            let there_is = match fields.is_empty() {
+                true => "There is none".to_owned(),
+                false => format!("There is {}", fields.join(", ")),
+            };
+            format!("{} is no text field. {there_is}", named(one.item))
+        });
     }
+    Some(match &found.all[..] {
+        [] => missing(target, found.count, &items, &seen.tree),
+        all => several(target, all, &items, &seen.tree),
+    })
 }
 
 /// Says which view keeps the mouse from the one that an action is about.
-pub(super) fn covered(
-    action: &Action,
-    session: &mut Session,
-    tree: &Tree,
-    place: &dyn Fn(Span) -> String,
-) -> Option<String> {
-    let [node] = session.find(target_of(action)?)[..] else {
-        return None;
-    };
-    let items = session.items();
-    let item = items.iter().find(|item| item.node == node)?;
-    let scene = session.scene();
-    let (at, size) = scene.visible_part(node)?;
-    let middle = Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
-    let mut hit = Some(scene.view_at(middle)?);
-    let line = loop {
-        let node = hit?;
-        if let Some(line) = tree.lines.iter().find(|line| line.view.node == node) {
-            break line;
-        }
-        hit = scene.parent(node);
-    };
-    if line.view.node == node {
+pub(super) fn covered(refused: &Refused, view: Option<u64>, seen: &Seen) -> Option<String> {
+    let view = view?;
+    let items = items(&seen.moment.views);
+    let one = items.iter().find(|one| one.view == view)?;
+    let line = refused.hit.iter().find_map(|hit| seen.tree.line_of(*hit))?;
+    if line.number == view {
         return None;
     }
-    let source = line.source.map(|span| format!(" at {}", place(span)));
-    let source = source.unwrap_or_default();
+    let source = line.source.as_ref().map(|place| format!(" at {place}"));
     Some(format!(
-        "{} is covered by {}{source}",
-        named(item),
-        called(&line.view)
+        "{} is covered by {}{}",
+        named(one.item),
+        called(&line.view),
+        source.unwrap_or_default()
     ))
-}
-
-/// How many of these views take text.
-fn fields(items: &[Item], found: &[NodeId]) -> usize {
-    let items = items.iter().filter(|item| found.contains(&item.node));
-    items.filter(|item| is_field(item)).count()
 }
 
 fn is_field(item: &Item) -> bool {
     matches!(item.role, Role::TextField | Role::SearchField)
 }
 
-/// Whether a view is one that takes text, or has one in it.
-fn takes_text(scene: &Scene, node: NodeId) -> bool {
-    let mut children = scene.children(node);
-    scene.kind(node) == Some(NodeKind::TextInput) || children.any(|child| takes_text(scene, child))
+/// Whether a view is one that takes text, or has one in it, as far as that is known: of a very large window, some views aren't told.
+fn takes_text(view: u64, moment: &Moment) -> bool {
+    let views = &moment.views;
+    let Some(at) = views.iter().position(|one| one.number == view) else {
+        return true;
+    };
+    let depth = views[at].depth;
+    let inside = views[at + 1..].iter();
+    let mut all = inside.take_while(|view| view.depth > depth);
+    let takes = |view: &View| view.kind == NodeKind::TextInput;
+    moment.left_out > 0 || takes(&views[at]) || all.any(takes)
 }
 
 /// How an action names an item: `button "Save"`.
@@ -124,16 +124,17 @@ fn parts(target: &Target) -> (Option<Role>, &str) {
         Target::Text(text) => (None, text),
         Target::Id(id) => (None, id),
         Target::Nth(target, _) => parts(target),
+        Target::View(_) => (None, ""),
     }
 }
 
-fn missing(target: &Target, items: &[Item], tree: &Tree) -> String {
+/// Nothing is meant. `count` is how many there are without the number that the action has after the name.
+fn missing(target: &Target, count: usize, items: &[Named<'_>], tree: &Tree) -> String {
     let (role, words) = parts(target);
-    if let Target::Nth(inner, nth) = target {
-        let count = items.iter().filter(|item| fits(inner, item)).count();
-        if count > 0 {
-            return format!("there is no number {nth}: only {count} views are {inner}");
-        }
+    if let Target::Nth(inner, nth) = target
+        && count > 0
+    {
+        return format!("there is no number {nth}: only {count} views are {inner}");
     }
     let what = match target {
         Target::Role(..) => format!("there is no {target}"),
@@ -148,16 +149,6 @@ fn missing(target: &Target, items: &[Item], tree: &Tree) -> String {
         false => format!("{what}. There is {}", near.join(", ")),
         true if items.is_empty() => format!("{what}. Nothing is on the screen"),
         true => what,
-    }
-}
-
-fn fits(target: &Target, item: &Item) -> bool {
-    match target {
-        Target::Role(role, label) => {
-            item.role == *role && (label.is_empty() || item.label == *label)
-        }
-        Target::Text(text) => item.label == *text,
-        _ => false,
     }
 }
 
@@ -180,7 +171,7 @@ fn near(
     role: Option<Role>,
     words: &str,
     target: &Target,
-    items: &[Item],
+    items: &[Named<'_>],
     tree: &Tree,
 ) -> Vec<String> {
     if let Target::Id(id) = target {
@@ -191,55 +182,51 @@ fn near(
             None => ids.take(MOST).map(|id| format!("#{id}")).collect(),
         };
     }
+    let items = || items.iter().map(|one| one.item);
     let words = words.to_lowercase();
     let has_words = |item: &&Item| {
         let label = item.label.to_lowercase();
         !words.is_empty() && !label.is_empty() && (label.contains(&words) || words.contains(&label))
     };
-    let labels = items.iter().map(|item| item.label.as_str());
+    let labels = items().map(|item| item.label.as_str());
     let alike = closest(&words, labels.filter(|label| !label.is_empty()));
-    let alike = items
-        .iter()
-        .filter(|item| Some(item.label.as_str()) == alike);
+    let alike = items().filter(|item| Some(item.label.as_str()) == alike);
     let mut found = Vec::new();
     add(&mut found, alike.filter(|item| is_control(item)));
-    add(
-        &mut found,
-        items
-            .iter()
-            .filter(has_words)
-            .filter(|item| is_control(item)),
-    );
-    add(&mut found, items.iter().filter(has_words));
+    let controls = items().filter(has_words).filter(|item| is_control(item));
+    add(&mut found, controls);
+    add(&mut found, items().filter(has_words));
     if found.is_empty() {
-        add(
-            &mut found,
-            items.iter().filter(|item| Some(item.role) == role),
-        );
+        add(&mut found, items().filter(|item| Some(item.role) == role));
     }
     if found.is_empty() {
-        add(&mut found, items.iter().filter(|item| is_control(item)));
+        add(&mut found, items().filter(|item| is_control(item)));
     }
     found
 }
 
+/// A view and all that is around it, from the inside out.
+pub(super) fn around(views: &[View], at: usize) -> impl Iterator<Item = &View> {
+    std::iter::successors(Some(at), |at| {
+        let depth = views[*at].depth;
+        views[..*at].iter().rposition(|view| view.depth < depth)
+    })
+    .map(|at| &views[at])
+}
+
 /// Whether a click on a view can do something: it takes the focus, or somebody listens.
-fn is_used(scene: &Scene, node: NodeId) -> bool {
+fn is_used(view: u64, views: &[View]) -> Option<bool> {
+    let at = views.iter().position(|one| one.number == view)?;
     let events = [
         EventId::Click,
         EventId::PointerDown,
         EventId::PointerUp,
         EventId::DoubleClick,
     ];
-    let mut at = Some(node);
-    while let Some(node) = at {
-        let is_field = scene.kind(node) == Some(NodeKind::TextInput);
-        if is_field || events.iter().any(|event| scene.listens(node, *event)) {
-            return true;
-        }
-        at = scene.parent(node);
-    }
-    false
+    let mut around = around(views, at);
+    Some(around.any(|view| {
+        view.kind == NodeKind::TextInput || events.iter().any(|event| view.events.contains(event))
+    }))
 }
 
 /// Whether somebody could use it, by its role. What only has such things inside isn't meant.
@@ -272,16 +259,16 @@ fn is_control(item: &Item) -> bool {
 }
 
 /// What there is to use, by name.
-pub(super) fn usable(items: &[Item]) -> Vec<String> {
-    let all = items
-        .iter()
-        .filter(|item| is_control(item) && !item.label.is_empty());
-    let names = all.map(|item| match item.disabled {
-        true => format!("{} (disabled)", named(item)),
-        false => named(item),
-    });
+pub(super) fn usable(views: &[View]) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
-    for name in names {
+    for Named { item, .. } in items(views) {
+        if !is_control(item) || item.label.is_empty() {
+            continue;
+        }
+        let name = match item.is_disabled {
+            true => format!("{} (disabled)", named(item)),
+            false => named(item),
+        };
         if !found.contains(&name) {
             found.push(name);
         }
@@ -299,13 +286,11 @@ fn add<'a>(found: &mut Vec<String>, items: impl Iterator<Item = &'a Item>) {
 }
 
 /// Several views are meant: says how to name each of them.
-fn several(target: &Target, found: &[NodeId], items: &[Item], tree: &Tree) -> String {
+fn several(target: &Target, found: &[u64], items: &[Named<'_>], tree: &Tree) -> String {
     let mut out = format!("{} views are {target}. Say which one:", found.len());
     let mut names: Vec<String> = Vec::new();
-    add(
-        &mut names,
-        items.iter().filter(|item| found.contains(&item.node)),
-    );
+    let meant = items.iter().filter(|one| found.contains(&one.view));
+    add(&mut names, meant.map(|one| one.item));
     let more = match found.len().saturating_sub(MOST) {
         0 => String::new(),
         more => format!(" and {more} more"),
@@ -314,18 +299,18 @@ fn several(target: &Target, found: &[NodeId], items: &[Item], tree: &Tree) -> St
         // Each is called something else.
         return format!("{out} {}{more}", names.join(", "));
     }
-    for (at, node) in found.iter().take(MOST).enumerate() {
+    for (at, view) in found.iter().take(MOST).enumerate() {
         let comma = if at > 0 { "," } else { "" };
         out.push_str(&format!("{comma} {target} {}", at + 1));
-        out.push_str(&where_is(*node, tree).unwrap_or_default());
+        out.push_str(&where_is(*view, tree).unwrap_or_default());
     }
     out + &more
 }
 
 /// What tells a view from others with the same name: the words beside it, or its place.
-fn where_is(node: NodeId, tree: &Tree) -> Option<String> {
+fn where_is(view: u64, tree: &Tree) -> Option<String> {
     let lines = &tree.lines;
-    let at = lines.iter().position(|line| line.view.node == node)?;
+    let at = lines.iter().position(|line| line.number == view)?;
     let own = [&lines[at].view.label, &lines[at].view.text];
     let mut around = at;
     // Out to the first view with other words in it, but not to one that has all of them.
@@ -356,22 +341,15 @@ fn where_is(node: NodeId, tree: &Tree) -> Option<String> {
     }
 }
 
-/// Why something that was done had no effect, if that is plain.
-pub(super) fn without_effect(
-    action: &Action,
-    session: &mut Session,
-    tree: &Tree,
-) -> Option<String> {
-    if let Action::Click(target) | Action::DoubleClick(target) = action {
-        let [node] = session.find(target)[..] else {
-            return None;
-        };
-        let is_used = is_used(session.scene(), node);
+/// Why something that was done with a view had no effect, if that is plain.
+pub(super) fn without_effect(action: &Action, view: Option<u64>, seen: &Seen) -> Option<String> {
+    if let Action::Click(_) | Action::DoubleClick(_) = action {
+        let is_used = is_used(view?, &seen.moment.views)?;
         return (!is_used).then(|| "neither it nor a view around it handles a click".to_owned());
     }
-    let has_focus = session.scene().focused().is_some();
+    let has_focus = !seen.moment.focus.is_empty();
     let listens = |name: &str| {
-        let mut events = tree.lines.iter().flat_map(|line| &line.view.events);
+        let mut events = seen.tree.lines.iter().flat_map(|line| &line.view.events);
         events.any(|event| event.name() == name)
     };
     match action {
