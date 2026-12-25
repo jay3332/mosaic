@@ -104,7 +104,7 @@ import scene3d.{Mesh, Scene3D}
 component Cube {
   Column {
     "A cube"
-    Scene3D(label: "It is gray") {
+    Scene3D(label: "It is white") {
       Mesh(.box(width: 1, height: 1, depth: 1))
     }
   }

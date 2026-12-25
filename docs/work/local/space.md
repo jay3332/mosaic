@@ -106,8 +106,8 @@ All other findings are in the design, or in the plan below.
 ### Step 1
 **The chart of boxes** is `crates/mosaic_interp/tests/space/chart.mos`: three cities with twelve bars each, in groups, and a button that turns the camera. It is the first program of the design as far as this step goes.
 
-- `cargo test -p mosaic_interp --features check --test space` runs its test twice, without and with the optimizer: the first run makes two pictures, and the second one finds the same pixels. Four more tests: a picture follows the state, things come from slots and functions, the camera sees everything, and the tree has the things.
-- By hand, with the command that the workflow `Tool` made from `307673b4b`: `mosaic check` finds no problem, `mosaic test` passes twice (0.29 and 0.37 s), `mosaic tree` has a line for each bar, and I looked at `mosaic render --size 700x480,390 --dark both`: the bars stand where they should, nothing is cut, and both looks are right.
+- `cargo test -p mosaic_interp --features check --test space` runs its test twice, without and with the optimizer: the first run makes two pictures, and the second one finds the same pixels. Six more tests: a picture follows the state, what isn't said has its default, colors come from the theme, things come from slots and functions, the camera sees everything, and the tree has the things.
+- By hand, with the command that the workflow `Tool` made from `be178608a`, which has the shared branch of 14:55 UTC: `mosaic check` finds no problem, `mosaic test` passes twice (0.09 s each), `mosaic tree` has a line for each bar, and I looked at `mosaic render --size 700x480,390 --dark both`: the bars stand where they should, nothing is cut, and both looks are right.
 - `mosaic run --target terminal` and `mosaic build` with `--target web`, `linux` and `terminal` refuse it with `program.unsupported` at the `Scene3D`, and leave no program. For the web an empty `dist/chart` stays, as after everything that a page can't have yet.
 - `mosaic run --target web` refuses it too. When a scene comes into a page that is open, the page keeps the last program that worked, and the terminal says why (`live.rs`).
 - `mosaic fix` puts five missing names into one import, after which the program has no problems. In a file that isn't formatted, it makes five imports, as it does for names of any module today.
@@ -136,7 +136,7 @@ I compared the messages, and not only the names. For the states before `dd972407
 
 - For the web, `hello`, `counter`, `todo`, `dashboard` and `sketch` of `examples/` are the same bytes as before, with `--optimize balanced` and `size`: 1,297 for hello world.
 - `mosaic check` and `mosaic tree` take as long as before: between 0.6 % less and 3.1 % more processor time in five comparisons of 25 runs each, in turns, on 12 threads (hello world: 51.7 and 52.1 ms to check, 59.0 and 60.3 ms to draw). The least times lie between 3.5 % less and 2.2 % more, so nothing can be told from noise. The memory is the same but for 0.6 MB.
-- The command itself has 36.55 MB instead of 36.08, because it can show scenes.
+- The command itself has 40.48 MB instead of 40.03, because it can show scenes (`be178608a` and `dd9724077`, both built by `Tool`).
 - **Native programs and terminals** have the same speed, and at most 384 bytes more with `--optimize size`. Compiled by turns from the same example with both commands on GitHub's x64 machine (run 51803769281, with `ab4539ea9`), in bytes:
 
   | Example | Optimized for | Before | Now |

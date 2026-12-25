@@ -277,7 +277,7 @@ impl<'a> Checker<'a> {
         self.program.comps[comp].generics = generics.clone();
         self.comps[comp].env = env;
         ViewSig {
-            // What it really is, `view_kinds` finds out.
+            // What it really is, `kinds_of_components` finds out.
             sig: view_sig(ViewKind::Flat, ast.name.name, generics, sig.params),
             prop_defs: sig.prop_defs,
             cells: sig.cells,
