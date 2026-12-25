@@ -30,6 +30,13 @@ pub fn shaders() -> Vec<Shader> {
     kernels.collect()
 }
 
+/// The item and the reason, if a report says that only the card stopped.
+fn only_there(report: &str) -> Option<(usize, u32)> {
+    let rest = report.strip_prefix("only the card stopped: item ")?;
+    let (at, reason) = rest.split_once(", reason ")?;
+    Some((at.parse().ok()?, reason.parse().ok()?))
+}
+
 /// An order, and what it is about.
 struct Task<'a> {
     case: &'a Case,
@@ -116,28 +123,37 @@ impl<'a> Tasks<'a> {
         let mut refused = 0;
         for ((task, order), outcome) in self.tasks.iter().zip(&self.orders).zip(outcomes) {
             let name = &task.case.name;
-            let stop = match outcome {
+            let (at, stop) = match outcome {
                 Outcome::Trouble(why) if why.contains("too many numbers for WebGL") => {
                     refused += 1;
                     continue;
                 }
-                Outcome::Trouble(why) => panic!("{name}: {why}"),
+                Outcome::Trouble(why) => {
+                    let (at, code) = only_there(why).unwrap_or_else(|| panic!("{name}: {why}"));
+                    (Some(at), task.made.stop(code))
+                }
                 Outcome::Words(words) if order.stops.is_none() => {
                     judge.compare_words(task.case, &task.rows, &task.made.result, words);
                     continue;
                 }
-                Outcome::Words(_) => None,
-                Outcome::Stopped(_, code, true) => task.made.stop(*code),
-                Outcome::Stopped(..) => None,
+                Outcome::Words(_) => (order.stops, None),
+                Outcome::Stopped(at, _) => (Some(*at), None),
             };
             judge.stops += 1;
             let is_right = order
                 .stops
-                .is_some_and(|at| *outcome == Outcome::Stopped(at, STOP, false));
+                .is_some_and(|at| *outcome == Outcome::Stopped(at, STOP));
             if !is_right {
                 let expected = order.stops;
+                let input = at.and_then(|at| task.rows.get(at));
+                let input = input.map(|row| {
+                    let words = task.case.inputs[*row].iter();
+                    words
+                        .map(|w| format!("{w:#x}/{:?}", f32::from_bits(*w)))
+                        .collect::<Vec<_>>()
+                });
                 judge.problems.push(format!(
-                    "{name}: {outcome:?} {stop:?} and not a stop at {expected:?}"
+                    "{name}: {outcome:?} {stop:?} and not a stop at {expected:?}, for {input:?}"
                 ));
             }
         }

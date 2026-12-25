@@ -271,9 +271,10 @@ fn item<'a>(item: &'a Item, v: Visitor<'_, 'a>) {
             generics(of, v);
             for case in cases {
                 v(Node::Ident(&case.name));
-                for (name, ty) in &case.payload {
-                    name.iter().for_each(|name| v(Node::Ident(name)));
-                    v(Node::Type(ty));
+                for part in &case.payload {
+                    part.name.iter().for_each(|name| v(Node::Ident(name)));
+                    v(Node::Type(&part.ty));
+                    part.default.iter().for_each(|e| v(Node::Expr(e)));
                 }
             }
             members.iter().for_each(|m| v(Node::TypeMember(m)));

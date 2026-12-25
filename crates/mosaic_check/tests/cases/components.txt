@@ -985,6 +985,35 @@ component B {
   let n = 1
   "$n"
 }
+>> component.root 5:3 `"$n"`: a component has one root view, and this is another one
+>>   2:3 `"a"`: the first one is here
+>>   note: a `Column`, `Row` or `Box` around them makes them one
+>> component.root 11:3 `"$n"`: a component has one root view, and this is another one
+>>   8:3 `"a"`: the first one is here
+>>   fix (likely): put it all into a `Column`: 8:3 `"a"…` -> `Column {\n    "a"\n    // the second one\n    let n = 1\n    "$n"\n  }`
+
+## an exported component with types that are not exported
+struct Row2 { id: int }
+enum Kind { case a  case b }
+trait Named { func title() -> string }
+export component Table<T: Named> {
+  property rows: List<Row2>
+  property kind: Kind = .a
+  property own: T
+  property children: (Row2) -> View
+  event pick(row: Row2)
+  state last: Row2? = none
+  Column {
+    "${kind.name} ${own.title()} ${last?.id ?? 0}"
+    for row in rows key row.id { Row(on click { last = row; pick(row) }, label: "Row") { children(row) } }
+  }
+}
+export layout Rows(kind: Kind) {
+  func arrange(children: Children, limits: Limits) -> Size = if kind == .a { Size(limits.width, 1px) } else { Size(1px, 1px) }
+}
+export draw Dot(kind: Kind) {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), if kind == .a { .black } else { .white }) }
+}
 
 ## a type with the name of a component
 struct Grid { width: int = 1 }

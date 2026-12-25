@@ -140,6 +140,8 @@ pub(crate) struct Checker<'a> {
     pub externs: IndexVec<ExternId, ExternInfo<'a>>,
     /// Copies of components for templates that depend on their size.
     pub sized: crate::body::AllSized,
+    /// What tells components whether their optional events are handled.
+    pub heard: crate::heard::Heard,
     pub kernels: Kernels<'a>,
     /// Functions with parameters for components and views, with what each of their first locals takes.
     pub takes_views: Map<FuncId, Vec<Takes>>,
@@ -289,6 +291,7 @@ impl<'a> Checker<'a> {
             templates: Templates::default(),
             externs: IndexVec::new(),
             sized: Default::default(),
+            heard: Default::default(),
             kernels: Kernels::default(),
             takes_views: Map::default(),
             allows_views: false,
@@ -379,7 +382,9 @@ impl<'a> Checker<'a> {
             self.kernels_in_themselves();
             self.effects();
             self.endless_copies();
+            self.type_circles();
             self.constants();
+            self.tell_handled();
             self.finish_sized();
             self.finish_apps();
             self.what_targets_have();
@@ -392,7 +397,6 @@ impl<'a> Checker<'a> {
             self.check_themes();
             self.idle_watches();
             self.unheard_events();
-            self.type_circles();
             self.component_rules();
             self.primitives();
             self.shaders();
@@ -435,6 +439,20 @@ impl<'a> Checker<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Gives errors since `reported` about a value as a whole, which has another type, the code of the rule for its place.
+    pub fn unfit_value(&mut self, value: &ast::Expr, reported: usize, code: &'static str) {
+        let mut inner = value;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        for diagnostic in &mut self.diagnostics[reported..] {
+            let is_it = [value.span, inner.span].contains(&diagnostic.span);
+            if is_it && diagnostic.code == "type.mismatch" {
+                diagnostic.code = code;
+            }
+        }
     }
 
     /// The text of a place in the program.

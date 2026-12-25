@@ -34,6 +34,18 @@ A property of a view can have a value from its call, from templates, from rules,
 
 `int where self >= 0 && self <= 256` is a type of its own. That a value has it is proved from what is known at the place: conditions around it, other types, what a loop counts (`refine`, `body/proof`). What can't be proved is an error that says what is missing.
 
+### Code that is checked in several ways
+
+The type of an expression can depend on what it is for: in `a ?? b`, `b` can be an optional or not, and `[.up, .down]` has the type of what is looked for in it. `Body::first_right` in `body/attempt.rs` checks an expression in one way after the other until there is no error. What a failed attempt has found is taken back, with its diagnostics, names and facts, and the last way stays with its errors. This only costs something in code with mistakes, and attempts inside of attempts are limited, so that they don't multiply.
+
+## Speed
+
+`cargo run --release -p mosaic_check --example speed -- 2100 4 5` makes a package with so many components, so many in a file, and measures so many rounds: checking everything, checking everything after a small change, and what an editor asks after each letter.
+
+- Everything is checked again after a change, except for syntax trees, which files keep. `look` only checks code in the files that are visible, but the declarations of all.
+- What is asked for each member of a component is found once for all of them: `comps/rules/order.rs` follows what each value needs in one pass, because a component can have hundreds of values that need each other.
+- The solver for refinement types has a fixed number of steps, not a time limit, so that the same code is right on every machine.
+
 ## Diagnostics
 
 A diagnostic is for somebody who doesn't know yet what the rule is.

@@ -17,7 +17,7 @@ export default function mosaic(hljs) {
   const START = re`(?<![\p{L}\p{N}_.$])`;
   const END = re`(?!${WORD})`;
   /** Type arguments in a call. */
-  const ARGUMENTS = re`(?:<[\p{L}\p{N}_\s<>,.?()\-]*>)?`;
+  const ARGUMENTS = re`(?:<[\p{L}\p{N}_\s<>,.?()\-]{0,200}>)?`;
 
   // Most words are keywords only before what they belong to: `state n = 0`, but `state.count`.
   const NOT_INFIX = re`(?!(?:as|case|else|for|in|is)${END})`;
