@@ -186,7 +186,7 @@ const SPECIAL: [(&str, &[&str], i32); 3] = [
     ("checkout.mos", &["--with", "payments=Bank"], 0),
     // Only functions for the graphics card.
     ("kernels.mos", &[], 2),
-    // The checker doesn't compile functions of other languages yet.
+    // It needs functions in C, which a stage never runs.
     ("sqlime", &[], 1),
 ];
 
