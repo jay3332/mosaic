@@ -99,7 +99,7 @@ export component App {
 
 ![A map, and below it two numbers](map.png)
 
-There is an `impl` for each system on which it exists. It names a class of yours that stands between the map and Mosaic: for the web one in JavaScript, in a file beside this one, and for iOS one in Swift. It makes the map, takes new values of the properties, and sends the events. The [specification](../../spec) says which functions it has to have.
+There is an `impl` for each system on which it exists. It names a class of yours that stands between the map and Mosaic: for the web one in JavaScript, in a file beside this one, and for iOS one in Swift. It makes the map, takes new values of the properties, and sends the events. For the web, the [specification](../../spec) says which functions it has to have.
 
 On the other systems you see an empty box with its `label`. Show something else there, such as a picture or a list of addresses: with `consume system`, `match system.platform() { … }` chooses.
 
