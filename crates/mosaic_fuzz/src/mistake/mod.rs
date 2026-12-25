@@ -289,7 +289,8 @@ impl Rule {
             }
             text.split("--- ")
                 .skip(1)
-                .map(|part| part.split_once('\n').expect("a file has a text"))
+                // The last one can be empty: a language without translations.
+                .map(|part| part.split_once('\n').unwrap_or((part, "")))
                 .map(|(path, text)| File::new(&path.replace([OPEN, CLOSE], ""), text))
                 .collect()
         };

@@ -34,6 +34,12 @@ impl Index {
         }
     }
 
+    /// Adds the words of a name. Each of them says less beside others: who asks for a title means `Title` before `set_title`.
+    pub fn add_name(&mut self, thing: usize, name: &str, weight: f32) {
+        let count = words(name).len().max(1);
+        self.add(thing, name, weight * (0.45 + 0.55 / count as f32));
+    }
+
     /// Everything that at least one of the words describes, the best first.
     pub fn search(&self, question: &str) -> Vec<Hit> {
         let mut asked = words(question);
@@ -62,12 +68,13 @@ impl Index {
             if fitting.is_empty() {
                 fitting.extend(self.similar(asked).map(|word| (word, 0.6)));
             }
+            // A word that describes little says more.
+            let found = fitting.iter().map(|(word, _)| self.words[*word].len());
+            let found: usize = found.sum();
+            let rarity = (1.0 + self.count as f32 / found as f32).ln();
             let mut best: HashMap<usize, f32> = HashMap::new();
             for (word, how_well) in fitting {
-                let found = &self.words[word];
-                // A word that describes little says more.
-                let rarity = (1.0 + self.count as f32 / found.len() as f32).ln();
-                for (thing, weight) in found {
+                for (thing, weight) in &self.words[word] {
                     let score = weight * rarity * how_well;
                     let best = best.entry(*thing).or_insert(0.0);
                     *best = best.max(score);
@@ -104,6 +111,13 @@ impl Index {
         closest(word, names.map(|(name, _)| name.as_str()))
             .or_else(|| closest(word, all.map(|(name, _)| name.as_str())))
     }
+}
+
+/// Whether a text has a word of a question, or one that starts like it.
+pub(crate) fn has_word_of(text: &str, question: &str) -> bool {
+    let stems = |text| words(text).into_iter().map(|word| stem(&word));
+    let asked: Vec<_> = stems(question).filter(|word| !is_filler(word)).collect();
+    stems(text).any(|word| asked.iter().any(|asked| word.starts_with(asked.as_str())))
 }
 
 /// The words of a text or name in lower case: `TextField`, `text_field` and `text field` have the same two.
@@ -157,7 +171,9 @@ fn is_filler(word: &str) -> bool {
         "that",
         "the",
         "this",
+        "three",
         "to",
+        "two",
         "use",
         "what",
         "when",
@@ -247,6 +263,13 @@ mod tests {
         for word in ["ring", "bed", "status", "this", "class", "red", "ios"] {
             assert_eq!(stem(word), word);
         }
+    }
+
+    #[test]
+    fn a_text_has_words_of_a_question() {
+        assert!(has_word_of("Sorted by what it gives", "sorting an array"));
+        assert!(has_word_of("the configuration", "config"));
+        assert!(!has_word_of("an item", "sorting an array"));
     }
 
     #[test]
