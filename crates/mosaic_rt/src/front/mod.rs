@@ -123,6 +123,23 @@ pub(crate) fn new_scene() -> Scene {
     Scene::new(fonts)
 }
 
+/// Measures texts while there is no window.
+pub(crate) fn ruler() -> mosaic_scene::Ruler {
+    #[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+    if !is_terminal() {
+        return new_scene().ruler();
+    }
+    #[cfg(feature = "terminal")]
+    let fonts = mosaic_text::FontDb::cells(mosaic_text::Cells {
+        width: mosaic_tui::CELL_WIDTH,
+        height: mosaic_tui::CELL_HEIGHT,
+        joins: false,
+    });
+    #[cfg(not(feature = "terminal"))]
+    let fonts = mosaic_text::FontDb::new();
+    mosaic_scene::Scene::new(fonts).ruler()
+}
+
 /// The fonts that come with Mosaic, in the program or from the folder `MOSAIC_FONTS`.
 #[cfg(any(
     feature = "desktop",
@@ -147,6 +164,15 @@ fn bundled_fonts() -> mosaic_text::FontDb {
         }
         fonts
     }
+}
+
+/// Asks on another thread whether messages of the system may be shown.
+#[cfg(any(feature = "desktop", feature = "terminal"))]
+fn ask_to_notify(ticket: crate::ops::Ticket) {
+    crate::ops::work("notifications", move || {
+        let answer = crate::ops::Answer::Done(crate::services::tell::ask());
+        crate::ops::arrive(crate::ops::Arrival::Answer(ticket, answer));
+    });
 }
 
 /// Shows a message of the system on another thread.

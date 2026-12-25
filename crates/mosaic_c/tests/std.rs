@@ -151,6 +151,8 @@ fn is_about_languages(program: &Program, f: &Func) -> bool {
 enum Which {
     All,
     Of(FileId),
+    /// Those of a file that only measures texts of one letter.
+    Measured(FileId),
     AboutLanguages,
     /// What depends on the language in a program with translations, which says its languages itself.
     Translated,
@@ -186,8 +188,12 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
         },
     );
     let summaries = effects::analyze(&program);
-    // The stand-in for the library in C only knows a few colours.
-    let in_components = in_components(&program, &["oklch"]);
+    // The stand-in for the library in C only knows a few colours, and one letter.
+    let unlike: &[&str] = match which {
+        Which::Measured(_) => &["oklch"],
+        _ => &["oklch", "text_size"],
+    };
+    let in_components = in_components(&program, unlike);
     let is_plain = |id: FuncId, f: &Func| {
         !f.is_async
             && f.owner.is_none()
@@ -206,7 +212,7 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
             is_plain(*id, f)
                 && match which {
                     Which::All => true,
-                    Which::Of(file) => f.span.file == file,
+                    Which::Of(file) | Which::Measured(file) => f.span.file == file,
                     Which::AboutLanguages | Which::Translated => is_about_languages(&program, f),
                 }
                 && !is_left_out(f.name.as_str())
@@ -350,6 +356,30 @@ fn drawing() {
     let count = compare(&project, Which::Of(file), setting("MOSAIC_CASES", 12))
         .unwrap_or_else(|errors| panic!("{errors}"));
     assert!(count >= source.matches("\ntest \"").count(), "{count}");
+}
+
+/// `Font.measure` gets its arguments right, and gives back what the library says.
+#[test]
+fn sizes_of_texts() {
+    const SIZES: &str = r#"
+func sizes() -> List<TextSize> {
+  var all: List<TextSize> = []
+  let widths: List<px?> = [none, 5px, 8px, 20.5px, 100px, 1000px]
+  for count in 0..30 {
+    for width in widths {
+      for most in [0, 1, 3] { all.push(Font(size: 16px, line: 16px).measure("a".repeated(count), width: width, max_lines: most)) }
+    }
+  }
+  return all
+}
+func height(count: int) -> px = Font(size: 16px, line: 16px).measure("a".repeated(count.clamp(0, 9)), width: 16px).height
+"#;
+    let mut project = Project::new();
+    let app = project.add_package("app", "");
+    let file = project.add_file(app, "main.mos", SIZES);
+    let only_one_letter = Which::Measured(file);
+    let count = compare(&project, only_one_letter, 12).unwrap_or_else(|errors| panic!("{errors}"));
+    assert!(count >= 2, "{count}");
 }
 
 /// The interpreter has whole tables, and the C program what is packed for it.

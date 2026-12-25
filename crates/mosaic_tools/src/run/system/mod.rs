@@ -19,8 +19,8 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_interp::platform::{
-    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, decode_picture,
-    picture_from, picture_of_values,
+    Answer, HttpFailure, HttpResponse, OperationId, Platform, Request, StorageProblem,
+    decode_picture, picture_from, picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -389,6 +389,8 @@ impl Platform for System {
             Request::RemoveFile(path) => self.with_file(id, &path, Work::Remove),
             Request::ListFolder(path) => self.with_file(id, &path, Work::List),
             Request::ReadClipboard => self.desk.wish(Wish::Paste(id)),
+            // The program that shows them needs no permission.
+            Request::AskToNotify => self.on_thread(Some(id), || Found::Agreed(true)),
             Request::Notify { title, text } => {
                 let app = self.agent.split('/').next().unwrap_or("").to_owned();
                 let (title, text) = (title.to_string(), text.to_string());
@@ -450,8 +452,13 @@ impl Platform for System {
         }
     }
 
-    fn copy_text(&mut self, text: &str) {
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.storage.as_ref()?.problem
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
         self.desk.wish(Wish::Copy(text.to_owned()));
+        true
     }
 
     fn set_title(&mut self, window: u32, title: &str) {
@@ -609,11 +616,22 @@ mod tests {
             (None, Some("2".into()))
         );
         assert_eq!(next.desk.printed(), Vec::<String>::new());
+        // Nothing can be written over a folder.
+        let (file, aside) = (folder.join("storage.json"), folder.join("aside"));
+        std::fs::rename(&file, &aside).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        next.store("b", Some(&"4".into()));
+        assert_eq!(next.stored("b"), Some("4".into()));
+        assert_eq!(next.storage_problem(), Some(StorageProblem::Refused));
+        std::fs::remove_dir(&file).unwrap();
+        next.store("b", Some(&"4".into()));
+        assert_eq!(next.storage_problem(), None);
         folder.write("storage.json", "[]");
         let mut broken = system(&folder);
         assert_eq!(broken.stored("b"), None);
         broken.store("b", Some(&"3".into()));
         assert_eq!(broken.stored("b"), Some("3".into()));
+        assert_eq!(broken.storage_problem(), Some(StorageProblem::Refused));
         assert_eq!(folder.read("storage.json"), "[]");
         assert!(broken.desk.printed()[0].contains("can't be read"));
     }

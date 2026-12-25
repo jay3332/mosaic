@@ -17,6 +17,7 @@ use crate::abi::{self, Op};
 use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
 use crate::runtime::{Main, at_work, with};
 use crate::services::http::{Call, Reply};
+use crate::services::storage::Problem;
 use crate::services::{self, Wish};
 use crate::turns::{self, Appearance};
 
@@ -28,9 +29,10 @@ unsafe extern "C" {
     /// Keeps what is stored under a key for `read`, and gives its length, or -1.
     fn stored(key: *const u8, key_length: usize) -> isize;
     fn read(to: *mut u8);
-    fn store(key: *const u8, key_length: usize, text: *const u8, length: usize);
+    /// 0 when it worked, 1 when there is no room, 2 when the browser doesn't allow it.
+    fn store(key: *const u8, key_length: usize, text: *const u8, length: usize) -> u32;
     fn wait_stored(request: u32, key: *const u8, length: usize);
-    fn forget(key: *const u8, key_length: usize);
+    fn forget(key: *const u8, key_length: usize) -> u32;
     fn random_bits() -> u32;
     fn now() -> f64;
     fn epoch() -> f64;
@@ -52,8 +54,10 @@ unsafe extern "C" {
     fn set_title(text: *const u8, length: usize);
     fn set_cursor(name: *const u8, length: usize);
     fn open_url(url: *const u8, length: usize);
-    fn copy(text: *const u8, length: usize);
+    /// With 0 nobody waits for whether it works.
+    fn copy(request: u32, text: *const u8, length: usize);
     fn paste(request: u32);
+    fn ask_to_notify(request: u32);
     fn notify_user(
         request: u32,
         title: *const u8,
@@ -165,12 +169,25 @@ pub(crate) fn storage_get(key: &str) -> Option<String> {
     usize::try_from(length).ok().map(read_text)
 }
 
-pub(crate) fn storage_set(key: &str, text: &str) {
-    page!(store(key.as_ptr(), key.len(), text.as_ptr(), text.len()));
+pub(crate) fn storage_set(key: &str, text: &str) -> Problem {
+    problem(page!(store(
+        key.as_ptr(),
+        key.len(),
+        text.as_ptr(),
+        text.len()
+    )))
 }
 
-pub(crate) fn storage_remove(key: &str) {
-    page!(forget(key.as_ptr(), key.len()));
+pub(crate) fn storage_remove(key: &str) -> Problem {
+    problem(page!(forget(key.as_ptr(), key.len())))
+}
+
+fn problem(number: u32) -> Problem {
+    match number {
+        0 => Problem::None,
+        1 => Problem::Full,
+        _ => Problem::Refused,
+    }
 }
 
 pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
@@ -277,7 +294,7 @@ fn after() {
 
 fn answer(ask: Ask) {
     match ask {
-        Ask::Copy(text) => page!(copy(text.as_ptr(), text.len())),
+        Ask::Copy(text) => page!(copy(0, text.as_ptr(), text.len())),
         Ask::Paste => page!(paste(wait_for(Waiting::Paste))),
         Ask::Cursor(cursor) => {
             let name = cursor.name();
@@ -323,7 +340,10 @@ fn fulfill(wish: Wish) {
         Wish::Title(_, title) => page!(set_title(title.as_ptr(), title.len())),
         Wish::Close(_) => close(),
         Wish::OpenUrl(url) => page!(open_url(url.as_ptr(), url.len())),
-        Wish::Copy(text) => page!(copy(text.as_ptr(), text.len())),
+        Wish::Copy { ticket, text } => {
+            let request = wait_for(Waiting::Done(ticket));
+            page!(copy(request, text.as_ptr(), text.len()));
+        }
         Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
         Wish::Choose {
             ticket,
@@ -338,6 +358,7 @@ fn fulfill(wish: Wish) {
             page!(save(name.as_ptr(), name.len(), data.as_ptr(), data.len()));
             finish(ticket, &Answer::Done(true));
         }
+        Wish::AskToNotify(ticket) => page!(ask_to_notify(wait_for(Waiting::Done(ticket)))),
         Wish::Notify {
             ticket,
             title,

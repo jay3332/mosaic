@@ -79,6 +79,14 @@ pub(crate) fn files_folder() -> Option<PathBuf> {
     })
 }
 
+pub(crate) fn ask() -> bool {
+    java(|env, class| {
+        env.call_static_method(class, jni_str!("ask"), jni_sig!(() -> jboolean), &[])?
+            .z()
+    })
+    .unwrap_or(false)
+}
+
 pub(crate) fn notify(_: &str, title: &str, text: &str) -> bool {
     java(|env, class| {
         let (title, text) = (env.new_string(title)?, env.new_string(text)?);

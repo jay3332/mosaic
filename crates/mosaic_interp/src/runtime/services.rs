@@ -250,7 +250,7 @@ impl Runtime {
             if let Some(readers) = CompPlan::readers_of(&user.plan.context_readers, context) {
                 super::changes::mark(&user, readers);
             }
-            self.now.touched(&user);
+            super::changes::touch(&user);
         }
     }
 }

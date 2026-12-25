@@ -138,6 +138,7 @@ pub(super) fn service_function(
             format!("  return ({ty}){{mos_test_clock_now({of})}};\n")
         }
         "testclock.advance" => format!("  mos_test_clock_advance({of}, {}, {at});\n", names[0]),
+        "testclock.skip" => format!("  mos_test_clock_skip({of}, {}, {at});\n", names[0]),
         "testclock.sleep" => start(&format!("mos_test_clock_sleep(op, {of}, {})", names[0])),
         "testclock.frame" => start(&format!("mos_test_clock_frame(op, {of})")),
         "testrandom.float" => format!("  return mos_test_random({of});\n"),

@@ -430,14 +430,14 @@ These services are part of every target. Their functions without a body are call
   [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
   [`http`], [`send(request)`: one HTTP request. `timeout` counts from the call to the last byte. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Redirects are followed, at most 20, unless the request has `redirects: false`], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
   [], [`get(url)`, `post(url, body)`: `send` with this method. `query` is a map whose pairs are added to the query of the address, as `UrlQuery.from` writes them], [As `send`],
-  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
+  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended. `changed(key)` waits until somebody else has changed the value (see below)], [`none` for a key without a value. A change that can't be kept is no failure: see below],
   [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step. With `overwrite: false` it only makes a file that isn't there, also if others try the same at that moment. `changed(path)` waits until somebody else has changed the file (see below)], [`not_found`, `denied`, `failed`, and `already_exists` with `overwrite: false`. `read` of bytes that aren't UTF-8 is `failed`],
   [], [`choose(types, many)`: the user chooses files with one of these endings, or with any if the list is empty. `save_as(name, data)`: the user chooses where to save, or on the web the data is downloaded], [An empty list, or `false`, if the user doesn't choose or the target can't ask],
-  [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission],
+  [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission. `write_text` gives `false` if the text isn't in the clipboard afterwards],
   [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
   [`window`], [`set_title`, `close`, `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
   [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
-  [`notifications`], [`show(title, text)`: a message of the system. Asks for permission first if that is needed], [`false` without permission, or where there are none],
+  [`notifications`], [`ask()`: asks for permission, if that is needed. `show(title, text)`: a message of the system. Asks first, too], [`false` without permission, or where there are none],
   [`share`], [`send(text, title, url)`: opens the system's sheet for sharing. Where there is none, it puts the text and the address into the clipboard], [`.shared`, `.copied` or `.cancelled`. Where the system doesn't say what the user did, it is `.shared` as soon as the sheet is open],
   [`system`], [`platform()`: fixed when the program is built, so it has no effects and views can call it. `language()`: a BCP 47 tag such as `en-US`], [Never fail],
   [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
@@ -445,6 +445,9 @@ These services are part of every target. Their functions without a body are call
 
 - `url` in the answer of `http` is the address that has answered, without a fragment.
 - With `redirects: false`, an answer with the status 301, 302, 303, 307 or 308 and a header `Location` is `.ok`. A browser tells pages nothing about it but that there is one: there, its status is 0, and it has no headers and no body.
+- `storage.problem` is a cell. It says why the last change couldn't be kept: `.full` if there is no room, `.refused` if the program isn't allowed to keep anything, and `none` if it was kept. It gets its value in a turn after the one with `set` or `remove`. After `.full` the change is dropped, and `get` gives the value from before. After `.refused` changes last until the program ends. The program goes on in both cases, and writes a line for developers in every build.
+- Browsers allow `clipboard.write_text` and `notifications.ask` only for a short time after the user has pressed something. An implementation must ask the browser before the turn ends in which they are called, so that they work if nothing was awaited before them. If the browser says no because nobody has pressed anything, there is a line for developers in every build.
+- `notifications.ask` gives `true` at once if permission was given before, and on systems where a program needs none.
 - `files.changed(path)` and `storage.changed(key)` end when the file or the value is another one than the program knows, or is gone, or is there again. The program knows what it has read or written last, or else what was there when it began to wait. So its own changes don't count, and none is lost between two calls. Several changes may end one call. A program that reads right afterwards may find a file that isn't written to its end, and is told again then.
 - `focus.to` acts when the turn is over, before the next frame, so that it can name a view that this turn makes. If it is called several times in a turn, the last call counts.
 - Values that come in from the platform are checked like those of foreign functions (#sec("interop-checks")).
@@ -504,4 +507,4 @@ Everything that comes from outside enters a program at one of these points: the 
 + lists, maps and sets have a fixed order;
 + nothing in the language gives the address, the hash or the age of a value.
 
-Two things that a frame shows can be different: what #sec("apps-fidelity") allows, and the sizes that follow from the fonts of a platform. If a program reads such a size, through `self.width`, `resize` or `arrange`, then the size is a part of the recording.
+Two things that a frame shows can be different: what #sec("apps-fidelity") allows, and the sizes that follow from the fonts of a platform. If a program reads such a size, through `self.width`, `resize`, `arrange` or `measure`, then the size is a part of the recording.

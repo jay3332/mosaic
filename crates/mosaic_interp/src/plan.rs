@@ -53,6 +53,8 @@ pub(crate) struct CompPlan {
     pub size_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
+    /// It has cells that are such facts. Who uses a service with some hears of them too.
+    pub has_facts: bool,
     /// The sides that it hears of when the size of its root changes. If there is one, the scene has to watch it.
     pub uses_size: Sides,
     pub gesture: Option<GesturePlan>,
@@ -316,6 +318,8 @@ impl CompPlan {
             theme_readers: Readers::default(),
             size_readers: Readers::default(),
             environment_readers: Readers::default(),
+            has_facts: (decl.cells.iter())
+                .any(|cell| matches!(cell.kind, CellKind::Environment(_))),
             uses_size: decl.uses_size.unwrap_or_default(),
             gesture: match &decl.kind {
                 CompKind::Gesture { phase, phases } => Some(GesturePlan {
@@ -581,6 +585,8 @@ pub(crate) enum Environment {
     ReducedMotion,
     Direction,
     Locale,
+    Fonts,
+    StorageProblem,
 }
 
 impl Environment {
@@ -592,6 +598,8 @@ impl Environment {
             "reduced_motion" => Self::ReducedMotion,
             "direction" => Self::Direction,
             "locale" => Self::Locale,
+            "fonts" => Self::Fonts,
+            "storage_problem" => Self::StorageProblem,
             _ => return None,
         })
     }

@@ -18,8 +18,10 @@ fn wait_for(library: &mut Library, name: &str, args: &mut [Value]) -> Result<Val
         func: FuncId(0),
         span: Span::default(),
     };
-    let Wait::Operation(request, finish) = run(&mut cx, args)? else {
-        panic!("{name} doesn't ask the platform")
+    let (request, finish) = match run(&mut cx, args)? {
+        Wait::Operation(request, finish) => (request, finish),
+        Wait::Done(value) => return Ok(value),
+        _ => panic!("{name} doesn't ask the platform"),
     };
     cx.platform().start(OperationId(1), request)?;
     let (id, answer) = cx.platform().finished().expect("an answer");
@@ -301,10 +303,29 @@ fn storage_clipboard_and_window() {
         wait_for(&mut world, "clipboard.read_text", &mut []),
         Ok(Value::None)
     );
-    at_once(&mut world, "clipboard.write_text", &["copied".into()]);
+    let copy = |world: &mut Library, text: &str| {
+        wait_for(world, "clipboard.write_text", &mut [text.into()])
+    };
+    assert_eq!(copy(&mut world, "copied"), Ok(true.into()));
+    memory(&mut world).clipboard_is_closed = true;
+    assert_eq!(copy(&mut world, "refused"), Ok(false.into()));
     assert_eq!(
         wait_for(&mut world, "clipboard.read_text", &mut []),
         Ok("copied".into())
+    );
+
+    let ask = |world: &mut Library| wait_for(world, "notifications.ask", &mut []);
+    assert_eq!(ask(&mut world), Ok(false.into()));
+    memory(&mut world).decide(true);
+    assert_eq!(ask(&mut world), Ok(true.into()));
+    assert_eq!(
+        memory(&mut world).requests,
+        [
+            Request::ReadClipboard,
+            Request::ReadClipboard,
+            Request::AskToNotify,
+            Request::AskToNotify,
+        ]
     );
 
     for url in [

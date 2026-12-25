@@ -97,6 +97,15 @@ pub(crate) fn warn(code: &str, message: &str) {
     say(&format!("{code}: {message}"));
 }
 
+/// The same, but only on the main thread. A program in a terminal has it for itself: the line is there when it ends.
+pub(crate) fn warn_here(code: &str, message: &str) {
+    if crate::front::is_terminal() {
+        crate::front::print(&format!("{code}: {message}"));
+    } else {
+        warn(code, message);
+    }
+}
+
 /// The lowest address of the stack that programs may use, with room left for this library. Null if it isn't known.
 pub(crate) fn stack_end() -> *const c_char {
     /// For the library's own functions, and those of the system that draw a window or load a font.

@@ -264,14 +264,7 @@ impl LayoutStyle {
     pub fn quantized(&self, kind: NodeKind, cell: Cell) -> Self {
         let space_x = |v: f32| (v / cell.width + 0.5).floor() * cell.width;
         let space_y = |v: f32| (v / cell.height + 0.5).floor() * cell.height;
-        let whole = |v: f32, unit: f32| {
-            if v > 0.0 {
-                ((v / unit + 0.5).floor()).max(1.0) * unit
-            } else {
-                v
-            }
-        };
-        let size_x = |v: f32| whole(v, cell.width);
+        let size_x = |v: f32| cell.whole_width(v);
         let size_y = |v: f32| whole(v, cell.height);
         let gap_is_vertical = match kind {
             NodeKind::Column => true,
@@ -330,4 +323,18 @@ impl Cell {
         width: 8.0,
         height: 16.0,
     };
+
+    /// A width in whole cells: the nearest, halves up, and not 0 if something is there.
+    #[must_use]
+    pub fn whole_width(self, width: f32) -> f32 {
+        whole(width, self.width)
+    }
+}
+
+fn whole(v: f32, unit: f32) -> f32 {
+    if v > 0.0 {
+        (v / unit + 0.5).floor().max(1.0) * unit
+    } else {
+        v
+    }
 }
