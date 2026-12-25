@@ -1,6 +1,6 @@
 //! Members of values and types, and what can be done with something that has a name.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -10,17 +10,16 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
-use super::meant::{COLORS, ICON, WEIGHT, is_color_name};
+use super::Body;
 use super::names::Prefix;
 use super::target::known_types;
-use super::{Body, Want};
 use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName, Written};
-use crate::suggest::{TIME, Use, font_weight, foreign, look_value};
+use crate::members::{Candidate, TypeOrName};
+use crate::suggest::TIME;
 use crate::syms::sym;
-use crate::text::{is_inside, list_of_names, similar};
+use crate::text::{is_inside, similar};
 
 /// What can stand before the parentheses of a call, or be used without them.
 #[derive(Debug)]
@@ -67,7 +66,7 @@ pub(super) enum Target<'a> {
     /// `Percent.clamp`
     Clamp(RefinedId),
     /// An event of the component around the code.
-    Event(u32, Rc<Sig>),
+    Event(u32, Arc<Sig>),
     /// A function of a service.
     Service(ServiceId, u32),
     /// `x.reload` of an `async computed`.
@@ -162,11 +161,20 @@ impl<'a> Body<'_, 'a> {
                         let fact = match name.name.as_str() {
                             "width" => Some("self.width"),
                             "height" => Some("self.height"),
+                            "hovered" => Some("self.hovered"),
+                            "pressed" => Some("self.pressed"),
+                            "focused" => Some("self.focused"),
                             _ => None,
                         };
+                        let is_size = matches!(name.name.as_str(), "width" | "height");
+                        if !is_size && fact.is_some() && self.is_template() {
+                            // The view that a template is for is all that there is of `self`.
+                            self.unknown_of_instance(name);
+                            return Target::Error;
+                        }
                         if let Some(fact) = fact.filter(|_| self.has_facts()) {
                             let whole = object.span.to(name.span);
-                            if let Some(of) = self.template_without_size() {
+                            if is_size && let Some(of) = self.template_without_size() {
                                 self.no_own_size(of, fact, whole);
                                 return Target::Error;
                             }
@@ -237,7 +245,7 @@ impl<'a> Body<'_, 'a> {
         );
         let mut names: Vec<&str> = instance.members.keys().map(|n| n.as_str()).collect();
         if self.has_facts() {
-            names.extend(["width", "height"]);
+            names.extend(["width", "height", "hovered", "pressed", "focused"]);
         }
         names.sort_unstable();
         if let Some(better) = similar(name.name.as_str(), names) {
@@ -780,7 +788,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Members of a type that were found under a name.
-    fn type_candidates(&mut self, found: &[Candidate], name: Ident, of: TypeOrName) -> Target<'a> {
+    pub(super) fn type_candidates(
+        &mut self,
+        found: &[Candidate],
+        name: Ident,
+        of: TypeOrName,
+    ) -> Target<'a> {
         let span = name.span;
         let one = match found {
             [one] => one.clone(),
@@ -844,186 +857,5 @@ impl<'a> Body<'_, 'a> {
                 Target::Error
             }
         }
-    }
-
-    /// `.name`, a member of the type that is expected.
-    pub(super) fn implied(&mut self, name: Ident, want: Want) -> Target<'a> {
-        if name.name == Symbol::EMPTY {
-            return Target::Error;
-        }
-        let Some(want) = want else {
-            if !self.quiet_implied {
-                let diagnostic = Diagnostic::error(
-                    "type.unknown",
-                    name.span,
-                    format!("nothing here says which type `.{}` belongs to", name.name),
-                );
-                let diagnostic = self.with_type_before(diagnostic, name);
-                self.report(diagnostic);
-            }
-            return Target::Error;
-        };
-        let ty = self.c.below_optionals(want);
-        if self.c.has_error(ty) {
-            return Target::Error;
-        }
-        if self.c.is_open(ty) && self.c.head(ty).is_none() {
-            return self.implied(name, None);
-        }
-        let ty = if matches!(self.c.kind(ty), Ty::Refined(_))
-            && self
-                .c
-                .type_members(TypeOrName::Type(ty), name.name, &self.env)
-                .is_empty()
-        {
-            self.c.underlying(ty)
-        } else {
-            ty
-        };
-        self.type_members_here(name.span, TypeOrName::Type(ty));
-        let found = self
-            .c
-            .type_members(TypeOrName::Type(ty), name.name, &self.env);
-        if found.is_empty() {
-            self.unknown_implied(ty, name);
-            return Target::Error;
-        }
-        self.type_candidates(&found, name, TypeOrName::Type(ty))
-    }
-
-    fn unknown_implied(&mut self, ty: TyId, name: Ident) {
-        let shown = self.show(ty);
-        let mut diagnostic = Diagnostic::error(
-            "type.unknown_implied",
-            name.span,
-            format!("`{shown}` has nothing named `.{}`", name.name),
-        );
-        let names = self.c.member_names(ty, false, Written::Dotted, &self.env);
-        let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        // The list of all cases isn't one of them.
-        if matches!(self.c.kind(ty), Ty::Enum(..)) {
-            names.retain(|name| *name != "cases");
-        }
-        let text = name.name.as_str();
-        if let Some((token, status)) = self.token_for(ty, text) {
-            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
-            self.report(diagnostic.fix(status, format!("use `{token}`"), whole, token));
-            return;
-        }
-        if matches!(self.c.kind(ty), Ty::Int(_))
-            && let Some(weight) = font_weight(text)
-        {
-            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
-            let title = format!("write `{weight}`");
-            self.report(
-                diagnostic
-                    .note(WEIGHT)
-                    .fix(FixStatus::Likely, title, whole, weight),
-            );
-            return;
-        }
-        let gone = match shown.as_str() {
-            "Anchor" => foreign(text, Use::Member)
-                .filter(|f| f.write.is_empty())
-                .map(|f| f.hint),
-            "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
-            _ => None,
-        };
-        let icons = match shown == ICON {
-            true => self.icons_for(text),
-            false => Vec::new(),
-        };
-        if let Some(gone) = gone {
-            diagnostic = diagnostic.note(gone);
-        } else if let Some((better, note)) = self.icon_with_old_name(&shown, text) {
-            diagnostic = diagnostic.note(note).fix(
-                FixStatus::Likely,
-                format!("use `.{better}`"),
-                name.span,
-                better,
-            );
-        } else if let [first, others @ ..] = &icons[..] {
-            diagnostic = match others {
-                [] => diagnostic.fix(
-                    FixStatus::Likely,
-                    format!("use `.{first}`, which shows it"),
-                    name.span,
-                    *first,
-                ),
-                _ => {
-                    let shown = icons.iter().take(4).map(|icon| format!(".{icon}"));
-                    let shown = list_of_names(shown).replace(" and ", " or ");
-                    let command = text.replace('_', " ");
-                    diagnostic.note(format!(
-                        "for this there is {shown}; `mosaic icons {command}` shows them all"
-                    ))
-                }
-            };
-        } else if let Some(better) = look_value(text, |meant| names.contains(&meant))
-            .or_else(|| similar(text, names.iter().copied()))
-        {
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                format!("use `.{better}`"),
-                name.span,
-                better,
-            );
-        } else if let Some((other, how)) = self.implied_of_similar_type(ty, name) {
-            // `.white` where a `Paint` is expected.
-            diagnostic = diagnostic
-                .note(format!(
-                    "`{other}` has it, and becomes a `{shown}` by itself{how}"
-                ))
-                .fix(
-                    FixStatus::Certain,
-                    format!("use `{other}.{}`", name.name),
-                    Span::new(name.span.file, name.span.start - 1, name.span.start),
-                    format!("{other}."),
-                );
-        } else if shown == ICON {
-            diagnostic = diagnostic.note(format!(
-                "`mosaic icons {}` looks for icons by what they show or mean",
-                text.replace('_', " ")
-            ));
-        } else if ty == TypeTable::STR {
-            // `system.platform() == .web`
-            let whole = Span::new(name.span.file, name.span.start - 1, name.span.end);
-            let title = "texts stand in quotes";
-            diagnostic = diagnostic.fix(FixStatus::Likely, title, whole, format!("\"{text}\""));
-        } else if let Ty::Func { params, .. } = self.c.kind(ty)
-            && params.is_empty()
-        {
-            // `system.platform == .web`
-            diagnostic = diagnostic.note("a function without `()` after it isn't called");
-        } else if names.is_empty() {
-            diagnostic = diagnostic.note(format!("a `{shown}` has no cases or constants"));
-        } else {
-            let more = names.len() > 12;
-            names.truncate(12);
-            let list = crate::text::list_of_names(names.iter().map(|n| format!(".{n}")));
-            diagnostic = diagnostic.note(if more {
-                format!("some of what it has: {list}")
-            } else {
-                format!("it has {list}")
-            });
-        }
-        self.report(diagnostic);
-    }
-
-    /// A type that converts to the expected one and has the member.
-    fn implied_of_similar_type(&mut self, ty: TyId, name: Ident) -> Option<(String, String)> {
-        let from = match self.show(ty).as_str() {
-            "Paint" | "Border" => vec![TypeTable::COLOR],
-            _ => return None,
-        };
-        for from in from {
-            let found = self
-                .c
-                .type_members(TypeOrName::Type(from), name.name, &self.env);
-            if !found.is_empty() {
-                return Some((self.show(from), String::new()));
-            }
-        }
-        None
     }
 }

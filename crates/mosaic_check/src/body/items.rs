@@ -1,10 +1,11 @@
 //! Goes through all functions, constants and defaults, and checks the code of each.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, Ty, TyId, TypeTable,
+    Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, ThemeId, TokenId, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast;
 
@@ -86,7 +87,7 @@ impl<'a> Checker<'a> {
         }
     }
 
-    pub(super) fn env_of(&self, func: FuncId, generics: Rc<[GenericParam]>) -> Env {
+    pub(super) fn env_of(&self, func: FuncId, generics: Arc<[GenericParam]>) -> Env {
         let info = &self.funcs[func];
         Env {
             module: info.module,
@@ -125,7 +126,7 @@ impl<'a> Checker<'a> {
         }
         let names = info.names.clone();
         let needs = info.needs.clone().unwrap_or_default();
-        let generics: Rc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
+        let generics: Arc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
         let env = self.env_of(id, generics);
         let this = self.this_of(owner);
         match source {
@@ -232,9 +233,11 @@ impl<'a> Checker<'a> {
     pub fn token_code(
         &mut self,
         theme: ThemeId,
+        token: TokenId,
         value: &'a ast::Expr,
         ty: Want,
     ) -> (Code, Vec<Effect>, Vec<FuncId>) {
+        let outer = self.tokens.made.replace(token);
         let env = Env::module(self.themes.infos[theme].module);
         let mut body = Body::new(self, env, TypeParams::from([]), None);
         body.is_constant = true;
@@ -245,6 +248,7 @@ impl<'a> Checker<'a> {
             None => body.value(value, None),
         };
         let frame = body.leave();
+        self.tokens.made = outer;
         let code = Code {
             locals: frame.locals,
             expr,

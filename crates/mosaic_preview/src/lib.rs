@@ -7,10 +7,12 @@
 //! | [`shown`] | The running program, with what is wrong lying over it |
 //! | [`trouble`] | Mistakes, in words for what lies over the program |
 //! | [`world`] | This computer, as programs see it |
+//! | [`browser`] | Gives a page to browsers, made by the generator for the web |
 //! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
 //! | [`interrupt`] | Ctrl+C in the terminal ends what is in a window |
 //! | [`tell`] | Tells whoever started it what happens |
 
+mod browser;
 mod interrupt;
 mod preview;
 mod shown;
@@ -78,6 +80,8 @@ pub struct Run {
     pub what: Option<String>,
     /// Without it, what the program is made for and this computer has.
     pub target: Option<Target>,
+    /// The port of a page. Without it, a free one.
+    pub port: Option<u16>,
     /// What somebody has said about what is around it.
     pub around: Surroundings,
     /// Dark or light colors, whatever the system prefers.
@@ -99,6 +103,12 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
     tell::begin(run.json, run.color);
     let (workspace, subject) = stage::open(run.what.as_deref())?;
     let (target, why) = target(&run, &source::targets(&workspace))?;
+    if target == Target::Web {
+        return browser::run(&run, workspace, &subject);
+    }
+    if run.port.is_some() {
+        return Err(Failure::usage("`--port` is for pages").hint("Add `--target web`."));
+    }
     if target == Target::Terminal {
         return in_terminal(run, why, workspace, subject, start);
     }
@@ -180,12 +190,13 @@ impl Show {
     }
 
     /// What the person prefers: what was asked for, or what the system says.
-    fn look(&self, dark: bool, reduced_motion: bool) -> Look {
+    fn look(&self, dark: bool, reduced_motion: bool, can_hover: bool) -> Look {
         Look {
             dark: self.run.dark.unwrap_or(dark),
             reduced_motion: reduced_motion || self.run.around.reduced_motion,
             // The language of the program that is shown decides.
             rtl: self.run.around.rtl,
+            can_hover: can_hover && !self.run.around.touch,
         }
     }
 
@@ -215,21 +226,15 @@ impl Show {
 /// Where the program runs, and what to say about that.
 fn target(run: &Run, made_for: &[String]) -> Result<(Target, Option<&'static str>), Failure> {
     let no_display = "There is no display here for a window, so it ran in the terminal.";
-    let no_browser = "It is made for the web. This command can't show it in a browser yet, so it runs in a window. `mosaic build` makes its pages.";
     match run.target {
-        Some(Target::Web) => Err(Failure::usage(
-            "`mosaic run` can't show programs in a browser yet",
-        )
-        .hint("Without `--target`, the program runs in a window.")
-        .hint("`mosaic build --target web` makes its pages, which any web server can show.")),
         Some(Target::Native) if !window::is_possible() => {
             Err(Failure::usage("there is no display here for a window")
                 .hint("With `--target terminal`, the program runs in this terminal."))
         }
         Some(target) => Ok((target, None)),
         None if made_for == ["terminal"] => Ok((Target::Terminal, None)),
+        None if made_for == ["web"] => Ok((Target::Web, None)),
         None if !window::is_possible() => Ok((Target::Terminal, Some(no_display))),
-        None if made_for == ["web"] => Ok((Target::Native, Some(no_browser))),
         None => Ok((Target::Native, None)),
     }
 }

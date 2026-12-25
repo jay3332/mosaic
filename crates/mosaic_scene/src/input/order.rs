@@ -116,8 +116,22 @@ impl Scene {
         stops
     }
 
-    /// The first view in another one, or that one itself, that can have the focus.
+    /// The first view in another one, or that one itself, that can have the focus. If it is in a focus group in there, the item of the
+    /// group that Tab goes to.
     pub(super) fn first_that_can_focus(&self, from: u32) -> Option<u32> {
+        let first = self.first_with_focus(from)?;
+        let entry = self
+            .group_of(first)
+            .filter(|&(group, _)| group == from || self.contains(from, group))
+            .and_then(|(group, _)| {
+                let items = self.stops_in(group).all.into_iter();
+                let items: Vec<Stop> = items.filter(|stop| stop.group == Some(group)).collect();
+                self.entry_of(group, &items, self.focused_ix())
+            });
+        Some(entry.map_or(first, |stop| stop.ix))
+    }
+
+    fn first_with_focus(&self, from: u32) -> Option<u32> {
         let mut work = vec![from];
         while let Some(ix) = work.pop() {
             if self.can_focus(ix) {

@@ -56,7 +56,12 @@ A diagnostic is for somebody who doesn't know yet what the rule is.
 - Names from other languages are known: `hover` in a rule, `useState`, `.flex_start`, `string.length`. See `suggest` and `body/meant.rs`.
 - Every code has an entry in `codes`, with an example that is wrong and one that is right. Both are checked by a test, and `mosaic explain` shows them.
 
-Things that follow from an error elsewhere are left out in `finish.rs`: a name isn't unused if the code that would use it couldn't be read.
+Things that follow from an error elsewhere are left out in `finish.rs`: a name isn't unused if the code that would use it couldn't be read. `misfits.rs` leaves out what is wrong with the uses of a declaration whose type doesn't fit its value. What people from other languages write is in `suggest/`, and `body/meant.rs`, `body/unknown.rs`, `body/hidden.rs` and `body/called_on.rs` find what a name that nothing has stands for at its place. A name that doesn't exist hides more where it is declared, and the checker remembers that:
+
+- `extend Nodee { … }`: its members are missing on the type that was meant (`Checker::homeless`).
+- `extend Fish: Anmal` and `<T: Anmal>`: the type may have any trait and any member (`Checker::may_have_more`).
+- `consume storge`: nothing is said about the service that is used without being consumed.
+- `f(missing, x => x.id)`: a type parameter that only the wrong argument says is of the type `Error` for the other ones (`Body::unknown_after_mistake`).
 
 ## Tests
 

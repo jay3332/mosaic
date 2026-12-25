@@ -21,7 +21,7 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_syntax::ast::ItemKind;
 
-use crate::answer::{Answer, Exit, Failure};
+use crate::answer::{Answer, Exit, Failure, there_are};
 use crate::report::{self, View, count};
 use crate::stage::Refusal;
 use crate::style::{Style, printable};
@@ -189,7 +189,7 @@ fn no_such_test(workspace: &Workspace, all: &[&str], filter: &str) -> Failure {
         0 => String::new(),
         more => format!(" and {more} more"),
     };
-    failure.hint(format!("There are {}{more}.", named.join(", ")))
+    failure.hint(there_are(all.len(), &(named.join(", ") + &more)))
 }
 
 impl Tested {
@@ -257,7 +257,7 @@ impl Tested {
         }
         for screen in &failure.screens {
             let _ = writeln!(out, "  on the screen:");
-            lines(&mut out, screen);
+            lines(&mut out, &without_closed(screen));
         }
         out
     }
@@ -291,7 +291,11 @@ impl Tested {
         };
         list("pictures", places(&failure.pictures));
         list("printed", result.printed.clone());
-        list("screens", failure.screens.clone());
+        let screens = failure.screens.iter();
+        list(
+            "screens",
+            screens.map(|screen| without_closed(screen)).collect(),
+        );
         Some(Json::Obj(fields))
     }
 
@@ -414,6 +418,17 @@ impl Answer for Tested {
 
 fn places(all: &[PathBuf]) -> Vec<String> {
     all.iter().map(|place| crate::files::shown(place)).collect()
+}
+
+/// A screen without its layers that are closed, such as the hint of each button. Nobody sees them, and there are many.
+fn without_closed(screen: &str) -> String {
+    let is_closed = |line: &str| line.ends_with(" closed") || line.ends_with(" closed hidden");
+    let mut out = String::with_capacity(screen.len());
+    for line in screen.lines().filter(|line| !is_closed(line)) {
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
 }
 
 /// Lines of something below a heading, as many as somebody reads.

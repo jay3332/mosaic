@@ -580,6 +580,30 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "[publish]\nmaintainer = \"ada@example.com\"",
+            "\"ada@example.com\"",
+            "this should be a name with an address for mail",
+            None,
+        ),
+        (
+            "[publish]\ncategory = \"game\"",
+            "\"game\"",
+            "there is no `game` here",
+            Some("[publish]\ncategory = \"games\""),
+        ),
+        (
+            "[publish]\nsummary = \" \"",
+            "\" \"",
+            "this is empty; leave it out if there is nothing to say",
+            None,
+        ),
+        (
+            "[publish.permissions]\ncamra = \"To scan codes.\"",
+            "camra",
+            "`camra` has no meaning here",
+            Some("[publish.permissions]\ncamera = \"To scan codes.\""),
+        ),
+        (
             "source = \"../src\"",
             "\"../src\"",
             "the folder with the modules is inside of the package",
@@ -1149,5 +1173,22 @@ fn addresses_of_the_same_repository() {
     assert_ne!(
         same("https://github.com/ana/charts"),
         same("https://github.com/ana/charts2")
+    );
+}
+
+#[test]
+fn what_packages_say() {
+    let text = "name = \"a\"\nversion = \"1.0.0\"\n[publish]\npublisher = \"Example\"\nmaintainer = \"Ada Example <ada@example.com>\"\n\
+                category = \"music\"\n[publish.permissions]\nmicrophone = \"To record.\"\n";
+    let (manifest, errors) = read_manifest(FILE, text);
+    assert!(errors.is_empty(), "{errors:?}");
+    let publish = manifest.publish;
+    assert_eq!(publish.publisher.as_deref(), Some("Example"));
+    let (name, mail) = publish.maintainer.expect("somebody");
+    assert_eq!((&*name, &*mail), ("Ada Example", "ada@example.com"));
+    assert_eq!(publish.category.as_deref(), Some("music"));
+    assert_eq!(
+        publish.permissions,
+        [("microphone".to_owned(), "To record.".to_owned())]
     );
 }

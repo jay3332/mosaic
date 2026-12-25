@@ -403,6 +403,106 @@ func unknown(text: string) {
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> name.unknown 23:24 `nothing`: there is no name `nothing` here
 
+## `none` for a view that has no such state
+component Line {
+  property is_open: bool?
+  property title: string
+  Row(role: .button, label: title, expanded: is_open) { Text(title) }
+}
+func state(of: Map<string, bool>) -> Tristate = of["a"]
+func number(n: int?) -> Tristate = n
+func twice(b: bool??) -> Tristate = b
+>> type.mismatch 7:36 `n`: this is an `int?`, and a `Tristate` is expected
+>> type.optional 8:37 `b`: this is a `bool??`, which can be `none`, and a `Tristate` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
+## written lists beside `==`
+struct P { average: float?; tags: Set<string>; at: (float, int?) }
+func f(points: List<P>) -> bool = points.map(p => p.average) == [0.5, 1.5]
+func g(points: List<P>) -> bool = [0.5, none] == points.map(p => p.average)
+func h(p: P) -> bool = p.tags == ["a", "b"] && ["a"] != p.tags
+func i(p: P) -> bool = p.at == (1.5, 2) && (1, none) == p.at
+func j(all: Map<string, float?>, x: int) -> bool = all == ["a": 0.5, "b": none] && all == ["a": x]
+func k(all: List<List<float32>>?) -> bool = all == [[0.5], []]
+func l(a: string, b: string?) -> bool = (a, b) == ("a", "b") && [a, "b"] == ["c", a]
+
+## what isn't alike beside `==`
+struct Q { tags: Set<string>; at: (float, int) }
+func f(q: Q) -> bool = q.tags == [1, 2]
+func g(q: Q) -> bool = q.at == (1.5, 2, 3)
+func h(name: string) -> bool = name == ["a"]
+func i(q: Q) -> bool = q.tags == ["a": "b"]
+func j(q: Q, x: float) -> bool = q.at == (x, x)
+>> type.mismatch 2:35 `1`: this is an `int`, and a `string` is expected
+>>   2:38 `2`: here too
+>>   fix (likely): write it as a text: 2:35 `1` -> `"1"`, 2:38 `2` -> `"2"`
+>> type.operator 3:24 `q.at == (1.5, 2, 3)`: `==` can't compare a `(float, int)` with a `(float, int, int)`
+>> type.operator 4:32 `name == ["a"]`: `==` can't compare a `string` with a `List<string>`
+>> type.operator 5:24 `q.tags == ["a": "b"]`: `==` can't compare a `Set<string>` with a `Map<string, string>`
+>> type.mismatch 6:46 `x`: this is a `float`, and an `int` is expected
+>>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
+>>   fix (likely): round to the nearest whole number: 6:46 `x` -> `x.round()`
+
+## a name behind the arm for `none`
+enum Value {
+  case text(string)
+  case number(float)
+  func words() -> string = "…"
+}
+func title(value: Value?) -> string = match value {
+  case none => "nothing"
+  case text(t) => t + value.words()
+  case _ => value.words()
+}
+func guarded(value: string?) -> int = match value {
+  case none => 0
+  case _ if value.is_empty => 1
+  case value if value == "a" => 2
+  case _ => value.len
+}
+func several(value: int?) -> int {
+  let one = value
+  return match one { case none | 0 => 0  case _ => one + 1 }
+}
+component Shown {
+  property value: Value?
+  computed longer: string? = value?.words()
+  Column {
+    match value { case none => "-"  case _ => Text(value.words()) }
+    match longer { case none => "-"  case _ => Button(on click { print(longer.upper()) }) { longer } }
+  }
+}
+>> type.unknown_member 15:19 `len`: `string` has no member `len`
+>>   note: `count` is written without parentheses.
+
+## where a name can still be none
+func after(value: string?) -> int = match value {
+  case "" => value.len
+  case none => 0
+  case _ => value.len
+}
+func with_guard(value: string?, is_open: bool) -> int = match value {
+  case none if is_open => 0
+  case _ => value.len
+}
+func changed(first: string?) -> int {
+  var value = first
+  return match value { case none => 0  case _ => value.len }
+}
+component Shown {
+  state value: string? = none
+  Column {
+    match value { case none => Button(on click => value = "a") { "a" }  case _ => Text(value.upper()) }
+  }
+}
+>> type.unknown_member 2:20 `len`: `string?` has no member `len`
+>> type.unknown_member 4:19 `len`: `string` has no member `len`
+>>   note: `count` is written without parentheses.
+>> type.unknown_member 8:19 `len`: `string?` has no member `len`
+>> type.unknown_member 12:56 `len`: `string?` has no member `len`
+>> type.optional 17:94 `upper`: this is a `string?`, which can be `none` and then has no `upper`
+>>   note: `?.upper` gives `none` in that case; `?.upper ?? …` gives another value, and `if let` can do something else
+
 ## variables from outside of a lambda, in code that is checked in several ways
 func made<T>(n: int) -> T? = none
 func filled(xs: List<int>, other: int) -> List<int> = xs.map(x => made(other) ?? x + other)
@@ -503,7 +603,9 @@ struct Line2 { id: int  price: float }
 func next(lines: List<Line2>) -> int = (lines.map(l => l.id).max() ?? 0) + 1
 func cheapest(prices: List<float>) -> float = prices.min() ?? 0.0
 func right(prices: List<float>) -> float = prices.min_by(p => p) ?? prices.max()
->> type.not_optional 2:41 `lines.map(l => l.id).max()`: `max()` gives an `int`, and stops the program when the list is empty, so `??` has nothing to replace
->>   fix (likely): use `max_by(x => x)`, which gives `none` then: 2:62 `max()` -> `max_by(x => x)`
->> type.not_optional 3:47 `prices.min()`: `min()` gives a `float`, and stops the program when the list is empty, so `??` has nothing to replace
->>   fix (likely): use `min_by(x => x)`, which gives `none` then: 3:54 `min()` -> `min_by(x => x)`
+>> type.not_optional 2:41 `lines.map(l => l.id).max()`: this is an `int`, which is never `none`, so `??` has nothing to replace
+>>   note: `max()` stops the program if the list is empty, and `max_by(x => x)` is `none` then
+>>   fix (certain): use `.max_by(x => x)`: 2:61 `.max()` -> `.max_by(x => x)`
+>> type.not_optional 3:47 `prices.min()`: this is a `float`, which is never `none`, so `??` has nothing to replace
+>>   note: `min()` stops the program if the list is empty, and `min_by(x => x)` is `none` then
+>>   fix (certain): use `.min_by(x => x)`: 3:53 `.min()` -> `.min_by(x => x)`

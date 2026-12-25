@@ -65,7 +65,7 @@ One cell is 8 × 16 px. The scene lays out in whole cells; what would be in the 
 | Focus | No ring, which would need cells of others. A frame changes its color; other boxes get `▌ ▐` inside, only the first if they are wide; if there is no room, a tint. |
 | Icons | A table of over 350 names and characters that fonts for terminals have (`src/draw/icons.rs`), one or two cells, turned arrows, moving spinners. `file-heart`, which isn't in it, is a `file`. Without a good character it is `▪`, never a wrong one. |
 | Pictures | With Kitty's protocol (also Ghostty), iTerm2's (also WezTerm) or sixel in their own pixels; otherwise two colors per cell with `▀`. |
-| Canvas | Lines as braille, eight dots per cell, areas and thick lines as parts of cells, letters as letters. The edges of rectangles are moved to where a part of a cell ends, so that bars are clean. With 16 colors a dot is in or out, as the soft edge of something would be another one of the 16, and what can be seen through is `░` or `▒`. |
+| Canvas | Lines as braille, eight dots per cell, areas and thick lines as parts of cells, letters as letters. The edges of rectangles, and of paths that are one apart from their corners, are moved to where a part of a cell ends, so that bars are clean. With 16 colors a dot is in or out, as the soft edge of something would be another one of the 16, and what can be seen through is `░` or `▒`. |
 | Scroll bars | Over the last column while something scrolls or the mouse is there, as in windows. They end at half cells. |
 | Caret | The cursor of the terminal, so that input methods and screen readers find it. |
 

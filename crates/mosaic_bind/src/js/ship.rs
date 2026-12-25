@@ -2,12 +2,17 @@
 //! `node_modules`.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use super::imports::imports;
+use super::imports::{MODE, imports};
 use super::package::{Finder, Place, inside, join, read};
 use crate::problem::Problem;
+
+/// The packages, their licenses, and what was changed in them, as many licenses want it to be said.
+const LIST: &str = "packages/licenses.txt";
 
 /// How many files a program can take along.
 const MOST: usize = 10_000;
@@ -80,6 +85,7 @@ pub fn ship_js(names: &[&str], project: &Path) -> Result<Shipped, Problem> {
         taken: HashSet::new(),
         paths: HashMap::new(),
         waiting: Vec::new(),
+        changed: Vec::new(),
         out: Shipped::default(),
     };
     let page = Place {
@@ -99,6 +105,9 @@ pub fn ship_js(names: &[&str], project: &Path) -> Result<Shipped, Problem> {
         }
         ship.file(&place, path)?;
     }
+    if let Some(list) = ship.list() {
+        ship.out.files.push((LIST.to_owned(), list.into_bytes()));
+    }
     ship.out.files.sort();
     ship.out.packages.sort();
     ship.out.notes.sort();
@@ -107,14 +116,19 @@ pub fn ship_js(names: &[&str], project: &Path) -> Result<Shipped, Problem> {
 
 /// Gives the imports of a script other addresses. Those that `address` doesn't know stay.
 pub fn with_addresses(text: &str, mut address: impl FnMut(&str) -> Option<String>) -> String {
+    let imports = imports(text).imports.into_iter();
+    let new = imports.filter_map(|import| Some((import.at, address(&import.name)?)));
+    with_texts(text, new)
+}
+
+/// Puts texts in quotes into the places of others, which come in their order.
+fn with_texts(text: &str, new: impl Iterator<Item = (Range<usize>, String)>) -> String {
     let mut out = String::with_capacity(text.len());
     let mut from = 0;
-    for import in imports(text).0 {
-        if let Some(new) = address(&import.name) {
-            out.push_str(&text[from..import.at.start]);
-            out.push_str(&format!("\"{new}\""));
-            from = import.at.end;
-        }
+    for (at, new) in new {
+        out.push_str(&text[from..at.start]);
+        _ = write!(out, "\"{new}\"");
+        from = at.end;
     }
     out.push_str(&text[from..]);
     out
@@ -128,6 +142,8 @@ struct Ship {
     /// The path in the result for each file.
     paths: HashMap<PathBuf, String>,
     waiting: Vec<(Place, String)>,
+    /// Files that aren't as their authors gave them.
+    changed: Vec<String>,
     out: Shipped,
 }
 
@@ -203,6 +219,39 @@ impl Ship {
         folder
     }
 
+    /// What people read about the packages in the result.
+    fn list(&self) -> Option<String> {
+        let mut folders: Vec<_> = self
+            .folders
+            .iter()
+            .filter(|(_, folder)| *folder != "scripts")
+            .collect();
+        folders.sort_by_key(|(_, folder)| *folder);
+        let mut out = String::from("What others have written, and is a part of this page.\n");
+        for (root, folder) in &folders {
+            let (name, version) = self.finder.about(root);
+            _ = writeln!(out, "\n{name} {version}");
+            let own = |path: &&str| {
+                path.strip_prefix(&***folder)
+                    .is_some_and(|rest| rest.starts_with('/'))
+            };
+            let files = self.out.files.iter().map(|(path, _)| &**path).filter(own);
+            let is_license = |path: &&str| {
+                !path.ends_with(".js") && !path.ends_with(".mjs") && !path.ends_with(".json")
+            };
+            for path in files.filter(is_license) {
+                _ = writeln!(out, "  License: {path}");
+            }
+            for path in self.changed.iter().map(|path| &**path).filter(own) {
+                _ = writeln!(out, "  Changed: {path}");
+            }
+        }
+        out.push_str(
+            "\nIn files that were changed, imports have the addresses of this page, and `process.env.NODE_ENV` is \"production\".\n",
+        );
+        (!folders.is_empty()).then_some(out)
+    }
+
     fn file(&mut self, place: &Place, path: String) -> Result<(), Problem> {
         let text = read(&place.path)
             .ok_or_else(|| Problem::new(format!("`{}` can't be read", place.path.display())))?;
@@ -220,19 +269,22 @@ impl Ship {
                 )));
             }
         }
-        let (found, is_module) = imports(&text);
+        let found = imports(&text);
+        let is_module = found.is_module;
         let is_old = ["module.exports", "exports.", "require("];
         if !is_module && !place.is_module() && is_old.iter().any(|it| text.contains(it)) {
             return Err(old(&path));
         }
-        if text.contains("process.env") && !text.contains("typeof process") {
+        // A page is for the people who use it, not for those who look for mistakes in the package.
+        let has_others = text.matches("process.env").count() > text.matches(MODE).count();
+        if has_others && !text.contains("typeof process") {
             self.out.notes.push(format!(
                 "`{path}` asks for `process.env`, which browsers don't have, so it can fail."
             ));
         }
         let mut addresses = HashMap::new();
-        for import in found {
-            let name = import.name;
+        for import in &found.imports {
+            let name = import.name.clone();
             let is_address = name.starts_with('/')
                 || name.split_once(':').is_some_and(|(kind, _)| kind != "node");
             if is_address || addresses.contains_key(&name) {
@@ -249,8 +301,18 @@ impl Ship {
                 Err(problem) => return Err(problem.hint(format!("`{path}` needs it."))),
             }
         }
-        let text = with_addresses(&text, |name| addresses.get(name).cloned());
-        self.out.files.push((path, text.into_bytes()));
+        let imports = found.imports.into_iter();
+        let mut new: Vec<_> = imports
+            .filter_map(|import| Some((import.at, addresses.get(&import.name)?.clone())))
+            .collect();
+        let modes = found.modes.into_iter();
+        new.extend(modes.map(|at| (at, "production".to_owned())));
+        new.sort_by_key(|(at, _)| at.start);
+        let changed = with_texts(&text, new.into_iter());
+        if changed != text {
+            self.changed.push(path.clone());
+        }
+        self.out.files.push((path, changed.into_bytes()));
         Ok(())
     }
 }
@@ -353,7 +415,10 @@ mod tests {
                     "import '#own'; export { y } from '@s/two'; import('three'); import('https://a.b/c.js')",
                 ),
                 ("node_modules/one/own.js", "import 'one/x'"),
-                ("node_modules/one/more/x.js", "import two from 'two'"),
+                (
+                    "node_modules/one/more/x.js",
+                    "import two from 'two'; if (process.env.NODE_ENV !== 'production') two('process.env.NODE_ENV')",
+                ),
                 ("node_modules/one/unused.js", ""),
                 (
                     "node_modules/one/node_modules/two/package.json",
@@ -395,7 +460,17 @@ mod tests {
         let versions = shipped.packages.iter().filter(|(name, _)| name == "two");
         assert_eq!(versions.count(), 2);
         let two = text(&shipped, "packages/one/more/x.js");
-        assert!(two.ends_with("/for%20page.js\""), "{two}");
+        assert!(
+            two.ends_with(
+                "/for%20page.js\"; if (\"production\" !== 'production') two('process.env.NODE_ENV')"
+            ),
+            "{two}"
+        );
+        let list = text(&shipped, "packages/licenses.txt");
+        assert!(
+            list.contains("\none 1.2.0\n  License: packages/one/LICENSE\n  Changed: packages/one/"),
+            "{list}"
+        );
         assert!(
             shipped.notes[0].contains("may load `three`"),
             "{:?}",

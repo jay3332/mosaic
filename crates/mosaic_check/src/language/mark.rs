@@ -3,7 +3,7 @@
 //! For the rest of the checker, `Words` is `string`, so the types of a program don't say where it was written. A [`Mark`] says it for one
 //! type, and [`Checker::mark`] makes it from the type as it is written.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{Ty, TyId, TypeTable};
@@ -22,7 +22,7 @@ pub(super) enum Mark {
     /// The type itself.
     Words,
     /// Some of its parts.
-    Parts(Rc<[Mark]>),
+    Parts(Arc<[Mark]>),
 }
 
 impl Mark {

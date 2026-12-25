@@ -116,6 +116,9 @@ impl<'p> Gen<'p> {
             children.extend(self.views_in(&node.children, Some(&parent), is_alone));
             self.frame().is_lazy = outer;
         }
+        if of.layer.events.contains(EventId::Drag) {
+            elements[inner].set("class", "drag");
+        }
         self.handlers(
             &node.handlers,
             &host.inner,
@@ -229,6 +232,11 @@ impl<'p> Gen<'p> {
                     outer.is_some_and(|(layer, _)| layer.events.contains(event))
                 })
         };
+        if layer.events.contains(EventId::Drag) {
+            let list = js::Expr::from(inner.var(&mut self.script.vars)).member("classList");
+            let add = js::Expr::method(list, "add", vec![js::Expr::str("drag")]);
+            self.once(vec![Stmt::expr(add)]);
+        }
         self.handlers(
             &usage.usage.outer_handlers,
             &inner,
@@ -481,16 +489,17 @@ impl<'p> Gen<'p> {
                     bits,
                 )
             }
-            Cond::Dark | Cond::ReducedMotion | Cond::WindowWidth(_) => {
+            Cond::Dark | Cond::ReducedMotion | Cond::CanHover | Cond::WindowWidth(_) => {
                 let media = match cond {
                     Cond::Dark => "(prefers-color-scheme:dark)".to_owned(),
                     Cond::ReducedMotion => "(prefers-reduced-motion:reduce)".to_owned(),
+                    Cond::CanHover => "(hover:hover)".to_owned(),
                     Cond::WindowWidth(widths) => {
                         let below = f64::from(widths.below).min(1e9);
                         let from = f64::from(widths.from).max(0.0);
                         format!("({from}px<=width<{below}px)")
                     }
-                    _ => unreachable!("one of the three"),
+                    _ => unreachable!("one of the four"),
                 };
                 // Meaning that depends on the device is read once: it can't be a selector.
                 let query = js::Expr::call(

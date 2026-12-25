@@ -202,3 +202,195 @@ test "optional texts and lists that are computed" {
   view.find(.button, "other").click()
   expect view.text.contains("Grace 5 2")
 }
+
+/// Says what the functions say that it was given, each kept in another way.
+component Says {
+  property word: () -> string
+  property each: List<(string, (int) -> string)>
+  property maybe: (() -> string)?
+  property named: Map<string, () -> string>
+  property shown: (int) -> View
+  state step = 1
+  async func ask(f: () -> string) -> string {
+    print("asked")
+    return f()
+  }
+  async computed asked = ask(word)
+  Column {
+    Text(word())
+    for (name, f) in each key name { Text("$name ${f(step)}") }
+    if let f = maybe { Text(f()) }
+    for (name, f) in named key name { Text("$name ${f()}") }
+    for i in 0..<2 key i { shown(i + step) }
+    Text(asked.value ?? "")
+    Button(on click => step += 1) { "Step" }
+  }
+}
+
+component Counts {
+  state count = 0
+  Column {
+    Says(
+      word: () => "word $count",
+      each: [("each", i => "$i of $count")],
+      maybe: if count < 2 { () => "maybe $count" } else { none },
+      named: ["named": () => "$count"],
+      shown: i => Text("shown $i"),
+    )
+    Button(on click => count += 1) { "Count" }
+  }
+}
+
+test "a function that reads something else now is another one, but not for what is loaded" {
+  let view = render Counts()
+  expect view.text == "word 0\neach 1 of 0\nmaybe 0\nnamed 0\nshown 1\nshown 2\nword 0\nStep\nCount"
+  view.find(.button, "Count").click()
+  expect view.text == "word 1\neach 1 of 1\nmaybe 1\nnamed 1\nshown 1\nshown 2\nword 0\nStep\nCount"
+  view.find(.button, "Step").click()
+  view.find(.button, "Count").click()
+  expect view.text == "word 2\neach 2 of 2\nnamed 2\nshown 2\nshown 3\nword 0\nStep\nCount"
+}
+
+context size: int = 1
+context dark: bool = false
+
+/// Shows what is around it.
+component Shows {
+  consume clock
+  consume size
+  state line = "nothing yet"
+  state at: float = clock.now().ms
+  computed mode: string = if dark { "dark" } else { "light" }
+  Column {
+    Text("size $size, $mode, $at")
+    Button(on click { await clock.sleep(1s); line = "waited" }) { "wait" }
+    Text(line)
+  }
+}
+
+func moment() -> string needs { clock } = "at ${clock.now().ms}"
+
+test "what a test has around everything" with { clock: TestClock(at: Instant(5000.0)), size: 3, dark: true } {
+  expect moment() == "at 5000"
+  expect (render Shows()).text == "size 3, dark, 5000\nwait\nnothing yet"
+  let other = render Shows() with { clock: TestClock(at: Instant(7.0)), dark: false }
+  expect other.text == "size 3, light, 7\nwait\nnothing yet"
+  expect moment() == "at 5000"
+}
+
+test "nothing is around the next one" {
+  expect moment() == "at 0"
+  expect (render Shows()).text == "size 1, light, 0\nwait\nnothing yet"
+}
+
+/// Everything around a view moves too.
+component Slides {
+  state is_far = false
+  Column(align: .start, offset_y: if is_far { 32px } else { 0px }, animate: linear(160ms)) {
+    Button(on click => is_far = !is_far) { "Move" }
+    Box(id: "box", width: 40px, height: 20px)
+  }
+}
+
+test "motion for all of a test, unless a view has none" with { clock: TestClock(), motion: true } {
+  let view = render Slides()
+  let still = render Slides() with { motion: false }
+  let start = view.by_id("box").shown.box.y
+  for view in [view, still] { view.find(.button, "Move").click() }
+  expect still.by_id("box").shown.box.y == start + 32px && view.by_id("box").shown.box.y == start
+  view.settle()
+  expect view.by_id("box").shown.box.y == start + 32px
+}
+
+enum Where { case home  case room(id: int) }
+component Holds {
+  property children: View
+  Box { children }
+}
+
+/// Every name that a pattern or a loop gives, in views that another component shows.
+component Rooms {
+  property n: int
+  property name: string?
+  property list: List<int>
+  computed place: Where = if n == 0 { .home } else { .room(n) }
+  Column {
+    match place {
+      case home => Holds { Text("home") }
+      case room(id) => Holds { Text("room $id") }
+    }
+    if let name = name { Holds { Text("name $name") } }
+    for one in list { Holds { Text("one $one") } }
+    for one in list key one / 10 { Holds { Text("keyed $one") } }
+    let twice = n * 2
+    Holds { Text("twice $twice") }
+  }
+}
+
+component Building {
+  state n = 1
+  Column {
+    Rooms(n: n, name: "n$n", list: [10 + n, 20 + n])
+    Button(on click => n += 1) { "Next" }
+  }
+}
+
+test "names of patterns in views that others show" {
+  let view = render Building()
+  expect view.text == "room 1\nname n1\none 11\none 21\nkeyed 11\nkeyed 21\ntwice 2\nNext"
+  view.find(.button, "Next").click()
+  expect view.text == "room 2\nname n2\none 12\none 22\nkeyed 12\nkeyed 22\ntwice 4\nNext"
+}
+
+
+/// Services that others follow, with computed cells that code reads before the change has gone around.
+service songs {
+  state opened = 0
+  state names: List<string> = []
+  computed count = names.count
+  func open(name: string) {
+    opened += 1
+    names = names.concat([name])
+  }
+}
+
+service desk_of_songs {
+  consume songs
+  state log: List<string> = []
+  computed title = "${songs.opened} songs"
+  computed last = songs.names.last ?? "nothing"
+  watch songs.opened { log = log.concat(["opened ${songs.opened}"]) }
+  watch title { log = log.concat(["title $title"]) }
+}
+
+component Titles {
+  consume desk_of_songs
+  Column { Text(desk_of_songs.title)  Text(desk_of_songs.last) }
+}
+
+component Songs {
+  consume songs
+  consume desk_of_songs
+  state seen: List<string> = []
+  computed words = desk_of_songs.log.join(", ")
+  Column {
+    Button(on click => {
+      songs.open("a")
+      seen = [desk_of_songs.title, desk_of_songs.last, words]
+    }) { "Open" }
+    Text(seen.join(" / "))
+    Titles()
+    Text(words)
+    Text("${songs.opened} opened")
+  }
+}
+
+test "a value that is computed before others hear of it" {
+  let view = render Songs()
+  expect view.text == "Open\n0 songs\nnothing\n0 opened"
+  view.find(.button, "Open").click()
+  expect view.text == "Open\n1 songs / a / \n1 songs\na\nopened 1, title 1 songs\n1 opened"
+  view.find(.button, "Open").click()
+  expect view.text == "Open\n2 songs / a / opened 1, title 1 songs\n2 songs\na\nopened 1, title 1 songs, opened 2, title 2 songs\n2 opened"
+}
+

@@ -499,6 +499,15 @@ fn find(words: Words, wanted: &Wanted, file: usize, uses: &mut Vec<Use>) {
                     Pattern::Type(..) if first == T::Extend && before == T::Colon => 1,
                     Pattern::Type(_, true) if matches!(first, T::State | T::Let | T::Var) => 0,
                     Pattern::Name(_) if !is_after_dot => 1,
+                    // `Font(size: 18px)` shows what a field is for.
+                    Pattern::Member(None, _)
+                        if matches!(before, T::LParen | T::Comma)
+                            && after == T::Colon
+                            && (words.called(at))
+                                .is_some_and(|name| wanted.owner == Some(words.word(name))) =>
+                    {
+                        101
+                    }
                     Pattern::Member(owner, _)
                         if is_after_dot
                             && owner.is_none_or(|owner| at >= 2 && words.word(at - 2) == owner) =>

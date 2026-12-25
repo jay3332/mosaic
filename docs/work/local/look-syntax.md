@@ -1,7 +1,7 @@
 # A second look at the syntax
 
-Status: working
-Updated: 2026-12-25 13:10 UTC
+Status: ready
+Updated: 2026-12-25 14:39 UTC
 Paths: `crates/mosaic_syntax`, and this report
 
 Three people read the lexer, the parser and the formatter without having written them: (A) as somebody who gives Mosaic a source to do harm with, in the playground or in a package, (B) as somebody whose code is formatted, (C) as somebody who types, makes mistakes and comes from another language. They had 47 findings. Each was seen again with a program that goes wrong, and then corrected in a commit of its own with its test. More came up on the way; they are here too.
@@ -101,9 +101,10 @@ Somebody who had written none of this tried each correction again, read the pars
 - **Two words became one** if only a sign and no space stood between them, in 13 kinds of mistakes: `return!a?b:c` became `returnif …`, `let a=1,b=2` became `letb=2`, `when:hover` became `whenhovered`. All fixes go through one place now, which puts a space there (`5fb2efac`).
 - `|x: &int| x` became `(x, int) => x`, and `|a: int, b: int| g(a, b)` became `(a: int, b: int) => (a, b)`, or stopped a debug build (`e51e5af8`, `8d6bcfa1`). `Some(a, b)` lost its brackets (`a4c266bd`). `try e().f` became `e().f?`, and `try if a { … } else { … }` got a `?` behind all of it (`24d1928d`).
 - `a + 1 if c else d` became `a + if c { 1 } else { d }` (`5fb2efac`), `if a: b else: c` became `if a { b else }: c`, `switch f(x) { … }` became a function with the result `switch` (`786a2711`), `'''a'''` became `""'a'""`, and `++x` became `+x` (`4a41a835`).
+- `class Box(val width: int) { … }` got braces of its own for the fields in front of those of the body (`518afcfe`).
 - `needs` before the result was looked for in the whole text, and the edits of a fix could overlap (`a4c266bd`).
 
-**What held.** Each of the 33 new or changed cases in `tests/golden/` was run by itself with the sources of the shared branch, where it fails, and with these, where it passes. The same goes for `turned_text`, `long_lines_and_lists`, `mistakes_together` and two of the three new pieces in `tests/nesting.rs`. `comments_stay` was seen to fail before its correction. The commit numbers in this report exist, and are what it says they are. The last correction of the stack is in a commit called "Save unfinished work", because the script that saves the work of all was faster.
+**What held.** Each of the 33 new or changed cases in `tests/golden/` (not the last one, about `class Box`, whose wrong result was seen before) was run by itself with the sources of the shared branch, where it fails, and with these, where it passes. The same goes for `turned_text`, `long_lines_and_lists`, `mistakes_together` and two of the three new pieces in `tests/nesting.rs`. `comments_stay` was seen to fail before its correction. The commit numbers in this report exist, and are what it says they are. The last correction of the stack is in a commit called "Save unfinished work", because the script that saves the work of all was faster.
 
 ### What it costs
 
@@ -155,14 +156,15 @@ What fails in `mosaic_check` was compared word for word: it is the same, except 
 
 **After the last merge**, with `8d041192`: `mosaic_syntax` passes. In `mosaic_check` 49 tests fail and in `mosaic_tools` 5, because the library has a warning there, `pad_top: 100px` in `std/ui/overlays.mos`. That comes from the shared branch, and other branches have corrected it (`ff336b14`), so it wasn't done here again. In two copies with that line corrected, one of this branch and one of the shared branch, the same tests fail: 4 in `mosaic_check`, word for word the same, and 3 in `mosaic_tools`. In `mosaic_lsp` the same one fails on both (`lines_go_on_with_the_right_word`). `mosaic_fuzz` passes in both copies (46 tests); on this branch itself 4 fail because of that warning.
 
-**The check at the end**, on the state with the shared branch of `6fc7bc77`, while other work ran on the machine (load 20 to 45 on 4 cores):
+**The check at the end**, on the state with the shared branch of `6fc7bc77`, while other work ran on the machine (load 20 to 45 on 4 cores). Then `de9f80a0` and `ab4539ea` were taken in, and the three commands pass on that state too; the module of the playground wasn't built again. `de9f80a0` had another correction of the slow raw strings (`dcc33680`, `873cbc12`): the one of this branch stayed, as it knows the ends for each number of `#`, and passes both new forms of the other's test:
 
 - The three commands pass.
 - **What wasn't read:** of the formatter, `component`, `expr`, `imports`, `items`, `stmt`, `strings` and `types` and parts of `walk` and `doc`; `ast.rs`, `codes.rs`, `tree.rs`; the tests of the formatter and of the grammar; the chapters of the specification except the places that were looked for. The formatter was checked by what it does: with the random tests, `FORMAT_ROUNDS=60`, 120,000 programs that were made pass, and of about 190,000 disturbed ones one didn't, see *Not corrected*.
-- `MUTATIONS=400000` for all tests of `tests/mutations.rs` but `mistakes_together` passes (before the last two corrections; with the last sources they passed with the usual number). `MUTATIONS=1500000` for `mistakes_together` passes with the last sources. A run of 12 million before the last two corrections was ended after 50 minutes, without a failure until then.
+- `MUTATIONS=600000` for all tests of `tests/mutations.rs` passes with the last sources, and `MUTATIONS=1500000` for `mistakes_together` before the last correction. A run of 12 million before the last three was ended after 50 minutes, without a failure until then.
 - All 1,018 `.mos` files of the repository, formatted with the sources of the shared branch and with these: the same text and the same messages. Compared with `5c9b7e56`, 20 differ: lists of short strings that share lines now, and syntax that is newer.
 - **The playground**: the module, built from this branch, passes `module.test.mjs`, `compiler.test.mjs`, `fixes.test.mjs` and `text.test.mjs` in Node (29 tests), among them the deepest programs on half of the usual stack. Then each line of the golden programs up to a bracket, 1,343 of them, was nested 120 and 255 times, closed and not, alone and in a function, and given to `check` and `format` on the same half: 21,000 calls. One way stops there: `Button(on click => {` 255 times, in `format`. It needs 520 kB, and there are 984; it was the same before this check. `check` for forms with `Button` is left out of that, because of the mistake in `mosaic_check` under *For others*.
-- **The dependents.** @DEPS@
+- **The dependents**, `cargo test --no-fail-fast -p mosaic_check -p mosaic_tools -p mosaic_lsp -p mosaic_fuzz -p mosaic_play` with the shared branch of `6fc7bc77` in it: all of `mosaic_lsp` and `mosaic_play` passes, and four tests of the others fail: `golden` of `mosaic_check`, `old_mistakes_stay_away` and `every_mistake_of_the_tables_is_found` of `mosaic_fuzz`, and `an_example_is_of_the_thing_itself` of `mosaic_tools`. The same four fail on the shared branch alone, the first three with the same words. With `de9f80a0` in it, `golden`, `an_example_is_of_the_thing_itself`, `programs_do_what_is_known_about_them` (`null` in JSON) and `what_is_offered_is_proved` fail. The same four fail in GitHub's run `Whole` of the shared branch at `de9f80a0` (51792355986). Besides, every program and every piece of text in the tests, documents and examples of the repository, 14,767, was parsed with the sources of the shared branch and with these: 29 have another tree, message or fix, all of them CSS, SVG, scripts and other languages, or examples of mistakes in `docs/work/findings/`, and none is in the tests of `mosaic_check`, `mosaic_fuzz` or `mosaic_lsp`. Outside of `crates/mosaic_syntax` the two branches are the same.
+- **`mosaic_c`**, on the state with the shared branch of the morning: `golden` (`bool ligatures` in `views.c`), `blocks_of_the_library` (reads a broken picture) and `apps` (`chat`, `sheet`) fail. None of them says anything about syntax, but they weren't compared with the shared branch alone, and the run was ended in its last test, `std`.
 - The grammars for editors weren't run: this branch changes none of their files, and no program without mistakes is read in another way.
 
 **What was tried and held** by the three readers, before the corrections:
@@ -213,6 +215,6 @@ What fails in `mosaic_check` was compared word for word: it is the same, except 
 
 ## To go on
 
-- **Finished**: everything under *Done*, each with a test, and the check of it.
-- **Next**: when an integration branch takes this in, `standard_library` in `tests/format/corpus.rs` says which programs are to be formatted again. Then the two mistakes for `mosaic_lsp` under *For others*: B1 loses code.
+- **Finished**: everything under *Done*, each with a test, and the check of it. Nothing is half done.
+- **Next**: when an integration branch takes this in, `standard_library` in `tests/format/corpus.rs` says which programs are to be formatted again. What is for `mosaic_lsp`, `mosaic_check` and `mosaic_base` under *For others* comes from us on `local/look-syntax-2`, B1 first, because it loses code.
 - **Waits for an answer**: the questions above. What is built does what stands behind "Meanwhile" or "Proposal".

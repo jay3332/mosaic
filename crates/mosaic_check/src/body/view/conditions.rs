@@ -1,6 +1,6 @@
 //! What is known about conditions of rules by looking at them: which ones follow from others, and which can't hold together.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::Interaction;
 use mosaic_ir::visit::each_expr;
@@ -15,10 +15,11 @@ pub(super) enum Cond {
     Interaction(Interaction),
     Dark,
     ReducedMotion,
+    CanHover,
     /// The width is at least the first and below the second.
     Width(Size, Range),
     /// Any other code, as it is printed.
-    Code(Rc<str>),
+    Code(Arc<str>),
     /// What never holds.
     Never,
     Not(Box<Cond>),
@@ -51,6 +52,7 @@ impl Body<'_, '_> {
             StyleCond::Interaction(what) => Cond::Interaction(*what),
             StyleCond::Dark => Cond::Dark,
             StyleCond::ReducedMotion => Cond::ReducedMotion,
+            StyleCond::CanHover => Cond::CanHover,
             StyleCond::SelfWidth(from, below) => Cond::Width(Size::Own, (*from, *below)),
             StyleCond::WindowWidth(from, below) => Cond::Width(Size::Window, (*from, *below)),
             StyleCond::Code(code) => self.compact_code(code),

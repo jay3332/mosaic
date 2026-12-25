@@ -247,6 +247,9 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
 
 /// The opposite of a condition.
 pub(super) fn not(cond: &str) -> String {
+    if let "true" | "false" = cond {
+        return (cond == "false").to_string();
+    }
     let is_simple = !cond.contains(" && ") && !cond.contains(" || ") && !cond.contains(" ? ");
     if is_simple && cond.matches(" == ").count() == 1 && !cond.starts_with('!') {
         // Calls can have a comparison as an argument.

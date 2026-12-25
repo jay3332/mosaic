@@ -1,6 +1,6 @@
 //! The heads of functions: type parameters, parameters, result, `needs` and the words before `func`.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{FuncBody, FuncId, GenericParam, Local, TyId, TypeTable};
@@ -101,7 +101,7 @@ impl<'a> Checker<'a> {
         }
         let info = &mut self.funcs[id];
         info.names = names;
-        info.sig = Some(Rc::new(Sig {
+        info.sig = Some(Arc::new(Sig {
             name: ast.name.name,
             generics,
             params,

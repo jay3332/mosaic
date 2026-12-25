@@ -100,12 +100,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let ty = plan.comp.cells[*cell].ty;
                 let now = site.read_text(&mut t, *cell);
                 let old = format!("self->{}_for_{i}", load.name);
-                let same = cx.op(&mut t.needs, Op::Same, ty, &old, &now);
+                let same = cx.op(&mut t.needs, Op::Unchanged, ty, &old, &now);
                 tests.push(not(&same));
             }
             let start = self.named(&format!("{}_start", load.name));
             let body = t.aside(1, |t| {
-                t.line(&format!("mos_due({});", cx.at(span)));
+                t.line(&format!("mos_due_load({});", cx.at(span)));
                 t.line(&format!("{start}(self);"));
                 t.line("started = true;");
             });

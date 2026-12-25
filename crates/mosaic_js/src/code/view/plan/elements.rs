@@ -103,12 +103,14 @@ impl<'p> Plan<'p> {
             }
         }
         let is_role = |id: &NodeIx, role: Role| facts[*id].role == Some(role);
+        // One that takes its controls along when it is disabled is a `<fieldset>`, which can't be in a `<ul>`.
+        let is_item = |id: &NodeIx| {
+            is_role(id, Role::ListItem) && !(facts[*id].can_be_disabled && has_focus[id.index()])
+        };
         for id in self.nodes.indices() {
             let is_list = is_role(&id, Role::List)
                 && !children[id].is_empty()
-                && children[id]
-                    .iter()
-                    .all(|child| is_role(child, Role::ListItem));
+                && children[id].iter().all(is_item);
             let inside = element::Inside {
                 has_focus: has_focus[id.index()],
                 has_layer: has_layer[id.index()],

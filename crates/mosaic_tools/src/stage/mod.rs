@@ -297,8 +297,11 @@ impl Stage {
         };
         let problems = problems.filter(|problem| !(is_component && is_cut(problem)));
         let problems = problems.map(|problem| {
-            let place = self.session.source_of(problem.node);
-            (problem, place)
+            // Where it is written, or used if it is of the library, says most about what is wrong.
+            let places = self.session.sources_of(problem.node);
+            let is_own = |span: &&Span| self.play.is_own(**span);
+            let place = places.iter().find(is_own).or(places.last());
+            (problem, place.copied())
         });
         let problems = problems.collect();
         let made_up = self.samples().into_iter();

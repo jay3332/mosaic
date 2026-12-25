@@ -75,7 +75,7 @@ test "in depth" with { depth: 2, clock: TestClock() } {
   expect now() == before
   let view = render Shown()
   expect view.text == "2"
-  let other = render Shown() with { depth: 5, dark: true, reduced_motion: true, direction: .right_to_left, theme: Base }
+  let other = render Shown() with { depth: 5, dark: true, reduced_motion: true, can_hover: false, direction: .right_to_left, theme: Base }
   expect other.text == "5"
 }
 test "with the default" { expect deep() == 1 }
@@ -320,3 +320,27 @@ test "b" {
 >> view.type 5:33 `find`: `find` is read from `Counter(…)` here, and not from what `render` gives
 >>   fix (certain): render it first, in parentheses: 5:16 `` -> `(`, 5:32 `` -> `)`
 >> view.type 7:30 `texts`: `texts` is read from `Counter(…)` here, and not from what `render` gives
+
+## names after `with` that are misspelled
+service store { func save(n: int) }
+context level: int = 1
+component Page { Text("a") }
+test "a" with { clck } { expect true }
+test "b" { let view = render Page() with { clokc, stre }; expect view.text == "a" }
+test "c" { let clock = TestClock(); let view = render Page() with { clck }; expect view.text == "a" }
+test "d" with { levl: 3, stroe } { expect true }
+test "e" with { clock } { expect true }
+>> test.with 4:17 `clck`: there is no service or context `clck`
+>>   fix (likely): use `clock`: 4:17 `clck` -> `clock: TestClock()`
+>> test.with 5:44 `clokc`: there is no service or context `clokc`
+>>   fix (likely): use `clock`: 5:44 `clokc` -> `clock: TestClock()`
+>> test.with 5:51 `stre`: there is no service or context `stre`
+>>   fix (likely): use `store`: 5:51 `stre` -> `store: …`
+>> test.with 6:69 `clck`: there is no service or context `clck`
+>>   fix (likely): use `clock`: 6:69 `clck` -> `clock`
+>> test.with 7:17 `levl`: there is no service or context `levl`
+>>   fix (likely): use `level`: 7:17 `levl` -> `level`
+>> test.with 7:26 `stroe`: there is no service or context `stroe`
+>>   fix (likely): use `store`: 7:26 `stroe` -> `store: …`
+>> test.with 8:17 `clock`: `clock` alone is short for `clock: clock`, and nothing here has this name
+>>   fix (likely): give the one for tests: 8:22 `` -> `: TestClock()`

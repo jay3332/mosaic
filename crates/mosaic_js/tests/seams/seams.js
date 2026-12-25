@@ -47,6 +47,37 @@ const checks = {
     await press('Higher'), await found('w140 h75'), same(printed.splice(0), ['high 75']);
     await press('Other'), await found('w140 h70'), same(printed.splice(0), ['high 70']);
   },
+  async ids(page) {
+    const press = name => page.getByRole('button', { name }).click(), focused = text => page.waitForFunction(text => document.activeElement.textContent === text, text);
+    await press('Go'), await focused('narrow');
+    await press('Other'), await press('Go'), await focused('wide');
+  },
+  async rings(page) {
+    const ring = () => page.evaluate(() => getComputedStyle(document.activeElement).outlineColor), seen = [];
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab'), seen.push(await ring());
+    same(seen, ['rgb(255, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+  },
+  async covers(page) {
+    // What a press would find is what is painted last.
+    const found = await page.evaluate(() => [...document.querySelectorAll('[aria-label=over], #last')].map(el => {
+      const box = el.getBoundingClientRect();
+      return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el;
+    }));
+    same(found, Array(7).fill(true));
+  },
+  async fingers(page) {
+    const input = await page.context().newCDPSession(page), top = () => page.evaluate(() => document.querySelector('.Sy').scrollTop), moved = () => page.evaluate(() => document.getElementById('moved')?.textContent);
+    const swipe = async (id, by) => {
+      const box = await page.locator('#' + id).boundingBox(), at = y => [{ x: box.x + 20, y: box.y + 70 + y }], send = (type, touchPoints) => input.send('Input.dispatchTouchEvent', { type, touchPoints });
+      await send('touchStart', at(0));
+      for (let i = 1; i <= 10; i++) await send('touchMove', at(by * i / 10)), await page.waitForTimeout(16);
+      await send('touchEnd', []), await page.waitForTimeout(200);
+    };
+    await swipe('own', -60), same(await top(), 0), assert.match(await moved(), /^moved -\d+(\.\d+)?px 0px$/);
+    await swipe('given', -60), same(await top(), 0), assert.match(await moved(), /^moved -\d+(\.\d+)?px -\d+(\.\d+)?px$/);
+    same(await page.evaluate(() => document.getElementById('say-polite').offsetHeight), 1);
+    await swipe('rest', -60), assert(await top() > 20, 'a finger scrolls the rest');
+  },
   async keys(page) {
     const top = () => page.evaluate(() => Math.round(document.querySelector('.Sy,[style*=overflow]')?.scrollTop ?? -1)), focus = () => page.evaluate(() => document.activeElement.id);
     // No button of the app is the first one: the root of `Field` can't have the focus, and what is in it can.

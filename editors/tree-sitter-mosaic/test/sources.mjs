@@ -34,10 +34,10 @@ export function snippets(path) {
 
 /**
  * Whether the examples of a document, by its path from the root, are Mosaic of today. Reports show mistakes, too, and
- * designs that nobody has built say so.
+ * designs that nobody has built, or only in part, say so.
  */
 export const isCurrent = (/** @type {string} */ path) =>
-  !/^docs[\\/]work[\\/]/.test(path) && !/nothing (of it )?is built|designed, not built/i.test(readFileSync(join(root, path), 'utf8'));
+  !/^docs[\\/]work[\\/]/.test(path) && !/nothing (of it )?is built|designed, not built|only steps? [^.]* (is|are) built/i.test(readFileSync(join(root, path), 'utf8'));
 
 function main(args) {
   const inputs = args.length > 0 ? args.map(a => resolve(a)) : ['std', 'examples', 'docs/design'].map(d => join(root, d));

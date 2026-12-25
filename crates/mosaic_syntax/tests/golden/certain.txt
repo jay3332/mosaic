@@ -492,7 +492,8 @@ struct B {
 2:6 error syntax.unclosed at `(`: this `(` is never closed
     2:7 expected `)` here
     fix (Likely): add `)`
-7:7 error syntax.type at `b:`: parts of a tuple or function type have no names, so `b:` can't be here
+7:7 error syntax.type at `b:`: parts of a tuple have no names, so `b:` can't be here
+    note: a `struct` has names for its fields
     fix (Likely): remove the name
 7:14 error syntax.unexpected at `=`: `=` doesn't belong here
 
@@ -2882,3 +2883,47 @@ struct S { a: any A }
     fix (Likely): remove `impl`
 5:15 error syntax.type at `any`: a type has no `any` in front of it
     fix (Likely): remove `any`
+
+=== a struct with its fields in parentheses and a body
+class Box(val width: int) {
+  fun twice(): int = width * 2
+}
+struct A(x: int, y: int) { func sum() -> int = self.x + self.y }
+struct B(x: int) {}
+struct C(x: int) /* why */ { func f() {} }
+struct D(x: int)
+---
+1:1 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+1:10 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+2:3 error syntax.keyword at `fun`: `fun` is written `func`
+    fix (Certain): write `func`
+2:14 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+4:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+5:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+6:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Likely): use braces
+7:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+---
+struct Box {
+  width: int
+  func twice() -> int = width * 2
+}
+struct A {
+  x: int
+  y: int
+  func sum() -> int = self.x + self.y }
+struct B {
+  x: int
+}
+struct C(x: int) /* why */ { func f() {} }
+struct D {
+  x: int
+}
+12:9 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Likely): use braces

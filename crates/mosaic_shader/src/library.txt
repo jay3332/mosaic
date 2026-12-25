@@ -230,6 +230,45 @@ bool mo_is_finite(float x) {
   return (native_as_uint(x) & 2147483647u) < 2139095040u;
 }
 
+// `x` is what comparing `a` with `b` gave. Compilers make `a >= b` of `!(a < b)`, and of a choice such as `if a < b { 0 } else { 1 }`. That is wrong
+// if one of both is NaN, because then neither `a < b` nor `a >= b` is true. A comparison that says itself that it is only true for two numbers
+// can be turned around like that.
+//
+// The helpers in this file compare without this. They have looked for NaN before, or never get it.
+bool mo_compared(bool x, float a, float b) {
+  return (!mo_is_nan(a) && !mo_is_nan(b)) && x;
+}
+
+// `isnan` takes less time than the bits: with a constant on one side, none at all on cards of AMD. Browsers also need to see it: where ANGLE turns
+// WebGL into HLSL or Metal, it asks for the rules of NaN only if a shader has `isnan` in it.
+//
+// NVIDIA's compiler doesn't join it with the comparison. But it leaves a comparison as it is that was a number in between, which takes no time.
+// Without that, it also computes `!(a != b)` with 16 bits, where 1000.1 is equal to 1000.2. No other compiler defines the name below.
+bool mo_compared_glsl(bool x, float a, float b) {
+  #ifdef GL_NV_shader_thread_group
+  return uint(x) != 0u;
+  #else
+  return (!isnan(a) && !isnan(b)) && x;
+  #endif
+}
+
+bool mo_compared_exact(bool x, float a, float b) {
+  return x;
+}
+
+bool mo_less(float a, float b) {
+  return mo_compared(a < b, a, b);
+}
+
+// `a` is at most `b`.
+bool mo_most(float a, float b) {
+  return mo_compared(a <= b, a, b);
+}
+
+bool mo_same(float a, float b) {
+  return mo_compared(a == b, a, b);
+}
+
 // `x` is a whole number, or none at all.
 int mo_whole(RUN, float x, uint site) {
   if (mo_is_nan(x) || ((x < -2147483648.0) || (x >= 2147483648.0))) {
@@ -350,6 +389,19 @@ float mo_pow(float v, float y) {
   }
   if (is_odd && (native_as_uint(v) >= 2147483648u)) { return -r; }
   return r;
+}
+
+// The functions of `float32`. CUDA has its own ones, which are exact: see `cuda.txt`.
+float mo_sin_float32(float x) {
+  return mo_sin(x);
+}
+
+float mo_exp_float32(float x) {
+  return mo_exp(x);
+}
+
+float mo_pow_float32(float v, float y) {
+  return mo_pow(v, y);
 }
 
 float mo_cbrt(float v) {

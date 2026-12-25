@@ -774,7 +774,8 @@ WRONG = [
     (None, "type A = [int]"),
     (None, "type A = ()"),
     (None, "type A = int | none"),
-    (None, "type A = (a: int) -> int"),
+    (None, "type A = (a: int, int)"),
+    (None, "type A = (in: int) -> int"),
     # Private members
     (None, "struct A { static private func f() {} }"),
     (None, "enum A { private case b }"),
@@ -808,6 +809,7 @@ RIGHT = [
     "const a = () => {}",
     "const a = async (b: int, _) => await c(b)",
     "const a: ((int) -> int?)? = none",
+    "type A = (a: int, (b: string) -> bool) -> int",
     "const a: int?? = none",
     "const a = -b is .c | .d && !e",
     "const a = b * if c { 1 } else { 2 } + 3",

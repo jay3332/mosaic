@@ -250,8 +250,9 @@ impl Drawer<'_> {
             let behind = self.grid.get(x, y).map_or(0, |cell| self.behind(cell));
             let is_solid = (brightness(inside) - brightness(behind)).abs() > SOLID;
             // Something to hold on to, as on a slider, has a stronger border than something to choose.
-            let slides = !is_full && lines.widths[TOP_SIDE] >= 1.75;
-            if is_solid || slides {
+            let slides = lines.widths[TOP_SIDE] >= 1.75;
+            // With a border that fills most of it, it is a chosen one, whatever the dot in its middle looks like.
+            if !is_full && (is_solid || slides) {
                 let (color, opacity) = if is_solid {
                     (inside, 1.0)
                 } else {
@@ -310,7 +311,12 @@ impl Drawer<'_> {
             }
         };
         for (x, letter) in ends {
-            if contains(&area.clip, x, e.top) {
+            if !contains(&area.clip, x, e.top) {
+                continue;
+            }
+            if is_filled {
+                self.put_part(x, e.top, letter, color, area.opacity);
+            } else {
                 self.put(x, e.top, letter as u32, color, area.opacity);
             }
         }

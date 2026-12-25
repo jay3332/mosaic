@@ -523,7 +523,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             format!("mos_around_enter(&{around}, f, {}, {theme})", of.pos)
         });
         // The code in it hears of another theme, which can also come from around it.
-        let mut map = vec![(0, 0); 6];
+        let mut map = [(0, 0); super::build::AROUND];
         for (cell, of) in self.plan.cells.iter_enumerated() {
             if let super::plan::How::Around(_, n) = of.how {
                 map[n as usize] = (self.plan.dirty_of(super::plan::Source::Cell(cell)), 0);
@@ -615,7 +615,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         {
             let (width, height) = self.plan.sides;
             t.line(&format!(
-                "mos_node_watch_size(f->root, self, {width}, {height});"
+                "mos_node_watch_size(f->root, self, {width}, {height}, NULL);"
             ));
         }
     }

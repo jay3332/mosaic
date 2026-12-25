@@ -84,7 +84,11 @@ fn what_is_shown() {
         "{text}"
     );
     let text = refused(&small, "Box1", &[]);
-    assert!(text.contains("Box1"), "{text}");
+    assert!(
+        text.contains("`Box1` has type parameters")
+            && text.contains("Make a component that uses it"),
+        "{text}"
+    );
     let text = refused(&small, "other.mos", &[]);
     assert!(text.contains("no file `other.mos`"), "{text}");
     let text = refused(&small, "/one", &[]);
@@ -316,6 +320,40 @@ fn nothing_gets_out() {
     let small = workspace(&[("main.mos", &given)]);
     let fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
     assert!(words(&fine).contains("there: 200"), "{}", words(&fine));
+}
+
+/// A problem is where the view is written, also if it is the outermost one of its component. One of the library is where it is used.
+#[test]
+fn problems_are_told_where_they_are_written() {
+    let source = "\
+app Small {
+  window Main { Shown() }
+}
+component Shown {
+  Column(width: .fill, height: .fill) {
+    Around()
+    Button(on click => {}, height: 8px, min_height: 8px, pad: 0px) { \"Go\" }
+  }
+}
+component Around {
+  Box(
+    width: 9px,
+    height: 9px,
+    label: \"Mark\",
+    role: .button,
+    on click => {},
+  )
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    for what in ["main.mos", "Shown"] {
+        let mut stage = open_one(&small, what, &[]);
+        let said = stage.notes().problems_text(Style::default());
+        let small: Vec<&str> = said.lines().filter(|line| line.contains("small")).collect();
+        assert_eq!(small.len(), 2, "{said}");
+        assert!(small[0].ends_with("main.mos:11:3"), "{said}");
+        assert!(small[1].ends_with("main.mos:7:5"), "{said}");
+    }
 }
 
 #[test]

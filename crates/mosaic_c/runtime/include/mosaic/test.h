@@ -13,7 +13,8 @@ typedef uint32_t mos_found;     // a number of the library for a window and a no
 
 // Facts about a window after `with`. Those that nobody gives are -1.
 typedef struct mos_test_look {
-  int8_t dark, reduced_motion, right_to_left;
+  int8_t dark, reduced_motion, right_to_left, can_hover;
+  int8_t motion; // motion takes time, by the clock that the test moves
   int16_t theme;
 } mos_test_look;
 
@@ -91,6 +92,7 @@ mos_list *mos_test_spoken(mos_test_view view, mos_at at);
 void mos_test_press(mos_test_view view, uint32_t key, bool shift, bool control, bool alt, bool meta, mos_at at);
 void mos_test_shortcut(mos_test_view view, mos_str text, mos_at at);
 void mos_test_type(mos_test_view view, mos_str text, mos_at at);
+void mos_test_settle(mos_test_view view, mos_at at);
 void mos_test_resize(mos_test_view view, double width, double height, mos_at at);
 bool mos_test_matches_picture(mos_test_view view, mos_str name, mos_at at); // `at` says beside which file the picture is
 
@@ -114,6 +116,11 @@ typedef struct mos_bounds {
   double x, y, width, height;
 } mos_bounds;
 mos_bounds mos_found_bounds(mos_found of, mos_at at);
+typedef struct mos_painted {
+  mos_bounds box;
+  double opacity, scale, rotate;
+} mos_painted;
+mos_painted mos_found_shown(mos_found of, mos_at at);
 
 // TestClock and TestRandom, whose state the library has.
 double mos_test_clock_now(const mos_inst *clock);
@@ -147,6 +154,8 @@ bool mos_test_is_over(void);
 bool mos_test_go_on(void); // false when it, and all that it waits for, wait for something
 // The clock that a window goes by, when it is one that the test moves and somebody has needed it already.
 const mos_inst *mos_test_clock_of(const mos_frame *window);
+// The same, made now if nobody needed it yet.
+const mos_inst *mos_test_clock_for(mos_frame *window);
 extern const mos_tests *mos_test_all;
 // For mos_provided and mos_end.
 const void *mos_test_provided(uint32_t id);

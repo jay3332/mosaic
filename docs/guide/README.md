@@ -2,7 +2,7 @@
 
 Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and try it.
 
-> **What exists today.** `mosaic help` lists what works. You can check and format your programs, test them with `mosaic test`, and run them with `mosaic run` in a window or in a terminal, where every change of a file shows at once. `mosaic render` makes a picture, `mosaic tree` writes the same as text, `mosaic try` uses a program and says what changed, and `mosaic build` makes pages, apps for the system that you are on, and programs for terminals, which are being tested. `mosaic prove` tries what a `spec` promises in all sizes, texts and themes. `mosaic run --target web` comes next, and then `diff`, `why`, `bench`, `approve` and `check --strict`.
+> **What exists today.** `mosaic help` lists what works. You can check and format your programs, test them with `mosaic test`, and run them with `mosaic run` in a window or in a terminal, where every change of a file shows at once. `mosaic render` makes a picture, `mosaic tree` writes the same as text, `mosaic try` uses a program and says what changed, and `mosaic build` makes pages, apps for the system that you are on and for phones, and programs for terminals, which are being tested. `mosaic prove` tries what a `spec` promises in all sizes, texts and themes. `mosaic run --target web` shows a page that follows its source. Next come `diff`, `why`, `bench`, `approve` and `check --strict`.
 >
 > In place of pictures, many chapters show a screen as text, as `mosaic tree` writes it.
 

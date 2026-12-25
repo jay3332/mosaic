@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::{Extent, Interaction, NodeKind, PropId, Sticky, Tristate};
-use mosaic_layout::LayoutStyle;
+use mosaic_layout::{Edges, LayoutStyle};
 
 use crate::layer::Limits;
 use crate::look::{Inherited, Look, case, set_layout, yes};
@@ -19,6 +19,7 @@ struct NodeFacts<'a> {
     state: u8,
     dark: bool,
     reduced_motion: bool,
+    can_hover: bool,
     self_width: f32,
     window_width: f32,
     slots: &'a [Value],
@@ -33,6 +34,9 @@ impl Facts for NodeFacts<'_> {
     }
     fn reduced_motion(&self) -> bool {
         self.reduced_motion
+    }
+    fn can_hover(&self) -> bool {
+        self.can_hover
     }
     fn self_width(&self) -> f32 {
         self.self_width
@@ -88,6 +92,7 @@ impl Scene {
             state: node.state,
             dark: self.themes[usize::from(node.theme)].dark,
             reduced_motion: self.reduced_motion,
+            can_hover: self.can_hover,
             self_width: if stack.asks.self_width {
                 self.component_width(ix)
             } else {
@@ -406,7 +411,7 @@ impl Scene {
     }
 
     /// Brings a node's layout style up to date with what the scene itself adds: room for items of a lazy container
-    /// that don't exist, and sizes relative to the anchor of a layer.
+    /// that don't exist, sizes relative to the anchor of a layer, and the edges of the window that the system covers.
     pub(crate) fn adjust_layout(&mut self, ix: u32) {
         let node = &self.nodes[ix];
         let pads = node.lazy().map_or((0.0, 0.0), |lazy| lazy.pads);
@@ -414,7 +419,14 @@ impl Scene {
             .layer()
             .map(|layer| (layer.limits, layer.is_in_window()));
         let base = node.base_layout().clone();
-        if pads == (0.0, 0.0) && layer.is_none() {
+        let [top, right, bottom, left] = self.window.insets;
+        let covered = (ix == self.root && self.window.insets != [0.0; 4]).then_some(Edges {
+            top,
+            end: if self.rtl { left } else { right },
+            bottom,
+            start: if self.rtl { right } else { left },
+        });
+        if pads == (0.0, 0.0) && layer.is_none() && covered.is_none() {
             if self.nodes[ix]
                 .own
                 .as_ref()
@@ -426,7 +438,13 @@ impl Scene {
             }
             return;
         }
-        let style = adjusted(&base, pads, layer);
+        let mut style = adjusted(&base, pads, layer);
+        if let Some(covered) = covered {
+            style.pad.top += covered.top;
+            style.pad.end += covered.end;
+            style.pad.bottom += covered.bottom;
+            style.pad.start += covered.start;
+        }
         let node = &mut self.nodes[ix];
         node.own().base = Some(base);
         if !same_layout(&node.layout, &style) {

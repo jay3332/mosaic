@@ -1,6 +1,6 @@
 //! Calls of everything that can be called.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
@@ -270,7 +270,7 @@ impl<'a> Body<'_, 'a> {
             is_async: false,
         };
         let callee = Callee {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -576,7 +576,7 @@ impl<'a> Body<'_, 'a> {
             is_async,
         };
         let callee = Callee {
-            sig: Rc::new(sig),
+            sig: Arc::new(sig),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -691,7 +691,7 @@ impl<'a> Body<'_, 'a> {
                     });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
-                    sig = Rc::new(Sig {
+                    sig = Arc::new(Sig {
                         name: sig.name,
                         generics: sig.generics.clone(),
                         params: params.map(|(p, _)| p.clone()).collect(),
@@ -783,7 +783,7 @@ impl<'a> Body<'_, 'a> {
             })
             .collect();
         let callee = Callee {
-            sig: Rc::new(Sig {
+            sig: Arc::new(Sig {
                 name: sym().with,
                 generics: Vec::new(),
                 params,

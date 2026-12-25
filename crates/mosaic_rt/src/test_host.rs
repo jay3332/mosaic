@@ -48,6 +48,9 @@ static mut fake_moved: u64 = 0;
 #[unsafe(no_mangle)]
 static mut fake_removed: u64 = 0;
 
+/// Lazy columns, and the ranges of their items.
+type Items = Vec<(Number, Vec<Range<u32>>)>;
+
 /// A test of the core runs, and not a program with `mos_main`.
 static IS_TEST: Main<Cell<bool>> = Main::new(Cell::new(false));
 /// Blocks that windows need for themselves. A test that counts those of the program doesn't see them.
@@ -57,7 +60,7 @@ static SHEET: Main<RefCell<Option<Sheet>>> = Main::new(RefCell::new(None));
 /// The last value of each slot.
 static VALUES: Main<RefCell<Vec<(Number, u32, Value)>>> = Main::new(RefCell::new(Vec::new()));
 /// Items that the next layout wants of a lazy column.
-static WANTED: Main<RefCell<Vec<(Number, Vec<Range<u32>>)>>> = Main::new(RefCell::new(Vec::new()));
+static WANTED: Main<RefCell<Items>> = Main::new(RefCell::new(Vec::new()));
 /// How many items lazy columns have.
 static TOTALS: Main<RefCell<Vec<(Number, u32)>>> = Main::new(RefCell::new(Vec::new()));
 
@@ -145,6 +148,12 @@ pub(crate) fn begin(state: &mut Option<Runtime>) {
 
 fn windows() -> usize {
     with(|rt| rt.windows.len())
+}
+
+/// How many pictures the library has.
+#[unsafe(no_mangle)]
+extern "C" fn fake_pictures() -> u32 {
+    with(|rt| rt.images.count() as u32)
 }
 
 /// A root node for a window.

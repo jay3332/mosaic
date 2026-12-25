@@ -15,6 +15,15 @@ use super::web::Count;
 /// A view by number, with what calls add to it: a call of a component is a view of its own.
 pub(crate) type Marker = u32;
 
+/// What a view knows of the others in the one around it.
+#[derive(Default)]
+pub(crate) struct Beside {
+    /// Itself, if it is there once at most. What is said about such a view there is said about this one.
+    pub own: Option<Marker>,
+    /// Those that are never there together with it.
+    pub apart: Vec<Marker>,
+}
+
 /// Something about the page, or about an element, that is true or not.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Fact {
@@ -265,18 +274,42 @@ impl When {
         Some(out)
     }
 
-    /// The same as a view sees it that is in this one. `has_theme` says that it can have another theme.
-    pub fn seen_inside(&self, this: Marker, has_theme: bool) -> Self {
+    /// The same as a view sees it that is in this one, next to those `beside` it. `has_theme` says that it can have another theme.
+    pub fn seen_inside(&self, this: Marker, beside: &Beside, has_theme: bool) -> Self {
         let mut out = Self::never();
         for all in &self.0 {
             let (mut around, inside) = split(all, has_theme);
+            let (mut rest, mut own) = (All::new(), Self::always());
+            for term in inside {
+                match &term.fact {
+                    Fact::Content(id, true, all) if beside.own == Some(*id) => {
+                        let all = Self(vec![all.to_vec()]);
+                        own = own.and(&if term.holds { all } else { all.not() });
+                    }
+                    Fact::Content(id, ..) if beside.apart.contains(id) => {
+                        if term.holds {
+                            own = Self::never();
+                        }
+                    }
+                    _ => rest.push(term),
+                }
+            }
             around.push(Term {
-                fact: Fact::Parent(this, inside.into()),
+                fact: Fact::Parent(this, rest.into()),
                 holds: true,
             });
-            out.add(around);
+            out = out.or(Self(vec![around]).and(&own));
         }
         out
+    }
+
+    /// Without what can't be: two views in one that are never there together. `are_apart` says so of two views in the first one. `this` is the view that the
+    /// conditions are about.
+    pub fn possible(&self, this: Marker, are_apart: &AreApart<'_>) -> Self {
+        let lists = self.0.iter();
+        lists
+            .filter_map(|all| possible(all, this, are_apart))
+            .fold(Self::never(), |out, all| out.or(Self(vec![all])))
     }
 
     pub fn facts(&self) -> impl Iterator<Item = &Fact> {
@@ -284,22 +317,63 @@ impl When {
     }
 }
 
+/// Whether the last two views are never in the first one together.
+pub(crate) type AreApart<'a> = dyn Fn(Marker, Marker, Marker) -> bool + 'a;
+
+/// A list as it is for [`When::possible`]. `None` if it never holds.
+fn possible(all: &All, this: Marker, are_apart: &AreApart<'_>) -> Option<All> {
+    let there: Vec<Marker> = all
+        .iter()
+        .filter_map(|term| match term.fact {
+            Fact::Content(id, ..) if term.holds => Some(id),
+            _ => None,
+        })
+        .collect();
+    let is_out = |id: Marker| there.iter().any(|other| are_apart(this, id, *other));
+    let mut out = All::with_capacity(all.len());
+    for term in all {
+        let within = |id: Marker, all: &All| possible(all, id, are_apart).map(Nested::from);
+        let fact = match &term.fact {
+            Fact::Content(id, ..) if is_out(*id) => None,
+            Fact::Content(id, once, all) => {
+                within(*id, all).map(|all| Fact::Content(*id, *once, all))
+            }
+            Fact::Parent(id, all) => within(*id, all).map(|all| Fact::Parent(*id, all)),
+            other => Some(other.clone()),
+        };
+        let holds = term.holds;
+        match fact {
+            Some(fact) => out.push(Term { fact, holds }),
+            // What can't be isn't so.
+            None if holds => return None,
+            None => {}
+        }
+    }
+    Some(out)
+}
+
 /// The same without saying of a view that is there at most once that it isn't like something: it is missing, or it is there and something of that isn't so.
 /// `:has` can't be in itself, so a selector can only say such a thing of what has nothing more inside.
 pub(crate) fn unfolded(all: &All) -> When {
-    let within = |id: Marker, once: bool, inside: &When| {
-        let each = |all: &All| When::fact(Fact::Content(id, once, all.clone().into()));
-        inside.0.iter().map(each).fold(When::never(), When::or)
+    let each = |when: &When, fact: &dyn Fn(Nested) -> Fact| {
+        let one = |all: &All| When::fact(fact(all.clone().into()));
+        when.0.iter().map(one).fold(When::never(), When::or)
     };
     let mut out = When::always();
     for term in all {
         let part = match (&term.fact, term.holds) {
-            (Fact::Content(id, once, inside), true) => within(*id, *once, &unfolded(inside)),
+            (Fact::Content(id, once, inside), true) => {
+                each(&unfolded(inside), &|all| Fact::Content(*id, *once, all))
+            }
+            (Fact::Parent(id, around), true) => {
+                each(&unfolded(around), &|all| Fact::Parent(*id, all))
+            }
             (Fact::Content(id, true, inside), false) if !inside.is_empty() => {
                 let missing = Fact::Content(*id, true, All::new().into());
                 let not = When(vec![inside.to_vec()]).not();
                 let not = not.0.iter().map(unfolded).fold(When::never(), When::or);
-                When::fact(missing).not().or(within(*id, true, &not))
+                let there = each(&not, &|all| Fact::Content(*id, true, all));
+                When::fact(missing).not().or(there)
             }
             _ => When::always().and_term(term),
         };
@@ -1059,30 +1133,33 @@ mod tests {
         let (hovered, pressed) = (state(Interaction::Hovered), state(Interaction::Pressed));
         assert!(
             hovered
-                .seen_inside(1, false)
-                .and(&pressed.seen_inside(2, false))
+                .seen_inside(1, &Beside::default(), false)
+                .and(&pressed.seen_inside(2, &Beside::default(), false))
                 .is_never()
         );
         assert!(
             hovered
-                .seen_inside(1, false)
-                .and(&hovered.not().seen_inside(1, false))
+                .seen_inside(1, &Beside::default(), false)
+                .and(&hovered.not().seen_inside(1, &Beside::default(), false))
                 .is_never()
         );
         let both = hovered.clone().and(&pressed);
         assert_eq!(
             hovered
-                .seen_inside(1, false)
-                .and(&pressed.seen_inside(1, false)),
-            both.seen_inside(1, false)
+                .seen_inside(1, &Beside::default(), false)
+                .and(&pressed.seen_inside(1, &Beside::default(), false)),
+            both.seen_inside(1, &Beside::default(), false)
         );
         // To be in one of them says that it isn't in the other, and nothing about whether that one is hovered.
-        let (in_one, in_other) = (hovered.seen_inside(1, false), hovered.seen_inside(2, false));
+        let (in_one, in_other) = (
+            hovered.seen_inside(1, &Beside::default(), false),
+            hovered.seen_inside(2, &Beside::default(), false),
+        );
         assert!(can_meet([&in_one, &in_other.not()]));
         assert!(can_meet([&in_other.not(), &in_one]));
         assert!(!can_meet([&in_one, &in_one.not()]));
         // What is true of the one around, and what isn't, is about the same view, in any order.
-        let both = both.seen_inside(1, false);
+        let both = both.seen_inside(1, &Beside::default(), false);
         for (all, can) in [
             ([&both, &in_one.not()], false),
             ([&in_one, &both.not()], true),
@@ -1093,11 +1170,45 @@ mod tests {
     }
 
     #[test]
+    fn some_views_are_never_there_together() {
+        // The views 3 and 4 are two branches in the view 1.
+        let are_apart = |parent, a, b| parent == 1 && matches!((a, b), (3, 4) | (4, 3));
+        let hovered = state(Interaction::Hovered);
+        let has = |id| {
+            let nothing = |_| false;
+            let seen = hovered.seen_around(id, Count::Maybe, false, &nothing);
+            seen.expect("a condition")
+        };
+        let both = has(3).and(&has(4));
+        assert!(both.possible(1, &are_apart).is_never());
+        assert_eq!(both.possible(2, &are_apart), both);
+        let without = has(3).and(&has(4).not());
+        assert_eq!(without.possible(1, &are_apart), has(3));
+        // The same as a view inside or around sees it.
+        let around = Beside::default();
+        let inside = both.seen_inside(1, &around, false);
+        assert!(inside.possible(9, &are_apart).is_never());
+        let outside = both.seen_around(1, Count::Many, false, &|_| false);
+        let outside = outside.expect("a condition").not();
+        assert!(outside.possible(9, &are_apart).is_always());
+        // What the view around says of the view 3, this one says of itself, and nothing of the view 4.
+        let beside = Beside {
+            own: Some(3),
+            apart: vec![4],
+        };
+        let is_in = When::always().seen_inside(1, &around, false);
+        assert!(both.seen_inside(1, &beside, false).is_never());
+        assert_eq!(without.seen_inside(1, &beside, false), is_in.and(&hovered));
+    }
+
+    #[test]
     fn places_exclude_each_other() {
         // The same component in two places, each with three conditions about the view around.
         let (hovered, pressed) = (state(Interaction::Hovered), state(Interaction::Pressed));
         let both = hovered.clone().and(&pressed);
-        let places = [1, 2].map(|id| [&hovered, &pressed, &both].map(|w| w.seen_inside(id, false)));
+        let places = [1, 2].map(|id| {
+            [&hovered, &pressed, &both].map(|w| w.seen_inside(id, &Beside::default(), false))
+        });
         let whens = places.concat();
         let on: Vec<Vec<usize>> = sets(&whens, &|_, _| true)
             .into_iter()

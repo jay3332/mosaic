@@ -23,6 +23,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `src/css/` | Styles and the style sheet |
 | `src/first/` | Runs the script to get the first screen as HTML, see below |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
+| `runtime/dom/` | A small DOM for Node, in which test blocks run without a browser, see below |
 
 `src/code/` in more detail:
 
@@ -75,8 +76,8 @@ program ─ Facts ─ Gen ─────────────── Script �
 `runtime/README.md` says what the generated code of views looks like. It is made in two passes:
 
 1. `view/plan.rs` looks at the whole program: every node and every call of a component that can be shown (`plan/search.rs`), what can be directly in
-   what (`items`), which element each node is (`element.rs`, `plan/elements.rs`), which components are measured or fill the window
-   (`plan/sizes.rs`), and the style of each node for `css/`. Then the style sheet is finished, and all classes are known.
+   what and what is never there together (`plan/items.rs`), which element each node is (`element.rs`, `plan/elements.rs`), which components are
+   measured or fill the window (`plan/sizes.rs`), and the style of each node for `css/`. Then the style sheet is finished, and all classes are known.
 2. `view/component.rs` generates a function for each component, `(up, …properties, …events) => instance`.
 
 | File | What it does |
@@ -137,7 +138,11 @@ So nothing is written down twice, and there can be no node that the script doesn
 | `dom.rs`, `html.rs`, `page.rs` | Nodes, reading and writing them, and what programs see of the browser |
 | `visitor.rs` | What depends on the visitor |
 
-Not there yet: exact pictures. `Fidelity::Exact` is an error, and the library has no `Exact { … }` for a part of a page.
+Not there yet:
+
+- Exact pictures. `Fidelity::Exact` is an error, and the library has no `Exact { … }` for a part of a page.
+- Every component is an instance. One that is used once isn't written into its user, and one without state, effects and blocks isn't made without `o`: the order in which things are
+  made and updated (`upTo`) goes by instances, and the gain was estimated at less than 3% of a script.
 
 ## Tests
 
@@ -148,8 +153,8 @@ Not there yet: exact pictures. `Fidelity::Exact` is an error, and the library ha
 | `tests/library.rs` | All pure functions of the library and the examples with many inputs, against the interpreter |
 | `tests/tests.rs` | Test blocks that show nothing (tasks, services, `with`, the library), against the interpreter. What the services do there is `runtime/src/outside.js` |
 | `tests/foreign.rs` | Functions, values, callbacks and objects of a library in JavaScript (`extern js`) |
-| `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`: functions, and `list.mos` with views. `UPDATE=1` writes the files |
-| `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `tests/programs/views.mos` has what was wrong once. `pages.mos` is there for the first screen: which nodes stay when the script takes them, for four visitors. `MOSAIC_ALL=1` takes all programs. It needs Playwright |
+| `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`: functions, and `list.mos` with views. `UPDATE=1` writes the files. Also that no rule looks for views that are never there together |
+| `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `tests/programs/views.mos` has what was wrong once. `pages.mos` is there for the first screen: which nodes stay when the script takes them, for four visitors. `MOSAIC_ALL=1` takes all programs. That needs Playwright. The scenarios and test blocks also run in Node with the small DOM, for which nothing has to be installed |
 | `tests/leaving.rs` | A view that leaves knows why, in the browser |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |
 | `tests/measure.rs` | Prints sizes and the time for a program of 50,000 lines: `cargo test --release -p mosaic_js --test measure -- --ignored --nocapture` |
@@ -161,3 +166,23 @@ Not there yet: exact pictures. `Fidelity::Exact` is an error, and the library ha
 says what the console says, and `node shows.mjs <folder> 900x700 'click button "Save"; press enter'` prints what assistive technology gets.
 `node first.mjs <folder> / /about` says for each place and visitor whether the page looks the same before and after the script, and how many elements stay.
 `cargo run -p mosaic_js --example build -- <file> <folder> --dev --tests` makes such a folder.
+
+### Without a browser
+
+`node runtime/dom/run.mjs <folder>...` runs the same test blocks in Node, each with an empty page and a copy of the program of its own, and prints JSON: a line for each folder.
+Nothing has to be installed. `PART=<part of a name>` chooses tests.
+
+| File | What it does |
+|---|---|
+| `nodes.js` | Nodes, attributes, `style`, events with their way down and up, the focus, text fields, and HTML that a program has written |
+| `select.js` | Selectors |
+| `styles.js` | What the style sheet says about an element: order of the rules, `var()`, what is inherited, media queries |
+| `boxes.js` | About where things are |
+| `window.js` | `install()`: everything else that programs expect, and an empty page |
+
+What differs from a browser:
+
+- There are no fonts. A letter is 8 px wide, a line as high as the style says. Rows, columns, boxes and grids are laid out with their gaps, padding, alignment and shares, but without
+  the finer rules of CSS. A test that asks for an exact place needs Chromium or the interpreter.
+- Nothing moves, pictures aren't loaded, and drawings go nowhere. Observers of sizes never call, because the test functions of the runtime ask for sizes themselves.
+- `document.elementFromPoint` isn't there, so a click goes to the view that is meant, also when another one lies in front of it. Only modal layers are known to be in front.

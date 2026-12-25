@@ -136,6 +136,10 @@ pub(crate) fn read_asset(path: &str) -> Result<Vec<u8>, String> {
     if Path::new(path).is_absolute() {
         return fs::read(path).map_err(|error| error.to_string());
     }
+    #[cfg(target_os = "android")]
+    if let Some(bytes) = super::android::read_asset(path) {
+        return Ok(bytes);
+    }
     let beside = std::env::current_exe().ok();
     let beside = beside.as_deref().and_then(Path::parent);
     // Bundles on macOS have it in a folder of their own.
