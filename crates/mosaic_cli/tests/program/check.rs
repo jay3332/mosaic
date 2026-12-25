@@ -198,6 +198,44 @@ fn thousands_of_errors() {
     );
 }
 
+#[test]
+fn thousands_of_fixes() {
+    let program = format!(
+        "export func last() -> int {{\n  var n = 0\n{}  return n\n}}\n",
+        "  n++\n".repeat(300)
+    );
+    let folder = Folder::package(&program);
+    let text = folder.run(&["fix", "--all"]).ended(0);
+    let is_fixed = |line: &&str| line.starts_with("fixed ");
+    assert_eq!(text.lines().filter(is_fixed).count(), 50, "{text}");
+    assert!(
+        text.ends_with("300 problems fixed in 1 file, 250 not shown\n"),
+        "{}",
+        &text[text.len() - 200..]
+    );
+    folder.write("src/main.mos", &program);
+    let json = folder
+        .run(&["fix", "--all", "--json", "--limit", "7"])
+        .json(0);
+    let shown = json.at("fixed").and_then(Json::as_arr).unwrap().len();
+    assert_eq!((shown, count(&json, "fixed_omitted")), (7, 293));
+    folder.write("src/main.mos", &program);
+    let text = folder.run(&["fix", "--all", "--limit", "all"]).ended(0);
+    assert_eq!(text.lines().filter(is_fixed).count(), 300);
+}
+
+/// Windows saves the output of a command like this.
+#[test]
+fn a_file_in_another_encoding() {
+    let folder = Folder::package("");
+    let text = "\u{feff}const a = 1\n".encode_utf16();
+    let bytes: Vec<u8> = text.flat_map(u16::to_le_bytes).collect();
+    folder.write("src/main.mos", bytes);
+    let text = folder.run(&["check"]).ended(1);
+    assert!(text.contains("saved as UTF-16"), "{text}");
+    assert!(text.ends_with("1 error in small\n"), "{text}");
+}
+
 /// As in `mosaic check | head -1`: the rest isn't written, and that isn't worth a message.
 #[test]
 fn a_pipe_that_closes_early() {

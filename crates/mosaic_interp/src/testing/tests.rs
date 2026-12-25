@@ -52,6 +52,11 @@ impl Window for Screen {
         self.scene.frame(self.now, &mut self.host);
         Ok(())
     }
+    fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        self.now += by;
+        self.scene.frame(self.now, &mut self.host);
+        Ok(())
+    }
 }
 
 /// A view with values and what is in it.
@@ -402,6 +407,12 @@ fn finding() {
         (
             find("Send").only("button \"Send\"").unwrap_err(),
             "there is no button \"Send\".",
+        ),
+        (
+            super::find(scene, None, Role::Link, "Save")
+                .only("link \"Save\"")
+                .unwrap_err(),
+            "there is no link \"Save\", but a view with this label and the role `button`.",
         ),
         (
             find("Cancel").only("button \"Cancel\"").unwrap_err(),
@@ -819,7 +830,7 @@ fn drags() {
     let handle = screen.id("handle");
     screen
         .hands()
-        .drag(handle, Point::new(100.0, 50.0))
+        .drag(handle, Point::new(100.0, 50.0), 0.0)
         .unwrap();
     let heard = screen.heard();
     let offsets = heard

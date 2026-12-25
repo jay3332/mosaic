@@ -1,6 +1,11 @@
 //! Builds one file into a folder, to look at what the generator makes of it.
 //!
-//! `cargo run -p mosaic_js --example build -- <file.mos or folder of a package> <folder> [--dev] [--tests] [--ir]`. With `--ir` the program is printed instead, as the generator gets it.
+//! `cargo run -p mosaic_js --example build -- <file.mos or folder of a package> <folder> [flags]`
+//!
+//! - `--dev`: a script for people. With `--opt` it is still the program of release builds.
+//! - `--pages`: the first screen is in the HTML, which release builds have anyway.
+//! - `--tests`: the tests instead of the app.
+//! - `--ir`: prints the program as the generator gets it.
 
 use std::error::Error;
 use std::path::Path;
@@ -27,12 +32,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     for d in checked.diagnostics.iter().filter(|d| d.is_error()) {
         eprintln!("{}", mosaic_base::render::text(project.sources(), d, false));
     }
+    if !checked.is_ok() {
+        return Err("the program has errors".into());
+    }
     let options = MonoOptions {
         tests: has("--tests"),
         ..MonoOptions::app()
     };
     let program = mono_with(checked.program, &options).map_err(|e| e.message)?;
-    let level = if has("--dev") {
+    let level = if has("--dev") && !has("--opt") {
         OptLevel::Dev
     } else {
         OptLevel::Release
@@ -53,11 +61,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         Entry::App
     };
-    let options = if has("--dev") {
+    let mut options = if has("--dev") {
         Options::dev(entry)
     } else {
         Options::release(entry)
     };
+    options.prerender |= has("--pages");
     match generate(&program, Some(project.sources()), &options) {
         Ok(output) => {
             let folder = Path::new(rest.first().ok_or("which folder?")?);
@@ -70,6 +79,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             for (path, size) in output.manifest() {
                 println!("{path}: {size}");
+            }
+            for (place, asks) in &output.empty {
+                println!("{place} is made in the browser: the program asks for {asks}");
             }
             Ok(())
         }

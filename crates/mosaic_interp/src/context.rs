@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_base::Span;
-use mosaic_ir::{Func, FuncId, Program, StructId, Ty, TyId};
+use mosaic_ir::{EnumId, Func, FuncId, Program, StructId, Ty, TyId};
 use mosaic_locale::Languages;
 use mosaic_paint::{Backdrop, Sampled};
 use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size, Str};
@@ -139,6 +139,14 @@ impl Cx<'_> {
         self.runtime.field_default(id, field)
     }
 
+    /// The same for a part of a case that has a default.
+    ///
+    /// # Panics
+    /// When the part has none.
+    pub fn part_default(&mut self, id: EnumId, case: u32, part: usize) -> Result<Value, Trap> {
+        self.runtime.part_default(id, case, part)
+    }
+
     /// `focus.to` and, without an id, `focus.clear`: acts when the turn is over. The last call in a turn wins.
     pub fn focus(&mut self, id: Option<Str>) {
         self.runtime.request_focus(id);
@@ -221,6 +229,25 @@ impl Cx<'_> {
         act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64),
     ) -> Result<(), Trap> {
         self.runtime.act(window, act)
+    }
+
+    /// Looks at the window of a test with everything where it is without motion.
+    pub(crate) fn look_at_rest<R>(
+        &mut self,
+        window: u32,
+        look: impl FnOnce(&Scene) -> R,
+    ) -> Result<R, Trap> {
+        self.runtime.look_at_rest(window, look)
+    }
+
+    /// Lets time pass in the window of a test, in ms.
+    pub fn pass(&mut self, window: u32, by: f64) -> Result<(), Trap> {
+        self.runtime.pass_in(window, by)
+    }
+
+    /// Lets time pass in the window of a test until nothing moves but what repeats forever.
+    pub fn settle(&mut self, window: u32) -> Result<(), Trap> {
+        self.runtime.settle_window(window)
     }
 
     /// Changes the size of the window of a test, and lets the program run until it is idle.

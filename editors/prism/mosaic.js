@@ -12,7 +12,7 @@
   var START = '(?<![\\p{L}\\p{N}_.$])';
   var END = '(?!' + WORD + ')';
   /** Type arguments in a call. */
-  var ARGUMENTS = '(?:<[\\p{L}\\p{N}_\\s<>,.?()\\-]*>)?';
+  var ARGUMENTS = '(?:<[\\p{L}\\p{N}_\\s<>,.?()\\-]{0,200}>)?';
 
   // Most words are keywords only before what they belong to: `state n = 0`, but `state.count`.
   var NOT_INFIX = '(?!(?:as|case|else|for|in|is)' + END + ')';

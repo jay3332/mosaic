@@ -6,9 +6,9 @@ Turns a program (`mosaic_ir`, after `mono` and `opt`) into JavaScript, HTML and 
 ```text
 program ─ Facts ─ Gen ─────────────── Script ─ small ─ write ─ app.js, app.js.map
                    │                    │
-                   ├ code/ functions    └ runtime.rs adds what is used of runtime/src
-                   ├ views  (open)
-                   └ css/   style sheet
+                   ├ code/       functions   └ runtime.rs adds what is used of runtime/src
+                   ├ code/view/  Plan ─ css/ ─ app.css
+                   └ first/ ─ index.html
 ```
 
 ## Where things are
@@ -21,7 +21,9 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `src/code/` | Functions, statements, expressions, values, async code, services, foreign functions, JSON, tests |
 | `src/small/` | Makes release scripts smaller, see below |
 | `src/css/` | Styles and the style sheet |
+| `src/first/` | Runs the script to get the first screen as HTML, see below |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
+| `runtime/dom/` | A small DOM for Node, in which test blocks run without a browser, see below |
 
 `src/code/` in more detail:
 
@@ -35,10 +37,12 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `equal.rs`, `json.rs`, `externs.rs` | Functions that are made for a type: equality, order, keys, texts for tests, JSON, foreign values |
 | `tasks.rs` | Async functions, tasks, and who gets the hidden parameter `o` |
 | `testing.rs` | The list of the tests, with what each has after `with` |
-| `members.rs` | Cells, functions and effects of components and services, and whole services |
+| `members.rs` | Cells, functions and effects of components and services |
+| `members/cells.rs`, `members/services.rs` | What the code of an instance knows about its cells; whole services, and calls of them |
+| `calls.rs` | Which cells of services functions read, also through other functions |
 | `locale.rs` | Functions that need the tables of languages, and the constant with those that a program uses |
 | `constants.rs`, `types.rs` | Constants of modules, questions about types |
-| `views.rs` | The door to the generator of views |
+| `view/` | Views, see below |
 
 `src/small/` goes through a finished script, only in release:
 
@@ -67,29 +71,78 @@ program ─ Facts ─ Gen ─────────────── Script �
 - A kernel always runs its reference. Functions of `Lanes` exist only inside of its other versions, so they are never reached.
 - Everything is generated in the order of the program or of its first use, and never in the order of a hash map.
 
-## For the generator of views
+## Views
 
-These places are open:
+`runtime/README.md` says what the generated code of views looks like. It is made in two passes:
 
-- `Entry::App` in `src/output.rs`: the start of an app, its files, prerendering, the base path. `Options::prerender`, `base_path` and `fidelity` aren't
-  read by anything yet.
-- `src/code/views.rs`: a function for each thing in code that needs views: tokens, themes, views as values, `render`, handlers of events, and the
-  functions of the library for windows and canvases, and `dark`, `theme` and the like after the `with` of a test.
-- `Gen::missing`: `views.rs` uses it now. Nothing should be left of it at the end.
+1. `view/plan.rs` looks at the whole program: every node and every call of a component that can be shown (`plan/search.rs`), what can be directly in
+   what (`items`), which element each node is (`element.rs`, `plan/elements.rs`), which components are measured or fill the window
+   (`plan/sizes.rs`), and the style of each node for `css/`. Then the style sheet is finished, and all classes are known.
+2. `view/component.rs` generates a function for each component, `(up, …properties, …events) => instance`.
 
-A component is a function `(up, …properties) => …`, and so is a service. `Gen::instance` in `members.rs` makes one without views, and shows the order:
+| File | What it does |
+|---|---|
+| `view/mod.rs` | `Frame`: the statements of one block, sorted into `first`, `make`, `update` and `last` |
+| `view/component.rs` | Instances, blocks and their properties |
+| `view/uses.rs` | Calls of components, and what a call gives to the root of the component |
+| `view/attrs.rs`, `view/meaning.rs` | Nodes: classes and values of styles; attributes, ARIA, focus, links |
+| `view/html.rs` | Templates, and variables for the nodes in them |
+| `view/place.rs` | `if`, `match`, `for` and slots: places whose content changes |
+| `view/values.rs` | Views as values, `render`, routes |
+| `view/events.rs` | Handlers |
+| `view/special.rs` | Text fields, pictures, icons, scrolls, layers, `theme:`, `enter`, `exit` and `animate` |
+| `view/attached.rs` | Gestures, and what fills a `layout`, a `draw` or a platform view |
+| `view/surroundings.rs` | Contexts, themes, the size of a component, `mount` and `watch` |
+| `view/facts.rs` | What is asked about the whole program, such as which properties ever change |
+| `view/start.rs` | The start of an app or of tests, `index.html`, windows |
 
-1. `open(comp, o)` begins the body of an instance. `cells()` gives what is known about its cells.
-2. `cells().bind(cell, read)` says how a cell is read, for properties and for what a block gives (`for`, `if let`, loaded parts).
-   `cells().set_bits(cell, bits)` says what is told to views when it changes.
-3. `declare_cell(cell)` for each cell that belongs to the block, in order. `declare_functions()` puts functions that were used so far.
-4. `code(Some(comp), code, want)` for the code of a property or style. `sources(comp, cell, seen)` gives the bits that a cell depends on.
-5. `declare_effects(comp)` for `mount`, `watch` and the like, then `close(outer)`, which gives the statements.
+Some rules:
 
-`context_name(id)` and `service_name(id)` say under which name `provide`, `setContext` and `serve` have to put a context or service, and
-`default_maker(comp)` gives the function that makes an implementation with its default properties.
+- A cell gets a bit only if something that can change it is there and something reads it. A piece of `update` runs when one of its bits is set, and
+  with `-1` when the block is made. So there is no second code for the first time.
+- What is generated for a node that a piece makes (`is_late`) goes into pieces after it, never into `make`.
+- A place knows whether it is where the root of a component is (`at_root`). Only there `self.width` is measured, and only there a call can add
+  arguments. A view that is a value (`let x = { … }`) is at the root if a place at the root shows it, wherever it is written.
+- A component that is all of the window knows its size from the start: that of the window. Every other one shows what depends on `self.width` only after
+  the browser has measured it, so this part isn't in the first screen either.
+- A property that never gets another value has no bit, and is read like a constant. `facts.rs` finds out which ones do. A code that reads locals of the
+  code around it, as those of views that are values do, counts as one that changes, and so does one that reads tokens that depend on the theme.
+- A condition between tokens (`if on { color.accent } else { color.line }`) gives their names, `var(--color-accent)`, and doesn't follow the theme. What
+  is calculated from a token follows it, also through a `computed`.
+- What a program sets for all four sides alike (`border`, `pad`, `radius`) is one assignment (`css/print.rs`, `sides_at_once`).
+- Text that this crate writes is read with `read::own_expression`, and never with `read::expression`: only then properties such as `_tag` get their short
+  names in release builds.
+- What only some calls add to a root (a role, `on click`, `focusable`) is set by those calls. It never decides the element for all of them (`Sure`).
 
-`Gen::of_runtime(name)` and `Gen::call(name, args, at)` use the runtime. `Gen::same(ty)` gives the function that says whether a value has changed.
+## The first screen
+
+With `Options::prerender`, which release builds have, the pages show something before the script runs. `src/first/` runs the finished script in a small
+machine for JavaScript, with nodes but without a layout, and writes the nodes as HTML. The script then takes these nodes instead of making new ones.
+So nothing is written down twice, and there can be no node that the script doesn't expect: this is checked by running it a second time with the HTML.
+
+- `/` and each `route` without parameters get a file: `about/index.html`. `Output::empty` says which of them are empty, and why.
+- A style sheet of up to 16 kB is inside of the pages, so that they don't wait for a second file. A larger one is `app.css`.
+- A program in which nothing can ever happen after its first screen has no script.
+- What the visitor decides has a likely value, and a condition at the end of the page: nothing is stored, the language is American English, the window
+  is 1280 × 800, and it isn't an Apple device. Whoever it isn't right for gets an empty page, as without a first screen. For numbers only
+  comparisons become conditions. A program that has to know the exact size, the time, or something random has no first screen.
+- Colors for light and dark are both known as long as they end in the style sheet. A program that decides by `theme.is_dark` gets a condition.
+- What an async function does before it waits for the first time is part of the first screen, and nothing after that.
+- What the machine doesn't know makes an empty page too, and never a wrong one.
+
+| File of `src/first/` | What it does |
+|---|---|
+| `mod.rs` | `show`: a page for a place, with marks for the runtime |
+| `value.rs`, `run.rs`, `ops.rs` | Values, statements and expressions, operators |
+| `library.rs`, `text.rs`, `regex.rs` | What JavaScript has for lists, maps, numbers, texts and regular expressions |
+| `dom.rs`, `html.rs`, `page.rs` | Nodes, reading and writing them, and what programs see of the browser |
+| `visitor.rs` | What depends on the visitor |
+
+Not there yet:
+
+- Exact pictures. `Fidelity::Exact` is an error, and the library has no `Exact { … }` for a part of a page.
+- Every component is an instance. One that is used once isn't written into its user, and one without state, effects and blocks isn't made without `o`: the order in which things are
+  made and updated (`upTo`) goes by instances, and the gain was estimated at less than 3% of a script.
 
 ## Tests
 
@@ -100,9 +153,36 @@ A component is a function `(up, …properties) => …`, and so is a service. `Ge
 | `tests/library.rs` | All pure functions of the library and the examples with many inputs, against the interpreter |
 | `tests/tests.rs` | Test blocks that show nothing (tasks, services, `with`, the library), against the interpreter. What the services do there is `runtime/src/outside.js` |
 | `tests/foreign.rs` | Functions, values, callbacks and objects of a library in JavaScript (`extern js`) |
-| `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`. `UPDATE=1` writes the files |
+| `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`: functions, and `list.mos` with views. `UPDATE=1` writes the files |
+| `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `tests/programs/views.mos` has what was wrong once. `pages.mos` is there for the first screen: which nodes stay when the script takes them, for four visitors. `MOSAIC_ALL=1` takes all programs. That needs Playwright. The scenarios and test blocks also run in Node with the small DOM, for which nothing has to be installed |
+| `tests/leaving.rs` | A view that leaves knows why, in the browser |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |
 | `tests/measure.rs` | Prints sizes and the time for a program of 50,000 lines: `cargo test --release -p mosaic_js --test measure -- --ignored --nocapture` |
 
 `SEEDS=20000 FIRST_SEED=5000` tries more random programs. A failure says which seed it was and where the script is.
 `RUN=name` lets two runs of the same test work at the same time, each in its own folder.
+
+`tests/browser/` runs what was built, also by hand: `node run.mjs tests <folder> [part of a name]` runs test blocks, `node run.mjs open <folder>`
+says what the console says, and `node shows.mjs <folder> 900x700 'click button "Save"; press enter'` prints what assistive technology gets.
+`node first.mjs <folder> / /about` says for each place and visitor whether the page looks the same before and after the script, and how many elements stay.
+`cargo run -p mosaic_js --example build -- <file> <folder> --dev --tests` makes such a folder.
+
+### Without a browser
+
+`node runtime/dom/run.mjs <folder>...` runs the same test blocks in Node, each with an empty page and a copy of the program of its own, and prints JSON: a line for each folder.
+Nothing has to be installed. `PART=<part of a name>` chooses tests.
+
+| File | What it does |
+|---|---|
+| `nodes.js` | Nodes, attributes, `style`, events with their way down and up, the focus, text fields, and HTML that a program has written |
+| `select.js` | Selectors |
+| `styles.js` | What the style sheet says about an element: order of the rules, `var()`, what is inherited, media queries |
+| `boxes.js` | About where things are |
+| `window.js` | `install()`: everything else that programs expect, and an empty page |
+
+What differs from a browser:
+
+- There are no fonts. A letter is 8 px wide, a line as high as the style says. Rows, columns, boxes and grids are laid out with their gaps, padding, alignment and shares, but without
+  the finer rules of CSS. A test that asks for an exact place needs Chromium or the interpreter.
+- Nothing moves, pictures aren't loaded, and drawings go nowhere. Observers of sizes never call, because the test functions of the runtime ask for sizes themselves.
+- `document.elementFromPoint` isn't there, so a click goes to the view that is meant, also when another one lies in front of it. Only modal layers are known to be in front.

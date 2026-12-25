@@ -19,6 +19,7 @@ func i(p: (int, int)) -> string = "${p}"
 >> type.not_describable 3:32 `x`: an `int?` can be `none`, which has no text
 >>   note: `??` gives a value for that case: `${x ?? …}`
 >> type.not_describable 4:38 `xs`: a `List<int>` has no text
+>>   fix (likely): put its items in a row: 4:40 `` -> `.map(item => "$item").join(", ")`
 >> type.not_describable 5:41 `xs`: a `List<string>` has no text
 >>   fix (likely): put its items in a row: 5:43 `` -> `.join(", ")`
 >> type.not_describable 6:33 `s`: a `Shape` has no text
@@ -111,9 +112,26 @@ func path(of: string) -> bool = match of { case #"C:\"# => true case #"C:\"# => 
 >>   5:15 `Text(#"C:\new"#)`: the first one is here
 >>   fix (likely): put it all into a `Column`: 5:15 `Text(#"C:\new"#); Text(on: #"a"#)` -> `Column { Text(#"C:\new"#); Text(on: #"a"#) }`
 >> component.unknown_argument 5:38 `on`: `Text` has no property `on`
->>   note: it has `text`, `children`, `overflow`, `max_lines`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `wrap`, `text_direction`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
 >> warning name.unused 5:54 `a`: nothing uses the name `a`
 >>   fix (likely): use `_` where a value isn't needed: 5:54 `a` -> `_`
 >> warning match.unreachable 6:70 `#"C:\"#`: no value gets here, because the arms before match all of them
 >>   6:49 `#"C:\"#`: this matches them
 >>   fix (likely): remove the arm: 6:65 `case #"C:\"# => false` -> ``
+
+## a list in a text
+struct Point { x: int }
+func main() {
+  let numbers = [1, 2]
+  let names = ["a"]
+  let points = [Point(x: 1)]
+  print("$numbers")
+  print("${names}")
+  print("$points")
+}
+>> type.not_describable 6:11 `numbers`: a `List<int>` has no text
+>>   fix (likely): put its items in a row: 6:11 `numbers` -> `{numbers.map(item => "$item").join(", ")}`
+>> type.not_describable 7:12 `names`: a `List<string>` has no text
+>>   fix (likely): put its items in a row: 7:17 `` -> `.join(", ")`
+>> type.not_describable 8:11 `points`: a `List<Point>` has no text
+>>   note: `.map(item => …).join(", ")` puts something of each item in a row

@@ -15,11 +15,19 @@ unsafe extern "C" {
     pub(crate) fn mos_alloc(size: usize) -> *mut c_void;
     pub(crate) fn mos_free(block: *mut c_void, size: usize);
     pub(crate) fn mos_start(app: *const App);
+    #[cfg(any(
+        feature = "desktop",
+        feature = "headless",
+        feature = "terminal",
+        target_family = "wasm"
+    ))]
     pub(crate) fn mos_window_open(
         window: u32,
         root: u32,
         around: *const Surroundings,
     ) -> *mut Frame;
+    #[cfg(any(feature = "desktop", feature = "test", feature = "embed"))]
+    pub(crate) fn mos_window_closed(window: *mut Frame);
     pub(crate) fn mos_surroundings_set(window: *mut Frame, around: *const Surroundings);
     pub(crate) fn mos_settle();
     pub(crate) fn mos_resized(cx: *mut c_void, size: Size);
@@ -249,6 +257,7 @@ mod stand_ins {
     never! {
         mos_start(*const App);
         mos_window_open(u32, u32, *const Surroundings) -> *mut Frame;
+        mos_window_closed(*mut Frame);
         mos_surroundings_set(*mut Frame, *const Surroundings);
         mos_settle();
         mos_resized(*mut c_void, Size);

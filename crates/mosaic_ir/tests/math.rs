@@ -240,6 +240,10 @@ fn exact_results() {
         }
     }
     assert!((math::sin_degrees(30.0) - 0.5).abs() < 2e-16);
+    // The tangent of 90° is infinite, and that of -90° is negative.
+    for degrees in [-450.0, -270.0, -90.0, 90.0, 270.0, 450.0] {
+        assert_eq!(math::cos_degrees(degrees).to_bits(), 0);
+    }
     for (x, asin, acos) in [
         (0.0, 0.0, 90.0),
         (0.5, 30.0, 60.0),

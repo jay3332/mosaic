@@ -3,9 +3,9 @@
 //! The solver only knows straight lines. What it knows about `a * b` is corrected where a case turns out to be wrong, by planes that touch the
 //! curved surface there. Every such plane is a true fact, so an answer *proved* stays right however many there are.
 
-use mosaic_solver::{Formula, Model, Outcome, Rational, Term};
+use mosaic_solver::{Formula, Model, Outcome, Proof, Rational, Term};
 
-use super::Cx;
+use super::{BESIDE, Cx, NEAR};
 
 /// `area == a * b`, if the condition holds. The solver only knows this where one of them is fixed.
 #[derive(Clone, Debug)]
@@ -80,7 +80,7 @@ fn rounded_to_bits(value: &Rational, digits: u32) -> Rational {
 /// The most products that are corrected at once.
 const MOST_CORRECTED: usize = 16;
 
-/// How often [`Cx::prove`] tells the solver more about the products that it got wrong.
+/// How often [`Cx::prove_with_all`] tells the solver more about the products that it got wrong.
 const MOST_CORRECTIONS: usize = 6;
 
 impl Cx {
@@ -88,6 +88,26 @@ impl Cx {
     ///
     /// An example that comes back may still have wrong products.
     pub fn prove(&mut self, goal: &Formula) -> Outcome {
+        match self.prove_near(goal) {
+            Some(proof) => Outcome::Unsat(proof),
+            None => self.prove_with_all(goal),
+        }
+    }
+
+    /// Looks for a proof that only needs facts about what a goal is about. Most goals have one, and it takes a small part of the time.
+    pub(crate) fn prove_near(&mut self, goal: &Formula) -> Option<Proof> {
+        let steps = self.steps.unwrap_or(NEAR).min(NEAR);
+        self.solver.prove_near(goal, steps)
+    }
+
+    /// The same with a few more facts, for goals that [`Self::prove_near`] found no proof of.
+    pub(crate) fn prove_beside(&mut self, goal: &Formula) -> Option<Proof> {
+        let steps = self.steps.unwrap_or(BESIDE).min(BESIDE);
+        self.solver.prove_beside(goal, steps)
+    }
+
+    /// [`Self::prove`] if [`Self::prove_near`] found nothing.
+    pub(crate) fn prove_with_all(&mut self, goal: &Formula) -> Outcome {
         let mut rounds = 0;
         loop {
             let answer = self.solver.prove(goal);

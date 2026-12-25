@@ -24,7 +24,10 @@ impl Cx<'_> {
             {
                 Op::Eq
             }
-            Op::Same if !self.has_float(ty) && !self.has_map(ty) => Op::Eq,
+            Op::Same if self.has_func(ty) => Op::Same,
+            Op::Unchanged if self.has_func(ty) => Op::Unchanged,
+            Op::Same | Op::Unchanged if !self.has_float(ty) && !self.has_map(ty) => Op::Eq,
+            Op::Unchanged => Op::Same,
             _ => op,
         }
     }
@@ -32,6 +35,11 @@ impl Cx<'_> {
     /// Whether `==` on a type compares numbers that can be NaN.
     fn has_float(&self, ty: TyId) -> bool {
         self.contains(ty, &|repr| matches!(repr, Repr::F32 | Repr::F64))
+    }
+
+    /// Whether a type has functions in it, which can't be compared.
+    fn has_func(&self, ty: TyId) -> bool {
+        self.contains(ty, &|repr| matches!(repr, Repr::Fn { .. }))
     }
 
     fn has_map(&self, ty: TyId) -> bool {
@@ -96,9 +104,11 @@ impl Cx<'_> {
             (Repr::Str, Op::Hash) => call(needs, "mos_str_hash"),
             (Repr::Str, Op::Order) => call(needs, "mos_str_order"),
             (Repr::F32 | Repr::F64, Op::SameKey) => call(needs, "mos_same_key_f64"),
-            (Repr::F32 | Repr::F64, Op::Same) => call(needs, "mos_same_f64"),
+            (Repr::F32 | Repr::F64, Op::Same | Op::Unchanged) => call(needs, "mos_same_f64"),
             (Repr::F32 | Repr::F64, Op::Hash) => call(needs, "mos_hash_f64"),
             (Repr::F32 | Repr::F64, Op::Order) => call(needs, "mos_order_f64"),
+            (Repr::Fn { .. }, Op::Same) => "false".into(),
+            (Repr::Fn { .. }, Op::Unchanged) => "true".into(),
             (Repr::Image, Op::Eq | Op::Same) => call(needs, "mos_image_eq"),
             (Repr::Image, Op::Hash) => call(needs, "mos_image_hash"),
             (Repr::OptPointer(of), Op::Eq) if self.layouts.get(*of).repr == Repr::Str => {
@@ -133,7 +143,9 @@ impl Cx<'_> {
             (Repr::Str, Op::Eq) => "MOS_STR_SAME".into(),
             (Repr::Str, Op::Hash) => "MOS_STR_HASH".into(),
             (Repr::F32 | Repr::F64, Op::SameKey) => "MOS_F64_SAME".into(),
-            (Repr::F32 | Repr::F64, Op::Same) => "MOS_SAME_F64".into(),
+            (Repr::F32 | Repr::F64, Op::Same | Op::Unchanged) => "MOS_SAME_F64".into(),
+            (Repr::Fn { .. }, Op::Same) => "MOS_NEVER_SAME".into(),
+            (Repr::Fn { .. }, Op::Unchanged) => "MOS_ALWAYS_SAME".into(),
             (Repr::F32 | Repr::F64, Op::Hash) => "MOS_F64_HASH".into(),
             _ if !layout.is_aggregate() && !layout.counted && op == Op::Hash => {
                 "MOS_HASH_INT".into()
@@ -153,6 +165,13 @@ impl Cx<'_> {
     /// Declares what [`Self::define_op`] or [`Self::define_at`] writes.
     pub(super) fn op_ahead(&self, item: Item, ty: TyId, op: Op) -> String {
         match item {
+            _ if op == Op::See => format!(
+                "{};\n",
+                match item {
+                    Item::At(..) => self.see_box_head(ty),
+                    _ => self.see_head(ty),
+                }
+            ),
             Item::At(..) => format!("{};\n", self.at_head(ty, op)),
             _ => format!("{};\n", self.op_head(ty, op)),
         }
@@ -173,6 +192,12 @@ impl Cx<'_> {
     pub(crate) fn define_at(&self, out: &mut Pieces, ty: TyId, op: Op) {
         out.need(self, Item::Type(ty));
         let mut needs = Needs::default();
+        if op == Op::See {
+            let text = self.define_see_box(&mut needs, ty);
+            out.push(&format!("{};\n", self.see_box_head(ty)));
+            out.need_all(self, &needs);
+            return out.push(&text);
+        }
         let body = match op {
             Op::Keep => self.keep(&mut needs, ty, "*x").unwrap_or_default(),
             Op::Drop => self.drop(&mut needs, ty, "*x").unwrap_or_default(),
@@ -183,7 +208,7 @@ impl Cx<'_> {
     }
 
     pub(super) fn op_head(&self, ty: TyId, op: Op) -> String {
-        let layout = self.layouts.get(ty);
+        let (layout, self_ty) = (self.layouts.get(ty), ty);
         let (name, ty) = (self.op_name(ty, op), &layout.name);
         let param = |x: &str| {
             if layout.is_aggregate() {
@@ -193,12 +218,13 @@ impl Cx<'_> {
             }
         };
         match op {
+            Op::See => self.see_head(self_ty),
             Op::Hash => format!("MOS_LOCAL uint32_t {name}({})", param("x")),
             Op::Order => format!("MOS_LOCAL int {name}({}, {})", param("x"), param("y")),
             Op::Write | Op::WriteKey => {
                 format!("MOS_LOCAL void {name}(mos_writer *w, const {ty} *x)")
             }
-            Op::Show => format!("MOS_LOCAL void {name}(mos_str *to, const {ty} *x)"),
+            Op::Show | Op::Tell => format!("MOS_LOCAL void {name}(mos_str *to, const {ty} *x)"),
             Op::Read | Op::ReadKey => format!("MOS_LOCAL bool {name}(mos_reader *r, {ty} *out)"),
             Op::Pack => format!("MOS_LOCAL void {name}(mos_pack *p, const {ty} *x, mos_at at)"),
             Op::Unpack => format!("MOS_LOCAL bool {name}(mos_unpack *u, {ty} *out)"),
@@ -216,6 +242,8 @@ impl Cx<'_> {
             Op::Pack => self.pack(&mut needs, ty),
             Op::Unpack => self.unpack(&mut needs, ty),
             Op::Show => self.show(&mut needs, ty),
+            Op::Tell => self.tell(&mut needs, ty),
+            Op::See => self.define_see(&mut needs, ty),
             _ => self.compare(&mut needs, ty, op),
         };
         // A type that has itself as a part needs this function while it is made.
@@ -231,11 +259,12 @@ impl Cx<'_> {
         let layout = self.layouts.get(ty);
         let name = &layout.name;
         let function = self.op_name(ty, op);
-        let known = if op == Op::Eq && self.has_float(ty) {
-            "false"
-        } else {
-            "a == b"
+        let is_unlike_itself = match op {
+            Op::Eq => self.has_float(ty),
+            Op::Same => self.has_func(ty),
+            _ => false,
         };
+        let known = if is_unlike_itself { "false" } else { "a == b" };
         match (&layout.repr, op) {
             (Repr::List(of), Op::Hash) => {
                 format!("MOS_LIST_HASH({name}, {})\n", self.op_at(needs, op, *of))
@@ -249,9 +278,9 @@ impl Cx<'_> {
             (Repr::Map(_, v), Op::Hash) => {
                 format!("MOS_MAP_HASH({name}, {})\n", self.op_at(needs, op, *v))
             }
-            (Repr::Map(k, v), Op::Same) => {
+            (Repr::Map(k, v), Op::Same | Op::Unchanged) => {
                 format!(
-                    "MOS_MAP_SAME({name}, {}, {})\n",
+                    "MOS_MAP_SAME_WITH({function}, {name}, {}, {}, {known})\n",
                     self.op_at(needs, op, *k),
                     self.op_at(needs, op, *v)
                 )
@@ -282,7 +311,11 @@ impl Cx<'_> {
         match &self.layouts.get(ty).repr {
             Repr::OptPointer(of) => {
                 let inner = self.op(needs, op, *of, "x", "y");
-                self.compare_some(text, op, known, &inner);
+                if inner == "false" {
+                    text.push_str("  return !x && !y;\n");
+                } else {
+                    self.compare_some(text, op, known, &inner);
+                }
             }
             Repr::OptBox(of) => {
                 let inner = self.op(needs, op, *of, "x->value", "y->value");
@@ -419,8 +452,13 @@ impl Cx<'_> {
                         all.push(part);
                     }
                 }
-                if all.is_empty() {
-                    _ = writeln!(text, "{indent}return MOS_UNUSED(x), MOS_UNUSED(y), true;");
+                let is_never = all.iter().any(|part| part == "false");
+                if is_never || all.is_empty() {
+                    let known = !is_never;
+                    _ = writeln!(
+                        text,
+                        "{indent}return MOS_UNUSED(x), MOS_UNUSED(y), {known};"
+                    );
                 } else {
                     _ = writeln!(text, "{indent}return {};", all.join(" && "));
                 }

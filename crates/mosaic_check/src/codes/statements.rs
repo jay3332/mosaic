@@ -163,7 +163,7 @@ func area(width: int, height: int) -> int {
     error(
         "function.modifier",
         "The modifier doesn't fit here",
-        "`static` and `mutating` are for functions of structs, enums and `extend`, and `pure` is for foreign functions. A function can't be `static` and `mutating` at the same time.",
+        "`static` and `mutating` are for functions of structs, enums and `extend`, and `pure` is for foreign functions. A function can't be `static` and `mutating` at the same time. `const` is for functions of modules and types that have no effects and change nothing.",
         r#"
 struct Counter {
   count: int

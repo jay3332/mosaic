@@ -345,6 +345,12 @@ impl Children {
         }
     }
 
+    /// The same, and gives what was set before.
+    pub fn replace_staying(&mut self, staying: Option<Vec<u32>>) -> Option<Vec<u32>> {
+        let kids = self.0.as_mut()?;
+        std::mem::replace(&mut kids.staying, staying)
+    }
+
     pub fn order(&self) -> (Order, f32) {
         self.0
             .as_ref()
@@ -449,6 +455,11 @@ impl Node {
 
     pub fn stuck(&self) -> Point {
         self.own.as_ref().map_or(Point::default(), |own| own.stuck)
+    }
+
+    /// Whether it is an icon that is painted the other way round.
+    pub fn is_mirrored(&self) -> bool {
+        matches!(&self.content, Content::Icon(icon) if icon.mirrored)
     }
 
     /// Whether `inert` is set on the node itself.

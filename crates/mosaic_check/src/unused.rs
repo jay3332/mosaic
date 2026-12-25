@@ -1,12 +1,12 @@
-//! What nothing in a program uses. In a library nobody can know that, so this looks only at packages with an `app` that no
-//! other package depends on.
+//! What nothing in a program uses. Nobody can know that of what a library exports, so all of this is only for packages with an
+//! `app` that no other package depends on. In others, it is about what a module keeps for itself.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::ServiceId;
 use mosaic_syntax::ast::{Ident, Item, ItemKind, MemberKind, ThemeEntry};
 
 use crate::checker::Checker;
-use crate::decl::Needed;
+use crate::decl::{ModuleId, Needed};
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
 use crate::project::PackageId;
@@ -21,6 +21,21 @@ struct Uses {
 }
 
 impl Uses {
+    /// Whether other code uses something by its name, or a token that a theme brings.
+    fn knows(&self, item: &Item, name: Ident) -> bool {
+        let is_inside = |at: &Span| {
+            at.file == item.span.file && item.span.start <= at.start && at.end <= item.span.end
+        };
+        let mut is_known = !self.of(name).iter().all(is_inside);
+        if let ItemKind::Theme(theme) = &item.kind {
+            each_token(&theme.entries, &mut |_, token| {
+                let places = self.names.get(&token).and_then(|def| self.places.get(def));
+                is_known |= places.is_some_and(|places| !places.iter().all(is_inside));
+            });
+        }
+        is_known
+    }
+
     fn of(&self, name: Ident) -> &[Span] {
         let found = self.names.get(&name.span);
         found
@@ -57,28 +72,44 @@ impl Checker<'_> {
             }
         }
         let partly = self.partly_checked();
-        let modules = self.modules.iter();
-        let mut partly = modules.filter(|m| partly.contains(&m.file));
-        if programs.is_empty() || partly.any(|m| programs.contains(&m.package)) {
+        let mut modules = Vec::new();
+        for (id, module) in self.modules.iter_enumerated() {
+            let is_partly_known = partly.contains(&module.file);
+            if programs.contains(&module.package) {
+                if is_partly_known {
+                    return;
+                }
+                modules.push(id);
+            } else if !is_partly_known
+                // The compiler asks for some of the library by name.
+                && !module.is_std
+                // One that exports nothing, such as a sketch, is there for all that it has.
+                && module.ast.items.iter().any(|item| item.exported)
+            {
+                modules.push(id);
+            }
+        }
+        if modules.is_empty() {
             return;
         }
-        let uses = self.where_used(&programs);
+        let uses = self.where_used(&modules);
         let mut found = Vec::new();
-        for module in &self.modules {
-            if !programs.contains(&module.package) {
-                continue;
-            }
+        for id in modules {
+            let module = &self.modules[id];
+            let in_program = programs.contains(&module.package);
             for item in &module.ast.items {
-                self.unused_item(item, &uses, &mut found);
+                match in_program {
+                    true => self.unused_item(item, &uses, &mut found),
+                    false => found.extend(self.kept_for_nothing(item, &uses)),
+                }
             }
         }
         self.diagnostics.extend(found);
     }
 
-    /// Where what these packages declare is used. The name of a token in a theme isn't a use: it gives the value.
-    fn where_used(&self, programs: &Set<PackageId>) -> Uses {
-        let modules = self.modules.iter();
-        let modules = modules.filter(|m| programs.contains(&m.package));
+    /// Where what these modules declare is used. The name of a token in a theme isn't a use: it gives the value.
+    fn where_used(&self, modules: &[ModuleId]) -> Uses {
+        let modules = modules.iter().map(|id| &self.modules[*id]);
         let files: Set<_> = modules.clone().map(|m| m.file).collect();
         let mut values: Set<Span> = Set::default();
         for item in modules.flat_map(|m| &m.ast.items) {
@@ -112,6 +143,31 @@ impl Checker<'_> {
         }
     }
 
+    /// Something of a library that isn't exported, and that nothing in its module uses.
+    fn kept_for_nothing(&self, item: &Item, uses: &Uses) -> Option<Diagnostic> {
+        let (name, what) = named(&item.kind).filter(|_| !item.exported)?;
+        // An implementation is there for its service.
+        if matches!(&item.kind, ItemKind::Service(service) if service.implements.is_some()) {
+            return None;
+        }
+        if uses.knows(item, name) {
+            return None;
+        }
+        let message = format!("nothing in this module uses the {what} `{}`", name.name);
+        let line = self.whole_line(self.with_docs(item.span));
+        Some(
+            Diagnostic::warning("name.unused", name.span, message)
+                .note("without `export`, others can't use it either")
+                .fix(FixStatus::Likely, "remove it", line, "")
+                .fix(
+                    FixStatus::Likely,
+                    "export it",
+                    item.span.at_start(),
+                    "export ",
+                ),
+        )
+    }
+
     fn unused_item(&self, item: &Item, uses: &Uses, found: &mut Vec<Diagnostic>) {
         let is_inside = |at: &Span| {
             at.file == item.span.file && item.span.start <= at.start && at.end <= item.span.end
@@ -125,7 +181,7 @@ impl Checker<'_> {
         let is_another =
             |(at, service): &(Span, ServiceId)| is_inside(at) && uses.services.contains(service);
         if let Some((name, what)) = named(&item.kind)
-            && uses.of(name).iter().all(is_inside)
+            && !uses.knows(item, name)
             && !(can_be_another && self.implemented.iter().any(is_another))
         {
             let line = self.whole_line(self.with_docs(item.span));

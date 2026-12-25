@@ -140,8 +140,8 @@ pub(super) struct Made {
     pub rows: Vec<Option<(u32, u32)>>,
 }
 
-/// Makes the tree of a window.
-pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
+/// Makes the tree of a window, without what is behind the layer `modal`.
+pub(super) fn tree(scene: &Scene, known: &mut Known, modal: Option<u32>) -> AccessTree {
     known.round = known.round.wrapping_add(1);
     let window = scene.window.pixels();
     let outside = Located {
@@ -153,7 +153,6 @@ pub(super) fn tree(scene: &Scene, known: &mut Known) -> AccessTree {
         turn: None,
         spread: None,
     };
-    let modal = front(scene);
     let mut made = Made {
         items: Vec::new(),
         rows: Vec::new(),

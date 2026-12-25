@@ -102,8 +102,17 @@ pub fn module(text: &str, vars: &mut Vars) -> Result<Vec<TopLevel>> {
 /// Reads an expression that somebody else has written: names in it that aren't declared there are [`Expr::Global`], and all properties belong to
 /// others.
 pub fn expression(text: &str, vars: &mut Vars) -> Result<Expr> {
+    single(text, vars, true)
+}
+
+/// Reads an expression that this crate has written: its properties are those of the runtime.
+pub fn own_expression(text: &str, vars: &mut Vars) -> Result<Expr> {
+    single(text, vars, false)
+}
+
+fn single(text: &str, vars: &mut Vars, is_foreign: bool) -> Result<Expr> {
     let mut p = Parser::new(text, vars)?;
-    p.is_foreign = true;
+    p.is_foreign = is_foreign;
     let mut found = p.assignment()?;
     if p.token.kind != Kind::End {
         return Err(p.problem("the end"));

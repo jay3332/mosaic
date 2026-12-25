@@ -1,6 +1,8 @@
 # 15 Promises
 
-A test tries one case. But a title can have any length, and a window any width. In a `spec` you write what must hold in *every* case, and Mosaic proves it or shows you a case in which it doesn't. No other tool for interfaces can do that, so take a little time for this chapter.
+A test tries one case. But a title can have any length, and a window any width. In a `spec` you write what must hold in *every* case, and Mosaic proves it or shows you a case in which it doesn't.
+
+`mosaic bench`, `mosaic approve` and `mosaic check --strict` are being written.
 
 ## Nothing sticks out
 
@@ -42,7 +44,7 @@ mosaic prove
 
 All three are **proved**. That doesn't mean that some widths and titles were tried. It holds for every width, every title and every note, in every font.
 
-Now take away `overflow: .ellipsis` from the note, which is easy to forget, and ask again:
+Now take away `overflow: .ellipsis` from the note, which is easy to forget, and ask again. This is the first answer:
 
 ```
 error[spec.refuted]: `v.right <= self.right` is false for `Text` when `self.width` is 320px and `note` is 298px wide
@@ -118,25 +120,25 @@ export component Borrow {
 
 `self.states` are all states that this component can ever be in, by clicks, by answers, by time. The promise says: from each of them, there is a way to `done`. It is proved.
 
-Take away the button "Try again", and you read how somebody gets stuck: *click "Borrow", then `desk.lend` answers `.error(.offline)`*. A form that hangs after an error is among the most frequent mistakes in programs, and nobody sees it while everything works.
+Take away the button "Try again", and you read how somebody gets stuck: *click button "Borrow …", then desk.lend answers .error(.offline)*. A form that hangs after an error is easy to miss, because nobody sees it while everything works.
 
-You can also look at the changes from one state to the next. `assert forall t in self.transitions where t.calls(desk.lend) { t.from is asking || t.from is failed }` says that a book is only borrowed from these two states, and so never twice.
+You can also look at the changes from one state to the next. `assert forall t in self.transitions where t.calls(desk.lend) { t.from is asking || t.from is failed }` says that a book is only borrowed from these two states, so nobody borrows it a second time while the first answer is on its way.
 
 ## What you can talk about
 
 | About | You can ask for |
 |---|---|
-| A view | `left`, `right`, `top`, `bottom`, `width`, `height`, `natural_width`, `overflow`, `contrast`, `visible`, `label`, `role`, `index` |
+| A view | `left`, `right`, `top`, `bottom`, `width`, `height`, `natural_width`, `overflow`, `contrast`, `visible`, `label`, `role`, `index`, `reachable_by_keyboard` |
 | Two views | `a.overlaps(b)`, `a.inside(b)` |
 | Several | `self.children`, `self.descendants`, `self.texts`, `self.controls`, `self.images` |
 | A state | `s is …`, `s.reaches(…)`, `s.handles(event)` |
-| A change | `t.from`, `t.to`, `t.event`, `t.calls(function)` |
+| A change | `t.from`, `t.to`, `t.event == "click"`, `t.calls(function)` |
 
 - `forall x in … { … }` means "for all", `exists x in … { … }` "there is at least one".
 - `where` takes only some of them: `forall c in self.controls where c.width < 44px { … }`.
-- Three promises are ready to use: `assert fits(self)`, nothing sticks out and no text is cut without a sign; `assert accessible(self)`, everything has a name and can be reached with the keyboard; `assert no_dead_ends(self)`.
+- Three promises are ready to use: `assert fits(self)`, nothing sticks out and no text is cut without a sign; `assert accessible(self)`, every control has a name and can be reached with the keyboard, and every text stands out from its background; `assert no_dead_ends(self)`, from every state something leads to another one. The last isn't for something that ends, such as `Borrow`.
 
-Some things are always checked, without a spec: names for buttons and pictures, contrast in themes, that `match` covers all cases, and that no event is forgotten. `mosaic check --strict` asks of every component whether it fits.
+`mosaic check` looks at some things without a `spec`: names for pictures and for boxes that can be pressed, contrast in themes, that `match` covers all cases, and that no event is forgotten. `mosaic tree` also finds buttons without a name. `mosaic check --strict` asks of every component whether it fits.
 
 ## Quick enough
 
@@ -146,7 +148,7 @@ A `budget` is a promise about time. It is measured, not proved: `budget self.upd
 
 Write a promise where a mistake would hurt: rows with texts from people, everything about money, steps in which somebody could get stuck. Three good ones are better than twenty that only repeat the code.
 
-If a promise doesn't hold, it is tempting to make it weaker. Mosaic notices that, and says so: `spec.weakened`. Only a person can allow it, with `mosaic approve`. That is meant for programs that help you write code, which like to take the short way.
+If a promise doesn't hold, it is tempting to make it weaker. `mosaic prove` notices that, and says so: `spec.weakened`. Only a person can allow it, with `mosaic approve`. That is meant for programs that help you write code, which like to take the short way.
 
 ---
 

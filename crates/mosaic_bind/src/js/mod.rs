@@ -6,9 +6,12 @@ mod cross;
 mod decide;
 #[cfg(test)]
 mod dump;
+mod held;
+mod imports;
 mod lexer;
 mod package;
 mod parse;
+mod ship;
 #[cfg(test)]
 mod tests;
 mod tree;
@@ -16,6 +19,9 @@ mod types;
 mod world;
 
 use std::thread;
+
+pub(crate) use held::unsure;
+pub use ship::{Shipped, address, ship_js, with_addresses};
 
 use crate::model::Library;
 use crate::options::JsOptions;

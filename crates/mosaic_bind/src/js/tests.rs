@@ -104,3 +104,160 @@ fn as_typescript_does() {
             .join("\n")
     );
 }
+
+/// Runs something with the stack that a thread has if nobody says anything.
+fn on_a_small_stack(run: impl FnOnce() + Send + 'static) {
+    let thread = std::thread::Builder::new().stack_size(2 << 20);
+    thread.spawn(run).unwrap().join().unwrap();
+}
+
+#[test]
+fn deep_nesting() {
+    on_a_small_stack(|| {
+        const DEEP: usize = 200_000;
+        for (open, close) in [
+            ("(", ")"),
+            ("[", "]"),
+            ("{ a: ", " }"),
+            ("A<", ">"),
+            ("(x: ", ") => void"),
+            ("new (x: ", ") => void"),
+            ("A extends B ? ", " : C"),
+            ("A extends infer B extends ", " ? 1 : 2"),
+            ("keyof ", ""),
+            ("readonly ", "[]"),
+            ("unique ", ""),
+            ("typeof import('a', { with: ", "})"),
+            ("`${", "}`"),
+            ("| ", ""),
+            ("{ [K in ", "]: 1 }"),
+            ("{ [K in A as ", "]: 1 }"),
+            ("[a: ", "]"),
+            ("[...", "]"),
+            ("", "[0]"),
+            ("", "[]"),
+            ("", ".a"),
+            ("", " | A"),
+            ("(", ")[0][0][0][0][0][0][0][0][0][0]"),
+        ] {
+            let ty = format!("{}A{}", open.repeat(DEEP), close.repeat(DEEP));
+            dump::file(&parse(&format!("type T = {ty}; type After = 1;")));
+            // And without its end.
+            parse(&format!("function f(x: {}", open.repeat(DEEP)));
+        }
+        for (open, close) in [
+            ("namespace A { ", "}"),
+            ("declare global { ", "}"),
+            ("{ ", "}"),
+            ("class A { a: ", "}"),
+            ("interface A extends B<", "> {}"),
+            ("@a(", ")"),
+            ("enum A { a = (", ") }"),
+            ("const a = [", "]"),
+        ] {
+            dump::file(&parse(&format!(
+                "{}{}",
+                open.repeat(DEEP),
+                close.repeat(DEEP)
+            )));
+        }
+    });
+}
+
+/// Numbers that look random, and are the same each time.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % end as u64) as usize
+    }
+}
+
+#[test]
+fn broken_input() {
+    on_a_small_stack(|| {
+        let mut random = Random(0x5eed);
+        let mut texts = Vec::new();
+        for folder in ["shapes", "atlas", "clock", "graphs", "tools"] {
+            let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/js")
+                .join(folder);
+            let mut files = Vec::new();
+            declarations(&folder, &mut files);
+            assert!(!files.is_empty());
+            texts.extend(files.iter().map(|it| std::fs::read_to_string(it).unwrap()));
+        }
+        let all = texts.concat();
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let mut words: Vec<&str> = all.split_inclusive(|c| !is_part(c)).collect();
+        words.extend([
+            "`",
+            "${",
+            "}",
+            "/*",
+            "*/",
+            "//",
+            "\"",
+            "'",
+            "\\",
+            "\0",
+            "\u{feff}",
+            "é",
+            "\u{1f600}",
+            "<",
+            ">",
+            "=>",
+            "?",
+            ":",
+            "-?",
+            "+?",
+            "...",
+            "#a",
+            "@",
+            "1e",
+            "0x",
+            "1_",
+            "infer ",
+            "asserts ",
+            "is ",
+            "unique symbol",
+            "satisfies ",
+            "accessor ",
+            "\n",
+            "\r\n",
+        ]);
+        for round in 0..3_000 {
+            let text: String = match round % 3 {
+                // Words in any order.
+                0 => (0..random.below(400))
+                    .map(|_| words[random.below(words.len())])
+                    .collect(),
+                // A file that ends too early.
+                1 => {
+                    let text = &texts[random.below(texts.len())];
+                    let mut end = random.below(text.len());
+                    while !text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    text[..end].to_owned()
+                }
+                // A file with a few other characters in it.
+                _ => {
+                    let text = &texts[random.below(texts.len())];
+                    let mut chars: Vec<char> = text.chars().take(4_000).collect();
+                    for _ in 0..=random.below(8) {
+                        let word = words[random.below(words.len())];
+                        let at = random.below(chars.len());
+                        let end = (at + random.below(6)).min(chars.len());
+                        chars.splice(at..end, word.chars());
+                    }
+                    chars.into_iter().collect()
+                }
+            };
+            dump::file(&parse(&text));
+        }
+    });
+}

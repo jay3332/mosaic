@@ -26,15 +26,16 @@ use objc2_ui_kit::{
     UIApplication, UIApplicationDelegate, UIApplicationDidBecomeActiveNotification,
     UIApplicationDidEnterBackgroundNotification, UIApplicationDidReceiveMemoryWarningNotification,
     UIApplicationOpenURLOptionsKey, UIApplicationWillEnterForegroundNotification,
-    UIApplicationWillResignActiveNotification, UIOpenURLContext, UIPasteboard, UIResponder,
-    UIScene, UISceneConfiguration, UISceneConnectionOptions, UISceneDelegate, UISceneSession,
-    UITraitEnvironment, UIUserInterfaceStyle, UIWindowScene, UIWindowSceneDelegate,
+    UIApplicationWillResignActiveNotification, UIFont, UIFontTextStyleBody, UIOpenURLContext,
+    UIPasteboard, UIResponder, UIScene, UISceneConfiguration, UISceneConnectionOptions,
+    UISceneDelegate, UISceneSession, UITraitEnvironment, UIUserInterfaceStyle, UIWindowScene,
+    UIWindowSceneDelegate,
 };
 
 use super::language;
 use super::run_loop::{Timer, Wake};
 use crate::app::App;
-use crate::event::{Appearance, Event, Key, Notice, RequestId, WindowState};
+use crate::event::{Appearance, Event, Key, Notice, RequestId, WindowState, text_scale};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
     Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
@@ -393,6 +394,8 @@ impl State {
     }
 
     fn read_appearance(&self) -> Appearance {
+        /// The size of text to read, unless the user has chosen another one.
+        const USUAL: f64 = 17.0;
         // SAFETY: plain queries.
         unsafe {
             let window = self.window.borrow().clone();
@@ -404,11 +407,18 @@ impl State {
                     screen.traitCollection()
                 }
             };
+            let font = UIFont::preferredFontForTextStyle_compatibleWithTraitCollection(
+                UIFontTextStyleBody,
+                Some(&traits),
+            );
             Appearance {
                 dark: traits.userInterfaceStyle() == UIUserInterfaceStyle::Dark,
                 reduced_motion: UIAccessibilityIsReduceMotionEnabled().as_bool(),
                 high_contrast: UIAccessibilityDarkerSystemColorsEnabled().as_bool(),
-                language: language(),
+                language: language().unwrap_or_else(|| "en".into()),
+                // Each program has an accent color of its own.
+                accent: None,
+                text_scale: text_scale((font.pointSize() / USUAL) as f32),
             }
         }
     }

@@ -137,12 +137,17 @@ impl Text {
                     at(end)
                 };
                 let cursor = at(begin).zip(end).map(|(a, b)| a.min(b)..a.max(b));
-                events.push(Ime::Preedit { text, cursor });
+                events.push(Ime::Preedit {
+                    text,
+                    replace: None,
+                    cursor,
+                });
                 self.composing = true;
             }
             _ if self.composing => {
                 self.composing = false;
                 events.push(Ime::Preedit {
+                    replace: None,
                     text: String::new(),
                     cursor: None,
                 });
@@ -318,6 +323,7 @@ mod tests {
         };
         t.pending.preedit = Some(("ni".into(), 2, 2));
         let preedit = |text: &str, cursor| Ime::Preedit {
+            replace: None,
             text: text.into(),
             cursor,
         };

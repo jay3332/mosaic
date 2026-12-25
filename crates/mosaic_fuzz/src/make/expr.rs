@@ -257,7 +257,7 @@ impl Gen {
                 let map = self.alone_of(&map, d);
                 let key = self.expr(&key, d.min(1));
                 let entry = Expr::new(Kind::Index(boxed(map), boxed(key)), ty.clone().optional());
-                let other = self.other_value(ty, d);
+                let other = self.expr(ty, d);
                 Expr::new(Kind::Default(boxed(entry), boxed(other)), ty.clone())
             }
             11 => return self.call_of(ty, d),
@@ -378,27 +378,14 @@ impl Gen {
 
     /// `a ?? b`.
     fn default_expr(&mut self, ty: &Type, d: u32) -> Expr {
-        if matches!(ty, Type::Optional(_)) && (self.chance(50) || !self.has.nested_none) {
+        if matches!(ty, Type::Optional(_)) && self.chance(50) {
             let a = self.alone_of(ty, d);
-            let mut b = self.fixed_of(ty, d);
-            if !self.has.nested_none && matches!(b.kind, Kind::If(_) | Kind::Match(_)) {
-                b = self.keep(b);
-            }
+            let b = self.fixed_of(ty, d);
             return Expr::new(Kind::Default(boxed(a), boxed(b)), ty.clone());
         }
         let a = self.alone_of(&ty.clone().optional(), d);
-        let b = self.other_value(ty, d);
+        let b = self.expr(ty, d);
         Expr::new(Kind::Default(boxed(a), boxed(b)), ty.clone())
-    }
-
-    /// What comes after `??`.
-    fn other_value(&mut self, ty: &Type, d: u32) -> Expr {
-        let is_simple = self.has.nested_none || !matches!(ty, Type::Optional(_));
-        if is_simple {
-            self.expr(ty, d)
-        } else {
-            self.fixed_of(ty, d)
-        }
     }
 
     pub(crate) fn if_expr(&mut self, ty: &Type, d: u32) -> Expr {

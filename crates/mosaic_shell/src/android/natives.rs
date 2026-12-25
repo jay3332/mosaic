@@ -15,7 +15,8 @@ use super::surface::Surface;
 use super::window::Window;
 use super::{APPEARANCE, State, end, log, start, state};
 use crate::event::{
-    Appearance, Drop, Event, Ime, Notice, PointerPhase, RequestId, Wheel, WheelPhase, WheelUnit,
+    self, Appearance, Drop, Event, Ime, Notice, PointerPhase, RequestId, Wheel, WheelPhase,
+    WheelUnit,
 };
 use crate::field::Field;
 use crate::geometry::{Insets, Metrics, Point};
@@ -33,7 +34,7 @@ const METHODS: &[NativeMethod] = &[
     native_method! { fn started(on: jboolean) },
     native_method! { fn focused(on: jboolean) },
     native_method! { fn low_memory() },
-    native_method! { fn appearance(dark: jboolean, reduced_motion: jboolean, high_contrast: jboolean, language: JString) },
+    native_method! { fn appearance(dark: jboolean, reduced_motion: jboolean, high_contrast: jboolean, accent: jint, text_scale: jfloat, language: JString) },
     native_method! { fn opened(address: JString) },
     native_method! { fn clipboard(request: jint, text: JString) },
     native_method! { fn chosen(request: jint, paths: [JString]) },
@@ -241,6 +242,8 @@ fn appearance(
     dark: jboolean,
     reduced_motion: jboolean,
     high_contrast: jboolean,
+    accent: jint,
+    text_scale: jfloat,
     language: JString,
 ) -> Result<()> {
     let new = Appearance {
@@ -250,6 +253,12 @@ fn appearance(
         language: string(env, &language)?
             .filter(|l| l != "und")
             .unwrap_or_else(|| "en".into()),
+        // 0 when there is none. Colors of the system are opaque.
+        accent: (accent != 0).then(|| {
+            let [_, red, green, blue] = accent.to_be_bytes();
+            [red, green, blue]
+        }),
+        text_scale: event::text_scale(text_scale),
     };
     if APPEARANCE.replace(new.clone()) != new && state().is_some() {
         reactor::post(Item::Notice(Notice::Appearance));

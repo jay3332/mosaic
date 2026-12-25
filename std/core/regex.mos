@@ -23,7 +23,7 @@
 /// func year(text: string) -> string? = day.find(text)?.named("year")
 /// ```
 ///
-/// Best as a constant: a mistake in it is found while the program is checked, and it is prepared only once. In a function, it is read again at every call.
+/// Wherever a pattern is written out in [Regex.of], a mistake in it is found while the program is checked, and the pattern is prepared only once.
 export struct Regex {
   /// The pattern as it was written.
   pattern: string
@@ -32,8 +32,9 @@ export struct Regex {
   /// How it is looked for. Only for this module.
   plan: RegexPlan
 
-  /// A pattern that is written in the program. Stops when it has a mistake: what somebody types is for [Regex.parse], which also explains the rest.
-  static func of(
+  /// A pattern that is written in the program. A mistake in it is an error of the program, unless the pattern is only put together when the program
+  /// runs: then this stops. What somebody types is for [Regex.parse], which also explains the rest.
+  static const func of(
     pattern: string,
     ignore_case: bool = false,
     by_line: bool = false,
@@ -149,6 +150,7 @@ export struct Regex {
     return out
   }
 
+  /// All matches in these characters, each as the positions of its groups. Only for this module.
   func all(chars: List<char>) -> List<List<int>> =
     search(plan, chars.map(c => plan.kind(c)), 0, chars.count, only_first: false)
 }
@@ -163,6 +165,7 @@ export struct RegexMatch {
   end: int
   /// What each group has caught, in the order of [Regex.names], so that the first is the whole match. `none` for a group that wasn't needed.
   groups: List<RegexGroup?>
+  /// The names of the groups, as [Regex.names].
   names: List<string>
 
   /// What a group has caught, by its number from 1 on. Stops when the pattern has fewer groups.
@@ -174,7 +177,7 @@ export struct RegexMatch {
     group(names.index_of(name) ?? panic("the pattern has no group with this name"))
 }
 
-/// What a group has caught: the last time, if it was repeated.
+/// What a group has caught: the last time, if it was repeated. Its fields are as in [RegexMatch].
 export struct RegexGroup {
   text: string
   start: int
@@ -239,11 +242,17 @@ export enum RegexStep {
 
 /// A place between two characters.
 export enum RegexPlace {
+  /// Before the first character: `^`.
   case text_start
+  /// Behind the last character: `$`.
   case text_end
+  /// Before the first character of a line: `^` with `by_line`.
   case line_start
+  /// Behind the last character of a line: `$` with `by_line`.
   case line_end
+  /// Where a word begins or ends: `\b`.
   case word_edge
+  /// Anywhere else: `\B`.
   case no_word_edge
 
   /// Whether it is between these two sides.

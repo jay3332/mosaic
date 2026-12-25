@@ -5,6 +5,7 @@
 !language-configuration.json
 !snippets.json
 !assets/**
+!agents/**
 !dist/extension.js
 !dist/licenses.txt
 !syntaxes/*.json

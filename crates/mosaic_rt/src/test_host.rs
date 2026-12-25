@@ -3,17 +3,18 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_void};
+use std::ops::Range;
 
 use mosaic_abi::{EventId, Interaction, PropId};
 use mosaic_scene::{EventData, Host, Input, NodeId, Scene, Size, Str, Value};
 use mosaic_text::FontDb;
 
-use crate::abi::{App, Surroundings, TextRef};
+use crate::abi::{self, App, Surroundings, TextRef};
 use crate::core::{mos_settle, mos_wake, mos_wake_at};
 use crate::events::offer;
 use crate::host::{Program, events_of, turn_is_over};
 use crate::nodes::Number;
-use crate::ops::{self, Answer};
+use crate::ops::{self, Answer, FrameWait};
 use crate::runtime::{self, Main, Runtime, Window, at_work, with};
 use crate::services;
 use crate::services::clock::Fake;
@@ -47,6 +48,9 @@ static mut fake_moved: u64 = 0;
 #[unsafe(no_mangle)]
 static mut fake_removed: u64 = 0;
 
+/// Lazy columns, and the ranges of their items.
+type Items = Vec<(Number, Vec<Range<u32>>)>;
+
 /// A test of the core runs, and not a program with `mos_main`.
 static IS_TEST: Main<Cell<bool>> = Main::new(Cell::new(false));
 /// Blocks that windows need for themselves. A test that counts those of the program doesn't see them.
@@ -56,7 +60,7 @@ static SHEET: Main<RefCell<Option<Sheet>>> = Main::new(RefCell::new(None));
 /// The last value of each slot.
 static VALUES: Main<RefCell<Vec<(Number, u32, Value)>>> = Main::new(RefCell::new(Vec::new()));
 /// Items that the next layout wants of a lazy column.
-static WANTED: Main<RefCell<Vec<(Number, u32, u32)>>> = Main::new(RefCell::new(Vec::new()));
+static WANTED: Main<RefCell<Items>> = Main::new(RefCell::new(Vec::new()));
 /// How many items lazy columns have.
 static TOTALS: Main<RefCell<Vec<(Number, u32)>>> = Main::new(RefCell::new(Vec::new()));
 
@@ -268,14 +272,14 @@ extern "C" fn fake_layout() {
     // Which items are seen is up to the test and not to their sizes.
     let wanted = WANTED.borrow().clone();
     if !wanted.is_empty() {
-        for (node, from, to) in wanted {
+        for (node, mut ranges) in wanted {
             let place = with(|rt| rt.nodes.get(node).map(|e| (usize::from(e.window), e.node)));
             if let Some((window, Some(id))) = place {
                 let total = fake_total(node);
-                let range = from.min(total)..to.min(total);
-                at_work(window, |scene| {
-                    Program { window }.items(scene, id, std::slice::from_ref(&range));
-                });
+                for range in &mut ranges {
+                    *range = range.start.min(total)..range.end.min(total);
+                }
+                at_work(window, |scene| Program { window }.items(scene, id, &ranges));
             }
         }
         return;
@@ -378,6 +382,9 @@ unsafe extern "C" fn fake_send_all(node: Number, event: u32, data: *const c_void
     }
 }
 
+/// From one frame to the next, as in `fake_scene.c`.
+const FRAME_TIME: f64 = 16.0;
+
 /// Lets time pass.
 #[unsafe(no_mangle)]
 extern "C" fn fake_wait(ms: f64) {
@@ -393,12 +400,31 @@ extern "C" fn fake_wait(ms: f64) {
             services::refuse(&wish);
         }
         turns::arrivals();
-        let frames = with(|rt| std::mem::take(&mut rt.ops.frames));
-        for (ticket, _) in frames {
-            ops::finish(ticket, &Answer::Frame(16.0));
+        // SAFETY: only one thread.
+        let now = unsafe { fake_time };
+        let frames = with(|rt| {
+            let (due, rest) = std::mem::take(&mut rt.ops.frames)
+                .into_iter()
+                .partition(|wait| wait.since + FRAME_TIME <= now);
+            rt.ops.frames = rest;
+            let due: Vec<FrameWait> = due;
+            due
+        });
+        let some_came = !frames.is_empty();
+        for wait in frames {
+            ops::finish(wait.ticket, &Answer::Frame(now - wait.since));
         }
+        if some_came {
+            fake_layout();
+            continue;
+        }
+        let frame = with(|rt| {
+            let waits = rt.ops.frames.iter();
+            waits.map(|wait| wait.since + FRAME_TIME).reduce(f64::min)
+        });
         // SAFETY: only looks.
         let next = unsafe { mos_wake_at() };
+        let next = frame.map_or(next, |frame| frame.min(next));
         if next > until || next.is_nan() {
             break;
         }
@@ -418,11 +444,19 @@ extern "C" fn fake_wait(ms: f64) {
 }
 
 /// Which items of a lazy column the next layout wants.
+///
+/// # Safety
+/// There are `count` ranges at `ranges`.
 #[unsafe(no_mangle)]
-extern "C" fn fake_scroll(node: Number, from: u32, to: u32) {
+unsafe extern "C" fn fake_ranges(node: Number, ranges: *const abi::Items, count: u32) {
+    // SAFETY: the caller promises it.
+    let ranges = unsafe { abi::slice(ranges, count as usize) };
     let mut wanted = WANTED.borrow_mut();
     wanted.retain(|(other, ..)| *other != node);
-    wanted.push((node, from, to));
+    wanted.push((
+        node,
+        ranges.iter().map(|range| range.from..range.to).collect(),
+    ));
 }
 
 /// How many items a lazy column has.

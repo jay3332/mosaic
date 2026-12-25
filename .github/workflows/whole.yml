@@ -26,17 +26,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Checker, crates: -p mosaic_check }
+          - { name: Checker, crates: -p mosaic_check, texts: -p mosaic_check --test golden --test lowered --test certain }
           - { name: Interpreter and scene, crates: -p mosaic_interp -p mosaic_scene --features mosaic_interp/check }
-          - { name: Web, crates: -p mosaic_js }
+          - { name: Web, crates: -p mosaic_js, texts: -p mosaic_js --test golden }
           - { name: Native, crates: -p mosaic_c }
-          - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check }
+          - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check, but: --skip everything_in_the_library_fits --skip examples_do_what_they_say }
+          # They can take more memory than there is, which ends the whole job, and nobody hears of the tests after them.
+          - { name: Prover on the library and the examples, crates: -p mosaic_prove --features mosaic_prove/check --test library }
           - { name: Editor server, crates: -p mosaic_lsp -p mosaic_mcp }
           - { name: Tools, crates: -p mosaic_tools }
           - { name: Command, crates: -p mosaic_cli }
           - { name: Random programs, crates: -p mosaic_fuzz }
           - { name: Terminal, crates: -p mosaic_tui --features mosaic_tui/pictures }
-          - { name: Previews, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind }
+          - { name: Previews, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind, texts: -p mosaic_bind }
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -54,7 +56,7 @@ jobs:
         working-directory: bench/web
       - shell: bash
         run: |
-          cargo test ${{ matrix.crates }} --no-fail-fast 2>&1 | tee said.txt
+          cargo test ${{ matrix.crates }} --no-fail-fast -- ${{ matrix.but }} 2>&1 | tee said.txt
           code=${PIPESTATUS[0]}
           {
             grep -E '^test result' said.txt | awk '{ good += $4; bad += $6 } END { print good + 0 " passed, " bad + 0 " failed" }'
@@ -63,6 +65,20 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
           exit $code
+      # Writing them anew takes minutes here and half an hour on a busy computer. Read all of it before `git apply`: a mistake
+      # looks like a change that was wanted.
+      - name: Write the expected texts anew
+        if: failure() && matrix.texts
+        run: |
+          UPDATE=1 cargo test ${{ matrix.texts }} --no-fail-fast > /dev/null 2>&1 || true
+          git diff > texts.patch
+          git diff --stat | tail -20
+      - if: failure() && matrix.texts
+        uses: actions/upload-artifact@v4
+        with:
+          name: texts of ${{ matrix.name }}
+          path: texts.patch
+          retention-days: 3
 
   programs:
     name: Programs, guide and skills

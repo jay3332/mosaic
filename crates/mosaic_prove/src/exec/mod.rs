@@ -30,8 +30,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
+use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{
-    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, ThemeId, Ty, TyId,
+    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 
@@ -182,6 +183,9 @@ impl Default for Limits {
     }
 }
 
+/// What isn't followed after [`Limits::steps`].
+const TOO_MANY_STEPS: &str = "code that takes too many steps to follow";
+
 /// A fact costs later questions about as much as this many expressions cost now, and more if there are many already: the solver's table has a
 /// row for each fact and a column for each unknown value.
 const STEPS_OF_A_FACT: u64 = 20;
@@ -202,14 +206,16 @@ pub struct Environment {
     pub cells: HashMap<Symbol, Value>,
     /// Tokens, where they were looked at.
     pub tokens: HashMap<u32, Value>,
-    /// Themes that may be in use, each with when it is: the two of the app, or any one of a program without an app.
-    pub themes: Rc<Vec<(Formula, ThemeId)>>,
+    /// Themes that a window may have, each with when it has it: the two of the app, or any one of a program without an app.
+    pub themes: Rc<Vec<(Formula, PileId)>>,
 }
 
 /// Runs code.
 pub struct Machine<'p> {
     /// The program.
     pub program: &'p Program,
+    /// Which themes are in force where, and what tokens are there.
+    pub(crate) stacks: Rc<Stacks>,
     /// Constraints on everything, and the boxes.
     pub g: Geometry,
     /// Strings.
@@ -292,6 +298,7 @@ impl<'p> Machine<'p> {
     pub fn new(program: &'p Program, g: Geometry) -> Self {
         Self {
             program,
+            stacks: Rc::new(Stacks::of(program)),
             g,
             texts: Texts::default(),
             scene: Scene::default(),
@@ -460,8 +467,7 @@ impl<'p> Machine<'p> {
                 return (self.any(&what, func.ret), changed);
             }
         };
-        if self.is_too_deep(id) {
-            let what = format!("`{}`, which calls itself too often to follow", func.name);
+        if let Some(what) = self.why_not_entered(id) {
             self.unfollowed(func, &what, scope, &args);
             let changed = func
                 .inout_self
@@ -512,18 +518,24 @@ impl<'p> Machine<'p> {
         (value, changed)
     }
 
-    /// Whether calls are nested too deeply to go on: at all, or of the same function while it isn't known when that ends.
-    fn is_too_deep(&self, id: FuncId) -> bool {
+    /// What isn't followed if a call isn't: there were too many steps, or calls are nested too deeply. That is so for all of them, and for
+    /// those of the same function while it isn't known when that ends.
+    fn why_not_entered(&self, id: FuncId) -> Option<String> {
         let limits = self.limits;
-        if self.running.len() >= limits.depth as usize || self.steps >= limits.steps {
-            return true;
+        if self.steps >= limits.steps {
+            return Some(TOO_MANY_STEPS.into());
+        }
+        let name = &self.program.funcs[id].name;
+        if self.running.len() >= limits.depth as usize {
+            return Some(format!(
+                "`{name}`, which is called too deep inside of other calls"
+            ));
         }
         let mut same = self.running.iter().filter(|(other, _)| *other == id);
-        let Some((_, path)) = same.next() else {
-            return false;
-        };
-        same.count() + 1 >= limits.recursion as usize
-            && !crate::value::same_formula(path, &self.path)
+        let (_, path) = same.next()?;
+        let is_too_deep = same.count() + 1 >= limits.recursion as usize
+            && !crate::value::same_formula(path, &self.path);
+        is_too_deep.then(|| format!("`{name}`, which calls itself too often to follow"))
     }
 
     fn param_ty(&self, func: &Func, index: usize) -> TyId {

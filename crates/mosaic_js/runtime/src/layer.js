@@ -31,7 +31,9 @@ export const openLayer = (o, el, at, shown, hidden) => {
   now._first.push([0, () => {
     if (!el.isConnected) return;
     back = document.activeElement;
-    at._nr = ++placing._made;
+    // Layers inside of it were ready before it, and are in front of it.
+    const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];
+    [el, ...inside].forEach((n, i) => { n._layer._nr = numbers[i] });
     layers.push(el);
     orderLayers();
     shown?.();
@@ -50,16 +52,16 @@ export const openLayer = (o, el, at, shown, hidden) => {
 };
 /**
  * Sorts the layers by `z`, and those with the same one in the order in which they were made. One inside of another is never behind that. Browsers only know the order
- * in which they were shown, so what belongs in front of a new one is shown again.
+ * in which they were shown, so what belongs in front of a new one, or of one that is `changed`, is shown again.
  */
-export const orderLayers = () => {
+export const orderLayers = changed => {
   const old = layers.slice(), z = el => {
     let z = -Infinity;
     for (; el; el = el.parentNode) if (el._layer) z = Math.max(z, el._layer._z || 0);
     return z;
   }, nodes = el => el._layer._wall ? [el._layer._wall, el] : [el];
   layers.sort((a, b) => z(a) - z(b) || a._layer._nr - b._layer._nr);
-  const from = layers.findIndex((el, i) => el !== old[i] || !el._layer._shown), late = from < 0 ? [] : layers.slice(from), again = late.filter(el => el._layer._shown);
+  const from = layers.findIndex((el, i) => el !== old[i] || !el._layer._shown || el === changed), late = from < 0 ? [] : layers.slice(from), again = late.filter(el => el._layer._shown);
   let focus = document.activeElement;
   placing._moves = !!again[0];
   again.forEach(el => nodes(el).forEach(n => n.hidePopover()));
@@ -74,24 +76,52 @@ export const orderLayers = () => {
   placing._moves = false;
   setFocused(focus === document.body ? undefined : focus);      //?FOCUS
 };
-/** The same for one with `modal: true`, which is a `<dialog>`. */
-export const openModal = (o, el, at) => {
-  const wall = at._wall = document.createElement('div'), scrim = { pseudoElement: '::backdrop' };
+/** Makes a layer modal, before or after it is shown. */
+export const addWall = (el, at) => {
+  const wall = at._wall = document.createElement('div');
   at._modal = true;
-  wall.popover = el.popover = 'manual';
+  wall.popover = 'manual';
   wall.style.cssText = 'inset:0;width:auto;height:auto;margin:0;border:0;padding:0;background:none';
   el.setAttribute('aria-modal', true);
   document.body.append(wall);
+};
+/** What a modal layer needs while it is shown. */
+export const guard = el => {
+  on('focusin', keepInside);
+  watchBack(el);
+};
+/** The same for one with `modal: true`, which is a `<dialog>`. */
+export const openModal = (o, el, at) => {
+  const scrim = { pseudoElement: '::backdrop' };
+  el.popover = 'manual';
+  addWall(el, at);
   openLayer(o, el, at, () => {
-    on('focusin', keepInside);
-    watchBack(el);
+    guard(el);
     if (el._enter) play(el, { opacity: 0 }, {}, el._enter._motion, scrim);
   }, () => {
     at._back?.destroy();
     // While it goes away, it doesn't block the page.
     if (el._exit) play(el, {}, { opacity: 0 }, el._exit._motion, { ...scrim, fill: 'forwards' });
   });
-  gone(o, () => wall.remove());
+  gone(o, () => at._wall.remove());
+};
+/** For a `modal` that changes. The program calls `setModal` before this, and each time it has changed. */
+export const openEither = (o, el, at) => {
+  openLayer(o, el, at, () => at._modal && guard(el), () => at._back?.destroy());
+  gone(o, () => at._wall?.remove());
+};
+export const setModal = (el, at, is) => {
+  if (!at._modal === !is) return;
+  if (is) {
+    addWall(el, at);
+    if (at._shown) guard(el), orderLayers(el);
+    return;
+  }
+  at._modal = false;
+  at._wall.remove();
+  at._wall = undefined;
+  at._back?.destroy();
+  el.removeAttribute('aria-modal');
 };
 /** Phones have a button to go back, which closes something first, and the program decides what. Where the browser doesn't tell, there is only the key. */
 export const watchBack = el => {

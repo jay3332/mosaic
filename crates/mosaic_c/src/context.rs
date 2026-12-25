@@ -10,9 +10,10 @@ use crate::parallel::beside;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::effects::{self, Effects};
 use mosaic_ir::uses::Calls;
-use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
+use mosaic_ir::{Code, EnumId, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
 
 use crate::analysis::Analysis;
+use crate::circles::Circles;
 use crate::code::value::Fx;
 use crate::code::{closure, function};
 use crate::names::{self, Names};
@@ -40,6 +41,12 @@ pub struct Options {
     pub without: Vec<FuncId>,
     /// For WebAssembly: a page runs the program, which paints into a canvas there.
     pub page: bool,
+    /// A program that runs its tests: what [`crate::testing::prepare`] gave is among the roots.
+    pub tests: bool,
+    /// What is made when it isn't a program.
+    pub library: Option<Linked>,
+    /// Names that nothing in the C gets.
+    pub reserved: Vec<String>,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
     pub show_results: bool,
 }
@@ -56,6 +63,9 @@ impl Options {
             exports: Vec::new(),
             without: Vec::new(),
             page: false,
+            tests: false,
+            library: None,
+            reserved: Vec::new(),
             show_results: false,
         }
     }
@@ -66,6 +76,15 @@ impl Options {
             ..Self::release(target, Optimize::Balanced)
         }
     }
+}
+
+/// How other programs get a library.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Linked {
+    /// It becomes a part of the program: `libmusic.a`.
+    Static,
+    /// The system loads it when the program starts: `libmusic.so`.
+    Shared,
 }
 
 /// How a function takes one of its parameters.
@@ -107,6 +126,8 @@ pub struct Cx<'p> {
     pub analysis: Analysis,
     /// Services that are only functions.
     pub services: Services,
+    /// Values that can refer to themselves.
+    pub(crate) circles: Circles,
     /// Calls of foreign and library functions, for those that are used as values.
     pub wrappers: HashMap<FuncId, Code>,
     /// What calling a value of each function type can do.
@@ -191,6 +212,7 @@ const MADE: &[&str] = &[
     "own",
     "pack",
     "paint",
+    "pixel",
     "places",
     "props",
     "provided",
@@ -208,6 +230,7 @@ const MADE: &[&str] = &[
     "same_key_at",
     "set",
     "set_some",
+    "shader",
     "show",
     "slice",
     "some_type",
@@ -224,6 +247,7 @@ const MADE: &[&str] = &[
     "value",
     "values",
     "view",
+    "see",
     "visit",
     "waiting",
     "watch",
@@ -239,8 +263,14 @@ impl<'p> Cx<'p> {
             std::thread::scope(|scope| {
                 let proofs = beside(scope, || Known::of(program, !options.develop));
                 let calls = beside(scope, || Calls::of(program));
-                let effects = beside(scope, || (effects::analyze(program), Services::of(program)));
+                let effects = beside(scope, || {
+                    (
+                        effects::analyze(program),
+                        Services::of(program, options.tests),
+                    )
+                });
                 let mut names = Names::default();
+                options.reserved.iter().for_each(|name| names.reserve(name));
                 let layouts = Layouts::new(program, &mut names);
                 let funcs = func_names(program, &mut names);
                 let globals = program
@@ -261,6 +291,7 @@ impl<'p> Cx<'p> {
             &options.exports,
         );
         let wrappers = function::wrappers(program, &analysis);
+        let circles = Circles::of(program, &layouts, &services);
         let values_fx = HashMap::default();
         let mut cx = Self {
             program,
@@ -276,6 +307,7 @@ impl<'p> Cx<'p> {
             effects,
             analysis,
             services,
+            circles,
             wrappers,
             values_fx,
             lane_names: HashSet::default(),
@@ -334,6 +366,12 @@ impl<'p> Cx<'p> {
             of.0,
             self.layouts.field_name(of, field)
         )
+    }
+
+    /// The names of those for parts of cases.
+    pub fn part_default_name(&self, of: EnumId, case: u32, part: u32) -> String {
+        let name = names::plain(self.program.enums[of].name.as_str());
+        format!("{name}_{}_default_{case}_{part}", of.0)
     }
 
     /// The name of a string that is written in the program.

@@ -1,6 +1,7 @@
 //! Spans, symbols, sources and diagnostics shared by every Mosaic crate.
 #![forbid(unsafe_code)]
 
+pub mod base64;
 pub mod decompose;
 pub mod diagnostic;
 pub mod index;

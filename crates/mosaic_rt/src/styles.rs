@@ -9,7 +9,7 @@ use mosaic_abi::{Interaction, PropId, ValueKind};
 use mosaic_scene::{Cond, Motion, Scene, StyleDef, StyleId, StyleRule, StyleValue, Value};
 
 use crate::abi::{self, App, Prop};
-use crate::convert::{large, motion, small, transition};
+use crate::convert::{large, small, transition};
 
 /// What a scene looks up in a theme.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -23,9 +23,17 @@ pub(crate) enum Use {
 /// What is known of a style after its first use.
 #[derive(Debug)]
 struct Style {
-    at: *const abi::Style,
+    at: *mut abi::Style,
     /// What each slot is for; nothing for conditions.
     slots: Box<[Option<PropId>]>,
+}
+
+impl Drop for Style {
+    fn drop(&mut self) {
+        // The program can start again, with another list of styles.
+        // SAFETY: the program lends its styles for good.
+        unsafe { (*self.at).id = 0 };
+    }
 }
 
 /// The styles, themes and constants of the program, for all windows.
@@ -177,7 +185,7 @@ impl Sheet {
     fn wants_motion(&self, constant: u32) -> bool {
         let at = self.constant_at(constant).cast::<abi::Transition>();
         // SAFETY: the caller knows that the constant is a transition.
-        unsafe { at.as_ref() }.is_some_and(|t| motion(&t.motion).is_none())
+        unsafe { at.as_ref() }.is_some_and(|t| !t.motion.has)
     }
 
     /// The parts of a style as the scene takes them.
@@ -211,15 +219,14 @@ impl Sheet {
     /// `style` is a style of the program.
     pub unsafe fn style(&mut self, style: *mut abi::Style) -> u32 {
         // SAFETY: the program lends its style, and only this library changes `id`.
-        let (id, style) = unsafe { (&mut (*style).id, &*style.cast_const()) };
-        if *id == 0 {
-            self.styles.push(Style {
-                at: style,
-                slots: slots(style),
-            });
-            *id = self.styles.len() as u32;
+        unsafe {
+            if (*style).id == 0 {
+                let slots = slots(&*style);
+                self.styles.push(Style { at: style, slots });
+                (*style).id = self.styles.len() as u32;
+            }
+            (*style).id
         }
-        *id
     }
 
     /// What a slot is for. The root of a window has no style, which is number 0.

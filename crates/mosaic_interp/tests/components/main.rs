@@ -18,7 +18,36 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 4] = [
+const KNOWN: [(&str, &str); 17] = [
+    // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
+    ("App", "Scroll with \"Name\" cuts off the focus ring"),
+    ("App", "Scroll with \"Overview\" cuts off the focus ring"),
+    // The same `App` in its window.
+    (
+        "Dashboard.Main",
+        "Scroll with \"Name\" cuts off the focus ring",
+    ),
+    (
+        "Dashboard.Main",
+        "Scroll with \"Overview\" cuts off the focus ring",
+    ),
+    // The buttons are in a row with `clip`.
+    (
+        "NumberField",
+        "Row stepper \"Label\" cuts off the focus ring",
+    ),
+    // The yellow of `color.warning` on a light surface.
+    ("App", "The outline of Box radio \"Ink 5\" has a contrast"),
+    ("Rating", "Icon has a contrast"),
+    // Drawing by hand needs something to point with.
+    ("App", "Box image \"Drawing with 0 lines\" listens to"),
+    // The tools of the drawing example need more than 390px.
+    ("App", "Box button \"Redo\" reaches"),
+    // Lines drawn by hand are what their way is, which only a pointer has.
+    (
+        "App",
+        "Box image \"Drawing with 0 lines\" listens to `pointer_down`",
+    ),
     // It has a hairline below it, in place of an outline.
     ("CommandPalette", "The outline of TextInput"),
     // Only one day of a calendar is reached with Tab. This one alone isn't it.
@@ -27,11 +56,15 @@ const KNOWN: [(&str, &str); 4] = [
     ("StepButton", "Box button listens to `click`"),
     // Drawing by hand needs something to point with.
     ("App", "Box image \"Drawing with 0 lines\" listens to"),
+    // The addresses are made up.
+    ("Link", "\"Href\" in Text link"),
+    ("NavItem", "\"Href\" in Row link"),
+    ("Breadcrumbs", "\"Quarterly report\" in Text link"),
 ];
 
 fn compile(project: &Project) -> Rc<Program> {
     let checked = mosaic_check::check(project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         panic!(
             "{}",
             mosaic_base::render::text(project.sources(), found, false)
@@ -95,7 +128,7 @@ fn show(project: &Project, is_wanted: &dyn Fn(&str) -> bool) -> (usize, Vec<Stri
                 services: services(&program),
                 ..Setup::default()
             };
-            (setup.look.dark, setup.look.rtl) = (dark, rtl);
+            (setup.look.dark, setup.look.rtl) = (dark, Some(rtl));
             let name = format!("{path} {} {width} dark {dark} rtl {rtl}", comp.name);
             let platform = Box::new(Memory::default());
             let mut session = match Session::start(program.clone(), platform, setup, options()) {

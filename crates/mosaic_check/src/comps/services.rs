@@ -1,6 +1,6 @@
 //! Implementations of services: which members each of them has, and whether they fit the service.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -12,6 +12,7 @@ use super::signature::Declared;
 use super::{Change, InstanceKind, Sort, ViewSig, ViewTarget, Written};
 use crate::checker::{Checker, ServiceMember};
 use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
+use crate::functions::intrinsic_name;
 use crate::hash::Set;
 use crate::index::{DefinitionId, Meaning};
 use crate::members::Env;
@@ -36,7 +37,7 @@ impl<'a> Checker<'a> {
             let (comp, declared) = made;
             self.program.services[id].default = Some(comp);
             let sig = service_sig(name, comp, declared, place.def);
-            self.services[id].made = Some(Rc::new(sig));
+            self.services[id].made = Some(Arc::new(sig));
             self.services[id].is_checked = true;
         }
         for other in (0..self.others.len()).map(|i| OtherId(i as u32)) {
@@ -141,6 +142,7 @@ impl<'a> Checker<'a> {
         let mut own: Vec<&'a ast::Member> = ast.members.iter().collect();
         let mut written = Vec::with_capacity(own.len() + place.ast.members.len());
         let mut missing = Vec::new();
+        let mut taken = Vec::new();
         for member in &place.ast.members {
             let Some(name) = member_name(member) else {
                 written.push(Written {
@@ -173,6 +175,7 @@ impl<'a> Checker<'a> {
                 if !has_code(member) && !matches!(member.kind, MemberKind::Property(_)) {
                     missing.push(name);
                 }
+                taken.push(name.name);
                 written.push(Written {
                     member,
                     module: place.module,
@@ -193,8 +196,20 @@ impl<'a> Checker<'a> {
             self.comps[comp].is_broken = true;
         }
         self.same_signatures(comp, service);
+        // What it takes over from the library is still the library's.
+        let of = self.program.services[service].name;
+        for name in taken {
+            if let Some(InstanceKind::Func(func)) = self.comps[comp]
+                .members
+                .get(&name)
+                .map(|member| &member.kind)
+                && let body @ FuncBody::Intrinsic(_) = &mut self.program.funcs[*func].body
+            {
+                *body = FuncBody::Intrinsic(intrinsic_name(Symbol::new(&format!("{of}.{name}"))));
+            }
+        }
         let sig = service_sig(ast.name, comp, declared, def);
-        self.views.insert(other, Rc::new(sig));
+        self.views.insert(other, Arc::new(sig));
     }
 
     /// Makes something with instances that implements a service.
@@ -512,7 +527,7 @@ fn has_code(member: &ast::Member) -> bool {
 
 /// How an implementation is made: `StripePayments(key: "…")`.
 fn service_sig(name: Ident, comp: CompId, declared: Declared, def: DefinitionId) -> ViewSig {
-    let sig = Rc::new(Sig {
+    let sig = Arc::new(Sig {
         name: name.name,
         generics: Vec::new(),
         params: declared.params,
