@@ -385,7 +385,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             }
         });
         let made = make.out.replace("(parent, ", "(c->parent, ");
-        // Whoever looks for a view by its `id` asks the instance, which can be further out.
+        // A node with an `id` is told which component it belongs to.
         let around = plan.frames_around(&mut t.needs, self.at, &made);
         t.out.push_str(&around);
         self.fill(&mut t, &made, has_show);

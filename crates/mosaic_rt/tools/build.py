@@ -71,6 +71,10 @@ def main():
         print("Programs get smaller with the sources of the standard library: rustup component add rust-src", file=sys.stderr)
     if options.optimize == "size":
         flags += ["-Zunstable-options", "-Cpanic=immediate-abort"]
+    if "musl" in target:
+        # The one of GCC is for the other C library of Linux, and doesn't fit together with musl.
+        folder = Path(said("rustc", "--print", "sysroot").strip(), "lib/rustlib", target, "lib/self-contained")
+        command += ["--", "-L", f"native={folder}", "-l", "static:+bundle=unwind"]
     # Messages about mistakes have paths, and where somebody builds is nobody's business. The last one that fits counts.
     cargo_home = env.get("CARGO_HOME") or Path.home() / ".cargo"
     places = [(Path.home(), "~"), (cargo_home, "cargo"), (sysroot, "rust"), (ROOT, "mosaic")]

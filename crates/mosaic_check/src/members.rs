@@ -215,6 +215,13 @@ impl<'a> Checker<'a> {
         if !self.unify(extend.ty, ty, &mut args) {
             return Err(Unfit::OtherArguments);
         }
+        if self.has_error(self.extends[member.of].ty) {
+            // A part of `extend<T> Cache<Wrong>` that nobody knows could have been the one with `T`.
+            for arg in &mut args {
+                arg.get_or_insert(TypeTable::ERROR);
+            }
+        }
+        let extend = &self.extends[member.of];
         if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
             return Ok(args);
         }
@@ -411,7 +418,11 @@ impl<'a> Checker<'a> {
         needs_value: bool,
         env: &Env,
     ) {
-        if self.has_error(ty) || name.name == Symbol::EMPTY {
+        if self.has_error(ty)
+            || name.name == Symbol::EMPTY
+            || self.homeless.contains(&name.name)
+            || self.may_have_more(ty)
+        {
             return;
         }
         let shown = self.show(ty);

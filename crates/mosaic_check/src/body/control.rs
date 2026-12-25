@@ -525,6 +525,7 @@ impl<'a> Body<'_, 'a> {
         };
         let (values, ty) = self.branch_values(&[then, otherwise], before, want);
         self.after_test(i, reported);
+        self.lanes_chosen(i, or_else, span, reported);
         if ty == TypeTable::ERROR {
             return self.error(span);
         }

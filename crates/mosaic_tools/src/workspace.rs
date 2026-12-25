@@ -5,7 +5,7 @@ mod tests;
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::{env, fs};
 
@@ -210,7 +210,11 @@ impl Workspace {
 
     /// What reports are about: `mail, 5 files`.
     pub(crate) fn subject(&self) -> String {
-        format!("{}, {}", self.name(), count(self.files().count(), "file"))
+        match self.files().count() {
+            // Its files can't be read, or there are none.
+            0 => self.name(),
+            files => format!("{}, {}", self.name(), count(files, "file")),
+        }
     }
 
     /// The name of the package for messages.
@@ -467,10 +471,25 @@ pub(crate) fn one_path(place: &Path) -> PathBuf {
         return without_prefix(found);
     }
     let whole = env::current_dir().unwrap_or_default().join(place);
-    match (whole.parent().map(fs::canonicalize), whole.file_name()) {
-        (Some(Ok(folder)), Some(name)) => without_prefix(folder).join(name),
-        _ => whole,
+    // From the deepest folder that is there, the rest can only be followed by its words.
+    for around in whole.ancestors().skip(1) {
+        let Ok(found) = fs::canonicalize(around) else {
+            continue;
+        };
+        let mut path = without_prefix(found);
+        let rest = whole.strip_prefix(around).unwrap_or(place);
+        for part in rest.components() {
+            match part {
+                Component::ParentDir => {
+                    path.pop();
+                }
+                Component::CurDir => {}
+                part => path.push(part),
+            }
+        }
+        return path;
     }
+    whole
 }
 
 /// Windows gives paths in a form that not all programs understand.
