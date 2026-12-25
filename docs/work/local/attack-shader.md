@@ -1,4 +1,6 @@
 # Mistakes in shaders and in lists on the graphics card
+Taken over by the Mac, 2026-12-25 18:52 UTC
+
 Status: working
 Updated: 2026-12-25 16:13 UTC
 Paths: `crates/mosaic_shader`, `crates/mosaic_compute`, one helper in `crates/mosaic_ir/src/intrinsics.rs`, and one line in `crates/mosaic_interp/src/compile/call.rs`
