@@ -23,10 +23,15 @@ pub fn outline(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
 }
 
 pub fn docs(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let words = call.words();
+    // An agent that may run this program often may not open the files of its guides.
+    if let Some(guide) = mosaic_mcp::guide(&words)? {
+        return output.answer(&guide);
+    }
     // Outside of a package, the library is all there is.
     match Workspace::open(".".as_ref()) {
-        Ok(workspace) => output.answer(&Library::of(&workspace).answer(&call.words())?),
-        Err(_) => output.answer(&Library::new(&Project::new()).answer(&call.words())?),
+        Ok(workspace) => output.answer(&Library::of(&workspace).answer(&words)?),
+        Err(_) => output.answer(&Library::new(&Project::new()).answer(&words)?),
     }
 }
 

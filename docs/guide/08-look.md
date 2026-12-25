@@ -54,7 +54,7 @@ component Home {
 
 ![A page on a warm, light ground with a title in a font with serifs, a card with a bar, and a dark red button](library-theme.png)
 
-- `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out.
+- `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out. If you know the color, write `color { accent = #0a5f7a }`, and the others follow it.
 - `tint` says how much color there is in grounds and grays, `vividness` how strong the accent is.
 - `roundness`, `density` and `depth` change corners, space and shadows. 1 is normal.
 

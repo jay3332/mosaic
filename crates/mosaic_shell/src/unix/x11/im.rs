@@ -405,6 +405,7 @@ impl Preedit {
             None => byte(self.caret)..byte(self.caret),
         };
         Ime::Preedit {
+            replace: None,
             cursor: (!text.is_empty()).then_some(cursor),
             text,
         }
@@ -566,6 +567,7 @@ mod tests {
         assert_eq!(
             p.event(),
             Ime::Preedit {
+                replace: None,
                 text: "にh".into(),
                 cursor: Some(4..4)
             }
@@ -576,6 +578,7 @@ mod tests {
         assert_eq!(
             p.event(),
             Ime::Preedit {
+                replace: None,
                 text: "にほ".into(),
                 cursor: Some(0..3)
             }
@@ -586,6 +589,7 @@ mod tests {
         assert_eq!(
             p.event(),
             Ime::Preedit {
+                replace: None,
                 text: String::new(),
                 cursor: None
             }

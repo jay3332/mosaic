@@ -105,10 +105,13 @@ impl Library<'_> {
             return found;
         }
         if let Some((declaration, part)) = self.part(topic) {
-            // `Border(color.accent, 2px)` never names the field `color`, and still shows it.
+            // `Border(color.accent, 2px)` never names the field `color`, and still shows it. A place that only has the type doesn't.
             let is_field = declaration.kind == Kind::Struct && part.kind == PartKind::Field;
             let whole = Topic::Page(self.pages.iter().position(|one| one.name == page.name)?);
-            return self.use_of(&self.wanted(whole, page)).filter(|_| is_field);
+            let made = format!("{}(", page.name);
+            return self
+                .use_of(&self.wanted(whole, page))
+                .filter(|example| is_field && example.text.contains(&made));
         }
         self.use_of(&self.argument_with(page)?)
     }
