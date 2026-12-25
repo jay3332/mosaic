@@ -40,6 +40,7 @@ mod operands;
 mod ops;
 mod optional;
 mod pattern;
+mod pattern_values;
 mod place;
 mod position;
 mod proof;

@@ -119,6 +119,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near("useId", "random.id()", ""),
     near("useRouter", "router", PAGES),
     near("useNavigate", "router", PAGES),
+    near("navigate", "router.push(\"…\")", PAGES),
     near(
         "useQuery",
         "async computed",

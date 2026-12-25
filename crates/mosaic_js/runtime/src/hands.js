@@ -237,7 +237,7 @@ export const labelOf = el => describe(viewOf(el))._label;
 export const valueOf = el => describe(viewOf(el))._value;
 export const isChecked = el => describe(viewOf(el))._checked === 'true';
 export const isSelected = el => describe(viewOf(el))._selected;
-export const isOff = el => isDisabled(viewOf(el));
+export const isOff = el => !!isDisabled(viewOf(el));
 export const isFocused = el => document.activeElement === viewOf(el);
 export const boundsOf = el => {
   const { x, y, width, height } = viewOf(el).getBoundingClientRect();

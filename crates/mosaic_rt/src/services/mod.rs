@@ -26,17 +26,17 @@ use crate::nodes::Number;
 use crate::ops::Ticket;
 #[cfg(any(feature = "terminal", feature = "test-host"))]
 use crate::ops::{Answer, finish};
-use crate::runtime::{Focus, with};
+use crate::runtime::{Focus, Window, with};
 
 /// Something that only the front can do.
 #[derive(Debug)]
 // A terminal has no use for all of it.
 #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 pub(crate) enum Wish {
-    /// The title of the first window.
-    Title(String),
-    /// The first window closes.
-    Close,
+    /// The title of the window at this place.
+    Title(usize, String),
+    /// The window at this place closes.
+    Close(usize),
     OpenUrl(String),
     Copy(String),
     Paste(Ticket),
@@ -99,7 +99,7 @@ pub(crate) fn refuse(wish: &Wish) {
         Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } | Wish::Share { ticket, .. } => {
             finish(*ticket, &Answer::Done(false));
         }
-        Wish::Title(_) | Wish::Close | Wish::OpenUrl(_) | Wish::Copy(_) => {}
+        Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) | Wish::Copy(_) => {}
     }
 }
 
@@ -131,20 +131,28 @@ pub unsafe extern "C" fn mos_clipboard_write_text(text: TextRef) {
     wish(Wish::Copy(unsafe { borrow(text) }.to_owned()));
 }
 
+/// The place of the window that a node is in, or of the first one that is open.
+fn window_of(inside: Number) -> usize {
+    with(|rt| match rt.nodes.get(inside) {
+        Some(entry) => usize::from(entry.window),
+        None => rt.windows.iter().position(Window::is_open).unwrap_or(0),
+    })
+}
+
 /// `window.set_title`
 ///
 /// # Safety
 /// `title` is a string of the program.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_window_set_title(title: TextRef) {
+pub unsafe extern "C" fn mos_window_set_title(inside: Number, title: TextRef) {
     // SAFETY: the caller promises it.
-    wish(Wish::Title(unsafe { borrow(title) }.to_owned()));
+    wish(Wish::Title(window_of(inside), unsafe { borrow(title) }.to_owned()));
 }
 
 /// `window.close`
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_window_close() {
-    wish(Wish::Close);
+pub extern "C" fn mos_window_close(inside: Number) {
+    wish(Wish::Close(window_of(inside)));
 }
 
 /// `window.open_url`

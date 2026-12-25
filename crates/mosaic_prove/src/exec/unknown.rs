@@ -4,7 +4,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use mosaic_ir::{Dim, IntTy, Ty, TyId};
+use mosaic_ir::{Dim, Enum, IntTy, Ty, TyId};
 use mosaic_solver::{Formula, Rational, Term};
 
 use super::expr::whole;
@@ -231,6 +231,12 @@ impl Machine<'_> {
                     }
                     None => self.one_of(path, cases.len(), loose),
                 };
+                if loose.is_none() && self.is_share(&program.enums[*id], path) {
+                    let share = cases.iter().zip(&conditions);
+                    let share = share.filter(|(case, _)| case.name == "weight");
+                    let share = Formula::or(share.map(|(_, when)| when.clone()));
+                    self.g.cx.fact(exists.clone().implies(share));
+                }
                 let mut all = Vec::new();
                 for (tag, (case, when)) in cases.iter().zip(conditions).enumerate() {
                     if is_false(&when) {
@@ -301,6 +307,13 @@ impl Machine<'_> {
             Ty::View => Value::View(Rc::new(Fragment::Unknown(path.clone()))),
             _ => self.opaque(),
         }
+    }
+
+    /// Whether this is an `Extent` that was passed to a component of which is known that such a one is a share.
+    fn is_share(&self, of: &Enum, path: &str) -> bool {
+        let rest = |passed: &Rc<str>| path.strip_prefix(&**passed);
+        let is_part = |rest: &str| rest.is_empty() || rest.starts_with(['.', '[', ' ']);
+        of.name == "Extent" && self.scene.passed.iter().filter_map(rest).any(is_part)
     }
 
     /// Conditions of which exactly one holds.

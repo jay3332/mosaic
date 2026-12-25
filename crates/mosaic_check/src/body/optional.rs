@@ -382,8 +382,8 @@ impl<'a> Body<'_, 'a> {
         } else {
             inner
         };
-        let right = match first == inner && has_branches(b) {
-            // One of the branches can have an optional, which is only seen there.
+        let right = match first == inner {
+            // One of the branches can have an optional, or a lambda can give one, which is only seen there.
             true => self.first_right(
                 b.span,
                 &[
@@ -622,15 +622,6 @@ fn tested_first(e: &ast::Expr) -> Option<Span> {
         first = a;
     }
     (first.span != e.span).then_some(first.span)
-}
-
-/// Whether the value of an expression is that of one of its blocks.
-fn has_branches(e: &ast::Expr) -> bool {
-    match &e.kind {
-        ast::ExprKind::Paren(inner) => has_branches(inner),
-        ast::ExprKind::If(_) | ast::ExprKind::Match(_) | ast::ExprKind::Block(_) => true,
-        _ => false,
-    }
 }
 
 /// `a ?? b > 3`, where `(a ?? b) > 3` is meant.

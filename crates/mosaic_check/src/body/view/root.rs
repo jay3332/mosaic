@@ -169,7 +169,8 @@ impl<'a> Body<'_, 'a> {
             }
             [one] => self.count_inside(one),
             [first, .., last] => {
-                self.several_roots(first.span, views[1].span, last.span);
+                let all = first.span.to(last.span);
+                self.several_roots(first.span, views[1].span, all, self.are_together(stmts, all));
                 false
             }
         }
@@ -229,14 +230,31 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn several_roots(&mut self, first: Span, second: Span, last: Span) {
+    /// Whether there is nothing but views in a part of a component, and no `state` or `watch` that can't go into a container.
+    fn are_together(&self, stmts: &[&'a ast::Stmt], all: Span) -> bool {
+        let text = |start, end| self.c.text(Span::new(all.file, start, end));
+        let mut end = all.start;
+        stmts
+            .iter()
+            .filter(|s| all.start <= s.span.start && s.span.end <= all.end)
+            .all(|stmt| {
+                let mut between = text(end, stmt.span.start).split(['\n', ';']).map(str::trim);
+                end = stmt.span.end;
+                between.all(|line| line.is_empty() || line.starts_with("//"))
+            })
+    }
+
+    fn several_roots(&mut self, first: Span, second: Span, all: Span, are_together: bool) {
         let diagnostic = Diagnostic::error(
             "component.root",
             second,
             "a component has one root view, and this is another one",
         )
         .label(first, "the first one is here");
-        let diagnostic = self.in_column(diagnostic, first.to(last), "Column");
+        let diagnostic = match are_together {
+            true => self.in_column(diagnostic, all, "Column"),
+            false => diagnostic.note("a `Column`, `Row` or `Box` around them makes them one"),
+        };
         self.report(diagnostic);
     }
 

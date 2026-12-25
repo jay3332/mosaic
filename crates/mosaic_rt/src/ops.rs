@@ -67,7 +67,7 @@ pub(crate) enum Arrival {
     Picture(u32, Option<mosaic_paint::Pixmap>),
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
-    Drop(mosaic_scene::Point, Vec<(String, Vec<u8>)>, Option<String>),
+    Drop(usize, mosaic_scene::Point, Vec<(String, Vec<u8>)>, Option<String>),
 }
 
 struct Inbox {

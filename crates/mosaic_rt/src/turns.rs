@@ -7,7 +7,7 @@ use mosaic_scene::{Frame, Input, Scene, Size, System};
 
 use crate::abi::{self, Surroundings};
 use crate::core::{
-    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_open,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_closed, mos_window_open,
     take, turn,
 };
 use crate::host::Program;
@@ -58,8 +58,23 @@ pub(crate) struct Appearance {
     pub right_to_left: bool,
 }
 
-/// Opens a window of the app, whose content has this size. Gives its place in the list of windows.
-pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appearance) -> usize {
+/// Opens the first window of the app, whose content has this size.
+pub(crate) fn open(scene: Scene, size: Input, appearance: Appearance) {
+    open_all([(0, scene, size)], appearance);
+}
+
+/// Opens windows of the app in one turn, each with its number there and the size of its content. Gives their places in the list of windows.
+pub(crate) fn open_all(
+    windows: impl IntoIterator<Item = (u16, Scene, Input)>,
+    appearance: Appearance,
+) -> Vec<usize> {
+    let one = |(number, scene, size)| open_one(number, scene, size, appearance);
+    let places = windows.into_iter().map(one).collect();
+    settle();
+    places
+}
+
+fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) -> usize {
     let Input::Resize { size: content, .. } = size else {
         unreachable!("a window opens with a size")
     };
@@ -75,14 +90,26 @@ pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appea
             theme,
         }
     });
-    open_with(scene, size, around, |root, around| {
+    make_window(scene, size, around, |root, around| {
         // SAFETY: the program has this window, and nothing of it runs.
         unsafe { mos_window_open(number.into(), root, around) }
     })
 }
 
 /// Opens a window whose content the program makes with a function: for a root node, and with what is around it. Gives its place in the list.
+#[cfg(any(feature = "test", feature = "embed"))]
 pub(crate) fn open_with(
+    scene: Scene,
+    size: Input,
+    around: Surroundings,
+    make: impl FnOnce(u32, *const Surroundings) -> *mut abi::Frame,
+) -> usize {
+    let window = make_window(scene, size, around, make);
+    settle();
+    window
+}
+
+fn make_window(
     scene: Scene,
     size: Input,
     around: Surroundings,
@@ -100,8 +127,18 @@ pub(crate) fn open_with(
     let (root, around) = with(|rt| (rt.windows[window].root, rt.windows[window].around));
     let frame = make(root, &raw const around);
     with(|rt| rt.windows[window].frame = frame);
-    settle();
     window
+}
+
+/// Closes a window while others stay open, which is a turn.
+#[cfg(any(feature = "desktop", feature = "test", feature = "embed"))]
+pub(crate) fn close(window: usize) {
+    let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
+    if !frame.is_null() {
+        // SAFETY: the window was open, and nothing of the program runs.
+        unsafe { mos_window_closed(frame) };
+        crate::host::turn_is_over();
+    }
 }
 
 /// Ends a turn, and does what it has left for the library.
@@ -315,11 +352,11 @@ pub(crate) fn arrivals() {
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
-            Arrival::Drop(position, files, text) => {
+            Arrival::Drop(window, position, files, text) => {
                 let mut items: Vec<_> = files.iter().map(ops::dropped_file).collect();
                 let text = text.map(|text| DropItem::Text(Str::new(&text)));
                 items.extend(text);
-                input(0, Input::Drop { position, items });
+                input(window, Input::Drop { position, items });
             }
         }
     }

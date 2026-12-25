@@ -316,8 +316,9 @@ void mos_storage_set(mos_str key, mos_str value);
 void mos_storage_remove(mos_str key);
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_str text);
-void mos_window_set_title(mos_str title);
-void mos_window_close(void);
+// These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
+void mos_window_set_title(mos_node inside, mos_str title);
+void mos_window_close(mos_node inside);
 void mos_window_open_url(mos_str url);
 // Looks inside this node, the root of the calling component, for an id from the code of the component with this number. 0 is the whole window, or any
 // code.

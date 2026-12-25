@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
     CellId, CompId, CompKind, FuncBody, FuncId, Implements, ServiceId, TyId, TypeTable,
 };
@@ -12,6 +12,7 @@ use super::signature::Declared;
 use super::{InstanceKind, Sort, ViewSig, ViewTarget, Written};
 use crate::checker::{Checker, ServiceMember};
 use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
+use crate::functions::intrinsic_name;
 use crate::hash::Set;
 use crate::index::{DefinitionId, Meaning};
 use crate::members::Env;
@@ -138,6 +139,7 @@ impl<'a> Checker<'a> {
         let mut own: Vec<&'a ast::Member> = ast.members.iter().collect();
         let mut written = Vec::with_capacity(own.len() + place.ast.members.len());
         let mut missing = Vec::new();
+        let mut taken = Vec::new();
         for member in &place.ast.members {
             let Some(name) = member_name(member) else {
                 written.push(Written {
@@ -161,6 +163,7 @@ impl<'a> Checker<'a> {
                 {
                     missing.push(name);
                 }
+                taken.push(name.name);
                 written.push(Written {
                     member,
                     module: place.module,
@@ -179,6 +182,16 @@ impl<'a> Checker<'a> {
             self.comps[comp].is_broken = true;
         }
         self.same_signatures(comp, service);
+        // What it takes over from the library is still the library's.
+        let of = self.program.services[service].name;
+        for name in taken {
+            if let Some(InstanceKind::Func(func)) =
+                self.comps[comp].members.get(&name).map(|member| &member.kind)
+                && let body @ FuncBody::Intrinsic(_) = &mut self.program.funcs[*func].body
+            {
+                *body = FuncBody::Intrinsic(intrinsic_name(Symbol::new(&format!("{of}.{name}"))));
+            }
+        }
         let sig = service_sig(ast.name, comp, declared, def);
         self.views.insert(other, Rc::new(sig));
     }

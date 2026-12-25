@@ -66,8 +66,8 @@ impl Program {
 
     fn fulfill(&mut self, cx: &mut Shell, wish: Wish) {
         match wish {
-            Wish::Title(title) => cx.set_title(&title),
-            Wish::Close => self.close(cx),
+            Wish::Title(_, title) => cx.set_title(&title),
+            Wish::Close(_) => self.close(cx),
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
@@ -97,7 +97,7 @@ impl Program {
             turns::end();
             // What the end of the program still wants, such as text for the clipboard.
             for wish in services::wishes() {
-                if !matches!(wish, Wish::Close) {
+                if !matches!(wish, Wish::Close(_)) {
                     self.fulfill(cx, wish);
                 }
             }
@@ -119,7 +119,7 @@ impl App for Program {
             Event::Input(size @ Input::Resize { .. }) if !self.is_open => {
                 self.appearance = appearance_of(cx);
                 self.is_open = true;
-                turns::open(0, Scene::new(cx.fonts()), size, self.appearance);
+                turns::open(Scene::new(cx.fonts()), size, self.appearance);
                 cx.request_frame();
                 true
             }

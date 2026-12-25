@@ -313,7 +313,11 @@ impl<'p> Cx<'p> {
         {
             let frame = instance.frame_of(&format!("c->{}", instance.name));
             _ = writeln!(drops, "  mos_frame_drop({frame});");
-            if f.owner.is_some_and(|(comp, _)| self.circles.has_comp(comp)) {
+            let can_be_part = f.owner.map_or_else(
+                || (self.analysis.values.get(&func)).is_some_and(|ty| self.circles.has_type(&self.layouts, *ty)),
+                |(comp, _)| self.circles.has_comp(comp),
+            );
+            if can_be_part {
                 _ = writeln!(sees, "  mos_see(v, {frame}, mos_frame_visit);");
             }
         }

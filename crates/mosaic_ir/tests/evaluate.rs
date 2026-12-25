@@ -800,7 +800,7 @@ fn deep_json_is_read() {
             );
             let f = b.func("f", &[], T::BOOL, |_| {
                 let ok = Pattern::Variant(0, vec![Pattern::Any]);
-                make(ExprKind::Is(Box::new(read), ok), T::BOOL)
+                make(ExprKind::Is(Box::new(read), Box::new(ok)), T::BOOL)
             });
             make(ExprKind::Call(f, vec![], vec![]), T::BOOL)
         }

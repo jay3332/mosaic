@@ -32,9 +32,7 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("`{name}` is `async`, and nothing says whether to wait for it"),
         );
-        // Both are effects, which the function may have to say.
-        let func = self.func.filter(|func| self.c.must_be_pure(*func));
-        let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
+        let needs = self.needs_to_wait();
         let ways = [
             ("await ", "wait until it has ended"),
             ("spawn ", "let it run on its own"),
@@ -49,6 +47,12 @@ impl<'a> Body<'_, 'a> {
         }
         self.report(diagnostic);
         self.error(span)
+    }
+
+    /// Waiting is an effect, which the function may have to say.
+    fn needs_to_wait(&self) -> Option<Edit> {
+        let func = self.func.filter(|func| self.c.must_be_pure(*func))?;
+        self.c.needs_edit(func, &[])
     }
 
     /// Whether `await` can stand here.
@@ -139,7 +143,12 @@ impl<'a> Body<'_, 'a> {
         let member = rest.strip_prefix("?.").or_else(|| rest.strip_prefix('.'));
         let member = member.filter(|member| !member.starts_with('.'));
         if member.is_none() && !rest.starts_with('[') {
-            return diagnostic.fix(FixStatus::Likely, title, span.at_start(), "await ");
+            let mut edits = vec![Edit {
+                span: span.at_start(),
+                text: "await ".into(),
+            }];
+            edits.extend(self.needs_to_wait());
+            return diagnostic.fix_edits(FixStatus::Likely, title, edits);
         }
         let name = member.map(|member| {
             let end = member.find(|c: char| !c.is_alphanumeric() && c != '_');
@@ -163,6 +172,7 @@ impl<'a> Body<'_, 'a> {
             span: span.at_end(),
             text: ")".into(),
         });
+        edits.extend(self.needs_to_wait());
         diagnostic.fix_edits(FixStatus::Likely, title, edits)
     }
 

@@ -797,3 +797,17 @@ component Card {
   Column { Text(title); body }
 }
 component Page { Card(title: "a") { Text("b") } }
+
+## several views with something between them
+component A {
+  "a"
+  state n = 0
+  watch n { print("n") }
+  "$n"
+}
+component B {
+  "a"
+  // the second one
+  let n = 1
+  "$n"
+}

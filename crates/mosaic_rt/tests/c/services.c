@@ -231,7 +231,7 @@ static bool Mount_run(mos_task *task) {
       mos_str upper = mos_unicode_upper(T("stra\xC3\x9F" "e"));
       say("upper", upper), mos_str_drop(upper);
       say_languages();
-      mos_window_set_title(T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
+      mos_window_set_title(0, T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
     }
       AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"))))
       say_done("write", &f->got.done);
@@ -298,7 +298,7 @@ static bool Mount_run(mos_task *task) {
       mos_foreign_drop(f->box);
       AWAIT(25, mos_sleep(20))
       printf("end\n");
-      mos_window_close();
+      mos_window_close(0);
   }
   return true;
 }

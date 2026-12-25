@@ -151,8 +151,8 @@ impl Host for Placed<'_, '_, '_> {
         args: &'q [Expr],
         e: &'q Expr,
     ) -> Option<Val> {
-        if name == "focus.to" {
-            return super::gesture::focus_in("user", fun, args, e);
+        if let Some(done) = super::gesture::of_instance("user", fun, name, args, e) {
+            return Some(done);
         }
         self.0.intrinsic(None, fun, name, args, e)
     }

@@ -69,6 +69,7 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
         std::mem::replace(&mut self.out, out)
     }
 
+    /// `head { … }`, or on one line when there is only one statement. Nothing when there is none.
     pub fn braces(&mut self, head: &str, body: &str) {
         if body.is_empty() {
             return;

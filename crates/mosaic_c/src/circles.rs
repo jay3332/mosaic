@@ -188,10 +188,12 @@ impl Visitor for Find<'_> {
                     let to = self.number(f.locals[LocalId(capture)].ty);
                     self.edges[from].push(to);
                 }
-                if self.services.has_instance(*func)
-                    && let Some((owner, _)) = f.owner
-                {
-                    self.edges[from].push(owner.index());
+                if self.services.has_instance(*func) {
+                    match f.owner {
+                        Some((owner, _)) => self.edges[from].push(owner.index()),
+                        // It keeps whichever instance has called the function that it is written in.
+                        None => self.edges[from].extend(0..self.program.comps.len()),
+                    }
                 }
             }
             ExprKind::ViewBlock(_) => {

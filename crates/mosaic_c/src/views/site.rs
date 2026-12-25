@@ -3,7 +3,7 @@
 use std::fmt::Write;
 use std::sync::Mutex;
 
-use mosaic_ir::{CellId, CellKind, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
+use mosaic_ir::{CellId, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
 
 use super::Views;
 use super::plan::{FrameKind, How, LinkTo, Plan, Source};

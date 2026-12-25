@@ -63,6 +63,12 @@ impl<'p> Gen<'p> {
         if let CompKind::Layout(func) | CompKind::Draw(func) = of.kind {
             read.union_with(&program.funcs[func].reads);
         }
+        if let CompKind::Platform(_) = of.kind {
+            // Its class hears of all of them.
+            for prop in &of.props {
+                read.insert(prop.cell.index());
+            }
+        }
         let mut next = 1;
         for (id, cell) in of.cells.iter_enumerated() {
             let is_derived = matches!(

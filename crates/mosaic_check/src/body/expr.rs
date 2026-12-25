@@ -441,16 +441,19 @@ impl<'a> Body<'_, 'a> {
                             let first = parts.iter().find(|p| p.ty != TypeTable::NEVER);
                             let first = first.map_or(part.span, |p| p.span);
                             let (a, b) = (self.show(so_far), self.show(part.ty));
-                            if !self.c.has_error(so_far) && !self.c.has_error(part.ty) {
+                            let is_known = self.c.has_error(so_far)
+                                || self.c.has_error(part.ty)
+                                || self.is_there_twice(&a, &b);
+                            if !is_known {
+                                let message =
+                                    format!("this is a `{b}`, and the values before it are a `{a}`");
                                 self.report(
-                                Diagnostic::error(
-                                    "type.no_join",
-                                    part.span,
-                                    format!("this is a `{b}`, and the values before it are a `{a}`"),
-                                )
-                                .label(first, format!("a `{a}`"))
-                                .note("if both fit one type, write that type where the value goes"),
-                            );
+                                    Diagnostic::error("type.no_join", part.span, message)
+                                        .label(first, format!("a `{a}`"))
+                                        .note(
+                                            "if both fit one type, write that type where the value goes",
+                                        ),
+                                );
                             }
                             return TypeTable::ERROR;
                         }
