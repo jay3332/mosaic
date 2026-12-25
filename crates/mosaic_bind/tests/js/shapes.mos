@@ -36,7 +36,7 @@ export extern js "shapes" version "1" {
   type MakerFunction = "Function"
 
   func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
-  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+  pure func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
   func js_date(ms: float) -> JsDate = "(ms) => new Date(ms)"
   func js_date_ms(date: JsDate) -> float = "(date) => date.getTime()"
 
