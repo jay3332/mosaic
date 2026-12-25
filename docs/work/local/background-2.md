@@ -17,7 +17,23 @@ Step 1 is joined. Step 2:
 **A wrong proof is corrected.** Before the last version of `mosaic_prove` here, `reaches` could be proved for a component whose work can stop. No version with it was joined.
 
 ## How it was tested
-@@TESTED@@
+On the Mac, on top of the shared branch at `ab4539ea9`. What fails is compared with `Whole` 51796421911, GitHub's run of that commit without this work.
+
+| Tests | Here | On `ab4539ea9` without this work |
+| --- | --- | --- |
+| `mosaic_interp` with `check` | all pass, also `library` with the ten tests about works | passes |
+| `mosaic_check` | @@CHECK@@ | the same cases |
+| `mosaic_syntax`, `mosaic_ir` | @@SYNTAX@@ | |
+| `mosaic_fuzz` | @@FUZZ@@ | passes |
+| `mosaic_tools`, `mosaic_lsp` | @@TOOLS@@ | @@TOOLSGH@@ |
+| `mosaic_prove` with `check` | @@PROVE@@ | `checkout` and `messages` fail there too |
+| `mosaic_js`; of `mosaic_c` only `--lib` and `golden` | @@JS@@ | |
+
+- **Random programs**: 6,000 programs with interfaces, 3,000 of them with works in nearly each. The interpreter, its optimized forms and the program as a window agree about the works. Two mistakes were found that way and corrected: the expected type didn't reach the lambda, and the fuzzer's window ended before the last work arrived.
+- `mosaic_cli` with `--skip without_a_terminal`, at `de9f80a08`: all pass but the tests of the terminal below.
+- `docs/guide/check.py`, `skills/check.py` and `spec/check_grammar.py`: no problems. `spec/diagnostics.py` wrote its table anew.
+- Clippy with `-D warnings`: nothing in lines from here. In `mosaic_c`, `mosaic_prove/tests/layout.rs` and `mosaic_prove/tests/agree.rs` it finds something in lines of others.
+- **Not done**: `quick-interp` wasn't measured before and after, because the Mac was at a load of 40 to 120 all day. The tests of `mosaic_c` that link whole programs didn't run here.
 
 ## Questions
 None of them holds up the work: without an answer I build what is written last in each.
@@ -48,6 +64,11 @@ None of them holds up the work: without an answer I build what is written last i
 6. `TestClock` has the property `work` behind `at`. `mosaic_js/runtime/src/test.js` knows only `at`.
 
 **A gap in the checker.** A work that calls a function of a trait through a type parameter, whose implementation calls a `pure` function of JavaScript, isn't refused.
+
+**What others can correct.**
+
+- **`mosaic run` in the terminal doesn't always show that a program has stopped.** Under load, `running::an_endless_loop_is_stopped` and `running::stops_and_starts_again` wait 60 s for the message: 7 failures in 10 rounds with this work, 6 in 10 without it, at `de9f80a08`. No other test fails. It may be `Shown::frame` in `mosaic_preview/src/shown.rs`: it looks for a stop after the picture is made and takes `is_new` back in the same step, so a stop in a frame, and not in an input, would ask for no further one. That was only read, not tried.
+- Four tests of `terminal/runs.rs` look for `src/main.mos:15:`. In the temporary folder of a Mac the path is so long that it is wrapped, so they fail there. With a short `TMPDIR` they pass, but for the mistake above.
 
 ## To go on
 Nothing here is half done. What comes next in `cores.md` is step 3, and the six things above for `mosaic_js` and `mosaic_c`. When they are there, take the feature `works` out of the exception in `mosaic_fuzz/src/command/mod.rs`, so that both are compared too.
