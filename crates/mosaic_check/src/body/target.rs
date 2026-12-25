@@ -2,6 +2,7 @@
 
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Ty, TyId, TypeTable};
+use mosaic_syntax::ast;
 
 use super::members::Target;
 use super::{Body, Passing, Want};
@@ -131,17 +132,30 @@ impl<'a> Body<'_, 'a> {
                 self.error(span)
             }
             Target::Other(id) => {
-                if self.c.others[id].is_view() {
-                    self.not_a_value(Def::Other(id), span);
-                    return self.error(span);
+                let decl = &self.c.others[id];
+                if let ast::ItemKind::Theme(_) = decl.item.kind {
+                    return self.theme(span);
                 }
-                self.later(span)
+                if decl.is_for_later() {
+                    return self.later(span);
+                }
+                self.not_a_value(Def::Other(id), span);
+                self.error(span)
             }
             Target::NotAValue(def) => {
                 self.not_a_value(def, span);
                 self.error(span)
             }
         }
+    }
+
+    /// The name of a theme, which is a value. Only its type is known yet.
+    fn theme(&mut self, span: Span) -> Expr {
+        let mut value = self.later(span);
+        if let Some(theme) = self.c.lang.theme {
+            value.ty = self.c.opaque(theme, Vec::new());
+        }
+        value
     }
 
     /// A function value with effects goes where only functions without them may go.

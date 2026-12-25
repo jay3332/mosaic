@@ -842,7 +842,15 @@ impl<'a> Body<'_, 'a> {
                 diagnostic =
                     diagnostic.note(format!("its functions are called as `{text}.name(…)`"));
             }
-            Def::Other(id) if self.c.others[id].is_view() && !self.is_constant => {
+            Def::Other(id) if matches!(self.c.others[id].item.kind, ast::ItemKind::Template(_)) => {
+                diagnostic = diagnostic.note(format!(
+                    "`use {text}` among the arguments of a view gives it this look"
+                ));
+            }
+            Def::Other(id)
+                if (self.c.others[id].is_view() || self.c.others[id].is_service())
+                    && !self.is_constant =>
+            {
                 let sig = self.c.view_sig(id);
                 let is_enough = sig.is_some_and(|sig| {
                     sig.sig.params.iter().all(|p| p.has_default)

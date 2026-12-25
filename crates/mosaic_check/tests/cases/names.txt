@@ -281,3 +281,72 @@ struct S { x: int
 >>   fix (certain): remove `mutating`: 4:1 `mutating ` -> ``
 >> function.modifier 6:3 `static`: a `static` function has no `self` that it could change
 >>   fix (likely): remove `static`: 6:3 `static ` -> ``
+
+## a template used as a value
+template Small for Button { set size = 1px }
+func a() -> int = Small
+func b() { var _ = Small() }
+>> name.not_a_value 2:19 `Small`: `Small` is a template, not a value
+>>   note: `use Small` among the arguments of a view gives it this look
+>> call.not_callable 3:20 `Small`: `Small` is a template, so it can't be called
+
+## an app used as a value
+app Notes { name = "Notes" }
+func a() -> int = Notes
+func b() { var _ = Notes() }
+>> name.not_a_value 2:19 `Notes`: `Notes` is an app, not a value
+>> call.not_callable 3:20 `Notes`: `Notes` is an app, so it can't be called
+
+## a gesture used as a value
+gesture Tap { when idle { } }
+func a() -> int = Tap
+func b() { var _ = Tap() }
+>> name.not_a_value 2:19 `Tap`: `Tap` is a gesture, not a value
+>> call.not_callable 3:20 `Tap`: `Tap` is a gesture, so it can't be called
+
+## a layout and a drawing used as values
+layout Rows() { func arrange(children: Children, limits: Limits) -> Size { return Size(width: 0px, height: 0px) } }
+draw Dot() { func paint(canvas: Canvas, size: Size) { } }
+func a() -> View = Rows
+func b() -> View = Dot
+>> name.not_a_value 3:20 `Rows`: `Rows` is a layout, not a value
+>>   fix (likely): make one: 3:24 `` -> `()`
+>> name.not_a_value 4:20 `Dot`: `Dot` is a drawing, not a value
+>>   fix (likely): make one: 4:23 `` -> `()`
+
+## an implementation used as a value
+service lily { func f() -> int }
+service Nook for lily { func f() -> int = 2 }
+service Den for lily {
+  property n: int
+  func f() -> int = n
+}
+func a() { let _ = Nook }
+func b() { let _ = Den }
+>> name.not_a_value 7:20 `Nook`: `Nook` is an implementation of a service, not a value
+>>   fix (likely): make one: 7:24 `` -> `()`
+>> name.not_a_value 8:20 `Den`: `Den` is an implementation of a service, not a value
+>>   note: `Den(…)` makes one
+
+## the name of a theme is a value
+theme Dark { }
+func a(is_dark: bool) -> Theme = Dark
+func b() -> int = Dark
+func c() -> string = "$Dark"
+func d() { var _ = Dark() }
+>> type.mismatch 3:19 `Dark`: this is a `Theme`, and an `int` is expected
+>> type.not_describable 4:24 `Dark`: a `Theme` has no text
+>> call.not_callable 5:20 `Dark`: `Dark` is a theme, so it can't be called
+
+## tests in other code
+component Main { Text("a") }
+func a(n: int) -> int {
+  expect n == wrong
+  return n
+}
+func b(n: int) {
+  let page = render Main() at (n, 2)
+}
+>> test.outside_test 3:3 `expect`: `expect` belongs into a test
+>> name.unknown 3:15 `wrong`: there is no name `wrong` here
+>> test.outside_test 7:14 `render`: `render` belongs into a test

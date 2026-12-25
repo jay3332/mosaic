@@ -185,8 +185,9 @@ impl<'a> Body<'_, 'a> {
                 );
                 false
             }
-            ast::StmtKind::Expect(_) => {
-                self.later(span);
+            ast::StmtKind::Expect(value) => {
+                self.outside_test("expect", span);
+                self.expr(value, Some(TypeTable::ERROR));
                 false
             }
             ast::StmtKind::Go(_) => {

@@ -11,7 +11,7 @@ use super::members::{Object, Target};
 use super::target::known_types;
 use super::{Body, Direct, Want};
 use crate::checker::Mention;
-use crate::decl::{OtherId, ParamSig, Sig, Structural};
+use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
@@ -214,7 +214,11 @@ impl<'a> Body<'_, 'a> {
             };
         }
         self.quietly(given);
-        self.later(given.span)
+        if self.c.others[id].is_for_later() {
+            return self.later(given.span);
+        }
+        self.not_callable(Def::Other(id), given);
+        self.error(given.span)
     }
 
     /// Checks the arguments of something that takes none.

@@ -30,6 +30,7 @@ symbols! {
     clamp = "clamp",
     underscore = "_",
     image = "image",
+    theme = "Theme",
     comparable = "Comparable",
     describable = "Describable",
 }

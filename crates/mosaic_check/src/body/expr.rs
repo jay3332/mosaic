@@ -218,7 +218,15 @@ impl<'a> Body<'_, 'a> {
                 self.block_value(block, want)
             }
             K::Quantifier(q) => self.quantifier(q, span),
-            K::Render(_) => self.later(span),
+            K::Render(render) => {
+                self.outside_test("render", span);
+                self.expr(&render.view, Some(TypeTable::ERROR));
+                let with = render.with.iter().filter_map(|(_, value)| value.as_ref());
+                for value in with.chain(&render.at) {
+                    self.expr(value, Some(TypeTable::ERROR));
+                }
+                self.error(span)
+            }
         }
     }
 
@@ -227,7 +235,17 @@ impl<'a> Body<'_, 'a> {
         self.expr(inner, want)
     }
 
-    /// Something that belongs to components, views, tests or the app. Those who check them replace this.
+    /// `expect` or `render` in code that isn't a test.
+    pub(super) fn outside_test(&mut self, word: &str, span: Span) {
+        let at = Span::new(span.file, span.start, span.start + word.len() as u32);
+        self.report(Diagnostic::error(
+            "test.outside_test",
+            at,
+            format!("`{word}` belongs into a test"),
+        ));
+    }
+
+    /// Something right that isn't checked yet. Whatever is wrong needs a message.
     pub(super) fn later(&mut self, span: Span) -> Expr {
         self.c.partial.insert(self.env.module);
         self.error(span)

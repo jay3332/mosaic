@@ -173,6 +173,12 @@ impl Other<'_> {
         matches!(self.item.kind, ast::ItemKind::Service(_))
     }
 
+    /// Whether nothing checks its uses yet, although there are right ones.
+    pub fn is_for_later(&self) -> bool {
+        use ast::ItemKind as K;
+        matches!(self.item.kind, K::Kernel(_) | K::Extern(_))
+    }
+
     /// Whether a call of it gives a `View`.
     pub fn is_view(&self) -> bool {
         use ast::ItemKind as K;

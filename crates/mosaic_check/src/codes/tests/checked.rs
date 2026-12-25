@@ -55,7 +55,6 @@ const NOT_YET: &[&str] = &[
     "template.property",
     "template.unknown",
     "test.duplicate",
-    "test.outside_test",
     "test.with",
     "theme.contrast",
     "theme.cycle",

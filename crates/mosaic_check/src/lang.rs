@@ -20,6 +20,7 @@ pub(crate) struct Lang {
     pub comparable: Option<TraitId>,
     pub describable: Option<TraitId>,
     pub image: Option<OpaqueDeclId>,
+    pub theme: Option<OpaqueDeclId>,
     pub panic: Option<FuncId>,
     pub print: Option<FuncId>,
     pub encode: Option<FuncId>,
@@ -66,6 +67,9 @@ impl Checker<'_> {
                 }
                 Def::Type(TypeDef::Opaque(id)) if name == sym().image => {
                     lang.image = Some(id);
+                }
+                Def::Type(TypeDef::Opaque(id)) if name == sym().theme => {
+                    lang.theme = Some(id);
                 }
                 Def::Module(id) => {
                     let names = &self.modules[id].names;
