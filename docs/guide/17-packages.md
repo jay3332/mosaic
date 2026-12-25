@@ -81,7 +81,7 @@ A program can have texts and pictures of its own. They lie anywhere beside `src`
 
 - `asset("covers/dune.jpg")` is a picture, as you know from [chapter 2](02-views.md).
 - `asset.text("notes/dune.md")` is the text of a file.
-- `asset.names("notes")` is a sorted list with the names of the files in a folder.
+- `asset.names("notes")` is a sorted list of the files in a folder and in those below it, such as `["dune.md", "old/emma.md"]`.
 
 The texts are read when the program is built. So they are part of it, and nobody has to wait for them or load them from anywhere. A path that is wrong is a mistake that `mosaic check` finds.
 

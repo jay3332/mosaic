@@ -613,7 +613,7 @@ impl<W: Write> Server<W> {
     }
 }
 
-/// A pattern for the changes of a file, or of the files in a folder. It ends like the path does, so there are few others that it fits.
+/// A pattern for the changes of a file, or of all files in a folder. It ends like the path does, so there are few others that it fits.
 fn pattern(seen: &Seen) -> String {
     let parts: Vec<_> = seen.place().iter().rev().take(2).collect();
     let mut pattern = "**".to_owned();
@@ -626,7 +626,7 @@ fn pattern(seen: &Seen) -> String {
         }));
     }
     if seen.is_folder() {
-        pattern.push_str("/*");
+        pattern.push_str("/**");
     }
     pattern
 }

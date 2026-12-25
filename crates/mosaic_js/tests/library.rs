@@ -313,6 +313,7 @@ func joined() -> string = both.join(\", \")
     let package = project.root().expect("the program");
     project.add_asset(package, "texts/odd.txt", ODD);
     project.add_asset(package, "texts/empty.txt", "");
+    project.add_asset(package, "texts/more/last.txt", "");
     check("files", &project);
 }
 

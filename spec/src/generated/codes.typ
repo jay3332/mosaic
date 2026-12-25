@@ -7,7 +7,7 @@
   ("asset.constant", false, [A file that #raw("asset") names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an #raw("asset") for each. The same is true of #raw("asset.text") and #raw("asset.names"), which are read while compiling.]),
   ("asset.kind", false, [The ending of a file says what it is. Pictures end with #raw(".png"), #raw(".jpg"), #raw(".jpeg"), #raw(".webp"), #raw(".gif") or #raw(".svg").]),
   ("asset.missing", false, [The path of an asset starts at the folder with #raw("mosaic.toml"), has #raw("/") between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A picture from the web is #raw("image.url(\"https://…\")").]),
-  ("asset.unreadable", false, [#raw("asset.text") takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is #raw("asset(\"logo.png\")").]),
+  ("asset.unreadable", false, [#raw("asset.text") takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is #raw("asset(\"logo.png\")"). #raw("asset.names") takes a folder in which no link leads to a folder around it.]),
   ("color.accent", false, [Only in the design, in #raw("additions.md"), #raw("language.md"), for something that this text doesn't cover.]),
   ("color.surface", false, []),
   ("color.text_accent", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
