@@ -211,8 +211,8 @@ fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
 
-/// The functions of the module `code` that are left in a finished program that shows this.
-fn left_of_code(shown: &str) -> Vec<String> {
+/// What is left of the module `code` in a finished program that shows this.
+fn left_of_code(shown: &str) -> String {
     let source = format!(
         "export component App {{\n  state name = \"js\"\n  Column {{\n    TextField(label: \"Name\", value: bind name)\n    {shown}\n  }}\n}}\n"
     );
@@ -225,27 +225,28 @@ fn left_of_code(shown: &str) -> Vec<String> {
         ..Default::default()
     };
     let program = opt(program, &options);
-    let of_code = program.funcs.iter().filter(|func| {
+    let of_code = program.funcs.iter_enumerated().filter(|(_, func)| {
         let at = project.sources().locate(func.span);
         at.contains("ui/code.mos")
     });
-    let name = |func: &mosaic_ir::Func| func.name.as_str().rsplit('.').next().map(str::to_owned);
-    of_code.filter_map(name).collect()
+    let of_code: Vec<String> = of_code
+        .map(|(id, _)| mosaic_ir::print::func(&program, id))
+        .collect();
+    of_code.join("\n")
 }
 
-/// The tables for the languages are only in programs that show one, and only that of the one if its name is constant.
+/// The tables for the languages are only in programs that show one, and only that of the one if its name is constant. Each has a word that no other
+/// has. Where they stand is up to the optimizer.
 #[test]
 fn code_brings_only_the_languages_that_it_shows() {
     let none = left_of_code("Code(\"x\", block: true)");
-    assert!(none.is_empty(), "{none:?}");
-    let one = left_of_code("Code(\"x\", block: true, language: \"json\")");
+    assert!(none.is_empty(), "{none}");
+    let one = left_of_code("Code(\"x\", block: true, language: \"python\")");
+    assert!(one.contains("nonlocal"), "{one}");
     let any = left_of_code("Code(\"x\", block: true, language: name)");
-    for table in ["mosaic", "shell", "toml", "yaml", "swift", "html", "sql"] {
-        assert!(!one.iter().any(|name| name == table), "{table} in {one:?}");
-        assert!(
-            any.iter().any(|name| name == table),
-            "no {table} in {any:?}"
-        );
+    for word in ["judge", "esac", "fileprivate", "ilike", "nonlocal"] {
+        assert!(word == "nonlocal" || !one.contains(word), "{word}");
+        assert!(any.contains(word), "no {word}");
     }
 }
 

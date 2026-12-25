@@ -571,8 +571,14 @@ impl<'a> Checker<'a> {
             let id = *tree.paths.get(&(package, Symbol::new(&parts.join("."))))?;
             (self.modules[id].path == parts.join(".")).then_some(id)
         };
+        // What a module has itself, it can only want from somewhere else: `markdown.mos` can import the `markdown` of the library.
+        let mut itself = None;
         if tree.tops.contains(&(package, first)) {
-            return find(package, path);
+            let found = find(package, path);
+            if found != Some(from) {
+                return found;
+            }
+            itself = found;
         }
         let dependencies = &self.project.packages[package].dependencies;
         if let Some((_, on)) = dependencies
@@ -582,19 +588,19 @@ impl<'a> Checker<'a> {
             return find(*on, if path.len() == 1 { path } else { &path[1..] });
         }
         if path.len() > 1 {
-            return None;
+            return itself;
         }
         if first == sym().json {
             return match self.prelude.get(&first)?.def {
                 Def::Module(id) => Some(id),
-                _ => None,
+                _ => itself,
             };
         }
         // A part of the library with common names, such as `markdown`.
         let wanted = Reach::Import(first.as_str());
         let mut modules = self.modules.iter_enumerated();
         let found = modules.find(|(_, m)| m.is_std && reach(&m.path) == wanted);
-        found.map(|(id, _)| id)
+        found.map(|(id, _)| id).or(itself)
     }
 
     fn unknown_module(

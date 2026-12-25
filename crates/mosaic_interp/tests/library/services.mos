@@ -121,24 +121,26 @@ component Tour {
   state seen: List<string> = []
   watch router.path { seen.push("now ${router.path}") }
 
-  Button(
-    on click {
-      router.push("/a")
-      seen.push("still ${router.path} ${router.can_go_back}")
-      router.push("/b")
-      router.replace("/c")
-      router.back(to: "/a")
-      router.push("/d")
-    },
-  ) { "all at once" }
-  Button(
-    on click {
-      router.back()
-      router.back()
-      router.back()
-    },
-  ) { "three back" }
-  Text("${router.history.join(" ")}: ${seen.join(", ")}")
+  Column {
+    Button(
+      on click {
+        router.push("/a")
+        seen.push("still ${router.path} ${router.can_go_back}")
+        router.push("/b")
+        router.replace("/c")
+        router.back(to: "/a")
+        router.push("/d")
+      },
+    ) { "all at once" }
+    Button(
+      on click {
+        router.back()
+        router.back()
+        router.back()
+      },
+    ) { "three back" }
+    Text("${router.history.join(" ")}: ${seen.join(", ")}")
+  }
 }
 
 test "the wishes of a handler come true after it, in their order" {
