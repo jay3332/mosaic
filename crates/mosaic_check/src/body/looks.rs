@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Dim, Ty, TyId};
 
 use super::Body;
-use crate::members::TypeOrName;
+use crate::members::{TypeOrName, Written};
 use crate::text::similar;
 
 /// What belongs in the place of a value.
@@ -172,7 +172,9 @@ impl Body<'_, '_> {
         let found = if has(&name) {
             Some(name)
         } else {
-            let names = self.c.member_names(target, false, &self.env);
+            let names = self
+                .c
+                .member_names(target, false, Written::Dotted, &self.env);
             similar(&name, names.iter().map(|n| n.as_str())).map(str::to_owned)
         };
         Some(Instead {

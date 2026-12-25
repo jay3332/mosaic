@@ -16,7 +16,7 @@ use super::{Body, Want};
 use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::suggest::{Use, foreign};
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
@@ -856,7 +856,7 @@ impl<'a> Body<'_, 'a> {
             name.span,
             format!("`{shown}` has nothing named `.{}`", name.name),
         );
-        let names = self.c.member_names(ty, false, &self.env);
+        let names = self.c.member_names(ty, false, Written::Dotted, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         let text = name.name.as_str();
         let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());

@@ -190,3 +190,29 @@ fn generic_functions_with_several_types() {
     let problems = sound(program);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
+
+/// What a package adds to a type of the library is known in that package and in those that use it. In the packages that it
+/// uses, it changes nothing.
+#[test]
+fn an_extend_changes_nothing_in_the_packages_below() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main");
+    let charts = project.add_package("charts", "charts");
+    project.add_dependency(main, "charts", charts);
+    let has_far = "trait Far { func far(by: int) -> int }\nextend int: Far { func far(by: int) -> int = by }\n";
+    let own = format!("{has_far}const mine = 1.far(2) + 1.near(2)");
+    project.add_file(main, "main.mos", own);
+    let below = "trait Near { func near(by: int) -> int }\nextend int: Near { func near(by: int) -> int = by }\n\
+                 extend int { func far() -> string = \"far\"  func both() -> string = far() + self.far() }\n\
+                 const farther = 1.far(2)\nconst far_text = 1.far()";
+    project.add_file(charts, "charts.mos", below);
+    let found: Vec<String> = check_all(&project)
+        .diagnostics
+        .iter()
+        .map(|d| format!("{}: {}", d.code, d.message))
+        .collect();
+    assert_eq!(
+        found,
+        ["call.arguments: `far` takes no arguments, and is given 1"]
+    );
+}

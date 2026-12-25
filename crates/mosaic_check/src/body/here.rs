@@ -12,7 +12,7 @@ use crate::comps::{Change, EventSig, InstanceKind, Sort, ViewSig};
 use crate::decl::{MemberKind, Needed, Sig};
 use crate::hash::Map;
 use crate::look::{Called, Choice, ChoiceKind, Origin, Parameter, sorted};
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::syms::sym;
 use crate::types::Wanted;
 
@@ -345,9 +345,14 @@ impl<'a> Body<'_, 'a> {
             return Vec::new();
         }
         let env = self.env.clone();
+        let written = match origin {
+            Origin::Instance => Written::Alone,
+            _ => Written::Dotted,
+        };
         let mut out = Vec::new();
-        for name in self.c.member_names(ty, values, &env) {
+        for name in self.c.member_names(ty, values, written, &env) {
             let found = match values {
+                true if written == Written::Alone => self.c.members_alone(ty, name, &env),
                 true => self.c.value_members(ty, name, &env),
                 false => self.c.type_members(of, name, &env),
             };

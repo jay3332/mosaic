@@ -803,7 +803,13 @@ impl<'a> Checker<'a> {
     fn can_meet(&self, a: &Member, b: &Member) -> bool {
         use Visibility as V;
         match (self.extends[a.of].seen, self.extends[b.of].seen) {
-            (V::Everywhere, _) | (_, V::Everywhere) => true,
+            (V::Everywhere, _) | (_, V::Everywhere) | (V::Users(_), V::Users(_)) => true,
+            (V::Users(p), V::Package(q)) | (V::Package(q), V::Users(p)) => {
+                p == q || self.project.depends_on(q, p)
+            }
+            (users @ V::Users(_), V::Module(m)) | (V::Module(m), users @ V::Users(_)) => {
+                self.is_visible(users, m)
+            }
             (V::Package(p), V::Package(q)) => p == q,
             (V::Module(m), V::Module(n)) => m == n,
             (V::Package(p), V::Module(m)) | (V::Module(m), V::Package(p)) => {
