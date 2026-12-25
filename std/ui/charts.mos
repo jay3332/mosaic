@@ -112,15 +112,14 @@ draw SparkPath(values: List<float>, tint: Color) {
     let low = values.min()
     let span = values.max() - low
     // The dot at the end has a radius of 3px.
-    let points = values
-      .enumerated()
-      .map(
-        v => Point(
-          1px
-            + (size.width - 4px) * if values.count > 1 { float(v.0) / float(values.count - 1) } else { 1.0 },
-          3px + (size.height - 6px) * if span > 0.0 { 1.0 - (v.1 - low) / span } else { 0.5 },
-        ),
+    let points = values.enumerated().map(v => {
+      let x =
+        1px + (size.width - 4px) * if values.count > 1 { float(v.0) / float(values.count - 1) } else { 1.0 }
+      return Point(
+        if direction is .right_to_left { size.width - x } else { x },
+        3px + (size.height - 6px) * if span > 0.0 { 1.0 - (v.1 - low) / span } else { 0.5 },
       )
+    })
     canvas.stroke_path(joined(points), Stroke(2px, tint, cap: .round, join: .round))
     canvas.fill_circle(points[points.count - 1], 3px, tint)
   }
@@ -134,11 +133,14 @@ export enum ChartKind {
   case bars
 }
 
-/// Where things are in a chart. Each value stands in the middle of a part of the width, and its name below it.
+/// Where things are in a chart. Each value stands in the middle of a part of the width, and its name below it. The first one stands at the
+/// start: a chart runs as the text around it does.
 struct ChartPlace {
   size: Size
   count: int
   named: bool
+  /// Only for a `draw`, which measures from the left. A `layout` measures from the start.
+  direction: TextDirection = .left_to_right
 
   /// So much is free at both sides, for the dot on the last value.
   const side: px = 4px
@@ -147,7 +149,9 @@ struct ChartPlace {
   computed below: px = if named { 24px } else { 8px }
   computed bottom: px = size.height - below
   computed slot: px = (size.width - ChartPlace.side * 2) / max(count, 1)
-  func x(index: int) -> px = ChartPlace.side + slot * (float(index) + 0.5)
+  func x(index: int) -> px =
+    if direction is .right_to_left { size.width - from_start(index) } else { from_start(index) }
+  func from_start(index: int) -> px = ChartPlace.side + slot * (float(index) + 0.5)
   func y(part: float) -> px = ChartPlace.above + (bottom - ChartPlace.above) * (1.0 - part)
 }
 
@@ -160,7 +164,7 @@ draw ChartPlot(
   marked: int?,
 ) {
   func paint(canvas: Canvas, size: Size) {
-    let place = ChartPlace(size, count: count, named: !names.is_empty)
+    let place = ChartPlace(size, count: count, named: !names.is_empty, direction: direction)
     if let i = marked {
       if kind is .bars {
         canvas.fill_rect(
@@ -214,7 +218,8 @@ draw ChartPlot(
     let zero = place.y(scale.part(0.0))
     for (index, one) in series.enumerated() {
       for (i, v) in one.values.enumerated() {
-        let left = place.x(i) + (width + gap) * index - (width * series.count + gap * (series.count - 1)) / 2
+        let nth = if place.direction is .right_to_left { series.count - 1 - index } else { index }
+        let left = place.x(i) + (width + gap) * nth - (width * series.count + gap * (series.count - 1)) / 2
         let high = place.y(scale.part(v)) - zero
         if v != 0.0 {
           canvas.fill_path(bar(left, zero, width, high), series_color(index))
@@ -277,8 +282,8 @@ draw ChartPlot(
     var free = 0px
     var i = first_of(every)
     while i < widths.count {
-      if place.x(i) - widths[i] / 2 < free { return false }
-      free = place.x(i) + widths[i] / 2 + gap
+      if place.from_start(i) - widths[i] / 2 < free { return false }
+      free = place.from_start(i) + widths[i] / 2 + gap
       i += every
     }
     return free - gap <= place.size.width
@@ -357,9 +362,9 @@ export component Chart {
     radius: radius.xs,
     on blur => marked = none,
     on key(k) {
-      if k.is(.left) {
+      if k.leads_back(direction) {
         marked = max((marked ?? count) - 1, 0)
-      } else if k.is(.right) {
+      } else if k.leads_on(direction) {
         marked = min((marked ?? -1) + 1, count - 1)
       } else if k.is(.home) {
         marked = 0
@@ -546,5 +551,26 @@ export component Donut {
         }
       }
     }
+  }
+}
+
+test "a chart is read in the direction of the window" {
+  let series = [Series("Visitors", [120.0, 180.0, 150.0])]
+  for (direction, onward, back) in [
+    (TextDirection.left_to_right, NamedKey.right, NamedKey.left),
+    (.right_to_left, .left, .right),
+  ] {
+    let view = render Chart(
+      label: "Visitors",
+      names: ["Monday", "Tuesday", "Wednesday"],
+      series: series,
+    ) with { direction }
+    let chart = view.find(.image, "Visitors")
+    chart.focus()
+    view.press(.home)
+    view.press(onward)
+    expect chart.value == "Tuesday: 180"
+    view.press(back)
+    expect chart.value == "Monday: 120"
   }
 }

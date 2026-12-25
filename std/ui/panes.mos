@@ -1545,3 +1545,15 @@ test "a photo that is let go goes on or comes back" {
   expect turn_of(-20px, speed: 500px, width: 300px) == 0
   expect turn_of(150px, speed: 0px, width: 300px) == -1
 }
+
+test "the arrow keys move the line between two parts to where they point" {
+  let view =
+    render SplitPane(first: Text("One"), second: Text("Two"), size: 200px) with { direction: .right_to_left }
+  let line = view.find(.separator)
+  let before = line.value
+  line.focus()
+  view.press(.left)
+  expect line.value != before
+  view.press(.right)
+  expect line.value == before
+}

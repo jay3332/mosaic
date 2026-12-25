@@ -624,9 +624,12 @@ impl<'a, 'p> Web<'a, 'p> {
     fn form_of_text(&self, node: ViewId) -> Form {
         let cuts = |state: &State<'_, 'p>| {
             let overflow = state.case(PropId::Overflow);
-            overflow.is_some_and(|case| case != Overflow::Wrap as u8) || state.flag(PropId::Clip)
+            overflow.is_some_and(|case| case != Overflow::Wrap as u8)
+                || state.flag(PropId::Clip)
+                || state.case(PropId::TextDirection).is_some()
         };
-        if self.group_can(node, &[PropId::Overflow, PropId::Clip], &cuts) {
+        let props = [PropId::Overflow, PropId::Clip, PropId::TextDirection];
+        if self.group_can(node, &props, &cuts) {
             return Form::Cut;
         }
         let has_most = |state: &State<'_, 'p>| state.is_positive(PropId::MaxLines);

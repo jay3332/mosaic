@@ -224,7 +224,7 @@ impl Default for Options {
             look: Look {
                 dark: false,
                 reduced_motion: false,
-                rtl: false,
+                rtl: None,
             },
             shaders: None,
         }
@@ -285,7 +285,7 @@ impl Runtime {
         let (clock_service, test_clock_comp) = Self::find_clock(&program);
         let token = |name: &str| theme::token_named(&program, name);
         let look = options.look;
-        Self {
+        let mut runtime = Self {
             facts: Facts::new(&program),
             code: Compiled::default(),
             plans: Plans::default(),
@@ -318,7 +318,7 @@ impl Runtime {
                 height: 0.0,
                 dark: look.dark,
                 reduced_motion: look.reduced_motion,
-                rtl: look.rtl,
+                rtl: false,
                 fonts: 0,
                 theme: None,
                 changed: 0,
@@ -371,7 +371,9 @@ impl Runtime {
             recorder: None,
             platform,
             program,
-        }
+        };
+        runtime.nowhere.rtl = runtime.is_right_to_left(look);
+        runtime
     }
 
     /// Only for trying library functions.

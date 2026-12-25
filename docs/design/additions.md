@@ -746,7 +746,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 | Size of an `Icon` (L 17) | Without a `size`, it is as high as a line of the text around it: 24px as today, 20px beside a label | An icon in a small button was much too large in nearly every program |
 | Links in a text (15, L 15) | A `Span` with an `href` has `color.text_accent` and a line below it, unless it says something else | |
 | Signs and numbers (L 2) | A text without any letter runs from left to right, wherever it stands: "+12%" and "-10°" stay as they are. `.start` always follows the direction of the layout. `text_direction` says it for a text by hand | HTML does the same with `dir="auto"` |
-| Icons that point sideways (L 2) | `.arrow_back`, `.arrow_forward`, `.chevron_back` and `.chevron_forward` are mirrored where the layout runs from right to left. `.arrow_left` and all others stay as they are. `IconData` says it with `mirrors: true`, also for own icons | Only the program knows whether an arrow means "back" or "left". Its name says it now |
+| Icons that point sideways (L 2) | `.arrow_back`, `.arrow_forward`, `.chevron_back`, `.chevron_forward` and a list of others, such as `.send` and `.undo`, are mirrored where the layout runs from right to left. `mirror: false` turns it off. What has `left` or `right` in its name shows that side everywhere | |
 | Lines (40, 43, 46) | A line can break before a point that begins a word. Spaces count for the natural width unless a line is broken after them. A `Span` whose line isn't higher than that of its `Text` doesn't make the line higher | As in browsers, where that is good |
 | A high `TextInput` (41) | Its line is in the middle | |
 | `null` for a number (10) | `json.decode` gives an error with its place when a `null` or a word stands where a `float` is asked for. `json.encode` still writes `null` for a number that isn't one | The mistake has to show where it is made |
@@ -777,7 +777,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 - `Grid`: `align` takes the nine places; `rows: [.fit, 1fr, .fit]`; `columns: .fill(min: 200px)` stretches a few cards over the whole line where `.fit` leaves room for more; `column_span: .all` (16).
 - `asset.text(path)` and `asset.names(folder)` for files of one's own package, checked when the program is (25). `Image(align:)` (26). `http.get(url, query: ["name": name])` and `url.encode(text)` (24). `notifications.ask()` (27).
 - `Duration`, `px` and `deg` have `floor`, `ceil` and `rounded(to:)` (28). `std/icons/all` for those who show all icons (29).
-- `Text(wrap: .balance)` for titles, and `wrap: .none` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
+- `Text(wrap: .balance)` for titles, and `wrap: .off` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
 - `PointerKind.keyboard` and `.assistive` for clicks that aren't presses (45).
 - A menu entry with `checked` is one that can be checked, for screen readers too (9, L 26).
 - The colors of charts are chosen by a program that also sees them as people with the common kinds of color blindness do, and a test keeps it so (21).

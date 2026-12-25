@@ -101,8 +101,14 @@ impl Library<'_> {
             }
         }
         let found = self.use_of(&self.wanted(topic, page));
-        if found.is_some() || self.part(topic).is_some() {
+        if found.is_some() {
             return found;
+        }
+        if let Some((declaration, part)) = self.part(topic) {
+            // `Border(color.accent, 2px)` never names the field `color`, and still shows it.
+            let is_field = declaration.kind == Kind::Struct && part.kind == PartKind::Field;
+            let whole = Topic::Page(self.pages.iter().position(|one| one.name == page.name)?);
+            return self.use_of(&self.wanted(whole, page)).filter(|_| is_field);
         }
         self.use_of(&self.argument_with(page)?)
     }

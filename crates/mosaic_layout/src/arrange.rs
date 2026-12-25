@@ -246,8 +246,7 @@ impl<I: Copy + Eq> Layout<I> {
                     _ => (child.own_height(), child.wants.gives_height()),
                 };
                 let y = if place == Place::Baseline {
-                    let baseline = child.text_baseline();
-                    line.ascent - baseline.unwrap_or_else(|| self.baseline_of(tree, child.id))
+                    line.ascent - self.baseline_in_line(tree, &child)
                 } else {
                     place.offset(line.height - height)
                 };

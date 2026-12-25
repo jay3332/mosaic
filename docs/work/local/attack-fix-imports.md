@@ -1,5 +1,5 @@
 # A missing import that nobody reported
-Status: ready
+Status: joined
 Updated: 2026-12-25 12:20 UTC
 Paths: `crates/mosaic_check` (`names.rs`, `checker.rs`, `body/attempt.rs`, `body/better.rs`, `body/view/render.rs`) with its cases, and this report
 
