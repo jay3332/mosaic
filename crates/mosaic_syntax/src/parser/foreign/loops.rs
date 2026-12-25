@@ -2,9 +2,13 @@
 
 use mosaic_base::{Diagnostic, FixStatus};
 
+use super::super::expr::{COMPARISON, RANGE};
 use super::super::{Ctx, Parser};
 use crate::ast::{Expr, ExprKind, Ident, Pattern, PatternKind, Stmt, StmtKind};
 use crate::token::TokenKind as T;
+
+/// How strongly names, calls and members hold together, beside [`crate::ast::BinaryOp::precedence`].
+const POSTFIX: u8 = 11;
 
 impl Parser<'_> {
     /// `for (…) {`, at `(`. `None` when the parentheses are a tuple pattern.
@@ -265,6 +269,28 @@ impl Parser<'_> {
         self.bump();
     }
 
+    /// How a value is written beside an operator: in parentheses if what is in it binds less than `least`.
+    fn operand(&self, expr: &Expr, least: u8) -> String {
+        let text = self.slice(expr.span);
+        let strength = match &expr.kind {
+            ExprKind::Binary(op, ..) => op.precedence(),
+            ExprKind::Is(..) => COMPARISON,
+            ExprKind::Range { .. } => RANGE,
+            ExprKind::Unary(..) | ExprKind::Await(_) | ExprKind::Spawn(_) => POSTFIX - 1,
+            ExprKind::Raw(_)
+            | ExprKind::Lambda(_)
+            | ExprKind::If(_)
+            | ExprKind::Match(_)
+            | ExprKind::Quantifier(_)
+            | ExprKind::Render(_) => 0,
+            _ => POSTFIX,
+        };
+        match strength < least {
+            true => format!("({text})"),
+            false => text.into(),
+        }
+    }
+
     /// `range(n)` and `enumerate(xs)` after `in`, from Python.
     pub(in super::super) fn foreign_range(&mut self, iter: Expr) -> Expr {
         let ExprKind::Call(call) = &iter.kind else {
@@ -307,12 +333,12 @@ impl Parser<'_> {
                     _ => (zero, values[0].clone()),
                 };
                 let low_text = if values.len() == 2 {
-                    self.slice(low.span)
+                    self.operand(&low, RANGE + 1)
                 } else {
-                    "0"
+                    "0".into()
                 };
                 (
-                    format!("{low_text}..<{}", self.slice(high.span)),
+                    format!("{low_text}..<{}", self.operand(&high, RANGE + 1)),
                     "a range is written `a..<b`, or `a..b` when it includes `b`",
                     ExprKind::Range {
                         exclusive: true,
@@ -324,7 +350,7 @@ impl Parser<'_> {
             ("enumerate", [list]) => {
                 let list = (*list).clone();
                 (
-                    format!("{}.enumerated()", self.slice(list.span)),
+                    format!("{}.enumerated()", self.operand(&list, POSTFIX)),
                     "items with their positions are `xs.enumerated()`",
                     ExprKind::Call(Box::new(crate::ast::Call {
                         callee: Expr {

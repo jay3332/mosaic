@@ -218,6 +218,13 @@ pub fn closest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
     best.map(|(_, name)| name)
 }
 
+/// Whether one letter too many, too few or a wrong one makes the difference, or two that changed places. Then it is a typing
+/// mistake, and not a word of its own.
+pub fn one_letter_apart(a: &str, b: &str) -> bool {
+    let letters = |text: &str| text.to_lowercase().chars().collect::<Vec<char>>();
+    distance(&letters(a), &letters(b), 1, &mut Default::default()).is_some()
+}
+
 /// Edit distance counting a swap of neighbors as one step, if it is at most `limit`. `rows` is room to work in.
 fn distance(a: &[char], b: &[char], limit: usize, rows: &mut [Vec<usize>; 3]) -> Option<usize> {
     // Every step adds or removes at most one character.
@@ -266,6 +273,20 @@ mod tests {
         // Of two that are as close, the first by the alphabet, in any order.
         assert_eq!(closest("lina", ["lisa", "line"]), Some("line"));
         assert_eq!(closest("lina", ["line", "lisa"]), Some("line"));
+    }
+
+    #[test]
+    fn typing_mistakes() {
+        for (typed, word) in [
+            ("stat", "state"),
+            ("retrun", "return"),
+            ("typo", "type"),
+            ("If", "if"),
+        ] {
+            assert!(one_letter_apart(typed, word), "{typed}");
+        }
+        assert!(!one_letter_apart("constexpr", "context"));
+        assert!(!one_letter_apart("device", "service"));
     }
 
     /// Stopping early must not change what is found.

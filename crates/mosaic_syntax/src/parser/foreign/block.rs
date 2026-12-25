@@ -370,7 +370,23 @@ impl Parser<'_> {
                 || matches!(
                     next.kind,
                     T::Return | T::If | T::For | T::While | T::Let | T::Var | T::Match
-                ))
+                )
+                || next.kind.is_name() && self.nth(2) == T::LParen)
+    }
+
+    /// `if a: { … }`, at the `:`.
+    #[cold]
+    pub(in super::super) fn colon_before_brace(&mut self) {
+        let span = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.colon_block",
+                span,
+                "a body between `{` and `}` has no `:` in front of it",
+            )
+            .fix(FixStatus::Certain, "remove the `:`", span, ""),
+        );
+        self.bump();
     }
 
     /// `:` and indented lines, from Python, where `{ … }` belongs.
@@ -436,7 +452,8 @@ impl Parser<'_> {
         if self.tok.newline_before {
             return !first_on_line && self.indent(self.tok.span.start) > base;
         }
-        first_on_line || self.at(T::Semi) || self.prev.kind == T::Semi
+        // Whatever else is on a line belongs to the same block as its beginning.
+        first_on_line || !self.ctx.colon || self.at(T::Semi) || self.prev.kind == T::Semi
     }
 
     pub(in super::super) fn colon_closes(&mut self, base: usize, one_line: bool) {

@@ -253,6 +253,7 @@ impl Parser<'_> {
 
     /// `(A, B)`, `(A)`, `(A, B) -> R`
     fn paren_type(&mut self, start: u32, is_async: bool) -> Type {
+        let is_empty = self.nth(1) == T::RParen;
         let mut parts = self.list("a type", |p| {
             if p.nth(1) == T::Colon && p.tok.kind.is_word() {
                 p.labeled_type();
@@ -286,7 +287,7 @@ impl Parser<'_> {
             match parts.len() {
                 0 => {
                     let span = self.span_from(start);
-                    if !self.quiet() {
+                    if is_empty && !self.quiet() {
                         self.report(
                             Diagnostic::error(
                                 "syntax.type",

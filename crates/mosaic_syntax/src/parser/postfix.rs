@@ -605,10 +605,28 @@ impl Parser<'_> {
         }
     }
 
-    /// At `->` right after an operand: true for `a->b`, and not for `x -> x + 1`.
-    fn at_pointer_access(&self) -> bool {
+    /// At `->` right after an operand: true for `a->b`, and not for `x -> x + 1` and `(x, y)->x + y`.
+    fn at_pointer_access(&mut self) -> bool {
         let next = self.nth_token(1);
-        next.kind.is_word() && next.span.start == self.tok.span.end
+        next.kind.is_word() && next.span.start == self.tok.span.end && !self.after_params()
+    }
+
+    /// After `(a: int, b: int)`, `(a, b)` and `()`, but not after `f(a, b)`.
+    fn after_params(&mut self) -> bool {
+        let Some(open) = self
+            .pair(self.pos - 1)
+            .filter(|_| self.prev.kind == T::RParen)
+        else {
+            return false;
+        };
+        let kind = |at: usize| self.tokens[at].kind;
+        let is_call = open > 0
+            && (kind(open - 1).is_name()
+                || matches!(
+                    kind(open - 1),
+                    T::RParen | T::RBracket | T::Gt | T::Question
+                ));
+        !is_call && (kind(open + 1) == T::RParen || matches!(kind(open + 2), T::Colon | T::Comma))
     }
 
     /// `a->b`, from C++ and PHP. Leaves the current token at `.`.
