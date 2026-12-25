@@ -493,7 +493,8 @@ final class Tests: XCTestCase {
         waitFor("ClipboardForms", "[Html, Png, Text, Other(\"application/x-own\")]")
         tell("read text")
         waitFor("ClipboardContent", "Text(\"plain\")")
-        XCTAssertFalse(lines().contains { $0.contains("makes png") }, "nobody has asked for the picture yet")
+        // The system wants all of it at once, although nobody has asked for it yet.
+        until("the picture is made") { lines().contains("makes png on another thread") }
         elsewhere {
             let types = UIPasteboard.general.types
             print("a clipboard has \(types)")
@@ -506,7 +507,6 @@ final class Tests: XCTestCase {
             let picture = UIImage(data: paste("public.png") ?? Data())
             XCTAssertEqual(picture?.size, CGSize(width: 64, height: 48))
         }
-        print("a clipboard says: \(lines().last { $0.contains("makes png") } ?? "nothing")")
 
         // What others have copied.
         let picture = UIGraphicsImageRenderer(size: CGSize(width: 30, height: 20)).pngData { context in

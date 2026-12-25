@@ -31,7 +31,7 @@ impl App for Program {
   saved. `show_notification` gives each notification a number, to replace or withdraw it, and to hear that it was clicked, which button, or that it was
   closed. The system asks the user for the permission at the first one. A program that calls neither has nothing of their code in it.
 - **The clipboard** has text (`write_clipboard`, `read_clipboard`), or for programs that want more the same thing in several forms at once:
-  `offer_clipboard` takes text, HTML, a PNG, files, and types of the program's own by their name. What is large can be an `Offer::later`, which is only made when somebody pastes it. `clipboard_forms` says what is there without reading it, and `read_clipboard_as` asks for one form.
+  `offer_clipboard` takes text, HTML, a PNG, files, and types of the program's own by their name. What is large can be an `Offer::later`, which is only made when somebody pastes it (iOS asks for it right after the copy). `clipboard_forms` says what is there without reading it, and `read_clipboard_as` asks for one form.
 - **Waiting costs nothing**: a window without events doesn't wake the processor. The tests count that.
 
 Features: `accessibility` (on), `x11` and `wayland` (on; Linux needs at least one), `gpu` (off).
