@@ -214,6 +214,30 @@ fn only_the_nearest_scroll_makes_a_view_stick() {
     );
 }
 
+#[test]
+fn what_sticks_moves_what_sticks_in_it() {
+    let mut arena = scroll(Axis::Vertical);
+    let outer = arena.add(Some(0), NodeKind::Column, LayoutStyle::default());
+    block(&mut arena, outer, 50.0, 10.0);
+    let inner = block(&mut arena, outer, 50.0, 10.0);
+    block(&mut arena, outer, 50.0, 20.0);
+    block(&mut arena, 0, 50.0, 300.0);
+    arena.style_mut(outer).sticky = Sticky::Top;
+    arena.style_mut(inner).sticky = Sticky::Top;
+    arena.layout(0, WINDOW, false);
+    let shift = |id: u32, y: f32| sticky_shift(&arena, id, Point::new(0.0, y), false);
+    // There is 1 px of padding above the outer one, and the inner one is 10 px further down in it.
+    for y in [0.0, 1.0, 6.0, 16.0, 200.0] {
+        assert_eq!(shift(outer, y), Point::new(0.0, (y - 1.0).max(0.0)));
+        // It is in sight already where the outer one has taken it.
+        assert_eq!(shift(inner, y), Point::default());
+    }
+    // At the end of the content the outer one stops, and the inner one goes on to its own end.
+    let end = 1.0 + 40.0 + 300.0;
+    assert_eq!(shift(outer, end - 10.0), Point::new(0.0, 300.0));
+    assert_eq!(shift(inner, end - 10.0), Point::new(0.0, 20.0));
+}
+
 fn place(anchor: Anchor, size: [f32; 2], parent: [f32; 4], gap: f32, rtl: bool) -> Placement {
     place_layer(
         anchor,

@@ -100,6 +100,10 @@ impl Scene {
             if !self.nodes[ix].has(Flags::SCROLL_CHECK.and(Flags::ATTACHED)) {
                 continue;
             }
+            // It has no size until it is there again, and keeps its place.
+            if self.is_left_out(ix) {
+                continue;
+            }
             self.nodes[ix].clear(Flags::SCROLL_CHECK);
             let (viewport, content) = self.scroll_sizes(ix);
             let (axis, rtl) = (self.nodes[ix].layout.axis, self.rtl);
@@ -121,6 +125,21 @@ impl Scene {
                 scroll.at_end = true;
             }
         }
+    }
+
+    /// Whether a `layout` hides a node, or something around it, by not placing it.
+    fn is_left_out(&self, ix: u32) -> bool {
+        let mut at = Some(ix);
+        while let Some(ix) = at {
+            if self.nodes[ix].is_layer() {
+                return false;
+            }
+            if self.nodes[ix].cache.is_hidden() {
+                return true;
+            }
+            at = self.nodes.parent(ix);
+        }
+        false
     }
 
     /// The size of the part of a scroll that is visible and of everything inside, as layout has just made them.
@@ -156,8 +175,11 @@ impl Scene {
         };
         let to = scroll.clamped(to, rtl);
         let end = scroll.end(axis, rtl);
-        let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
-        let at_end = near(to.x, end.x) && near(to.y, end.y);
+        let left = match axis {
+            Axis::Horizontal => end.x - to.x,
+            Axis::Vertical | Axis::Both => end.y - to.y,
+        };
+        let at_end = left.abs() <= 1.0;
         let (changed, pull) = (scroll.offset != to, scroll.pull);
         scroll.at_end = at_end;
         self.move_content(ix, to, pull);

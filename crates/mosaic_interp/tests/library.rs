@@ -418,6 +418,11 @@ fn what_goes_by_its_own_size() {
 }
 
 #[test]
+fn where_scrolls_are() {
+    check("scrolls.mos", include_str!("library/scrolls.mos"), "");
+}
+
+#[test]
 fn components_in_the_background() {
     check("background.mos", include_str!("library/background.mos"), "");
 }

@@ -391,12 +391,13 @@ A `Scroll` lays its children out like a `Row` or a `Column` with unlimited space
 - *Both*: like vertical. But a child whose $X$ is neither a length nor a percentage is at least $N(c)$ wide, unless its `min_width` is set.
 
 *What can be scrolled.* The size of the content goes from the edges of the children at the start and the top to those farthest from them, with the scroll's padding around. It is at least the scroll's own box without the border. Across its axis, a scroll that has only one has content of exactly that size, whatever sticks out. The visible part has the size of the box without the border.
-The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. When it becomes larger, the position stays, with one exception: with `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards.
+The position along an axis goes from 0 to the size of the content less the visible part. When the content becomes smaller, the position is limited again. When it becomes larger, the position stays, with one exception: with `stick_to_end`, a scroll that was within 1px of the end is at the end afterwards. With `.both` that is the end at the bottom, however far the scroll is sideways.
+A scroll that a `layout` leaves out keeps its position, and it is limited when the scroll is placed again.
 
 Content outside the visible part isn't painted and can't be hit.
 
 *Sticky views.* A view with `sticky` is moved to stay in sight while the nearest `Scroll` around it is scrolled. The move is made when painting and hitting, and changes no box.
-Let the view reach from $a$ to $b$ along the axis, the content box of its parent from $p$ to $q$, and the visible part from $u$ to $v$, all in the coordinates of the content.
+Let the view reach from $a$ to $b$ along the axis, the content box of its parent from $p$ to $q$, and the visible part from $u$ to $v$, all in the coordinates of the content. If views around it have `sticky` too, all of these are where those have been moved to.
 
 - `.top` and `.start`: the view moves forward by $max(0, min(u - a, q - b))$.
 - `.bottom` and `.end`: it moves back by $max(0, min(b - v, a - p))$.

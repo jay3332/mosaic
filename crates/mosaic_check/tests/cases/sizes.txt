@@ -66,6 +66,9 @@ component Outer { Wide(fill: true) }
 component Wide {
   Box(width: .fill, height: 100px) { Frame { Box(width: self.width / 2, height: 20px) } }
 }
+>> layout.cyclic 17:35 `self.width`: `self.width` is only known if the width of `Inner` doesn't depend on what it shows
+>>   17:3 `Box`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 17:20 `` -> `, width: .fill`
 
 ## the same for one of two views at the root
 component Either {
@@ -87,6 +90,30 @@ component Deeper { Column(width: .hug) { Row { "CPU"; if true { Outer(min_width:
 component Many { Row(width: .hug) { for i in 1..3 key i { Flip() } } }
 component InLayer { Box(size: 10px) { Layer(anchor: .below) { Scroll { Column(pad: space.sm) { Flip() } } } } }
 component Upright { Column(height: .hug) { "a"; Tall() } }
+>> layout.cyclic 6:44 `Flip`: nothing gives `Flip` a width here
+>>   6:36 `.hug`: this is only as wide as what is in it
+>>   2:40 `self.width`: it uses `self.width` here, so it is as wide as there is space
+>>   fix (likely): let the parent decide the width: 6:36 `.hug` -> `.fill`
+>> layout.cyclic 7:77 `Flip`: nothing gives `Flip` a width here
+>>   7:30 `.hug`: this is only as wide as what is in it
+>>   2:40 `self.width`: it uses `self.width` here, so it is as wide as there is space
+>>   fix (likely): let the parent decide the width: 7:30 `.hug` -> `.fill`
+>> layout.cyclic 8:65 `Outer`: nothing gives `Outer` a width here
+>>   8:34 `.hug`: this is only as wide as what is in it
+>>   2:40 `self.width`: it uses `self.width` here, so it is as wide as there is space
+>>   fix (likely): let the parent decide the width: 8:34 `.hug` -> `.fill`
+>> layout.cyclic 9:59 `Flip`: nothing gives `Flip` a width here
+>>   9:29 `.hug`: this is only as wide as what is in it
+>>   2:40 `self.width`: it uses `self.width` here, so it is as wide as there is space
+>>   fix (likely): let the parent decide the width: 9:29 `.hug` -> `.fill`
+>> layout.cyclic 10:96 `Flip`: nothing gives `Flip` a width here
+>>   10:39 `Layer`: this is only as wide as what is in it
+>>   2:40 `self.width`: it uses `self.width` here, so it is as wide as there is space
+>>   note: give the `Layer` a `width`
+>> layout.cyclic 11:49 `Tall`: nothing gives `Tall` a height here
+>>   11:36 `.hug`: this is only as high as what is in it
+>>   4:64 `self.height`: it uses `self.height` here, so it is as high as there is space
+>>   fix (likely): let the parent decide the height: 11:36 `.hug` -> `.fill`
 
 ## something else gives it one
 component Flip {
@@ -130,6 +157,28 @@ component InCall { Themed(theme: if self.width > 100px { Tight } else { Loose })
 func half(w: px) -> px? = if w > 100px { w / 2 } else { none }
 component Pattern { if let w = half(self.width) { Column(width: w) { "a" } } else { Column(width: .fill) { "b" } } }
 component Other { Column(width: self.height * 2, height: if self.width > 100px { 20px } else { 100px }) { "a" } }
+>> layout.cyclic 2:37 `self.width`: `self.width` is only known if the width of `Property` doesn't depend on what it shows
+>>   2:34 `if self.width > 100px { 50px } else { 200px }`: this decides the width, and needs `self.width` itself
+>>   1:52 `wide`: the width comes from it here
+>> layout.cyclic 4:37 `self.width`: `self.width` is only known if the width of `Default` doesn't depend on what it shows
+>>   4:37 `self.width / 4`: this decides the width, and needs `self.width` itself
+>>   3:88 `wide`: the width comes from it here
+>> layout.cyclic 8:36 `self.width`: `self.width` is only known if the width of `Context` doesn't depend on what it shows
+>>   8:36 `self.width / 2`: this decides the width, and needs `self.width` itself
+>>   7:65 `side`: the width comes from it here
+>> layout.cyclic 13:53 `self.width`: `self.width` is only known if the width of `Theme` doesn't depend on what it shows
+>>   13:50 `if self.width > 100px { Tight } else { Loose }`: this decides the width, and needs `self.width` itself
+>>   13:39 `lg`: the width comes from it here
+>> layout.cyclic 15:37 `self.width`: `self.width` is only known if the width of `InCall` doesn't depend on what it shows
+>>   15:34 `if self.width > 100px { Tight } else { Loose }`: this decides the width, and needs `self.width` itself
+>>   14:34 `padded()`: the width comes from it here
+>> layout.cyclic 18:37 `self.width`: `self.width` is only known if the width of `Pattern` doesn't depend on what it shows
+>>   18:28 `w = half(self.width)`: this decides the width, and needs `self.width` itself
+>>   18:65 `w`: the width comes from it here
+>> layout.cyclic 19:33 `self.height`: `self.height` is only known if the height of `Other` doesn't depend on what it shows
+>>   19:58 `if self.width > 100px { 20px } else { 100px }`: this decides the height, and needs `self.height` itself
+>> layout.cyclic 19:61 `self.width`: `self.width` is only known if the width of `Other` doesn't depend on what it shows
+>>   19:33 `self.height * 2`: this decides the width, and needs `self.width` itself
 
 ## the size decides something else on the way
 component Inner { property wide: px; Column(width: wide, pad: space.sm) { "a" } }
@@ -164,6 +213,21 @@ component States { if self.width > 100px { Folds() } else { Folds() } }
 component Alike { if self.width > 100px { Same("a") } else { Wide() } }
 component Outside { if self.width > 100px { Small(width: .fill) } else { Wide() } }
 component Equal { if self.width > 100px { Sized(wide: 10px) } else { Sized(wide: 10px) } }
+>> layout.cyclic 8:22 `self.width`: this decides which view `Calls` shows, and they don't all have the same width
+>>   8:19 `if`: the choice is made here
+>>   note: give all of them the same `width`, or put the `if` into a `Column`
+>> layout.cyclic 9:27 `self.width`: this decides which view `Matches` shows, and they don't all have the same width
+>>   9:21 `match`: the choice is made here
+>>   note: give all of them the same `width`, or put the `if` into a `Column`
+>> layout.cyclic 10:39 `self.width`: this decides which view `Through` shows, and they don't all have the same width
+>>   6:46 `if`: the choice is made here
+>>   note: give all of them the same `width`, or put the `if` into a `Column`
+>> layout.cyclic 11:26 `self.width`: this decides which view `Arguments` shows, and they don't all have the same width
+>>   11:23 `if`: the choice is made here
+>>   note: give all of them the same `width`, or put the `if` into a `Column`
+>> layout.cyclic 12:23 `self.width`: this decides which view `States` shows, and they don't all have the same width
+>>   12:20 `if`: the choice is made here
+>>   note: give all of them the same `width`, or put the `if` into a `Column`
 
 ## the same rule in all views that the size chooses between
 component Rules {
@@ -182,6 +246,9 @@ component Others {
     Box(width: .fill, when !half { set width = 50% }) { "narrow" }
   }
 }
+>> layout.cyclic 11:6 `self.width`: this decides which view `Others` shows, and they don't all have the same width
+>>   11:3 `if`: the choice is made here
+>>   note: give all of them the same `width`, or put the `if` into a `Column`
 
 ## a call takes the given width away
 component Panel { Box(fill: true) { Box(width: self.width / 2, height: 10px) } }
@@ -199,6 +266,24 @@ component Calls {
     Both(small: true, height: 100px)
   }
 }
+>> layout.cyclic 2:51 `Panel(fill: false)`: the width of `Panel` can't depend on what it shows
+>>   1:48 `self.width`: it uses `self.width` here
+>>   fix (likely): let the parent decide the width: 2:68 `` -> `, width: .fill`
+>> layout.cyclic 6:5 `Panel(fill: false)`: the width of `Panel` can't depend on what it shows
+>>   1:48 `self.width`: it uses `self.width` here
+>>   fix (likely): let the parent decide the width: 6:22 `` -> `, width: .fill`
+>> layout.cyclic 7:5 `Panel(fill: 0fr)`: the width of `Panel` can't depend on what it shows
+>>   1:48 `self.width`: it uses `self.width` here
+>>   fix (likely): let the parent decide the width: 7:20 `` -> `, width: .fill`
+>> layout.cyclic 8:5 `Panel(fill: grows)`: the width of `Panel` can't depend on what it shows
+>>   1:48 `self.width`: it uses `self.width` here
+>>   fix (likely): let the parent decide the width: 8:22 `` -> `, width: .fill`
+>> layout.cyclic 9:5 `Panel(when grows { set fill = false })`: the width of `Panel` can't depend on what it shows
+>>   1:48 `self.width`: it uses `self.width` here
+>>   fix (likely): let the parent decide the width: 9:42 `` -> `, width: .fill`
+>> layout.cyclic 10:18 `.hug`: the width of `Panel` can't depend on what it shows
+>>   1:48 `self.width`: it uses `self.width` here
+>>   fix (likely): let the parent decide the width: 10:18 `.hug` -> `.fill`
 
 ## a weight that is chosen
 component Weighs { property big: bool; Column(fill: if big { 1fr } else { 2fr }) { Box(width: self.width / 2) } }
@@ -207,6 +292,15 @@ component Grows { property grows: bool; Column(width: 100px, fill: grows) { Box(
 component Not { property grows: bool; Column(fill: grows) { Box(width: self.width / 2) } }
 component Ratio { Box(height: 100px, aspect: 2.0) { Box(width: self.width / 2, height: 10px) } }
 component Columns { Grid(columns: 2) { Box(width: self.width / 4, height: 10px); "b" } }
+>> layout.cyclic 4:72 `self.width`: `self.width` is only known if the width of `Not` doesn't depend on what it shows
+>>   4:39 `Column`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 4:57 `` -> `, width: .fill`
+>> layout.cyclic 5:64 `self.width`: `self.width` is only known if the width of `Ratio` doesn't depend on what it shows
+>>   5:19 `Box`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 5:49 `` -> `, width: .fill`
+>> layout.cyclic 6:51 `self.width`: `self.width` is only known if the width of `Columns` doesn't depend on what it shows
+>>   6:21 `Grid`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 6:36 `` -> `, width: .fill`
 
 ## many alternatives in each other
 component C0 { property x: bool; if x { C1(x: !x) } else { C1(x: x) } }

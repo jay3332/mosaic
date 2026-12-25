@@ -1245,16 +1245,14 @@ fn has_more(arena: &Arena, id: u32) -> bool {
     })
 }
 
-/// Makes some views inside scrolls stick, but none inside another one that does.
+/// Makes some views inside scrolls stick, also inside of others that do.
 fn add_sticky(arena: &mut Arena, rng: &mut Rng) {
-    // Whether a view is in a scroll, and whether it sticks or something around it does.
-    let mut known: Vec<(bool, bool)> = Vec::new();
+    let mut in_scroll: Vec<bool> = Vec::new();
     for id in 0..arena.nodes.len() {
         let parent = arena.nodes[id].parent.map(|p| p as usize);
         let inside =
-            parent.is_some_and(|p| known[p].0 || arena.nodes[p].kind == Some(NodeKind::Scroll));
-        let mut sticks = parent.is_some_and(|p| known[p].1);
-        if inside && !sticks && rng.chance(30) {
+            parent.is_some_and(|p| in_scroll[p] || arena.nodes[p].kind == Some(NodeKind::Scroll));
+        if inside && rng.chance(30) {
             arena.nodes[id].style.sticky = rng.pick(&[
                 Sticky::Top,
                 Sticky::Top,
@@ -1262,9 +1260,8 @@ fn add_sticky(arena: &mut Arena, rng: &mut Rng) {
                 Sticky::Start,
                 Sticky::End,
             ]);
-            sticks = true;
         }
-        known.push((inside, sticks));
+        in_scroll.push(inside);
     }
 }
 
