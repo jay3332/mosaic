@@ -135,6 +135,7 @@ impl Runtime {
         self.ready_outside.clear();
         self.timers.clear();
         self.known.clear();
+        self.drop_works();
         self.frame_waiters.clear();
     }
 

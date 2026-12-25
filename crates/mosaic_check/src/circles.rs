@@ -105,7 +105,10 @@ fn steps_of(program: &Program, (func, local): Node) -> Vec<Step> {
         return found;
     }
     each_expr(body, &mut |e| {
-        let (ExprKind::Call(to, _, values) | ExprKind::Closure(to, values)) = &e.kind else {
+        let (ExprKind::Call(to, _, values)
+        | ExprKind::Closure(to, values)
+        | ExprKind::Background(to, values)) = &e.kind
+        else {
             return;
         };
         for (i, value) in values.iter().enumerate() {

@@ -3,14 +3,14 @@
 use std::rc::Rc;
 
 use mosaic_base::Span;
-use mosaic_ir::FuncId;
+use mosaic_ir::{FuncId, OUTDATED_FOR};
 
 use super::Runtime;
-use super::time::Timer;
+use super::time::{Timer, Wakes};
 use super::turns::Begun;
 use crate::code::Chunk;
 use crate::context::{Cx, Outside};
-use crate::instance::Scope;
+use crate::instance::{Flags, Outdated, Scope};
 use crate::intrinsics::Wait;
 use crate::platform::{Answer, OperationId};
 use crate::stack::Saved;
@@ -89,7 +89,7 @@ impl Runtime {
         task.value.replace(value.clone());
         self.leave_owner(task);
         if let (Told::Load(at), Some(owner)) = (task.told.get(), &task.owner) {
-            self.load_ended(&owner.clone(), at as usize, value);
+            self.load_ended(&owner.clone(), at as usize, value)?;
         }
         for waiting in task.awaiters.take() {
             waiting.left.set(waiting.left.get().saturating_sub(1));
@@ -197,8 +197,7 @@ impl Runtime {
                     due,
                     number,
                     clock,
-                    task: task.clone(),
-                    gives: Value::Void,
+                    wakes: Wakes::Task(task.clone(), Value::Void),
                 });
                 Pending::Timer(number)
             }
@@ -212,8 +211,7 @@ impl Runtime {
                         due,
                         number,
                         clock: Some(clock),
-                        task: task.clone(),
-                        gives,
+                        wakes: Wakes::Task(task.clone(), gives),
                     });
                     Pending::Timer(number)
                 }
@@ -237,6 +235,7 @@ impl Runtime {
     fn drop_pending(&mut self, pending: &Pending) {
         match pending {
             Pending::Timer(number) => self.timers.remove(*number),
+            Pending::Work(number) => self.drop_work(*number),
             Pending::Known(number) => self.known.retain(|(other, ..)| other != number),
             Pending::Frame { .. } => self
                 .frame_waiters
@@ -347,7 +346,9 @@ impl Runtime {
     pub(super) fn look_at_loads(&mut self, scope: &Rc<Scope>) -> Result<bool, Trap> {
         let mut started = false;
         for at in 0..scope.plan.loads.len() {
-            if self.load_is_due(scope, at)? {
+            if !self.load_is_due(scope, at)? {
+                self.load_is_current(scope, at);
+            } else if !self.load_may_go_on(scope, at)? {
                 self.begun = Some(Begun {
                     what: "this `async computed` starts again and again, because what it leads to changes what it uses",
                     at: scope.plan.loads[at].span,
@@ -380,10 +381,65 @@ impl Runtime {
         Ok(false)
     }
 
+    /// Whether the run of an `async computed` may go on though it is out of date. If it only computes, it may for a while: otherwise a value
+    /// that changes all the time would never have a result.
+    fn load_may_go_on(&mut self, scope: &Rc<Scope>, at: usize) -> Result<bool, Trap> {
+        let outdated = match scope.inst().loads.borrow().get(at) {
+            Some(load) if scope.plan.loads[at].only_computes => {
+                if load.asked || load.run.is_none() {
+                    return Ok(false);
+                }
+                load.outdated
+            }
+            _ => return Ok(false),
+        };
+        match outdated {
+            Outdated::Since(_) => return Ok(true),
+            Outdated::TooLong => return Ok(false),
+            Outdated::No => {}
+        }
+        let clock = self.clock_around(Some(scope))?;
+        let number = self.numbers;
+        self.numbers += 1;
+        self.timers.insert(Timer {
+            due: self.time_of(clock.as_ref()) + OUTDATED_FOR,
+            number,
+            clock,
+            wakes: Wakes::Load(Rc::downgrade(scope), at),
+        });
+        if let Some(load) = scope.inst().loads.borrow_mut().get_mut(at) {
+            load.outdated = Outdated::Since(number);
+        }
+        Ok(true)
+    }
+
+    /// The run of an `async computed` isn't out of date, or there is none any more.
+    fn load_is_current(&mut self, scope: &Rc<Scope>, at: usize) {
+        let mut loads = scope.inst().loads.borrow_mut();
+        let old = loads
+            .get_mut(at)
+            .map(|load| std::mem::take(&mut load.outdated));
+        if let Some(Outdated::Since(number)) = old {
+            self.timers.remove(number);
+        }
+    }
+
+    /// The run of an `async computed` has been out of date for as long as it may.
+    pub(super) fn load_is_late(&mut self, scope: &Rc<Scope>, at: usize) {
+        if scope.gone.get() {
+            return;
+        }
+        if let Some(load) = scope.inst().loads.borrow_mut().get_mut(at) {
+            load.outdated = Outdated::TooLong;
+        }
+        scope.flag(Flags::LOADS);
+    }
+
     /// Starts an `async computed`, in place of the run before.
     pub(super) fn start_load(&mut self, scope: &Rc<Scope>, at: usize) -> Result<(), Trap> {
         let plan = scope.plan.clone();
         let load = &plan.loads[at];
+        self.load_is_current(scope, at);
         let run = {
             let mut loads = scope.inst().loads.borrow_mut();
             loads[at].asked = false;
@@ -411,7 +467,7 @@ impl Runtime {
         };
         if task.is_done() {
             let value = task.value.borrow().clone();
-            self.load_ended(scope, at, value);
+            self.load_ended(scope, at, value)?;
         } else {
             task.told.set(Told::Load(at as u32));
             scope.inst().loads.borrow_mut()[at].run = Some(task);
@@ -419,9 +475,11 @@ impl Runtime {
         Ok(())
     }
 
-    fn load_ended(&mut self, scope: &Rc<Scope>, at: usize, value: Value) {
+    fn load_ended(&mut self, scope: &Rc<Scope>, at: usize, value: Value) -> Result<(), Trap> {
         let plan = scope.plan.clone();
         let load = &plan.loads[at];
+        self.load_is_current(scope, at);
+        let is_outdated = load.only_computes && self.load_is_due(scope, at)?;
         if let Some(state) = scope.inst().loads.borrow_mut().get_mut(at) {
             state.run = None;
         }
@@ -436,6 +494,14 @@ impl Runtime {
             }
             value => Ok(value),
         };
+        if is_outdated {
+            // It is still loading, for what its inputs are now.
+            if let (Ok(value), Some(last)) = (ready, load.last) {
+                self.now.write(scope, last, Value::some(value));
+            }
+            scope.flag(Flags::LOADS);
+            return Ok(());
+        }
         match ready {
             Ok(value) => {
                 self.now
@@ -446,5 +512,6 @@ impl Runtime {
             }
             Err(error) => self.now.write(scope, load.cell, Value::case(1, [error])),
         }
+        Ok(())
     }
 }

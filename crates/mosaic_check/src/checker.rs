@@ -216,6 +216,10 @@ pub(crate) struct Checker<'a> {
     pub pending_stale: Vec<crate::kept::PendingStale>,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// Calls of `in_background`.
+    pub works: Vec<crate::background::Work>,
+    /// The functions after `await` and `spawn` in works. The word before them is reported.
+    pub waited_in_works: Vec<Span>,
     /// What each function does, found after all code was checked.
     pub does: Vec<crate::effects::Does>,
     /// Values whose fit is decided by evaluating them, when all functions are there.
@@ -341,6 +345,8 @@ impl<'a> Checker<'a> {
             pending_unused: Vec::new(),
             pending_stale: Vec::new(),
             passed: Vec::new(),
+            works: Vec::new(),
+            waited_in_works: Vec::new(),
             does: Vec::new(),
             pending_proofs: Vec::new(),
             unclear_with: Set::default(),
@@ -387,6 +393,7 @@ impl<'a> Checker<'a> {
             self.finish_specs();
             self.kernels_in_themselves();
             self.effects();
+            self.background();
             self.endless_copies();
             self.type_circles();
             self.constants();

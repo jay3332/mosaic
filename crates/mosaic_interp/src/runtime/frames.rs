@@ -85,6 +85,10 @@ impl Runtime {
             }
         }
         self.fire_timers(None);
+        self.go_on_with_known();
+        if self.sliced_at < self.time {
+            self.slice_works();
+        }
         self.make_frame(window, self.time)
     }
 

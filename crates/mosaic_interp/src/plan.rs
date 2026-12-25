@@ -167,6 +167,8 @@ pub(crate) struct LoadPlan {
     /// The call gives a `Result`.
     pub fallible: bool,
     pub inputs: Vec<CellId>,
+    /// A run may go on for a while though its inputs have changed.
+    pub only_computes: bool,
     pub waits: bool,
     pub id: CellId,
     pub span: mosaic_base::Span,
@@ -256,6 +258,7 @@ impl CompPlan {
                         ))),
                         fallible: *fallible,
                         inputs: text.inputs,
+                        only_computes: text.only_computes,
                         waits: call.needs_size,
                         id,
                         span: call.expr.span,

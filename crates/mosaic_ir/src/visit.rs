@@ -153,7 +153,7 @@ macro_rules! visitor {
                 match &$($m)? e.kind {
                     ExprKind::Const(_) | ExprKind::None | ExprKind::SpecSelf | ExprKind::Error => {}
                     ExprKind::Local(id) => v.local(id),
-                    ExprKind::Cell(id) | ExprKind::Reload(id) => v.cell(id),
+                    ExprKind::Cell(id) | ExprKind::Reload(id) | ExprKind::Known(id) => v.cell(id),
                     ExprKind::Global(id) => v.global_id(id),
                     ExprKind::Token(id) => v.token_id(id),
                     ExprKind::Unary(_, a)
@@ -209,7 +209,7 @@ macro_rules! visitor {
                         for value in values { v.expr(value) }
                     }
                     ExprKind::ServiceCell(id, _) => v.service_id(id),
-                    ExprKind::Closure(id, captures) => {
+                    ExprKind::Closure(id, captures) | ExprKind::Background(id, captures) => {
                         v.func_id(id, None);
                         for value in captures { v.expr(value) }
                     }

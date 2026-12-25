@@ -353,6 +353,96 @@ fn services() {
     );
 }
 
+const BACKGROUND: &str = "got 13, now 310
+started
+a works
+a gave 27
+b works
+b gave 6
+42
+6 27 6 27
+not yet
+works for 10
+10 gave 27";
+
+#[test]
+fn background() {
+    let source = include_str!("library/background.mos");
+    check("background.mos", source, BACKGROUND);
+}
+
+/// A window keeps its pictures while a work runs that takes longer than one of them.
+#[test]
+fn a_long_work_leaves_time_for_pictures() {
+    let source = r#"
+app Long { window Main() { Page() } }
+component Page {
+  state sum = 0
+  mount {
+    sum = await in_background(() => {
+      print("begins")
+      return count_to(10000000)
+    })
+    print("$sum")
+  }
+  Text("$sum")
+}
+func count_to(most: int) -> int {
+  var sum = 0
+  for i in 1..most { sum += i % 7 }
+  return sum
+}
+"#;
+    let program = compile(&Project::single("app.mos", source), &MonoOptions::app());
+    let platform = Box::new(Memory::default());
+    let mut runtime = Runtime::new(Rc::new(program), platform, Options::default());
+    runtime.start(None, 0.0);
+    let mut pictures = 0;
+    while pictures == 0 || runtime.wake_at().is_some() {
+        pictures += 1;
+        assert!(all_printed(&mut runtime).is_empty(), "it hasn't arrived");
+        assert!(pictures < 100_000, "it goes on");
+        runtime.frame(0, f64::from(pictures) * 16.0);
+        assert_eq!(runtime.stopped(), None);
+    }
+    assert!(pictures > 3, "{pictures}");
+    assert_eq!(all_printed(&mut runtime), "begins\n29999997");
+}
+
+/// What a work has printed comes with its value, and so does its stop.
+#[test]
+fn a_work_that_stops() {
+    let source = r#"
+component Page {
+  async func start() {
+    let work = spawn in_background(() => fail(1))
+    print("started")
+    print("${await work}")
+  }
+  Button("start", on click => start())
+}
+func fail(n: int) -> int {
+  print("works")
+  if n > 0 { panic("too much") }
+  return n
+}
+test "it stops" {
+  let view = render Page()
+  view.find(.button, "start").click()
+}
+"#;
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = compile(&Project::single("app.mos", source), &options);
+    for (level, mut runtime) in runtimes(&program) {
+        let trap = runtime.run_test(0).expect_err("it stops");
+        assert_eq!(trap.code().name(), "program.panic", "{level:?}");
+        assert_eq!(all_printed(&mut runtime), "started\nworks", "{level:?}");
+    }
+}
+
 #[test]
 fn seams() {
     check(

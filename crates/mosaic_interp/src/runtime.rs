@@ -26,6 +26,7 @@ mod trace;
 mod turns;
 mod update;
 mod windows;
+mod works;
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -161,6 +162,20 @@ pub struct Runtime {
     known: VecDeque<(u64, Rc<Task>, Value)>,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, Rc<Task>>,
+
+    // Works in the background
+    /// Those that haven't arrived, by the numbers that timers and operations have too: in the order in which they were started.
+    works: BTreeMap<u64, works::Work>,
+    /// The calls of the one that has begun. While it runs, this is the stack of everything else.
+    work_stack: Stack,
+    /// How long the one that runs may go on, if it may not run to its end.
+    pub(crate) slice: Option<works::Slice>,
+    /// What the one that runs has printed.
+    printed: Option<Vec<String>>,
+    /// The time at which they last had their part of a picture.
+    sliced_at: f64,
+    /// Works wait until somebody says so: see [`Runtime::hold_works`].
+    holds_works: bool,
 
     // Frames
     /// Which window's scene is outside, while it calls.
@@ -355,6 +370,12 @@ impl Runtime {
             known: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
+            works: BTreeMap::new(),
+            work_stack: Stack::default(),
+            slice: None,
+            printed: None,
+            sliced_at: f64::NEG_INFINITY,
+            holds_works: false,
             lent: None,
             spare: None,
             frame_rounds: 0,

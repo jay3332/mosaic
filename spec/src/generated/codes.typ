@@ -16,7 +16,7 @@
   ("asset.text", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("asset.type", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("asset.value", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
-  ("background.lambda", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
+  ("background.large", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("cart.items", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
   ("color.accent", false, [Only in the design, in #raw("additions.md"), #raw("language.md"), #raw("themes.md"), #raw("websites.md"), for something that this text doesn't cover.]),
   ("color.background", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
