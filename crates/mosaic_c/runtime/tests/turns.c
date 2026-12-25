@@ -10,7 +10,7 @@ static mos_node box_new(mos_node parent, mos_node before) { return mos_node_new(
 static mos_frame *(*opens)(mos_node parent);
 static mos_frame *open_app(mos_node parent) { return opens(parent); }
 static mos_frame *open_window(void) {
-  static const mos_surroundings around = {800, 600, false, false, false, 0};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true};
   mos_frame *main = mos_window_open(0, fake_window(), &around);
   mos_settle();
   fake_layout();
@@ -426,7 +426,7 @@ typedef struct Reader {
 } Reader;
 enum { READER_LEVEL = 1, READER_WIDTH = 2, READER_SUM = 4, READER_TWICE = 8 };
 static const mos_follow Reader_level_cells[] = {{0, READER_SUM}};
-static const mos_follow Reader_window_cells[] = {{0, READER_SUM}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+static const mos_follow Reader_window_cells[] = {{0, READER_SUM}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
 static int32_t Reader_sum(Reader *self) {
   if (self->inst.frame.stale & READER_SUM) {
     self->inst.frame.stale &= ~(uint32_t)READER_SUM;
@@ -490,7 +490,7 @@ static mos_frame *Provider_open(mos_node parent) {
   return &self->inst.frame;
 }
 static void after_removing(void) {
-  static mos_surroundings around = {500, 600, false, false, false, 0};
+  static mos_surroundings around = {500, 600, false, false, false, 0, true};
   begin("what still works after a component is gone", Provider_open);
   open_window();
   Provider *app = (Provider *)open_window();
@@ -514,6 +514,19 @@ static void after_removing(void) {
   reader->level->count = 3, mos_changed(&reader->level->inst, 1, 0); // a function of App that somebody has
   Reader_say(reader);
   mos_frame_drop(&reader->inst.frame);
+  finish();
+}
+
+// A handler reads `sum` before anybody was told that `level` has changed: that notes the bit of `sum`, and Reader still has to be updated, now and
+// with every later change.
+static void read_early(void) {
+  begin("a value that is read before others hear of its change", Provider_open);
+  static const mos_follow level_cells[] = {{READER_SUM, READER_SUM}};
+  Provider *app = (Provider *)open_window();
+  app->reader->link_level.map = level_cells;
+  app->count = 1, mos_changed(&app->inst, 1, 0);
+  say("reads", Reader_sum(app->reader)), mos_settle();
+  app->count = 2, mos_changed(&app->inst, 1, 0), mos_settle();
   finish();
 }
 
@@ -661,6 +674,7 @@ int main(int argc, char **argv) {
   rounds(100, false); // what comes after is in stops.c
   removing_oneself();
   after_removing();
+  read_early();
   behind_the_pass();
   changed_while_it_is_made();
   return 0;

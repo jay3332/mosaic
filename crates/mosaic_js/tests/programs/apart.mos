@@ -1,0 +1,32 @@
+//! Views that are never there together: what two calls put into the same slot, and two branches.
+
+component Panel {
+  property children: View
+  Box(background: #eeeeee) { children }
+}
+
+component First {
+  state open = false
+  Column(width: if open { .fill } else { .hug }) { Button("Open", on click => open = true) }
+}
+
+component Second {
+  state open = false
+  Column(width: if open { .fill } else { .hug }) { Button("Open", on click => open = true) }
+}
+
+component Third {
+  state open = false
+  Column(width: if open { .fill } else { .hug }) { Button("Open", on click => open = true) }
+}
+
+component App {
+  state last = false
+  Column {
+    Panel { First() }
+    Panel { if last { Third() } else { Second() } }
+    Button("Last", on click => last = true)
+  }
+}
+
+

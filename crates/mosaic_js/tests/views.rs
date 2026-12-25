@@ -20,8 +20,6 @@ fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
 }
 
-/// Its root views have different widths, and the width decides which one is shown. The checker doesn't take that (`layout.cyclic`).
-const REFUSED: &str = "a_root_that_is_replaced.mos";
 /// Its rules ask for the width of a container, and in Node no such query is ever true.
 const ASKS_CONTAINER: &str = "a_rule_in_a_view_that_is_given.mos";
 
@@ -29,14 +27,14 @@ const ASKS_CONTAINER: &str = "a_rule_in_a_view_that_is_given.mos";
 #[test]
 fn scenarios() {
     if common::has_browser() {
-        check_scenarios(run_tests, &[REFUSED]);
+        check_scenarios(run_tests, &[]);
     }
 }
 
 /// The same without a browser.
 #[test]
 fn scenarios_in_node() {
-    check_scenarios(run_tests_in_node, &[REFUSED, ASKS_CONTAINER]);
+    check_scenarios(run_tests_in_node, &[ASKS_CONTAINER]);
 }
 
 fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {

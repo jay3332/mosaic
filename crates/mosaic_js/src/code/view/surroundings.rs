@@ -35,6 +35,7 @@ fn fact(name: &str) -> Option<(i64, &'static str)> {
         "dark" => (4, "_dark"),
         "reduced_motion" => (8, "_less"),
         "direction" => (16, "_mirrored"),
+        "can_hover" => (32, "_hovers"),
         _ => return None,
     })
 }
