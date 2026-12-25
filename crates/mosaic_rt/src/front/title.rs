@@ -3,7 +3,7 @@
 use mosaic_abi::{Align, EventId, Extent, Justify, NodeKind, Overflow, PropId};
 use mosaic_paint::{IRect, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Font, Heard, Host, Input, NodeId, Scene, Size, Str, StyleDef,
+    ArrangeCx, Canvas, EventData, Font, Host, Input, NodeId, Scene, Size, Str, StyleDef,
     StyleValue, Value,
 };
 use mosaic_shell::Target;
@@ -21,10 +21,8 @@ impl Host for Still {
         limits
     }
     fn draw(&mut self, _: NodeId, _: &mut Canvas<'_>, _: Size) {}
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
-        Heard::once(again)
-    }
-    fn items(&mut self, _: &mut Scene, _: NodeId, _: std::ops::Range<u32>) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: usize, _: Size) {}
+    fn items(&mut self, _: &mut Scene, _: NodeId, _: &[std::ops::Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
     fn wake_at(&self) -> Option<f64> {

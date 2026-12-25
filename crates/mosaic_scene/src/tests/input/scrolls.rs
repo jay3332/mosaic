@@ -1,6 +1,8 @@
 //! Scrolling with wheels, fingers and keys.
 
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 use mosaic_abi::{Anchor, Axis, EventId, Interaction, NodeKind, PropId};
 
@@ -462,22 +464,76 @@ fn what_keys_scroll() {
     assert_eq!(stage.offset("m").y, 40.0);
 }
 
+/// Help that closes with any other key has to be readable without a mouse.
+#[test]
+fn keys_scroll_what_is_inside_of_the_focus() {
+    let mut stage = Stage::new(column().p(PropId::Focusable, yes()).with([
+        // It can't move at all.
+        scroll(Axis::Vertical, block(200.0, 50.0, RED)),
+        scroll(Axis::Vertical, block(200.0, 150.0, RED)),
+        scroll(Axis::Vertical, tall()),
+    ]));
+    stage.scene.set_reduced_motion(true);
+    let node = stage.node("a");
+    stage.scene.focus(Some(node), false);
+    let mut press = |named| {
+        let used = stage.key(named);
+        stage.check();
+        let all = ["b", "d", "f"].map(|name| stage.offset(name).y);
+        (used, all)
+    };
+    assert_eq!(press(NamedKey::Down), (true, [0.0, 40.0, 0.0]));
+    assert_eq!(press(NamedKey::Down), (true, [0.0, 50.0, 0.0]));
+    // The first one that can still move that way.
+    assert_eq!(press(NamedKey::Down), (true, [0.0, 50.0, 40.0]));
+    assert_eq!(press(NamedKey::Up), (true, [0.0, 10.0, 40.0]));
+    assert_eq!(press(NamedKey::Home), (true, [0.0, 0.0, 40.0]));
+    assert_eq!(press(NamedKey::Home), (true, [0.0, 0.0, 0.0]));
+    assert_eq!(press(NamedKey::Home), (false, [0.0, 0.0, 0.0]));
+}
+
+#[test]
+fn a_scroll_around_the_focus_comes_first() {
+    let inside = column().p(PropId::Focusable, yes()).with([
+        block(50.0, 90.0, RED),
+        scroll(Axis::Vertical, tall()).size(100.0, 60.0),
+    ]);
+    let mut stage = Stage::new(scroll(Axis::Vertical, inside));
+    stage.scene.set_reduced_motion(true);
+    let node = stage.node("b");
+    stage.scene.focus(Some(node), false);
+    // This shows its start.
+    stage.check();
+    let mut offsets = Vec::new();
+    for _ in 0..3 {
+        assert!(stage.key(NamedKey::Down));
+        stage.check();
+        offsets.push((stage.offset("a").y, stage.offset("d").y));
+    }
+    assert_eq!(offsets, [(40.0, 0.0), (50.0, 0.0), (50.0, 40.0)]);
+}
+
 /// A list of `count` items that are 20 px high, in a scroll of 200 px. Only those that the scene asks for exist, and the
-/// program leaves the others alone.
-fn long_list(count: u32) -> Stage {
+/// program leaves the others alone. The second one inserts and removes items: where, how many go, how many come.
+fn long_list(count: u32) -> (Stage, impl Fn(&mut Stage, u32, u32, u32)) {
     let list = column().wide().p(PropId::Lazy, yes());
     let mut stage = Stage::new(scroll(Axis::Vertical, list).size(100.0, 200.0));
-    let mut made = 0..0;
-    stage.host.items = Some(Box::new(move |scene, node, range: Range<u32>| {
-        let old: Vec<(u32, NodeId)> = made.clone().zip(scene.children(node)).collect();
+    // The numbers of those that exist, or `u32::MAX` for one that is no item any longer.
+    let numbers = Rc::new(RefCell::new(Vec::new()));
+    let made = numbers.clone();
+    stage.host.items = Some(Box::new(move |scene, node, ranges: &[Range<u32>]| {
+        let mut made = made.borrow_mut();
+        let wanted: Vec<u32> = ranges.iter().cloned().flatten().collect();
+        let old = made.iter().copied().zip(scene.children(node));
+        let old: Vec<(u32, NodeId)> = old.collect();
         for &(n, child) in &old {
-            if !range.contains(&n) {
+            if !wanted.contains(&n) {
                 scene.remove(child);
             }
         }
-        for n in range.clone() {
+        for &n in &wanted {
             if !made.contains(&n) {
-                let after = old.iter().find(|&&(o, _)| o > n && range.contains(&o));
+                let after = old.iter().find(|&&(o, _)| o > n && wanted.contains(&o));
                 let item = hears(block(100.0, 20.0, RED), &POINTER)
                     .on(EventId::Focus)
                     .on(EventId::Blur)
@@ -486,21 +542,33 @@ fn long_list(count: u32) -> Stage {
                 scene.insert(node, item, after.map(|&(_, child)| child));
             }
         }
-        made = range;
+        *made = wanted;
     }));
     let list = stage.node("b");
     stage.scene.set_items(list, count);
     stage.check();
     stage.check();
     stage.host.take();
-    stage
+    let splice = move |stage: &mut Stage, at: u32, gone: u32, new: u32| {
+        for number in &mut *numbers.borrow_mut() {
+            if (at..at + gone).contains(number) {
+                *number = u32::MAX;
+            } else if *number >= at && *number != u32::MAX {
+                *number = *number - gone + new;
+            }
+        }
+        stage.scene.splice_items(list, at, gone, new);
+        stage.check();
+        stage.check();
+    };
+    (stage, splice)
 }
 
 fn item(stage: &Stage, n: u32) -> NodeId {
     let list = stage.node("b");
-    let range = stage.scene.items(list).expect("lazy");
-    assert!(range.contains(&n), "{n} isn't in {range:?}");
-    stage.child(list, (n - range.start) as usize)
+    let mut all = stage.scene.held(list).into_iter().flatten();
+    let at = all.position(|item| item == n);
+    stage.child(list, at.unwrap_or_else(|| panic!("{n} isn't there")))
 }
 
 fn scroll_list(stage: &mut Stage, to: f32) {
@@ -512,7 +580,7 @@ fn scroll_list(stage: &mut Stage, to: f32) {
 
 #[test]
 fn items_stay_while_they_are_needed() {
-    let mut stage = long_list(5000);
+    let (mut stage, splice) = long_list(5000);
     let list = stage.node("b");
     let third = item(&stage, 3);
     stage.names.push((third, "third".into()));
@@ -524,27 +592,51 @@ fn items_stay_while_they_are_needed() {
     assert_eq!(item(&stage, 3), third);
     stage.up(10.0, 70.0);
     assert_eq!(stage.log(), ["third pointer_up"]);
-    // The focus alone isn't worth thousands of items.
+    // It has the focus and stays, without all that is between it and the others.
     scroll_list(&mut stage, 61_000.0);
-    assert!(!stage.scene.is_alive(third));
-    assert_eq!(stage.scene.focused(), None);
-    assert!(stage.scene.items(list).expect("lazy").len() < 60);
+    assert_eq!(stage.scene.focused(), Some(third));
+    let all = stage.scene.held(list);
+    assert_eq!(all[0], 2..5);
+    assert_eq!(all.len(), 2);
+    assert!(stage.scene.node_count() < 60);
+    assert!(all[1].contains(&3055) && Some(&all[1]) == stage.scene.items(list).as_ref());
+    // It is where it would be if all of them existed, and so are the others.
+    let place = |stage: &Stage, n| stage.scene.rect(item(stage, n)).expect("there").0;
+    assert_eq!(place(&stage, 3).y, 60.0 - 61_000.0);
+    assert_eq!(place(&stage, 3055).y, 100.0);
 
-    // Not so far away it stays.
-    let next = item(&stage, 3055);
-    stage.names.push((next, "next".into()));
-    stage.scene.focus(Some(next), true);
-    stage.check();
-    let at = stage.offset("a").y;
-    scroll_list(&mut stage, at + 1500.0);
-    assert_eq!(stage.scene.focused(), Some(next));
-    scroll_list(&mut stage, at - 1500.0);
-    assert_eq!(stage.scene.focused(), Some(next));
-    assert_eq!(item(&stage, 3055), next);
+    // Items come and go before it and after it.
+    splice(&mut stage, 0, 0, 10);
+    splice(&mut stage, 1000, 7, 0);
+    assert_eq!(stage.scene.held(list)[0], 12..15);
+    assert_eq!(item(&stage, 13), third);
+    // Nothing that is seen moved.
+    assert_eq!(place(&stage, 3058).y, 100.0);
+    let from_top = place(&stage, 13).y + stage.offset("a").y;
+    assert_eq!(from_top, 260.0);
+
     // Tab goes on from there, and shows the next one.
     stage.key(NamedKey::Tab);
     settle(&mut stage, "a");
-    assert_eq!(stage.scene.focused(), Some(item(&stage, 3056)));
-    let (place, _) = stage.scene.rect(item(&stage, 3056)).expect("shown");
-    assert!((0.0..=180.0).contains(&place.y), "{place:?}");
+    assert_eq!(stage.scene.focused(), Some(item(&stage, 14)));
+    assert!((0.0..=180.0).contains(&place(&stage, 14).y));
+    stage.shift(NamedKey::Tab);
+    settle(&mut stage, "a");
+    assert_eq!(stage.scene.focused(), Some(third));
+
+    // Only its own end takes it away, or that of the focus.
+    scroll_list(&mut stage, 61_000.0);
+    assert!(stage.scene.is_alive(third));
+    splice(&mut stage, 13, 1, 0);
+    assert!(!stage.scene.is_alive(third));
+    assert_eq!(stage.scene.focused(), None);
+    let next = item(&stage, 3055);
+    stage.scene.focus(Some(next), false);
+    stage.check();
+    scroll_list(&mut stage, 0.0);
+    assert!(stage.scene.is_alive(next));
+    stage.scene.focus(None, false);
+    scroll_list(&mut stage, 3000.0);
+    assert!(!stage.scene.is_alive(next));
+    assert_eq!(stage.scene.held(list).len(), 1);
 }

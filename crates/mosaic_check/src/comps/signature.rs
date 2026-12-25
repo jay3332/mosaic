@@ -20,6 +20,7 @@ use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::members::Env;
 use crate::shaders::pixel_of;
 use crate::syms::sym;
+use crate::text::is_inside;
 use crate::types::TypeScope;
 
 /// The members that were declared so far, with where.
@@ -325,7 +326,7 @@ impl<'a> Checker<'a> {
     ) {
         let scope = self.declared_scope(of.module, &self.comps[comp].names.clone());
         let docs = of.member.docs.as_deref();
-        let (name, what) = match &of.member.kind {
+        let (name, mut what) = match &of.member.kind {
             MemberKind::Property(param) => {
                 let ty = self.declared_type(param, &scope, "a property");
                 let def = self.define_member(param.name, docs, parent, ty);
@@ -349,7 +350,7 @@ impl<'a> Checker<'a> {
                     span: param.name.span,
                 });
                 let kind = InstanceKind::Cell(cell, Change::Property);
-                (param.name, InstanceName { def, kind })
+                (param.name, InstanceName::new(def, kind))
             }
             MemberKind::Event {
                 name,
@@ -373,7 +374,7 @@ impl<'a> Checker<'a> {
                     def,
                 });
                 let kind = InstanceKind::Event(number, sig);
-                (*name, InstanceName { def, kind })
+                (*name, InstanceName::new(def, kind))
             }
             MemberKind::State(decl) => {
                 let kind = CellKind::State(no_code(decl.value.span));
@@ -424,7 +425,7 @@ impl<'a> Checker<'a> {
                     self.also_consume(comp, need.name, need.what);
                 }
                 let kind = InstanceKind::Func(func);
-                (ast.name, InstanceName { def, kind })
+                (ast.name, InstanceName::new(def, kind))
             }
             MemberKind::Consume(names) => {
                 for need in self.needs(names, of.module) {
@@ -440,6 +441,7 @@ impl<'a> Checker<'a> {
             }
             MemberKind::Semantics(_) | MemberKind::Spec(_) | MemberKind::View(_) => return,
         };
+        what.private_in = self.private_in(comp, of);
         self.add_member(comp, name, what, members);
     }
 
@@ -501,7 +503,7 @@ impl<'a> Checker<'a> {
         let cell = self.member_cell(comp, name, ty, kind, value, of, def);
         self.comps[comp].cells[cell].typed = written.is_some();
         let kind = InstanceKind::Cell(cell, change);
-        (name, InstanceName { def, kind })
+        (name, InstanceName::new(def, kind))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -536,19 +538,6 @@ impl<'a> Checker<'a> {
         self.new_cell(comp, cell, info)
     }
 
-    /// Whether a member of an implementation is written in the service and not in the implementation.
-    pub(super) fn is_taken_over(&self, comp: CompId, member: Span) -> bool {
-        let Sort::Service(service) = self.comps[comp].sort else {
-            return false;
-        };
-        let place = self.services[service].place;
-        let is_in = |span: Span| {
-            span.file == member.file && span.start <= member.start && member.end <= span.end
-        };
-        place.ast.name.span != self.program.comps[comp].span
-            && place.ast.members.iter().any(|m| is_in(m.span))
-    }
-
     /// `consume store`
     fn consume(&mut self, comp: CompId, name: Ident, what: Needed, members: &mut Members) {
         if let Some((_, first)) = members.get(&name.name) {
@@ -568,11 +557,16 @@ impl<'a> Checker<'a> {
         });
         if let Some(at) = same
             && self.comps[comp].consumed[at].what == what
-            && self.is_taken_over(comp, self.comps[comp].consumed[at].name.span)
         {
             // An implementation may say again what the service consumes.
-            self.comps[comp].consumed[at].name = name;
-            return;
+            let first = self.comps[comp].consumed[at].name.span;
+            let is_first_taken = self.is_taken_over(comp, first);
+            if is_first_taken {
+                self.comps[comp].consumed[at].name = name;
+            }
+            if is_first_taken != self.is_taken_over(comp, name.span) {
+                return;
+            }
         }
         if let Some(first) = same.map(|at| self.comps[comp].consumed[at].name.span) {
             self.report(
@@ -599,6 +593,16 @@ impl<'a> Checker<'a> {
                 consumes.push(service);
             }
         }
+    }
+
+    /// Whether a member of an implementation stands in the service.
+    pub(super) fn is_taken_over(&self, comp: CompId, name: Span) -> bool {
+        let info = &self.comps[comp];
+        let Sort::Service(id) = info.sort else {
+            return false;
+        };
+        let place = &self.services[id].place;
+        info.def != Some(place.def) && place.ast.members.iter().any(|m| is_inside(name, m.span))
     }
 
     /// A function, `watch` or `mount` of a component needs something, so the component has it too, but only under the name
@@ -693,7 +697,7 @@ impl<'a> Checker<'a> {
                 shader = Some(func);
             }
             let kind = InstanceKind::Func(func);
-            self.add_member(comp, ast.name, InstanceName { def: of, kind }, &mut members);
+            self.add_member(comp, ast.name, InstanceName::new(of, kind), &mut members);
         }
         if let Some(func) = shader {
             main = self.paint_of_shader(comp, func);
@@ -764,10 +768,7 @@ impl<'a> Checker<'a> {
                 span: param.name.span,
             });
             let kind = InstanceKind::Cell(cell, Change::Property);
-            let what = InstanceName {
-                def: cell_def,
-                kind,
-            };
+            let what = InstanceName::new(cell_def, kind);
             self.add_member(comp, param.name, what, members);
         }
     }

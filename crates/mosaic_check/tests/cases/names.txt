@@ -19,6 +19,15 @@ func g(x: int?) -> bool = x == nil
 >> syntax.none 2:32 `nil`: `nil` is written `none`
 >>   fix (certain): write `none`: 2:32 `nil` -> `none`
 
+## the direction of the text is a fact
+component A {
+  computed is_mirrored = direction == .right_to_left
+  Text(match direction { case left_to_right => "left"; case right_to_left => if is_mirrored { "right" } else { "" } })
+}
+func f() -> bool = direction == .right_to_left
+>> name.unknown 5:20 `direction`: `direction` is only known in components
+>>   note: a function gets it as an argument, from the component that calls it
+
 ## duplicates
 func f() { }
 func f() { }
@@ -227,18 +236,10 @@ export enum E { case a(Hidden) }
 func fine(h: Hidden) -> int = h.x
 >> export.private_type 2:26 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
 >>   1:8 `Hidden`: `Hidden` is declared here
->>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
->> export.private_type 3:18 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
->>   1:8 `Hidden`: `Hidden` is declared here
->>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
->> export.private_type 4:25 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
->>   1:8 `Hidden`: `Hidden` is declared here
->>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
->> export.private_type 5:14 `c`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
->>   1:8 `Hidden`: `Hidden` is declared here
->>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
->> export.private_type 6:24 `Hidden`: this is exported, but the type `Hidden` in it isn't, so others couldn't name it
->>   1:8 `Hidden`: `Hidden` is declared here
+>>   3:18 `Hidden`: the same here
+>>   4:25 `Hidden`: the same here
+>>   5:14 `c`: the same here
+>>   6:24 `Hidden`: the same here
 >>   fix (likely): export `Hidden` too: 1:1 `` -> `export `
 
 ## importing json
@@ -474,3 +475,48 @@ const count = icons + other.more
 export const icons = 3
 // file: std/other.mos
 export const more = 4
+
+## a name after its block
+
+func f(open: bool, items: List<int>) -> int {
+  if open {
+    let size = 3
+    print("$size")
+  }
+  for item in items {
+    print("$item")
+  }
+  return size + item
+}
+>> name.unknown 10:10 `size`: there is no name `size` here
+>>   4:9 `size`: this `size` is only known in its block
+>> name.unknown 10:17 `item`: there is no name `item` here
+>>   7:7 `item`: this `item` is only known in its block
+
+## what the parser didn't understand, once
+
+func f(x: int) -> int {
+  if x > 3 { return 1 }
+  throw "too small"
+}
+>> syntax.try 4:3 `throw`: errors are returned, not thrown with `throw`
+>>   fix (likely): return the error: 4:3 `throw ` -> `return .error(`, 4:20 `` -> `)`
+
+## a type that is there twice
+struct Pair<T> {
+  a: T
+  mutating func reset(to: T) { self = Pair(to) }
+}
+
+struct Pair<T> {
+  a: T
+  mutating func reset(to: T) { self = Pair(to) }
+}
+
+intrinsic type Mine
+
+func main() { print("a") }
+>> name.duplicate 6:8 `Pair`: this module already has something with the name `Pair`
+>>   1:8 `Pair`: the first one is here
+>> syntax.reserved 11:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
+>>   note: `struct`, `enum` and `type` declare types

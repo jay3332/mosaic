@@ -2,6 +2,7 @@
 
 #![allow(dead_code)]
 
+mod areas;
 mod attacks;
 mod bytes;
 mod contrast;
@@ -26,3 +27,6 @@ mod rough;
 mod session;
 mod widths;
 mod world;
+
+/// Whether pictures can be made.
+const HAS_LETTERS: bool = cfg!(feature = "pictures");

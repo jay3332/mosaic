@@ -90,6 +90,15 @@ export class Stage {
     return answer;
   }
 
+  /**
+   * Makes a page of the program, as `compile` of a `Compiler` does. `show.wasm` has the generator, and `mosaic.wasm` doesn't.
+   * @param {import('./index.js').Files} files
+   * @param {{ dev?: boolean, run?: string }} [options]
+   */
+  compile(files, options) {
+    return this.#player.compile(files, options);
+  }
+
   /** Takes the program away. */
   close() {
     clearInterval(this.#clock);

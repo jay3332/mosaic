@@ -19,10 +19,13 @@ fn problems_are_short() {
         !failed,
         "problems in a program are an answer, not a failure"
     );
-    let place = text.find("src/main.mos:2:25 error type.mismatch: ");
+    let place = text.find("src/main.mos:2:24 error type.mismatch: ");
     assert!(place.is_some(), "{text}");
-    assert!(text.contains("\n  | func name() -> string = 1\n"), "{text}");
-    assert!(text.contains(": `1` -> `\"1\"`"), "{text}");
+    assert!(
+        text.contains("\n  | func number() -> int = 1.0\n"),
+        "{text}"
+    );
+    assert!(text.contains(": `1.0` -> `1`"), "{text}");
     assert!(
         text.ends_with("1 error in small, 1 file; `fix` repairs 1"),
         "{text}"
@@ -35,7 +38,7 @@ fn fixes_and_checks_again() {
     let (failed, text) = ask(&folder, "fix", obj! {});
     assert!(!failed && text.starts_with("fixed "), "{text}");
     assert!(text.ends_with("no problems in small, 1 file"), "{text}");
-    assert_eq!(folder.read("src/main.mos"), MAIN.replace('1', "\"1\""));
+    assert_eq!(folder.read("src/main.mos"), MAIN.replace("1.0", "1"));
     let (_, text) = ask(&folder, "fix", obj! {});
     assert!(text.starts_with("nothing has a certain fix"), "{text}");
 }

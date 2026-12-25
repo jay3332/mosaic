@@ -46,7 +46,7 @@ impl Geometry {
     /// Height of a node when nothing around it has a say.
     pub(crate) fn own_height(&mut self, id: NodeId) -> Term {
         self.remember(id, Metric::OwnHeight, |g| {
-            if g.is_unknown(id) {
+            if g.is_unknown(id) && !g.sets_its_height(id) {
                 let why = g.cx.note("the height of something unknown");
                 return g.cx.loose_real(why, Range::from(0));
             }
@@ -59,6 +59,18 @@ impl Geometry {
         })
     }
 
+    /// What a node adds to the height of the `Box` that it is in. If it fills that, and something else doesn't, the box is as high as the
+    /// others make it.
+    pub(crate) fn height_in_box(&mut self, id: NodeId) -> Term {
+        let own = self.own_height(id);
+        let fills = self.fills_beside_others(id, false);
+        if is_false(&fills) {
+            return own;
+        }
+        let least = self.limit_height(id, Term::zero());
+        self.cx.ite(&fills, least, own)
+    }
+
     pub(crate) fn find_natural_height(&mut self, id: NodeId) -> Term {
         let node = self.node(id);
         let (content, style) = (node.content.clone(), node.style.clone());
@@ -67,7 +79,7 @@ impl Geometry {
             return self.cx.loose_real(why, Range::from(0));
         }
         let inside = match &content {
-            Content::Text(text) | Content::Field(text) => {
+            Content::Text(text) | Content::Field(text, _) => {
                 let width = self.room_x(id);
                 text.height(&mut self.cx, &width)
             }
@@ -99,7 +111,7 @@ impl Geometry {
                         self.sum_of(&children, What::OwnHeight) + self.gaps(&children, &style.gap)
                     }
                     Model::Layer => self.sum_of(&children, What::OwnHeight),
-                    Model::Box => self.most_of(&children, What::OwnHeight),
+                    Model::Box => self.most_of(&children, What::HeightInBox),
                     Model::Grid => self.grid_height(id),
                     Model::Free => {
                         let why = self.cx.note("how a `layout` places its children");
@@ -143,7 +155,8 @@ impl Geometry {
                     if lines_up {
                         // The others of the group may be higher, and reach further above and below the line.
                         let why = self.cx.note("the baselines of a list of items");
-                        heights.push(self.cx.loose_real(why, Range::from(0)));
+                        let reach = self.cx.loose_real(why, Range::from(0));
+                        heights.push(self.cx.only_if(&any, reach));
                     } else {
                         heights.push(self.most_of(&[Child::Rest(rest)], What::OwnHeight));
                     }
@@ -175,11 +188,16 @@ impl Geometry {
                 most
             };
             ascent = most(self, false);
-            let loose_group = self.inside(id).iter().any(|c| matches!(c, Child::Rest(_)));
-            if loose_group {
+            let mut some = Vec::new();
+            for child in self.inside(id) {
+                if let Child::Rest(rest) = child {
+                    some.push(self.cx.le(&1.into(), &self.rest(rest).count.clone()));
+                }
+            }
+            if !some.is_empty() {
                 let why = self.cx.note("the baselines of a list of items");
                 let more = self.cx.loose_real(why, Range::from(0));
-                ascent += more;
+                ascent += self.cx.only_if(&Formula::or(some), more);
             }
             let descent = most(self, true);
             heights.push(self.cx.only_if(&any, &ascent + descent));
@@ -253,8 +271,18 @@ impl Geometry {
         given
     }
 
+    /// Its style has a height in px, whatever else is unknown. Nothing around it changes that.
+    pub(crate) fn sets_its_height(&mut self, id: NodeId) -> bool {
+        let wants = self.wants(id);
+        self.node(id).kind != NodeKind::Layer
+            && wants.y.iter().all(|(_, y)| matches!(y, Tall::Px(_)))
+    }
+
     pub(crate) fn find_height(&mut self, id: NodeId) -> Term {
         if self.is_unknown(id) {
+            if self.sets_its_height(id) {
+                return self.own_height(id);
+            }
             let why = self.cx.note("the height of something unknown");
             return self.cx.loose_real(why, Range::from(0));
         }

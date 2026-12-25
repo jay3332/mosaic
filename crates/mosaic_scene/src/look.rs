@@ -47,7 +47,8 @@ pub(crate) struct Look {
     pub background: Fill,
     pub scrim: Fill,
     pub shadow: Option<Rc<[ShadowLayer]>>,
-    pub border_color: u32,
+    /// Top, end, bottom, start, like the styles.
+    pub border_colors: [u32; 4],
     /// Top start, top end, bottom end, bottom start.
     pub radii: [f32; 4],
     pub opacity: f32,
@@ -59,10 +60,9 @@ pub(crate) struct Look {
     /// Toward the end, and down.
     pub offset: Point,
     pub z: i32,
-    pub border_style: LineStyle,
+    pub border_styles: [LineStyle; 4],
     pub origin: Align,
     pub blend: Blend,
-    pub clip: bool,
 }
 
 impl Default for Look {
@@ -71,7 +71,7 @@ impl Default for Look {
             background: Fill::Color(0),
             scrim: Fill::Color(0),
             shadow: None,
-            border_color: 0,
+            border_colors: [0; 4],
             radii: [0.0; 4],
             opacity: 1.0,
             blur: 0.0,
@@ -80,10 +80,9 @@ impl Default for Look {
             rotate: 0.0,
             offset: Point::default(),
             z: 0,
-            border_style: LineStyle::Solid,
+            border_styles: [LineStyle::Solid; 4],
             origin: Align::Center,
             blend: Blend::Normal,
-            clip: false,
         }
     }
 }
@@ -100,8 +99,6 @@ impl Look {
             || self.z != new.z
             || self.origin != new.origin
             || self.blend != new.blend
-            || self.clip != new.clip
-            || (new.clip && self.radii != new.radii)
     }
 
     /// Sets a property to a value, or to its default if it is unset.
@@ -117,6 +114,7 @@ impl Look {
         let number = || finite(value);
         let length = || finite(value).max(0.0);
         let case = |all: fn(u8) -> Option<Align>, or| case(value, all, or);
+        let line = || self::case(value, LineStyle::from_u8, LineStyle::Solid);
         match prop {
             P::Background => self.background = Fill::from_value(value),
             P::Scrim => self.scrim = Fill::from_value(value),
@@ -126,10 +124,14 @@ impl Look {
                     _ => None,
                 }
             }
-            P::BorderColor => self.border_color = color(value),
-            P::BorderStyle => {
-                self.border_style = self::case(value, LineStyle::from_u8, LineStyle::Solid)
-            }
+            P::BorderTopColor => self.border_colors[0] = color(value),
+            P::BorderEndColor => self.border_colors[1] = color(value),
+            P::BorderBottomColor => self.border_colors[2] = color(value),
+            P::BorderStartColor => self.border_colors[3] = color(value),
+            P::BorderTopStyle => self.border_styles[0] = line(),
+            P::BorderEndStyle => self.border_styles[1] = line(),
+            P::BorderBottomStyle => self.border_styles[2] = line(),
+            P::BorderStartStyle => self.border_styles[3] = line(),
             P::RadiusTopStart => self.radii[0] = length(),
             P::RadiusTopEnd => self.radii[1] = length(),
             P::RadiusBottomEnd => self.radii[2] = length(),
@@ -144,9 +146,14 @@ impl Look {
             P::Z => self.z = whole(value),
             P::TransformOrigin => self.origin = case(Align::from_u8, Align::Center),
             P::Blend => self.blend = self::case(value, Blend::from_u8, Blend::Normal),
-            P::Clip => self.clip = yes(value),
             _ => {}
         }
+    }
+
+    /// Whether any edge has a line that can be seen, with a border of these widths: top, end, bottom, start.
+    pub fn has_border(&self, widths: [f32; 4]) -> bool {
+        let edges = widths.into_iter().zip(self.border_colors);
+        edges.into_iter().any(|(w, c)| w > 0.0 && c & 0xff != 0)
     }
 
     /// Turned or scaled when painted.
@@ -180,6 +187,8 @@ pub(crate) struct Inherited {
     /// `0xRRGGBBAA`
     pub color: u32,
     pub focus_ring: u32,
+    /// The ring of what is inside: the same one, unless it can't be seen. That is only for the node itself.
+    pub ring_inside: u32,
     pub align: TextAlign,
 }
 
@@ -196,19 +205,37 @@ impl Default for Inherited {
             font: Rc::new(font),
             color: 0x0000_00ff,
             focus_ring: 0,
+            ring_inside: 0,
             align: TextAlign::Start,
         }
     }
 }
 
 impl Inherited {
+    fn set_ring(&mut self, ring: u32, parent: &Self) {
+        self.focus_ring = ring;
+        let is_seen = ring & 0xff != 0;
+        self.ring_inside = if is_seen { ring } else { parent.focus_ring };
+    }
+
+    /// What children start with.
+    pub fn inside(self: &Rc<Self>) -> Rc<Self> {
+        if self.focus_ring == self.ring_inside {
+            return self.clone();
+        }
+        Rc::new(Self {
+            focus_ring: self.ring_inside,
+            ..(**self).clone()
+        })
+    }
+
     pub fn set(&mut self, prop: PropId, value: &Value, parent: &Self, fonts: &mut FontDb) {
         let unset = matches!(value, Value::Unset);
         match prop {
             PropId::Color if unset => self.color = parent.color,
             PropId::Color => self.color = color(value),
-            PropId::FocusRing if unset => self.focus_ring = parent.focus_ring,
-            PropId::FocusRing => self.focus_ring = color(value),
+            PropId::FocusRing if unset => self.set_ring(parent.focus_ring, parent),
+            PropId::FocusRing => self.set_ring(color(value), parent),
             PropId::TextAlign if unset => self.align = parent.align,
             PropId::TextAlign => self.align = case(value, TextAlign::from_u8, TextAlign::Start),
             PropId::Font => match value {
@@ -234,7 +261,7 @@ impl Inherited {
     /// Whether anything is different.
     pub fn differs(&self, new: &Self) -> bool {
         self.color != new.color
-            || self.focus_ring != new.focus_ring
+            || (self.focus_ring, self.ring_inside) != (new.focus_ring, new.ring_inside)
             || self.reshapes(new)
             || !(Rc::ptr_eq(&self.font, &new.font) || self.font == new.font)
     }
@@ -317,6 +344,7 @@ pub(crate) fn set_layout(style: &mut LayoutStyle, prop: PropId, value: &Value) {
             }
         }
         P::Axis => style.axis = case(value, Axis::from_u8, Axis::Vertical),
+        P::Clip => style.clip = yes(value),
         P::BorderTop => style.border.top = length(),
         P::BorderEnd => style.border.end = length(),
         P::BorderBottom => style.border.bottom = length(),

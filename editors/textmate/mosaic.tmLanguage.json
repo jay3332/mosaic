@@ -647,7 +647,7 @@
           "include": "#returns"
         },
         {
-          "begin": "(?<![\\w.$])(struct)[ \\t]+(\\p{Lu}\\w*)(?=[^{]*\\{)",
+          "begin": "(?<![\\w.$])(struct)[ \\t]+([\\p{L}_]\\w*)(?=[^{]*\\{)",
           "beginCaptures": {
             "1": {
               "name": "storage.type.struct.mosaic"
@@ -803,7 +803,7 @@
           ]
         },
         {
-          "match": "(?<![\\w.$])(struct)[ \\t]+(\\p{Lu}\\w*)",
+          "match": "(?<![\\w.$])(struct)[ \\t]+([\\p{L}_]\\w*)",
           "captures": {
             "1": {
               "name": "storage.type.struct.mosaic"
@@ -1699,7 +1699,7 @@
           "name": "storage.modifier.mosaic"
         },
         {
-          "match": "(?<![\\w.$])(?:static|mutating|pure|intrinsic)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
+          "match": "(?<![\\w.$])(?:private|static|mutating|pure|intrinsic)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
           "name": "storage.modifier.mosaic"
         },
         {

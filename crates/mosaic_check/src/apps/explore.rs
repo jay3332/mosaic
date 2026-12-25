@@ -1,6 +1,6 @@
 //! `explore C { vary … across … judge … }`
 
-use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{CompId, Dimension, DimensionKind, Explore, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp, Ident};
 
@@ -120,6 +120,10 @@ impl<'a> Checker<'a> {
     ) -> Option<Dimension> {
         let found = self.what_changes(module, sig, what);
         let kind = found.as_ref().map(|(kind, _)| kind.clone());
+        if let Some((_, ty)) = found {
+            // Editors want to say what it is.
+            self.index.types.push((what.span, ty));
+        }
         let ty = match found {
             Some((_, ty)) if ty != TypeTable::ERROR => Some(self.list(ty)),
             _ => Some(TypeTable::ERROR),
@@ -191,6 +195,12 @@ impl<'a> Checker<'a> {
                     name.span,
                     format!("`{}` has no property `{}`", sig.sig.name, name.name),
                 );
+                if matches!(name.name.as_str(), "width" | "height") {
+                    let new = format!("self.{}", name.name);
+                    let title = format!("use `{new}`");
+                    self.report(diagnostic.fix(FixStatus::Certain, title, name.span, new));
+                    return None;
+                }
                 let props = sig.sig.params.iter().map(|p| p.name.as_str());
                 let known = props.chain(AROUND.iter().map(|(n, _)| *n));
                 let diagnostic = or_similar(diagnostic, name, known);

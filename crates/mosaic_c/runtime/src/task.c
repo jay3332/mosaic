@@ -5,10 +5,11 @@
 
 #include "mosaic.h"
 #include "mosaic/inst.h"
+#if defined(MOS_TESTS)
+#include "mosaic/test.h"
+#endif
 
 uint32_t mos_task_order;
-static mos_task *ready_first, **ready_last = &ready_first;
-
 // Lists ---------------------------------------------------------------------------------------------------------------
 
 static void link_first(mos_task **list, mos_task *t) {
@@ -30,21 +31,46 @@ static void unlink_task(mos_task *t) {
   t->from = NULL, t->next = NULL;
 }
 
+typedef struct {
+  mos_task *first, **last;
+} row_of_tasks;
+static row_of_tasks ready = {NULL, &ready.first};
+
+#if defined(MOS_TESTS)
+// The body of a test and the calls that it waits for don't go on in a turn, but when the library says so. What a test starts with `spawn` does.
+static row_of_tasks outside = {NULL, &outside.first};
+static mos_task *body;
+static bool body_starts;
+
+static bool is_outside(const mos_task *t) {
+  while (!(t->flags & MOS_TASK_RUN) && t->awaiter) t = t->awaiter;
+  // At the start, the body is still on the stack.
+  return t == body || (body_starts && !(t->flags & MOS_TASK_RUN) && !t->from);
+}
+static row_of_tasks *row_of(const mos_task *t) { return t->flags & MOS_TASK_OUTSIDE ? &outside : &ready; }
+#else
+static row_of_tasks *row_of(const mos_task *t) { return MOS_UNUSED(t), &ready; }
+#endif
+
 static void make_ready(mos_task *t) {
+#if defined(MOS_TESTS)
+  if (is_outside(t)) t->flags |= MOS_TASK_OUTSIDE;
+#endif
+  row_of_tasks *row = row_of(t);
   t->flags |= MOS_TASK_READY;
   t->ready_next = NULL;
-  t->ready_from = ready_last;
-  *ready_last = t;
-  ready_last = &t->ready_next;
+  t->ready_from = row->last;
+  *row->last = t;
+  row->last = &t->ready_next;
 }
 static void unready(mos_task *t) {
   if (!(t->flags & MOS_TASK_READY)) return;
-  t->flags &= (uint8_t)~MOS_TASK_READY;
   *t->ready_from = t->ready_next;
   if (t->ready_next) t->ready_next->ready_from = t->ready_from;
-  else ready_last = t->ready_from;
+  else row_of(t)->last = t->ready_from;
+  t->flags &= (uint8_t)~(MOS_TASK_READY | MOS_TASK_OUTSIDE);
 }
-bool mos_tasks_ready(void) { return ready_first != NULL; }
+bool mos_tasks_ready(void) { return ready.first != NULL; }
 
 // Waiting -------------------------------------------------------------------------------------------------------------
 
@@ -57,6 +83,7 @@ mos_task *mos_task_wait(mos_task *frame) {
 }
 
 void mos_wait_link(mos_task *task, uint32_t which, size_t place, mos_task *call) {
+  unlink_task(call);
   call->awaiter = task;
   call->which = UINT32_C(1) << which;
   call->place = (uint32_t)place;
@@ -113,16 +140,41 @@ void mos_task_cancel(mos_task *task) {
 }
 
 void mos_tasks_run(void) {
-  while (ready_first) {
-    mos_task *t = ready_first;
+  while (ready.first) {
+    mos_task *t = ready.first;
     unready(t);
     if (t->kind->run(t)) finish(t);
   }
 }
 
+#if defined(MOS_TESTS)
+void mos_test_start(mos_task *(*run)(void)) {
+  body_starts = true;
+  body = run();
+  body_starts = false;
+}
+bool mos_test_is_over(void) { return !body; }
+bool mos_test_go_on(void) {
+  mos_task *t = outside.first;
+  if (!t) return false;
+  unready(t);
+  if (!t->kind->run(t)) return true;
+  if (t == body) body = NULL;
+  finish(t);
+  return true;
+}
+#endif
+
+mos_task *mos_task_of(mos_inst *owner, mos_task *call) {
+  if (!call) return call;
+  if (owner->frame.flags & MOS_FRAME_REMOVED) call->flags |= MOS_TASK_LATE;
+  else link_task(owner, call);
+  return call;
+}
+
 void mos_task_own(mos_inst *owner, mos_task *call) {
-  if (!call) return;
-  if (owner->frame.flags & MOS_FRAME_REMOVED) mos_task_cancel(call);
+  if (!call || call->from) return; // mos_task_of has done it
+  if ((owner->frame.flags & MOS_FRAME_REMOVED) || (call->flags & MOS_TASK_LATE)) mos_task_cancel(call);
   else link_task(owner, call);
 }
 
@@ -130,17 +182,20 @@ void mos_run_stop(mos_run *run) {
   if (run->task) mos_task_cancel(run->task);
 }
 
+static void run_task(mos_run *run, mos_inst *owner, mos_task *call) {
+  mos_task_own(owner, call);
+  run->task = call;
+  call->awaiter = (mos_task *)(void *)run;
+  call->flags |= MOS_TASK_RUN;
+}
 void mos_run_go(mos_run *run, mos_inst *owner, mos_task *call, void *result) {
   if (!call) {
     if (run->told) run->told(run, result);
-  } else if (owner->frame.flags & MOS_FRAME_REMOVED) {
-    mos_task_cancel(call);
-  } else {
-    run->task = call;
-    call->awaiter = (mos_task *)(void *)run;
-    call->flags |= MOS_TASK_RUN;
-    link_task(owner, call);
+    return;
   }
+  unlink_task(call); // `owner` waits for it
+  if (owner->frame.flags & MOS_FRAME_REMOVED) mos_task_cancel(call);
+  else call->flags &= (uint8_t)~MOS_TASK_LATE, run_task(run, owner, call);
 }
 
 // Handles -------------------------------------------------------------------------------------------------------------
@@ -183,7 +238,8 @@ static void handle_told(mos_run *run, void *result) {
 mos_handle mos_handle_new(mos_inst *owner, mos_task *call, void *given, const mos_type *type) {
   mos_handle h = mos_alloc(aligned(sizeof *h) + (type ? type->size : 0));
   *h = (struct mos_handle_data){1, !call, {NULL, handle_told}, type, NULL};
-  if (call) mos_run_go(&h->run, owner, call, NULL);
+  if (call && ((owner->frame.flags & MOS_FRAME_REMOVED && !call->from) || call->flags & MOS_TASK_LATE)) mos_task_cancel(call);
+  else if (call) run_task(&h->run, owner, call);
   else if (type) memcpy(handle_result(h), given, type->size);
   return h;
 }

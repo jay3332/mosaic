@@ -40,7 +40,7 @@ impl<'a> Body<'_, 'a> {
             return wrong;
         };
         let mut written = written;
-        while let ast::ExprKind::Paren(inner) = &written.kind {
+        while let ast::ExprKind::Paren(inner) | ast::ExprKind::Raw(inner) = &written.kind {
             written = inner;
         }
         let path = match &written.kind {

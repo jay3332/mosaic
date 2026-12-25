@@ -1,33 +1,42 @@
-// `Layer`: an element with `popover=manual`, or a `<dialog>` for modal ones, where it is written. The browser shows both above everything else.
+// `Layer`: an element with `popover=manual`, where it is written. The browser shows it above everything else. A modal one is a `<dialog>`, but `showModal` doesn't open
+// it, because then nothing in front of it could be used. A wall behind it catches what a pointer does, and the focus is kept inside from here.
 import { now, turn, gone } from './tree.js';
 import { spot, choose } from './block.js';
 import { after } from './task.js';
-import { nearest, isHere, isMirrored, press } from './event.js';
+import { nearest, isHere, isMirrored, on, press } from './event.js';
+import { setFocused, stopsIn } from './focus.js';
 import { play } from './motion.js';
 import { sizeOf } from './scroll.js';
 
 /** The layers that are shown, the last in front. */
 export const layers = [];
-/** What makes layers follow their own size, and views that they are beside, however those move. */
-export const placing = { _sizes: undefined, _runs: false };
+/**
+ * `_sizes` and `_runs`: what makes layers follow their own size, and views that they are beside, however those move. `_made`: how many there were. `_moves`: they are
+ * put into another order, in which the focus moves without a reason.
+ */
+export const placing = { _sizes: undefined, _runs: false, _made: 0, _moves: false };
 /** Whether a layer is beside its parent, and not in the window or where the pointer was. */
 export const isBeside = ({ _anchor: anchor }) => anchor > 6 && anchor < 14;
 export const placeAll = () => {
   if (placing._runs = layers.some(el => isBeside(el._layer))) placeLayers(), requestAnimationFrame(placeAll);
 };
 /**
- * Shows a new layer. `at` is `{ _anchor, _gap, _dismiss }`: a number of the std's `Anchor`, px, and a handler or nothing. The program changes it when they change.
- * `o` is the owner that is removed together with it.
+ * Shows a new layer. `at` is `{ _anchor, _gap, _dismiss, _z }`: a number of the std's `Anchor`, px, a handler or nothing, and an integer or nothing. The program
+ * changes it when they change, and calls `orderLayers` for `_z`. `o` is the owner that is removed together with it.
  */
-export const openLayer = (o, el, at, show, hide) => {
+export const openLayer = (o, el, at, shown, hidden) => {
   let back;
   el._layer = at;
   at._point = pointed._at;
   now._first.push([0, () => {
     if (!el.isConnected) return;
     back = document.activeElement;
-    show ? show(el, at) : el.showPopover();
+    // Layers inside of it were ready before it, and are in front of it.
+    const inside = layers.filter(n => el.contains(n)).sort((a, b) => a._layer._nr - b._layer._nr), numbers = [...inside.map(n => n._layer._nr), ++placing._made];
+    [el, ...inside].forEach((n, i) => { n._layer._nr = numbers[i] });
     layers.push(el);
+    orderLayers();
+    shown?.();
     placeLayer(el);
     (placing._sizes ||= new ResizeObserver(placeLayers)).observe(el);
     if (!placing._runs) placeAll();
@@ -37,36 +46,115 @@ export const openLayer = (o, el, at, show, hide) => {
     if (i < 0) return;
     layers.splice(i, 1);
     placing._sizes.unobserve(el);
-    hide?.(el);
+    hidden?.();
     if (back?.isConnected && (el.contains(focus) || focus === document.body)) back.focus({ preventScroll: true });
   });
 };
+/**
+ * Sorts the layers by `z`, and those with the same one in the order in which they were made. One inside of another is never behind that. Browsers only know the order
+ * in which they were shown, so what belongs in front of a new one, or of one that is `changed`, is shown again.
+ */
+export const orderLayers = changed => {
+  const old = layers.slice(), z = el => {
+    let z = -Infinity;
+    for (; el; el = el.parentNode) if (el._layer) z = Math.max(z, el._layer._z || 0);
+    return z;
+  }, nodes = el => el._layer._wall ? [el._layer._wall, el] : [el];
+  layers.sort((a, b) => z(a) - z(b) || a._layer._nr - b._layer._nr);
+  const from = layers.findIndex((el, i) => el !== old[i] || !el._layer._shown || el === changed), late = from < 0 ? [] : layers.slice(from), again = late.filter(el => el._layer._shown);
+  let focus = document.activeElement;
+  placing._moves = !!again[0];
+  again.forEach(el => nodes(el).forEach(n => n.hidePopover()));
+  late.forEach(el => {
+    nodes(el).forEach(n => n.showPopover());
+    // The browser moves the focus into a dialog each time. Only the first time is meant, and not behind another one.
+    if (!el._layer._shown && !isBehind(document.activeElement)) focus = document.activeElement;
+    el._layer._shown = true;
+  });
+  if (!placing._moves) return;
+  if (document.activeElement !== focus) focus === document.body ? document.activeElement.blur() : focus.focus({ preventScroll: true });
+  placing._moves = false;
+  setFocused(focus === document.body ? undefined : focus);      //?FOCUS
+};
+/** Makes a layer modal, before or after it is shown. */
+export const addWall = (el, at) => {
+  const wall = at._wall = document.createElement('div');
+  at._modal = true;
+  wall.popover = 'manual';
+  wall.style.cssText = 'inset:0;width:auto;height:auto;margin:0;border:0;padding:0;background:none';
+  el.setAttribute('aria-modal', true);
+  document.body.append(wall);
+};
+/** What a modal layer needs while it is shown. */
+export const guard = el => {
+  on('focusin', keepInside);
+  watchBack(el);
+};
 /** The same for one with `modal: true`, which is a `<dialog>`. */
 export const openModal = (o, el, at) => {
-  at._modal = true;
-  openLayer(o, el, at, showModal, hideModal);
-};
-export const showModal = (el, at) => {
-  el.showModal();
-  el.addEventListener('cancel', e => {
-    if (e.target !== el) return;
-    e.preventDefault();
-    if (layers.at(-1) === el) dismissTop();
-  });
-  // A browser that is asked to go back twice doesn't ask any more, but the program still decides.
-  el.addEventListener('close', () => {
-    if (layers.includes(el) && at._dismiss) turn(at._dismiss);
-    if (layers.includes(el)) el.showModal();
-  });
-  if (el._enter) play(el, { opacity: 0 }, {}, el._enter._motion, { pseudoElement: '::backdrop' });
-};
-export const hideModal = el => {
-  el.close();
-  if (!el._exit) return;
-  // While it goes away it is shown without blocking the page.
+  const scrim = { pseudoElement: '::backdrop' };
   el.popover = 'manual';
-  el.showPopover();
-  play(el, {}, { opacity: 0 }, el._exit._motion, { pseudoElement: '::backdrop', fill: 'forwards' });
+  addWall(el, at);
+  openLayer(o, el, at, () => {
+    guard(el);
+    if (el._enter) play(el, { opacity: 0 }, {}, el._enter._motion, scrim);
+  }, () => {
+    at._back?.destroy();
+    // While it goes away, it doesn't block the page.
+    if (el._exit) play(el, {}, { opacity: 0 }, el._exit._motion, { ...scrim, fill: 'forwards' });
+  });
+  gone(o, () => at._wall.remove());
+};
+/** For a `modal` that changes. The program calls `setModal` before this, and each time it has changed. */
+export const openEither = (o, el, at) => {
+  openLayer(o, el, at, () => at._modal && guard(el), () => at._back?.destroy());
+  gone(o, () => at._wall?.remove());
+};
+export const setModal = (el, at, is) => {
+  if (!at._modal === !is) return;
+  if (is) {
+    addWall(el, at);
+    if (at._shown) guard(el), orderLayers(el);
+    return;
+  }
+  at._modal = false;
+  at._wall.remove();
+  at._wall = undefined;
+  at._back?.destroy();
+  el.removeAttribute('aria-modal');
+};
+/** Phones have a button to go back, which closes something first, and the program decides what. Where the browser doesn't tell, there is only the key. */
+export const watchBack = el => {
+  if (!globalThis.CloseWatcher) return;
+  const watcher = el._layer._back = new CloseWatcher();
+  watcher.onclose = () => {
+    if (!layers.includes(el)) return;
+    dismissTop();
+    if (layers.includes(el)) watchBack(el);
+  };
+};
+/** The modal layer in front and those that lie in front of it, or nothing without one. */
+export const frontLayers = () => {
+  const i = layers.findLastIndex(el => el._layer._modal);
+  return i < 0 ? [] : layers.slice(i);
+};
+/** Whether an element is behind a modal layer, where nothing can be used. */
+export const isBehind = el => {
+  const front = frontLayers();
+  return !!front[0] && !front.includes(nearest(el, n => n._layer));
+};
+/** For `focusin`: something behind a modal layer got the focus from the browser's own controls, or from assistive technology. */
+export const keepInside = e => {
+  if (placing._moves || !isBehind(e.target)) return;
+  e.target.blur();
+  stopsIn(frontLayers())[0]?.focus();
+};
+/** Tab goes around in the modal layer in front and what lies in front of it. True when it did. Where the browser goes to the same view, it does: it knows more, such as frames. */
+export const tabAround = back => {
+  const front = frontLayers(), list = stopsIn(front), from = document.activeElement, i = list.indexOf(from), to = back ? list.at(i < 0 ? -1 : i - 1) : list[(i + 1) % list.length];
+  if (!front[0] || i >= 0 && front.find(el => el.contains(from)).contains(to) && from.compareDocumentPosition(to) & (back ? 2 : 4)) return false;
+  to?.focus();
+  return true;
 };
 /** The layer in front that takes keys. A tooltip doesn't. */
 export const frontLayer = () => layers.findLast(el => el._layer._dismiss || el._layer._modal);
@@ -89,15 +177,10 @@ export const onClickOutside = e => {
   let closed = false;
   for (const el of layers.slice().reverse()) {
     const { _dismiss: dismiss, _modal: modal } = el._layer, home = !modal && isBeside(el._layer) ? el.parentNode : el;
-    if (within(home, e.target, e.clientX, e.clientY) || within(home, pointed._target, pointed._at.x, pointed._at.y) || modal && closed) break;
+    if (home.contains(e.target) || home.contains(pointed._target) || modal && closed) break;
     if (dismiss) turn(dismiss), closed = true;
     if (modal) break;
   }
-};
-/** A click on the scrim has the dialog itself as its target. */
-export const within = (el, target, x, y) => {
-  const r = el.getBoundingClientRect();
-  return el.contains(target) && (target !== el || el.localName !== 'dialog' || x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
 };
 
 /** Puts layers where they belong: at the end of a turn, when the window or their size changes, and before each frame if they are beside something. */
@@ -133,6 +216,12 @@ export const placeLayer = el => {
 export const hints = { _on: null, _stop: undefined };
 /** `make` makes the layer, the last child of `anchor`. Gives the place, for updates with `choose(r, r._v, d)`. */
 export const hint = (up, anchor, make) => anchor._hint = spot(up, undefined, anchor, [make]);
+/** The same for the outermost view of a block, whose parent is known when the block is in the page. `at` is a node that stays in its place. */
+export const hintNear = (up, at, make) => {
+  const r = spot(up, at, undefined, [make]);
+  now._first.push([0, () => { if (at.isConnected) at.parentNode._hint = r }]);
+  return r;
+};
 /** For `pointerover`, `pointerout`, `focusin`, `focusout` and `pointerdown` on the document. */
 export const onHint = e => {
   const inside = e.type === 'pointerover' && e.pointerType !== 'touch' || e.type === 'focusin' && e.target.matches(':focus-visible'),

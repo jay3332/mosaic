@@ -6,9 +6,7 @@ component App {
   Column {
     Text("grow", on click => high = 150px)
     Box(width: wide) {
-      Panel {
-        Low(high, on told => wide = 300px)
-      }
+      Panel { Low(high, on told => wide = 300px) }
     }
     if high > 100px { New() }
   }

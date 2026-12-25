@@ -1,0 +1,264 @@
+//! What `tree` and `render` answer.
+
+use mosaic_base::base64;
+use mosaic_base::json::Json;
+use mosaic_base::obj;
+
+use crate::common::{Folder, MANIFEST, answer, call, lines, said};
+
+const CARDS: &str = "\
+export component Card {
+  property name: string
+  property count: int = 1
+  \"$name has $count\"
+}
+
+export component Low {
+  Button(on click {}, height: 10px) { \"Save\" }
+}
+
+export component Photo {
+  Image(image.url(\"https://example.com/a.png\"), label: \"A\", height: 40px)
+}
+
+export component Cells {
+  Column {
+    for i in 0..<900 { \"cell $i\" }
+  }
+}
+";
+
+const MAIN: &str = "\
+app Small {
+  route \"/\" => Page(name: \"start\")
+  route \"/users/:id\" => Page(name: route.id)
+  window Main(width: 300px, height: 200px) { Router() }
+}
+
+component Page {
+  property name: string
+  \"This is $name\"
+}
+";
+
+fn package() -> Folder {
+    Folder::new(&[
+        ("mosaic.toml", MANIFEST),
+        ("src/main.mos", MAIN),
+        ("src/cards.mos", CARDS),
+    ])
+}
+
+/// All blocks of an answer: texts as they are, and pictures as their width and height.
+fn ask(folder: &Folder, tool: &str, arguments: Json) -> (bool, Vec<String>) {
+    let answers = folder.talk(lines(&[call(1, tool, arguments)]));
+    let answer = answer(&answers, 1);
+    let blocks = answer.at("result.content").and_then(Json::as_arr);
+    let blocks = blocks.expect("blocks").iter().map(|block| {
+        let get = |name: &str| block.get(name).and_then(Json::as_str);
+        if let Some(text) = get("text") {
+            return text.to_owned();
+        }
+        assert_eq!(
+            (get("type"), get("mimeType")),
+            (Some("image"), Some("image/png"))
+        );
+        let file = get("data").and_then(base64::decode).expect("Base64");
+        assert!(file.starts_with(b"\x89PNG"));
+        let number = |at: usize| u32::from_be_bytes(file[at..at + 4].try_into().expect("four"));
+        format!("{}x{}", number(16), number(20))
+    });
+    (said(answer).0, blocks.collect())
+}
+
+#[test]
+fn shows_as_text() {
+    let folder = package();
+    let tree = |arguments: Json| {
+        let (failed, blocks) = ask(&folder, "tree", arguments);
+        assert!(!failed && blocks.len() == 1, "{blocks:?}");
+        blocks[0].clone()
+    };
+    // The app where it starts and at an address, and a component.
+    let text = tree(obj! {});
+    assert!(
+        text.starts_with("Small 300x200\n") && text.contains("\"This is start\""),
+        "{text}"
+    );
+    let text = tree(obj! { "component" => "/users/7" });
+    assert!(text.starts_with("Small /users/7 300x200\n"), "{text}");
+    assert!(text.contains("\"This is 7\""), "{text}");
+    let text = tree(obj! { "component" => "Card" });
+    assert!(
+        text.contains(" has 1\"") && text.contains("\nmade up: name = "),
+        "{text}"
+    );
+    let text = tree(obj! { "component" => "Low" });
+    assert!(text.contains("\nproblems:\n  too small: "), "{text}");
+    // Something of the library.
+    assert!(tree(obj! { "component" => "Calendar" }).starts_with("Calendar 390x"));
+}
+
+#[test]
+fn takes_what_is_around() {
+    let folder = package();
+    let tree = |arguments: Json| ask(&folder, "tree", arguments).1.concat();
+    let props = obj! { "name" => "Ana", "count" => 3 };
+    // Some models write the text of an object.
+    for props in [props.clone(), props.to_string().into()] {
+        let text = tree(obj! { "component" => "Card", "props" => props, "size" => "200,100x50" });
+        assert_eq!(text.matches("\"Ana has 3\"").count(), 2, "{text}");
+        assert!(
+            text.starts_with("Card 200x") && text.contains("\n\nCard 100x50\n"),
+            "{text}"
+        );
+        assert!(!text.contains("made up"), "{text}");
+    }
+    let heading = |arguments: Json| {
+        tree(arguments)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!(
+        heading(
+            obj! { "size" => "200x100", "dark" => true, "locale" => "de", "text_scale" => 1.5 }
+        ),
+        "Small 200x100, dark, de, text 1.5x"
+    );
+    for (dark, count) in [
+        (Json::from(false), 0),
+        ("false".into(), 0),
+        ("true".into(), 1),
+        ("both".into(), 1),
+    ] {
+        let text = tree(obj! { "dark" => dark.clone() });
+        assert_eq!(text.matches(", dark").count(), count, "{dark}: {text}");
+    }
+}
+
+#[test]
+fn paints() {
+    let folder = package();
+    let render = |arguments: Json| ask(&folder, "render", arguments).1;
+    let blocks = render(obj! { "size" => "200x100, 120x80", "dark" => "both" });
+    let texts: Vec<_> = blocks.iter().step_by(2).collect();
+    assert_eq!(
+        texts,
+        [
+            "Small 200x100\nproblems: none",
+            "Small 120x80\nproblems: none",
+            "Small 200x100, dark\nproblems: none",
+            "Small 120x80, dark\nproblems: none",
+        ]
+    );
+    let pictures: Vec<_> = blocks.iter().skip(1).step_by(2).collect();
+    assert_eq!(pictures, ["200x100", "120x80", "200x100", "120x80"]);
+    let blocks = render(obj! { "component" => "Card", "size" => "100x50", "scale" => 3 });
+    assert!(blocks[0].contains("\nmade up: name = "), "{blocks:?}");
+    assert_eq!(blocks[1], "300x150");
+    // As high as needed.
+    let blocks = render(obj! { "component" => "Low", "size" => "100" });
+    assert_eq!(blocks[1], "100x10");
+    assert!(blocks[0].contains("too small"), "{blocks:?}");
+    // A stage doesn't load pictures, and nothing else says so.
+    let blocks = render(obj! { "component" => "Photo", "size" => "100" });
+    assert!(blocks[0].contains("\nleft empty: pictures"), "{blocks:?}");
+}
+
+/// What nobody could look at, or has no room.
+#[test]
+fn too_much() {
+    let folder = package();
+    for (arguments, picture, scale) in [
+        (obj! { "size" => "4000x1000" }, "2000x500", "\nscale 0.50, "),
+        (
+            obj! { "size" => "500x1000", "scale" => 4 },
+            "1000x2000",
+            "\nscale 2.00, ",
+        ),
+    ] {
+        let (_, blocks) = ask(&folder, "render", arguments);
+        assert_eq!(blocks[1], picture);
+        assert!(blocks[0].contains(scale), "{blocks:?}");
+    }
+    let sizes = "10,20,30,40,50";
+    let (failed, blocks) = ask(
+        &folder,
+        "render",
+        obj! { "size" => sizes, "dark" => "both" },
+    );
+    assert!(
+        failed && blocks[0].starts_with("these are 10 pictures"),
+        "{blocks:?}"
+    );
+
+    // The problems are at the end of each tree, and have to be seen when there is no room for all of it.
+    let sizes: Vec<String> = (100..160).map(|width| width.to_string()).collect();
+    let arguments = obj! { "component" => "Cells", "size" => sizes.join(",") };
+    let (_, blocks) = ask(&folder, "tree", arguments);
+    let text = &blocks[0];
+    assert!((30_000..33_000).contains(&text.len()), "{}", text.len());
+    let (problems, _) = text.split_once("\n  Column 0,0 ").expect("a tree");
+    assert!(problems.starts_with("Cells 100x"), "{problems}");
+    assert_eq!(problems.matches("\nproblems:\n  outside: ").count(), 60);
+    assert!(
+        text.ends_with(" more lines. Ask for less, such as one file or component."),
+        "{text}"
+    );
+}
+
+#[test]
+fn says_why_nothing_is_shown() {
+    let folder = package();
+    folder.write(
+        "src/alone.mos",
+        "export component Alone {\n  Column(gap: 8px) { Text(1) }\n}\n",
+    );
+    // The app doesn't need it.
+    let (failed, blocks) = ask(&folder, "tree", obj! {});
+    let text = &blocks[0];
+    assert!(
+        !failed && text.contains("\nleft out for their errors: "),
+        "{text}"
+    );
+    assert!(text.ends_with("src/alone.mos"), "{text}");
+    for tool in ["tree", "render"] {
+        let refused = |arguments: Json| {
+            let (failed, blocks) = ask(&folder, tool, arguments);
+            assert!(failed && blocks.len() == 1, "{blocks:?}");
+            blocks[0].clone()
+        };
+        let text = refused(obj! { "component" => "Alone" });
+        assert!(text.starts_with("nothing is shown as long as"), "{text}");
+        assert!(text.contains("src/alone.mos:2:27 error "), "{text}");
+        // Its warning can wait.
+        assert!(text.contains("\n\n1 error in small, 3 files"), "{text}");
+        for (arguments, expected) in [
+            (obj! { "component" => "Crad" }, "Is it `Card`?"),
+            (obj! { "component" => "/nowhere" }, "`/users/:id`"),
+            (obj! { "path" => "src/cards.mos" }, "several components"),
+            (
+                obj! { "component" => "Card", "props" => "name" },
+                "isn't JSON",
+            ),
+            (
+                obj! { "component" => "Card", "props" => 1 },
+                "has to be an object",
+            ),
+            (
+                obj! { "component" => "Card", "props" => obj! { "nam" => "a" } },
+                "nam",
+            ),
+            (obj! { "size" => "big" }, "`390x844`"),
+            (obj! { "dark" => "yes" }, "`both`"),
+            (obj! { "text_scale" => 100 }, "from 0.5 to 4"),
+            (obj! { "with" => "http" }, "http=FakeHttp"),
+            (obj! { "locale" => "german" }, "`pt-BR`"),
+        ] {
+            let text = refused(arguments);
+            assert!(text.contains(expected), "{expected}: {text}");
+        }
+    }
+}

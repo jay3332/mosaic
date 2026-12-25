@@ -40,7 +40,11 @@ fn edit(
         0..4 => {
             // One property of a random style.
             let other = random_style(rng, kind);
-            let which = rng.below(17);
+            let which = rng.below(18);
+            if which == 17 {
+                arena.nodes[id as usize].apart =
+                    rng.pick(&[None, Some(0.0), Some(-300.0), Some(70.5)]);
+            }
             if which == 16 {
                 arena.nodes[id as usize].room = rng.pick(&[None, Some(0.0), Some(0.25), Some(0.7)]);
             }
@@ -61,7 +65,7 @@ fn edit(
                 12 => style.align_self = other.align_self,
                 13 => style.justify = other.justify,
                 14 => (style.column_span, style.row_span) = (other.column_span, other.row_span),
-                16 => {}
+                16 | 17 => {}
                 _ => (style.columns, style.axis) = (other.columns, other.axis),
             }
             layout.changed_style(id);
@@ -230,6 +234,9 @@ fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
                         was_away || moved.binary_search(&(id as u32)).is_ok(),
                         "seed {seed}, step {step}: node {id} changed without a report after {done:?}"
                     );
+                } else if now.is_none() && before.get(id).copied().flatten().is_some() {
+                    // It went away. If a `layout` hides it, that is reported.
+                    changed += 1;
                 }
             }
         }
@@ -243,7 +250,7 @@ fn compare_edits(seeds: Range<u64>, prepare: impl Fn(&mut Arena)) {
 
 #[test]
 fn nothing_changes_without_an_edit() {
-    for seed in 0..300 {
+    for seed in 0..3000 {
         let arena = random_tree(seed, CHOICES);
         let mut layout = Layout::new();
         let window = Size::new(500.0, 400.0);

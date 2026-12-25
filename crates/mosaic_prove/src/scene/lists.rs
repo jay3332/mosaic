@@ -234,6 +234,7 @@ impl Machine<'_> {
                     style.height = Cases::one(Ext::Px(self.g.cx.loose_real(why, Range::from(0))));
                     style.aspect = Term::zero();
                     style.sticky = Cases::one(Sticky::Off);
+                    style.align_self = Cases::one(None);
                     (style.offset_x, style.offset_y) = (Term::zero(), Term::zero());
                 }
                 (style, Content::Unknown)
@@ -245,6 +246,7 @@ impl Machine<'_> {
             settings: Settings::default(),
             inherited: at.inherited.clone(),
             disabled: at.disabled.clone(),
+            inert: at.inert.clone(),
             handlers: Vec::new(),
             gestures: Vec::new(),
             interactions: Vec::new(),
@@ -305,6 +307,7 @@ impl Machine<'_> {
             settings: look.settings,
             inherited: at.inherited.clone(),
             disabled: at.disabled.clone(),
+            inert: at.inert.clone(),
             handlers: Vec::new(),
             gestures: Vec::new(),
             interactions: look.interactions,

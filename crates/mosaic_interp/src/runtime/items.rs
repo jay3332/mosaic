@@ -132,22 +132,21 @@ impl Runtime {
         let value = self.run_part(&plan.items, Some(scope), None)?;
         if let Some(without_end) = plan.range {
             let ends = value.as_struct();
-            if let Value::UInt64(from) = ends[0] {
-                let to = ends[1].as_uint64();
-                let last = if without_end { to.checked_sub(1) } else { Some(to) };
-                return Ok(last.map_or_else(Vec::new, |last| {
-                    (from..=last).map(Value::UInt64).collect()
-                }));
-            }
-            let (from, to) = (ends[0].as_int(), ends[1].as_int());
-            let items = from..if without_end {
-                to
-            } else {
-                to.saturating_add(1)
+            let whole = |end: &Value| match end {
+                Value::UInt64(end) => i128::from(*end),
+                end => i128::from(end.as_int()),
             };
-            let count = usize::try_from(items.end.saturating_sub(items.start)).unwrap_or(0);
+            let (from, to) = (whole(&ends[0]), whole(&ends[1]));
+            let items = from..to + i128::from(!without_end);
+            let count = (items.end - items.start).max(0);
+            let count = usize::try_from(count).unwrap_or(usize::MAX);
             room_for(count, size_of::<Value>()).map_err(|trap| trap.at(plan.span))?;
-            return Ok(items.map(Value::Int).collect());
+            // They are between the ends, so they fit where those do.
+            let item = match ends[0] {
+                Value::UInt64(_) => |item: i128| Value::UInt64(item as u64),
+                _ => |item: i128| Value::Int(item as i64),
+            };
+            return Ok(items.map(item).collect());
         }
         Ok(match value {
             Value::List(list) => list.iter().collect(),
@@ -302,7 +301,7 @@ impl Runtime {
             blocks: gone,
             ..Items::default()
         };
-        self.remove_items(&[Item::For(Box::new(gone))], place.window)
+        self.let_go(&[Item::For(Box::new(gone))], place.window)
     }
 
     /// For each new key the place of the old one that is the same, and a warning if there are equal ones.
@@ -397,15 +396,18 @@ impl Runtime {
         }
         let lazy = items.lazy.as_mut().expect("the column is lazy");
         (lazy.places, items.blocks) = stay.into_iter().unzip();
+        // Some may have changed places, and one that has the focus stays, wherever it is now.
+        let places = lazy.places.iter().map(|at| *at as u32);
+        self.scene_of(place.window).name_items(node, places);
         place.moved.set(true);
         Ok(())
     }
 
     /// Makes exactly these items of a lazy column exist.
-    pub(super) fn lazy_range(
+    pub(super) fn lazy_ranges(
         &mut self,
         view: &Rc<NodeView>,
-        range: Range<u32>,
+        ranges: &[Range<u32>],
         window: u32,
     ) -> Result<(), Trap> {
         let Some(node) = view.plan.clone() else {
@@ -420,7 +422,7 @@ impl Runtime {
         let mut children = view.children.take();
         let result = match &mut children[..] {
             [Item::For(items)] if items.lazy.is_some() => {
-                self.make_range(plan, items, range, &view.scope, &place)
+                self.make_ranges(plan, items, ranges, &view.scope, &place)
             }
             _ => Ok(()),
         };
@@ -432,31 +434,35 @@ impl Runtime {
         result
     }
 
-    fn make_range(
+    fn make_ranges(
         &mut self,
         plan: &ForPlan,
         items: &mut Items,
-        range: Range<u32>,
+        ranges: &[Range<u32>],
         scope: &Rc<Scope>,
         place: &Place,
     ) -> Result<(), Trap> {
         let lazy = items.lazy.as_mut().expect("the column is lazy");
-        let range = range.start as usize..(range.end as usize).min(lazy.values.len());
+        let count = lazy.values.len();
+        let wanted = |at: &usize| {
+            let holds = |range: &Range<u32>| range.contains(&(*at as u32));
+            ranges.iter().any(holds)
+        };
         let places = std::mem::take(&mut lazy.places);
         let blocks = std::mem::take(&mut items.blocks);
         let kept: Vec<Option<usize>> = places
             .iter()
             .enumerate()
-            .map(|(i, at)| range.contains(at).then_some(i))
+            .map(|(i, at)| wanted(at).then_some(i))
             .collect();
         self.remove_others(&blocks, &kept, place)?;
-        let wanted = range.clone();
         let mut old = places
             .into_iter()
             .zip(blocks)
-            .filter(|(at, _)| wanted.contains(at))
+            .filter(|(at, _)| wanted(at))
             .peekable();
-        for at in range {
+        let all = ranges.iter().cloned().flatten().map(|at| at as usize);
+        for at in all.take_while(|at| *at < count) {
             let block = match old.next_if(|(place, _)| *place == at) {
                 Some((_, block)) => block,
                 None => {

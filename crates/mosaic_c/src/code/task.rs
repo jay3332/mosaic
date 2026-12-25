@@ -3,11 +3,11 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Ty, TyId};
+use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, StmtKind, Ty, TyId};
 
 use super::args::Want;
 use super::call::want;
-use super::function::{Made, Shape, mentions};
+use super::function::{Made, Shape, mentions, owner_named};
 use super::value::{Fx, Own, Stops, Val};
 use super::{Dest, Fun, Key, flow, tidy};
 use crate::analysis::target;
@@ -41,6 +41,8 @@ pub struct Task {
     bits: u32,
     /// How many `await`s are being translated that have calls going on.
     open: u32,
+    /// The code of the `defer`s that run only when the instance is removed: those directly in the body of a `mount`.
+    lasting: Vec<*const Expr>,
 }
 
 impl Task {
@@ -53,6 +55,24 @@ impl Task {
     }
 }
 
+/// The `defer`s directly in the body of a `mount`, which run only when the instance is removed.
+pub(crate) fn lasting(program: &Program, func: FuncId) -> Vec<*const Expr> {
+    let of = &program.funcs[func];
+    let is_mount = |comp: CompId| program.comps[comp].mounts.contains(&func);
+    let (true, FuncBody::Expr(body)) = (of.owner.is_some_and(|(comp, _)| is_mount(comp)), &of.body)
+    else {
+        return Vec::new();
+    };
+    let ExprKind::Block(stmts, _) = &body.kind else {
+        return Vec::new();
+    };
+    let defers = stmts.iter().filter_map(|stmt| match &stmt.kind {
+        StmtKind::Defer(body) => Some(std::ptr::from_ref(body)),
+        _ => None,
+    });
+    defers.collect()
+}
+
 /// Translates an async function.
 pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr) -> Made {
     let cx = fun.cx;
@@ -61,6 +81,9 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
     let has_result = !cx.is_unit(shape.ret);
     fun.task = Some(Task {
         frame: frame.clone(),
+        lasting: shape
+            .func
+            .map_or(Vec::new(), |func| lasting(cx.program, func)),
         ..Task::default()
     });
     loop {
@@ -68,7 +91,7 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         let params = fun.params(shape, true);
         fun.indent = 3;
         // What it captured stays as long as it runs.
-        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+        if let (Some(ty), true) = (shape.value, shape.has_data()) {
             let slot = fun.slots.len();
             fun.slots.push(super::Slot {
                 ty,
@@ -80,6 +103,15 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
             if let Some(scope) = fun.scopes.first_mut() {
                 scope.ends.insert(0, super::End::Slot(slot));
             }
+        }
+        let own = shape.instance.as_ref().filter(|_| shape.value.is_none());
+        if let (Some(instance), Some(scope)) = (own.filter(|i| i.is_block), fun.scopes.first_mut())
+        {
+            scope.ends.insert(0, super::End::Frame);
+            fun.frame_end = Some(format!(
+                "mos_frame_drop({});",
+                instance.frame_of(&format!("f->{}", instance.name))
+            ));
         }
         fun.eval_to(body, &Dest::Return);
         while !fun.scopes.is_empty() {
@@ -94,8 +126,11 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         if has_result {
             _ = writeln!(text, "  {result} result;");
         }
-        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+        if let (Some(ty), true) = (shape.value, shape.has_data()) {
             _ = writeln!(text, "  {} fn;", cx.ty(&mut fun.needs, ty));
+        }
+        if let Some(instance) = own {
+            _ = writeln!(text, "  {};", instance.param());
         }
         for (ty, name) in &task.fields {
             _ = writeln!(
@@ -106,10 +141,12 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         }
         _ = writeln!(text, "}} {frame};");
         _ = writeln!(text, "static bool {name}_run(mos_task *task) {{");
-        if mentions(&fun.out, "f") {
+        fun.out = tidy::unread(&fun.out).into_owned();
+        let around = fun.frames_around(shape, &fun.out.clone());
+        if mentions(&fun.out, "f") || mentions(&around, "f") {
             _ = writeln!(text, "  {frame} *f = ({frame} *)task;");
         }
-        fun.out = tidy::unread(&fun.out).into_owned();
+        text.push_str(&around);
         let ends = if fun.is_dead { "" } else { "  return true;\n" };
         if task.ends.is_empty() {
             let body: String = fun
@@ -123,7 +160,7 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
                     }
                 })
                 .collect();
-            if !mentions(&body, "task") && !mentions(&fun.out, "f") {
+            if !mentions(&body, "task") && !mentions(&fun.out, "f") && !mentions(&around, "f") {
                 text.push_str("  MOS_UNUSED(task);\n");
             }
             _ = writeln!(text, "{body}{ends}}}");
@@ -139,7 +176,9 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
                 }
             );
         }
-        let cancel = write_cancel(&mut text, name, &frame, &task.ends);
+        let ends_text: String = task.ends.iter().map(|(end, _)| end.as_str()).collect();
+        let around = fun.frames_around(shape, &ends_text);
+        let cancel = write_cancel(&mut text, name, &frame, &around, &task.ends);
         let drop = drop_result(&mut fun, shape.ret);
         let (at, size) = if has_result {
             (
@@ -173,13 +212,25 @@ fn kind_name(shape: &Shape) -> String {
 }
 
 /// Writes the function that ends what is alive at each wait, and gives its name.
-fn write_cancel(text: &mut String, name: &str, frame: &str, ends: &[(String, bool)]) -> String {
+fn write_cancel(
+    text: &mut String,
+    name: &str,
+    frame: &str,
+    around: &str,
+    ends: &[(String, bool)],
+) -> String {
     if ends.iter().all(|(end, _)| end.is_empty()) {
         return "NULL".into();
     }
+    let uses_frame = mentions(around, "f") || ends.iter().any(|(end, _)| mentions(end, "f"));
+    let pointer = if uses_frame {
+        format!("  {frame} *f = ({frame} *)task;\n")
+    } else {
+        String::new()
+    };
     _ = write!(
         text,
-        "static void {name}_cancel(mos_task *task) {{\n  {frame} *f = ({frame} *)task;\n  switch (task->state) {{\n"
+        "static void {name}_cancel(mos_task *task) {{\n{pointer}{around}  switch (task->state) {{\n"
     );
     let mut written = vec![false; ends.len()];
     for (i, (end, declares)) in ends.iter().enumerate() {
@@ -221,6 +272,33 @@ fn drop_result(fun: &mut Fun, ty: TyId) -> String {
 }
 
 impl<'p> Fun<'_, 'p> {
+    /// Declares the frames that a part of the task names, from the one that is in its struct.
+    fn frames_around(&mut self, shape: &Shape<'p>, body: &str) -> String {
+        self.frames_from(shape, "f->fn", body)
+    }
+
+    /// The same, given the way to the function value if it is one.
+    fn frames_from(&mut self, shape: &Shape<'p>, value: &str, body: &str) -> String {
+        let Some(instance) = &shape.instance else {
+            return String::new();
+        };
+        let host = self.host;
+        let around = host.prologue(&mut self.needs, body);
+        if !mentions(body, &instance.name) && !mentions(&around, &instance.name) {
+            return around;
+        }
+        let from = if shape.value.is_some() {
+            format!("((const {}_data *){value})", shape.name)
+        } else {
+            "f".to_owned()
+        };
+        format!(
+            "  {} = {from}->{};\n{around}",
+            instance.param(),
+            instance.name
+        )
+    }
+
     /// The function that others call: puts the arguments into the struct and runs until the first wait.
     fn write_start(
         &mut self,
@@ -231,12 +309,24 @@ impl<'p> Fun<'_, 'p> {
         has_result: bool,
     ) {
         let mut fields = format!(".task = {{.kind = &{}}}", kind_name(shape));
-        if let (Some(ty), true) = (shape.value, shape.captures > 0) {
+        if let (Some(ty), true) = (shape.value, shape.has_data()) {
             let ty = self.cx.ty(&mut self.needs, ty).to_owned();
             _ = write!(fields, ", .fn = {ty}_keep(({ty})fn)");
         }
+        if let (Some(instance), None) = (&shape.instance, shape.value) {
+            let name = &instance.name;
+            if instance.is_block {
+                _ = write!(
+                    fields,
+                    ", .{name} = mos_frame_keep({})",
+                    instance.frame_of(name)
+                );
+            } else {
+                _ = write!(fields, ", .{name} = {name}");
+            }
+        }
         let mut unused = String::new();
-        if shape.value.is_some() && shape.captures == 0 {
+        if shape.value.is_some() && !shape.has_data() {
             unused.push_str("  MOS_UNUSED(fn);\n");
         }
         for (p, (id, name)) in params.iter().enumerate() {
@@ -260,13 +350,22 @@ impl<'p> Fun<'_, 'p> {
             if shape.is_public { "" } else { "static " },
             shape.name
         );
+        let mut go = "mos_task_go(&f.task)".to_owned();
+        if let (Some(of), Some(_)) = (&shape.instance, shape.value) {
+            // When nobody waits for it, it belongs to the instance that made the value, and not to the one that calls it.
+            let frames = self.frames_from(shape, "fn", "self user");
+            text.push_str(&frames);
+            go = format!("mos_task_of({}, {go})", owner_named(&of.name));
+        }
         if has_result {
-            text.push_str("  mos_task *call = mos_task_go(&f.task);\n  if (!call) *out = f.result;\n  return call;\n}\n");
+            text.push_str(&format!(
+                "  mos_task *call = {go};\n  if (!call) *out = f.result;\n  return call;\n}}\n"
+            ));
         } else {
             if shape.value.is_some() {
                 text.push_str("  MOS_UNUSED(out);\n");
             }
-            text.push_str("  return mos_task_go(&f.task);\n}\n");
+            text.push_str(&format!("  return {go};\n}}\n"));
         }
     }
 
@@ -278,9 +377,58 @@ impl<'p> Fun<'_, 'p> {
         } else if val.fx.is_active() {
             self.stmt(&format!("(void)({})", val.text), val.fx);
         }
+        if !self.is_dead && self.rests() {
+            return;
+        }
         self.end_until(0);
         self.line("return true;");
         self.is_dead = true;
+    }
+
+    /// The end of a `mount` whose own `defer`s wait until its instance is removed. False if there are none.
+    fn rests(&mut self) -> bool {
+        let lasting = self.task.as_ref().map_or(&[][..], |task| &task.lasting);
+        let stays = |end: &super::End| match end {
+            super::End::Defer(body) => lasting.iter().any(|of| std::ptr::eq(*of, *body)),
+            _ => false,
+        };
+        let Some(last) = self
+            .scopes
+            .iter()
+            .rposition(|scope| scope.ends.iter().any(stays))
+        else {
+            return false;
+        };
+        self.end_until(last + 1);
+        if self.is_dead {
+            return true;
+        }
+        self.waits += 1;
+        let inner = self.scopes.split_off(last + 1);
+        let number = self.note_ends(&[]);
+        self.scopes.extend(inner);
+        self.line(&format!("return mos_rest(task, {number});"));
+        self.is_dead = true;
+        true
+    }
+
+    /// Notes what has to end when the task is cancelled here, and gives the number of this state.
+    fn note_ends(&mut self, calls: &[Option<Call>]) -> usize {
+        let slots = self.slots.clone();
+        let (indent, is_dead) = (std::mem::replace(&mut self.indent, 3), self.is_dead);
+        let ((), ends) = self.aside(|f| {
+            for call in calls.iter().rev().flatten() {
+                f.drop_result_of(call.ty, &call.place, call.bit);
+            }
+            f.end_until(0);
+        });
+        self.is_dead = is_dead;
+        self.indent = indent;
+        self.slots = slots;
+        self.task.as_mut().map_or(0, |task| {
+            task.ends.push((ends.text, ends.declares));
+            task.ends.len()
+        })
     }
 
     /// `await a()`, or `await (a(), b())`
@@ -470,24 +618,7 @@ impl<'p> Fun<'_, 'p> {
         self.line("if (task->waiting) return false;");
         self.line("MOS_FALLTHROUGH;");
         self.waits += 1;
-        let slots = self.slots.clone();
-        let (indent, is_dead) = (std::mem::replace(&mut self.indent, 3), self.is_dead);
-        let ((), ends) = self.aside(|f| {
-            for call in calls.iter().rev().flatten() {
-                f.drop_result_of(call.ty, &call.place, call.bit);
-            }
-            f.end_until(0);
-        });
-        self.is_dead = is_dead;
-        self.indent = indent;
-        self.slots = slots;
-        let number = match &mut self.task {
-            Some(task) => {
-                task.ends.push((ends.text, ends.declares));
-                task.ends.len()
-            }
-            None => 0,
-        };
+        let number = self.note_ends(calls);
         self.indent -= 1;
         self.raw(&format!("case {number}:;"));
         self.indent += 1;
@@ -538,8 +669,13 @@ impl<'p> Fun<'_, 'p> {
         out: Option<&str>,
         e: &'p Expr,
     ) -> Option<(String, Fx)> {
+        if args.len() > self.cx.program.funcs[func].params as usize {
+            return self.call_of_value(func, args, out);
+        }
         match &self.cx.program.funcs[func].body {
-            FuncBody::Intrinsic(name) => return self.start_intrinsic(name.as_str(), args, out, e),
+            FuncBody::Intrinsic(name) if !crate::services::is_test_service(name.as_str()) => {
+                return self.start_intrinsic(name.as_str(), args, out, e);
+            }
             FuncBody::Extern(library, index) => {
                 return self.start_extern(*library, *index, args, e);
             }
@@ -572,10 +708,36 @@ impl<'p> Fun<'_, 'p> {
         ))
     }
 
+    /// Whether this calls an async function, which starts a task when nobody awaits the call.
+    pub(crate) fn starts_task(&self, e: &Expr) -> bool {
+        crate::services::is_async_call(self.cx.program, e)
+    }
+
+    /// Starts a task whose result nobody wants. False if this does something else.
+    pub(crate) fn starts_quietly(&mut self, e: &'p Expr) -> bool {
+        let of = match &e.kind {
+            ExprKind::Spawn(of) => of,
+            _ => e,
+        };
+        let host = self.host;
+        if !self.starts_task(of) || !self.cx.is_unit(self.task_result(of.ty)) {
+            return false;
+        }
+        let Some(owner) = host.task_owner(self, of) else {
+            return false;
+        };
+        self.enter();
+        if let Some((call, fx)) = self.start_call(of, None) {
+            self.stmt(&format!("mos_task_own({owner}, {call})"), fx);
+        }
+        self.leave();
+        true
+    }
+
     /// `spawn f()`: a task that belongs to the instance.
     pub(crate) fn spawn(&mut self, of: &'p Expr, e: &'p Expr) -> Val {
         let host = self.host;
-        let Some(owner) = host.task_owner(self) else {
+        let Some(owner) = host.task_owner(self, of) else {
             self.problem(e.span, "`spawn` needs a component that the task belongs to");
             return Val::constant("0", Own::Plain);
         };

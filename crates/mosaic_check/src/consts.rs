@@ -1,16 +1,23 @@
 //! Constants: which types they can have, circles, and what stops while they are evaluated.
 
 use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::opt::evaluate::{Evaluator, Outcome, Why};
-use mosaic_ir::{Expr, FuncId, GlobalId, Ty, TyId, TypeTable};
+use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, Outcome, Why};
+use mosaic_ir::{Expr, FuncId, GlobalId, TokenId, Ty, TyId, TypeTable};
 
 use crate::checker::{Checker, GlobalState, Mention};
 use crate::decl::Owner;
-use crate::effects::{Effect, EffectKind, does_what};
-use crate::hash::Map;
+use crate::effects::{Does, Effect, EffectKind, does_what};
+use crate::hash::{Map, Set};
 
-/// How much work computing one constant can be, in about as many expressions.
-pub(crate) const STEPS: u64 = 5_000_000;
+/// How much work computing one constant can be, in calls and rounds of loops. A build does as much, so that a constant that stops is
+/// always reported here.
+pub(crate) const STEPS: u64 = MOST_WORK;
+
+/// Why a constant can't use a token.
+pub(crate) const CONSTANT: &str = "a constant has its value before there is a theme";
+
+/// Why the code of a service can't use one.
+pub(crate) const SERVICE: &str = "a service belongs to no place on the screen, so it has no theme";
 
 /// A constant value for a refinement type, whose condition couldn't be proved.
 pub(crate) struct PendingProof {
@@ -84,6 +91,10 @@ impl<'a> Checker<'a> {
         let Some(effect) = bad else {
             return;
         };
+        if let Some(diagnostic) = self.token_through(effect, &self.does, CONSTANT) {
+            self.report(diagnostic);
+            return;
+        }
         let message = match effect.kind {
             EffectKind::Call(func) => {
                 let name = self.func_name(func);
@@ -114,6 +125,44 @@ impl<'a> Checker<'a> {
         }
         diagnostic = diagnostic.note("constants are evaluated while compiling");
         self.report(diagnostic);
+    }
+
+    /// Reports that a function uses a token, directly or through others, where there is no theme.
+    pub fn token_through(&self, effect: &Effect, does: &[Does], why: &str) -> Option<Diagnostic> {
+        let (EffectKind::Call(func) | EffectKind::Closure(func)) = effect.kind else {
+            return None;
+        };
+        let does = does[func.0 as usize];
+        if !does.reads || does.effects || does.prints {
+            return None;
+        }
+        let (token, at) = self.token_in(func, &mut Set::default())?;
+        let token = self.program.tokens[token].name;
+        let message = match effect.kind {
+            EffectKind::Call(_) => {
+                let name = self.func_name(func);
+                format!("`{name}` uses the token `{token}`, and {why}")
+            }
+            _ => format!("this uses the token `{token}`, and {why}"),
+        };
+        Some(
+            Diagnostic::error("token.no_theme", effect.span, message)
+                .label(at, "the token is used here")
+                .note("components, templates and functions that they call can use tokens"),
+        )
+    }
+
+    /// The first token that a function uses, and where.
+    fn token_in(&self, func: FuncId, seen: &mut Set<FuncId>) -> Option<(TokenId, Span)> {
+        if !seen.insert(func) {
+            return None;
+        }
+        let effects = &self.funcs[func].effects;
+        effects.iter().find_map(|effect| match effect.kind {
+            EffectKind::Token(token) => Some((token, effect.span)),
+            EffectKind::Call(next) | EffectKind::Closure(next) => self.token_in(next, seen),
+            _ => None,
+        })
     }
 
     fn default_is_pure(&mut self, effects: &[Effect]) {
@@ -349,6 +398,7 @@ impl<'a> Checker<'a> {
             Why::DividesByZero => "it divides by zero".to_string(),
             Why::Overflow => "a result doesn't fit in its type".to_string(),
             Why::Outside => "an index isn't in its list".to_string(),
+            Why::TooDeep => "too many calls are inside each other".to_string(),
         };
         let mut diagnostic = Diagnostic::error(
             "const.stops",

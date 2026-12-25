@@ -80,6 +80,8 @@ impl<'a> Body<'_, 'a> {
                 }
             }
         }
+        let fixed: Vec<bool> = known.iter().map(Option::is_some).collect();
+        self.follow(&sig.generics, &unknowns, &mut known, &fixed);
         if let Some(missing) = known.iter().position(Option::is_none) {
             let name = sig.generics[missing].name;
             self.report(
@@ -109,7 +111,9 @@ impl<'a> Body<'_, 'a> {
                             sig.name, param.name
                         ),
                     );
-                    let how = self.c.with_trait(diagnostic, arg, *of, span, &self.env);
+                    let how =
+                        self.c
+                            .with_trait(diagnostic, arg, (*of, &trait_args), span, &self.env);
                     self.report(how);
                     return self.error(span);
                 }

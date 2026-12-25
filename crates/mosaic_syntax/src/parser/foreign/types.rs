@@ -139,8 +139,12 @@ impl Parser<'_> {
             funcs.push(self.func_after_word(docs, Modifiers::default(), span.start));
         } else {
             self.structural(|p| {
+                // In `computed label: string`, the name is the second word.
+                let second = p.nth_token(1);
+                let has_two = second.kind.is_name() && !second.newline_before;
+                let name = p.nth_word(usize::from(has_two));
                 Diagnostic::error("syntax.misplaced", span, "a trait lists functions only")
-                    .note(format!("Ask for a value with `func {}() -> T`.", p.word()))
+                    .note(format!("Ask for a value with `func {name}() -> T`."))
             });
             self.bump();
             self.skip_line();

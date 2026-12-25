@@ -57,7 +57,7 @@ impl Scene {
             let Some(layer) = self.nodes[ix].layer().filter(|layer| layer.open) else {
                 continue;
             };
-            if self.is_in_hint(ix) || self.nodes[ix].has(Flags::LEAVING) {
+            if self.is_only_seen(ix) || self.nodes[ix].has(Flags::LEAVING) {
                 continue;
             }
             if let Some(ix) = self.hit_in(ix, point) {
@@ -82,12 +82,12 @@ impl Scene {
         }
     }
 
-    /// Whether a layer has `hover_only` or is inside one that has. Those can't be hit: the pointer would leave what
-    /// shows them, they would close, and it would come back.
-    pub(super) fn is_in_hint(&self, layer: u32) -> bool {
+    /// Whether a layer can't be hit, because it or a view around it is `inert` or has `hover_only`. With that, the
+    /// pointer would leave what shows it, it would close, and the pointer would be back.
+    pub(super) fn is_only_seen(&self, layer: u32) -> bool {
         self.around(layer).any(|ix| {
-            let layer = self.nodes[ix].layer();
-            layer.is_some_and(|layer| layer.hover_only)
+            let node = &self.nodes[ix];
+            node.is_inert() || node.layer().is_some_and(|layer| layer.hover_only)
         })
     }
 
@@ -104,7 +104,7 @@ impl Scene {
         let mut inside = Vec::new();
         while let Some((ix, from, point)) = work.pop() {
             let node = &self.nodes[ix];
-            if !geometry.is_shown(ix, When::Now) || node.has(Flags::LEAVING) {
+            if !geometry.is_shown(ix, When::Now) || node.has(Flags::LEAVING) || node.is_inert() {
                 continue;
             }
             let pose = geometry.pose(ix, When::Now);

@@ -6,26 +6,33 @@ use mosaic_syntax::ast::{self, NumberValue, Unit};
 
 use super::Body;
 use super::call::unit_word;
-use crate::text::{char_as_text, in_text};
+use super::infer::Arg;
+use super::meant::WEIGHT;
+use crate::decl::Sig;
+use crate::suggest::font_weight;
+use crate::text::{char_as_text, has_word, in_text, is_inside};
 
 /// The fix for a division that has lost its rest.
 const DIVIDE: &str = "divide with a fraction";
 
 impl<'a> Body<'_, 'a> {
+    /// Whether one of the names in a type was reported to be there twice, so that the types are the same for whoever wrote it.
+    fn is_there_twice(&self, ty: &str) -> bool {
+        let twice = self
+            .c
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "name.duplicate");
+        twice.into_iter().any(|d| has_word(ty, self.c.text(d.span)))
+    }
+
     /// Reports that a value doesn't fit its place, with the call that converts it if there is one.
     pub(super) fn mismatch(&mut self, value: &Expr, to: TyId, span: Span) {
         if self.c.has_error(value.ty) || self.c.has_error(to) {
             return;
         }
         let (from, wanted) = (self.show(value.ty), self.show(to));
-        // Two types with one name in a module, which was said there.
-        if from == wanted
-            && self
-                .c
-                .diagnostics
-                .iter()
-                .any(|d| d.code == "name.duplicate")
-        {
+        if from == wanted && self.is_there_twice(&from) {
             return;
         }
         if let Ty::Optional(inner) = *self.c.kind(value.ty)
@@ -82,6 +89,54 @@ impl<'a> Body<'_, 'a> {
             },
         };
         self.report(diagnostic);
+    }
+
+    /// Says once that a call is meant for something else if none of its values fits, as in `canvas.arc(10, 10, 5, 0, 6.28)`.
+    /// `reported` is how much was reported before the arguments were looked at.
+    pub(super) fn nothing_fits(
+        &mut self,
+        sig: &Sig,
+        args: &[Arg<'a>],
+        name: Span,
+        reported: usize,
+    ) {
+        let new = &self.c.diagnostics[reported..];
+        let is_wrong = |arg: &Arg<'a>| {
+            let at = arg.value.span;
+            new.iter().any(|d| match d.code {
+                "type.mismatch" => d.span == at,
+                "type.unknown_implied" => is_inside(d.span, at),
+                _ => false,
+            })
+        };
+        // That there are too many was already said, with what it takes.
+        let mut meant = args.iter().filter(|arg| arg.param.is_some()).peekable();
+        let is_too_long = args.iter().any(|arg| arg.param.is_none()) && meant.peek().is_some();
+        if is_too_long && meant.all(is_wrong) && new.iter().all(|d| d.fixes.is_empty()) {
+            self.c.diagnostics.truncate(reported);
+            return;
+        }
+        if args.len() < 3
+            || new.len() != args.len()
+            || !args.iter().all(is_wrong)
+            // Only the units are missing.
+            || new.iter().all(|d| !d.fixes.is_empty())
+        {
+            return;
+        }
+        self.c.diagnostics.truncate(reported);
+        let params = sig.params.iter().take(args.len());
+        let params = params.map(|p| format!("`{}: {}`", p.name, self.c.show(p.ty)));
+        let params: Vec<String> = params.collect();
+        let (last, first) = params.split_last().expect("there are at least three");
+        self.report(
+            Diagnostic::error(
+                "call.arguments",
+                name,
+                format!("none of these values fits what `{}` takes", sig.name),
+            )
+            .note(format!("it takes {} and {last}", first.join(", "))),
+        );
     }
 
     /// The sides of a division of whole numbers, also if its result was converted, and the division itself.
@@ -146,7 +201,9 @@ impl<'a> Body<'_, 'a> {
             text = &text[1..text.len() - 1];
         }
         let float = match from {
-            Ty::Int(IntTy::I64 | IntTy::U64) => format!("{object}.to_float()"),
+            Ty::Int(IntTy::I64) => format!("{object}.to_float()"),
+            // It has no such function.
+            Ty::Int(IntTy::U64) => return None,
             Ty::Int(_) => format!("float({text})"),
             Ty::Float => object,
             _ => return None,
@@ -280,6 +337,32 @@ impl<'a> Body<'_, 'a> {
         let digits = text.trim_start_matches('-').replace('_', "");
         let is_literal =
             digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok();
+        if *self.c.kind(base) == Ty::Str
+            && let Some(word) = text.strip_prefix('"').and_then(|t| t.strip_suffix('"'))
+        {
+            if let Some(new) = self.constant_in_quotes(target, &text) {
+                return replace(diagnostic, FixStatus::Certain, format!("use `{new}`"), new);
+            }
+            if let Some((token, status)) = self.token_for(target, word) {
+                return replace(diagnostic, status, format!("use `{token}`"), token);
+            }
+            if matches!(self.c.kind(target), Ty::Int(_))
+                && let Some(weight) = font_weight(word)
+            {
+                let title = format!("write `{weight}`");
+                return replace(
+                    diagnostic.note(WEIGHT),
+                    FixStatus::Likely,
+                    title,
+                    weight.into(),
+                );
+            }
+        }
+        if self.is_color(target)
+            && let Some((status, new)) = color_of_number(&text)
+        {
+            return replace(diagnostic, status, format!("write `{new}`"), new);
+        }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }
@@ -375,6 +458,15 @@ impl<'a> Body<'_, 'a> {
                 "write it without quotes".into(),
                 bare,
             ),
+            (Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Bool, Ty::Opaque(_))
+                if let Some(new) = self.in_all_lanes(target, &text) =>
+            {
+                let title = "put it into all lanes".to_owned();
+                replace(diagnostic, FixStatus::Likely, title, new)
+            }
+            (Ty::Str, _) if let Some(note) = self.instead_of_text(target, &text) => {
+                diagnostic.note(note)
+            }
             (Ty::Dim(_), Ty::Float | Ty::Int(IntTy::I32)) => {
                 let unit = unit_word(base);
                 let number = format!("{object} / {unit}");
@@ -411,9 +503,25 @@ impl<'a> Body<'_, 'a> {
                     None => diagnostic,
                 }
             }
-            (Ty::Str, Ty::Int(_) | Ty::Float) => diagnostic.note(format!(
-                "`{name}.parse({text})` reads a number, and gives `none` for other texts"
-            )),
+            (Ty::Str, Ty::Int(_) | Ty::Float) => {
+                let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
+                // `from` converts numbers.
+                let of = before.strip_suffix(".from(").and_then(|before| {
+                    let word = before.rsplit(|c: char| !c.is_alphanumeric() && c != '_');
+                    word.into_iter().next()
+                });
+                let of = of.filter(|of| ["int", "int64", "float"].contains(of));
+                let diagnostic = diagnostic.note(format!(
+                    "`{}.parse({text})` reads a number, and gives `none` for other texts",
+                    of.unwrap_or(&name)
+                ));
+                if of.is_none() {
+                    return diagnostic;
+                }
+                let end = span.start - 1;
+                let word = Span::new(span.file, end - "from".len() as u32, end);
+                diagnostic.fix(FixStatus::Certain, "read it with `parse`", word, "parse")
+            }
             (_, Ty::List(item)) if self.fits(from, item) => {
                 let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
                 if let Some(before) = before.strip_suffix("append(")
@@ -583,5 +691,23 @@ pub(super) fn with_radians(diagnostic: Diagnostic, found: TyId) -> Diagnostic {
         diagnostic.note("`radians()` gives the number of radians")
     } else {
         diagnostic
+    }
+}
+
+/// `#ff8000` for `0xff8000`, and `#ff800080` for `0x80ff8000`, where how much is seen stands first.
+fn color_of_number(text: &str) -> Option<(FixStatus, String)> {
+    let digits = text.strip_prefix("0x")?;
+    if !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let digits = digits.to_ascii_lowercase();
+    match digits.len() {
+        6 => Some((FixStatus::Certain, format!("#{digits}"))),
+        8 => {
+            let (seen, color) = digits.split_at(2);
+            let seen = if seen == "ff" { "" } else { seen };
+            Some((FixStatus::Likely, format!("#{color}{seen}")))
+        }
+        _ => None,
     }
 }

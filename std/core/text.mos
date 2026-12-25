@@ -12,6 +12,9 @@ export extend string {
   static intrinsic func from_chars(chars: List<char>) -> string
   /// What people see as single characters: `"👩‍👩‍👧é".graphemes()` has two items.
   intrinsic func graphemes() -> List<string>
+  /// How many cells it takes in a terminal, where `漢` and `✅` take two, and an accent on a letter none. Line breaks and tabs count as none. A few
+  /// old terminals show an emoji that is made of several characters in another width.
+  intrinsic computed cells: int
   /// Characters from `start` up to but not including `end`. Positions outside the text are moved to its ends.
   ///
   /// It copies them, and has to count from the beginning when there is a character outside of ASCII. To go through a long
@@ -33,11 +36,18 @@ export extend string {
   intrinsic func split(separator: string) -> List<string>
   /// Without spaces and line breaks at both ends.
   intrinsic func trim() -> string
+  /// Without spaces and line breaks at the start.
+  func trim_start() -> string {
+    let kept = "${self}|".trim()
+    return kept.slice(0, kept.count - 1)
+  }
+  /// Without spaces and line breaks at the end.
+  func trim_end() -> string = "|$self".trim().slice(1)
 
   /// True when `part` appears in it.
   func contains(part: string) -> bool = index_of(part) != none
   /// True when `part` stands at the position `at`: `"a//b".has("//", at: 1)`.
-  func has(part: string, at: int) -> bool = at >= 0 && slice(at, saturating_add(at, part.count)) == part
+  func has(part: string, at: int) -> bool = at >= 0 && slice(at, at.saturating_add(part.count)) == part
   /// True when it begins with `part`.
   func starts_with(part: string) -> bool = has(part, at: 0)
   /// True when it ends with `part`.
@@ -58,6 +68,8 @@ export extend string {
   func pad_end(width: int, with: char = ' ') -> string = "$self${"$with".repeated(max(width - count, 0))}"
   /// With its first character in upper case.
   func capitalized() -> string = "${slice(0, 1).upper()}${slice(1)}"
+  /// The same text. Languages can choose between forms of it by an enum or a `bool`: `"$name added a photo".by(person.gender)`.
+  func by<T>(choice: T) -> Words = self
   /// First letters of up to `limit` words: `"Ana de Vries".initials()` is `"AD"`.
   func initials(limit: int = 2) -> string = words().take(limit).map(w => w.slice(0, 1).upper()).join("")
 }

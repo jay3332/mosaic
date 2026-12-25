@@ -7,6 +7,7 @@
 //! The polynomials and the way ranges are reduced come from FreeBSD's msun (Copyright 1993 Sun Microsystems, freely usable).
 
 export extend float {
+  /// The base of `ln` and `exp`, about 2.718.
   const e: float = 2.718281828459045
 
   /// Sine of an angle in radians. Precise for angles up to about 1e15.
@@ -137,18 +138,78 @@ export extend float {
   }
 }
 
+/// `float32` has functions of its own where one `float` is precise enough on the way, so they need no pairs. They give the nearest `float32`
+/// for all but a few arguments in a billion.
+export extend float32 {
+  /// Sine of an angle in radians.
+  func sin() -> float32 {
+    let x = float(self)
+    // The next term is smaller than half of the last digit.
+    if x.abs() < 0.0004 { return self }
+    if x.is_nan() || x.abs() >= 100000000.0 { return x.sin().to_float32() }
+    let count = (x * 0.6366197723675814 + 0.5).floored()
+    // The first number has 25 bits of π/2, so multiplying it is exact.
+    let a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8
+    let quadrant = count - (count * 0.25).floored() * 4.0
+    let z = a * a
+    let w = z * z
+    let value = if quadrant == 0.0 || quadrant == 2.0 {
+      let r =
+        0.00833333333332249
+        + z * (-0.0001984126982985795 + z * 2.7557313707070068e-6)
+        + z * w * (-2.5050760253406863e-8 + z * 1.58969099521155e-10)
+      a + z * a * (-0.16666666666666632 + z * r)
+    } else {
+      let r =
+        z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-5))
+        + w * w * (-2.7557314351390663e-7 + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11))
+      1.0 - 0.5 * z + z * r
+    }
+    return (if quadrant >= 2.0 { -value } else { value }).to_float32()
+  }
+  /// e to this power.
+  func exp() -> float32 = exp_narrow(float(self)).to_float32()
+  /// This number to the power `exponent`. Not a number when this is below 0 and `exponent` has a fraction.
+  func pow(exponent: float) -> float32 {
+    let x = float(self)
+    if x > 0.0 && x < float.infinity && exponent.abs() < 1e30 {
+      let twice = exponent * 2.0
+      if twice >= 0.0 && twice <= 32.0 && twice.floored() == twice {
+        // The result can be halfway between two `float32`, which only multiplying finds.
+        var result = 1.0
+        var base = x.sqrt()
+        var left = twice.truncate()
+        if left % 2 == 1 { result = base }
+        base = x
+        left /= 2
+        while left > 0 {
+          if left % 2 == 1 { result *= base }
+          left /= 2
+          if left > 0 { base *= base }
+        }
+        return result.to_float32()
+      }
+      let power = exponent * ln_narrow(x)
+      if power > 89.0 { return float.infinity.to_float32() }
+      // Below, there are fewer digits, and results halfway between two numbers.
+      if power > -86.0 { return exp_narrow(power).to_float32() }
+    }
+    return x.pow(exponent).to_float32()
+  }
+}
+
 export extend deg {
-  /// Sine. Exact for multiples of 90deg.
+  /// Sine. As exact as a `float` can be for multiples of 30deg and 45deg: `30deg.sin()` is `0.5`.
   func sin() -> float {
-    let (quadrant, radians) = quarter_degrees(self / 1deg)
-    return sin_of_quadrant(quadrant, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(self / 1deg)
+    return sin_of_degrees(quadrant, rest)
   }
-  /// Cosine. Exact for multiples of 90deg.
+  /// Cosine. As exact as a `float` can be for multiples of 30deg and 45deg.
   func cos() -> float {
-    let (quadrant, radians) = quarter_degrees(self / 1deg)
-    return sin_of_quadrant(quadrant + 1, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(self / 1deg)
+    return sin_of_degrees(quadrant + 1, rest)
   }
-  /// Tangent.
+  /// Tangent. Exact for multiples of 45deg.
   func tan() -> float = self.sin() / self.cos()
   /// The number of radians: `180deg.radians()` is `float.pi`.
   func radians() -> float = self / 1deg * 0.017453292519943295
@@ -269,12 +330,23 @@ func quarter_turns(x: float) -> (int, float, float) {
   }
   return (quadrant, high, low)
 }
-/// Like `quarter_turns` for degrees, with what is left in radians.
+/// Like `quarter_turns`, for degrees.
 func quarter_degrees(degrees: float) -> (int, float) {
   if !(degrees.abs() < float.infinity) { return (0, degrees - degrees) }
   let turn = degrees % 360.0
   let count = (turn / 90.0 + 0.5).floored()
-  return (count.truncate().modulo(4), (turn - 90.0 * count) * 0.017453292519943295)
+  return (count.truncate().modulo(4), turn - 90.0 * count)
+}
+/// Sine of `quadrant` quarter turns plus `rest` degrees, which are between -45 and 45.
+func sin_of_degrees(quadrant: int, rest: float) -> float {
+  let size = rest.abs()
+  if size != 30.0 && size != 45.0 {
+    return sin_of_quadrant(quadrant, rest * 0.017453292519943295, 0.0)
+  }
+  let q = quadrant % 4
+  let value = if size == 45.0 { 0.7071067811865476 } else if q % 2 == 0 { 0.5 } else { 0.8660254037844386 }
+  // The cosine is the same on both sides.
+  return if (q >= 2) != (q % 2 == 0 && rest < 0.0) { -value } else { value }
 }
 /// Sine of `quadrant` quarter turns plus `a + b`.
 func sin_of_quadrant(quadrant: int, a: float, b: float) -> float {
@@ -407,4 +479,53 @@ func exp_sum(x: float, y: float) -> float {
     t * (0.16666666666666602 + t * (-0.0027777777777015593 + t * (6.613756321437934e-5
       + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))))
   return scaled(1.0 - ((low - (r * c) / (2.0 - c)) - high), k.truncate())
+}
+
+/// e to the power `x`, for a result that becomes a `float32`.
+func exp_narrow(x: float) -> float {
+  if x.is_nan() { return x }
+  if x > 89.0 { return float.infinity }
+  if x < -104.0 { return 0.0 }
+  let k = (x * 1.4426950408889634 + 0.5).floored()
+  let r = (x - k * 0.6931471803691238) - k * 1.9082149292705877e-10
+  let t = r * r
+  let c =
+    r -
+    t * (0.16666666666666602 + t * (-0.0027777777777015593 + t * (6.613756321437934e-5
+      + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))))
+  return (1.0 + (r + r * c / (2.0 - c))) * power_of_two(k.truncate())
+}
+/// Natural logarithm of a `float32` above 0 that isn't infinite.
+func ln_narrow(x: float) -> float {
+  var m = x
+  var k = 0
+  if m < 5.421010862427522e-20 {
+    m *= 7.922816251426434e28
+    k = -96
+  }
+  var step = 64
+  var size = 18446744073709551616.0
+  while step > 0 {
+    if m >= size {
+      m /= size
+      k += step
+    } else if m * size < 2.0 {
+      m *= size
+      k -= step
+    }
+    step /= 2
+    size = size.sqrt()
+  }
+  if m > 1.4142135623730951 {
+    m /= 2.0
+    k += 1
+  } else if m < 0.7071067811865476 {
+    m *= 2.0
+    k -= 1
+  }
+  let n = float(k)
+  let f = m - 1.0
+  let s = f / (2.0 + f)
+  let half = 0.5 * f * f
+  return n * 0.6931471803691238 - ((half - (s * (half + ln_tail(s)) + n * 1.9082149292705877e-10)) - f)
 }

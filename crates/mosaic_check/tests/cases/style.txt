@@ -36,7 +36,7 @@ component A {
 >> type.mismatch 13:15 `"10px"`: this is a `string`, and an `Extent` is expected
 >>   fix (certain): write it without quotes: 13:15 `"10px"` -> `10px`
 >> syntax.unit 14:18 `vw`: `vw` is not a unit
->>   note: Units are `px fr deg ms s min h % x kb mb`.
+>>   note: Units are `px fr deg ms s min h % x b kb mb gb`.
 >>   fix (likely): write `30%`: 14:18 `vw` -> `%`
 
 ## compound arguments
@@ -104,7 +104,7 @@ component A {
 >>   fix (likely): use `radius.xs`: 6:31 `4px` -> `radius.xs`
 >>   fix (likely): say that it is meant to be the same in every theme: 6:31 `` -> `raw `
 >> warning style.literal 7:51 `#000000`: this color is written out, so no theme can change it
->>   note: there are `color.line`, `color.line_strong`, `color.accent`, `color.accent_strong`, `color.accent_soft` and others
+>>   note: there are `color.line`, `color.line_strong`, `color.fill`, `color.track`, `color.accent` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 7:44 `` -> `raw `
 >> warning style.literal 8:74 `Shadow.soft(1px, 2px, #00000022)`: this shadow is written out, so no theme can change it
 >>   note: there are `shadow.sm`, `shadow.md`, `shadow.lg` and `shadow.focus`
@@ -124,45 +124,45 @@ component A {
   }
 }
 >> warning style.literal 3:15 `2px`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   note: the nearest token is `space.xxs`, which is `2px`
 >>   fix (likely): use `space.xxs`: 3:15 `2px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:15 `` -> `raw `
 >> warning style.literal 3:25 `13px`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
->>   fix (likely): use `space.md` (12px): 3:25 `13px` -> `space.md`
+>>   note: the nearest token is `space.md`, which is `12px`
+>>   fix (likely): use `space.md`: 3:25 `13px` -> `space.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:25 `` -> `raw `
 >> warning style.literal 3:38 `#7A2048FF`: this color is written out, so no theme can change it
->>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.text`, `color.text_muted`, …
+>>   note: the nearest token is `color.brand`, which is `#7a2048`
 >>   fix (likely): use `color.brand`: 3:38 `#7A2048FF` -> `color.brand`
 >>   fix (likely): say that it is meant to be the same in every theme: 3:38 `` -> `raw `
 >> warning style.literal 4:14 `10px`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
->>   fix (likely): use `space.sm` (8px): 4:14 `10px` -> `space.sm`
+>>   note: the nearest token is `space.sm`, which is `8px`
+>>   fix (likely): use `space.sm`: 4:14 `10px` -> `space.sm`
 >>   fix (likely): say that it is meant to be the same in every theme: 4:14 `` -> `raw `
 >> warning style.literal 4:27 `60px`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
->>   fix (likely): use `space.group` (48px): 4:27 `60px` -> `space.group`
+>>   note: the nearest token is `space.group`, which is `48px`
+>>   fix (likely): use `space.group`: 4:27 `60px` -> `space.group`
 >>   fix (likely): say that it is meant to be the same in every theme: 4:27 `` -> `raw `
 >> warning style.literal 4:40 `400px`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 4:40 `` -> `raw `
 >> warning style.literal 4:55 `999px`: this radius is written out, so no theme can change it
->>   note: there are `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, …
+>>   note: the nearest token is `radius.full`, which is `999px`
 >>   fix (likely): use `radius.full`: 4:55 `999px` -> `radius.full`
 >>   fix (likely): say that it is meant to be the same in every theme: 4:55 `` -> `raw `
->> warning style.literal 5:14 `if 1 < 2 { 3px } else { 16px }`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
->>   fix (likely): use `space.xxs` (2px) and `space.lg`: 5:25 `3px` -> `space.xxs`, 5:38 `16px` -> `space.lg`
+>> warning style.literal 5:25 `3px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 5:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:14 `` -> `raw `
 >> warning style.literal 5:58 `#123456`: this color is written out, so no theme can change it
->>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.text`, `color.text_muted`, …
+>>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.fill`, `color.track` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 5:58 `` -> `raw `
->> warning style.literal 6:14 `if 1 < 2 { 300px } else { 16px }`: this distance is written out, so no theme can change it
->>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>> warning style.literal 6:25 `300px`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 6:14 `` -> `raw `
 >> warning style.literal 6:56 `7.5px`: this radius is written out, so no theme can change it
->>   note: there are `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, …
->>   fix (likely): use `radius.md` (8px): 6:56 `7.5px` -> `radius.md`
+>>   note: the nearest token is `radius.md`, which is `8px`
+>>   fix (likely): use `radius.md`: 6:56 `7.5px` -> `radius.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 6:56 `` -> `raw `
 
 ## raw where nothing is literal
@@ -179,7 +179,7 @@ component A {
   }
 }
 >> token.unknown 2:21 `huge`: there is no token `huge` in the group `space`
->>   note: `space` has `group`, `lg`, `md`, `row`, `section`, `sm`, `xl`, `xs`, `xxl` and `xxs`
+>>   note: `space` has `xxs`, `xs`, `sm`, `md`, `lg`, `xl`, `xxl`, `row`, `group` and `section`
 >> token.unknown 2:45 `accnt`: there is no token `accnt` in the group `color`
 >>   fix (likely): use `accent`: 2:45 `accnt` -> `accent`
 >> name.not_a_value 3:5 `color`: `color` is a group of tokens, not a value
@@ -198,8 +198,9 @@ func twice() -> px = space.md * 2
 component A { Text("x", color: tint(true), pad: twice()) }
 >> token.no_theme 2:20 `accent`: `accent` is a token, and a constant has its value before there is a theme
 >>   note: components, templates and functions that they call can use tokens
->> const.not_pure 3:14 `twice`: `twice` needs something that isn't there yet, so a constant can't use it
->>   note: constants are evaluated while compiling
+>> token.no_theme 3:14 `twice`: `twice` uses the token `space.md`, and a constant has its value before there is a theme
+>>   4:28 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
 
 ## rules
 component A {
@@ -244,8 +245,12 @@ component A {
 }
 >> name.unknown 6:10 `hover`: there is no name `hover` here
 >>   fix (certain): use `hovered`: 6:10 `hover` -> `hovered`
->> style.condition 7:10 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 7:10 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 7:10 `hovered == true` -> `hovered`
+>> warning style.overridden 7:32 `opacity`: this never has an effect: `opacity` is always set again
+>>   11:24 `opacity`: this holds whenever the other one does, and wins
+>>   note: of two rules that hold, the later one wins, so the more special one goes last
+>> style.condition 8:13 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
 >> type.mismatch 9:10 `active`: a condition is a `bool`, and this is a `string`
 >>   fix (likely): test whether it has something: 9:16 `` -> `.count > 0`
 >> component.unknown_argument 10:24 `opacty`: `Button` has no property `opacty`
@@ -365,6 +370,18 @@ component A {
 >>   note: say it with `label: "…"`, or with `label: .decorative` that it adds nothing
 >>   fix (likely): say that it only decorates: 13:29 `` -> `, label: .decorative`
 
+## what nobody can use needs no label
+component A {
+  property is_out: bool = true
+  Column {
+    Box(on click => print("x"), inert: true)
+    Box(inert: true) { Box(on click => print("x")) }
+    Box(on click => print("x"), inert: is_out)
+  }
+}
+>> access.no_label 6:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+
 ## labels through components
 component Closer { event close(); Box(on click => close()) { Icon(.x) } }
 component Named { property name: string; event close(); Box(on click => close()) { name } }
@@ -474,7 +491,7 @@ component A {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `color.line`: 4:18 `1px` -> `color.line`
 >> type.mismatch 4:31 `true`: this is a `bool`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >>   fix (likely): write `shadow.md`: 4:31 `true` -> `shadow.md`
 >> type.mismatch 4:45 `50%`: this is a `Ratio`, and a `Corners` is expected
 >>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
@@ -486,7 +503,7 @@ component A {
 >>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
 >>   fix (likely): write `radius.md`: 5:34 `true` -> `radius.md`
 >> type.mismatch 5:48 `false`: this is a `bool`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >>   fix (likely): write `.off`: 5:48 `false` -> `.off`
 >> type.mismatch 6:20 `is_open`: this is a `bool`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
@@ -495,7 +512,7 @@ component A {
 >>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
 >>   fix (likely): write `radius.full`: 6:37 `100%` -> `radius.full`
 >> type.mismatch 6:51 `is_open`: this is a `bool`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >>   fix (likely): write `if is_open { shadow.md } else { .off }`: 6:51 `is_open` -> `if is_open { shadow.md } else { .off }`
 >> type.mismatch 7:20 `2px`: this is a `px`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
@@ -503,7 +520,7 @@ component A {
 >> type.mismatch 7:33 `50`: this is an `int`, and a `Corners` is expected
 >>   fix (likely): give it the unit `px`: 7:35 `` -> `px`
 >> type.mismatch 7:45 `4px`: this is a `px`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`, `shadow.focus`
 >> type.mismatch 8:20 `width`: this is a `px`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `Border(color.line, width)`: 8:20 `width` -> `Border(color.line, width)`
@@ -511,13 +528,11 @@ component A {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `.off`: 8:39 `0px` -> `.off`
 >> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
->>   note: how round corners are is a size, which comes from the theme: `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, `radius.full`
->>   fix (likely): write `radius.full`: 8:52 `"full"` -> `radius.full`
+>>   fix (certain): use `radius.full`: 8:52 `"full"` -> `radius.full`
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
->>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
->>   fix (likely): write `shadow.md`: 9:45 `"md"` -> `shadow.md`
+>>   fix (certain): use `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): write it without quotes: 9:59 `"8px"` -> `8px`
 
@@ -566,11 +581,9 @@ component A {
   }
 }
 >> type.mismatch 4:10 `"trash"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.trash`: 4:10 `"trash"` -> `.trash`
+>>   fix (certain): use `.trash`: 4:10 `"trash"` -> `.trash`
 >> type.mismatch 5:10 `"arrow-left"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
+>>   fix (certain): use `.arrow_left`: 5:10 `"arrow-left"` -> `.arrow_left`
 >> type.mismatch 6:10 `"trahs"`: this is a `string`, and an `IconData` is expected
 >>   note: an icon isn't a text, and has a name after a dot, such as `.check`
 >>   fix (likely): use the icon `.trash`: 6:10 `"trahs"` -> `.trash`
@@ -586,8 +599,23 @@ component A {
 >> type.mismatch 11:11 `name`: this is a `string`, and an `image` is expected
 >>   note: a picture that belongs to the program is `asset("cover.jpg")`, and one from the network `image.url("https://…")`
 >> type.mismatch 12:22 `"x"`: this is a `string`, and an `IconData` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.x`: 12:22 `"x"` -> `.x`
+>>   fix (certain): use `.x`: 12:22 `"x"` -> `.x`
 >> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
->>   note: an icon isn't a text, and has a name after a dot, such as `.check`
->>   fix (likely): use the icon `.x`: 13:18 `"x"` -> `.x`
+>>   fix (certain): use `.x`: 13:18 `"x"` -> `.x`
+
+## comparisons with a condition of the view
+component A {
+  state open = false
+  Column {
+    Box(when hovered == true { set opacity = 50% })
+    Box(when false == pressed { set opacity = 50% })
+    Box(when hovered != open && open { set opacity = 50% })
+    Box(when open == true { set opacity = 50% })
+    Button(on click => open = !open) { "x" }
+  }
+}
+>> style.condition 4:14 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 4:14 `hovered == true` -> `hovered`
+>> style.condition 5:14 `false == pressed`: `pressed` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!pressed`: 5:14 `false == pressed` -> `!pressed`
+>> style.condition 6:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`

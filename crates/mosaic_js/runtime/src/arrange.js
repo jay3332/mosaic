@@ -36,6 +36,11 @@ export const childOf = el => {
   };
   return child;
 };
+/** The size of the content box. */
+export const roomIn = el => {
+  const s = getComputedStyle(el), side = (size, names) => Math.max(0, names.reduce((sum, name) => sum - parseFloat(s[name]), parseFloat(size) || 0));
+  return [side(s.width, ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']), side(s.height, ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'])];
+};
 /**
  * Runs `arrange(children, limits)` when it has to: when the space that there is changes, when something in a child does, and when the function that this
  * gives is called, because something that the program reads has changed. `fixed` is 1 when nothing around it asks how wide the content is, 2 when the height comes from outside, 3 for both.
@@ -49,14 +54,9 @@ export const arranging = (el, fixed, arrange) => {
       for (const c of all) c._placed = false, c.$width = c.$height = 0;
       return arrange(all, { $width: w, $height: h });
     };
-    // The content box.
-    const room = () => {
-      const s = getComputedStyle(el), without = names => names.reduce((sum, name) => sum - parseFloat(s[name]), 0);
-      width = Math.max(0, parseFloat(s.width) + without(['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth']));
-      height = Math.max(0, parseFloat(s.height) + without(['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']));
-    };
+    const room = () => { [width, height] = roomIn(el) };
     if (!(fixed & 1)) {
-      const wide = go(UNLIMITED, UNLIMITED).$width, least = widest(c => c._least);
+      const wide = go(UNLIMITED, UNLIMITED).$width, least = getComputedStyle(el).overflowX === 'clip' ? 0 : widest(c => c._least);
       style.gridTemplateColumns = `minmax(${least}px,${wide < UNLIMITED / 2 ? Math.max(wide, least) : widest(c => c.$natural_width)}px)`;
     }
     style.gridTemplateRows = '0';
@@ -64,8 +64,12 @@ export const arranging = (el, fixed, arrange) => {
     let own;
     if (!(fixed & 2)) {
       own = Math.max(0, go(width, UNLIMITED).$height);
+      // As high as there is room: then the highest child counts, and all are placed again in that.
+      const ends = own < UNLIMITED / 2;
+      if (!ends) own = widest(c => c._placed ? c.$measure(c.$width).$height : 0);
       style.gridTemplateRows = own + 'px';
       room();
+      if (!ends) own = undefined;
     }
     if (own === undefined || Math.abs(own - height) > .1) go(width, height);
     for (const c of all) {

@@ -10,7 +10,7 @@ use mosaic_base::{Diagnostic, SourceMap, Symbol};
 use mosaic_interp::Trap;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{CompKind, Component, Program};
+use mosaic_ir::{App, CompId, CompKind, Component, Fidelity, Optimize, Program, ThemeId, Window};
 use mosaic_shell::Waker;
 use mosaic_tools::report::{Report, count};
 use mosaic_tools::watch::Watcher;
@@ -24,8 +24,10 @@ const STACK: usize = 128 << 20;
 /// A program without mistakes, with what is needed to run it.
 pub struct Loaded {
     pub program: Program,
-    /// The path of the component to show. Nothing for the `app` of the program.
+    /// The path of the component to show. Nothing for all of the `app`.
     pub component: Option<String>,
+    /// The component has properties without values, which are made up.
+    pub has_samples: bool,
     /// For the places of stops.
     pub sources: SourceMap,
     /// Where the files are that `asset` names.
@@ -104,10 +106,16 @@ fn compile(workspace: &Workspace, path: &Path, wanted: Option<&str>) -> Result<L
     }
     let checked = workspace.checked();
     let program = &checked.program;
-    let component = match (wanted, &program.app) {
+    let chosen = match (wanted, &program.app) {
         (None, Some(_)) => None,
         _ => Some(choose(workspace, program, wanted).map_err(|why| why.text(style()))?),
     };
+    let mut program = program.clone();
+    if let Some(comp) = chosen {
+        show(&mut program, comp);
+    }
+    let component = chosen.map(|comp| program.comps[comp].path.to_string());
+    let has_samples = chosen.is_some_and(|comp| needs_values(&program.comps[comp]));
     let options = MonoOptions {
         tests: false,
         explores: false,
@@ -115,7 +123,7 @@ fn compile(workspace: &Workspace, path: &Path, wanted: Option<&str>) -> Result<L
         roots: component.iter().map(|path| Symbol::new(path)).collect(),
         ..MonoOptions::default()
     };
-    let program = mono_with(program.clone(), &options)
+    let program = mono_with(program, &options)
         .map_err(|problem| problem_text(workspace.sources(), &problem))?;
     let options = OptOptions {
         keep_unused: true,
@@ -127,56 +135,100 @@ fn compile(workspace: &Workspace, path: &Path, wanted: Option<&str>) -> Result<L
     Ok(Loaded {
         program: opt(program, &options),
         component,
+        has_samples,
         sources: workspace.sources().clone(),
         assets: checked.assets.iter().filter_map(place).collect(),
         folder: workspace.package().folder.clone(),
     })
 }
 
-/// Finds the component to show, by its path: the wanted one, `Main`, `App`, or the first of those that need no values.
+/// Finds the component to show: the wanted one, `Main`, `App`, or the first, and rather one that needs no values.
 fn choose(
     workspace: &Workspace,
     program: &Program,
     wanted: Option<&str>,
-) -> Result<String, Failure> {
+) -> Result<CompId, Failure> {
     let files: Vec<_> = workspace.files().collect();
-    let is_own =
-        |comp: &&Component| matches!(comp.kind, CompKind::View) && files.contains(&comp.span.file);
-    let mut own: Vec<&Component> = program.comps.iter().filter(is_own).collect();
-    own.sort_by_key(|comp| (comp.span.file, comp.span.start));
-    let names = |comps: &[&Component]| {
-        let names: Vec<_> = comps.iter().map(|comp| comp.name.as_str()).collect();
-        names.join(", ")
+    let all = program.comps.iter_enumerated();
+    let mut own: Vec<(CompId, &Component)> = all
+        .filter(|(_, comp)| matches!(comp.kind, CompKind::View))
+        .filter(|(_, comp)| files.contains(&comp.span.file) && !comp.name.as_str().contains('$'))
+        .collect();
+    own.sort_by_key(|(_, comp)| (needs_values(comp), comp.span.file, comp.span.start));
+    let names: Vec<_> = own.iter().map(|(_, comp)| comp.name.as_str()).collect();
+    let names = names.join(", ");
+    let called = |name: &str| {
+        let is_it = |comp: &Component| comp.name.as_str() == name || comp.path.as_str() == name;
+        own.iter().find(|(_, comp)| is_it(comp)).map(|(id, _)| *id)
     };
     if let Some(wanted) = wanted {
-        let is_it = |comp: &&&Component| comp.name.as_str() == wanted || comp.path == wanted;
-        let found = own.iter().find(is_it).ok_or_else(|| {
+        return called(wanted).ok_or_else(|| {
             Failure::usage(format!("there is no component `{wanted}`"))
-                .hint(format!("There are: {}", names(&own)))
-        })?;
-        return Ok(found.path.to_string());
+                .hint(format!("There are: {names}"))
+        });
     }
-    let needs_nothing = |comp: &Component| comp.props.iter().all(|prop| prop.default.is_some());
-    own.retain(|comp| needs_nothing(comp));
-    let called = |name: &str| own.iter().find(|comp| comp.name.as_str() == name);
-    if let Some(comp) = called("Main").or_else(|| called("App")) {
-        return Ok(comp.path.to_string());
+    let is_ready = |id: &CompId| !needs_values(&program.comps[*id]);
+    if let Some(id) = ["Main", "App"]
+        .into_iter()
+        .filter_map(called)
+        .find(is_ready)
+    {
+        return Ok(id);
     }
-    match own[..] {
-        [] => Err(Failure::usage(
-            "there is no `app`, and no component that can be shown without values",
-        )
-        .hint("Give the properties of one defaults, or add a component `Main` that uses it.")),
-        [only] => Ok(only.path.to_string()),
-        [first, ..] => {
-            say(&format!(
-                "Shows `{}`. `--component` chooses another one: {}\n",
-                first.name,
-                names(&own)
-            ));
-            Ok(first.path.to_string())
-        }
+    let Some((id, first)) = own.first() else {
+        return Err(Failure::usage("there is no `app` and no component to show"));
+    };
+    if own.len() > 1 {
+        say(&format!(
+            "Shows `{}`. `--component` chooses another one: {names}\n",
+            first.name
+        ));
     }
+    Ok(*id)
+}
+
+fn needs_values(comp: &Component) -> bool {
+    comp.props.iter().any(|prop| prop.default.is_none())
+}
+
+/// Makes a component all that the app shows, with the themes and services of the app. A program without one gets one with the themes of
+/// the library, as in `mosaic_check::start`.
+fn show(program: &mut Program, comp: CompId) {
+    let shown = &program.comps[comp];
+    let window = Window {
+        name: shown.name,
+        comp,
+        args: Vec::new(),
+        titles: Vec::new(),
+    };
+    // It is opened with values that are made up, and not by the app.
+    let is_opened = !needs_values(shown);
+    let theme = |name: &str| {
+        let mut themes = program.themes.iter_enumerated();
+        let found = themes.find(|(_, theme)| theme.name.as_str() == name);
+        found.map_or(ThemeId(0), |(id, _)| id)
+    };
+    let mut app = program.app.take().unwrap_or_else(|| App {
+        name: shown.name,
+        id: String::new(),
+        title: shown.name.to_string(),
+        titles: Vec::new(),
+        version: String::new(),
+        icon: None,
+        targets: Vec::new(),
+        theme: theme("Base"),
+        dark_theme: theme("BaseDark"),
+        terminal_theme: theme("TerminalTheme"),
+        terminal_dark_theme: theme("TerminalThemeDark"),
+        fidelity: Fidelity::default(),
+        optimize: Optimize::default(),
+        windows: Vec::new(),
+        routes: Vec::new(),
+        provides: Vec::new(),
+        span: shown.span,
+    });
+    app.windows = if is_opened { vec![window] } else { Vec::new() };
+    program.app = Some(app);
 }
 
 fn problem_text(sources: &SourceMap, problem: &Diagnostic) -> String {

@@ -428,7 +428,7 @@ const c = 1e308em
 2:34 error syntax.escape at `\u{zz}`: `zz` is not a number in hexadecimal digits
 2:40 error syntax.escape at `\u{0000041}`: the number of a character has at most 6 digits
 3:16 error syntax.unit at `em`: `em` is not a unit
-    note: Units are `px fr deg ms s min h % x kb mb`.
+    note: Units are `px fr deg ms s min h % x b kb mb gb`.
 
 === a kernel without parentheses, and modifiers in a theme
 kernel k -> int { reference = 1 }
@@ -660,7 +660,7 @@ class A {
     fix (Certain): write a function of Mosaic
 3:1 error syntax.keyword at `class`: `class` is written `struct`
     fix (Certain): write `struct`
-4:3 error syntax.visibility at `public`: members have no visibility such as `public`
+4:3 error syntax.visibility at `public`: a member needs no `public`, because others see it anyway
     fix (Certain): remove `public`
 4:10 error syntax.keyword at `int`: the type of the result comes last: `func f() -> int`
     fix (Certain): write a function of Mosaic
@@ -675,3 +675,366 @@ struct A {
   func f(a: int) -> int { return a; }
   b: int;
 }
+
+=== `needs` before the result, and twice
+func f() needs { a } -> int { 1 }
+func g() needs { a } needs { b } { }
+func h() -> int needs { a } { 1 }
+extend A { func g() -> int needs { a } needs { b } }
+---
+1:10 error syntax.expected at `needs { a }`: `needs` follows the type of the result
+    fix (Certain): change the order
+2:22 error syntax.expected at `needs { b }`: a function has one list after `needs`
+    2:10 it is here, and takes the others, too
+4:40 error syntax.missing_body at `needs`: `g` needs a body: `= expression` or `{ … }`
+---
+func f() -> int needs { a } { 1 }
+func g() needs { a } needs { b } { }
+func h() -> int needs { a } { 1 }
+extend A { func g() -> int needs { a } needs { b } }
+2:22 error syntax.expected at `needs { b }`: a function has one list after `needs`
+    2:10 it is here, and takes the others, too
+4:40 error syntax.missing_body at `needs`: `g` needs a body: `= expression` or `{ … }`
+
+=== the size of a view
+test "a" { let b = render C() at (1px, 2px) at (1px, 2px)
+let c = render C() at (1px)
+let d = render C() at (1px, 2px, 3px)
+let e = render C() at ()
+let e = render C() at }
+---
+1:45 error syntax.expected at `at (1px, 2px)`: a `render` has one size
+    1:31 it is here
+2:20 error syntax.expected at `at (1px)`: the size of a view has a width and a height: `at (640px, 480px)`
+3:20 error syntax.expected at `at (1px, 2px, 3px)`: the size of a view has a width and a height: `at (640px, 480px)`
+4:20 error syntax.expected at `at ()`: the size of a view has a width and a height: `at (640px, 480px)`
+4:23 error syntax.expected at `()`: `()` is not a value; an expression is missing
+    note: A function without parameters is written `() => …`.
+5:20 error syntax.same_line at `at`: expected an operator or a new line, but found `at`
+    fix (Likely): separate the statements
+
+=== a list called exists, and one called render
+component A { for x in exists key x.id { B() }
+ for x in render
+ key x.id { B() } }
+func f(){ if exists key in keys { } if exists a, b in c { a == b } { } }
+---
+4:35 error syntax.expected at `}`: expected an expression after `{`, but found `}`
+4:37 error syntax.expected at `if`: expected `{`, but found `if`
+
+=== `?:` for `??`
+func f() { let x = a ?: 1
+ let y = a.b() ?: c ?: return
+ let z = if a ?: b { 1 } else { 2 } 
+ let q = c ? a? : b
+ let r = {a?: 1} }
+---
+1:22 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+2:16 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+2:21 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+2:24 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    fix (Certain): write `else { return }`
+3:15 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+4:12 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+5:10 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+5:12 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+---
+func f() { let x = a ?? 1
+ let y = a.b() ?? c ?? return
+ let z = if a ?? b { 1 } else { 2 } 
+ let q = if c { a? } else { b }
+ let r = {a?? 1} }
+2:24 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    fix (Certain): write `else { return }`
+5:10 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+
+=== a choice as in Python
+func f() { let x = b if c else d
+ let y = g(a.b() if a == b && c else 2, 1)
+ let z = [1, 2 if a else 3]
+ g() if a { }
+ let w = 1 if a else 2 if b else 3
+ return a if b else none
+ let q = 1 if (a else 3
+ let r = 1 if a else
+ let s = 1 if a }
+---
+1:22 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+2:18 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+3:16 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+5:24 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+6:11 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+7:12 error syntax.same_line at `if`: expected an operator or a new line, but found `if`
+    fix (Likely): separate the statements
+7:18 error syntax.missing_comma at `else`: a comma is missing before `else`
+    fix (Likely): add the comma
+7:18 error syntax.expected at `else`: expected an expression, but found `else`
+---
+func f() { let x = if c { b } else { d }
+ let y = g(if a == b && c { a.b() } else { 2 }, 1)
+ let z = [1, if a { 2 } else { 3 }]
+ g() if a { }
+ let w = 1 if a else if b { 2 } else { 3 }
+ return if b { a } else { none }
+ let q = 1 if (a else 3
+ let r = 1 if a else
+ let s = 1 if a }
+5:12 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+7:12 error syntax.same_line at `if`: expected an operator or a new line, but found `if`
+    fix (Likely): separate the statements
+7:18 error syntax.missing_comma at `else`: a comma is missing before `else`
+    fix (Likely): add the comma
+7:18 error syntax.expected at `else`: expected an expression, but found `else`
+
+=== bounds after `where`
+func f<T>(a: T) where T: Show { }
+func g<K, V: A>(a: T) -> int where K: Show + B<V>, V: C { 1 }
+func h<K, V>(a: T) -> int where K: Show + B, V: C = 2
+func h(a: T) where { }
+---
+1:17 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+2:30 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+3:27 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+    fix (Certain): move it
+4:14 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+---
+func f<T: Show>(a: T) { }
+func g<K, V: A>(a: T) -> int where K: Show + B<V>, V: C { 1 }
+func h<K: Show + B, V: C>(a: T) -> int = 2
+func h(a: T) where { }
+2:30 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+4:14 error syntax.type at `where`: what a type parameter must be able to do stands with it: `func f<T: Show>(a: T)`
+
+=== `async` after the parameters
+func f() async throws -> int { 1 }
+static func f(a: int) async { 1 }
+---
+1:10 error syntax.modifier at `async`: `async` stands in front of `func`
+    fix (Certain): move it
+1:16 error syntax.try at `throws`: a function that can fail returns a `Result<T, E>`
+    note: Inside, `return .ok(value)` or `return .error(reason)`.
+2:1 error syntax.modifier at `static`: only functions inside a type can be `static`
+    fix (Certain): remove `static`
+2:23 error syntax.modifier at `async`: `async` stands in front of `func`
+    fix (Certain): move it
+---
+async func f() throws -> int { 1 }
+async func f(a: int) { 1 }
+1:16 error syntax.try at `throws`: a function that can fail returns a `Result<T, E>`
+    note: Inside, `return .ok(value)` or `return .error(reason)`.
+
+=== `when` of Kotlin
+func f() { when (a) { 1 -> g()
+ 2, 3 -> { h() }
+ else -> 2 }
+ let x = when (b) { is A -> 1 else -> 2 }
+ when (c)
+ when { a -> 2 } }
+---
+1:12 error syntax.keyword at `when`: `when` is written `match`
+    fix (Certain): write `match`
+1:23 error syntax.arm at `1`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+1:25 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
+    fix (Certain): write `=>`
+2:3 error syntax.arm at `,`: patterns with the same arm are joined with `|`
+    fix (Certain): write `|`
+3:2 error syntax.arm at `else`: `else` is written `case _`
+    fix (Certain): write `case _`
+4:10 error syntax.keyword at `when`: `when` is written `match`
+    fix (Certain): write `match`
+4:21 error syntax.expected at `is`: expected `case` or `}`, but found `is`
+6:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+---
+func f() { match (a) { case 1 => g()
+ case 2 | 3 => { h() }
+ case _ => 2 }
+ let x = match (b) { is A -> 1 else -> 2 }
+ when (c)
+ when(a => 2) }
+1:18 warning syntax.parens at `(`: the value of a `match` needs no parentheses
+    fix (Certain): remove them
+4:16 warning syntax.parens at `(`: the value of a `match` needs no parentheses
+    fix (Certain): remove them
+4:22 error syntax.expected at `is`: expected `case` or `}`, but found `is`
+
+=== loops with their condition at the end
+func f() { do { g() } while a
+ repeat { g() } while (a && b);
+ do {
+   a
+ } while (x)
+ repeat { a } until b
+ do { a } }
+---
+1:12 error syntax.keyword at `do`: a loop has its condition in front: `while c { … }`
+    note: One that runs at least once is `while true { …; if !c { break } }`.
+2:2 error syntax.keyword at `repeat`: a loop has its condition in front: `while c { … }`
+    note: One that runs at least once is `while true { …; if !c { break } }`.
+3:2 error syntax.keyword at `do`: a loop has its condition in front: `while c { … }`
+    note: One that runs at least once is `while true { …; if !c { break } }`.
+6:9 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `repeat`
+    fix (Likely): write `Repeat`
+6:15 error syntax.same_line at `until`: expected an operator or a new line, but found `until`
+    fix (Likely): separate the statements
+7:2 error syntax.try at `do`: there is no `do`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+
+=== `>>=`, and values that bind less than the operator
+func f() { a >>= 1
+ a <<= 1
+ a.b[1] >>= x + 1
+ if a >>= b { }
+ let x = a >>= b
+}
+func f() { a &&= b || c
+ a ??= b ?? c
+ a ||= b && c
+ a <<= b + 1
+ a &= b & 2
+ a &&= x is .b
+ a |= b == c
+ a ??= b..c
+ a &&= if b { c } else { d } }
+---
+1:14 error syntax.operator at `>>=`: there is no `>>=`; name the target twice
+    fix (Certain): write `= a >>`
+2:4 error syntax.operator at `<<=`: there is no `<<=`; name the target twice
+    fix (Certain): write `= a <<`
+3:9 error syntax.operator at `>>=`: there is no `>>=`; name the target twice
+    fix (Certain): write `= a.b[1] >>`
+4:7 error syntax.expected at `>`: expected `{`, but found `>`
+5:12 error syntax.same_line at `>`: expected an operator or a new line, but found `>`
+7:14 error syntax.operator at `&&=`: there is no `&&=`; name the target twice
+    fix (Certain): write `= a &&`
+8:4 error syntax.operator at `??=`: there is no `??=`; name the target twice
+    fix (Certain): write `= a ??`
+9:4 error syntax.operator at `||=`: there is no `||=`; name the target twice
+    fix (Certain): write `= a ||`
+10:4 error syntax.operator at `<<=`: there is no `<<=`; name the target twice
+    fix (Certain): write `= a <<`
+11:4 error syntax.operator at `&=`: there is no `&=`; name the target twice
+    fix (Certain): write `= a &`
+12:4 error syntax.operator at `&&=`: there is no `&&=`; name the target twice
+    fix (Certain): write `= a &&`
+13:4 error syntax.operator at `|=`: there is no `|=`; name the target twice
+    fix (Certain): write `= a |`
+14:4 error syntax.operator at `??=`: there is no `??=`; name the target twice
+    fix (Certain): write `= a ??`
+15:4 error syntax.operator at `&&=`: there is no `&&=`; name the target twice
+    fix (Certain): write `= a &&`
+---
+func f() { a = a >> 1
+ a = a << 1
+ a.b[1] = a.b[1] >> x + 1
+ if a >>= b { }
+ let x = a >>= b
+}
+func f() { a = a && (b || c)
+ a = a ?? b ?? c
+ a = a || b && c
+ a = a << b + 1
+ a = a & b & 2
+ a = a && x is .b
+ a = a | (b == c)
+ a = a ?? b..c
+ a = a && if b { c } else { d } }
+4:7 error syntax.expected at `>`: expected `{`, but found `>`
+5:12 error syntax.same_line at `>`: expected an operator or a new line, but found `>`
+
+=== members below a first line that can not be read
+e
+  property a: int
+  property b: int
+  state c = 1
+  B()
+}
+const d = 1
+}
+---
+1:1 error syntax.expected at `e`: expected a declaration such as `component` or `func`, but found `e`
+2:3 error syntax.misplaced at `property`: `property` belongs directly in a component
+8:1 error syntax.unexpected at `}`: `}` doesn't belong here
+    fix (Likely): remove it
+
+=== members after an open parenthesis
+component A {
+  event choose(
+  consume open
+  state c = 1
+}
+component A {
+  B(a,
+  state c = 1
+  property d: int
+}
+---
+2:15 error syntax.unclosed at `(`: this `(` is never closed
+    2:16 expected `)` here
+    fix (Likely): add `)`
+7:4 error syntax.unclosed at `(`: this `(` is never closed
+    7:7 expected `)` here
+    fix (Likely): add `)`
+
+=== patterns with commas
+func f() { match a { case 1, 2 => g()
+ case .a, .b(x),
+  .c: h()
+ case .a, => 2
+ 1 => 2, 2 => 3 } }
+---
+1:28 error syntax.arm at `,`: patterns with the same arm are joined with `|`
+    fix (Certain): write `|`
+2:9 error syntax.arm at `,`: patterns with the same arm are joined with `|`
+    fix (Certain): write `|`
+3:5 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Certain): write `=>`
+4:11 error syntax.expected at `=>`: expected a pattern after `,`, but found `=>`
+5:2 error syntax.arm at `1`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+5:8 error syntax.separator at `,`: cases are separated by line breaks, not commas
+    fix (Certain): remove the commas
+---
+func f() { match a { case 1 | 2 => g()
+ case .a | .b(x) |
+  .c => h()
+ case .a, => 2
+ case 1 => 2 case 2 => 3 } }
+4:11 error syntax.expected at `=>`: expected a pattern after `,`, but found `=>`
+
+=== a map with a key that ends with `?`
+func f() -> int? {
+  let a = [b?: 1, c ?: 2]
+  let d = [x => { x ?: 1 }]
+  1
+}
+---
+3:21 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+---
+func f() -> int? {
+  let a = [b?: 1, c ?: 2]
+  let d = [x => { x ?? 1 }]
+  1
+}
+
+=== functions of a trait on one line, which is right
+trait A { func a() async func b() func c() -> int static func d() }
+---
+

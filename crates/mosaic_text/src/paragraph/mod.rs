@@ -354,7 +354,7 @@ impl Paragraph {
 
     /// Blocks that can be visible.
     fn visible(&self) -> usize {
-        match max_lines(&self.style) {
+        match self.style.max_lines {
             0 => self.blocks.len(),
             n => self.blocks.len().min(n as usize),
         }
@@ -534,16 +534,8 @@ fn push_part(block: &mut Block, style: u16) {
 fn wraps(style: &ParagraphStyle) -> bool {
     match style.overflow {
         Overflow::Wrap => true,
-        Overflow::Ellipsis => style.max_lines > 1,
+        Overflow::Ellipsis => style.max_lines != 1,
         Overflow::Clip => false,
-    }
-}
-
-/// 0 is no limit.
-fn max_lines(style: &ParagraphStyle) -> u32 {
-    match style.overflow {
-        Overflow::Ellipsis => style.max_lines.max(1),
-        _ => style.max_lines,
     }
 }
 

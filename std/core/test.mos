@@ -25,6 +25,8 @@ export extend<E> TestView<E> {
   intrinsic func shortcut(text: string)
   /// Types text into whatever has the focus.
   intrinsic func type(text: string)
+  /// Lets time pass until nothing moves but what repeats forever. For `motion: true`.
+  intrinsic func settle()
   /// Changes the size of the screen.
   intrinsic func resize(width: px, height: px)
   /// Goes through the views as assistive technology reads them.
@@ -34,23 +36,53 @@ export extend<E> TestView<E> {
 }
 
 export extend Found {
+  /// Presses it in the middle of the part that can be seen, with a mouse. If something is in front, the test fails.
   intrinsic func click()
+  /// Clicks twice in a row.
   intrinsic func double_click()
+  /// Moves the mouse there.
   intrinsic func hover()
   /// Replaces the text of a field.
   intrinsic func type(text: string)
+  /// Gives it the keyboard focus. If it can't have that, the test fails.
   intrinsic func focus()
-  intrinsic func drag(by: Point)
+  /// Presses it, moves the pointer and lets go. With `over`, this takes as long, and the pointer has a speed at the end.
+  intrinsic func drag(by: Point, over: Duration = 0ms)
+  /// Turns the wheel over it. More than `0px` in `y` is down.
   intrinsic func scroll(by: Point)
+  /// The view with this role inside of this one, and with this label unless it is left out: the button of a dialog when the page behind it has
+  /// one with the same name. Fails the test when there is none, or more than one.
+  intrinsic func find(role: Role, label: string = "") -> Found
+  /// Every view with this role inside of this one.
+  intrinsic func find_all(role: Role) -> List<Found>
   /// Text inside it.
   intrinsic computed text: string
+  /// Its name for screen readers: the `label`, or the texts inside of a button, a link and the like.
   intrinsic computed label: string
+  /// What screen readers say as its value, such as the text of a field.
   intrinsic computed value: string
+  /// Whether it is on. Partly on is `false`.
   intrinsic computed checked: bool
+  /// Whether it is the chosen one.
   intrinsic computed selected: bool
+  /// Whether it can't be used, also because of a view around it.
   intrinsic computed disabled: bool
+  /// Whether it has the keyboard focus.
   intrinsic computed focused: bool
+  /// Its box, where it is without what moves.
   intrinsic computed bounds: Rect
+  /// How it is painted at the moment. With `motion: true`, this is something else than [bounds] while it moves. It can be asked for until a view that leaves is gone.
+  intrinsic computed shown: Shown
+}
+
+/// How a view is painted at one moment.
+export struct Shown {
+  /// Where it is, with everything that moves it. The box around it if it is turned.
+  box: Rect
+  /// Together with that of the views around it.
+  opacity: Ratio
+  scale: float
+  rotate: deg
 }
 
 /// A `clock` that moves only when told to.
@@ -59,20 +91,28 @@ export service TestClock for clock {
   property at: Instant = Instant(0.0)
   /// Lets time pass, running everything that was waiting for it in order.
   intrinsic func advance(time: Duration)
+  /// The time that it shows.
   intrinsic func now() -> Instant
+  /// Goes on when `advance` has let this much time pass.
   async intrinsic func sleep(time: Duration)
+  /// Goes on after 16ms of its time.
   async intrinsic func frame() -> Duration
-  intrinsic func utc_offset(at: Instant) -> Duration
+  /// Its place has the time of UTC.
+  func utc_offset(at: Instant) -> Duration = 0ms
 }
 
 /// Remembers what happened, for functions that are given to the tested code.
 export service TestLog {
+  /// What was added, the oldest first.
   state lines: List<string> = []
+  /// Adds a line at the end.
   func add(line: string) { lines.push(line) }
 }
 
 /// `random` numbers that are the same every time.
 export service TestRandom for random {
+  /// Another number gives others.
   property seed: int = 1
+  /// 0 up to but not including 1.
   intrinsic func float() -> float
 }

@@ -5,6 +5,7 @@ use mosaic_ir::{CompId, FuncId};
 
 use crate::checker::Checker;
 use crate::comps::{CodeRole, Noted, Sort};
+use crate::consts::SERVICE;
 use crate::decl::{Needed, Owner, Source};
 use crate::effects::{Does, Effect, EffectKind};
 use crate::text::list_of_names;
@@ -14,6 +15,7 @@ impl Checker<'_> {
     pub fn component_effects(&mut self, does: &[Does]) {
         self.made_needs();
         self.service_effects(does);
+        self.service_tokens(does);
         // First values may ask services and foreign code, so nothing that only these do counts for them.
         let mut without_services: Option<Vec<Does>> = None;
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
@@ -32,6 +34,9 @@ impl Checker<'_> {
                 if noted.role == CodeRole::Spec
                     && let Some(print) = effects.iter().find(|e| prints(e, does))
                 {
+                    if self.has_no_value(print) {
+                        continue;
+                    }
                     self.report(
                         Diagnostic::error(
                             "effect.not_pure",
@@ -56,6 +61,37 @@ impl Checker<'_> {
                     without_services = Some(does);
                 }
             }
+        }
+    }
+
+    /// The code of a service can't use tokens through functions either.
+    fn service_tokens(&mut self, does: &[Does]) {
+        let mut found = Vec::new();
+        let is_service = |comp: CompId| matches!(self.comps[comp].sort, Sort::Service(_));
+        for info in &self.funcs {
+            let Owner::Component(comp) = info.owner else {
+                continue;
+            };
+            if is_service(comp) && !info.quiet {
+                found.extend(
+                    info.effects
+                        .iter()
+                        .find_map(|e| self.token_through(e, does, SERVICE)),
+                );
+            }
+        }
+        for comp in self.comps.indices().filter(|comp| is_service(*comp)) {
+            for noted in self.comps[comp].codes.iter().filter(|noted| !noted.quiet) {
+                let effects = noted.effects.iter();
+                found.extend(
+                    effects
+                        .copied()
+                        .find_map(|e| self.token_through(&e, does, SERVICE)),
+                );
+            }
+        }
+        for diagnostic in found {
+            self.report(diagnostic);
         }
     }
 
@@ -90,15 +126,19 @@ impl Checker<'_> {
         }
     }
 
-    fn impure_code(&mut self, effect: &Effect, role: CodeRole, does: &[Does]) {
-        // A call that gives nothing can't stand here whatever it does, and that was said.
-        let is_void = |d: &Diagnostic| {
-            matches!(d.code, "view.type" | "type.void")
+    /// A call that gives nothing can't stand in pure code whatever it does, nor can one that starts a task, and that was
+    /// said.
+    fn has_no_value(&self, effect: &Effect) -> bool {
+        self.diagnostics.iter().any(|d| {
+            matches!(d.code, "view.type" | "type.void" | "async.task_value")
                 && d.span.file == effect.span.file
                 && d.span.start <= effect.span.start
                 && effect.span.end <= d.span.end
-        };
-        if self.diagnostics.iter().any(is_void) {
+        })
+    }
+
+    fn impure_code(&mut self, effect: &Effect, role: CodeRole, does: &[Does]) {
+        if self.has_no_value(effect) {
             return;
         }
         let effect = &self.in_lambda(*effect, does);

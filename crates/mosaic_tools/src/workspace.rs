@@ -362,6 +362,13 @@ impl Workspace {
         true
     }
 
+    /// Adds an empty file for a language to the package that was opened, only in memory.
+    pub(crate) fn add_language(&mut self, tag: &str, path: &str) {
+        let package = self.package().id;
+        self.loaded.project.add_translations(package, tag, path, "");
+        self.found = Found::default();
+    }
+
     /// Changes a text in memory, without an editor that has it.
     pub(crate) fn change(&mut self, file: FileId, text: impl Into<Arc<str>>) {
         let is_module = self.project().files().any(|other| other == file);

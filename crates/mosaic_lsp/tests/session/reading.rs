@@ -240,7 +240,7 @@ fn hints_say_what_is_not_written() {
 }
 
 /// The kinds of words that semantic tokens give, in the form `word:type.modifier`.
-fn colored(session: &mut Session) -> Vec<String> {
+pub fn colored(session: &mut Session) -> Vec<String> {
     let answer = session.about("semanticTokens/full");
     let legend = session
         .client

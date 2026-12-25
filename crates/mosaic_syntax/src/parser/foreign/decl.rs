@@ -3,6 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::super::Parser;
+use super::super::func::{Hiding, Modifiers};
 use super::super::naming::to_snake;
 use super::func::FUNC_WORDS;
 use super::view::is_view_base;
@@ -191,10 +192,10 @@ impl Parser<'_> {
                     let message = format!("`{}` says the same as `export`", self.word());
                     self.drop_word("syntax.visibility", message, None);
                 }
-            } else if self.word_in(PRIVATE_WORDS) {
-                let message = format!("there is no `{}`", self.word());
-                let note = Some("Only declarations with `export` can be used in other modules.");
-                if self.word_in(&PRIVATE_WORDS[..3]) {
+            } else if self.at(T::Private) || self.word_in(PRIVATE_WORDS) {
+                let message = format!("a declaration can't be `{}`", self.word());
+                let note = Some("Other modules can use only what has `export` in front of it.");
+                if self.at(T::Private) || self.word_in(&PRIVATE_WORDS[..3]) {
                     self.drop_word("syntax.visibility", message, note);
                 } else {
                     // Some other files may use it.
@@ -244,46 +245,183 @@ impl Parser<'_> {
         true
     }
 
-    /// Attributes and words in front of a member. `closed` says that others see only the properties and events of what it
-    /// is in.
-    pub(in super::super) fn member_words(&mut self, closed: bool) {
+    /// Attributes and words in front of a member. Gives whether `private` is one of them.
+    pub(in super::super) fn member_words(&mut self, mut hiding: Hiding) -> Hiding {
         loop {
             match self.tok.kind {
                 T::AtSign if self.nth(1).is_word() => {
                     if self.property_wrapper() {
-                        return;
+                        return hiding;
                     }
                     self.attribute();
                 }
+                T::Private if self.is_word_before(1) => self.private_word(&mut hiding),
                 T::Ident => {
                     let next = self.nth_token(1);
                     if next.newline_before || !(next.kind.is_word() || next.kind == T::LParen) {
-                        return;
+                        return hiding;
                     }
                     if self.word() == "pub" && next.kind == T::LParen {
                         self.pub_in();
                     } else if next.kind == T::LParen {
-                        return;
+                        return hiding;
                     } else if self.word_in(PUBLIC_WORDS) {
-                        let message =
-                            format!("members have no visibility such as `{}`", self.word());
+                        let message = format!(
+                            "a member needs no `{}`, because others see it anyway",
+                            self.word()
+                        );
                         self.drop_word("syntax.visibility", message, None);
                     } else if self.word_in(PRIVATE_WORDS) {
-                        let message =
-                            format!("members have no visibility such as `{}`", self.word());
-                        if closed && !matches!(next.kind, T::Property | T::Event) {
-                            self.drop_word("syntax.visibility", message, None);
-                        } else {
-                            let note = "Whoever has it can use all of its members.";
-                            self.drop_meaning("syntax.visibility", message, Some(note));
-                        }
+                        self.private_word(&mut hiding);
                     } else if !self.empty_word(true) {
-                        return;
+                        return hiding;
                     }
                 }
-                _ => return,
+                _ => return hiding,
             }
         }
+    }
+
+    fn is_word_before(&self, n: usize) -> bool {
+        let next = self.nth_token(n);
+        next.kind.is_word() && !next.newline_before
+    }
+
+    /// `private`, or a word for it from another language, in front of a member.
+    fn private_word(&mut self, hiding: &mut Hiding) {
+        let word = self.word();
+        let is_ours = self.at(T::Private);
+        match *hiding {
+            Hiding::Open if is_ours => self.bump(),
+            Hiding::Open => {
+                // The others are seen in more places than one module.
+                let is_same = word == "fileprivate";
+                let status = match is_same {
+                    true => FixStatus::Certain,
+                    false => FixStatus::Likely,
+                };
+                let diagnostic = Diagnostic::error(
+                    "syntax.visibility",
+                    self.tok.span,
+                    format!("a member that only its module knows is `private`, not `{word}`"),
+                );
+                self.report(diagnostic.fix(status, "write `private`", self.tok.span, "private"));
+                self.bump();
+            }
+            Hiding::Private => {
+                let message = match is_ours {
+                    true => "`private` is written twice".to_owned(),
+                    false => format!("`{word}` says what `private` says already"),
+                };
+                self.drop_word("syntax.visibility", message, None);
+            }
+            Hiding::Needless if matches!(self.nth(1), T::Property | T::Event) => {
+                let what = match self.nth(1) {
+                    T::Event => "an event",
+                    _ => "a property",
+                };
+                let diagnostic = Diagnostic::error(
+                    "syntax.visibility",
+                    self.tok.span,
+                    format!("{what} can't be `{word}`"),
+                )
+                .note("It is there for whoever uses the component. What others don't see is a `state` or `computed`.");
+                self.without_word(diagnostic, FixStatus::Likely);
+                return;
+            }
+            Hiding::Needless => {
+                let message = format!("nothing here needs `{word}`: others can't see it anyway");
+                self.drop_word("syntax.visibility", message, None);
+                return;
+            }
+            Hiding::Public => {
+                let message = format!("nothing here can be `{word}`");
+                let note = "Whoever has it can use all of its members.";
+                self.drop_meaning("syntax.visibility", message, Some(note));
+                return;
+            }
+            Hiding::Impossible => {
+                let diagnostic = Diagnostic::error(
+                    "syntax.visibility",
+                    self.tok.span,
+                    format!("what belongs to a trait can't be `{word}`"),
+                )
+                .note("Whoever knows that a type has the trait can use all of it.");
+                self.without_word(diagnostic, FixStatus::Likely);
+                return;
+            }
+        }
+        *hiding = Hiding::Private;
+    }
+
+    /// Reports the word at the parser, with the fix that removes it, and goes on behind it.
+    fn without_word(&mut self, diagnostic: Diagnostic, status: FixStatus) {
+        let end = self.nth_token(1).span.start;
+        let edit = self.edit(self.tok.span.start, end, "");
+        let title = format!("remove `{}`", self.word());
+        self.report(diagnostic.fix_edits(status, title, vec![edit]));
+        self.bump();
+    }
+
+    /// `private watch`, `private mount` and `private consume` in a service, behind `private`.
+    #[cold]
+    pub(in super::super) fn private_action(&mut self) {
+        let word = self.prev.span;
+        let edit = self.edit(word.start, self.tok.span.start, "");
+        let message = format!(
+            "`{}` needs no `private`, because it declares no member",
+            self.word()
+        );
+        self.report(
+            Diagnostic::error("syntax.visibility", word, message).fix_edits(
+                FixStatus::Certain,
+                "remove `private`",
+                vec![edit],
+            ),
+        );
+    }
+
+    /// `static private func`, at `private`.
+    #[cold]
+    pub(in super::super) fn late_private(&mut self, modifiers: &mut Modifiers) {
+        let span = self.tok.span;
+        let Some(start) = modifiers.start.filter(|_| modifiers.hiding == Hiding::Open) else {
+            return self.private_word(&mut modifiers.hiding);
+        };
+        let end = self.nth_token(1).span.start;
+        let edits = vec![
+            self.edit(start, start, "private "),
+            self.edit(span.start, end, ""),
+        ];
+        self.report(
+            Diagnostic::error(
+                "syntax.modifier",
+                span,
+                "`private` stands in front of the other words",
+            )
+            .fix_edits(FixStatus::Certain, "move it there", edits),
+        );
+        self.bump();
+        modifiers.hiding = Hiding::Private;
+    }
+
+    /// `private case a`, at `case`. Everybody who has a value of an enum can ask which case it is.
+    #[cold]
+    pub(in super::super) fn private_case(&mut self) {
+        let word = self.prev.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.visibility",
+                word,
+                "a case can't be `private`",
+            )
+            .note("A `match` has to know all cases. A struct with a private field can hold the enum.")
+            .fix_edits(
+                FixStatus::Likely,
+                "remove `private`",
+                vec![self.edit(word.start, self.tok.span.start, "")],
+            ),
+        );
     }
 
     // Items.
@@ -465,6 +603,7 @@ impl Parser<'_> {
             let param = p.param()?;
             lines.push(p.param_text(&param));
             fields.push(Field {
+                is_private: false,
                 docs: None,
                 name: param.name,
                 ty: param.ty.unwrap_or_else(|| p.missing_type()),

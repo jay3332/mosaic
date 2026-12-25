@@ -147,6 +147,13 @@ fn symbols_of(item: &Item) -> Vec<Symbol> {
         ItemKind::Gesture(it) => {
             let mut parts = properties(&it.params);
             parts.extend(it.members.iter().filter_map(member));
+            parts.extend(it.phases.iter().map(|phase| {
+                let last = phase.handlers.last().map(|handler| handler.span);
+                Symbol {
+                    name: format!("when {}", phase.name.name),
+                    ..Symbol::new(&phase.name, kind::METHOD, last.unwrap_or(phase.name.span))
+                }
+            }));
             one(kind::CLASS, parts)
         }
         ItemKind::Template(_) | ItemKind::Context(_) => one(kind::VARIABLE, Vec::new()),
@@ -225,7 +232,7 @@ fn method(func: &Func) -> Symbol {
 
 fn type_member(member: &TypeMember) -> Symbol {
     match member {
-        TypeMember::Const(_, it) => Symbol::new(&it.name, kind::CONSTANT, it.value.span),
+        TypeMember::Const { decl: it, .. } => Symbol::new(&it.name, kind::CONSTANT, it.value.span),
         TypeMember::Computed {
             name, ty, value, ..
         } => Symbol::new(
@@ -350,7 +357,7 @@ fn symbols_in(package: &Package, query: &str) -> Vec<(i32, Symbol, String)> {
 
 fn members_of(item: &Item, found: &mut dyn FnMut(Ident)) {
     let type_member = |member: &TypeMember| match member {
-        TypeMember::Const(_, it) => it.name,
+        TypeMember::Const { decl: it, .. } => it.name,
         TypeMember::Computed { name, .. } => *name,
         TypeMember::Func(func) => func.name,
     };

@@ -2,6 +2,7 @@
 
 mod entry;
 mod imports;
+mod next;
 mod place;
 mod values;
 mod words;
@@ -22,6 +23,7 @@ use crate::pictures;
 use crate::protocol::{Problem, markdown};
 use crate::question::Question;
 use crate::theme::Look;
+use crate::walk::ContainsSpan;
 use entry::{Entry, Kind};
 use imports::Wanted;
 use place::{Fixed, Inside, Place, Probe};
@@ -91,6 +93,8 @@ pub fn reply(question: &Question, before: &Offered) -> Result<(Json, Offered), P
             | Place::Group
             | Place::Token(_)
             | Place::Fixed(_)
+            | Place::Phase
+            | Place::Varied(_)
             | Place::Nothing
             | Place::Next(_)
             | Place::Clause
@@ -125,6 +129,7 @@ fn is_asked(place: &Place, probe: &Probe, trigger: Option<&str>) -> bool {
             let before = probe.around.before.map(|token| token.kind);
             match place {
                 Place::Event
+                | Place::Phase
                 | Place::Set { .. }
                 | Place::Template { .. }
                 | Place::ImportPath(_)
@@ -249,7 +254,9 @@ impl List<'_> {
             }
             Place::Event => self.events(),
             Place::Set { of } => self.properties(*of),
-            Place::Template { of } => self.templates(*of),
+            Place::Template { of, is_argument } => self.templates(*of, *is_argument),
+            Place::Phase => self.phases(),
+            Place::Varied(before) => self.varied(before),
             Place::Group => self.groups(),
             Place::Token(group) => self.tokens(*group),
             Place::Fixed(of) => self.fixed(*of),
@@ -273,6 +280,8 @@ impl List<'_> {
                 // Behind variables of the function that fit, before those of the component.
                 (true, _) => -21,
                 (_, true) => i as i32,
+                // Looks are chosen more often than what they set, so they come before what can be left out.
+                _ if word.text == "use" && self.has_templates() => -21,
                 // After the arguments of the component itself, before those that every view has.
                 _ if is_of_view => 3,
                 // After variables, but before all that the module has, or the library.
@@ -310,8 +319,92 @@ impl List<'_> {
         }
     }
 
+    /// The phases of the gesture around the place.
+    fn phases(&mut self) {
+        let Some(ItemKind::Gesture(gesture)) = self.probe.item_around() else {
+            return;
+        };
+        for (i, phase) in gesture.phases.iter().enumerate() {
+            let mut entry = Entry::new(phase.name.name.as_str(), Kind::EnumMember, i as i32);
+            // The one that the handler is in is there already.
+            let is_around = phase.handlers.iter();
+            let mut is_around = is_around.map(|handler| handler.span);
+            let name = self.probe.name;
+            let is_around = is_around.any(|span| span.contains_span(name));
+            entry.rank += i32::from(is_around) * 100;
+            self.entries.push(entry);
+        }
+    }
+
+    /// What an `explore` can change, after `theme.`, `theme.color.` or `self.`
+    fn varied(&mut self, before: &[Symbol]) {
+        let names: Vec<&str> = before.iter().map(|name| name.as_str()).collect();
+        let project = self.probe.project.clone();
+        match names[..] {
+            ["self"] => {
+                self.explored_properties(0);
+                for name in ["width", "height"] {
+                    let mut entry = Entry::new(name, Kind::Property, -1);
+                    entry.detail = "px".into();
+                    self.entries.push(entry);
+                }
+            }
+            ["theme"] => {
+                let look = Look::of(&project);
+                let mut groups = Vec::new();
+                for (group, _) in look.tokens() {
+                    if !groups.contains(&group) {
+                        groups.push(group);
+                    }
+                }
+                let entries = groups.iter().enumerate();
+                let entries =
+                    entries.map(|(i, name)| Entry::new(name.as_str(), Kind::Module, i as i32));
+                self.entries.extend(entries);
+            }
+            ["theme", _] => {
+                let group = before[1];
+                let count = self.entries.len();
+                self.tokens(group);
+                for entry in &mut self.entries[count..] {
+                    entry.insert = entry.label.clone();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The properties of the component that an `explore` is about.
+    fn explored_properties(&mut self, rank: i32) {
+        let Some(ItemKind::Explore(explore)) = self.probe.item_around() else {
+            return;
+        };
+        let Some(name) = explore.target.parts.last() else {
+            return;
+        };
+        let project = self.probe.project.clone();
+        let own = self.question.file();
+        let Some(item) = values::component_called(&project, own, name.name) else {
+            return;
+        };
+        for (i, (name, ty, docs)) in values::properties_of(item).into_iter().enumerate() {
+            let ty = project.sources().slice(ty);
+            // Nobody can write a list of views to try.
+            if name == "children" {
+                continue;
+            }
+            let mut entry = Entry::new(name.as_str(), Kind::Property, rank + i as i32);
+            entry.detail = ty.to_owned();
+            entry.docs = docs.map(|docs| docs.trim().to_owned());
+            self.entries.push(entry);
+        }
+    }
+
     /// Names that only mean something here, without those that are there already.
     fn fixed(&mut self, of: Fixed) {
+        if of == Fixed::Dimension {
+            self.explored_properties(-100);
+        }
         let name = self.probe.name;
         let items = &self.probe.project.parsed(name.file).module.items;
         let app = items.iter().find_map(|item| match &item.kind {
@@ -332,13 +425,33 @@ impl List<'_> {
             }
             _ => Vec::new(),
         };
+        let around = &self.probe.around;
+        let is_dot = |token: Option<mosaic_syntax::token::Token>| {
+            token.is_some_and(|token| token.kind == TokenKind::Dot)
+        };
         for (i, (name, about)) in words::fixed(of).iter().enumerate() {
+            // `self.memory` after `self.` is `memory`, and `self` before `.memory`.
+            let name = &match name.split_once('.') {
+                Some((_, name)) if is_dot(around.before) => name,
+                Some((start, _)) if is_dot(around.after) => start,
+                _ => *name,
+            };
+            if self.entries.iter().any(|entry| entry.label == **name) {
+                continue;
+            }
             if given.iter().any(|given| given.as_str() == *name) {
                 continue;
             }
             let kind = match of {
-                Fixed::Target | Fixed::Measure | Fixed::Version | Fixed::Proof => Kind::EnumMember,
-                Fixed::WindowArgument | Fixed::Dimension => Kind::Property,
+                Fixed::Target
+                | Fixed::Measure
+                | Fixed::Version
+                | Fixed::Platform
+                | Fixed::Proof => Kind::EnumMember,
+                Fixed::Profile => Kind::EnumMember,
+                Fixed::WindowArgument | Fixed::Dimension | Fixed::Budget | Fixed::Speedup => {
+                    Kind::Property
+                }
             };
             let mut entry = Entry::new(*name, kind, i as i32);
             let has_colon = self.probe.around.after.map(|t| t.kind) == Some(TokenKind::Colon);

@@ -12,7 +12,7 @@ use mosaic_scene::Size;
 fn start(source: &str, component: Option<&str>) -> Session {
     let project = Project::single("main.mos", source);
     let checked = mosaic_check::check(&project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -229,4 +229,103 @@ component App {{
         }
     }
     assert!(colors.len() > 200, "{}", colors.len());
+}
+
+/// A hole is a second outline, and a clip stays until `restore`.
+#[test]
+fn paths_with_holes() {
+    let source = "
+func square(from: px, to: px) -> Path {
+  var path = Path()
+  path.move_to(Point(from, from))
+  path.line_to(Point(to, from))
+  path.line_to(Point(to, to))
+  path.line_to(Point(from, to))
+  path.close()
+  return path
+}
+draw Frames(rule: FillRule) {
+  func paint(canvas: Canvas, size: Size) {
+    var ring = square(2px, 18px)
+    ring.commands = ring.commands.concat(square(6px, 14px).commands)
+    canvas.fill_path(ring, #ff0000, fill_rule: rule)
+    canvas.save()
+    canvas.translate(Point(20px, 0px))
+    canvas.clip(ring, fill_rule: rule)
+    canvas.clip(Rect(0px, 0px, 20px, 10px))
+    canvas.fill_rect(Rect(0px, 0px, 20px, 20px), #00ff00)
+    canvas.restore()
+    canvas.fill_rect(Rect(0px, 20px, 40px, 4px), #0000ff)
+  }
+}
+component App {
+  Row(align: .start) {
+    Frames(rule: .even_odd, width: 40px, height: 24px)
+    Frames(rule: .nonzero, width: 40px, height: 24px)
+  }
+}";
+    let mut session = start(source, Some("App"));
+    let picture = session.picture();
+    // As `0xAABBGGRR`.
+    let (red, blue, green) = (0xff00_00ff, 0xffff_0000, 0xff00_ff00);
+    let empty = picture.get(0, 0);
+    for (left, middle) in [(0, None), (40, Some(()))] {
+        let inside = |color: u32| middle.map_or(empty, |()| color);
+        for (x, y, color) in [
+            (4, 4, red),
+            (10, 8, inside(red)),
+            (24, 4, green),
+            (30, 8, inside(green)),
+            (24, 12, empty),
+            (24, 22, blue),
+        ] {
+            assert_eq!(picture.get(left + x, y), color, "{left} {x} {y}");
+        }
+    }
+}
+
+/// Pictures in structs and lists, in cells and beyond the edges, and one that isn't there yet.
+#[test]
+fn pixels_read_pictures() {
+    let source = "
+struct Map { heights: image  size: int }
+draw Cells(map: Map, all: (image, image), far: float) {
+  func pixel(at: Point, size: Size) -> Color {
+    let x = at.x / size.width
+    if at.y < 10px { return map.heights.at(x, 0.5, smooth: false) }
+    if at.y < 20px { return if map.heights.value(x + far, 0.5) > 2.4 { #00ff00 } else { #0000ff } }
+    let other = [all.0, all.1][if x < 0.5 { 0 } else { 1 }]
+    return other.at(x, 0.5, smooth: false).mix(#ffffff, 0%)
+  }
+}
+component App {
+  state shift = 0.0
+  computed numbers = image.values([0.2, 1, 3, -7], width: 4)
+  Column(align: .start) {
+    Cells(
+      map: Map(numbers, size: 4),
+      all: (image.pixels([255, 0, 0, 255], width: 1), image.url(\"https://example.com/a.png\")),
+      far: shift,
+      width: 40px,
+      height: 30px,
+    )
+    Image(numbers, label: \"Numbers\", width: 40px, height: 10px)
+    Button(on click { shift = 9.0 }) { \"Shift\" }
+  }
+}";
+    let mut session = start(source, None);
+    let shown = session.picture();
+    let gray = |v: u32| 0xff00_0000 | v * 0x0001_0101;
+    for (x, value) in [(5, 51), (15, 255), (25, 255), (35, 0)] {
+        assert_eq!(shown.get(x, 5), gray(value), "{x}");
+    }
+    let (green, blue, red) = (0xff00_ff00, 0xffff_0000, 0xff00_00ff);
+    assert_eq!([5, 15, 28, 35].map(|x| shown.get(x, 15)), [blue; 4]);
+    assert_eq!(shown.get(25, 15), green);
+    assert_eq!(shown.get(5, 25), red);
+    // Clear, so that the window is seen.
+    assert_eq!(shown.get(35, 25), shown.get(200, 200));
+    assert_eq!(shown.get(35, 35), gray(0));
+    act(&mut session, "click \"Shift\"");
+    assert_eq!(session.picture().get(25, 15), blue);
 }

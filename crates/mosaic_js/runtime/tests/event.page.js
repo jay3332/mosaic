@@ -249,6 +249,30 @@ test('links: a button in one is clicked alone, and a handler can change where it
   a._click = () => { a.href = '#elsewhere' }, a.click(), same(await hash(), '#elsewhere');
   a._click = () => { a.setAttribute('href', '/in') }, a._go = place => went.push(place), a.click(), same([went, await hash()], [['/in'], '']);
 });
+test('a link with controls in it is no <a>, and is followed all the same', async () => {
+  listen();
+  let a, b, went = [];
+  page(`<div><div id=a role=link tabindex=0 href="/in"><button id=b>b</button> text</div></div>`, (o, find) => { a = find('#a'), b = find('#b'), b._click = say('b'), a._go = place => went.push(place) });
+  b.click(), same([taken(), went], [['b'], []]), a.click(), same(went, ['/in']);
+  a.focus(), await input('keydown', 'Enter'), await input('keyup', 'Enter'), same(went, ['/in', '/in']);
+  const opened = [], usual = globalThis.open;
+  globalThis.open = (...all) => opened.push(all);
+  a.click(), a.setAttribute('href', 'https://a.b/'), a.click(), a.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+  globalThis.open = usual;
+  same([opened, went.length], [[['https://a.b/', '_self', ''], ['https://a.b/', '_blank', 'noopener']], 3]);
+});
+test('a button whose content changes while it is pressed is clicked', async () => {
+  listen();
+  for (const [down, up] of [[1, 0], [0, 1], [1, 1], [0, 0]]) {
+    let a;
+    page('<div><button id=a style="width:80px;height:40px"><b style="display:block;height:40px">x</b></button></div>', (o, find) => {
+      const swap = () => { a.innerHTML = '<i style="display:block;height:40px">y</i>' };
+      a = find('#a'), a._click = say('a'), a._down = down && swap, a._up = up && swap;
+    });
+    const { x, y } = a.getBoundingClientRect();
+    await input('click', x + 20, y + 20), same(taken(), ['a']);
+  }
+});
 test('Enter and Space that repeat click once', async () => {
   listen();
   let a, b, l;
@@ -402,8 +426,8 @@ test('surroundings', async () => {
   let o;
   page(`<div></div>`, p => { o = p, m.follow(o, m.surroundings(), 1 | 4 | 8 | 16, 1), o._u = d => log.push([m.around._dark, m.around._less, m.around._mirrored]) });
   same([m.around._width, m.around._height, m.around._dark], [800, 600, false]);
-  await input('media', { colorScheme: 'dark' }), await pause(50), same(taken(), [[true, false, false]]), turn(() => m.setDark(false)), await pause(10), same(taken(), [[false, false, false]]), turn(() => m.setDark()), await pause(10), taken();
-  await input('media', { colorScheme: 'light', reducedMotion: 'reduce' }), await pause(50), same(taken().at(-1), [false, true, false]), document.dir = 'rtl', await pause(10), same(taken(), [[false, true, true]]);
+  await input('media', { colorScheme: 'dark' }), await pause(50), same(taken(), [[true, false, 0]]), turn(() => m.setDark(false)), await pause(10), same(taken(), [[false, false, 0]]), turn(() => m.setDark()), await pause(10), taken();
+  await input('media', { colorScheme: 'light', reducedMotion: 'reduce' }), await pause(50), same(taken().at(-1), [false, true, 0]), document.dir = 'rtl', await pause(10), same(taken(), [[false, true, 1]]);
   document.dir = '', await input('media', { reducedMotion: 'no-preference' }), await pause(50), taken();
 });
 test('the number of a slider, and nothing where none was given', () => {
