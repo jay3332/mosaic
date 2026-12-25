@@ -57,7 +57,7 @@ The 40 to 50 bytes are the reason that a text from a user in another direction i
 ## For others
 
 - **`wrap: .off`, not `.none`**: an `enum` can't have a case `none`. The enum is called `TextWrap`, like `TextAlign`, so that `mosaic docs Wrap` still leads to `Flow`.
-- **`MOS_INTERFACE` is 13**, since `moments-2` has 11 and `library-4` and `effects-3` have 12. `mos_app` has a new last field, `right_to_left`, a function that says in which direction the language runs. `Look.rtl` of the interpreter is an `Option`: `None` goes by the language.
+- **`MOS_INTERFACE` is 15**, since `effects-3` has 12, `library-2-grid` takes 13 and `moments-2` 14. `mos_app` has a new last field, `right_to_left`, a function that says in which direction the language runs. `Look.rtl` of the interpreter is an `Option`: `None` goes by the language.
 - **`mosaic_js`**: the rules for a text and its sides are in `css/look.rs`, `css/finish.rs` and `css/layout.rs`. `tests/views.rs` knows what Chromium doesn't list: `aria-current` and `aria-sort`. It leaves out `examples/apps/stack`, which draws its pieces at random.
 - **`site/shots/painter`**, `mosaic_preview`, `mosaic_play` and `mosaic_tools` give the interpreter the direction as an `Option`, too.
 - **`direction` for a single view**, which `pages` asked for, comes on a branch of its own, `local/direction`. It runs in the layout and the scene already.

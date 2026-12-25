@@ -24,7 +24,7 @@ Each step needs only what the ones before it have found, and none goes back. `Ch
 | Code | the type and the meaning of every expression, as IR | `body` |
 | Views | which value of a property counts, and what each view updates for | `body/view`, `comps` |
 | Apps | routes, windows, settings, tests, `explore` | `apps`, `body/test`, `body/view/render` |
-| The whole program | effects, services that nobody provides, themes with values that can't be read, code for graphics cards | `comps/rules`, `effects`, `themes`, `shaders`, `kernels` |
+| The whole program | effects, services that nobody provides, computed values that need themselves, themes with values that can't be read, code for graphics cards | `comps/rules`, `effects`, `circles`, `themes`, `shaders`, `kernels` |
 
 ### Which value counts
 
@@ -32,11 +32,11 @@ A property of a view can have a value from its call, from templates, from rules,
 
 ### Refinement types
 
-`int where self >= 0 && self <= 256` is a type of its own. That a value has it is proved from what is known at the place: conditions around it, other types, what a loop counts (`refine`, `body/proof`). What can't be proved is an error that says what is missing.
+`int where self >= 0 && self <= 256` is a type of its own. That a value has it is proved from what is known at the place: conditions around it, other types, what a loop counts (`refine`, `body/proof`). What can't be proved is an error that says what is missing, with an example that was computed (`refine/example`), so that it is always one that really happens.
 
 ### Code that is checked in several ways
 
-The type of an expression can depend on what it is for: in `a ?? b`, `b` can be an optional or not, and `[.up, .down]` has the type of what is looked for in it. `Body::first_right` in `body/attempt.rs` checks an expression in one way after the other until there is no error. What a failed attempt has found is taken back, with its diagnostics, names and facts, and the last way stays with its errors. This only costs something in code with mistakes, and attempts inside of attempts are limited, so that they don't multiply.
+The type of an expression can depend on what it is for: in `a ?? b`, `b` can be an optional or not, and `[.up, .down]` has the type of what is looked for in it. `Body::first_right` in `body/attempt.rs` checks an expression in one way after the other until there is no error. What a failed attempt has found is taken back, with its diagnostics, names and facts, and the last way stays with its errors. This only costs something in code with mistakes. Attempts inside of attempts could multiply, so altogether at most 64 times as much code is checked again as the outermost expression has.
 
 ## Speed
 

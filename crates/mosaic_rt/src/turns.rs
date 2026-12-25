@@ -21,8 +21,7 @@ use crate::abi::{self, Surroundings};
 ))]
 use crate::core::mos_window_open;
 use crate::core::{
-    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_closed,
-    take, turn,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, take, turn,
 };
 use crate::host::Program;
 use crate::ops::{self, Answer, Arrival, FrameWait};
@@ -177,7 +176,7 @@ pub(crate) fn close(window: usize) {
     let frame = with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
     if !frame.is_null() {
         // SAFETY: the window was open, and nothing of the program runs.
-        unsafe { mos_window_closed(frame) };
+        unsafe { crate::core::mos_window_closed(frame) };
         crate::host::turn_is_over();
     }
 }
