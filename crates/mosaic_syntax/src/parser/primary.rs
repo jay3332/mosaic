@@ -3,6 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 
 use super::Parser;
+use super::expr::starts_operand;
 use super::recover::is_closer;
 use crate::ast::{Arm, Block, Expr, ExprKind, Ident, Match, Render, Stmt, StmtKind, StrPart};
 use crate::lexer::{Marks, color_value, dedent, line_breaks, number_value, unescape};
@@ -482,8 +483,12 @@ impl Parser<'_> {
             return closure;
         }
         let first = self.nth(1);
-        if first == T::RBrace || (self.nth(2) == T::Colon && (first.is_name() || first == T::Str)) {
+        let is_key = first.is_name() || matches!(first, T::Str | T::Number | T::Char | T::Color);
+        if first == T::RBrace || is_key && self.nth(2) == T::Colon {
             return self.brace_map();
+        }
+        if self.at_brace_list() {
+            return self.brace_list();
         }
         let message = "a block is not a value here";
         let diagnostic = Diagnostic::error("syntax.block_value", open, message);
@@ -586,6 +591,64 @@ impl Parser<'_> {
             }
         };
         self.report(diagnostic);
+    }
+
+    /// At `{`: whether a comma follows the first value in it, on the line of that value.
+    fn at_brace_list(&mut self) -> bool {
+        if !starts_operand(self.nth(1)) || matches!(self.nth(1), T::If | T::Match) {
+            return false;
+        }
+        let mut i = self.pos + 1;
+        for first in 0..256 {
+            let Some(token) = self.tokens.get(i) else {
+                return false;
+            };
+            if first > 0 && token.newline_before {
+                return false;
+            }
+            i = match token.kind {
+                T::Comma => return true,
+                T::Semi | T::FatArrow => return false,
+                kind if is_closer(kind) => return false,
+                T::LParen | T::LBracket | T::LBrace | T::StrStart => match self.pair(i) {
+                    Some(close) => close + 1,
+                    None => return false,
+                },
+                _ => i + 1,
+            };
+        }
+        false
+    }
+
+    /// `{1, 2}`, a set in Python and in mathematics, and a list of values in C.
+    #[cold]
+    fn brace_list(&mut self) -> Expr {
+        let open = self.tok.span;
+        let values = self.list("a value", |p| p.starts_operand().then(|| p.expr()));
+        let close = self.prev.span;
+        let mut diagnostic = Diagnostic::error(
+            "syntax.map",
+            open,
+            "lists and sets are written with brackets: `[a, b]`",
+        );
+        if self.prev.kind == T::RBrace {
+            let edits = vec![
+                self.edit(open.start, open.end, "["),
+                self.edit(close.start, close.end, "]"),
+            ];
+            // `{ a, b }` in JavaScript gives names to the fields too.
+            let only_names = values.iter().all(|e| matches!(e.kind, ExprKind::Name(_)));
+            let status = match only_names {
+                true => FixStatus::Likely,
+                false => FixStatus::Certain,
+            };
+            diagnostic = diagnostic.fix_edits(status, "use brackets", edits);
+        }
+        self.report(diagnostic);
+        Expr {
+            span: self.span_from(open.start),
+            kind: ExprKind::List(values),
+        }
     }
 
     /// `{ "a": 1 }` and `{ a: 1 }`

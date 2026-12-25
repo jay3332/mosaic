@@ -2813,3 +2813,55 @@ struct Point {
     note: A function outside of it that gives a `Point` can compute the values first.
 12:3 error syntax.struct at `constructor`: a struct has no constructor; `Point(x: value)` makes one
     note: A function outside of it that gives a `Point` can compute the values first.
+
+=== lists and sets in braces
+const a: Set<int> = {1, 2}
+const b = {f(1, 2), "x${1}"}
+const c = {
+  "a",
+  "b",
+}
+const d = { a, b }
+const e = {1: "a", 2: "b"}
+const f = {'a': 1}
+func g() -> List<int> { return {n + 1, 2} }
+func h(xs: List<int>) = xs.each(x => { a(x), b(x) })
+---
+1:21 error syntax.map at `{`: lists and sets are written with brackets: `[a, b]`
+    fix (Certain): use brackets
+2:11 error syntax.map at `{`: lists and sets are written with brackets: `[a, b]`
+    fix (Certain): use brackets
+3:11 error syntax.map at `{`: lists and sets are written with brackets: `[a, b]`
+    fix (Certain): use brackets
+7:11 error syntax.map at `{`: lists and sets are written with brackets: `[a, b]`
+    fix (Likely): use brackets
+8:11 error syntax.map at `{`: maps are written with brackets: `[key: value]`
+    note: A struct is made with `Name(field: value)`.
+    fix (Likely): use brackets
+9:11 error syntax.map at `{`: maps are written with brackets: `[key: value]`
+    note: A struct is made with `Name(field: value)`.
+    fix (Likely): use brackets
+10:32 error syntax.map at `{`: lists and sets are written with brackets: `[a, b]`
+    fix (Certain): use brackets
+11:44 error syntax.same_line at `,`: expected an operator or a new line, but found `,`
+---
+const a: Set<int> = [1, 2]
+const b = [f(1, 2), "x${1}"]
+const c = [
+  "a",
+  "b",
+]
+const d = { a, b }
+const e = {1: "a", 2: "b"}
+const f = {'a': 1}
+func g() -> List<int> { return [n + 1, 2] }
+func h(xs: List<int>) = xs.each(x => { a(x), b(x) })
+7:11 error syntax.map at `{`: lists and sets are written with brackets: `[a, b]`
+    fix (Likely): use brackets
+8:11 error syntax.map at `{`: maps are written with brackets: `[key: value]`
+    note: A struct is made with `Name(field: value)`.
+    fix (Likely): use brackets
+9:11 error syntax.map at `{`: maps are written with brackets: `[key: value]`
+    note: A struct is made with `Name(field: value)`.
+    fix (Likely): use brackets
+11:44 error syntax.same_line at `,`: expected an operator or a new line, but found `,`

@@ -305,8 +305,8 @@ func shout(names: List<string>) -> List<string> {
     ),
     error(
         "syntax.map",
-        "Lists and maps are mixed",
-        "In `[ ]` stand either plain values, which make a list, or `key: value` pairs, which make a map.",
+        "Lists and maps are mixed, or written with braces",
+        "In `[ ]` stand either plain values, which make a list or a set, or `key: value` pairs, which make a map. `{ }` is for bodies and children.",
         r#"
 const ports: Map<string, int> = ["http": 80, 443]
 "#,
