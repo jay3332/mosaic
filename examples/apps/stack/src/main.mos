@@ -269,7 +269,7 @@ component Help {
 
 test "falls with time, and rests while paused" {
   let clock = TestClock()
-  let view = render Main() at (560px, 780px) with { clock, random: TestRandom(seed: 3) }
+  let view = render Main() with { clock, random: TestRandom(seed: 3) } at (560px, 780px)
   view.find(.button, "Play").click()
   clock.advance(20s)
   expect !view.text.contains("The well is full")
@@ -281,7 +281,7 @@ test "falls with time, and rests while paused" {
 }
 
 test "ends, and begins again" {
-  let view = render Main() at (560px, 780px) with { clock: TestClock(), random: TestRandom() }
+  let view = render Main() with { clock: TestClock(), random: TestRandom() } at (560px, 780px)
   view.press(.enter)
   for _ in 1..40 { view.press(.space) }
   expect view.has(.heading, "The well is full")
