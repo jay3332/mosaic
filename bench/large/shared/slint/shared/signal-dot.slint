@@ -1,0 +1,16 @@
+import { Theme } from "../theme.slint";
+import { Signal } from "pill.slint";
+
+/// A small mark in the color of a signal.
+export component SignalDot inherits Rectangle {
+    in property <Signal> signal;
+
+    background: signal == Signal.info ? Theme.accent
+        : signal == Signal.good ? Theme.success
+        : signal == Signal.careful ? Theme.warning
+        : signal == Signal.bad ? Theme.danger
+        : Theme.line-strong;
+    border-radius: 4px;
+    height: 8px;
+    width: 8px;
+}

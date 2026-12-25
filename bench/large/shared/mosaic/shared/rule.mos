@@ -1,0 +1,4 @@
+/// A thin line between two parts.
+export component Rule {
+  Box(width: .fill, height: 1px, background: color.line)
+}

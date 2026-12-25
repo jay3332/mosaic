@@ -1,0 +1,16 @@
+import shared.pill.{Signal}
+
+/// A small mark in the color of a signal.
+export component SignalDot {
+  property signal: Signal
+
+  computed paint = match signal {
+    case plain => color.line_strong
+    case info => color.accent
+    case good => color.success
+    case careful => color.warning
+    case bad => color.danger
+  }
+
+  Box(width: 8px, height: 8px, radius: radius.full, background: paint)
+}

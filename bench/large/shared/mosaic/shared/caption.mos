@@ -1,0 +1,12 @@
+/// Small print beside something more important.
+export component Caption {
+  property text: string
+  property strong: bool = false
+
+  Text(
+    text,
+    font: font.caption,
+    color: if strong { color.text } else { color.text_muted },
+    overflow: .ellipsis,
+  )
+}

@@ -1,0 +1,43 @@
+import { Theme } from "../theme.slint";
+
+/// A button with a word on it.
+export component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled <=> area.enabled;
+    callback clicked <=> area.clicked;
+
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { area.clicked(); }
+
+    background: primary ? Theme.accent : Theme.surface-raised;
+    border-color: primary ? Theme.accent : Theme.line-strong;
+    border-radius: 6px;
+    border-width: 1px;
+    height: 32px;
+    opacity: enabled ? 100% : 50%;
+
+    states [
+        hovered when area.has-hover : {
+            background: primary ? Theme.accent-strong : Theme.surface-sunken;
+        }
+    ]
+
+    HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 13px;
+
+        Text {
+            color: root.primary ? Theme.on-accent : Theme.text;
+            font-size: 14px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            text: root.text;
+            vertical-alignment: center;
+        }
+    }
+
+    area := TouchArea { }
+}

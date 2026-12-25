@@ -1,0 +1,15 @@
+/// How much of something is done, from 0 to 100.
+export component Meter {
+  property value: int
+
+  computed share = value.clamp(0, 100) * 1%
+
+  Row(width: .fill, height: 6px, radius: radius.full, background: color.line) {
+    Box(
+      width: share,
+      height: 6px,
+      radius: radius.full,
+      background: if value >= 100 { color.success } else { color.accent },
+    )
+  }
+}

@@ -1,0 +1,19 @@
+import shared.body_text.{BodyText}
+import shared.caption.{Caption}
+import shared.glyph_button.{GlyphButton}
+
+/// A small whole number that goes up and down.
+export component CountStepper {
+  property name: string
+  property value: int
+  property low: int = 0
+  property high: int = 99
+  event changed(value: int)
+
+  Row(width: .fill, height: 32px, gap: space.sm) {
+    Row(fill: true) { Caption(name) }
+    GlyphButton("−", name: "Less", on clicked => if value > low { changed(value - 1) })
+    Row(width: 32px, justify: .center) { BodyText("$value", strong: true) }
+    GlyphButton("+", name: "More", on clicked => if value < high { changed(value + 1) })
+  }
+}

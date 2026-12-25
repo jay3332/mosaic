@@ -1,0 +1,48 @@
+import { Theme } from "../theme.slint";
+import { Caption } from "caption.slint";
+
+/// One bar of a chart, with its name and its value.
+export component ValueBar {
+    in property <string> name;
+    in property <int> value;
+    in property <int> most;
+    in property <bool> active;
+    callback clicked <=> area.clicked;
+
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { area.clicked(); }
+
+    height: 24px;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 12px;
+
+        Caption {
+            strong: root.active;
+            text: root.name;
+            width: 40px;
+        }
+
+        Rectangle {
+            height: 12px;
+
+            Rectangle {
+                background: root.active ? Theme.accent : Theme.line-strong;
+                border-radius: 4px;
+                width: parent.width * root.value / max(root.most, 1);
+                x: 0;
+            }
+        }
+
+        Caption {
+            horizontal-alignment: right;
+            strong: root.active;
+            text: root.value;
+            width: 40px;
+        }
+    }
+
+    area := TouchArea { }
+}

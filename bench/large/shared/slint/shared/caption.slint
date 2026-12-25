@@ -1,0 +1,12 @@
+import { Theme } from "../theme.slint";
+
+/// Small print beside something more important.
+export component Caption inherits Text {
+    in property <bool> strong;
+
+    color: strong ? Theme.text : Theme.text-muted;
+    font-size: 12px;
+    height: 16px;
+    overflow: elide;
+    vertical-alignment: center;
+}

@@ -1,0 +1,19 @@
+import shared.panel_title.{PanelTitle}
+
+/// A frame around things that belong together.
+export component Panel {
+  property title: string
+  property children: View
+
+  Column(
+    width: .fill,
+    pad: space.lg,
+    gap: space.md,
+    radius: radius.md,
+    background: color.surface_raised,
+    border: color.line,
+  ) {
+    PanelTitle(title)
+    children
+  }
+}

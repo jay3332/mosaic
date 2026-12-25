@@ -1,0 +1,27 @@
+import { Theme } from "../theme.slint";
+
+/// A small square button with one sign on it.
+export component GlyphButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> name;
+    callback clicked <=> area.clicked;
+
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { area.clicked(); }
+
+    background: area.has-hover ? Theme.surface-sunken : Theme.surface-raised;
+    border-color: Theme.line-strong;
+    border-radius: 6px;
+    border-width: 1px;
+    height: 28px;
+    width: 28px;
+
+    Text {
+        color: Theme.text;
+        font-size: 14px;
+        text: root.glyph;
+    }
+
+    area := TouchArea { }
+}

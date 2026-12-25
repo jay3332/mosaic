@@ -1,0 +1,51 @@
+import { BodyText } from "body-text.slint";
+import { Caption } from "caption.slint";
+import { GlyphButton } from "glyph-button.slint";
+
+/// A small whole number that goes up and down.
+export component CountStepper {
+    in property <string> name;
+    in property <int> value;
+    in property <int> low: 0;
+    in property <int> high: 99;
+    callback changed(value: int);
+
+    height: 32px;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 8px;
+
+        Caption {
+            horizontal-stretch: 1;
+            text: root.name;
+        }
+
+        GlyphButton {
+            clicked => {
+                if root.value > root.low {
+                    root.changed(root.value - 1);
+                }
+            }
+            glyph: "−";
+            name: "Less";
+        }
+
+        BodyText {
+            horizontal-alignment: center;
+            strong: true;
+            text: root.value;
+            width: 32px;
+        }
+
+        GlyphButton {
+            clicked => {
+                if root.value < root.high {
+                    root.changed(root.value + 1);
+                }
+            }
+            glyph: "+";
+            name: "More";
+        }
+    }
+}

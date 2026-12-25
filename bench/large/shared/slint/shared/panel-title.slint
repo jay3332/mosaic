@@ -1,0 +1,11 @@
+import { Theme } from "../theme.slint";
+
+/// The name of a part of a page.
+export component PanelTitle inherits Text {
+    color: Theme.text;
+    font-size: 16px;
+    font-weight: 600;
+    height: 24px;
+    overflow: elide;
+    vertical-alignment: center;
+}

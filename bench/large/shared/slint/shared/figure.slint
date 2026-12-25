@@ -1,0 +1,40 @@
+import { Theme } from "../theme.slint";
+import { Caption } from "caption.slint";
+import { PanelTitle } from "panel-title.slint";
+import { Signal } from "pill.slint";
+import { SignalDot } from "signal-dot.slint";
+
+/// One number that matters, with its name and a word about it.
+export component Figure inherits Rectangle {
+    in property <string> name;
+    in property <string> value;
+    in property <string> note;
+    in property <Signal> signal;
+
+    background: Theme.surface-raised;
+    border-color: Theme.line;
+    border-radius: 8px;
+    border-width: 1px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+
+    VerticalLayout {
+        padding: 13px;
+        spacing: 4px;
+
+        Caption { text: root.name; }
+        PanelTitle { text: root.value; }
+
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            spacing: 8px;
+
+            SignalDot { signal: root.signal; }
+            Caption {
+                horizontal-stretch: 1;
+                text: root.note;
+            }
+        }
+    }
+}

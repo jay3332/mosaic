@@ -1,0 +1,29 @@
+import shared.body_text.{BodyText}
+
+/// A box to tick, with its text.
+export component CheckLine {
+  property text: string
+  property checked: bool
+  event toggled(checked: bool)
+
+  Row(
+    height: 28px,
+    gap: space.sm,
+    role: .checkbox,
+    checked: checked,
+    label: text,
+    on click => toggled(!checked),
+  ) {
+    Box(
+      width: 16px,
+      height: 16px,
+      align: .center,
+      radius: radius.xs,
+      background: if checked { color.accent } else { color.surface_raised },
+      border: if checked { color.accent } else { color.line_strong },
+    ) {
+      if checked { Text("✓", font: font.caption, color: color.on_accent) }
+    }
+    BodyText(text)
+  }
+}

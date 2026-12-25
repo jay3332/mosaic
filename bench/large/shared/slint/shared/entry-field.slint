@@ -1,0 +1,34 @@
+import { LineEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Caption } from "caption.slint";
+
+/// A field for one line of text, with its name above it.
+export component EntryField {
+    in property <string> name;
+    in property <string> wrong;
+    in-out property <string> value;
+    callback edited(value: string);
+
+    VerticalLayout {
+        spacing: 4px;
+
+        Caption { text: root.name; }
+
+        LineEdit {
+            accessible-label: root.name;
+            edited(text) => { root.edited(text); }
+            font-size: 14px;
+            height: 36px;
+            text <=> root.value;
+        }
+
+        if root.wrong != "" : Text {
+            color: Theme.text-danger;
+            font-size: 12px;
+            height: 16px;
+            overflow: elide;
+            text: root.wrong;
+            vertical-alignment: center;
+        }
+    }
+}

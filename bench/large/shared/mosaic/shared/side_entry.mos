@@ -1,0 +1,25 @@
+import shared.body_text.{BodyText}
+import shared.caption.{Caption}
+
+/// An area of the program in the list at the side.
+export component SideEntry {
+  property name: string
+  property count: int
+  property active: bool
+  event clicked()
+
+  Row(
+    width: .fill,
+    height: 36px,
+    pad_x: space.md,
+    gap: space.sm,
+    radius: radius.sm,
+    background: if active { color.accent_soft } else { .clear },
+    label: name,
+    on click => clicked(),
+    when hovered && !active { set background = color.hover },
+  ) {
+    Row(fill: true) { BodyText(name, strong: active) }
+    if count > 0 { Caption("$count") }
+  }
+}

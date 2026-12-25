@@ -1,0 +1,34 @@
+import { Theme } from "../theme.slint";
+
+/// How good or bad something is.
+export enum Signal { plain, info, good, careful, bad }
+
+/// One word about the state of a thing, on a quiet ground.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <Signal> signal;
+
+    background: signal == Signal.info ? Theme.accent-soft
+        : signal == Signal.good ? Theme.success-soft
+        : signal == Signal.careful ? Theme.warning-soft
+        : signal == Signal.bad ? Theme.danger-soft
+        : Theme.surface-sunken;
+    border-radius: 10px;
+    height: 20px;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+
+        Text {
+            color: root.signal == Signal.info ? Theme.on-accent-soft
+                : root.signal == Signal.good ? Theme.on-success-soft
+                : root.signal == Signal.careful ? Theme.on-warning-soft
+                : root.signal == Signal.bad ? Theme.on-danger-soft
+                : Theme.text-muted;
+            font-size: 12px;
+            text: root.text;
+            vertical-alignment: center;
+        }
+    }
+}

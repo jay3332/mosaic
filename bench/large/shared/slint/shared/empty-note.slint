@@ -1,0 +1,23 @@
+import { BodyText } from "body-text.slint";
+import { Caption } from "caption.slint";
+
+/// What stands in a list that has nothing to show.
+export component EmptyNote {
+    in property <string> title;
+    in property <string> hint;
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 4px;
+
+        BodyText {
+            horizontal-alignment: center;
+            strong: true;
+            text: root.title;
+        }
+        Caption {
+            horizontal-alignment: center;
+            text: root.hint;
+        }
+    }
+}

@@ -1,0 +1,24 @@
+import { Theme } from "../theme.slint";
+import { PanelTitle } from "panel-title.slint";
+
+/// A frame around things that belong together.
+export component Panel inherits Rectangle {
+    in property <string> title;
+
+    background: Theme.surface-raised;
+    border-color: Theme.line;
+    border-radius: 8px;
+    border-width: 1px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+
+    VerticalLayout {
+        alignment: start;
+        padding: 17px;
+        spacing: 12px;
+
+        PanelTitle { text: root.title; }
+        @children
+    }
+}

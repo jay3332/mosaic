@@ -1,0 +1,20 @@
+import { LineEdit } from "std-widgets.slint";
+
+/// A field for words to look for.
+export component SearchBox {
+    in property <string> hint;
+    in-out property <string> value;
+    callback edited(value: string);
+
+    height: 36px;
+
+    LineEdit {
+        accessible-label: root.hint;
+        edited(text) => { root.edited(text); }
+        font-size: 14px;
+        height: 100%;
+        placeholder-text: root.hint;
+        text <=> root.value;
+        width: 100%;
+    }
+}

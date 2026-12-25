@@ -1,0 +1,24 @@
+import { BodyText } from "body-text.slint";
+import { Caption } from "caption.slint";
+
+/// The name of a fact, and the fact.
+export component FactRow {
+    in property <string> name;
+    in property <string> value;
+
+    height: 24px;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 12px;
+
+        Caption {
+            text: root.name;
+            width: 88px;
+        }
+        BodyText {
+            horizontal-stretch: 1;
+            text: root.value;
+        }
+    }
+}

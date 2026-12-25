@@ -1,0 +1,18 @@
+import { Theme } from "../theme.slint";
+
+/// The first letters of a name in a circle.
+export component Initials inherits Rectangle {
+    in property <string> text;
+
+    background: Theme.accent-soft;
+    border-radius: 14px;
+    height: 28px;
+    width: 28px;
+
+    Text {
+        color: Theme.on-accent-soft;
+        font-size: 12px;
+        font-weight: 600;
+        text: root.text;
+    }
+}

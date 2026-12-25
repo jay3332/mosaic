@@ -1,0 +1,17 @@
+import { Theme } from "../theme.slint";
+
+/// How much of something is done, from 0 to 100.
+export component Meter inherits Rectangle {
+    in property <int> value;
+
+    background: Theme.line;
+    border-radius: 3px;
+    height: 6px;
+
+    Rectangle {
+        background: root.value >= 100 ? Theme.success : Theme.accent;
+        border-radius: 3px;
+        width: parent.width * clamp(root.value, 0, 100) / 100;
+        x: 0;
+    }
+}

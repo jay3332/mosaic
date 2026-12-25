@@ -1,0 +1,22 @@
+import shared.body_text.{BodyText}
+
+/// Something that is on or off, and changes at once.
+export component ToggleSwitch {
+  property text: string
+  property on: bool
+  event toggled(on: bool)
+
+  Row(height: 32px, gap: space.md, role: .switch, checked: on, label: text, on click => toggled(!on)) {
+    Row(
+      width: 36px,
+      height: 20px,
+      pad_x: space.xxs,
+      radius: radius.full,
+      justify: if on { .end } else { .start },
+      background: if on { color.accent } else { color.line_strong },
+    ) {
+      Box(width: 16px, height: 16px, radius: radius.full, background: color.on_accent)
+    }
+    BodyText(text)
+  }
+}
