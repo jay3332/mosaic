@@ -26,6 +26,7 @@ mod flexible;
 mod follow;
 mod func_value;
 mod gesture;
+mod grouped;
 mod heard;
 mod held;
 mod here;
