@@ -1,11 +1,11 @@
 # The renderer for `Scene3D`
 Status: working
-Updated: 2026-12-25 14:55 UTC
+Updated: 2026-12-25 15:52 UTC
 Paths: `crates/mosaic_3d`
 
 Step 2 of [`space.md`](../../design/space.md#steps): [what the renderer lacks](space.md#what-the-renderer-lacks), points 1 to 9. Step 1 is on `local/space`, by somebody else at the same time. Begun there, and here since 10:45 UTC.
 
-**`local/nvidia` is taken in** up to `a3b1b7e6`, and the shared branch of 14:01 UTC (merge `e00aab1c`). Both had changed the table of compilers in the README of `mosaic_shader`: the rows are those of the shared branch, and the paragraph after it that of `local/nvidia`. Four places in `mosaic_3d` were changed on `local/nvidia` and here: how glass is mixed (it now also fades), which things are painted once for each side, rays that meet flat things (here is one way for hits and for pins), and the helpers of `tests/same.rs` (they are in `tests/ways` now).
+**`local/nvidia` is taken in** up to `cf76eca0`, and the shared branch of 14:55 UTC (`dd972407`). Both had changed the table of compilers in the README of `mosaic_shader`: the rows are those of the shared branch, and the paragraph after it that of `local/nvidia`. Four places in `mosaic_3d` were changed on `local/nvidia` and here: how glass is mixed (it now also fades), which things are painted once for each side, rays that meet flat things (here is one way for hits and for pins), and the helpers of `tests/same.rs` (they are in `tests/ways` now).
 
 ## Done
 What there is now, by the numbers of the list:
@@ -37,7 +37,9 @@ What there is now, by the numbers of the list:
 - **To remove a list** of things, call `scene.remove(id)` for each: it takes the same time whatever else is there. Removing 20,000 of 50,000 took 20 seconds before, and takes milliseconds.
 
 ## How it was tested
-`cargo test --profile quick -p mosaic_3d` on the NVIDIA card, at 14:29 UTC, for commit `78af3be4`, which has the shared branch of 14:01 UTC: **all 112 tests pass**, and `cargo clippy -p mosaic_3d --all-targets --no-deps -- -D warnings` and `cargo fmt --check` are quiet.
+`cargo test --profile quick -p mosaic_3d` on the NVIDIA card, at 14:29 UTC, for commit `78af3be4`, which has the shared branch of 14:01 UTC: **all 112 tests pass**, and `cargo clippy -p mosaic_3d --all-targets --no-deps -- -D warnings` and `cargo fmt --check` are quiet. **What came after that isn't built yet**: the shared branch of 14:55 UTC, the newest state of `local/nvidia`, `Cover::Shadow` that costs nothing where it isn't used, points of pictures that meet what faces the viewer as it is painted, and the tests for all of that.
+
+**Each of the nine points was broken on purpose**, 32 places in a copy of the crate, one at a time, to see that a test fails: 28 did. For the other four there are new tests now.
 
 - **Both painters** paint 40 random scenes alike, with groups in groups that are turned, squashed, mirrored and partly there, cloth that moves, things that show only shadows, lights that don't fade, discs with holes, shapes that are made with fewer corners, and boxes in larger pictures. 2,800 more were compared by hand (`SCENES=2400 SEED=1000`, `SCENES=400 SEED=40`): five are beyond the limits of the test. In two (3179, 3226) all of the background differs by 1 of 255; in two (1863, 2891), textures with strong waves differ where triangles meet; in one (2871), both sides of flat rings are at the same distance. That is what their pictures show, and nothing in them looks like one of the nine points, but the code before them can't paint these scenes, so it isn't proved.
 - **What rays meet, what can be seen, and the boxes** in the world and in the picture are compared with a slow search over all triangles with 64 bits (`src/scene/slow.rs`), in 60 to 80 random scenes and for cloth that moves. With `SCENES=500` none of 20,000 rays, 11,120 places and the boxes of 2,470 things in pictures differed, and no pixel was beside its box. One of these tests failed all the same, because it asked for a sixth of the places to be hidden, and it was 16 %; now it asks for a tenth.
@@ -64,7 +66,7 @@ Before (`490fa1e2`) and now, in turns, the middle of all rounds, on a Xeon w5-24
 - **Size** with `opt-level = "s"`, in kB: a scene 82.9, now 95.2; `Painter` on top of it 199.4, now 211.7; `GpuPainter` on top of both 58.7, now 60.2. Which functions that is isn't looked at yet.
 
 ## To go on
-1. The tests as they are now, and then with 400 to 500 scenes.
+1. Build and test what is new (see above), and then with 400 to 500 scenes.
 2. Look at what became larger. Measure first pictures again, and `speed driver` before and after.
 3. The numbers in the README.
 4. Take in what is new on `local/nvidia` and the shared branch.
