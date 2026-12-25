@@ -1,7 +1,7 @@
 # Look
 
 Status: working
-Updated: 2026-12-25 02:36 UTC
+Updated: 2026-12-25 03:22 UTC
 Paths: `std/ui`, the looks of `examples`, what `skills/` says about design, `KNOWN` in `crates/mosaic_interp/tests/components/main.rs`, and one line of tokens in `docs/guide/08-look.md`
 
 Every component of the library is looked at in every state, corrected, and looked at again. Then screens are written from the skills alone, to see what comes out without effort.
@@ -42,6 +42,9 @@ What a program can write differently after this. Everything old stays right, unl
 - `Table(sorted_by: "Issued", descending: true)` begins sorted, and `on sort(column, descending, order)` lets a program with pages sort the whole list.
 - A `Switch` or a `Checkbox` straight in a `RowGroup` is a row by itself, which can be pressed anywhere.
 - `ListRow(max_lines: 2)`: how many lines its title and its text may have.
+- A `Table` with a `row:` has a "Sort" button above its list on a phone, for each column that can be sorted. `TableColumn(descending: true)` begins with the greatest, as people expect it for amounts, and `TableColumn(hide_title: true)` keeps a title such as "Actions" for screen readers.
+- `Disclosure(title, text:, end:)` is a row by itself straight in a `RowGroup`, as a `Switch` is: questions and answers, or reports with their state at the end.
+- **New: `Timeline(label:, items: [TimelineItem("Handed over", time: "Mon 16:20"), …])`** for what happened one after the other: stops, a parcel, a failure. A `TimelineItem` has `text`, `tone`, `icon` and `to_come`.
 
 **Choosing**
 
@@ -49,6 +52,9 @@ What a program can write differently after this. Everything old stays right, unl
 - `row: (T) -> View` for `Select`, `Combobox`, `ListBox`, `RadioGroup` and `Segments`: a view for each choice, while `name` is still there for the keyboard and for screen readers (ports 48).
 - `Segments` are as wide as their words, and share out what they get beyond that (ports 69). Programs that relied on them to fill a toolbar need a `Spacer()`.
 - The arrow keys choose in `RadioGroup` and `Segments`. Before, they only moved the focus.
+- `count:` for `Tabs` and `Segments`: `count: t => people_in(t).count` writes a number after each name, which isn't a part of the name for tests.
+- `Select(use Quiet)` has no outline until the pointer is over it, and `use Small` is lower. That is for one in each row of a table.
+- With `hide_label: true`, a `Select`, `NumberField`, `DateField` and `TimeField` are only as wide as they have to be. With a label they fill, as before. So they can stand in a toolbar or at the end of a `ListRow` without a `width`.
 - `search` leaves out matches whose letters are scattered when there are better ones.
 - `RadioGroup` and `Segments` take a `value` of `T?`, for a question that nobody has answered yet. `name` and `change` still get a `T`. Where `none` is itself one of the options, the type has to be written: `RadioGroup<Light?>(…)`.
 - `ListBox` has `on choose?(item)` beside `change`: Enter or a press, and not each arrow key. A list in a `Sheet` closes with it.
@@ -65,6 +71,8 @@ What a program can write differently after this. Everything old stays right, unl
 - `Slider` takes a `Duration`, too, for the position in a piece of music.
 - In a `Calendar`, the title of the month opens the months and the years. A `DateField` whose limits are far back begins with the years, so a date of birth takes three presses and not two hundred.
 - `DateField` has `week_starts`, `DateField` and `TimeField` have `placeholder`. The keys of a `Calendar` stay on days that can be chosen (ports 133).
+- `allowed: d => !d.weekday.is_weekend` for `Calendar` and `DateField` leaves days out, and the arrow keys go past them.
+- `clear: () => due = none` for `DateField` and `TimeField` puts a "Clear" button below the calendar or the times.
 
 **Buttons**
 
@@ -74,16 +82,19 @@ What a program can write differently after this. Everything old stays right, unl
 - `MenuButton` takes `use Primary`, `use Quiet`, `use Small` and `use Large`, and `shows:` puts something else into it than its label, such as the picture of a person (96).
 - `MenuItem(checked:)` is `bool?` for the same reason.
 - `Button(active: on)` for something that is on or off, such as a filter.
+- `CardButton(active: bool?)` for a card that is chosen, or whose details are open: outlined in the accent.
 
 **In front of the page**
 
 - A `Dialog` without `actions` has a cross to close it, and no "Cancel" (site 3).
 - `Sheet` comes from below on a narrow window, unless it has an `edge`.
 - `toasts.hold(true)` keeps messages while somebody is about to press their button. The component `Toasts` does it by itself.
+- `toasts.show(…, key: "cart")` takes the place of the message with the same `key`, or with the same words. Before, ten presses left ten messages.
 
 **Frames**
 
 - `Bar(title:, back:, lead:, edge:, max_width:, …)`: a line at the top or the bottom of a window or a pane. Nine of ten screens had written it by hand, each in another way.
+- `Bar(max_lines:)`: how many lines its title may have, 1 without it. A `Bar` that has only a title needs no `{}`.
 - `DetailLayout(title:, open:, details:, actions:, on close)`: details beside the content where there is room, and a sheet where there is none.
 - `Section(actions:)`: buttons or a link at the end of its title.
 
@@ -103,7 +114,8 @@ What a program can write differently after this. Everything old stays right, unl
 - The theme: the colors and fonts above. A theme without `vividness` has an accent close to the color of its text, because a middle gray looks disabled. `density` also reaches the entries of menus, tables, tabs and bars.
 - All components of `std/ui`, each looked at before and after: light and dark, 390px and 1280px, right to left, in a terminal, in warm, round and gray themes, under the pointer, pressed, focused, disabled and busy, with long and with missing words.
 - **Ten screens from the skills alone**, by people who had never seen the library's source and got no picture: a sign-up, a form, a dashboard, invoices, a shop, a chat, a player, an editor, settings, a landing page. They worked and looked decent at once. What wasn't good, or took fifty lines each time, is a default, a component or a line of a skill now.
-- **`skills/mosaic/screens/`**: six whole programs without any look of their own, one for each kind of screen, with a test each. An agent opens the nearest one and changes it. `skills/check.py` checks them like the examples in the texts.
+- **Ten more screens** in a second round, by others who knew as little: trains, a recipe, files, a team, a checkout, a page of service states, a week, an article, energy and a board of cards. All ten pass `mosaic check` and their own 33 tests. Five have no look of their own at all, and the others set a radius, a line or a ground in one or two places. What they still wrote by hand is under *Changes of interfaces* now: a timeline, numbers in tabs, a quiet choice in each row, sorting on a phone, a date that can be taken away.
+- **`skills/mosaic/screens/`**: eight whole programs without any look of their own, one for each kind of screen, with a test each. An agent opens the nearest one and changes it. `skills/check.py` checks them like the examples in the texts.
 - The examples use what is new, and those of the branch `site` that were corrected there are taken over.
 - **The tests of the apps and ports that render a view have run for the first time**, now that `blocks.rs` can. They found five mistakes of the engine, which are corrected under *For others*, and some of the programs themselves.
 - `Scene::problems` no longer finds two things that weren't mistakes: a ring that is cut although the view draws it inside, and a layout that reaches out by the same on both sides.
@@ -164,7 +176,7 @@ What a component of the library needed, and what the engine or the language didn
 - **L 19.** What a `draw` paints outside of its box is shown natively and cut on the web. (Read.) Chapter 17 says that it can paint there.
 - **L 20.** A menu that opens upwards grows from its top corner, because `transform_origin` can't follow where the layer was put.
 - **L 21.** Toasts lie behind a dialog that opens after them, since layers are painted in the order in which they were made (22).
-- **L 22.** A view without a handler that lies over another one takes its clicks. A fade at the edge of a table would need to let them through.
+- **L 22.** A view without a handler that lies over another one takes its clicks. A fade at the edge of a table would need to let them through. `hit: .children`, which ports 146 asks for, solves both.
 
 **The checker**
 
@@ -180,14 +192,32 @@ What a component of the library needed, and what the engine or the language didn
 - **L 37.** A type of one's own with the name of a component, such as `struct Order` or `Grid`, wins without a word, and the errors come elsewhere.
 - **L 38.** `statement.unused` warns about a function for tests that only calls `panic`, and a function outside of a `test` can't have an `expect`, so helpers of tests have neither.
 
+- **L 42. A warning whose correction breaks the program.** A file has a service with `consume clock` that uses it, and a stand-in for that service, which doesn't. Then `needs.unused` points at the `consume clock` of the real one, and `mosaic fix` takes it away. Three of ten people met it.
+- **L 43.** `mosaic explain turn.endless` says that there is no such code, and the message itself names neither the step nor the view that asked for a next one.
+- **L 44.** `columns: [TableColumn(…)].filter(…)` loses the type that is expected, and the message speaks of `(i: int)`. `xs.enumerated().map((i, x) => …)` isn't possible, although `for (i, x) in …` is.
+- **L 45.** What does nothing and says nothing: `Link(href: "#part")`, a `label` on a `Row` in a button, `theme:` on a view, `value_text` on a `TextInput`, and text that a `Badge` cuts off.
+- **L 46.** `render Page<Cat>()` forgets the type. A service that isn't imported gives two messages, and neither says so. `0b` for no bytes is read as a binary number without digits, and the message doesn't propose `0kb`.
+
+**Tests**
+
+- **L 47.** The place in the app can only be tested with a stand-in for `router`: `consume router` in a test is an error, and `router.push` in one changes nothing in the view.
+- **L 48.** The clipboard's shortcuts do nothing in tests, and there is no way to press Alt with a letter.
+- **L 49.** In the tree of a failed test, thin and no-break spaces look like all others, so `find(.button, "1:00 – 2:00 PM")` fails for no reason that can be seen. They could be written as `\u{2009}`.
+- **L 50.** A button that is busy is called "Save Loading". `spoken` reads what stands in a button with a `label` twice, and has an empty line for each group without a name.
+- **L 51.** `log` can't have a stand-in, and a stand-in can't have the clock of its test as a property. `find(…, at: 1)` for the second of two is missing.
+- **L 52.** A file with mistakes gives the runner's "2 errors: see `mosaic check`", without a file and a line.
+
 **The commands**
 
 - **L 39.** `mosaic fmt` writes one argument on each line as soon as a call has more than about 100 columns, so a `TableColumn` with four short ones takes six lines.
 - **L 40.** `mosaic docs` finds words and not meanings: "modal", "spinner", "dropdown" and "toggle" lead to something else or to nothing, `docs string` says nothing about `words()`, and `docs tokens` doesn't say how large the fonts are. `mosaic icons bread` finds "reading", and a wrong name lists the alphabet.
 
+- **L 53.** `mosaic docs` gives an example of something else with the same name for `Sheet`, `Section`, `Grid`, `Page` and `Result`, and answers a search without a match with words that only look alike.
+
 **What the library hasn't got**
 
-- **L 41.** Choosing several in a `Table` or a `RowList`; the plural of a word ("1 answer is", "2 answers are"); a marker in a text for what was searched; `scroll.to("id")`; where the caret is in a `TextInput`.
+- **L 41.** Choosing several in a `Table` or a `RowList`; the plural of a word ("1 answer is", "2 answers are"); a marker in a text for what was searched; `scroll.to("id")`; where the caret is in a `TextInput`; a place to begin at the end of a long thread; a view that is dragged out of a `Scroll` without being cut.
+- **L 54.** `focus.to` in the handler that closes a `Sheet` is lost, because the sheet gives the focus back afterwards. `watch` works.
 
 **Terminal**
 
@@ -195,12 +225,9 @@ What a component of the library needed, and what the engine or the language didn
 
 ## For others
 
-Mistakes of the engine that the components and the first run of the tests have shown. Each is a commit of its own with a test:
+Mistakes of the engine that the components and the first run of the tests have shown. Each is a commit of its own with a test. Two more, keys without a focus and the scroll bar in a test, were corrected on the shared branch in the meantime, and I have taken that.
 
 - `crates/mosaic_scene/src/input/focus.rs` and `crates/mosaic_interp/src/runtime/events.rs`: `focus.to("name")` and `autofocus` at a component go to the first view in it that can have the focus. That is section 2 of [additions](../design/additions.md#2-focus-finds-the-control-inside) for the scene and the interpreter. Open there: the warning `focus.no_view`, the chosen entry of a group, and the web.
-- `crates/mosaic_scene/src/input/keys.rs`: without a focus, keys went to the column that the engine puts around a program, and never to `on key` of its outermost view. They do now, as in the browser. Three programs were deaf after a dialog had closed.
-- `crates/mosaic_scene/src/input/bars.rs`: with reduced motion, a scroll bar asked for a new frame without an end, 800 ms after something was scrolled. So each test that scrolls and then waits stopped with `turn.endless`.
-- `crates/mosaic_interp/src/runtime/tests.rs`: `clock.sleep(0ms)` goes on at once in tests, too.
 - `crates/mosaic_check/src/comps/rules/missing.rs`: in `with { clock, files: FakeFiles() }`, the stand-in for the files was said to lack a `clock`, although it stands beside it.
 
 And small things:
