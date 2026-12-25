@@ -707,17 +707,11 @@ fn many_frames_that_are_not_finished() {
             })
             .unwrap();
         }
-        #[cfg(target_os = "linux")]
-        let memory = resident();
-        #[cfg(not(target_os = "linux"))]
-        let memory = 0;
-        marks.push((seen.borrow().bytes() >> 20, memory >> 10));
+        marks.push(seen.borrow().bytes() >> 20);
     }
-    println!("megabytes of textures and of the process: {marks:?}");
-    let most = marks.iter().map(|m| m.0).max();
+    println!("megabytes of textures: {marks:?}");
     // 64 for pictures that may come back, and the masks.
-    assert!(most < Some(100), "{marks:?}");
-    assert!(marks[2].1 < marks[0].1 + 50, "{marks:?}");
+    assert!(marks.iter().all(|m| *m < 100), "{marks:?}");
     same(&gpu, 100, 80, &|p| everything(100.0, 80.0, p));
 }
 

@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::orders::{cards, shaders};
+use common::orders::{cards, is_real, shaders};
 use common::{block_on, lists};
 
 macro_rules! tests {
@@ -22,6 +22,8 @@ tests! {
     the_first_item_that_stops
     loops_may_be_long
     structures_go_there_and_back
+    the_most_arguments
+    jobs_in_turns
     a_real_card_is_lost
     several_at_the_same_time
     where_kernels_run

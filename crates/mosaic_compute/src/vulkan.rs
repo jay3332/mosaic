@@ -50,12 +50,6 @@ struct Kernel {
     pipeline: vk::Pipeline,
 }
 
-struct List {
-    memory: Memory,
-    /// Whether there was no memory for bringing its content.
-    is_missing: bool,
-}
-
 /// What a kernel needs besides its lists while it runs.
 struct Slot {
     shared: Memory,
@@ -94,7 +88,7 @@ pub(crate) struct Vulkan {
     /// Which bits of its times count. None if it has no clock for kernels.
     clock: u64,
     kernels: Slots<Kernel>,
-    lists: Slots<List>,
+    lists: Slots<Memory>,
     work: Slots<Work>,
     spare: Vec<Slot>,
     /// Those of kernels that nobody will ask for, with their submissions.
@@ -156,16 +150,9 @@ fn copy(
     unsafe { (device.vk.vkCmdCopyBuffer)(commands, from, to, 1, &raw const part) };
 }
 
-/// A list whose content is there.
-fn list(lists: &mut Slots<List>, buffer: Buffer) -> Result<&Memory, Trouble> {
-    match lists.get(buffer.0) {
-        None => Err(gone("a list")),
-        // Whoever has sent it doesn't know that it isn't there.
-        Some(list) if list.is_missing => Err(Trouble::Lost(
-            "the graphics card had no memory for a list".into(),
-        )),
-        Some(list) => Ok(&list.memory),
-    }
+fn list(lists: &mut Slots<Memory>, buffer: Buffer) -> Result<&Memory, Trouble> {
+    let list = lists.get(buffer.0).map(|list| &*list);
+    list.ok_or_else(|| gone("a list"))
 }
 
 /// Starts to bring bytes to where the processor reads them.
@@ -542,45 +529,38 @@ impl Card for Vulkan {
                 "a list is too long for the graphics card".into(),
             ));
         }
-        let list = List {
-            memory: self.device.buffer(size, Place::Card)?,
-            is_missing: false,
-        };
+        let list = self.device.buffer(size, Place::Card)?;
         Ok(Buffer(self.lists.add(list)))
     }
 
-    fn write(&mut self, buffer: Buffer, words: &[u32]) {
-        let Some(list) = self.lists.get(buffer.0) else {
-            return;
-        };
+    fn write(&mut self, buffer: Buffer, words: &[u32]) -> Result<(), Trouble> {
+        let list = self.lists.get(buffer.0).ok_or_else(|| gone("a list"))?;
         let bytes = bytes(words);
-        let bytes = &bytes[..bytes.len().min(list.memory.size)];
-        if list.memory.is_mapped() {
+        let bytes = &bytes[..bytes.len().min(list.size)];
+        if list.is_mapped() {
             // SAFETY: a buffer is only filled before anything uses it.
-            let memory = unsafe { list.memory.bytes_mut() };
+            let memory = unsafe { list.bytes_mut() };
             memory[..bytes.len()].copy_from_slice(bytes);
-            return;
+            return Ok(());
         }
-        let sent = self.device.buffer(bytes.len(), Place::ToCard);
-        let sent = sent.and_then(|mut from| {
-            // SAFETY: the card doesn't know it yet.
-            unsafe { from.bytes_mut() }.copy_from_slice(bytes);
-            let commands = self.device.commands();
-            if let Ok(commands) = commands
-                && !bytes.is_empty()
-            {
-                let to = (&list.memory, 0);
-                copy(&self.device, commands, (&from, 0), to, bytes.len());
-            }
-            self.device.free(from);
-            commands
-        });
-        list.is_missing = sent.is_err();
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        let mut from = self.device.buffer(bytes.len(), Place::ToCard)?;
+        // SAFETY: the card doesn't know it yet.
+        unsafe { from.bytes_mut() }.copy_from_slice(bytes);
+        let commands = self.device.commands();
+        if let Ok(commands) = commands {
+            copy(&self.device, commands, (&from, 0), (&*list, 0), bytes.len());
+        }
+        self.device.free(from);
+        commands?;
+        Ok(())
     }
 
     fn free(&mut self, buffer: Buffer) {
         if let Some(list) = self.lists.take(buffer.0) {
-            self.device.free(list.memory);
+            self.device.free(list);
         }
     }
 
@@ -713,7 +693,7 @@ impl Drop for Vulkan {
             self.destroy_slot(slot);
         }
         for list in std::mem::take(&mut self.lists).into_iter() {
-            self.device.free(list.memory);
+            self.device.free(list);
         }
     }
 }
@@ -811,7 +791,7 @@ mod tests {
     /// A list with these numbers, and one for the results.
     fn lists(card: &mut Vulkan, numbers: &[u32]) -> (Buffer, Buffer) {
         let list = card.buffer(1, numbers.len()).unwrap();
-        card.write(list, numbers);
+        card.write(list, numbers).unwrap();
         (list, card.buffer(1, numbers.len()).unwrap())
     }
 
@@ -948,10 +928,12 @@ mod tests {
             assert_eq!(wait(&mut card, ticket).time, None);
             let read = card.read(both.1).unwrap();
             assert_eq!(wait(&mut card, read).words, [6; 1000]);
-            // What couldn't be sent must not be used, so everything is made again.
-            card.lists.get(both.0.0).unwrap().is_missing = true;
+            // A list that is gone.
+            card.free(both.0);
+            let sent = card.write(both.0, &[1]);
+            assert!(matches!(sent, Err(Trouble::Refused(_))));
             let started = start(&mut card, &shader, program, both, [0, 1000, 0]);
-            assert!(matches!(started, Err(Trouble::Lost(_))));
+            assert!(matches!(started, Err(Trouble::Refused(_))));
         }
     }
 

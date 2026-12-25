@@ -196,43 +196,56 @@ pub struct Way {
 }
 
 impl Way {
+    fn new(name: &'static str, strict: bool, near: bool, compute: Compute) -> Self {
+        Self {
+            name,
+            is_card: false,
+            strict,
+            near,
+            ends_loops: false,
+            compute,
+        }
+    }
+
     pub fn judge(&self) -> Judge {
         Judge {
             near: self.near,
             ..Judge::new(self.name, self.strict)
         }
     }
+
+    /// Finds out what is known about its card. No if there is none.
+    fn is_there(&mut self) -> bool {
+        super::block_on(super::look(&mut self.compute));
+        let card = self.compute.card_name();
+        println!("{}: {card:?} {:?}", self.name, self.compute.reports());
+        let Some(card) = card else {
+            return false;
+        };
+        // The Macs of GitHub are virtual, and so is what they have as a card.
+        let is_virtual = card.contains("Paravirtual");
+        self.strict &= !is_virtual;
+        self.near &= !is_virtual;
+        let software = ["llvmpipe", "softpipe", "SwiftShader"];
+        self.is_card = !is_virtual && !software.iter().any(|one| card.contains(one));
+        let mesa = card
+            .split_once("Mesa ")
+            .and_then(|(_, it)| it.split_once('.'));
+        let is_old = mesa.is_some_and(|(it, _)| it.parse::<u32>().is_ok_and(|it| it < 25));
+        self.ends_loops = is_old && card.contains("llvmpipe");
+        true
+    }
 }
 
 /// Every way that there is here.
 pub fn cards() -> Vec<Way> {
     let is_apple = cfg!(target_vendor = "apple");
-    let mut all = vec![Way {
-        name: if is_apple { "Metal" } else { "Vulkan" },
-        is_card: true,
-        strict: true,
-        near: is_apple,
-        ends_loops: false,
-        compute: Compute::new(),
-    }];
+    let name = if is_apple { "Metal" } else { "Vulkan" };
+    let mut all = vec![Way::new(name, true, is_apple, Compute::new())];
     if !is_apple {
-        all.push(Way {
-            name: "Vulkan without a card",
-            is_card: false,
-            strict: true,
-            near: false,
-            ends_loops: false,
-            compute: Compute::with_vulkan(|card| card.is_software),
-        });
+        let software = Compute::with_vulkan(|card| card.is_software);
+        all.push(Way::new("Vulkan without a card", true, false, software));
     }
-    let opengl = |name, compute| Way {
-        name,
-        is_card: false,
-        strict: false,
-        near: false,
-        ends_loops: false,
-        compute,
-    };
     // The context that paints.
     #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
     match mosaic_gpu::Gpu::offscreen() {
@@ -242,7 +255,7 @@ pub fn cards() -> Vec<Way> {
             let compute = unsafe {
                 Compute::with_opengl(move || gpu.make_current(), move |name| same.find(name))
             };
-            all.push(opengl("OpenGL", compute));
+            all.push(Way::new("OpenGL", false, false, compute));
         }
         Err(problem) => println!("OpenGL: {problem}"),
     }
@@ -251,21 +264,8 @@ pub fn cards() -> Vec<Way> {
         // SAFETY: the context stays, and is made current whenever that is asked for.
         let compute =
             unsafe { Compute::with_opengl(move || angle.enter(), move |name| angle.find(name)) };
-        all.push(opengl("OpenGL ES", compute));
+        all.push(Way::new("OpenGL ES", false, false, compute));
     }
-    all.retain_mut(|way| {
-        super::block_on(super::look(&mut way.compute));
-        let card = way.compute.card_name();
-        let name = card.as_deref().unwrap_or_default();
-        // The Macs of GitHub are virtual, and so is what they have as a card.
-        way.is_card &= !name.contains("Paravirtual");
-        let mesa = name
-            .split_once("Mesa ")
-            .and_then(|(_, it)| it.split_once('.'));
-        let is_old = mesa.is_some_and(|(it, _)| it.parse::<u32>().is_ok_and(|it| it < 25));
-        way.ends_loops = is_old && name.contains("llvmpipe");
-        println!("{}: {card:?} {:?}", way.name, way.compute.reports());
-        card.is_some()
-    });
+    all.retain_mut(Way::is_there);
     all
 }
