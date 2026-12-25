@@ -1,6 +1,6 @@
 # The site
 Status: working
-Updated: 2026-12-25 00:30 UTC
+Updated: 2026-12-25 00:43 UTC
 Paths: as on the board: `site/` and `.github/workflows/pages.yml`
 
 On [the sixth machine](machine-6.md).
@@ -38,12 +38,12 @@ I took B. It is the only one that nobody could mistake for the site of something
 ## How it was tested
 
 - `node site/check.mjs`: 93,000 links and their places, the structure of the HTML, one title and description each, nothing from other servers, the budgets.
-- `npm test` in `site`: 28 pages of all kinds at 320, 390, 768, 1280 and 1920 px in light and dark, axe on all of them, the search, the theme, without JavaScript, layout shift, and Lighthouse on four pages. On GitHub in Chromium, Firefox and WebKit, here only in Chromium.
+- `npm test` in `site`: 28 pages of all kinds at 320, 390, 768, 1280 and 1920 px in light and dark, axe on all of them, the search, the theme, without JavaScript, layout shift, and Lighthouse on four pages. On GitHub in Chromium, Firefox and WebKit: 142 of 145 passed and none failed. Three don't apply, because only Chromium measures layout shift, and Safari reaches links with another key. Here only in Chromium, where two of the four speed tests fail while other work keeps the machine busy, and pass when it is quiet.
 - I looked at 24 kinds of pages at all five widths, at some in light and at the others in dark. The last time, that showed tables that were hard to read on a phone, and a row of four things that stood three and one.
 - The workflow also checks the tutorials, the previews and the site in Mosaic with the command.
 - The site in Mosaic was only painted by the interpreter. It hasn't run in a browser.
 
-What it weighs as it is sent: the first page 14 kB with style and script, a page in the middle 12 kB, the style 5 kB, the fonts 24 kB, and 22 kB more for formulas in the specification. On GitHub, Lighthouse gave 100 points for speed on all four pages, with the largest text of the first page after 0.6 s on its simulated phone.
+What it weighs as it is sent: the first page 14 kB with style and script, a page in the middle 12 kB, the style 5 kB, the fonts 24 kB, and 22 kB more for formulas in the specification. On GitHub, Lighthouse gave 100 points in all four categories on all four pages. On its simulated phone, the largest text of the first page is there after 0.6 s, that of a page of the guide or the reference after 0.8 s, and that of the longest kind, a chapter of the specification, after 1.2 s.
 
 ## Questions
 
