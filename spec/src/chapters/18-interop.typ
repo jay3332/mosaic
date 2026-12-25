@@ -183,7 +183,7 @@ What foreign code gives is checked before Mosaic code sees it: results, `out` pa
 
 - an integer is a number without a fraction in the range of its type; a JavaScript `-0` becomes `0`;
 - any `float` is accepted, also NaN;
-- a string is valid Unicode, from C with a zero at the end; for JavaScript, a surrogate on its own becomes U+FFFD, since such strings are common there;
+- a string from C ends before its first zero. Bytes in it that aren't UTF-8 become U+FFFD, one for each byte that can't begin a character, and one for the bytes that begin a character and don't end it. In a string from JavaScript, a surrogate on its own becomes U+FFFD;
 - `char` is one Unicode scalar value;
 - a handle isn't null, unless its type is optional;
 - a list, struct or tuple has the right length and the right names, and all of its parts are accepted; other fields of a JavaScript object are ignored;

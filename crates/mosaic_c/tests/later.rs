@@ -319,11 +319,9 @@ fn functions_in_c_run_on_other_threads() {
     l.case(T::STR, no_result("slow_text", "null", "string"), |_| {
         wait(slow_text, vec![string("nobody")])
     });
-    l.case(
-        T::STR,
-        no_result("slow_text", "a text that isn't UTF-8", "string"),
-        |_| wait(slow_text, vec![string("broken")]),
-    );
+    l.case(T::STR, value("\"\u{fffd}(\""), |_| {
+        wait(slow_text, vec![string("broken")])
+    });
     l.case(T::INT, no_result("slow_open", "null", "Store"), |f| {
         let s = wait(slow_open, vec![int(-1)]);
         f.call(take, vec![s])
