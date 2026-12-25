@@ -65,7 +65,7 @@ A question without an answer yet is `state way: Way? = none` with `RadioGroup(la
 
 **Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left. A `Spacer()` pushes what follows to the end.
 
-**Icons.** `Icon(.trash)`. `mosaic icons delete` finds them by meaning.
+**Icons.** `Icon(.trash)`. `mosaic icons delete` finds them by meaning. A picker for icons: `import std.icons.all.{icons}` is a `List<IconData>` of all of them, with `icon.name`.
 
 **Tones.** `.neutral .accent .success .warning .danger`, for `Badge`, `Callout`, `Dot`, `toasts` and others.
 
