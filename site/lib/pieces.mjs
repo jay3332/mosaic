@@ -1,7 +1,6 @@
-// The pieces of the logo. They are what the site is decorated with: each page has one, and the first page shows by them how far
-// Mosaic is.
+// The pieces of the logo. They are what the site is decorated with: each page has one.
 
-/** The mark: four columns and three and a half rows, thirteen pieces. The names are those of `pieces.json`. */
+/** The mark: four columns and three and a half rows, thirteen pieces. */
 export const LOGO = [
   ['violet', 'M0 0h1v1H0z'],
   ['green', 'M1 0l1 1v1L1 1z'],
@@ -26,35 +25,8 @@ export function mark(attributes = 'class=mark aria-hidden=true') {
   return `<svg ${attributes} viewBox="0 0 4 3.5">${byColor.join('')}<path class=seams d="${JOINTS}"/></svg>`;
 }
 
-/** The logo as far as it is laid: pieces for which `done(number)` isn't true are faint. */
-export function laid(done) {
-  return `<svg class="t whole" viewBox="0 0 4 3.5" aria-hidden=true>${LOGO.map(([color, d], i) => `<path class="${color}${done(i) ? '' : ' faint'}" d="${d}"/>`).join('')}<path class=joint d="${JOINTS}"/></svg>`;
-}
-
 /** The logo cut to a strip, as wide as a phone. */
 export const strip = () => `<svg class=strip viewBox="0 .72 4 1.15" preserveAspectRatio="xMidYMid slice" aria-hidden=true>${LOGO.map(([color, d]) => `<path class=${color} d="${d}"/>`).join('')}<path class=joint d="${JOINTS}"/></svg>`;
-
-/** One piece of the logo alone, for a line of a list. */
-export function single(number, done) {
-  const [color, d] = LOGO[number];
-  const points = [];
-  let [x, y] = [0, 0];
-  for (const [, command, rest] of d.matchAll(/([MmLlHhVvz])([^MmLlHhVvz]*)/g)) {
-    const n = (rest.match(/-?(?:\d+\.\d+|\.\d+|\d+)/g) ?? []).map(Number);
-    if (command === 'M' || command === 'L') for (let i = 0; i < n.length; i += 2) points.push([(x = n[i]), (y = n[i + 1])]);
-    else if (command === 'l') for (let i = 0; i < n.length; i += 2) points.push([(x += n[i]), (y += n[i + 1])]);
-    else if (command === 'H') points.push([(x = n[0]), y]);
-    else if (command === 'h') points.push([(x += n[0]), y]);
-    else if (command === 'V') points.push([x, (y = n[0])]);
-    else if (command === 'v') points.push([x, (y += n[0])]);
-  }
-  const [xs, ys] = [points.map(p => p[0]), points.map(p => p[1])];
-  const [left, top] = [Math.min(...xs), Math.min(...ys)];
-  const [width, height] = [Math.max(...xs) - left, Math.max(...ys) - top];
-  const size = Math.max(width, height);
-  const short = n => String(Number(n.toFixed(3)));
-  return `<svg viewBox="${[left - (size - width) / 2, top - (size - height) / 2, size, size].map(short).join(' ')}" aria-hidden=true><path class="${color}${done ? '' : ' faint'}" d="${d}"/></svg>`;
-}
 
 // Cuts through a floor of large pieces: a band, a chevron, a corner. Each is drawn in a field of three by two and fills its tile.
 const CUTS = [

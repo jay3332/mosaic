@@ -13,7 +13,7 @@
 [class^=l]:is(span){display:block}.l0{padding-left:2ch;text-indent:-2ch}.l2{padding-left:4ch;text-indent:-4ch}.l4{padding-left:6ch;text-indent:-6ch}.l6{padding-left:8ch;text-indent:-8ch}
 
 .ink{--mute:#B4B8D4;--ink:#fff}
-.in{background:var(--indigo);color:#fff;--mute:#E9E9FC;--ink:#fff;--ck:#fff;--ct:#fff;--cs:#fff;--cn:#fff}.in .k{font-weight:700}
+.in{background:var(--indigo);color:#fff;--mute:#F6F6FF;--ink:#fff;--ck:#fff;--ct:#fff;--cs:#fff;--cn:#fff}.in .k{font-weight:700}
 .cy{background:var(--cyan);color:#10112A;--ink:#10112A;--mute:#10112A;--on:var(--cyan)}
 
 .landing .hero{padding:12px 0 0;gap:0}

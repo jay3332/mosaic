@@ -2,9 +2,9 @@
 
 Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and try it.
 
-> **What exists today.** Mosaic is being built in the open, and this guide describes all of it. What `mosaic help` lists works. These commands are being written: `run`, `test`, `prove`, `build`, `render`, `diff`, `why`, `bench` and `approve`. So is the option `check --strict`.
+> **What exists today.** `mosaic help` lists what works. You can check and format your programs, and run them in a terminal with `mosaic run`, which shows every change of a file at once. Windows, `test`, `prove`, `build` and `render` come next, and then `diff`, `why`, `bench`, `approve` and `check --strict`.
 >
-> Until there is a window, `mosaic tree` shows what a program has on the screen, as text. Every program here is checked with `mosaic check` and `mosaic fmt`. In place of the pictures, which `mosaic render` will make, you read what they show.
+> In place of pictures from `mosaic render`, many chapters show a screen as text, as `mosaic tree` writes it.
 
 **Do you come from somewhere else?** Read the first two chapters, then [from React](from-react.md), [from SwiftUI](from-swiftui.md), [from Flutter and Jetpack Compose](from-flutter-and-compose.md), or [from Vue and Svelte](from-vue-and-svelte.md).
 
