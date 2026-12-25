@@ -166,7 +166,7 @@ static void put_paint(const mos_paint *p) {
 static void put_font(const mos_font *f) {
   put("font(\""), put_text(f->family), put("\" "), put_number(f->size), put("/"), put_number(f->line), put(" "), put_number(f->weight);
   if (f->tracking != 0) put(" tracking "), put_number(f->tracking);
-  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(")");
+  put(f->italic ? " italic" : ""), put(f->tabular ? " tabular" : ""), put(f->ligatures ? "" : " without ligatures"), put(")");
 }
 static const mos_type shadow_type = {sizeof(mos_shadow_layer), NULL, NULL};
 MOS_LIST(mos_shadow_layers, mos_shadow_layer, shadow_type)
@@ -732,16 +732,28 @@ void mos_focus_clear(void) { printf("  no focus\n"); }
 mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
-static mos_image new_image(void) {
-  mos_image i = mos_alloc(sizeof *i);
-  i->owners = 1;
-  return i;
+// What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
+typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; uint8_t data[]; } fake_image;
+static mos_image new_image(int32_t width, const void *data, uint32_t count) {
+  fake_image *i = mos_alloc(sizeof *i + count);
+  *i = (fake_image){{1}, width, count};
+  if (count) memcpy(i->data, data, count);
+  return &i->shared;
 }
-mos_image mos_image_url(mos_str address) { return MOS_UNUSED(address), new_image(); }
-mos_image mos_image_bytes(mos_bytes data) { return MOS_UNUSED(data), new_image(); }
-bool mos_image_eq(mos_image a, mos_image b) { return a == b; }
-uint32_t mos_image_hash(mos_image image) { return mos_hash_u64((uint64_t)(uintptr_t)image); }
-void mos_image_free(mos_image image) { mos_free(image, sizeof *image); }
+mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, address->bytes); }
+mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
+mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
+bool mos_image_eq(mos_image a, mos_image b) {
+  const fake_image *x = (const fake_image *)a, *y = (const fake_image *)b;
+  return x->width == y->width && x->count == y->count && !memcmp(x->data, y->data, x->count);
+}
+uint32_t mos_image_hash(mos_image image) {
+  const fake_image *i = (const fake_image *)image;
+  uint32_t hash = (uint32_t)i->width;
+  for (uint32_t k = 0; k < i->count; k++) hash = hash * 31 + i->data[k];
+  return hash;
+}
+void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {
   static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"};
   printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));

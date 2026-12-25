@@ -63,6 +63,14 @@ pub fn decode_picture(file: &[u8]) -> Option<Picture> {
     Some(Picture::new(Image::new(pixmap)))
 }
 
+/// The picture of `image.pixels`: rows of `width` pixels with four bytes each, not premultiplied. Nothing if these aren't whole rows.
+pub fn picture_from(width: i32, colors: &[u8]) -> Option<Picture> {
+    let width = u32::try_from(width).ok().filter(|width| *width > 0)?;
+    let height = u32::try_from(colors.len() / 4 / width as usize).ok()?;
+    let pixmap = Pixmap::from_straight(width, height, colors).filter(|_| height > 0)?;
+    Some(Picture::new(Image::new(pixmap)))
+}
+
 fn pixels(file: &[u8]) -> Result<Pixels> {
     decode(file, Options::default())
         .map_err(|error| Error::new(ErrorKind::InvalidData, format!("{error:?}")))

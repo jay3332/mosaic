@@ -176,7 +176,7 @@ export theme Base {
     title: Font = Font(look.title_font, size: 28px, line: 34px, weight: 650, tracking: -0.5px)
     /// The largest words, once per page.
     display: Font = Font(look.title_font, size: 52px, line: 56px, weight: 680, tracking: -1.4px)
-    code: Font = Font(look.code_font, size: 13px, line: 20px)
+    code: Font = Font(look.code_font, size: 13px, line: 20px, ligatures: false)
   }
 
   radius {

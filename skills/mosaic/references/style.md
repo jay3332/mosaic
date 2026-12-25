@@ -12,6 +12,8 @@ Look comes from the theme through tokens. `mosaic docs tokens` lists them all.
 | `motion` | `quick settle enter exit page` |
 | `control` | `small 28 · height 36 · large 44 · icon 16 · target 24 · track 24 · entry 32 · line 40 · bar 56` |
 
+`font.code` shows every character as itself. Other fonts may draw `!=` or `->` as one sign: `font.with(ligatures: false)` stops that.
+
 **Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark, also with your own colors. `mosaic tree` reports other combinations that can't be read.
 
 ## A theme
