@@ -321,6 +321,10 @@ func half(a: float32) -> float32 = a * 0.5
         (
             true,
             "it(a: int) -> float32 = float(a).to_float32() * 0.1.to_float32()",
+extend float32 {
+  func pow() -> float32 = self * self
+  func abs(more: float) -> float32 = (float(self) * 3.0 + more).to_float32()
+}
         ),
         (
             true,
@@ -396,6 +400,9 @@ fn what_is_exact_with_cuda_stays_so_when_optimized() {
         let it = find(&program, "it");
         let module = translate(&program, &[it], Language::Cuda).expect("it only computes");
         assert!(
+        // The library's `abs` is exact, and this one isn't.
+        (true, "it(a: float32) -> float32 = a.pow() + a.abs()"),
+        (false, "it(a: float32) -> float32 = a.abs(more: 1.0)"),
             is_exact_with_cuda(&program, it),
             "{favor:?}\n{}",
             module.text

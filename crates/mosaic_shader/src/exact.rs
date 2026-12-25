@@ -80,11 +80,13 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// The name of a function that could be in one of the lists above. Others with the same name have none here.
     fn name(&self, func: FuncId) -> String {
         let func = &self.program.funcs[func];
         match &func.body {
             FuncBody::Intrinsic(name) => intrinsics::normalized(name.as_str()),
-            _ => func.name.as_str().to_owned(),
+            _ if intrinsics::is_from_library(func) => func.name.as_str().to_owned(),
+            _ => String::new(),
         }
     }
 

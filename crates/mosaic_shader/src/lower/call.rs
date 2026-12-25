@@ -79,6 +79,7 @@ impl<'a> Body<'a, '_> {
         let more = if self.cx.is_cuda { NATIVE_CUDA } else { &[] };
         let mut natives = NATIVE.iter().chain(more);
         if let Some((_, native)) = natives.find(|(name, _)| *name == decl.name.as_str())
+            && intrinsics::is_from_library(decl)
             && args.iter().all(|a| a.shape == Shape::Float)
         {
             // The exponent is a `float`, which has more digits on the processor.

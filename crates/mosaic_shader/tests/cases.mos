@@ -259,6 +259,17 @@ export func small_near_length(a: Point, b: Point) -> px = a.distance(b)
 
 // Colors
 
+// These only share their names with the library's.
+extend float {
+  func pow(more: float) -> float = self - more
+  func sin(times: float) -> float = self * times
+  static func exp(from: float) -> float = from * 0.5
+}
+extend float32 {
+  func pow() -> float32 = self * self
+}
+export func small_near_own(a: float, b: float) -> (float, float, float) = (a.pow(more: b), a.sin(times: b), float.exp(from: a))
+export func small_near_own_f32(a: float32) -> float32 = a.pow()
 export func channels(a: Color) -> (int, int, int, int) = (a.red, a.green, a.blue, a.alpha)
 export func from_channels(a: int, b: int, c: int, d: int) -> Color = Color.from_channels(a, b, c, d)
 export func same_color(a: Color, b: Color) -> bool = a == b || a == #ff8000
