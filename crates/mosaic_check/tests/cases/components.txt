@@ -511,6 +511,23 @@ func wrong(e: A.Event) -> string = match e { case change(_) => "x" }
 >> match.missing 13:36 `match e`: no arm is for `done`
 >>   fix (likely): add the arm: 13:67 `` -> `  case done => panic("not written yet")`
 
+## events with events in them
+component A {
+  event e(other: A.Event)
+  Text("x")
+}
+component B {
+  event done()
+  event inside(event: B.Event, c: C.Event)
+  Text("x")
+}
+component C { event many(all: List<C.Event>, b: B.Event?); Text("x") }
+component D { event e(f: F.Event); Text("x") }
+component F { event e(d: D.Event); Text("x") }
+const b: B.Event = .inside(.done, .many([], none))
+>> type.infinite 1:11 `A`: every `A.Event` would contain another one, without end
+>> type.infinite 12:11 `F`: every `F.Event` would contain another one, through `D.Event`
+
 ## a component isn't a type
 component A { Text("x") }
 extend A { func f() -> int = 1 }
