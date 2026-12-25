@@ -1,10 +1,12 @@
 # Attack 1: corrections in the checker, chapters 5 and 6, part 1
 
 Status: working
-Updated: 2026-12-25 16:30 UTC
+Updated: 2026-12-25 18:13 UTC
 Paths: `crates/mosaic_check/src/body/{behind,convert,expr,lambda,mod,optional,place}.rs`, `effects.rs`, `again.rs` and `checker.rs` there, four files of its cases; `crates/mosaic_interp/tests/library/optional.mos` and `optional_views.mos`; one sentence each in `spec/src/chapters` 04, 05 and two in 06
 
 Five findings from [chapters 5 and 6](../findings/chapter-5-6.md) that pass the check and then compute something wrong. "5-6.4" is finding 4 there.
+
+Taken over by the [third machine](machine-3.md) at 2026-12-25 18:13 UTC.
 
 ## Done
 
