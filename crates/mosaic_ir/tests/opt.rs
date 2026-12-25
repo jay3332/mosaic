@@ -10,6 +10,7 @@ use mosaic_ir::{
     mono::mono,
     opt::{OptLevel, OptOptions, opt},
     validate::{Stage, assert_valid},
+    visit::{Visitor, read},
     *,
 };
 
@@ -1116,6 +1117,52 @@ fn long_code_is_fast_enough() {
     let start = std::time::Instant::now();
     run(b.finish(), &keeping());
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}
+
+/// Put into each other, they would be as deep as there are of them, and everything that goes through a program calls itself as often.
+#[test]
+fn a_long_row_of_values_stays_flat() {
+    struct Depth {
+        now: usize,
+        most: usize,
+    }
+    impl Visitor for Depth {
+        fn expr(&mut self, e: &Expr) {
+            self.now += 1;
+            self.most = self.most.max(self.now);
+            read::walk_expr(self, e);
+            self.now -= 1;
+        }
+    }
+    let row = |count: i64, can_stop: bool| {
+        let mut b = Builder::new();
+        b.func("f", &[("x", T::INT)], T::INT, |f| {
+            let (mut last, mut stmts) = (f.param(0), Vec::new());
+            for i in 0..count {
+                let mut value = binary(BinaryOp::BitXor, last, int(i));
+                if can_stop {
+                    value = sub(value, f.param(0));
+                }
+                let (y, bind) = f.bind("y", value);
+                stmts.push(bind);
+                last = f.get(y);
+            }
+            block(stmts, last)
+        });
+        let after = run(b.finish(), &keeping());
+        let mut depth = Depth { now: 0, most: 0 };
+        let FuncBody::Expr(e) = &after.funcs.raw.last().expect("a function").body else {
+            panic!("no body");
+        };
+        depth.expr(e);
+        depth.most
+    };
+    for can_stop in [false, true] {
+        // A short one becomes one expression.
+        assert!(row(10, can_stop) > 10);
+        let most = row(3000, can_stop);
+        assert!(most < 500, "{most} levels");
+    }
 }
 
 #[test]
