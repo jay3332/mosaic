@@ -622,10 +622,10 @@ export component Countdown {
         TimeTile(number: left.whole_seconds % 60, unit: "second")
       }
     } else {
-      Text("${if left >= 24h { "${count_of(days(left), "day")} " } else { "" }}${(left - 24h * days(left)).clock_text()}", label: "$name${words_left(left)}")
+      Text(figures_left(left), label: "$name${words_left(left)}")
     }
     // Only heard.
-    Text(said, live: .polite, height: 0px, clip: true)
+    Text(said, live: .polite, height: 0px, clip: true, opacity: 0%)
   }
 
   mount { ready = true }
@@ -651,6 +651,14 @@ func days(time: Duration) -> int = time.whole_seconds / 86_400
 
 func count_of(number: int, unit: string) -> string =
   if number == 1 { "1 $unit" } else { "${number.text()} ${unit}s" }
+
+/// `4:05`, `2:04:05`, and `1 day 0:04:05`: after days, the hours are always there, or the minutes would be taken for them.
+func figures_left(time: Duration) -> string {
+  if time < 24h { return time.clock_text() }
+  let all = time.whole_seconds
+  let (hours, minutes, seconds) = (all / 3600 % 24, all / 60 % 60, all % 60)
+  return "${count_of(days(time), unit: "day")} $hours:${minutes.padded(2)}:${seconds.padded(2)}"
+}
 
 /// The two largest parts of a time, such as "2 hours 5 minutes left".
 func words_left(time: Duration) -> string {
@@ -1320,6 +1328,13 @@ test "counts from a time in tiles" {
   expect !view.text.contains("02")
   clock.advance(1s)
   expect view.has(.text, "2 days left")
+}
+
+test "a time in figures has its hours after days" {
+  expect figures_left(4min + 5s) == "4:05"
+  expect figures_left(24h - 1s) == "23:59:59"
+  expect figures_left(24h + 5min) == "1 day 0:05:00"
+  expect figures_left(1000h) == "41 days 16:00:00"
 }
 
 test "a time in words has its two largest parts" {
