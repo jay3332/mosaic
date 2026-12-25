@@ -50,7 +50,7 @@ pub(super) struct Foreign<'p> {
     /// What is known about the memory behind a value that C gives, by the name of its variable, which is `given` for the result.
     memory: BTreeMap<String, Memory>,
     /// How many handles the call gets that those which it gives keep open.
-    above: usize,
+    pub above: usize,
 }
 
 impl Foreign<'_> {
