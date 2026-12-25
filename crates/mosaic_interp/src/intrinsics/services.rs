@@ -26,6 +26,10 @@ pub(super) const TABLE: &Table = &[
         "clipboard.write_text",
         act!(|cx, a| cx.platform().copy_text(a[0].as_str())),
     ),
+    (
+        "files.changed",
+        Later(|_, a| wait(Request::FileChanged(path(a)), changed)),
+    ),
     ("files.choose", Later(choose)),
     (
         "files.list",
@@ -64,6 +68,10 @@ pub(super) const TABLE: &Table = &[
         Now(|cx, _| Ok(cx.platform().random().into())),
     ),
     ("share.send", Later(share)),
+    (
+        "storage.changed",
+        Later(|_, a| wait(Request::StoredChanged(path(a)), changed)),
+    ),
     (
         "storage.get",
         Now(|cx, a| Ok(cx.platform().stored(a[0].as_str()).map(Value::Str).into())),
@@ -229,6 +237,13 @@ fn nothing(_: &mut Cx<'_>, answer: Answer) -> Result {
         wrong(&answer)
     };
     file(answer, |()| Ok(Value::ok(Value::Void)))
+}
+
+fn changed(_: &mut Cx<'_>, answer: Answer) -> Result {
+    match answer {
+        Answer::Changed => Ok(Value::Void),
+        other => wrong(&other),
+    }
 }
 
 fn names(_: &mut Cx<'_>, answer: Answer) -> Result {

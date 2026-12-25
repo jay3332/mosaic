@@ -219,6 +219,29 @@ test('files', async () => {
   same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
   await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
 });
+test('files and values that other pages change', async () => {
+  const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel('files');
+  let o;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  const go = steps => new Promise(done => turn(() => start(o, function* () { done(yield* steps()) }())));
+  const wait = name => { go(function* () { yield* name.includes('/') ? m.fileChanged(name) : m.keptChanged(name), seen.push(name) }) };
+  // As another page writes: the file, and then the word about it.
+  const write = async (name, text) => {
+    const file = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('w', { create: true })).getFileHandle(name, { create: true })).createWritable();
+    await file.write(text), await file.close(), told.postMessage('w/' + name);
+  };
+  await go(() => m.writeFile('w/a', 'mine', true)), wait('w/a'), await pause(100), await go(() => m.writeFile('/w/./a', 'mine again', true)), await go(() => m.readText('w/a')), await pause(100), same(seen, []);
+  await write('b', 'x'), await pause(100), same(seen, []), await write('a', 'others'), await pause(200), same(seen, ['w/a']);
+  // Between two calls, with and without a look at it.
+  await write('a', 'more'), await pause(100), wait('w/a'), await pause(200), same(seen, ['w/a', 'w/a']);
+  await write('a', 'most'), await pause(100), await go(() => m.readText('w/a')), wait('w/a'), await pause(200), same(seen.length, 2);
+  told.postMessage('w'), await pause(200), same(seen.length, 3);
+  m.setKept('k', 'mine'), wait('k'), await pause(50), m.setKept('k', 'mine again'), await pause(100), same(seen.length, 3);
+  other.localStorage.setItem('l', '1'), other.localStorage.setItem('k', 'others'), await pause(200), same([seen.length, m.getKept('k')], [4, 'others']);
+  other.localStorage.setItem('k', 'more'), await pause(100), wait('k'), await pause(100), same([seen.length, m.getKept('k')], [5, 'more']);
+  wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
+  told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
+});
 test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.

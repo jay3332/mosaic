@@ -29,6 +29,7 @@ unsafe extern "C" {
     fn stored(key: *const u8, key_length: usize) -> isize;
     fn read(to: *mut u8);
     fn store(key: *const u8, key_length: usize, text: *const u8, length: usize);
+    fn wait_stored(request: u32, key: *const u8, length: usize);
     fn forget(key: *const u8, key_length: usize);
     fn random_bits() -> u32;
     fn now() -> f64;
@@ -104,6 +105,7 @@ enum Waiting {
     Files(Ticket),
     Done(Ticket),
     Shared(Ticket),
+    Changed(Ticket),
     Http(Ticket),
 }
 
@@ -168,6 +170,15 @@ pub(crate) fn storage_set(key: &str, text: &str) {
 
 pub(crate) fn storage_remove(key: &str) {
     page!(forget(key.as_ptr(), key.len()));
+}
+
+pub(crate) fn storage_changed(op: *mut crate::abi::Op, key: &str) {
+    let ticket = crate::runtime::with(|rt| rt.ops.add(op));
+    page!(wait_stored(
+        wait_for(Waiting::Changed(ticket)),
+        key.as_ptr(),
+        key.len()
+    ));
 }
 
 /// Words with a 0 behind each.
@@ -657,12 +668,14 @@ extern "C" fn mos_page_shared(request: u32, how: u32) {
     });
 }
 
-/// A message was shown, or not.
+/// A message was shown, or not; or a text of the storage has changed.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_done(request: u32, yes: bool) {
     event(|| {
-        if let Some(Waiting::Done(ticket)) = answered(request) {
-            finish(ticket, &Answer::Done(yes));
+        match answered(request) {
+            Some(Waiting::Done(ticket)) => finish(ticket, &Answer::Done(yes)),
+            Some(Waiting::Changed(ticket)) => finish(ticket, &Answer::Changed),
+            _ => {}
         }
         true
     });

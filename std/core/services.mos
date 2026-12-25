@@ -89,6 +89,18 @@ export service storage {
   intrinsic func get(key: string) -> string?
   intrinsic func set(key: string, value: string)
   intrinsic func remove(key: string)
+  /// Waits until somebody else has changed this value: another window or page of the app. What this one sets isn't a change, and nothing is lost
+  /// that happens between two calls.
+  ///
+  /// ```
+  /// watch {
+  ///   while true {
+  ///     await storage.changed("user")
+  ///     user = storage.get("user")
+  ///   }
+  /// }
+  /// ```
+  async intrinsic func changed(key: string)
 }
 
 /// Why a file operation failed.
@@ -118,6 +130,10 @@ export service files {
   async intrinsic func write_bytes(path: string, data: Bytes, overwrite: bool = true) -> Result<void, FileError>
   async intrinsic func remove(path: string) -> Result<void, FileError>
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
+  /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
+  /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between
+  /// two calls. Read the file afterwards: it may be gone, or not be finished yet, and then the next change comes soon.
+  async intrinsic func changed(path: string)
   /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't.
   async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<DropItem>
   /// Lets the person choose where to save. On the web this is a download. `false` when they don't.

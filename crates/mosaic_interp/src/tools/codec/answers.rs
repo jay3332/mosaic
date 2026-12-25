@@ -185,6 +185,7 @@ fn answer(answer: &Answer) -> Json {
             })),
         ),
         Answer::Agreed(agreed) => one("agreed", (*agreed).into()),
+        Answer::Changed => one("changed", Json::Null),
         Answer::Shared(how) => one(
             "shared",
             match how {
@@ -229,6 +230,7 @@ fn read_answer(json: &Json) -> Option<Answer> {
             _ => None,
         })?),
         "agreed" => Answer::Agreed(value.as_bool()?),
+        "changed" => Answer::Changed,
         "shared" => Answer::Shared(match value.as_str()? {
             "shared" => Sharing::Shared,
             "copied" => Sharing::Copied,

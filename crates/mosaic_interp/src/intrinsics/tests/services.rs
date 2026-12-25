@@ -121,6 +121,14 @@ fn chosen_files() {
         wait_for(&mut world, "files.choose", &mut args),
         Ok(vec![item("a.png")].into())
     );
+    memory(&mut world)
+        .change_file("a.txt", Some(b"by others".to_vec()))
+        .unwrap();
+    memory(&mut world).change_stored("key", Some("by others"));
+    for (function, name) in [("files.changed", "a.txt"), ("storage.changed", "key")] {
+        let changed = wait_for(&mut world, function, &mut [name.into()]);
+        assert_eq!(changed, Ok(Value::Void));
+    }
     let mut message = ["Done".into(), "".into()];
     assert_eq!(
         wait_for(&mut world, "notifications.show", &mut message),

@@ -5,6 +5,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use super::watch;
 use crate::abi::{List, Op, TextRef};
 use crate::core::borrow;
 use crate::ops::{Answer, FileProblem, start_in_order};
@@ -20,7 +21,7 @@ impl From<io::Error> for FileProblem {
 }
 
 /// Writes a file in one step: whoever reads it finds the old content or the new one, also after a crash.
-pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<fs::Metadata> {
     // A link stays one, and so do the permissions of the file that it leads to.
     let path = &fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
     let new = beside(path);
@@ -31,10 +32,11 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
             // Where that isn't allowed, a file with the usual ones is better than none.
             let _ = file.set_permissions(old.permissions());
         }
-        file.sync_all()
+        file.sync_all()?;
+        file.metadata()
     };
     write()
-        .and_then(|()| fs::rename(&new, path))
+        .and_then(|about| fs::rename(&new, path).map(|()| about))
         .inspect_err(|_| {
             let _ = fs::remove_file(&new);
         })
@@ -50,15 +52,16 @@ fn beside(path: &Path) -> PathBuf {
 }
 
 /// Writes a file that isn't there yet, also in one step. Of several programs that try it at the same time, one succeeds.
-fn create(path: &Path, bytes: &[u8]) -> io::Result<()> {
+fn create(path: &Path, bytes: &[u8]) -> io::Result<fs::Metadata> {
     let fill = |mut file: fs::File| {
         file.write_all(bytes)?;
-        file.sync_all()
+        file.sync_all()?;
+        file.metadata()
     };
     let new = beside(path);
     let made = fs::File::create(&new).and_then(fill);
     // A second name for the same file is only given when nobody has it.
-    let linked = made.and_then(|()| fs::hard_link(&new, path));
+    let linked = made.and_then(|about| fs::hard_link(&new, path).map(|()| about));
     let _ = fs::remove_file(&new);
     match linked {
         // Some disks have no second names. There, others can see the file while it is written.
@@ -89,13 +92,25 @@ fn write(path: &Path, bytes: &[u8], overwrite: bool) -> Result<(), FileProblem> 
     if let Some(folder) = path.parent() {
         super::folder::make(folder)?;
     }
-    if overwrite {
-        return Ok(replace(path, bytes)?);
-    }
-    create(path, bytes).map_err(|why| match why.kind() {
-        io::ErrorKind::AlreadyExists => FileProblem::AlreadyExists,
-        _ => why.into(),
+    watch::write(path, || {
+        let written = if overwrite {
+            replace(path, bytes)?
+        } else {
+            create(path, bytes).map_err(|why| match why.kind() {
+                io::ErrorKind::AlreadyExists => FileProblem::AlreadyExists,
+                _ => why.into(),
+            })?
+        };
+        Ok(Some(watch::stamp(&written)))
     })
+}
+
+/// Reads a whole file, and remembers how it was.
+fn read(path: &Path) -> io::Result<Vec<u8>> {
+    let before = watch::state(path);
+    let bytes = fs::read(path);
+    watch::has_read(path, before);
+    bytes
 }
 
 fn list(path: &Path, is_root: bool) -> Result<Vec<String>, FileProblem> {
@@ -153,7 +168,7 @@ pub unsafe extern "C" fn mos_files_read(op: *mut Op, path: TextRef) {
     let path = place(unsafe { borrow(path) });
     start_in_order(op, move || {
         let read = || {
-            let bytes = fs::read(path?)?;
+            let bytes = read(&path?)?;
             String::from_utf8(bytes)
                 .map_err(|_| FileProblem::Failed("The file isn't text in UTF-8".to_owned()))
         };
@@ -170,7 +185,7 @@ pub unsafe extern "C" fn mos_files_read_bytes(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
     start_in_order(op, move || {
-        let read = || Ok(fs::read(path?)?);
+        let read = || Ok(read(&path?)?);
         Answer::FileBytes(read())
     });
 }
@@ -223,7 +238,10 @@ pub unsafe extern "C" fn mos_files_remove(op: *mut Op, path: TextRef) {
     // SAFETY: the caller promises it.
     let path = place(unsafe { borrow(path) });
     start_in_order(op, move || {
-        let remove = || Ok(fs::remove_file(path?)?);
+        let remove = || {
+            let path = path?;
+            watch::write(&path, || Ok(fs::remove_file(&path).map(|()| None)?))
+        };
         Answer::FileDone(remove())
     });
 }
@@ -243,6 +261,18 @@ pub unsafe extern "C" fn mos_files_list(op: *mut Op, folder: TextRef) {
     start_in_order(op, move || {
         Answer::FileNames(path.and_then(|path| list(&path, is_root)))
     });
+}
+
+/// `files.changed`
+///
+/// # Safety
+/// `path` is a string of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_files_changed(op: *mut Op, path: TextRef) {
+    // SAFETY: the caller promises it.
+    let path = place(unsafe { borrow(path) });
+    // What can't be a file never changes.
+    watch::wait(op, watch::What::File(path.unwrap_or_default()));
 }
 
 #[cfg(test)]
@@ -276,6 +306,60 @@ mod tests {
         // It can't take the place of a folder, and leaves nothing behind.
         assert!(write(&folder.join("deep"), b"x", true).is_err());
         assert_eq!(list(&folder.join("deep"), false).unwrap(), ["er"]);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn others_change_a_file() {
+        use crate::ops::{Answer, Arrival};
+        use std::time::{Duration, Instant};
+        let _alone = crate::ops::ALONE.lock();
+        let folder = std::env::temp_dir().join(format!("mosaic-changed-{}", std::process::id()));
+        let path = folder.join("note.txt");
+        let wait = || watch::wait_as(7, watch::What::File(path.clone()));
+        // How long it takes until it is told, if it is.
+        let told = |at_most: u64| {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_millis(at_most) {
+                let mut all = crate::ops::arrivals();
+                if let Some(Arrival::Answer(ticket, Answer::Changed)) = all.pop() {
+                    assert!(ticket == 7 && all.is_empty());
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            false
+        };
+        const SOON: u64 = 20_000;
+        const LONG: u64 = 700;
+        write(&path, b"mine", true).unwrap();
+        wait();
+        write(&path, b"mine again", true).unwrap();
+        assert_eq!(read(&path).unwrap(), b"mine again");
+        assert!(!told(LONG), "what the program writes itself is no change");
+        fs::write(&path, b"by others").unwrap();
+        assert!(told(SOON));
+        // It is told once, and what comes before the next call isn't lost.
+        wait();
+        assert!(!told(LONG));
+        replace(&path, b"BY OTHERS").unwrap();
+        assert!(told(SOON));
+        read(&path).unwrap();
+        fs::write(&path, b"between two calls").unwrap();
+        wait();
+        assert!(told(SOON));
+        fs::remove_file(&path).unwrap();
+        wait();
+        assert!(told(SOON), "it is gone");
+        wait();
+        fs::write(&path, b"").unwrap();
+        assert!(told(SOON), "it is there again");
+        // Another part of the program reads the new file before anybody looks.
+        wait();
+        fs::write(&path, b"new").unwrap();
+        read(&path).unwrap();
+        assert!(told(SOON));
+        write(&path, b"mine", false).unwrap_err();
         fs::remove_dir_all(folder).unwrap();
     }
 

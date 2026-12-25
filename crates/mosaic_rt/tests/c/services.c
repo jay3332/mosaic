@@ -105,6 +105,19 @@ OP(http_op, mos_http_result, drop_http)
 OP(bool_op, bool, NULL)
 OP(how_op, uint8_t, NULL)
 OP(double_op, double, NULL)
+static mos_task *void_op(void) {
+  static const mos_task_kind kind = MOS_OP_KIND_VOID;
+  return mos_op_new(&kind);
+}
+
+// Another program writes a file of this one.
+static void other_writes(const char *name, const char *text) {
+  char path[4096];
+  snprintf(path, sizeof path, "%s/files/%s", getenv("MOSAIC_DATA"), name);
+  FILE *file = fopen(path, "wb");
+  if (!file) { printf("%s can't be written\n", path); return; }
+  fputs(text, file), fclose(file);
+}
 
 static const char *problem(const mos_file_error *e) { return (const char *[]){"not found", "denied", "failed", "already there"}[e->tag]; }
 static void say_done(const char *what, mos_file_done *r) {
@@ -241,6 +254,11 @@ static bool Mount_run(mos_task *task) {
       say_done("write bytes", &f->got.done);
       AWAIT(26, WITH(done_op, mos_files_write(op, T("b.bin"), T("x"), false)))
       say_done("write again", &f->got.done);
+      other_writes("notes/a.txt", "by others");
+      AWAIT(27, WITH(void_op, mos_files_changed(op, T("notes/a.txt"))))
+      printf("changed\n");
+      AWAIT(28, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"), true)))
+      say_done("write", &f->got.done);
       AWAIT(3, WITH(text_op, mos_files_read(op, T("notes/a.txt"))))
       say_text("read", &f->got.text);
       AWAIT(4, WITH(bytes_op, mos_files_read_bytes(op, T("b.bin"))))

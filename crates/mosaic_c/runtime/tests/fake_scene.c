@@ -588,7 +588,7 @@ double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100;
 
 typedef struct waiting {
   mos_op *op;
-  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES, SHARED, THERE } what;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
   mos_str a, b;
   struct waiting *next;
 } waiting;
@@ -687,6 +687,7 @@ static void finish_one(waiting **p) {
       finish(p, &yes);
       break;
     }
+    case CHANGED: finish(p, NULL); break;
     case SHARED: {
       uint8_t how = 0;
       finish(p, &how);
@@ -761,6 +762,8 @@ void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwr
   mos_str_drop_some(text);
 }
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
+void mos_files_changed(mos_op *op, mos_str path) { MOS_UNUSED(path), later(op, CHANGED, NULL, NULL); }
+void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, CHANGED, NULL, NULL); }
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }

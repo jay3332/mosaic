@@ -239,6 +239,7 @@ mod tests {
     #[cfg(feature = "desktop")]
     fn what_was_shared_is_told_once() {
         use super::{Answer, Arrival, Asked, Sharing};
+        let _alone = crate::ops::ALONE.lock();
         let answers = || {
             let all = crate::ops::arrivals().into_iter().map(|a| match a {
                 Arrival::Answer(ticket, Answer::Shared(how)) => (ticket, how),

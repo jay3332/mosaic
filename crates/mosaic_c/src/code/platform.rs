@@ -44,6 +44,7 @@ const NOW: &[(&str, &str, Fx)] = &[
 const LATER: &[(&str, &str, &str)] = &[
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
     ("clock.frame", "mos_clock_frame", "double"),
+    ("files.changed", "mos_files_changed", "uint8_t"),
     ("files.choose", "mos_files_choose", "mos_drop_items"),
     ("files.list", "mos_files_list", "mos_file_names"),
     ("files.read", "mos_files_read", "mos_file_text"),
@@ -59,6 +60,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ("http.send", "mos_http_send", "mos_http_result"),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "uint8_t"),
+    ("storage.changed", "mos_storage_changed", "uint8_t"),
 ];
 
 impl Cx<'_> {

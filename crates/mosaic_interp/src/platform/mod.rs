@@ -150,6 +150,11 @@ pub enum Request {
     },
     /// Removes a file. The answer is [`Answer::Done`].
     RemoveFile(Str),
+    /// Waits until somebody else has changed a file. The answer is [`Answer::Changed`]. What the program itself writes isn't a change, and
+    /// one between two of these isn't lost: compare with how the file was when the program read or wrote it last.
+    FileChanged(Str),
+    /// The same for a text that is kept, with [`Platform::stored`] and [`Platform::store`].
+    StoredChanged(Str),
     /// Names of what is in a folder. The answer is [`Answer::Names`].
     ListFolder(Str),
     /// Lets the person choose files. The answer is [`Answer::Files`].
@@ -197,6 +202,8 @@ pub enum Answer {
     Bytes(Result<Vec<u8>, FileFailure>),
     /// Nothing but whether it worked.
     Done(Result<(), FileFailure>),
+    /// Somebody else has changed what was waited for.
+    Changed,
     /// Names in a folder.
     Names(Result<Vec<Str>, FileFailure>),
     /// Files that were chosen: names, media types and contents.

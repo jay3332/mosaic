@@ -9,6 +9,8 @@ pub(crate) mod folder;
 pub(crate) mod http;
 pub(crate) mod storage;
 pub(crate) mod tell;
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
+pub(crate) mod watch;
 
 #[cfg(target_os = "android")]
 pub(crate) mod android;

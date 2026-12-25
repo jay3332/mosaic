@@ -99,6 +99,8 @@ export function* testList(path) {
 export function* testChoose() { return yield later([]) }
 /** Whoever is asked for something says no. */
 export function* testRefuse() { return yield later(false) }
+/** Nobody else is there who could change something. */
+export function* testNever() { yield wait(() => {}) }
 export function* testShare() { return yield later(2) }
 export function* testPaste() { return yield later(inside._copied) }
 export const testCopy = text => { inside._copied = text };

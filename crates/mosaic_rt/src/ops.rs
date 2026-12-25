@@ -67,6 +67,8 @@ pub(crate) enum Answer {
     FileBytes(Result<Vec<u8>, FileProblem>),
     FileNames(Result<Vec<String>, FileProblem>),
     FileDone(Result<(), FileProblem>),
+    /// Somebody else has changed what was waited for.
+    Changed,
     /// Files that the user has chosen, with their names.
     Files(Vec<(String, Vec<u8>)>),
 }
@@ -88,6 +90,10 @@ struct Inbox {
     /// Makes the main thread look here.
     wake: Option<Box<dyn Fn() + Send>>,
 }
+
+/// For tests that look at what arrives, which is the same for all of them.
+#[cfg(test)]
+pub(crate) static ALONE: Mutex<()> = Mutex::new(());
 
 static INBOX: Mutex<Inbox> = Mutex::new(Inbox {
     arrivals: Vec::new(),
@@ -200,7 +206,7 @@ pub(crate) fn finish_line() {
 pub(crate) struct Dropped(Arc<AtomicBool>);
 
 impl Dropped {
-    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
+    #[cfg(not(target_family = "wasm"))]
     pub fn is(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -253,6 +259,18 @@ pub(crate) fn start_in_order(op: *mut Op, job: impl FnOnce() -> Answer + Send + 
     work_in_order(move || arrive(Arrival::Answer(ticket, job())));
 }
 
+/// Notes an operation for a thread that wants to know whether someone still waits.
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn add_with_drop(op: *mut Op) -> (Ticket, Dropped) {
+    let dropped = Dropped::default();
+    let ticket = with(|rt| {
+        let ticket = rt.ops.add(op);
+        rt.ops.costly.insert(ticket, dropped.clone());
+        ticket
+    });
+    (ticket, dropped)
+}
+
 /// Starts an operation on a thread of its own, which looks now and then whether someone still waits.
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn start(
@@ -260,12 +278,7 @@ pub(crate) fn start(
     name: &str,
     job: impl FnOnce(&Dropped) -> Answer + Send + 'static,
 ) {
-    let dropped = Dropped::default();
-    let ticket = with(|rt| {
-        let ticket = rt.ops.add(op);
-        rt.ops.costly.insert(ticket, dropped.clone());
-        ticket
-    });
+    let (ticket, dropped) = add_with_drop(op);
     work(name, move || {
         let answer = job(&dropped);
         arrive(Arrival::Answer(ticket, answer));
@@ -376,6 +389,7 @@ pub(crate) fn finish(ticket: Ticket, answer: &Answer) {
         Answer::Frame(ms) => done(op, *ms),
         Answer::Done(yes) => done(op, *yes),
         Answer::Shared(how) => done(op, *how as u8),
+        Answer::Changed => done(op, ()),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
             done(op, text);

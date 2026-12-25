@@ -304,6 +304,7 @@ double mos_random_float(void);                 // 0 up to 1
 mos_str mos_storage_get(mos_str key);          // null is none
 void mos_storage_set(mos_str key, mos_str value);
 void mos_storage_remove(mos_str key);
+void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
 void mos_clipboard_write_text(mos_str text);
 void mos_window_set_title(mos_str title);
@@ -368,6 +369,7 @@ void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite);   
 void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwrite); // mos_file_done
 void mos_files_remove(mos_op *op, mos_str path);
 void mos_files_list(mos_op *op, mos_str folder);      // mos_file_names
+void mos_files_changed(mos_op *op, mos_str path);     // nothing: by somebody else, since the program last read or wrote it
 void mos_files_choose(mos_op *op, mos_strs types, bool many); // mos_drop_items
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool

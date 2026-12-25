@@ -17,6 +17,8 @@ in a language: none
 write: ok
 write bytes: ok
 write again: already there
+changed
+write: ok
 read: Grüße
 read bytes: 3, last but one 255
 read what isn't text: failed
