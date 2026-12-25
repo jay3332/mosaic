@@ -416,9 +416,9 @@ component F { consume session; Text("${session.signed_in}", on click => session.
 >> syntax.missing_value 10:45 ``: `state` needs a value: `token = …`
 >> syntax.missing_value 10:71 ``: `computed` needs a value: `signed_in = …`
 >> service.signature 11:34 `token`: `token` is a `state` of the service `session`, so it is one here, too
->>   note: functions of `session` can change a `state`. A `computed` of the service can be either here
+>>   note: functions of `session` can change it. A `computed` of the service can be any kind of value here
 >> service.signature 12:34 `token`: `token` is a `state` of the service `session`, so it is one here, too
->>   note: functions of `session` can change a `state`. A `computed` of the service can be either here
+>>   note: functions of `session` can change it. A `computed` of the service can be any kind of value here
 >> context.not_consumed 12:77 `clock`: the service `clock` is used, but nothing here says that it is needed
 >>   fix (certain): let `G` use `clock`: 5:3 `` -> `consume clock\n  `
 >> load.call 12:77 `clock.now()`: an `async computed` calls an `async` function, and this isn't such a call
@@ -729,3 +729,43 @@ service Open for open { func get() -> int = 1 }
 service Louder for store { consume store; func get() -> int = store.get() + 1 }
 component App { consume store, open; Text("${store.get() + open.twice()}") }
 app Main { provide store = Louder(); provide open = Open(); window Main { App() } }
+
+## the code of a service that leaves something open is checked by itself
+service log { func write(line: string) { print(line) } }
+service store {
+  consume log
+  state n = 1
+  computed shown = n + 1
+  func next() -> int { n += 1; return n }
+  func go() -> int = "text" + missing
+  func save()
+}
+service File for store {
+  func next() -> int { n -= 1; print("$n"); return n }
+  func go() -> int = 1
+  func save() { log.write("$n") }
+}
+component App {
+  consume store
+  Column { Text("${store.next()}"); Button("$store.shown", on click => print("${store.next()}")) }
+}
+app Main { provide store = File(); window Main { App() } }
+
+## a service that consumes something for its implementations
+service log { func write(line: string) { print(line) } }
+service store { consume log; state n = 0; func save(text: string) { n += 1 } }
+service File for store { func save(text: string) { log.write(text) } }
+service cache { consume log; func save(text: string) }
+component App { consume store, cache; Button("Save", on click { store.save("a"); cache.save("a") }) }
+
+## an async value stays one in an implementation
+service feed {
+  async computed all = load()
+  computed count = 1
+  func last() -> int = all.value ?? 0
+  func again() { all.reload() }
+  async func load() -> int { return 1 }
+}
+service Fixed for feed { state all: Load<int, never> = .ready(9); state count = 2 }
+service Other for feed { async computed all = twice(); async func twice() -> int { return 2 } }
+component App { consume feed; Button("${feed.last()} ${feed.count}", on click => feed.again()) }

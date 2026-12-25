@@ -5,7 +5,8 @@ use std::sync::Arc;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::{
-    CellId, CompId, CompKind, FuncBody, FuncId, Implements, ServiceId, Ty, TyId, TypeTable,
+    CellId, CellKind, CompId, CompKind, FuncBody, FuncId, Implements, ServiceId, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
 
@@ -27,7 +28,13 @@ impl<'a> Checker<'a> {
     pub(super) fn service_implementations(&mut self) {
         for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {
             let place = self.services[id].place;
-            if !place.ast.members.iter().all(has_code) {
+            let is_whole = place.ast.members.iter().all(has_code);
+            let has_some = place.ast.members.iter().any(|m| match &m.kind {
+                MemberKind::Func(f) => f.body.is_some(),
+                MemberKind::Open { .. } => false,
+                _ => true,
+            });
+            if !is_whole && !has_some {
                 continue;
             }
             let name = place.ast.name;
@@ -39,10 +46,13 @@ impl<'a> Checker<'a> {
             let written = written.collect();
             let made = self.service_implementation(id, name, place.module, place.def, written);
             let (comp, declared) = made;
+            if !is_whole {
+                self.services[id].shape = Some(comp);
+                continue;
+            }
             self.program.services[id].default = Some(comp);
             let sig = service_sig(name, comp, declared, place.def);
             self.services[id].made = Some(Arc::new(sig));
-            self.services[id].is_checked = true;
         }
         for other in (0..self.others.len()).map(|i| OtherId(i as u32)) {
             let ItemKind::Service(ast) = &self.others[other].item.kind else {
@@ -59,30 +69,9 @@ impl<'a> Checker<'a> {
             self.implemented.extend(name);
             self.implementation_for(other, ast, service, module, def);
         }
-        for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {
-            let info = &self.services[id];
-            let place = info.place;
-            let has_some = place.ast.members.iter().any(|m| match &m.kind {
-                MemberKind::Func(f) => f.body.is_some(),
-                MemberKind::Open { .. } => false,
-                _ => true,
-            });
-            if info.is_checked || !has_some {
-                continue;
-            }
-            let written = place.ast.members.iter().map(|member| Written {
-                member,
-                module: place.module,
-                quiet: false,
-            });
-            let written = written.collect();
-            let name = place.ast.name;
-            let (comp, _) = self.service_implementation(id, name, place.module, place.def, written);
-            self.services[id].shape = Some(comp);
-        }
     }
 
-    /// Empties what was only made to check the code of services without an implementation.
+    /// Empties what was only made to check the code of services that leave something open.
     pub fn drop_shapes(&mut self) {
         let shapes: Set<CompId> = self.services.iter().filter_map(|s| s.shape).collect();
         if shapes.is_empty() {
@@ -143,19 +132,19 @@ impl<'a> Checker<'a> {
         let place = self.services[service].place;
         let is_whole = self.has_bodies(ast, service);
         let fits = self.same_kinds(ast, service, module);
-        // Mistakes in what it takes over are reported once, and not where something else has the name of what that uses.
-        let quiet = !fits || std::mem::replace(&mut self.services[service].is_checked, true);
+        // Mistakes in what it takes over are reported where the service itself is checked.
+        let taken_over = |member| Written {
+            member,
+            module: place.module,
+            quiet: true,
+        };
         let mut own: Vec<&'a ast::Member> = ast.members.iter().collect();
         let mut written = Vec::with_capacity(own.len() + place.ast.members.len());
         let mut missing = Vec::new();
         let mut taken = Vec::new();
         for member in &place.ast.members {
             let Some(name) = member_name(member) else {
-                written.push(Written {
-                    member,
-                    module: place.module,
-                    quiet,
-                });
+                written.push(taken_over(member));
                 continue;
             };
             let instead = own
@@ -170,11 +159,7 @@ impl<'a> Checker<'a> {
                             module,
                             quiet: false,
                         },
-                        false => Written {
-                            member,
-                            module: place.module,
-                            quiet,
-                        },
+                        false => taken_over(member),
                     },
                 );
             } else {
@@ -182,11 +167,7 @@ impl<'a> Checker<'a> {
                     missing.push(name);
                 }
                 taken.push(name.name);
-                written.push(Written {
-                    member,
-                    module: place.module,
-                    quiet,
-                });
+                written.push(taken_over(member));
             }
         }
         written.extend(own.into_iter().map(|member| Written {
@@ -602,35 +583,47 @@ impl<'a> Checker<'a> {
         ty
     }
 
-    /// Reports a state of the service that is another kind of value in an implementation. The service's own functions could change it.
-    fn no_state(&mut self, comp: CompId, service: ServiceId, name: Symbol) -> bool {
-        let mut members = self.services[service].place.ast.members.iter();
-        let is_state = members.any(|m| match &m.kind {
-            MemberKind::State(decl) => decl.name.name == name,
-            MemberKind::Open {
-                is_computed: false,
-                name: open,
-                ..
-            } => open.name == name,
-            _ => false,
-        });
+    /// Reports a value of an implementation that is of another kind than in the service, whose own functions rely on it.
+    fn another_kind(&mut self, comp: CompId, service: ServiceId, name: Symbol) -> bool {
         let Some(member) = self.comps[comp].members.get(&name) else {
             return false;
         };
-        if !is_state || matches!(member.kind, InstanceKind::Cell(_, Change::Assigned)) {
+        let InstanceKind::Cell(cell, change) = member.kind else {
             return false;
-        }
+        };
         let span = self.index.definitions[member.def].span;
+        let kind = &self.program.comps[comp].cells[cell].kind;
+        let mut members = self.services[service].place.ast.members.iter();
+        let wrong = members.find_map(|m| match &m.kind {
+            MemberKind::State(ast::Const { name: of, .. })
+            | MemberKind::Open {
+                is_computed: false,
+                name: of,
+                ..
+            } if of.name == name && of.span != span && change != Change::Assigned => {
+                Some(("a `state`", "change it"))
+            }
+            MemberKind::Computed {
+                is_async: true,
+                decl: ast::Const { name: of, .. },
+            } if of.name == name && of.span != span && !matches!(kind, CellKind::Async { .. }) => {
+                Some(("an `async computed`", "use its `value` and reload it"))
+            }
+            _ => None,
+        });
+        let Some((what, can)) = wrong else {
+            return false;
+        };
         let word = self.program.services[service].name;
         self.comps[comp].is_broken = true;
         self.report(
             Diagnostic::error(
                 "service.signature",
                 span,
-                format!("`{name}` is a `state` of the service `{word}`, so it is one here, too"),
+                format!("`{name}` is {what} of the service `{word}`, so it is one here, too"),
             )
             .note(format!(
-                "functions of `{word}` can change a `state`. A `computed` of the service can be either here"
+                "functions of `{word}` can {can}. A `computed` of the service can be any kind of value here"
             )),
         );
         true
@@ -649,7 +642,7 @@ impl<'a> Checker<'a> {
                 self.comps[comp].is_broken = true;
                 continue;
             }
-            if self.no_state(comp, service, name) {
+            if self.another_kind(comp, service, name) {
                 continue;
             }
             self.same_type(comp, cell, service, wanted);

@@ -93,9 +93,8 @@ pub(crate) struct ServiceInfo<'a> {
     pub members: Map<Symbol, ServiceMember>,
     /// How its own implementation is made, if it has code for everything.
     pub made: Option<Arc<ViewSig>>,
-    /// Its code belongs to an implementation that is checked, so others that take it over don't report mistakes again.
-    pub is_checked: bool,
-    /// Stands for the missing implementation, so that the code of the service is checked. It isn't in the program.
+    /// Stands for the missing implementation if the service leaves something open, so that its code is checked by itself. It
+    /// isn't in the program.
     pub shape: Option<CompId>,
 }
 
