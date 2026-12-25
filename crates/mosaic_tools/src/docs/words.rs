@@ -53,6 +53,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "CommandPalette",
         "launcher spotlight quick open keyboard search",
     ),
+    ("Date.at", "today current now"),
     ("Date.days_since", "difference between"),
     ("Date.text", "format"),
     ("DateField", "datepicker date picker input"),
@@ -77,7 +78,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Field", "form validation error label"),
     ("Flow", "wrap flex chips tags flexwrap flowrow"),
     ("Flow.justify", "justifycontent"),
-    ("Font", "typography textstyle fontfamily fontweight"),
+    (
+        "Font",
+        "typography textstyle fontfamily fontweight letter spacing letterspacing line height lineheight",
+    ),
     (
         "Grid",
         "columns rows css layout display gridtemplatecolumns gridview lazyvgrid equal width",
@@ -89,7 +93,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Image.label", "alt"),
     ("Key.shortcut", "keyboard hotkey"),
     ("Keys", "keyboard shortcut kbd"),
-    ("Layer", "overlay portal popup modal createportal teleport"),
+    (
+        "Layer",
+        "overlay portal popup modal createportal teleport position fixed",
+    ),
     ("Layer.dismiss", "escape outside close"),
     ("Layer.modal", "focus trap"),
     (
@@ -97,6 +104,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "anchor hyperlink url href navigationlink routerlink navlink",
     ),
     ("List", "array vector sequence"),
+    ("List.count", "length size"),
     ("List.grouped", "partition"),
     ("List.push", "append add insert end"),
     ("List.sorted", "sort order"),
@@ -128,7 +136,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "Row",
         "horizontal hstack flex inline beside display flexbox",
     ),
-    ("Row.align", "alignitems crossaxisalignment alignment"),
+    (
+        "Row.align",
+        "alignitems crossaxisalignment alignment vertical",
+    ),
     ("Row.gap", "margin sizedbox space spacing items"),
     (
         "Row.justify",
@@ -159,12 +170,13 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Steps", "stepper wizard progress"),
     ("Switch", "toggle on off"),
     ("Table", "grid data spreadsheet"),
-    ("Tabs", "tab bar"),
+    ("Tabs", "tab bar view"),
     ("TestView.matches_picture", "snapshot screenshot golden"),
     ("Text", "label paragraph string typography"),
     ("Text.max_lines", "clamp truncate linelimit"),
     ("Text.overflow", "truncate ellipsis"),
     ("TextArea", "multiline textbox input editor"),
+    ("TextDirection", "rtl ltr"),
     (
         "TextField",
         "input textbox entry form texteditingcontroller textformfield",
@@ -184,7 +196,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("View.aspect", "ratio"),
     ("View.background", "backgroundcolor"),
-    ("View.clip", "overflow"),
+    ("View.clip", "overflow hidden"),
     (
         "View.enter",
         "animation keyframes animatepresence animatedvisibility animatedswitcher transitiongroup",
@@ -293,7 +305,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     ("import", "module include require"),
     ("int.money", "currency price"),
-    ("json.decode", "parse deserialize read"),
+    ("json.decode", "parse deserialize read fetchjson"),
     ("json.encode", "stringify serialize write"),
     ("lambda", "closure arrow anonymous function"),
     ("layout", "custom arrange measure custommultichildlayout"),
@@ -322,9 +334,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "navigation route page url history navigator navcontroller navigationstack usenavigate userouter gorouter param params",
     ),
     ("router.back", "previous go"),
+    ("router.replace", "redirect"),
     (
         "self.width",
-        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery responsive screen",
+        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery orientation resize responsive screen window size",
     ),
     (
         "service",
@@ -344,7 +357,10 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "string",
         "interpolation template literal concatenate format",
     ),
-    ("struct", "class record object data"),
+    ("string.count", "length size"),
+    ("string.lower", "lowercase"),
+    ("string.upper", "uppercase"),
+    ("struct", "class record object data constructor"),
     ("system", "platform locale os device"),
     (
         "template",
@@ -356,7 +372,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "theme",
-        "colorscheme materialtheme themedata dark light mode",
+        "colorscheme materialtheme themedata dark light mode css variables",
     ),
     (
         "toasts",
@@ -364,7 +380,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ),
     (
         "trait",
-        "interface protocol typeclass generic generics constraint",
+        "interface protocol typeclass generic generics constraint inheritance abstract",
     ),
     ("tuple", "pair"),
     (

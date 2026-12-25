@@ -125,6 +125,13 @@ fn questions_find_what_they_mean() {
         ("rich text", "Span"),
         ("truncate text", "Text.overflow"),
         ("line clamp", "Text.max_lines"),
+        ("letter spacing", "Font"),
+        ("vertical align", "Row.align"),
+        ("position fixed", "Layer"),
+        ("overflow hidden", "View.clip"),
+        ("window size", "self.width"),
+        ("css variables", "theme"),
+        ("rtl", "TextDirection"),
         // What people see and do
         ("toast", "toasts"),
         ("tooltip", "Tooltip"),
@@ -132,12 +139,14 @@ fn questions_find_what_they_mean() {
         ("sidebar", "SidebarLayout"),
         ("navbar", "Bar"),
         ("tab bar", "Tabs"),
+        ("tab view", "Tabs"),
         ("skeleton loading", "Skeleton"),
         ("table with sorting", "Table"),
         ("svg icon", "Icon"),
         ("icon button", "IconButton"),
         ("radio buttons", "RadioGroup"),
         ("toggle switch", "Switch"),
+        ("disable a button", "View.disabled"),
         ("number input", "NumberField"),
         ("password field", "TextField"),
         ("search with suggestions", "Combobox"),
@@ -171,6 +180,7 @@ fn questions_find_what_they_mean() {
         ("route parameters", "app"),
         ("navigate to a page", "router"),
         ("go back", "router.back"),
+        ("redirect", "router.replace"),
         ("open a link in a new tab", "window.open_url"),
         ("unit test", "test"),
         ("mock fetch", "test"),
@@ -186,16 +196,20 @@ fn questions_find_what_they_mean() {
         ("merge two objects", ".with"),
         ("string interpolation", "string"),
         ("split a string", "string.split"),
+        ("string length", "string.count"),
+        ("uppercase", "string.upper"),
         ("regular expression", "Regex"),
         ("round a number", "float.round"),
         ("parse int", "int.parse"),
         ("format currency", "float.money"),
         ("format a date", "Date.text"),
+        ("current date", "Date.at"),
         ("date difference", "Date.days_since"),
         ("time zone", "clock.utc_offset"),
         ("uuid", "random"),
         ("filter a list", "List.filter"),
         ("sort an array", "List.sorted"),
+        ("array length", "List.count"),
         ("group by", "List.grouped"),
     ] {
         let found = names(&library, question);
@@ -482,7 +496,11 @@ fn what_containers_take_is_found_by_its_name() {
             "{page}"
         );
     }
-    assert!(text(&library, "justify").contains("\nenum Justify\n  start\n"));
+    let page = text(&library, "justify");
+    assert!(
+        page.contains("\nenum Justify\n") && page.contains("\n  between"),
+        "{page}"
+    );
     assert!(text(&library, "Justify").starts_with("enum Justify\n"));
     // A component is meant before an argument.
     assert!(text(&library, "text").starts_with("component Text\n"));

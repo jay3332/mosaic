@@ -223,8 +223,8 @@ impl<'a> Library<'a> {
                 }
                 for (i, part) in declaration.parts.iter().enumerate() {
                     index.add(number, &part.name, 1.5 * importance);
-                    // A hundred arguments have a word for every question, but `View` answers none of them.
-                    if !page.is_view() {
+                    // A hundred arguments or tokens have a word for every question, but `View` and `Base` answer none of them.
+                    if !page.is_view() && part.kind != PartKind::Token {
                         index.add(number, &part.docs, importance);
                     }
                     if !stands_alone(page, part) {
