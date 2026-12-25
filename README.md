@@ -58,8 +58,9 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | Language | **Done.** [Designed](docs/design/language.md) and [formally specified](spec): grammar, types, execution, layout, proofs |
 | Layout, text, painting | **Done.** Layout gives the same results as Chromium for 60,000 random trees. Painting is done on the processor and with Metal; other graphics cards are being tested |
 | Windows | **Being tested**, on Linux, macOS and Windows |
-| Web | **Being tested.** The compiler makes HTML, CSS and JavaScript, which are compared with the interpreter. `mosaic build --target web` puts them into a folder |
-| Native programs | **Being tested.** The same by way of C, with `mosaic build` for the computer that you sit at |
+| Web | **Being tested.** `mosaic build --target web` makes HTML, CSS and JavaScript from most examples, also with packages from npm |
+| Native programs | **Being tested.** `mosaic build` makes an app for the system that you are on, or a program for terminals, from most examples |
+| Other languages | **Being tested.** `mosaic bind` writes the declarations for a library in C or a package from npm |
 | Proofs | **Being tested.** `mosaic prove` isn't there yet |
 | iPhone, Android | **Being written** |
 

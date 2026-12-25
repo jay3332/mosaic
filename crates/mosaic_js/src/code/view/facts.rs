@@ -8,8 +8,8 @@ use mosaic_base::{BitSet, Idx};
 use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
-    CellId, CellKind, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody, FuncId,
-    HandlerEvent, Program, ThemeId, Ty,
+    CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody,
+    FuncId, HandlerEvent, Program, ThemeId, Ty,
 };
 
 use super::super::calls::{Calls, cells_of, does_something};
@@ -274,12 +274,22 @@ impl Visitor for Uses<'_> {
     fn comp_use(&mut self, usage: &CompUse) {
         let from = if self.is_free { None } else { self.comp };
         let given = usage.props.iter().map(|(cell, code)| {
-            let asks = !self.services.in_expr(&code.expr).is_empty();
+            // Codes of a view that is a value can use locals of the code around them.
+            let asks = !self.services.in_expr(&code.expr).is_empty() || reads_locals(code);
             (cells_of(self.program, code), asks, usage.comp, *cell)
         });
         self.found.push((from, given.collect()));
         walk::walk_comp_use(self, usage);
     }
+}
+
+/// Whether a code reads a local that isn't its own, as those of a view that is a value do.
+pub(super) fn reads_locals(code: &Code) -> bool {
+    let mut found = false;
+    mosaic_ir::visit::each_expr(&code.expr, &mut |e| {
+        found |= matches!(e.kind, ExprKind::Local(id) if id.index() >= code.locals.len());
+    });
+    found
 }
 
 /// Whether something happens when views are made, updated or removed that a person or another part of the program can notice.

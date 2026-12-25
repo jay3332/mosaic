@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::Arc;
 
-use mosaic_paint::Pixmap;
+use mosaic_paint::{Numbers, Pixmap};
 use mosaic_scene::{ImageRef, Picture};
 
 use crate::abi::{Image, List, TextRef};
@@ -50,6 +50,8 @@ enum Kind {
     File,
     /// Colors in rows of this many pixels.
     Pixels(i32),
+    /// Numbers of type `float` in rows of this many.
+    Values(i32),
 }
 
 struct Entry {
@@ -104,6 +106,7 @@ impl Images {
         self.add(name, || match kind {
             Kind::File => State::New(Source::Bytes(bytes.into())),
             Kind::Pixels(width) => from_pixels(width, bytes),
+            Kind::Values(width) => from_values(width, bytes),
         })
     }
 
@@ -116,6 +119,7 @@ impl Images {
         let number = self.add(name, || match kind {
             Kind::File => State::New(Source::Static(bytes)),
             Kind::Pixels(width) => from_pixels(width, bytes),
+            Kind::Values(width) => from_values(width, bytes),
         });
         if let Some(entry) = self.all.get_mut(&number) {
             entry.names.push(place.clone());
@@ -192,6 +196,22 @@ fn from_pixels(width: i32, bytes: &[u8]) -> State {
     crate::stop::warn(
         "image.broken",
         &format!("{count} bytes aren't whole rows of {width} pixels with 4 bytes each"),
+    );
+    State::Broken
+}
+
+/// A picture from numbers, each of which is a `float` as it is in memory.
+fn from_values(width: i32, bytes: &[u8]) -> State {
+    let (values, _) = bytes.as_chunks();
+    let values: Vec<_> = values.iter().map(|v| f32::from_ne_bytes(*v)).collect();
+    let count = values.len();
+    let numbers = u32::try_from(width).ok();
+    if let Some(numbers) = numbers.and_then(|width| Numbers::new(width, values)) {
+        return State::There(Picture::of_numbers(numbers));
+    }
+    crate::stop::warn(
+        "image.broken",
+        &format!("{count} numbers aren't whole rows of {width}"),
     );
     State::Broken
 }
@@ -363,14 +383,24 @@ pub unsafe extern "C" fn mos_image_pixels(data: *const List<u8>, width: i32) -> 
     unsafe { of_data(Kind::Pixels(width), data) }
 }
 
+/// A picture from numbers, in rows of `width`.
+///
 /// # Safety
-/// `data` is a list of bytes of the program.
-unsafe fn of_data(kind: Kind, data: *const List<u8>) -> *mut Image {
+/// `data` is a list of `float` of the program.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_image_values(data: *const List<f32>, width: i32) -> *mut Image {
+    // SAFETY: the caller promises it.
+    unsafe { of_data(Kind::Values(width), data) }
+}
+
+/// # Safety
+/// `data` is a list of the program whose items are numbers.
+unsafe fn of_data<T>(kind: Kind, data: *const List<T>) -> *mut Image {
     // SAFETY: the caller promises it. Data that is static lives as long as the program.
     let (bytes, is_static) = unsafe {
         let items = List::items(data);
         (
-            std::slice::from_raw_parts::<'static, u8>(items.as_ptr(), items.len()),
+            std::slice::from_raw_parts::<'static, u8>(items.as_ptr().cast(), size_of_val(items)),
             is_static(data),
         )
     };
