@@ -239,10 +239,18 @@ These are checked in every component, without a spec:
   [`match` covers every value], [#code-ref("match.missing")],
   [Events that aren't optional have a handler], [#code-ref("event.unhandled")],
   [A control of the library isn't made too small], [`access.small_target`],
+  [Other views that can be pressed aren't too small, a warning], [`access.small_view`],
+  [No control is inside of a picture, a warning], [`access.in_picture`],
+  [A `Divider` can be seen, a warning], [`layout.no_size`],
   [Children fit into their line, a warning], [#code-ref("layout.overflow")],
 )
 
 #error-rule("access.small_target")[A call of a control of the library sets a constant `width`, `height`, `size`, `max_width` or `max_height` below 24px.]
+#error-rule("access.small_view", severity: "warning")[A view with a handler for `click` always has a `width`, `height`, `max_width` or `max_height` below 24px, and nothing makes it larger or takes the click around it. `Text`, and views with the role `.separator`, are left out.]
+#error-rule("access.in_picture", severity: "warning")[Something that can be pressed or changed is inside of a view with the role `.image`.]
+#error-rule("layout.no_size", severity: "warning")[A `Divider` has the length 0: a horizontal one directly in a `Row` or `Flow`, or in a `Column` with an `align` that isn't `.stretch`, or a vertical one directly in a `Column`, without an argument that gives it a length.]
+
+The last three are reported where the code decides it for every size of the window and every theme. What depends on more is found when a window is painted.
 
 `mosaic check --strict` adds `given self.width in 320px..7680px` and `assert fits(self)` to each component that has no `given` for its width. The codes are then #code-ref("spec.refuted") and #code-ref("spec.unknown").
 

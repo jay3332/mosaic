@@ -934,3 +934,89 @@ export component Page {
 >> type.missing_else 6:54 `if n == 4 { Text("b") }`: without `else`, this `if` has no value when its condition is false
 >>   note: a function that shows views needs no `else`
 >>   fix (likely): show nothing then: 6:54 `` -> `run(() => { `, 6:77 `` -> ` })`
+
+## what is too small to press
+component Row1 {
+  property children: View
+  Row(on pointer_down => print("a")) { children }
+}
+component Small {
+  Box(width: 10px, height: 10px, label: "a", on click => print("a"))
+}
+component Given {
+  Box(width: 10px, height: 10px, label: "a", on click => print("a"))
+}
+component Page {
+  property wide: bool
+  Column {
+    Box(size: 16px, label: "a", on click => print("a"))
+    Box(width: 100px, height: space.md, label: "a", on click => print("a"))
+    Box(width: 16px, min_width: 30px, height: 30px, label: "a", on click => print("a"))
+    Box(width: if wide { 30px } else { 10px }, height: 30px, label: "a", on click => print("a"))
+    Box(width: 16px, height: 30px, label: "a", on click => print("a"), when wide { set width = 40px })
+    Box(width: 4px, height: 30px, role: .separator, label: "a", on click => print("a"))
+    Text("a", width: 10px, on click => print("a"))
+    Row1 { Box(size: 16px, label: "a", on click => print("a")) }
+    Row(on pointer_down => print("b")) { Box(size: 16px, label: "a", on click => print("a")) }
+    Given(width: 40px, height: 40px)
+    Small()
+    Button("a", height: 12px, max_width: 20px, on click => print("a"))
+  }
+}
+>> warning access.small_view 6:14 `10px`: this is only 10px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it 24px large: 6:14 `10px` -> `24px`, 6:28 `10px` -> `24px`
+>> warning access.small_view 14:15 `16px`: this is only 16px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it 24px large: 14:15 `16px` -> `24px`
+>> access.small_target 25:25 `12px`: `Button` is only 12px high, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it 24px large: 25:42 `20px` -> `24px`, 25:25 `12px` -> `24px`
+
+## controls in a picture
+component Card { property children: View; Column { children } }
+component Page {
+  state on = false
+  Column {
+    Box(role: .image, label: "a") {
+      Card { Button("b", on click => print("b")) }
+      Box(on click => print("c")) { Button("c", on click => print("c")) }
+      Text("d")
+    }
+    Box(role: if on { .image } else { .group }, label: "a") { Switch("a", value: bind on) }
+  }
+}
+>> warning access.in_picture 6:14 `Button("b", on click => print("b"))`: this can be used, and is inside of a picture, so people who only hear the program never find it
+>>   5:15 `.image`: this makes one picture of all that is inside
+>>   note: a view with several things in it is a `.group`, and only the part that shows something is the picture
+>> warning access.in_picture 7:7 `Box(on click => print("c")) { Button("c", on click => print("c")) }`: this can be used, and is inside of a picture, so people who only hear the program never find it
+>>   5:15 `.image`: this makes one picture of all that is inside
+>>   note: a view with several things in it is a `.group`, and only the part that shows something is the picture
+
+## lines without a length
+component Page {
+  property middle: bool
+  Column {
+    Row { "a"; Divider(); "b" }
+    Row { "a"; if middle { Divider() }; "b" }
+    Row { "a"; Divider(label: "or"); Divider(fill: true); Divider(axis: .vertical); "b" }
+    Flow { "a"; Divider(color: color.accent) }
+    Column { "a"; Divider(); Divider(axis: .vertical); Divider(axis: .vertical, height: 20px) }
+    Column(align: .center) { "a"; Divider(); Divider(width: 100%); Divider(align_self: .stretch) }
+    Column(align: if middle { .center } else { .stretch }) { "a"; Divider() }
+  }
+}
+>> warning layout.no_size 4:16 `Divider()`: nobody sees this line: a `Row` gives it no width, so it is 0px wide
+>>   fix (likely): let it stand between the others: 4:24 `` -> `axis: .vertical`
+>>   fix (likely): let it take the space that is left: 4:24 `` -> `fill: true`
+>> warning layout.no_size 5:28 `Divider()`: nobody sees this line: a `Row` gives it no width, so it is 0px wide
+>>   fix (likely): let it stand between the others: 5:36 `` -> `axis: .vertical`
+>>   fix (likely): let it take the space that is left: 5:36 `` -> `fill: true`
+>> warning layout.no_size 7:17 `Divider(color: color.accent)`: nobody sees this line: a `Flow` gives it no width, so it is 0px wide
+>>   fix (likely): let it stand between the others: 7:25 `` -> `axis: .vertical, `
+>>   fix (likely): let it take the space that is left: 7:25 `` -> `fill: true, `
+>> warning layout.no_size 8:30 `Divider(axis: .vertical)`: nobody sees this line: a `Column` gives it no height, so it is 0px high
+>>   fix (likely): let it lie between the others: 8:44 `.vertical` -> `.horizontal`
+>> warning layout.no_size 9:35 `Divider()`: nobody sees this line: it is only as wide as its content, which is 0px
+>>   9:19 `.center`: with this, the `Column` doesn't stretch what is in it
+>>   fix (likely): stretch it: 9:43 `` -> `align_self: .stretch`

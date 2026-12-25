@@ -5,7 +5,6 @@
 //! | `spec.refuted`, `spec.unknown`, `spec.contradiction` | Every `spec` |
 //! | the same with [`Options::strict`] | `fits(self)`, for widths from 320 to 7680 px, of every component without a `given` for its width |
 //! | `layout.overflow` | The same components otherwise. A warning, only if there is an example with texts of usual length |
-//! | `access.small_target` | Every call of a control of the library |
 //! | `kernel.refuted`, `kernel.unknown`, `kernel.too_many_inputs` | Every `impl` of a kernel |
 //!
 //! `fits(self)` takes for granted here that whatever is passed to a component fits where the component puts it and doesn't fill the height:
@@ -13,7 +12,6 @@
 
 mod place;
 mod strict;
-mod targets;
 mod words;
 
 use mosaic_base::{Diagnostic, Severity, SourceMap, Span};
@@ -120,8 +118,6 @@ impl<'a, 'p> Checker<'a, 'p> {
         } else if self.options.overflow {
             all.extend(look.overflow());
         }
-        let is_library = |comp| self.is_library(comp);
-        all.extend(targets::small_targets(program, comp, &is_library));
         all
     }
 

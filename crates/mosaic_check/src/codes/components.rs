@@ -37,6 +37,47 @@ component Save {
 }
 "#,
     ),
+    warning(
+        "access.small_view",
+        "What can be pressed is too small to hit",
+        "A view with `on click` is as hard to hit as a small button. Make it at least 24px wide and high. What is painted inside may be smaller.",
+        r#"
+component Mark {
+  event change()
+  Box(width: 12px, height: 12px, role: .button, label: "Mark", background: color.accent, on click => change())
+}
+"#,
+        r#"
+component Mark {
+  event change()
+  Box(width: 24px, height: 24px, role: .button, label: "Mark", align: .center, on click => change()) {
+    Box(width: 12px, height: 12px, background: color.accent)
+  }
+}
+"#,
+    ),
+    warning(
+        "access.in_picture",
+        "The control is inside of a picture",
+        "People who only hear the program are told what a picture shows, and nothing about what is inside. Give the role `.image` only to the part that shows something, and put the controls next to it.",
+        r#"
+component Map {
+  event zoom()
+  Box(role: .image, label: "The way to the station", width: 300px, height: 200px) {
+    Button("Closer", on click => zoom())
+  }
+}
+"#,
+        r#"
+component Map {
+  event zoom()
+  Box(width: 300px, height: 200px) {
+    Box(role: .image, label: "The way to the station", fill: true)
+    Button("Closer", on click => zoom())
+  }
+}
+"#,
+    ),
     error(
         "bind.property",
         "The property can't be bound",
@@ -472,6 +513,21 @@ draw Bar(part: Ratio, tint: Color) {
   func paint(canvas: Canvas, size: Size) {
     canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
   }
+}
+"#,
+    ),
+    warning(
+        "layout.no_size",
+        "The line has no length",
+        "A `Divider` is as long as the view around it lets it be. In a `Row` that is nothing, unless it stands upright with `axis: .vertical`, or takes the free space with `fill: true`. In a `Column` it lies, and is as wide as the `Column` if that stretches it.",
+        r#"
+component Tools {
+  Row(gap: space.sm) { "Pen"  Divider()  "Paper" }
+}
+"#,
+        r#"
+component Tools {
+  Row(gap: space.sm) { "Pen"  Divider(axis: .vertical)  "Paper" }
 }
 "#,
     ),
