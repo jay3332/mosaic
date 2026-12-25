@@ -144,9 +144,11 @@ fn a_file_is_written() {
 fn a_file_takes_the_place_of_another() {
     let folder = Folder::new(&["mosaic.toml", "src/a.mos"]);
     let mut listener = folder.listen(&["mosaic.toml", "src"]);
-    for file in ["src/a.mos", "mosaic.toml", "src/a.mos"] {
+    for file in ["src/a.mos", "mosaic.toml", "src/a.mos", "mosaic.toml"] {
         folder.write("src/.new", "two");
         folder.rename("src/.new", file);
+        assert_eq!(folder.hears(&mut listener, &[file]), NONE);
+        folder.write(file, "three");
         assert_eq!(folder.hears(&mut listener, &[file]), NONE);
     }
     // As with a backup: the old file gets another name first.
@@ -227,6 +229,31 @@ fn a_place_goes_and_comes_back() {
     folder.hears(&mut listener, &["src/a.mos"]);
     folder.write("src/a.mos", "three");
     folder.hears(&mut listener, &["src/a.mos"]);
+}
+
+/// The new one is there before anybody has heard that the old one is gone.
+#[test]
+fn another_folder_takes_the_name_of_a_place() {
+    let folder = Folder::new(&["src/a.mos", "pictures/logo.mos"]);
+    let mut listener = folder.listen(&["src", "pictures/logo.mos"]);
+    for (top, file) in [("src", "src/a.mos"), ("pictures", "pictures/logo.mos")] {
+        let old = format!("old {top}");
+        folder.rename(top, &old);
+        folder.write(file, "two");
+        folder.hears(&mut listener, &[file]);
+        folder.write(file, "three");
+        folder.hears(&mut listener, &[file]);
+        folder.write(&file.replace(top, &old), "four");
+        assert_eq!(listener.wait(Some(SILENCE)), Heard::Nothing);
+        // It goes, and comes back later.
+        folder.rename(top, "else");
+        folder.hears(&mut listener, &[file]);
+        folder.rename("else", top);
+        folder.hears(&mut listener, &[file]);
+        folder.write(file, "five");
+        folder.hears(&mut listener, &[file]);
+        fs::remove_dir_all(folder.at(&old)).unwrap();
+    }
 }
 
 /// Windows allows it only while nobody follows a folder in it.
