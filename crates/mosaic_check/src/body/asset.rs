@@ -106,17 +106,17 @@ impl<'a> Body<'_, 'a> {
         if self.c.has_error(ty) {
             return false;
         }
-        if let Some(part) = self.unreadable_part(ty, &mut Vec::new()) {
-            let part = (part != ty).then_some(part);
-            self.not_codable(ty, part, call, "read from a file");
-            return false;
-        }
         if self.c.has_params(ty) {
             let message = format!(
                 "what a file is read as has to be known here, and `{}` depends on who calls this",
                 self.show(ty)
             );
             self.report(Diagnostic::error("asset.type", call, message));
+            return false;
+        }
+        if let Some(part) = self.unreadable_part(ty, &mut Vec::new()) {
+            let part = (part != ty).then_some(part);
+            self.not_codable(ty, part, call, "read from a file");
             return false;
         }
         true

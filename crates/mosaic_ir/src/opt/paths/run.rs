@@ -338,8 +338,8 @@ impl Run<'_, '_> {
             |eval| eval.run(code, &mut locals.clone()),
         );
         match result {
+            Ok(_) | Err(Stop::Unknown) if eval.is_missing => Err((piece.e.span, What::Wrong)),
             Ok(value) => Ok(Some(value)),
-            Err(Stop::Unknown) if eval.is_missing => Err((piece.e.span, What::Wrong)),
             Err(Stop::Unknown) => Err((piece.e.span, What::Work)),
             Err(_) => Ok(None),
         }

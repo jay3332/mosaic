@@ -2,7 +2,7 @@
 
 use super::*;
 
-const MAIN: &str = "import markdown\nstruct Post { order: int = 0 }\nexport const posts = markdown.files<Post>(\"posts\")\n";
+const MAIN: &str = "import markdown\nexport struct Post { order: int = 0 }\nexport const posts = markdown.files<Post>(\"posts\")\n";
 
 /// The files that the program has read out of a folder, in their order.
 #[track_caller]

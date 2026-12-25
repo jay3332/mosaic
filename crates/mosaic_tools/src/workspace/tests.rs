@@ -262,9 +262,12 @@ fn files_with_data_are_mended() {
 #[test]
 fn folders_of_texts_are_mended_and_followed() {
     let folder = TestFolder::package(
-        "import markdown\nstruct Post { order: int = 0 }\nexport const posts = markdown.files<Post>(\"posts\")\n",
+        "import markdown\nexport struct Post { order: int = 0 }\nexport const posts = markdown.files<Post>(\"posts\")\n",
     );
-    folder.write("posts/a.md", "---\norder:1\n---\n![A pot](../pots/pot.png)\n");
+    folder.write(
+        "posts/a.md",
+        "---\norder:1\n---\n![A pot](../pots/pot.png)\n",
+    );
     let mut workspace = Workspace::open(folder.path()).unwrap();
     let mut watcher = crate::watch::Watcher::for_workspace(&workspace);
     assert_eq!(codes(&workspace), ["asset.content", "asset.missing"]);
@@ -283,7 +286,12 @@ fn folders_of_texts_are_mended_and_followed() {
     };
     follow(&mut workspace, "pots/pot.png", "one", "pots/pot.png");
     assert_eq!(codes(&workspace), Vec::<&str>::new());
-    follow(&mut workspace, "posts/more/b.md", "---\nordr: 1\n---\n", "posts");
+    follow(
+        &mut workspace,
+        "posts/more/b.md",
+        "---\nordr: 1\n---\n",
+        "posts",
+    );
     assert_eq!(codes(&workspace), ["asset.content"]);
     follow(&mut workspace, "posts/more/b.md", "Text", "posts/more/b.md");
     assert_eq!(codes(&workspace), Vec::<&str>::new());

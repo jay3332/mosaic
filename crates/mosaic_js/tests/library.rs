@@ -380,7 +380,10 @@ fn texts_in_folders() {
     let source = functions_of_tests(include_str!(library!("texts/main.mos")));
     let mut project = Project::single("texts.mos", source);
     let package = project.root().expect("the program");
-    for file in include_str!(library!("texts/files.txt")).split("// file: ").skip(1) {
+    for file in include_str!(library!("texts/files.txt"))
+        .split("// file: ")
+        .skip(1)
+    {
         let (path, text) = file.split_once('\n').expect("a path");
         project.add_asset(package, path, text);
     }

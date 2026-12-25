@@ -91,6 +91,8 @@ title:
 ---
 // file: posts/e.md
 Text
+>> asset.content c.md:2:1 `title`: `title` has to be a text
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
 
 ## a head is written wrong
 // file: main.mos
@@ -116,6 +118,24 @@ summary: |
   of text
 	day: 1
 ---
+>> asset.content a.md:2:1 `day 2026-12-25`: a line of the head is `name: value`
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:3:7 `[a, b`: a list is `[a, b]`, in one line
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:5:1 `# a comment`: a head has no comments
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:6:8 `Rice: the long version`: this text needs quotes: "Rice: the long version"
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>>   fix (likely): write the quotes: a.md:6:8 `Rice: the long version` -> `"Rice: the long version"`
+>> asset.content b.md:2:1 `day:`: a space belongs behind `day:`
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>>   fix (certain): add the space: b.md:2:5 `` -> ` `
+>> asset.content b.md:5:1 `-b`: an item of a list is `- value`
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content b.md:6:10 `|`: a text in a head is in one line
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content b.md:9:1 `	`: a tab can't be in front of a line, only spaces
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
 
 ## a head has something else than its type
 // file: main.mos
@@ -164,6 +184,43 @@ day: 2026-12-25
 order: 1.5
 tag: [a]
 ---
+>> asset.content a.md:2:6 `tomorrow`: `day` has to be a day such as 2026-12-25
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:3:8 `first`: `order` has to be a number, and this is a text
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:4:8 `no`: `draft` has to be `true` or `false`, and this is a text
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:5:7 `food`: `tags` has to be a list, and this is a text
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:6:8 `"12"`: `price` has to be a number, and this is a text
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:7:7 `spcy`: `Kind` has no case `spcy`
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>>   fix (likely): write `spicy`: a.md:7:7 `spcy` -> `spicy`
+>> asset.content a.md:8:8 `Oslo`: `place` has to be a group of names, and this is a text
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:9:8 `300`: `small` has to be from 0 to 255
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content a.md:10:7 `a`: `name` has to be a `Name`, which is only for `count > 2`
+>>   16:24 `files<Post>("posts")`: read here
+>> asset.content b.md:3:1 `order`: `order` has to be a number, and nothing stands here
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content b.md:4:1 `tags`: `tags` has to be a list, and this is a group of names
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> warning asset.content b.md:6:1 `drft`: `Post` has no field `drft`, so nobody reads this
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>>   fix (likely): write `draft`: b.md:6:1 `drft` -> `draft`
+>> asset.content b.md:8:3 `contry`: `Place` has no field `contry`, and `country` is missing
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>>   fix (likely): write `country`: b.md:8:3 `contry` -> `country`
+>> asset.content b.md:9:7 `true`: `Kind` has no case `true`
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>>   note: the cases are `plain` and `spicy`
+>> asset.content c.md:3:8 `1.5`: `order` has to be a whole number
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content c.md:4:1 `tag`: `Post` has no field `tag`, and `tags` is missing
+>>   16:24 `files<Post>("posts")`: read as a `Post` here
+>>   fix (likely): write `tags`: c.md:4:1 `tag` -> `tags`
 
 ## what a head needs is missing
 // file: main.mos
@@ -183,6 +240,14 @@ draft: true
 ---
 ---
 Text
+>> asset.content empty.md:1:1 ``: there is no `day` and `author` here, which a `Post` needs
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content none.md:1:1 `# A title`: there is no `day` and `author` here, which a `Post` needs
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content nothing.md:1:1 `---`: there is no `day` and `author` here, which a `Post` needs
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>> asset.content some.md:1:1 `---`: there is no `day` and `author` here, which a `Post` needs
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
 
 ## types that a head can't have
 // file: main.mos
@@ -196,6 +261,18 @@ const e = markdown.files("posts")
 func f<T>() -> List<File<T>> = markdown.files("posts")
 const g = [1].map(_ => markdown.files)
 // file: posts/a.md
+>> asset.type 4:20 `files<string>("posts")`: the head of a text is a group of names, and never a `string`
+>>   note: read it as a struct, with a field for each name
+>> asset.type 5:20 `files<List<int>>("posts")`: the head of a text is a group of names, and never a `List<int>`
+>>   note: read it as a struct, with a field for each name
+>> const.type 6:7 `c`: a constant can't have the type `List<File<Post>>`: it holds a `() -> void`, which can have effects
+>> generic.bound 6:20 `files<Post>("posts")`: a `Post` can't be read from a file, because it isn't `Codable`
+>>   note: it holds a `() -> void`
+>> asset.type 7:20 `files`: nothing says what the heads of these texts are read as
+>>   note: write the type in `< >`, as in `markdown.files<Post>(…)`: a struct with a field for each name that can stand in a head
+>> generic.bound 8:41 `files("posts")`: a `T` can't be read from a file, because it isn't `Codable`
+>>   fix (likely): ask for it with the bound `T: Codable`: 8:9 `` -> `: Codable`
+>> asset.constant 9:24 `markdown.files`: `markdown.files` is called with a path, and can't be a value itself
 
 ## folders that aren't there
 // file: main.mos
@@ -211,6 +288,17 @@ const g = markdown.files<Post>(at: name => name, folder: "posts")
 const h = markdown.files<Post>("https://example.com/posts")
 // file: posts/a.md
 // file: other/a.txt
+>> asset.missing 3:32 `"post"`: the package has no folder `post`
+>>   fix (likely): write `posts`: 3:32 `"post"` -> `"posts"`
+>> asset.missing 4:32 `"posts/a.md"`: `posts/a.md` is a file, and not a folder
+>>   note: `asset.text("posts/a.md")` is its text
+>> warning asset.missing 5:32 `"other"`: `other` has no file that ends with `.md`
+>>   note: so this list is empty
+>> asset.missing 6:32 `""`: this names no folder
+>> asset.missing 7:32 `"./posts"`: the path starts at the folder of `mosaic.toml`, and has `/` between folders
+>>   fix (likely): write `posts`: 7:32 `"./posts"` -> `"posts"`
+>> asset.missing 10:32 `"https://example.com/posts"`: an asset is a file of the package, and this is an address
+>>   note: `http.get(…)` loads something from the web
 
 ## pictures that aren't there
 // file: main.mos
@@ -238,6 +326,25 @@ cover: ric.jpg
 ---
 // file: posts/rice.jpg
 // file: posts/pots/a pot.png
+>> warning asset.missing a.md:4:33 `ric.jpg`: the package has no file `posts/ric.jpg`
+>>   3:24 `files<Post>("posts")`: this text is read here
+>>   fix (likely): write `rice.jpg`: a.md:4:33 `ric.jpg` -> `rice.jpg`
+>> warning asset.missing a.md:4:57 `more/a pot.png`: the package has no file `posts/more/a pot.png`
+>>   3:24 `files<Post>("posts")`: this text is read here
+>>   fix (likely): write `pots/a pot.png`: a.md:4:57 `more/a pot.png` -> `pots/a%20pot.png`
+>> warning asset.missing a.md:5:57 `../../a.jpg`: an asset is a file inside of the package
+>>   3:24 `files<Post>("posts")`: this text is read here
+>>   note: the path is seen from this file, and can't lead out of the folder of `mosaic.toml`
+>> warning asset.kind a.md:5:78 `a.md`: no kind of asset has the ending `.md`
+>>   3:24 `files<Post>("posts")`: this text is read here
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: `asset.text("posts/a.md")` is the text of a file
+>> warning asset.missing a.md:13:8 `pot.jpg`: the package has no file `posts/pot.jpg`
+>>   3:24 `files<Post>("posts")`: this text is read here
+>>   fix (likely): write `rice.jpg`: a.md:13:8 `pot.jpg` -> `rice.jpg`
+>> asset.missing b.md:2:8 `ric.jpg`: the package has no file `posts/ric.jpg`
+>>   3:24 `files<Post>("posts")`: read as a `Post` here
+>>   fix (likely): write `rice.jpg`: b.md:2:8 `ric.jpg` -> `"rice.jpg"`
 
 ## a folder whose path is computed
 // file: main.mos
@@ -296,6 +403,11 @@ dey: 2026-12-25
 ---
 ![A pot](../rice.jpg)
 // file: posts/2027/c.txt
+>> asset.constant 8:53 `year`: this path is only known when the program runs: `year` is a property
+>>   note: files are read when the program is built; give the component the list of texts itself, with `markdown.files(…)` where it is used
+>> asset.type 10:64 `files("posts/$year")`: what a file is read as has to be known here, and `T` depends on who calls this
+>> asset.content a.md:2:6 `today`: `day` has to be a day such as 2026-12-25
+>>   5:33 `markdown.files<Post>("posts/$year")`: read as a `Post` here
 
 ## values whose path is computed
 // file: main.mos
@@ -332,3 +444,7 @@ component App {
 { "name": 12 }
 // file: beans.json
 { "nam": "Beans" }
+>> asset.constant 6:28 `name`: this path is only known when the program runs: `name` is state
+>>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.value(name)))`
+>> asset.content rice.json:1:11 `12`: `name` has to be a text, and this is a number
+>>   3:34 `asset.value<Dish>("$name.json")`: read as a `Dish` here

@@ -463,7 +463,13 @@ impl<'a> Eval<'a> {
         };
         let found = files.open(&opening);
         let found = found.and_then(|found| from_file(self.program, &found));
-        self.is_missing |= found.is_none();
+        if found.is_none() {
+            self.is_missing = true;
+            // Where only the paths are wanted, those of the other files are still found out.
+            if self.skip.is_some() {
+                return Some(Ok(Value::Skipped));
+            }
+        }
         Some(found.ok_or(Stop::Unknown))
     }
 
