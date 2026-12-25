@@ -8,7 +8,7 @@ use super::super::eval::{Eval, Skip, Stop};
 use super::super::evaluate::{Evaluator, Outcome};
 use super::super::value::Value;
 use super::index::{Bound, Each, Kind, Name, Owner, Piece};
-use super::{How, Plan, Reach, Step, What};
+use super::{How, Left, Plan, Reach, Step, What};
 use crate::{Expr, FuncId, GlobalId, PatternVar, TyId, visit::Visitor};
 
 /// Goes through all values, and evaluates what the plan is for. What would stop the program is left out: it stops there before it opens the
@@ -17,7 +17,7 @@ pub(super) fn run(
     evaluator: &mut Evaluator<'_>,
     plan: &Plan,
     reach: &Reach<'_>,
-    left: &mut u32,
+    left: &mut Left,
 ) -> Result<(), (Span, What)> {
     let Some(order) = order(plan) else {
         // Something needs itself, which is reported where it is written.
@@ -153,7 +153,7 @@ struct Run<'r, 'a> {
     /// The calls that lead to the code, the outermost first.
     calls: Vec<Span>,
     order: Vec<&'r Step>,
-    left: &'r mut u32,
+    left: &'r mut Left,
     values: Vec<(Name, Value)>,
     /// A file couldn't be opened. The others are still looked at.
     is_missing: bool,
@@ -164,7 +164,8 @@ struct Run<'r, 'a> {
 impl Run<'_, '_> {
     /// Does the steps from this one on for each value that they have.
     fn go(&mut self, at: usize, root: &Piece) -> Result<(), (Span, What)> {
-        *self.left = self.left.checked_sub(1).ok_or((root.e.span, What::Many))?;
+        let many = (root.e.span, What::Many);
+        self.left.values = self.left.values.checked_sub(1).ok_or(many)?;
         let Some(step) = self.order.get(at).copied() else {
             return match self.evaluate_root(root) {
                 Err((_, What::Wrong)) => {
@@ -274,14 +275,13 @@ impl Run<'_, '_> {
     }
 
     /// Evaluates what the plan is for. Its value doesn't matter, since the files are opened on the way.
-    fn evaluate_root(&self, root: &Piece) -> Result<(), (Span, What)> {
+    fn evaluate_root(&mut self, root: &Piece) -> Result<(), (Span, What)> {
         // Mostly little work is enough to find the paths, and then nobody waits for more.
         let most = self.evaluator.most;
-        for spare in [most / 10, most] {
-            let Some(skipping) = &self.skipping else {
-                break;
-            };
-            let result = self.evaluate_with(root, Some((skipping, spare)));
+        let spares = [most / 10, most];
+        let tries = self.skipping.as_ref().map_or(0, |_| spares.len());
+        for spare in &spares[..tries] {
+            let result = self.evaluate_with(root, *spare);
             if !matches!(result, Err((_, What::Work))) {
                 return result.map(|_| ());
             }
@@ -294,16 +294,15 @@ impl Run<'_, '_> {
     }
 
     /// Evaluates code with the values that are known now. `None` if the program would stop or leave there.
-    fn evaluate(&self, piece: &Piece) -> Result<Option<Value>, (Span, What)> {
-        self.evaluate_with(piece, None)
+    fn evaluate(&mut self, piece: &Piece) -> Result<Option<Value>, (Span, What)> {
+        self.evaluate_with(piece, 0)
     }
 
-    fn evaluate_with(
-        &self,
-        piece: &Piece,
-        skipping: Option<(&Skipping<'_>, u64)>,
-    ) -> Result<Option<Value>, (Span, What)> {
+    /// The same with so much work for what can be skipped. Nothing is if that is 0.
+    fn evaluate_with(&mut self, piece: &Piece, spare: u64) -> Result<Option<Value>, (Span, What)> {
         let of = self.evaluator;
+        let skipping = self.skipping.as_ref().filter(|_| spare > 0);
+        let most = of.most.min(self.left.work);
         let program = of.program;
         let mut locals = Vec::new();
         let count = piece.comp.map_or(0, |comp| program.comps[comp].cells.len());
@@ -326,20 +325,23 @@ impl Run<'_, '_> {
         let (code, calls): (&Expr, _) = (&piece.e, &self.calls);
         let (eval, result) = Eval::constant(
             program,
-            skipping.map_or(&of.globals, |(skipping, _)| &skipping.globals),
-            of.most,
+            skipping.map_or(&of.globals, |skipping| &skipping.globals),
+            most,
             |eval| {
                 of.prepare(eval);
-                eval.skip = skipping.map(|(skipping, spare)| Skip::new(skipping.reach, spare));
+                eval.skip = skipping.map(|skipping| Skip::new(skipping.reach, spare));
                 eval.cells = &cells;
                 eval.types.clone_from(&types);
                 eval.running.clone_from(calls);
             },
             |eval| eval.run(code, &mut locals.clone()),
         );
+        let is_missing = eval.is_missing;
+        let skipped = eval.skip.map_or(0, |skip| spare - skip.spare());
+        self.left.work = self.left.work.saturating_sub(most - eval.rounds + skipped);
         match result {
             Ok(value) => Ok(Some(value)),
-            Err(Stop::Unknown) if eval.is_missing => Err((piece.e.span, What::Wrong)),
+            Err(Stop::Unknown) if is_missing => Err((piece.e.span, What::Wrong)),
             Err(Stop::Unknown) => Err((piece.e.span, What::Work)),
             Err(_) => Ok(None),
         }

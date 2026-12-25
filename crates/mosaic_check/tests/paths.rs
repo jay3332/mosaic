@@ -276,10 +276,20 @@ const names = ["a.md", "b.md"]
 export const pages = names.map(name => parse(asset.text(name)).title).map(title => asset.text(title))
 "#
     );
-    let checked = checked(&["a.md", "b.md"], &main);
-    let messages = checked.diagnostics.iter().map(|d| d.message.as_str());
     let message = "this path can't be computed while the program is built: it is too much work";
-    assert_eq!(messages.collect::<Vec<_>>(), [message]);
+    assert_eq!(messages(&["a.md", "b.md"], &main), [message]);
+
+    // Each one alone could be computed, and all of them together would take minutes.
+    let main = r#"
+func heavy(i: int) -> int { var sum = i; for k in 0..<900_000 { sum = (sum + k) % 7 }; return sum }
+component Page { Column { for i in 0..<1000 { Text(asset.text("${heavy(i) * 0}.md")) } } }
+"#;
+    assert_eq!(messages(&["0.md"], main), [message]);
+}
+
+fn messages(files: &[&str], main: &str) -> Vec<String> {
+    let diagnostics = checked(files, main).diagnostics;
+    diagnostics.into_iter().map(|d| d.message).collect()
 }
 
 /// What was looked at for the calls before one can be gone by then, and must not be taken for what is looked at for this one.
