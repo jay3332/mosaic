@@ -112,7 +112,7 @@ component Ball { Mesh(.sphere(radius: 1)) }
 >> name.unknown 1:24 `Scene3D`: there is no name `Scene3D` here
 >>   note: the module `scene3d` of the library exports it
 >>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Scene3D}\n\n`
->> name.unknown 2:18 `Mesh`: there is no name `Mesh` here
+>> name.unknown 1:51 `Mesh`: there is no name `Mesh` here
 >>   note: the module `scene3d` of the library exports it
 >>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Mesh}\n\n`
 
@@ -121,18 +121,36 @@ component Page {
   Group { Text("a"); Text("b") }
 }
 component Other { Column { Page(); Group { Page() } } }
+>> name.unknown 2:3 `Group`: there is no name `Group` here
+>>   note: Several views need no container of their own: a `View`, an `if` and a loop can all give more than one.
+>> name.unknown 4:36 `Group`: there is no name `Group` here
+>>   note: Several views need no container of their own: a `View`, an `if` and a loop can all give more than one.
 
 ## a group without its import
 import scene3d.{Mesh, Scene3D}
 component Tower { Group { Mesh(.sphere(radius: 1)) } }
 component Page { Scene3D(label: "A tower") { Tower() } }
+>> name.unknown 2:19 `Group`: there is no name `Group` here
+>>   note: the module `scene3d` of the library exports it
+>>   fix (certain): import it from `scene3d`: 1:30 `` -> `, Group`
 
 ## a scene and a group without their imports
 component Page { Scene3D(label: "A tower") { Group { Mesh(.sphere(radius: 1)) } } }
+>> name.unknown 1:18 `Scene3D`: there is no name `Scene3D` here
+>>   note: the module `scene3d` of the library exports it
+>>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Scene3D}\n\n`
+>> name.unknown 1:46 `Group`: there is no name `Group` here
+>>   note: the module `scene3d` of the library exports it
+>>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Group}\n\n`
+>> name.unknown 1:54 `Mesh`: there is no name `Mesh` here
+>>   note: the module `scene3d` of the library exports it
+>>   fix (certain): import it from `scene3d`: 1:1 `` -> `import scene3d.{Mesh}\n\n`
 
 ## what stands in something unknown
 import scene3d.{Mesh, Scene3D}
 component Page { Scene3D(label: "A tower") { Cluster { Mesh(.sphere(radius: 1)); Whirl() } } }
+>> name.unknown 2:46 `Cluster`: there is no name `Cluster` here
+>> name.unknown 2:82 `Whirl`: there is no name `Whirl` here
 
 ## flat views among things
 import scene3d.{Group, Mesh, Scene3D}
@@ -244,11 +262,11 @@ func ball(radius: float) -> ScenePart { Mesh(.sphere(radius: radius)) }
 func both(n: int) -> ScenePart { for i in 0..<n { ball(float(i)) } }
 component Page { Scene3D(label: "Balls") { Around { ball(1) }; Once(); Made(); Two(n: 2) } }
 >> component.root 2:50 `children`: a `ScenePart` can hold several views or none, and a component has one root view
->>   fix (likely): put it all into a `Group`: 2:50 `children` -> `Group { children }`
+>>   fix (likely): put it all into a `Group`: 2:50 `children` -> `Group { children }`, 1:41 `` -> `, Group`
 >> component.root 3:72 `shown`: a `ScenePart` can hold several views or none, and a component has one root view
->>   fix (likely): put it all into a `Group`: 3:72 `shown` -> `Group { shown }`
+>>   fix (likely): put it all into a `Group`: 3:72 `shown` -> `Group { shown }`, 1:41 `` -> `, Group`
 >> component.root 4:74 `shown`: a `ScenePart` can hold several views or none, and a component has one root view
->>   fix (likely): put it all into a `Group`: 4:74 `shown` -> `Group { shown }`
+>>   fix (likely): put it all into a `Group`: 4:74 `shown` -> `Group { shown }`, 1:41 `` -> `, Group`
 >> component.root 5:34 `both(n)`: this function shows several views or none, and a component has one root view
 >>   note: put the views of the function into a `Group`, or this call
 

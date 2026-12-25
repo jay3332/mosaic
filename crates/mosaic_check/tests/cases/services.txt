@@ -179,7 +179,7 @@ service store {
 >> state.order 2:13 `b`: `b` has no value yet when `a` gets its first one
 >>   3:9 `b`: declared here
 >>   fix (likely): declare `a` after `b`: 2:1 `  state a = b…` -> ``, 3:14 `` -> `\n  state a = b`
->> state.view 4:9 `view`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 4:9 `view`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
 >> computed.cycle 5:16 `c`: `c` needs its own value
 

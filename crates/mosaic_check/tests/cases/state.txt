@@ -95,15 +95,15 @@ component A {
   state fine = Making(make: () => Text("x"))
   Column { one; for m in many { m }; entry.icon; fine.make(); if let m = maybe { m.title } }
 }
->> state.view 3:17 `View`: a context can't hold a `View`, which belongs to the place where it is made
+>> state.view 3:17 `View`: a context can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
->> state.view 5:9 `one`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 5:9 `one`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
->> state.view 6:9 `many`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 6:9 `many`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
->> state.view 7:9 `entry`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 7:9 `entry`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
->> state.view 8:9 `maybe`: a state can't hold a `View`, which belongs to the place where it is made
+>> state.view 8:9 `maybe`: a state can't hold a view, which belongs to the place where it is made
 >>   note: keep what the view shows, and make the view from it where it is shown
 >> view.key 10:17 `for m in many`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
 >>   note: write `key` and something that is different for each item
