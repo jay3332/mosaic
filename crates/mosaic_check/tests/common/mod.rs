@@ -19,7 +19,7 @@ pub fn project(text: &str) -> Project {
         if path.ends_with(".mos") {
             project.add_file(package, path, text);
         } else {
-            project.add_asset(package, path);
+            project.add_asset(package, path, text);
         }
     }
     project

@@ -31,8 +31,8 @@ pub(crate) struct Package {
     pub version: String,
     /// The folder with its `mosaic.toml`, on this machine.
     pub place: Option<PathBuf>,
-    /// Files that aren't modules, for packages without a place.
-    pub assets: Vec<String>,
+    /// Files that aren't modules with what is in them, for packages without a place.
+    pub assets: Vec<(String, Arc<[u8]>)>,
     /// The source root as shown in messages, such as `src/`.
     pub folder: String,
     /// Names that imports find other packages under.
