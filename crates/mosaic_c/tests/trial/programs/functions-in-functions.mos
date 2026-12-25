@@ -1,0 +1,11 @@
+func p(n: int) -> int = (n + 1) * (n - 1)
+func q(n: int) -> int = p(p(n) - n)
+func f(n: int, b: bool, a: List<int>, o: int?) -> int = q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(q(n)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+export component App {
+  state n = 1
+  state b = true
+  state a: List<int> = [1, 2]
+  state o: int? = 1
+  Column(on click => n += 1) { Text("${f(n, b, a, o)}") }
+}

@@ -1,0 +1,11 @@
+enum E { case one(int, int); case two }
+func take(e: E) -> int = match e { case one(a, b) => if a > 5 { take(.one(a - 1, b)) } else { a + b } case two => 2 }
+func f(n: int, b: bool, a: List<int>, o: int?) -> int = take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, take(.one(n, 1))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+export component App {
+  state n = 1
+  state b = true
+  state a: List<int> = [1, 2]
+  state o: int? = 1
+  Column(on click => n += 1) { Text("${f(n, b, a, o)}") }
+}

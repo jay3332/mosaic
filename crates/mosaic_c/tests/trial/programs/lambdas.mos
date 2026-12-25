@@ -1,0 +1,10 @@
+func h(n: int, by: () -> int) -> int = if n > 3 { h(n - 1, by) + by() } else { by() }
+func f(n: int, b: bool, a: List<int>, o: int?) -> int = h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + h(n, () => n + n)))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))))
+
+export component App {
+  state n = 1
+  state b = true
+  state a: List<int> = [1, 2]
+  state o: int? = 1
+  Column(on click => n += 1) { Text("${f(n, b, a, o)}") }
+}

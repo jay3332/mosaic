@@ -1,0 +1,619 @@
+component Part {
+  consume clock
+  state n = 0
+  mount {
+    await clock.sleep(1ms)
+    n += 0
+    await clock.sleep(1ms)
+    n += 1
+    await clock.sleep(1ms)
+    n += 2
+    await clock.sleep(1ms)
+    n += 3
+    await clock.sleep(1ms)
+    n += 4
+    await clock.sleep(1ms)
+    n += 5
+    await clock.sleep(1ms)
+    n += 6
+    await clock.sleep(1ms)
+    n += 7
+    await clock.sleep(1ms)
+    n += 8
+    await clock.sleep(1ms)
+    n += 9
+    await clock.sleep(1ms)
+    n += 10
+    await clock.sleep(1ms)
+    n += 11
+    await clock.sleep(1ms)
+    n += 12
+    await clock.sleep(1ms)
+    n += 13
+    await clock.sleep(1ms)
+    n += 14
+    await clock.sleep(1ms)
+    n += 15
+    await clock.sleep(1ms)
+    n += 16
+    await clock.sleep(1ms)
+    n += 17
+    await clock.sleep(1ms)
+    n += 18
+    await clock.sleep(1ms)
+    n += 19
+    await clock.sleep(1ms)
+    n += 20
+    await clock.sleep(1ms)
+    n += 21
+    await clock.sleep(1ms)
+    n += 22
+    await clock.sleep(1ms)
+    n += 23
+    await clock.sleep(1ms)
+    n += 24
+    await clock.sleep(1ms)
+    n += 25
+    await clock.sleep(1ms)
+    n += 26
+    await clock.sleep(1ms)
+    n += 27
+    await clock.sleep(1ms)
+    n += 28
+    await clock.sleep(1ms)
+    n += 29
+    await clock.sleep(1ms)
+    n += 30
+    await clock.sleep(1ms)
+    n += 31
+    await clock.sleep(1ms)
+    n += 32
+    await clock.sleep(1ms)
+    n += 33
+    await clock.sleep(1ms)
+    n += 34
+    await clock.sleep(1ms)
+    n += 35
+    await clock.sleep(1ms)
+    n += 36
+    await clock.sleep(1ms)
+    n += 37
+    await clock.sleep(1ms)
+    n += 38
+    await clock.sleep(1ms)
+    n += 39
+    await clock.sleep(1ms)
+    n += 40
+    await clock.sleep(1ms)
+    n += 41
+    await clock.sleep(1ms)
+    n += 42
+    await clock.sleep(1ms)
+    n += 43
+    await clock.sleep(1ms)
+    n += 44
+    await clock.sleep(1ms)
+    n += 45
+    await clock.sleep(1ms)
+    n += 46
+    await clock.sleep(1ms)
+    n += 47
+    await clock.sleep(1ms)
+    n += 48
+    await clock.sleep(1ms)
+    n += 49
+    await clock.sleep(1ms)
+    n += 50
+    await clock.sleep(1ms)
+    n += 51
+    await clock.sleep(1ms)
+    n += 52
+    await clock.sleep(1ms)
+    n += 53
+    await clock.sleep(1ms)
+    n += 54
+    await clock.sleep(1ms)
+    n += 55
+    await clock.sleep(1ms)
+    n += 56
+    await clock.sleep(1ms)
+    n += 57
+    await clock.sleep(1ms)
+    n += 58
+    await clock.sleep(1ms)
+    n += 59
+    await clock.sleep(1ms)
+    n += 60
+    await clock.sleep(1ms)
+    n += 61
+    await clock.sleep(1ms)
+    n += 62
+    await clock.sleep(1ms)
+    n += 63
+    await clock.sleep(1ms)
+    n += 64
+    await clock.sleep(1ms)
+    n += 65
+    await clock.sleep(1ms)
+    n += 66
+    await clock.sleep(1ms)
+    n += 67
+    await clock.sleep(1ms)
+    n += 68
+    await clock.sleep(1ms)
+    n += 69
+    await clock.sleep(1ms)
+    n += 70
+    await clock.sleep(1ms)
+    n += 71
+    await clock.sleep(1ms)
+    n += 72
+    await clock.sleep(1ms)
+    n += 73
+    await clock.sleep(1ms)
+    n += 74
+    await clock.sleep(1ms)
+    n += 75
+    await clock.sleep(1ms)
+    n += 76
+    await clock.sleep(1ms)
+    n += 77
+    await clock.sleep(1ms)
+    n += 78
+    await clock.sleep(1ms)
+    n += 79
+    await clock.sleep(1ms)
+    n += 80
+    await clock.sleep(1ms)
+    n += 81
+    await clock.sleep(1ms)
+    n += 82
+    await clock.sleep(1ms)
+    n += 83
+    await clock.sleep(1ms)
+    n += 84
+    await clock.sleep(1ms)
+    n += 85
+    await clock.sleep(1ms)
+    n += 86
+    await clock.sleep(1ms)
+    n += 87
+    await clock.sleep(1ms)
+    n += 88
+    await clock.sleep(1ms)
+    n += 89
+    await clock.sleep(1ms)
+    n += 90
+    await clock.sleep(1ms)
+    n += 91
+    await clock.sleep(1ms)
+    n += 92
+    await clock.sleep(1ms)
+    n += 93
+    await clock.sleep(1ms)
+    n += 94
+    await clock.sleep(1ms)
+    n += 95
+    await clock.sleep(1ms)
+    n += 96
+    await clock.sleep(1ms)
+    n += 97
+    await clock.sleep(1ms)
+    n += 98
+    await clock.sleep(1ms)
+    n += 99
+    await clock.sleep(1ms)
+    n += 100
+    await clock.sleep(1ms)
+    n += 101
+    await clock.sleep(1ms)
+    n += 102
+    await clock.sleep(1ms)
+    n += 103
+    await clock.sleep(1ms)
+    n += 104
+    await clock.sleep(1ms)
+    n += 105
+    await clock.sleep(1ms)
+    n += 106
+    await clock.sleep(1ms)
+    n += 107
+    await clock.sleep(1ms)
+    n += 108
+    await clock.sleep(1ms)
+    n += 109
+    await clock.sleep(1ms)
+    n += 110
+    await clock.sleep(1ms)
+    n += 111
+    await clock.sleep(1ms)
+    n += 112
+    await clock.sleep(1ms)
+    n += 113
+    await clock.sleep(1ms)
+    n += 114
+    await clock.sleep(1ms)
+    n += 115
+    await clock.sleep(1ms)
+    n += 116
+    await clock.sleep(1ms)
+    n += 117
+    await clock.sleep(1ms)
+    n += 118
+    await clock.sleep(1ms)
+    n += 119
+    await clock.sleep(1ms)
+    n += 120
+    await clock.sleep(1ms)
+    n += 121
+    await clock.sleep(1ms)
+    n += 122
+    await clock.sleep(1ms)
+    n += 123
+    await clock.sleep(1ms)
+    n += 124
+    await clock.sleep(1ms)
+    n += 125
+    await clock.sleep(1ms)
+    n += 126
+    await clock.sleep(1ms)
+    n += 127
+    await clock.sleep(1ms)
+    n += 128
+    await clock.sleep(1ms)
+    n += 129
+    await clock.sleep(1ms)
+    n += 130
+    await clock.sleep(1ms)
+    n += 131
+    await clock.sleep(1ms)
+    n += 132
+    await clock.sleep(1ms)
+    n += 133
+    await clock.sleep(1ms)
+    n += 134
+    await clock.sleep(1ms)
+    n += 135
+    await clock.sleep(1ms)
+    n += 136
+    await clock.sleep(1ms)
+    n += 137
+    await clock.sleep(1ms)
+    n += 138
+    await clock.sleep(1ms)
+    n += 139
+    await clock.sleep(1ms)
+    n += 140
+    await clock.sleep(1ms)
+    n += 141
+    await clock.sleep(1ms)
+    n += 142
+    await clock.sleep(1ms)
+    n += 143
+    await clock.sleep(1ms)
+    n += 144
+    await clock.sleep(1ms)
+    n += 145
+    await clock.sleep(1ms)
+    n += 146
+    await clock.sleep(1ms)
+    n += 147
+    await clock.sleep(1ms)
+    n += 148
+    await clock.sleep(1ms)
+    n += 149
+    await clock.sleep(1ms)
+    n += 150
+    await clock.sleep(1ms)
+    n += 151
+    await clock.sleep(1ms)
+    n += 152
+    await clock.sleep(1ms)
+    n += 153
+    await clock.sleep(1ms)
+    n += 154
+    await clock.sleep(1ms)
+    n += 155
+    await clock.sleep(1ms)
+    n += 156
+    await clock.sleep(1ms)
+    n += 157
+    await clock.sleep(1ms)
+    n += 158
+    await clock.sleep(1ms)
+    n += 159
+    await clock.sleep(1ms)
+    n += 160
+    await clock.sleep(1ms)
+    n += 161
+    await clock.sleep(1ms)
+    n += 162
+    await clock.sleep(1ms)
+    n += 163
+    await clock.sleep(1ms)
+    n += 164
+    await clock.sleep(1ms)
+    n += 165
+    await clock.sleep(1ms)
+    n += 166
+    await clock.sleep(1ms)
+    n += 167
+    await clock.sleep(1ms)
+    n += 168
+    await clock.sleep(1ms)
+    n += 169
+    await clock.sleep(1ms)
+    n += 170
+    await clock.sleep(1ms)
+    n += 171
+    await clock.sleep(1ms)
+    n += 172
+    await clock.sleep(1ms)
+    n += 173
+    await clock.sleep(1ms)
+    n += 174
+    await clock.sleep(1ms)
+    n += 175
+    await clock.sleep(1ms)
+    n += 176
+    await clock.sleep(1ms)
+    n += 177
+    await clock.sleep(1ms)
+    n += 178
+    await clock.sleep(1ms)
+    n += 179
+    await clock.sleep(1ms)
+    n += 180
+    await clock.sleep(1ms)
+    n += 181
+    await clock.sleep(1ms)
+    n += 182
+    await clock.sleep(1ms)
+    n += 183
+    await clock.sleep(1ms)
+    n += 184
+    await clock.sleep(1ms)
+    n += 185
+    await clock.sleep(1ms)
+    n += 186
+    await clock.sleep(1ms)
+    n += 187
+    await clock.sleep(1ms)
+    n += 188
+    await clock.sleep(1ms)
+    n += 189
+    await clock.sleep(1ms)
+    n += 190
+    await clock.sleep(1ms)
+    n += 191
+    await clock.sleep(1ms)
+    n += 192
+    await clock.sleep(1ms)
+    n += 193
+    await clock.sleep(1ms)
+    n += 194
+    await clock.sleep(1ms)
+    n += 195
+    await clock.sleep(1ms)
+    n += 196
+    await clock.sleep(1ms)
+    n += 197
+    await clock.sleep(1ms)
+    n += 198
+    await clock.sleep(1ms)
+    n += 199
+    await clock.sleep(1ms)
+    n += 200
+    await clock.sleep(1ms)
+    n += 201
+    await clock.sleep(1ms)
+    n += 202
+    await clock.sleep(1ms)
+    n += 203
+    await clock.sleep(1ms)
+    n += 204
+    await clock.sleep(1ms)
+    n += 205
+    await clock.sleep(1ms)
+    n += 206
+    await clock.sleep(1ms)
+    n += 207
+    await clock.sleep(1ms)
+    n += 208
+    await clock.sleep(1ms)
+    n += 209
+    await clock.sleep(1ms)
+    n += 210
+    await clock.sleep(1ms)
+    n += 211
+    await clock.sleep(1ms)
+    n += 212
+    await clock.sleep(1ms)
+    n += 213
+    await clock.sleep(1ms)
+    n += 214
+    await clock.sleep(1ms)
+    n += 215
+    await clock.sleep(1ms)
+    n += 216
+    await clock.sleep(1ms)
+    n += 217
+    await clock.sleep(1ms)
+    n += 218
+    await clock.sleep(1ms)
+    n += 219
+    await clock.sleep(1ms)
+    n += 220
+    await clock.sleep(1ms)
+    n += 221
+    await clock.sleep(1ms)
+    n += 222
+    await clock.sleep(1ms)
+    n += 223
+    await clock.sleep(1ms)
+    n += 224
+    await clock.sleep(1ms)
+    n += 225
+    await clock.sleep(1ms)
+    n += 226
+    await clock.sleep(1ms)
+    n += 227
+    await clock.sleep(1ms)
+    n += 228
+    await clock.sleep(1ms)
+    n += 229
+    await clock.sleep(1ms)
+    n += 230
+    await clock.sleep(1ms)
+    n += 231
+    await clock.sleep(1ms)
+    n += 232
+    await clock.sleep(1ms)
+    n += 233
+    await clock.sleep(1ms)
+    n += 234
+    await clock.sleep(1ms)
+    n += 235
+    await clock.sleep(1ms)
+    n += 236
+    await clock.sleep(1ms)
+    n += 237
+    await clock.sleep(1ms)
+    n += 238
+    await clock.sleep(1ms)
+    n += 239
+    await clock.sleep(1ms)
+    n += 240
+    await clock.sleep(1ms)
+    n += 241
+    await clock.sleep(1ms)
+    n += 242
+    await clock.sleep(1ms)
+    n += 243
+    await clock.sleep(1ms)
+    n += 244
+    await clock.sleep(1ms)
+    n += 245
+    await clock.sleep(1ms)
+    n += 246
+    await clock.sleep(1ms)
+    n += 247
+    await clock.sleep(1ms)
+    n += 248
+    await clock.sleep(1ms)
+    n += 249
+    await clock.sleep(1ms)
+    n += 250
+    await clock.sleep(1ms)
+    n += 251
+    await clock.sleep(1ms)
+    n += 252
+    await clock.sleep(1ms)
+    n += 253
+    await clock.sleep(1ms)
+    n += 254
+    await clock.sleep(1ms)
+    n += 255
+    await clock.sleep(1ms)
+    n += 256
+    await clock.sleep(1ms)
+    n += 257
+    await clock.sleep(1ms)
+    n += 258
+    await clock.sleep(1ms)
+    n += 259
+    await clock.sleep(1ms)
+    n += 260
+    await clock.sleep(1ms)
+    n += 261
+    await clock.sleep(1ms)
+    n += 262
+    await clock.sleep(1ms)
+    n += 263
+    await clock.sleep(1ms)
+    n += 264
+    await clock.sleep(1ms)
+    n += 265
+    await clock.sleep(1ms)
+    n += 266
+    await clock.sleep(1ms)
+    n += 267
+    await clock.sleep(1ms)
+    n += 268
+    await clock.sleep(1ms)
+    n += 269
+    await clock.sleep(1ms)
+    n += 270
+    await clock.sleep(1ms)
+    n += 271
+    await clock.sleep(1ms)
+    n += 272
+    await clock.sleep(1ms)
+    n += 273
+    await clock.sleep(1ms)
+    n += 274
+    await clock.sleep(1ms)
+    n += 275
+    await clock.sleep(1ms)
+    n += 276
+    await clock.sleep(1ms)
+    n += 277
+    await clock.sleep(1ms)
+    n += 278
+    await clock.sleep(1ms)
+    n += 279
+    await clock.sleep(1ms)
+    n += 280
+    await clock.sleep(1ms)
+    n += 281
+    await clock.sleep(1ms)
+    n += 282
+    await clock.sleep(1ms)
+    n += 283
+    await clock.sleep(1ms)
+    n += 284
+    await clock.sleep(1ms)
+    n += 285
+    await clock.sleep(1ms)
+    n += 286
+    await clock.sleep(1ms)
+    n += 287
+    await clock.sleep(1ms)
+    n += 288
+    await clock.sleep(1ms)
+    n += 289
+    await clock.sleep(1ms)
+    n += 290
+    await clock.sleep(1ms)
+    n += 291
+    await clock.sleep(1ms)
+    n += 292
+    await clock.sleep(1ms)
+    n += 293
+    await clock.sleep(1ms)
+    n += 294
+    await clock.sleep(1ms)
+    n += 295
+    await clock.sleep(1ms)
+    n += 296
+    await clock.sleep(1ms)
+    n += 297
+    await clock.sleep(1ms)
+    n += 298
+    await clock.sleep(1ms)
+    n += 299
+  }
+  Text("$n")
+}
+func f(n: int, b: bool, a: List<int>, o: int?) -> int {
+  return n
+}
+
+export component App {
+  state n = 1
+  state b = true
+  state a: List<int> = [1, 2]
+  state o: int? = 1
+  Column(on click => n += 1) { Part()
+    Text("${f(n, b, a, o)}") }
+}

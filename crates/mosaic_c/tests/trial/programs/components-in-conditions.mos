@@ -1,0 +1,12 @@
+component Around {
+  property children: View
+  Box { children }
+}
+
+export component App {
+  state n = 1
+  state b = true
+  state a: List<int> = [1, 2]
+  state o: int? = 1
+  Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Around { if b { Text("$n") } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } } }
+}
