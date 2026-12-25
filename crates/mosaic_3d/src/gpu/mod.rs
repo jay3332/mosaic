@@ -338,6 +338,11 @@ impl<'a> Group<'a> {
         }
     }
 
+    /// How many triangles one of its passes has.
+    fn triangles(&self) -> u64 {
+        u64::from(self.count) * self.first.mesh.triangles() as u64
+    }
+
     /// Whether something can be painted together with it.
     fn takes(&self, draw: &Draw, how: (Kind, Sides), with_textures: bool) -> bool {
         // All passes for one thing have to be done before something is in front of it.
@@ -579,6 +584,7 @@ impl GpuPainter {
             for how in g.passes(samples) {
                 self.call(device, g, how, &uniforms, &own, (copies.0, offset), area);
                 self.stats.calls += 1;
+                self.stats.triangles += g.triangles();
             }
         }
         device.end();
@@ -953,7 +959,7 @@ impl GpuPainter {
                     clip,
                 );
                 self.stats.shadow_calls += 1;
-                self.stats.triangles += u64::from(g.count) * g.first.mesh.triangles() as u64;
+                self.stats.triangles += g.triangles();
             }
         }
         device.end();
