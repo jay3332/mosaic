@@ -395,7 +395,8 @@ fn moments() {
     check(
         "moments.mos",
         include_str!("library/moments.mos"),
-        "gone\nsettled",
+        // The first two are what the first two tests end with.
+        "gone\ngone\ngone\nsettled",
     );
 }
 
