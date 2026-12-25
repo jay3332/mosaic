@@ -109,7 +109,7 @@ impl<'a> Checker<'a> {
         if let Some((path, def)) = self.in_library(name.name, module, wanted)
             && (is_called || text.starts_with(char::is_uppercase))
         {
-            if !self.reported.insert((module, name.name)) {
+            if !self.reports_import(module, name) {
                 return;
             }
             // Many programs have an `Item` of their own, and nobody calls something else `Markdown`.
