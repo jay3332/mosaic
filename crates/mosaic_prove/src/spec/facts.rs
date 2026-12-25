@@ -9,7 +9,7 @@ use super::nodes::Which;
 use crate::answer::Side;
 use crate::boxes::{Child, NodeId};
 use crate::exec::Machine;
-use crate::math::{is_false, is_true};
+use crate::math::{Range, is_false, is_true};
 use crate::scene::Foreign;
 use crate::value::Value;
 
@@ -146,7 +146,7 @@ impl Machine<'_> {
             .map(|(id, _)| id);
         let le = mosaic_ir::BinaryOp::Le;
         if let Some(px) = px
-            && let Some(holds) = self.judged_comparison(le, px, &a, &b)
+            && let Some(holds) = self.judged_comparison(le, px, &a, &b, false)
         {
             return holds;
         }
@@ -387,6 +387,36 @@ impl Machine<'_> {
         most
     }
 
+    /// Where a stretch of a view is painted: `scale` moves it away from the middle, or closer.
+    fn painted(&mut self, id: NodeId, sideways: bool, stretch: (Term, Term)) -> (Term, Term) {
+        let settings = self.scene.nodes[id.0 as usize].settings.clone();
+        let mut set = Vec::new();
+        let mut result = stretch.clone();
+        if let Some(own) = settings.get(PropId::Scale) {
+            let scale = self.num(&own.value);
+            let (from, to) = self.span(id, sideways);
+            let middle = (&from + &to) / 2;
+            let mut at = |edge: &Term| {
+                let away = self.g.cx.mul(&(edge - &middle), &scale);
+                self.g.cx.ite(&own.set, &middle + away, edge.clone())
+            };
+            result = (at(&stretch.0), at(&stretch.1));
+            // Another point stays where it is.
+            set.extend(settings.get(PropId::TransformOrigin).map(|own| own.set.clone()));
+        }
+        set.extend(settings.get(PropId::Rotate).map(|own| own.set.clone()));
+        let set = Formula::or(set);
+        if is_false(&set) {
+            return result;
+        }
+        let why = self.g.cx.note("where something turned is painted");
+        let mut either = |edge: Term| {
+            let any = self.g.cx.loose_real(why, Range::ANY);
+            self.g.cx.ite(&set, any, edge)
+        };
+        (either(result.0), either(result.1))
+    }
+
     /// It is painted: its box isn't empty, nothing around it hides or clips it completely, and it isn't transparent.
     fn is_visible(&mut self, id: NodeId) -> Formula {
         let mut all = Vec::new();
@@ -434,6 +464,8 @@ impl Machine<'_> {
                     all.push(!&clips | shows);
                 }
             }
+            (from_x, to_x) = self.painted(node, true, (from_x, to_x));
+            (from_y, to_y) = self.painted(node, false, (from_y, to_y));
             if kind == NodeKind::Layer {
                 // What is around a layer doesn't clip it.
                 break;

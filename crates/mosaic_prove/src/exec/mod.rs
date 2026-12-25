@@ -25,7 +25,7 @@ mod theme;
 mod unknown;
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -167,6 +167,8 @@ pub struct Limits {
     pub rounds: u32,
     /// Loops have at most this many rounds. That isn't true, so it is only good for finding examples, which are run afterwards.
     pub few_rounds: Option<u32>,
+    /// A size that depends on itself can be anything, instead of what follows from itself: see [`Scene::has_circle`](crate::scene::Scene::has_circle).
+    pub cuts_circles: bool,
     /// Steps of the solver for one question: about a statement, and about whether a round of a loop keeps something.
     pub solver: [u64; 2],
 }
@@ -179,6 +181,7 @@ impl Default for Limits {
             recursion: 4,
             rounds: 32,
             few_rounds: None,
+            cuts_circles: false,
             solver: [2_000_000, 5_000],
         }
     }
@@ -221,6 +224,12 @@ pub struct Machine<'p> {
     pub(crate) stacks: Rc<Stacks>,
     /// Tokens that are constant in a theme.
     pub(crate) worked_out: Rc<WorkedOut>,
+    /// Sizes that the program computes, and so rounds.
+    computed: HashSet<Term>,
+    /// What [`Machine::order`] has said.
+    orders: HashMap<(Term, Term), (Formula, Formula)>,
+    /// The component that is looked at.
+    pub(crate) shown: Option<mosaic_ir::CompId>,
     /// Constraints on everything, and the boxes.
     pub g: Geometry,
     /// Strings.
@@ -307,6 +316,9 @@ impl<'p> Machine<'p> {
             program,
             stacks: Rc::new(Stacks::of(program)),
             worked_out: Rc::default(),
+            computed: HashSet::new(),
+            orders: HashMap::new(),
+            shown: None,
             g,
             texts: Texts::default(),
             scene: Scene::default(),

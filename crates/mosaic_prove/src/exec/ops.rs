@@ -6,7 +6,7 @@ use mosaic_solver::{Formula, Rational, Term};
 use super::Machine;
 use super::expr::whole;
 use super::unknown::int_range;
-use crate::math::{Range, is_false};
+use crate::math::{Range, is_false, is_true};
 use crate::text::{Shown, Text};
 use crate::value::{List, Value};
 
@@ -19,7 +19,8 @@ pub(super) enum Kind {
     Single,
     /// `float`
     Double,
-    /// A dimension. Lengths and times are computed with 64 bits, but what they decide has a tolerance far above that, so they are exact here.
+    /// A dimension. Lengths and times are computed with 64 bits. Where they aren't constant, terms for them are exact, and where the program
+    /// compares what it has computed, either answer is possible if both are almost the same: see [`Machine::order`].
     Exact,
 }
 
@@ -103,8 +104,8 @@ impl Machine<'_> {
     ) -> Value {
         use BinaryOp::*;
         match op {
-            Eq => return Value::Bool(self.equal(a, b)),
-            Ne => return Value::Bool(!self.equal(a, b)),
+            Eq => return Value::Bool(self.equal_as(ty, a, b)),
+            Ne => return Value::Bool(!self.equal_as(ty, a, b)),
             Lt | Le | Gt | Ge => return Value::Bool(self.compare(op, a, b)),
             Add if matches!(self.base(ty), Ty::Str | Ty::List(_)) => return self.append(a, b),
             _ => {}
@@ -170,9 +171,9 @@ impl Machine<'_> {
 
     /// The digits say how the result is rounded.
     fn float_op(&mut self, op: BinaryOp, x: &Term, y: &Term, digits: Option<u32>) -> Term {
-        if let (Some(a), Some(b), Some(digits)) = (x.as_constant(), y.as_constant(), digits) {
+        if let (Some(a), Some(b)) = (x.as_constant(), y.as_constant()) {
             let mut result = c::float_op(op, a.to_f64(), b.to_f64());
-            if digits == 23 {
+            if digits == Some(23) {
                 result = f64::from(result as f32);
             }
             return match Rational::from_f64(result) {
@@ -199,7 +200,13 @@ impl Machine<'_> {
         let products = !matches!(op, BinaryOp::Add | BinaryOp::Sub);
         self.outside_unless_finite(&exact, digits);
         match digits {
-            None => exact,
+            None => {
+                let is_whole = |t: &Term| self.g.cx.is_whole(t);
+                if !(is_whole(x) && is_whole(y) && is_whole(&exact)) {
+                    self.computed.insert(exact.clone());
+                }
+                exact
+            }
             Some(digits) => self.g.cx.rounded_to(exact, products, digits),
         }
     }
@@ -421,12 +428,50 @@ impl Machine<'_> {
             return self.g.cx.loose_truth(why);
         }
         let (a, b) = (self.num(&a), self.num(&b));
+        if let Some((is_less, is_equal)) = self.order(&a, &b) {
+            return match op {
+                BinaryOp::Lt => is_less,
+                BinaryOp::Le => is_less | is_equal,
+                BinaryOp::Gt => !(is_less | is_equal),
+                _ => !is_less,
+            };
+        }
         match op {
             BinaryOp::Lt => self.g.cx.lt(&a, &b),
             BinaryOp::Le => self.g.cx.le(&a, &b),
             BinaryOp::Gt => self.g.cx.lt(&b, &a),
             _ => self.g.cx.le(&b, &a),
         }
+    }
+
+    /// Whether a size is less than another one, and whether it is the same, if the program has rounded one of them and they may be almost the
+    /// same: then either is possible.
+    pub(super) fn order(&mut self, a: &Term, b: &Term) -> Option<(Formula, Formula)> {
+        if !self.computed.contains(a) && !self.computed.contains(b) {
+            return None;
+        }
+        // Far more than rounding makes of the largest sizes that there are, and far less than anybody sees.
+        let slack = Term::from(Rational::new(1, 1 << 24));
+        let is_less = self.g.cx.lt(&(a + &slack), b);
+        let is_more = self.g.cx.lt(&(b + &slack), a);
+        if is_true(&is_less) || is_true(&is_more) {
+            return Some((is_less, Formula::FALSE));
+        }
+        // The same question has the same answer.
+        if let Some(known) = self.orders.get(&(a.clone(), b.clone())) {
+            return Some(known.clone());
+        }
+        let why = self.g.cx.note("which of two computed sizes is larger if they are almost the same");
+        let [less, equal] = [(), ()].map(|()| self.g.cx.loose_truth(why));
+        self.g.cx.fact(is_less.clone().implies(less.clone()));
+        self.g.cx.fact(less.clone().implies(!&is_more));
+        self.g.cx.fact(equal.clone().implies(!&less & !is_less & !is_more));
+        let more = !(less.clone() | &equal);
+        let turned = (more, equal.clone());
+        self.orders.insert((b.clone(), a.clone()), turned);
+        let known = (less, equal);
+        self.orders.insert((a.clone(), b.clone()), known.clone());
+        Some(known)
     }
 
     /// Strings or lists, one after the other.

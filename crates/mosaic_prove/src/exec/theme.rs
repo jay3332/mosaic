@@ -1,13 +1,14 @@
 //! Which theme code uses: that of the window, or that of a part of the interface, from an argument `theme`.
 
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
 use mosaic_base::Idx;
 use mosaic_ir::opt::evaluate::{Evaluator, MOST_WORK, TokenValues};
 use mosaic_ir::stacks::{PileId, Stacks};
-use mosaic_ir::{Program, ThemeId, TokenId};
+use mosaic_ir::visit::read::{self, Visitor};
+use mosaic_ir::{CompId, CompUse, Const, Expr, ExprKind, Program, ThemeId, TokenId, Ty};
 use mosaic_solver::{Formula, Rational};
 
 use super::expr::constant;
@@ -25,11 +26,37 @@ pub struct PartTheme {
     tokens: RefCell<HashMap<TokenId, Value>>,
 }
 
-/// What tokens are in each theme, for all questions about a program.
+/// What is found out once, for all questions about a program.
 #[derive(Default)]
-pub(crate) struct WorkedOut(RefCell<HashMap<PileId, TokenValues>>);
+pub(crate) struct WorkedOut {
+    /// What tokens are in each theme.
+    tokens: RefCell<HashMap<PileId, TokenValues>>,
+    named: OnceCell<Named>,
+}
+
+/// What code of the program names.
+struct Named {
+    /// The themes, for some `theme:`.
+    themes: BTreeSet<u32>,
+    /// The components that others use.
+    comps: BTreeSet<u32>,
+}
 
 impl WorkedOut {
+    /// The themes that a component may be in besides those of the window: any that a `theme:` in the program can name. A component that only
+    /// a window shows has none around it.
+    pub(super) fn themes_around(&self, program: &Program, comp: Option<CompId>) -> Vec<ThemeId> {
+        let named = self.named.get_or_init(|| Named::in_program(program));
+        let windows = program.app.iter().flat_map(|app| &app.windows);
+        let mut windows = windows.map(|window| window.comp);
+        if comp.is_none_or(|comp| {
+            windows.any(|shown| shown == comp) && !named.comps.contains(&(comp.index() as u32))
+        }) {
+            return Vec::new();
+        }
+        named.themes.iter().map(|id| ThemeId(*id)).collect()
+    }
+
     fn token(
         &self,
         program: &Program,
@@ -37,11 +64,40 @@ impl WorkedOut {
         pile: PileId,
         id: TokenId,
     ) -> Option<Value> {
-        let mut known = self.0.borrow_mut();
+        let mut known = self.tokens.borrow_mut();
         let table = known.entry(pile).or_insert_with(|| {
             stacks.table(program, &mut Evaluator::new(program, MOST_WORK), pile)
         });
         constant(&table.constant(id)?)
+    }
+}
+
+impl Named {
+    fn in_program(program: &Program) -> Self {
+        struct Finder<'p>(&'p Program, Named);
+        impl Visitor for Finder<'_> {
+            fn expr(&mut self, expr: &Expr) {
+                if let ExprKind::Const(Const::Int(id)) = &expr.kind
+                    && let Ty::Opaque(ty) = self.0.types.get(expr.ty)
+                    && self.0.opaques[*ty].name == "Theme"
+                {
+                    self.1.themes.extend(u32::try_from(*id));
+                }
+                read::walk_expr(self, expr);
+            }
+
+            fn comp_use(&mut self, usage: &CompUse) {
+                self.1.comps.insert(usage.comp.index() as u32);
+                read::walk_comp_use(self, usage);
+            }
+        }
+        let named = Self {
+            themes: BTreeSet::new(),
+            comps: BTreeSet::new(),
+        };
+        let mut finder = Finder(program, named);
+        read::walk_program(&mut finder, program);
+        finder.1
     }
 }
 

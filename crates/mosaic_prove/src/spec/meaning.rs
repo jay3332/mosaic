@@ -241,6 +241,95 @@ impl Machine<'_> {
 
     /// Whether the keyboard can get to it.
     pub(super) fn is_reachable(&mut self, id: NodeId) -> Formula {
+        let is_stop = self.is_stop(id);
+        if is_false(&is_stop) {
+            return is_stop;
+        }
+        is_stop & self.is_reachable_in_group(id)
+    }
+
+    /// The innermost `focus_group` around a view, which can be the view itself.
+    fn group_of(&self, id: NodeId) -> Option<NodeId> {
+        let mut at = Some(id);
+        while let Some(node) = at {
+            if self.seen(node).settings.get(PropId::FocusGroup).is_some() {
+                return Some(node);
+            }
+            at = self.g.node(node).parent;
+        }
+        None
+    }
+
+    /// Whether keys get from the first item of a `focus_group` to a view, if it is in one: Tab only goes to the first one, and in a text field
+    /// some arrow keys move the cursor instead.
+    fn is_reachable_in_group(&mut self, id: NodeId) -> Formula {
+        let Some(group) = self.group_of(id) else {
+            return Formula::TRUE;
+        };
+        let nodes = (0..self.g.nodes.len() as u32).map(NodeId);
+        let fields: Vec<_> = nodes
+            .clone()
+            .filter(|n| self.g.node(*n).kind == NodeKind::TextInput)
+            .filter(|n| self.group_of(*n) == Some(group))
+            .collect();
+        if fields.is_empty() {
+            return Formula::TRUE;
+        }
+        let settings = self.seen(group).settings.clone();
+        let own = settings.get(PropId::FocusGroup).expect("it is a group");
+        let kind = self.settle(&own.value);
+        // `.horizontal` has only the keys that a field takes itself.
+        let is_vertical = !self.case_of(&kind, 1).0;
+        let mut stuck = Vec::new();
+        for field in &fields {
+            let settings = self.seen(*field).settings.clone();
+            let has_lines = self.flag(&settings, PropId::Multiline);
+            stuck.push((*field, self.g.there(*field) & (!&is_vertical | has_lines)));
+        }
+        if stuck.iter().all(|(_, when)| is_false(when)) {
+            return Formula::TRUE;
+        }
+        // Tab goes to the one that is chosen, if there is one.
+        let items: Vec<_> = nodes
+            .filter(|n| self.group_of(*n) == Some(group))
+            .collect();
+        let mut is_chosen = false;
+        for item in &items {
+            let settings = self.seen(*item).settings.clone();
+            let is_selected = self.flag(&settings, PropId::Selected);
+            let checked = settings.get(PropId::Checked);
+            is_chosen |= !is_false(&is_selected) || checked.is_some_and(|own| !is_false(&own.set));
+        }
+        if is_chosen {
+            let why = self.g.cx.note("which item of a focus group Tab goes to");
+            return !&own.set | self.g.cx.loose_truth(why);
+        }
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        let mut first_is_stuck = Formula::FALSE;
+        let mut is_first = Formula::TRUE;
+        for item in items {
+            let is_it = self.is_stop(item) & self.g.there(item);
+            if is_false(&is_it) {
+                continue;
+            }
+            let is_stuck = stuck.iter().find(|(field, _)| *field == item);
+            let is_stuck = is_stuck.map_or(Formula::FALSE, |(_, when)| when.clone() & &is_it);
+            first_is_stuck = first_is_stuck | (is_first.clone() & &is_stuck);
+            if item < id {
+                before.push(is_stuck);
+                is_first = is_first & !&is_it;
+            } else if item > id {
+                after.push(is_stuck);
+            }
+        }
+        let forward = !Formula::or(before);
+        let backward = !first_is_stuck & !Formula::or(after);
+        !&own.set | is_first | forward | backward
+    }
+
+    /// Whether the focus can be on it, and Tab stops there if it is in no group.
+    fn is_stop(&mut self, id: NodeId) -> Formula {
         let seen = self.seen(id);
         if seen.foreign != Foreign::No {
             self.outside_if(Formula::TRUE, "the focus in a view from outside");

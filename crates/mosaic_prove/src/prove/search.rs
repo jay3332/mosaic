@@ -8,7 +8,7 @@ use mosaic_ir::{CellKind, Code, CompId, ExprKind};
 use mosaic_solver::{Formula, Minimum, Model, Outcome, Rational, Term};
 
 use super::example::Round;
-use super::{Asked, Assumed, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_refute};
+use super::{Asked, Assumed, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_prove, slack_to_refute};
 use crate::answer::{Reason, Refutation, Verdict, Why};
 use crate::boxes::{Content, Lines, NodeId};
 use crate::exec::{IssueKind, Limits};
@@ -97,6 +97,36 @@ impl<'p> Prover<'p> {
             }
         }
         Verdict::Unknown(reasons)
+    }
+
+    /// Why a statement isn't proved after all for a component with sizes that depend on each other in a circle. Where no sizes fit, the facts
+    /// about them contradict each other, so that everything follows. `None` if there is a proof without them, or if no input was found for
+    /// which the layout never comes to rest.
+    pub(super) fn wrong_in_circles(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        at_once: usize,
+    ) -> Option<Verdict> {
+        let limits = Limits {
+            cuts_circles: true,
+            ..Limits::default()
+        };
+        let mut case = self.case_within(comp, givens, at_once, limits);
+        let asked = case.ask(statement, &slack_to_prove());
+        if self.prove(&mut case, &asked).is_ok() {
+            return None;
+        }
+        let mut tried = Tried::default();
+        if let Some(found) = self.refute_in(comp, givens, statement, &mut case, &mut tried) {
+            return Some(found);
+        }
+        let reason = Reason {
+            span: statement.expr.span,
+            why: Why::NotReplayed(tried.problem?),
+        };
+        Some(Verdict::Unknown(vec![reason]))
     }
 
     fn refute_in(
