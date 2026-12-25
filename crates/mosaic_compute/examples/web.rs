@@ -89,6 +89,7 @@ mod page {
             the_most_arguments
             jobs_in_turns
             a_real_card_is_lost
+            several_at_the_same_time
             loops_may_be_long
             where_kernels_run
         }

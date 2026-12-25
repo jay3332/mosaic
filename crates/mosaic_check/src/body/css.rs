@@ -11,12 +11,14 @@ const GRADIENT: &str =
 const PICTURE: &str = "a picture is a view of its own, and the first view in a `Box` is behind the others: `Box { Image(…)  Text(…) }`";
 const HSL: &str = "`oklch(lightness, chroma, hue)` makes colors by how light they look, how strong they are, and an angle for the hue";
 const CALC: &str = "lengths are calculated like numbers, as in `self.width - 10px`, and `.fill` takes the space that is left";
+const VARIABLES: &str =
+    "the variables of a page are the tokens of a theme here, such as `color.accent` and `space.md`";
 const REM: &str = "lengths are in `px`, and `1rem` of a web page is `16px`; text sizes come from the tokens in `font`";
 const WINDOW: &str = "`window.width` and `window.height` are the size of the window, and `.fill` takes the space that is left";
 
 /// What a value of CSS is in Mosaic.
 #[derive(Debug, Default, PartialEq)]
-struct Css {
+pub(super) struct Css {
     /// What to write, and how sure that is.
     write: Option<(FixStatus, String)>,
     note: Option<&'static str>,
@@ -36,6 +38,25 @@ impl Css {
             note: Some(note),
         })
     }
+
+    /// Adds it to the message about the text at `span`, which is `written`.
+    pub(super) fn say(self, mut diagnostic: Diagnostic, written: &str, span: Span) -> Diagnostic {
+        diagnostic.notes.extend(self.note.map(str::to_owned));
+        let Some((status, new)) = self.write else {
+            return diagnostic;
+        };
+        let title = match in_quotes(written) == Some(&new) {
+            true => "write it without quotes".to_owned(),
+            false => format!("write `{new}`"),
+        };
+        diagnostic.fix(status, title, span, new)
+    }
+}
+
+/// What stands in a text that is only written, without the quotes.
+fn in_quotes(text: &str) -> Option<&str> {
+    let inner = text.strip_prefix('"')?.strip_suffix('"')?;
+    (!inner.contains(['\\', '$', '"', '\n'])).then_some(inner)
 }
 
 /// `12` and `1.5`.
@@ -164,7 +185,10 @@ fn read(text: &str, target: &str) -> Option<Css> {
             css.note = is_relative.then_some(REM);
             Some(css)
         }
-        "Ratio" => Css::write(Likely, share(text)?),
+        "Ratio" => {
+            let status = if text.ends_with('%') { Certain } else { Likely };
+            Css::write(status, share(text)?)
+        }
         "Font" => font(text),
         _ => None,
     }
@@ -210,20 +234,9 @@ fn font(text: &str) -> Option<Css> {
 }
 
 impl Body<'_, '_> {
-    /// Says what a value of CSS in quotes is here, or gives the message back.
-    pub(super) fn with_css(
-        &mut self,
-        diagnostic: Diagnostic,
-        target: TyId,
-        span: Span,
-    ) -> Result<Diagnostic, Diagnostic> {
-        let written = self.c.text(span).strip_prefix('"');
-        let Some(text) = written.and_then(|text| text.strip_suffix('"')) else {
-            return Err(diagnostic);
-        };
-        if text.contains(['\\', '$', '"', '\n']) {
-            return Err(diagnostic);
-        }
+    /// What the value of CSS that stands in quotes at `span` is here.
+    pub(super) fn css_at(&mut self, target: TyId, span: Span) -> Option<Css> {
+        let text = in_quotes(self.c.text(span))?;
         let name = self.show(target);
         // `var(--accent)` and `var(--color-accent)`
         let variable = text
@@ -235,13 +248,11 @@ impl Body<'_, '_> {
                 .iter()
                 .find_map(|group| word.strip_prefix(group));
             return match self.token_for(target, last.unwrap_or(&word)) {
-                Some((token, _)) => {
-                    Ok(diagnostic.fix(Likely, format!("use `{token}`"), span, token))
-                }
-                None => Ok(diagnostic.note("the variables of a page are the tokens of a theme here, such as `color.accent` and `space.md`")),
+                Some((token, _)) => Css::write(Likely, token),
+                None => Css::note(VARIABLES),
             };
         }
-        let css = match name.as_str() {
+        match name.as_str() {
             "Border" => self.border_of_css(text),
             "Corners" if matches!(text, "50%" | "100%") => {
                 let full = self.token_for(target, "full");
@@ -255,22 +266,7 @@ impl Body<'_, '_> {
             }
             "Font" if self.theme.is_some() => None,
             name => read(text, name),
-        };
-        let Some(css) = css else {
-            return Err(diagnostic);
-        };
-        let mut diagnostic = diagnostic;
-        diagnostic.notes.extend(css.note.map(str::to_owned));
-        Ok(match css.write {
-            Some((status, new)) => {
-                let title = match new == text {
-                    true => "write it without quotes".to_owned(),
-                    false => format!("write `{new}`"),
-                };
-                diagnostic.fix(status, title, span, new)
-            }
-            None => diagnostic,
-        })
+        }
     }
 
     /// `1px solid red`

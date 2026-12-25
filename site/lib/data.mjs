@@ -396,7 +396,7 @@ function first({ root, command, highlight }) {
     promise: color(invite.slice(promised, -1).map(line => line.replace(/^ {2}/, ''))),
     answer: answer.split('\n\n')[0].split('\n').flatMap(line => [...message(line), { text: '\n' }]).slice(0, -1),
     dashboard: readFileSync(join(root, 'examples/dashboard.mos'), 'utf8').trimEnd().split('\n').length,
-    orchard: color(/^theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].split('\n')),
+    orchard: color(/^(?:export )?theme Orchard \{\n[^]*?^\}$/m.exec(themed)[0].replace('export ', '').split('\n')),
     looks: looks(join(root, 'site/files'), { name: 'base', looks: /^\/\/! themes (.*)$/m.exec(themed)[1].split(' ') }),
   };
 }

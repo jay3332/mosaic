@@ -262,31 +262,91 @@ fn dashes_belong_to_their_side() {
     assert!((8..24).contains(&gaps), "{gaps}");
 }
 
-/// A border that is moved by whole pixels, for example in a list that scrolls, keeps its dashes. Some of them end exactly between two pixels.
+/// A border that is moved by whole pixels, for example in a list that scrolls, keeps its dashes. Some of them end exactly between two pixels,
+/// also in long borders and in views with a `scale`.
 #[test]
 fn dashes_move_with_their_border() {
     let mut r = Renderer::new();
-    let mut top = |x: u16, style, width: u16, length: u16| {
-        let mut pixmap = Pixmap::new(480, 1);
+    let mut top = |x: u16, scale: f32, style, width: u16, length: u16| {
+        let [x, width, length] = [x, width, length].map(f32::from);
+        // Larger ones need some at their sides.
+        let room = match scale == 1.0 {
+            true => 1.0,
+            false => (length * 0.1).ceil() + 1.0,
+        };
+        let mut pixmap = Pixmap::new((length + 2.0 * room) as u32 + 64, 4);
         let area = pixmap.bounds();
-        let shape = RRect::from(Rect::new(x.into(), 0.0, length.into(), 24.0));
-        let widths = [width.into(); 4];
+        let shape = RRect::from(Rect::new(room + x, 2.0, length, 24.0));
         let mut canvas = r.paint(&mut pixmap, area);
+        canvas.transform(&Affine::scale(scale, scale).around(shape.rect.center()));
+        let widths = [width; 4];
         canvas.border(&shape, &Border { widths, style }, &Color::BLACK.into());
         drop(canvas);
-        pixmap.pixels()[usize::from(x)..usize::from(x + length)].to_vec()
+        let across = pixmap.width() as usize;
+        let rows = pixmap.pixels().chunks_exact(across);
+        let moved = rows.flat_map(|row| &row[x as usize..across - 64 + x as usize]);
+        moved.map(|c| c.to_le_bytes()[3]).collect::<Vec<u8>>()
     };
+    // Its own ends can be between two pixels, where the smallest difference may be another shade.
+    let is_same = |a: &[u8], b: &[u8]| a.iter().zip(b).all(|(a, b)| a.abs_diff(*b) <= 4);
     let mut wrong = Vec::new();
-    for style in [LineStyle::Dashed, LineStyle::Dotted] {
-        for width in 1..=4 {
-            for length in 10..400 {
-                let right = top(0, style, width, length);
-                let others = [1, 10, 37, 64].map(|x| top(x, style, width, length));
-                if others.iter().any(|is| *is != right) {
-                    wrong.push((style, width, length));
+    for (scale, lengths) in [
+        (1.0, 10..400),
+        (1.0, 2_190..2_210),
+        (0.9, 20..120),
+        (1.1, 20..120),
+        (1.2, 20..120),
+    ] {
+        for style in [LineStyle::Dashed, LineStyle::Dotted] {
+            for width in 1..=4 {
+                for length in lengths.clone() {
+                    let right = top(0, scale, style, width, length);
+                    let mut others = [1, 10, 37, 64]
+                        .map(|x| top(x, scale, style, width, length))
+                        .into_iter();
+                    if others.any(|is| !is_same(&is, &right)) {
+                        wrong.push((scale, style, width, length));
+                    }
                 }
             }
         }
     }
     assert!(wrong.is_empty(), "{} change: {wrong:?}", wrong.len());
+}
+
+/// However far down they are, dots of a side go up to its end: the ends of the line that they are on are rounded there.
+#[test]
+fn no_dot_is_lost_far_away() {
+    let mut r = Renderer::new();
+    // The ink of one border in each row of pixels, with this much above it.
+    let mut rows = |above: u16, width: u16, height: u16| {
+        let [top, width, high] = [above, width, height].map(f32::from);
+        let mut pixmap = Pixmap::new(64, u32::from(above) + u32::from(height));
+        let area = pixmap.bounds();
+        let shape = RRect::from(Rect::new(0.0, top, 64.0, high));
+        let border = Border {
+            widths: [width; 4],
+            style: LineStyle::Dotted,
+        };
+        let mut canvas = r.paint(&mut pixmap, area);
+        canvas.border(&shape, &border, &Color::BLACK.into());
+        drop(canvas);
+        let rows = pixmap.pixels().chunks_exact(64).skip(usize::from(above));
+        let ink = |row: &[u32]| -> u32 { row.iter().map(|c| u32::from(c.to_le_bytes()[3])).sum() };
+        rows.map(ink).collect::<Vec<u32>>()
+    };
+    let mut lost = Vec::new();
+    for width in 4..=8 {
+        for height in 20..90 {
+            let near = rows(0, width, height);
+            for above in [1_043, 4_099, 16_387] {
+                // A dot is about 200 of 255 in each of its rows, and moved by rounding only a little.
+                let far = rows(above, width, height);
+                if near.iter().zip(&far).any(|(a, b)| a.abs_diff(*b) > 255) {
+                    lost.push((width, height, above));
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(), "{} lose dots: {lost:?}", lost.len());
 }

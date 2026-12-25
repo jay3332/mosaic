@@ -2,14 +2,18 @@
 #![cfg(target_os = "macos")]
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::ffi::{CString, c_char, c_int, c_uint, c_void};
 use std::ptr::{null, null_mut};
 
 use common::entries::{GLSL_VERTEX, TEXTURE_WIDTH, from_pixels, glsl, results};
 use common::pictures::{HEIGHT, Picture, Texture, WIDTH, pictures};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge};
+use common::rounds::random_loops;
+use common::{Case, Judge, translated};
 use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 
@@ -267,12 +271,12 @@ const VERSION: &str = "#version 330 core\n";
 
 fn compare(program: &Program, cases: &[Case]) {
     let Some(context) = Context::new() else {
-        println!("there is no OpenGL");
+        left_out("there is no OpenGL");
         return;
     };
     let mut judge = Judge::new("OpenGL", false);
     for case in cases {
-        let module = translate(program, &[case.func], Language::Glsl).expect("it could be");
+        let module = translated(program, std::slice::from_ref(case), Language::Glsl);
         let words = run(&context, &module, case);
         judge.compare(case, &module, 0, &words);
     }
@@ -290,6 +294,15 @@ fn random_functions_do_the_same() {
     for seed in seeds() {
         println!("seed {seed}");
         let (program, cases) = random_cases(seed, 60, false);
+        compare(&program, &cases);
+    }
+}
+
+#[test]
+fn loops_stop_after_so_many_rounds() {
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = random_loops(seed, 60);
         compare(&program, &cases);
     }
 }
@@ -334,7 +347,7 @@ const PIXEL: &str = "vec2 pixel(){return vec2(gl_FragCoord.x,target.z<0.?target.
 #[test]
 fn functions_paint_rectangles() {
     let Some(context) = Context::new() else {
-        println!("there is no OpenGL");
+        left_out("there is no OpenGL");
         return;
     };
     for picture in pictures() {

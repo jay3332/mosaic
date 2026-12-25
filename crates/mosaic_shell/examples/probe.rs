@@ -35,6 +35,7 @@ use mosaic_shell::gpu::{
     mosaic_paint::{self, Pixmap},
 };
 use mosaic_shell::*;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
 const TILE: u32 = 16;
@@ -63,6 +64,8 @@ struct Probe {
     start: f64,
     end: Option<f64>,
     text: String,
+    /// The part of `text` that is composed again.
+    composed: Option<Range<usize>>,
     input: bool,
     save: bool,
     /// Lines of standard input that nobody has acted on yet.
@@ -577,8 +580,12 @@ impl App for Probe {
                 log!("text {:?}", self.text);
                 self.field(cx, id);
             }
+            Event::Ime(Ime::Preedit { text, replace, .. }) => {
+                self.composed = replace.filter(|_| !text.is_empty());
+            }
             Event::Ime(Ime::Commit { text, replace }) => {
-                let range = replace.unwrap_or(self.text.len()..self.text.len());
+                let end = self.text.len();
+                let range = replace.or(self.composed.take()).unwrap_or(end..end);
                 self.text.replace_range(range, &text);
                 log!("text {:?}", self.text);
                 self.field(cx, id);
