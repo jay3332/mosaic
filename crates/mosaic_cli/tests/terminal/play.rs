@@ -67,11 +67,21 @@ impl Play {
         size: (u16, u16),
         files: &[(&str, &str)],
     ) -> Self {
-        let data = Folder::new(files);
         let program = program.to_str().expect("the path is text");
+        Self::with_words(&["run", program, "--target", "terminal"], kind, size, files)
+    }
+
+    /// The same with all words of the command.
+    pub fn with_words(
+        words: &[&str],
+        kind: Kind,
+        size: (u16, u16),
+        files: &[(&str, &str)],
+    ) -> Self {
+        let data = Folder::new(files);
         // Another one is good for looking at things while this one is changed.
         let mosaic = std::env::var("MOSAIC").unwrap_or(MOSAIC.to_owned());
-        let session = Session::start_with(&mosaic, &["run", program], size, true, |command| {
+        let session = Session::start_with(&mosaic, words, size, true, |command| {
             let colors = if kind.bits == 24 { "truecolor" } else { "" };
             command.env("COLORTERM", colors);
             command.env("MOSAIC_DATA", data.path()).env("TZ", "UTC");

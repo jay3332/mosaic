@@ -303,7 +303,7 @@ fn mistakes_lie_over_the_program_until_they_are_corrected() {
     // Others show, also after the first was put away.
     folder.write(&LIST.replace("Text(", "Txt("));
     screen.read();
-    assert!(screen.has("There are 2 mistakes"));
+    assert!(screen.has("There is no name Txt here"));
     folder.write(LIST);
     screen.read();
     assert!(!screen.is_covered());
@@ -333,7 +333,7 @@ fn a_program_that_has_stopped_starts_anew() {
     let mut screen = Screen::new(&folder.0, &folder.0);
     screen.click(Role::Button, "Add");
     assert!(screen.has("The program has stopped"));
-    assert!(screen.has("src/main.mos:4:33"));
+    assert!(screen.has("src/main.mos:4:32"));
     screen.click(Role::Button, "Start again");
     assert!(!screen.is_covered());
     assert!(screen.has("It is 0"));

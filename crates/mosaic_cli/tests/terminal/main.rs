@@ -10,6 +10,7 @@ mod emulator;
 #[path = "../../../mosaic_tui/tests/terminal/picture.rs"]
 mod picture;
 mod play;
+mod runs;
 #[path = "../../../mosaic_tui/tests/terminal/session.rs"]
 mod session;
 mod stage;

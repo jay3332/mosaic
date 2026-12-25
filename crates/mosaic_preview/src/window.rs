@@ -3,6 +3,8 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 
 use mosaic_interp::platform::{Answer, OperationId, Request};
@@ -23,7 +25,7 @@ use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
 use crate::world::{self, Place};
-use crate::{Show, fonts, keys, tell};
+use crate::{Show, fonts, interrupt, keys, tell};
 
 /// What the answer of the system is for.
 enum Waiting {
@@ -47,8 +49,8 @@ pub fn is_possible() -> bool {
             .any(is_set)
 }
 
-/// Shows a program in a window until somebody closes it.
-pub fn run(show: Show, source: Source) -> Result<Exit, Failure> {
+/// Shows a program in a window until somebody closes it. The outer failure is that of the display.
+pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure> {
     let options = Options {
         id: "dev.mosaic.Run".to_owned(),
         name: show.what.clone(),
@@ -67,13 +69,14 @@ pub fn run(show: Show, source: Source) -> Result<Exit, Failure> {
         waiting: Vec::new(),
         renderer: Renderer::new(),
         is_first: true,
+        is_over: Arc::default(),
         failure: failure.clone(),
     };
     mosaic_shell::run(options, window).map_err(|why| {
         Failure::tool(format!("the window can't be shown: {why}"))
             .hint("With `--target terminal`, the program runs in this terminal.")
     })?;
-    failure.take().map_or(Ok(Exit::Fine), Err)
+    Ok(failure.take().map_or(Ok(Exit::Fine), Err))
 }
 
 /// Shows a program, and each one that comes afterwards in its place.
@@ -89,6 +92,8 @@ struct Window {
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
+    /// Somebody has pressed Ctrl+C in the terminal.
+    is_over: Arc<AtomicBool>,
     /// Why there never was a window.
     failure: Rc<RefCell<Option<Failure>>>,
 }
@@ -345,6 +350,8 @@ impl App for Window {
     fn start(&mut self, cx: &mut Shell) {
         let waker = cx.waker();
         let _ = self.bell.set(Box::new(move || waker.wake()));
+        let waker = cx.waker();
+        self.is_over = interrupt::listen(move || waker.wake());
         // Something may have come before there was a bell.
         self.read_news(cx);
     }
@@ -379,6 +386,9 @@ impl App for Window {
 
     /// A time has come, a thread is ready, or there is another program.
     fn wake(&mut self, cx: &mut Shell) {
+        if self.is_over.load(Ordering::Acquire) {
+            return self.close(cx);
+        }
         self.read_news(cx);
         if let (Some(window), Some(shown)) = (self.window, &mut self.shown) {
             shown.pass(cx.now());

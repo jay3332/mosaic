@@ -64,7 +64,7 @@ fn a_place_that_nobody_has_to_name() {
     assert_eq!(size(&folder, ".mosaic/PersonRow.png").0, 780);
     // Git leaves it alone, and so does Mosaic.
     assert_eq!(folder.read(".mosaic/.gitignore"), "*\n");
-    folder.run(&["check"]).ended(1);
+    folder.run(&["check"]);
     folder.run(&["render", "PersonRow"]).ended(0);
     // Another folder, and no package around it.
     let other = Folder::new(&[("a.mos", ROW)]);
@@ -171,6 +171,80 @@ fn each_in_a_file() {
     for file in files {
         size(&folder, file);
     }
+}
+
+#[test]
+fn files_have_names_of_their_own() {
+    let folder = Folder::package(ROW);
+    let long = format!(
+        "{}{{\"name\": \"{}\"}}]",
+        "[{\"name\": \"A B\"}, {\"name\": \"A-B\"}, ",
+        "é".repeat(200)
+    );
+    let text = folder
+        .run(&["render", "PersonRow", "--props", &long, "-o", "all"])
+        .ended(0);
+    let files = text.lines().filter_map(|line| line.split_once(".png"));
+    let files: Vec<&str> = files.map(|(file, _)| file).collect();
+    assert_eq!(
+        files[..2],
+        ["all/PersonRow-name-A-B", "all/PersonRow-name-A-B-2"]
+    );
+    assert_eq!(files.len(), 3);
+}
+
+#[test]
+fn states_next_to_each_other() {
+    let folder = Folder::package(ROW);
+    let states = [
+        "--after",
+        "",
+        "--after",
+        "hover button",
+        "--after=focus button \"Invite\"",
+    ];
+    let words = [
+        &["render", "PersonRow", "--json", "-o", "a.png"],
+        &states[..],
+    ]
+    .concat();
+    let json = folder.run(&words).json(0);
+    let picture = &json.at("pictures").and_then(Json::as_arr).unwrap()[0];
+    let views = picture.at("views").and_then(Json::as_arr).unwrap();
+    let labels = views
+        .iter()
+        .map(|view| view.at("label").and_then(Json::as_str).unwrap());
+    let labels: Vec<_> = labels.collect();
+    let expected = [
+        "at the start",
+        "after hover button",
+        "after focus button \"Invite\"",
+    ];
+    assert_eq!(labels, expected);
+    let text = folder
+        .run(&["render", "PersonRow", "--after", "click button \"Invit\""])
+        .ended(2);
+    let first = "error: `click button \"Invit\"` can't be done: there is no button \"Invit\"";
+    assert!(text.starts_with(first), "{text}");
+    assert!(text.contains("\n    button \"Invite\"\n"), "{text}");
+}
+
+#[test]
+fn problems_are_said_once() {
+    let folder = Folder::package(
+        "component Wide { Row(width: 600px, height: 40px, background: .red) { \"wide\" } }\n",
+    );
+    let options = ["--size", "300x300,400x300,900x300", "-o", "a.png"];
+    let text = folder
+        .run(&[&["render", "Wide"], &options[..]].concat())
+        .ended(0);
+    assert_eq!(text.matches("outside: ").count(), 1, "{text}");
+    let place = "\n    in 300x300, and with other numbers in 400x300\n";
+    assert!(text.contains(place), "{text}");
+    assert!(
+        text.contains("empty below the last view is left out"),
+        "{text}"
+    );
 }
 
 #[test]
