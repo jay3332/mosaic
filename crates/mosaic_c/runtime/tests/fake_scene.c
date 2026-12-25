@@ -755,7 +755,7 @@ uint32_t mos_image_hash(mos_image image) {
 }
 void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {
-  static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"};
+  static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
   printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));
   later(op, HTTP, NULL, NULL);
 }
@@ -1124,7 +1124,7 @@ static bool run_line(char *line) {
     if (*what == 'a') {
       int status = atoi(word(&line));
       mos_str body = mos_str_utf8(line, strlen(line));
-      if (status == 200) r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), body};
+      if (status == 200) r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), body, MOS_EMPTY};
       else r.as.error.tag = 2, r.as.error.as.status.code = status, r.as.error.as.status.body = body;
     }
     finish(p, &r);
