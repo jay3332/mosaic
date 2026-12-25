@@ -36,20 +36,26 @@ impl<'a> Body<'_, 'a> {
                     e.span,
                     "`reaches` asks for a case of a state, such as `.paid`",
                 );
-                let is_case = match &e.kind {
-                    ast::ExprKind::Name(name) => self.c.state_cells(comp).into_iter().any(|cell| {
-                        let ty = self.c.program.comps[comp].cells[cell].ty;
-                        has_case(self.c, ty, *name)
-                    }),
-                    _ => false,
+                // `idle` and `Step.idle` stand for `.idle`. What stands before the name goes.
+                let (before, name) = match &e.kind {
+                    ast::ExprKind::Name(name) => (e.span.at_start(), Some(*name)),
+                    ast::ExprKind::Member { name, .. } => {
+                        let before = Span::new(e.span.file, e.span.start, name.span.start);
+                        (before, Some(name.name))
+                    }
+                    _ => (e.span, None),
                 };
+                let is_case = name.is_some_and(|name| {
+                    self.c.state_cells(comp).into_iter().any(|cell| {
+                        let ty = self.c.program.comps[comp].cells[cell].ty;
+                        has_case(self.c, ty, name)
+                    })
+                });
                 self.report(match is_case {
-                    true => diagnostic.fix(
-                        FixStatus::Likely,
-                        "write the case with a dot",
-                        e.span.at_start(),
-                        ".",
-                    ),
+                    true => {
+                        let title = "write the case with a dot";
+                        diagnostic.fix(FixStatus::Likely, title, before, ".")
+                    }
                     false => diagnostic,
                 });
                 return None;
