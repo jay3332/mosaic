@@ -23,6 +23,9 @@ export struct Style {
     case 3 => font.subheading
     case _ => font.label.semibold
   })
+
+  /// Of thin lines, beside a quote or around a table. On a ground with a color they are the color of the words, only weaker.
+  func line(usual: Color) -> Color = if let ink = ink { ink.faded(35%) } else { usual }
 }
 
 /// The color of the words in a note, for its links, too. The accent would be lost on its ground.
@@ -109,7 +112,7 @@ component One {
       blocks,
       style: style,
       pad_start: space.lg,
-      border_start: Border(color.line_strong.faded(50%), 3px),
+      border_start: Border(style.line(color.line_strong.faded(50%)), 3px),
       when style.ink == none { set color = color.text_muted },
     )
     case code(_, text) => Code(text, block: true)
@@ -122,7 +125,7 @@ component One {
       // At its own size, or as wide as there is room.
       align_self: .start,
     )
-    case line => Divider()
+    case line => Box(height: 1px, background: style.line(color.line), role: .separator)
     case tag(_, _, blocks) => Blocks(blocks, style: style)
   }
 }
@@ -182,7 +185,7 @@ component Items {
       Row(role: .list_item, align: .start, gap: style.face.size * 0.5) {
         Box(width: margin, align: if first == none { .start } else { .end }) {
           if let done = item.done {
-            Done(done, pad_top: (style.face.line - 16px) / 2)
+            Done(done, style: style)
           } else if let first = first {
             Text("${first + i}.", font: style.face.numeric)
           } else {
@@ -198,22 +201,28 @@ component Items {
 /// The box in front of something to do. It only shows how far that is: a text can't be changed by a press.
 component Done {
   property done: bool
+  property style: Style
+  /// Not larger than the words, whose margin it stands in.
+  computed size = min(16px, style.face.size)
+  computed ground = if let ink = style.ink { ink.faded(25%) } else { color.accent }
   Box(
     align: .start,
+    pad_top: (style.face.line - size) / 2,
     role: .checkbox,
     checked: done,
     disabled: true,
     label: if done { "Done" } else { "To do" },
   ) {
     Box(
-      size: 16px,
+      size: size,
       align: .center,
       radius: min(radius.xs, 4px),
-      color: color.on_accent,
-      background: if done { color.accent } else { .clear },
-      border: Border(if done { color.accent } else { color.line_strong }),
+      color: style.ink ?? color.on_accent,
+      background: if done { ground } else { .clear },
+      // In a terminal the border is `[]`, and the sign takes its place.
+      border: Border(if done { .clear } else { style.ink ?? color.line_strong }),
     ) {
-      if done { Icon(.check, size: 12px, stroke_width: 3.0) }
+      if done { Icon(.check, size: size * 0.75, stroke_width: 3.0) }
     }
   }
 }
@@ -267,7 +276,7 @@ component Cells {
     width: .fill,
     max_width: widest,
     align_self: .start,
-    border: color.line,
+    border: style.line(color.line),
     radius: radius.md,
   ) {
     Column(role: .table, min_width: least, width: .fill) {
@@ -281,7 +290,7 @@ component Cells {
           gap: space.lg,
           pad_x: space.md,
           pad_y: raw 7px,
-          border_top: color.line,
+          border_top: style.line(color.line),
         ) { line(row, is_head: false) }
       }
     }
