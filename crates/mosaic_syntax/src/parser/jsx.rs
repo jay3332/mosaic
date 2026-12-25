@@ -92,8 +92,7 @@ impl Parser<'_> {
             simple: true,
             space: 2 * self.text.len() + 10_000,
         };
-        let line = self.text[..start as usize].rfind('\n').map_or(0, |i| i + 1);
-        let indent = self.text[line..].bytes().take_while(|b| *b == b' ').count();
+        let indent = self.indent(start);
         let message = "views are written `Name(argument: value) { … }`, not as tags";
         // Each failed conversion may read to the end of the file.
         let converted = if self.recovery.broken_tags < 16 {

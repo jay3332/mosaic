@@ -489,11 +489,20 @@ impl Lexer<'_> {
     /// `#[derive(Debug)]`
     #[cold]
     fn rust_attribute(&mut self, start: usize) {
-        let line_end = memchr_newline(self.bytes, start);
+        // Many can be on a long line, so none looks further than this for its end.
+        let limit = self.bytes.len().min(start + 256);
+        let mut end = if limit == self.bytes.len() {
+            limit
+        } else {
+            start + 2
+        };
         let mut depth = 0u32;
-        let mut end = line_end;
-        for (i, b) in self.bytes[start..line_end].iter().enumerate() {
+        for (i, b) in self.bytes[start..limit].iter().enumerate() {
             match b {
+                b'\n' => {
+                    end = start + i;
+                    break;
+                }
                 b'[' => depth += 1,
                 b']' => {
                     depth -= 1;

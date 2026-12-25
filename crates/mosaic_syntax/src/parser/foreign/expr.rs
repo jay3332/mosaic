@@ -165,7 +165,9 @@ impl Parser<'_> {
         let close = self.pair(self.pos)?;
         // The end of the parameters, after a type if there is one.
         let mut end = close + 1;
-        loop {
+        // Each brace of a long list looks for it.
+        let limit = close + 64;
+        while end < limit {
             match self.tokens.get(end)?.kind {
                 T::RParen => break,
                 T::LParen | T::LBracket | T::LBrace => end = self.pair(end)? + 1,
@@ -434,8 +436,12 @@ impl Parser<'_> {
                 _ => {}
             }
         }
-        self.braces_in_strings
-            .retain(|b| b.span.start < start || b.span.end > end);
+        // They are in the order of the source. Without a name they say nothing.
+        let found = &mut self.braces_in_strings;
+        let first = found.partition_point(|b| b.span.start < start);
+        for brace in found[first..].iter_mut().take_while(|b| b.span.end <= end) {
+            brace.name = "".into();
+        }
     }
 
     // Functions as values.
@@ -443,7 +449,8 @@ impl Parser<'_> {
     /// At `func`, `fn` or `function` with `(`: true when a body follows the parameters.
     fn at_function_literal(&self) -> bool {
         let mut depth = 0u32;
-        for (i, token) in self.tokens.iter().enumerate().skip(self.pos + 1) {
+        let tokens = self.tokens.iter().enumerate().skip(self.pos + 1);
+        for (i, token) in tokens.take(256) {
             match token.kind {
                 T::LParen => depth += 1,
                 T::RParen => {

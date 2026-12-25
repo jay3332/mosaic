@@ -5,6 +5,8 @@
 //! Skipping never leaves the innermost bracket. Whether a bracket is matched at all comes from a table that is
 //! built at the first error.
 
+use std::cell::OnceCell;
+
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
 
 use super::Parser;
@@ -21,6 +23,9 @@ pub(crate) const MAX_DIAGNOSTICS: usize = 10_000;
 /// The longest message or title, in bytes. Some repeat what is in the source, which can be anything.
 const MAX_MESSAGE: usize = 400;
 
+/// Instead of the code of a diagnostic that nobody gets to see.
+const DROPPED: &str = "";
+
 /// What error recovery remembers.
 #[derive(Default)]
 pub(super) struct State {
@@ -32,6 +37,10 @@ pub(super) struct State {
     groups: Vec<(usize, &'static str, usize)>,
     /// How many bytes all fixes write.
     written: usize,
+    /// How many diagnostics the lexer gave. They are the first.
+    lexed: usize,
+    /// Where the lines start, for those that are long.
+    lines: OnceCell<Vec<u32>>,
     /// Some `{` of the file is never closed. Known with `pairs`.
     open_brace: bool,
     /// Where a bracket starts that isn't closed, and where that was noticed.
@@ -165,6 +174,7 @@ impl Parser<'_> {
     /// Puts what was reported in the order of the source.
     pub(super) fn sort_diagnostics(&mut self) {
         let diagnostics = &mut self.diagnostics;
+        diagnostics.retain(|d| d.code != DROPPED);
         diagnostics.sort_by_key(|d| (d.span.start, d.span.end));
         if diagnostics.len() > MAX_DIAGNOSTICS
             && let Some(last) = diagnostics.last_mut()
@@ -320,13 +330,36 @@ impl Parser<'_> {
 
     /// Columns of white space before the first token of the line holding `offset`.
     pub(super) fn indent(&self, offset: u32) -> usize {
-        let start = self.text[..offset as usize]
-            .rfind('\n')
-            .map_or(0, |i| i + 1);
-        self.text[start..]
-            .bytes()
+        let bytes = self.text.as_bytes();
+        let near = (offset as usize).saturating_sub(256);
+        let start = match bytes[near..offset as usize]
+            .iter()
+            .rposition(|b| *b == b'\n')
+        {
+            Some(i) => near + i + 1,
+            None if near == 0 => 0,
+            None => self.long_line(offset),
+        };
+        // No one indents by more, and many may ask for the same line.
+        bytes[start..]
+            .iter()
+            .take(1_000)
             .take_while(|b| matches!(b, b' ' | b'\t'))
             .count()
+    }
+
+    /// Where the line starts that holds `offset`, which is far from its start.
+    #[cold]
+    fn long_line(&self, offset: u32) -> usize {
+        let lines = self.recovery.lines.get_or_init(|| {
+            let breaks = self.text.bytes().zip(1..);
+            breaks
+                .filter(|(b, _)| *b == b'\n')
+                .map(|(_, i)| i)
+                .collect()
+        });
+        let next = lines.partition_point(|start| *start <= offset);
+        next.checked_sub(1).map_or(0, |line| lines[line] as usize)
     }
 
     /// At the start of a line, a declaration that can't be inside the bracket at `open`: that bracket was not closed.
@@ -664,35 +697,25 @@ impl Parser<'_> {
         self.diagnostics.get_mut(*index)
     }
 
-    /// Forgets what was reported between `start` and `end`, which turned out to be in another notation.
+    /// Puts what the lexer reported in the order of the source, to find it there.
+    pub(super) fn expect_lexed(&mut self) {
+        self.diagnostics.sort_by_key(|d| d.span.start);
+        self.recovery.lexed = self.diagnostics.len();
+    }
+
+    /// Forgets what the lexer reported between `start` and `end`, which turned out to be in another notation. The
+    /// parser hasn't been there yet.
     #[cold]
     pub(super) fn drop_diagnostics(&mut self, start: u32, end: u32) {
-        let mut kept = 0;
-        let new_index: Vec<Option<usize>> = self
-            .diagnostics
-            .iter()
-            .map(|d| {
-                let inside = d.span.start >= start && d.span.end <= end;
-                (!inside).then(|| {
-                    kept += 1;
-                    kept - 1
-                })
-            })
-            .collect();
-        if kept == self.diagnostics.len() {
-            return;
+        let count = self.recovery.lexed.min(self.diagnostics.len());
+        let lexed = &mut self.diagnostics[..count];
+        let first = lexed.partition_point(|d| d.span.start < start);
+        for diagnostic in lexed[first..].iter_mut().take_while(|d| d.span.start < end) {
+            if diagnostic.span.end <= end {
+                // Taken out at the end, so that nothing has to move for each of many tags.
+                diagnostic.code = DROPPED;
+            }
         }
-        self.recovery
-            .groups
-            .retain_mut(|(_, _, index)| match new_index[*index] {
-                Some(new) => {
-                    *index = new;
-                    true
-                }
-                None => false,
-            });
-        let mut keep = new_index.iter().map(Option::is_some);
-        self.diagnostics.retain(|_| keep.next().unwrap_or(true));
     }
 
     /// Forgets all but the first `count` diagnostics.

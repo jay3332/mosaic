@@ -307,36 +307,81 @@ const PREFIXES: &[&str] = &[
     "const a: ",
 ];
 
+/// Says how long the text for a number of pieces takes, if twice as many take much more than twice as long.
+fn slow_growth(name: &str, text: impl Fn(usize) -> String) -> Option<String> {
+    let time = |count: usize| {
+        let text = text(count);
+        if std::env::var_os("SHOW").is_some() {
+            eprintln!("{name} × {count}");
+        }
+        let start = thread_time();
+        let parsed = parse_text(&text);
+        let time = thread_time() - start;
+        if let Err(problem) = check_invariants(&text, &parsed) {
+            panic!("{name} × {count}: {problem}");
+        }
+        time
+    };
+    time(300);
+    // What grows with the square takes at least this long for 16,000 pieces.
+    if time(16_000) < Duration::from_millis(250) {
+        return None;
+    }
+    // Twice the input may take twice the time, with a margin. Other programs share the caches with this one, so the
+    // shortest of several runs counts.
+    let shortest = |count| (0..5).map(|_| time(count)).min().unwrap();
+    let (once, twice) = (shortest(8_000), shortest(16_000));
+    (twice > once * 3).then(|| format!("{name}: {once:?}, then {twice:?}"))
+}
+
+/// Long lines and long lists of what other languages write: a beginning, then each piece many times, one after the
+/// other. Each of them once took time that grew with the square.
+const LONG: &[&[&str]] = &[
+    &["", "#[] "],
+    &["", "#[a b "],
+    &["const a = ", "`${ ", "", "\n"],
+    &["const a = ", "\"\"\"${ ", "", "\n"],
+    &["const a = \"", "\\u{"],
+    &["func f() { match x { ", "1: a "],
+    &["component A { ", "<a/> "],
+    &["component A { ", "<a b=\"\\q\"/>\n"],
+    &["func f() {\n", "fn(a\n"],
+    &["", "func A() {\n"],
+    &["const a: L = [", "{\"a\": 1}, "],
+    &["const a = f(", "{a: 1, b}, "],
+    &["const a: L = [", "a for a in b, "],
+    &["func f() {\n", "f\"{a}\"\n"],
+    &["", "interface A\n"],
+    &["func f() {", " { }", " {\n", "}\n{\n"],
+    &["", "  ", "func f() {\n", "func a\n"],
+    &["func f() { ", "for (a b c : "],
+];
+
+/// Forms with a beginning that is written once.
+#[test]
+fn long_lines_and_lists() {
+    let mut slow = Vec::new();
+    for parts in LONG {
+        slow.extend(slow_growth(&parts.join("|"), |count| {
+            let part = |(i, part): (usize, &&str)| part.repeat(if i % 2 == 0 { 1 } else { count });
+            parts.iter().enumerate().map(part).collect()
+        }));
+    }
+    // Each has another name.
+    slow.extend(slow_growth("impl a0 = 1 impl a1 = 1", |count| {
+        let impls = (0..count).map(|i| format!("impl a{i} = 1 "));
+        format!("kernel k() -> int {{ {} }}", impls.collect::<String>())
+    }));
+    assert!(slow.is_empty(), "{}", slow.join("\n"));
+}
+
 #[test]
 fn repeated_pieces() {
     let mut slow = Vec::new();
     for piece in PIECES {
         for prefix in PREFIXES {
-            let time = |count: usize| {
-                let text = format!("{prefix}{}", piece.repeat(count));
-                if std::env::var_os("SHOW").is_some() {
-                    eprintln!("{prefix}{piece} × {count}");
-                }
-                let start = thread_time();
-                let parsed = parse_text(&text);
-                let time = thread_time() - start;
-                if let Err(problem) = check_invariants(&text, &parsed) {
-                    panic!("{prefix}{piece} × {count}: {problem}");
-                }
-                time
-            };
-            time(300);
-            // What grows with the square takes at least this long for 16,000 pieces.
-            if time(16_000) < Duration::from_millis(250) {
-                continue;
-            }
-            // Twice the input may take twice the time, with a margin. Other programs share the caches with this
-            // one, so the shortest of several runs counts.
-            let shortest = |count| (0..5).map(|_| time(count)).min().unwrap();
-            let (once, twice) = (shortest(8_000), shortest(16_000));
-            if twice > once * 3 {
-                slow.push(format!("{prefix}{piece}: {once:?}, then {twice:?}"));
-            }
+            let text = |count: usize| format!("{prefix}{}", piece.repeat(count));
+            slow.extend(slow_growth(&format!("{prefix}{piece}"), text));
         }
     }
     assert!(slow.is_empty(), "{}", slow.join("\n"));

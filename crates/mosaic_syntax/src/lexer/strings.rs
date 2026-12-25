@@ -19,6 +19,8 @@ enum Quote {
 /// A string whose text or interpolation is being read.
 pub(super) struct OpenString {
     quote: Quote,
+    /// Index of the outermost string with `"` that is open, which may be this one.
+    first_double: Option<usize>,
     /// Index of its `StrStart` token.
     start: usize,
     /// Index of the last `StrOpen` token.
@@ -71,8 +73,11 @@ impl Lexer<'_> {
             }
             (Quote::Double, 1)
         };
+        let outer = self.strings.last().and_then(|s| s.first_double);
+        let this = (quote == Quote::Double).then_some(self.strings.len());
         self.strings.push(OpenString {
             quote,
+            first_double: outer.or(this),
             start: self.out.tokens.len(),
             open: 0,
             braces: 0,
@@ -405,7 +410,7 @@ impl Lexer<'_> {
 
     /// At a line break in an interpolation. Strings with `"` can't span lines, so they end here.
     pub(super) fn break_strings(&mut self) {
-        if let Some(first) = self.strings.iter().position(|s| s.quote == Quote::Double) {
+        if let Some(first) = self.strings.last().and_then(|s| s.first_double) {
             self.break_from(first);
         }
     }

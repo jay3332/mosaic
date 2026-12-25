@@ -165,6 +165,7 @@ impl<'a> Parser<'a> {
             names: NameCache::new(),
             pools: pools::Pools::default(),
         };
+        parser.expect_lexed();
         parser.pass_errors();
         parser
     }
