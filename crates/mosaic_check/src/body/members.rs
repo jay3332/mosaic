@@ -1,6 +1,6 @@
 //! Members of values and types, and what can be done with something that has a name.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -67,7 +67,7 @@ pub(super) enum Target<'a> {
     /// `Percent.clamp`
     Clamp(RefinedId),
     /// An event of the component around the code.
-    Event(u32, Rc<Sig>),
+    Event(u32, Arc<Sig>),
     /// A function of a service.
     Service(ServiceId, u32),
     /// `x.reload` of an `async computed`.
