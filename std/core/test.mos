@@ -27,6 +27,19 @@ export extend<E> TestView<E> {
   intrinsic func type(text: string)
   /// Changes the size of the screen.
   intrinsic func resize(width: px, height: px)
+  /// Closes the program and opens it again, to see what it remembers. All of its states begin anew, and so does `events`. What is in `storage`
+  /// and `files` is still there. The services that `with` gives and the clock go on, all others begin anew too. Something that was found
+  /// before has to be found again.
+  ///
+  /// ```mosaic
+  /// test "the draft is still there" {
+  ///   let view = render Editor()
+  ///   view.find(.text_field).type("Dear Ana")
+  ///   view.restart()
+  ///   expect view.find(.text_field).value == "Dear Ana"
+  /// }
+  /// ```
+  intrinsic func restart()
   /// Goes through the views as assistive technology reads them.
   intrinsic computed spoken: List<string>
   /// Compares the picture with `name`.png beside the test, or makes it when there is none.
@@ -59,6 +72,9 @@ export service TestClock for clock {
   property at: Instant = Instant(0.0)
   /// Lets time pass, running everything that was waiting for it in order.
   intrinsic func advance(time: Duration)
+  /// Lets time pass in one step, as when a computer has slept: whatever was waiting for a moment on the way goes on after it, and finds that
+  /// much more time has passed. A loop that sleeps for a minute each time goes on once in `skip(1h)`, and sixty times in `advance(1h)`.
+  intrinsic func skip(time: Duration)
   intrinsic func now() -> Instant
   async intrinsic func sleep(time: Duration)
   async intrinsic func frame() -> Duration
@@ -71,9 +87,19 @@ export service TestLog {
   func add(line: string) { lines.push(line) }
 }
 
-/// `random` numbers that are the same every time.
+/// `random` numbers that are the same every time, on every system, and in every version of Mosaic: those of the generator SplitMix64, whose
+/// state is `seed` at first. It has everything that `random` has. A function can get its numbers from one, too:
+///
+/// ```mosaic
+/// test "a die has six sides" {
+///   let random = TestRandom(seed: 7)
+///   for _ in 1..100 { expect random.int(1, 6) <= 6 }
+/// }
+/// ```
 export service TestRandom for random {
   property seed: int = 1
+  /// The next number, from 0 up to but not including 1: the upper 53 bits of the next 64, divided by 2 to the power of 53. `int` and `id` are
+  /// made from such numbers.
   intrinsic func float() -> float
 }
 
