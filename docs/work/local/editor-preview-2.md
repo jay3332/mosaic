@@ -1,11 +1,11 @@
 # Hover, definitions and completion for the playground
 Status: handed over
-Updated: 2026-12-25 18:50 UTC
+Updated: 2026-12-25 19:04 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`). Both work. It goes on from `local/editor-preview`.
 
-It isn't `ready`, because the tests of `mosaic_lsp` and `mosaic_play` have not run since the shared branch came in at 18:10 (`e881288ac`), and 34 tests of the page have not run at all: see *What ran, and what didn't*.
+It isn't `ready`, because 34 tests of the page have not run at all, which need `show.wasm`, and because of the last look below: see *What ran, and what didn't*. **The Rust tests have run since**, at 19:03 UTC on the last commit with code, with the shared branch of 18:10 in it: `cargo test -p mosaic_lsp` 128 pass and none fails, `cargo test -p mosaic_play --features ask`: 21 pass, 0 fail, 0 ignored. Where the table below says that these two were not run, this is newer.
 
 **The last look by somebody who hasn't written it has not happened.** Nobody has written small programs with completion only, typed as fast as they can, used it with the keyboard and a screen reader alone, or tried a real phone, Safari and Firefox. Nor has anybody measured on an idle machine.
 
