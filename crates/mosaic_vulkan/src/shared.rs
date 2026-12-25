@@ -107,6 +107,9 @@ impl Shared {
     }
 
     /// Its queue. Others who want it wait as long as somebody has it.
+    ///
+    /// Whoever makes a pipeline has it, too, although Vulkan doesn't ask for that. If one thread makes a pipeline while another one submits something
+    /// to the same device, the card can wait forever with the driver of NVIDIA (seen with 580.159.04), which says after five seconds that it is lost.
     pub fn queue(&self) -> MutexGuard<'_, vk::Queue> {
         self.queue.lock().unwrap_or_else(PoisonError::into_inner)
     }

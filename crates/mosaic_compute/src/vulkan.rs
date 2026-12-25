@@ -422,6 +422,8 @@ impl Vulkan {
             let (cache, pipeline) = (vk::PipelineCache::NULL, &raw const pipeline);
             let made = &raw mut kernel.pipeline;
             let make = vk.vkCreateComputePipelines;
+            // Nobody else may submit something now: see there.
+            let _queue = self.device.queue();
             Error::check(make(device, cache, 1, pipeline, null(), made))?;
         }
         Ok(())
@@ -836,11 +838,23 @@ struct Opening(Option<JoinHandle<Result<Opened, String>>>);
 
 impl Drop for Opening {
     fn drop(&mut self) {
-        // Drivers don't like it if the program ends while they work.
+        // Drivers don't like it if the program ends while they work. But that of NVIDIA doesn't always come back after it has lost a card.
         if let Some(thread) = self.0.take() {
-            let _ = thread.join();
+            leave(thread, Duration::from_secs(5));
         }
     }
+}
+
+/// Waits until a thread is done, but no longer than this.
+fn leave<T>(thread: JoinHandle<T>, most: Duration) {
+    let start = Instant::now();
+    while !thread.is_finished() {
+        if start.elapsed() > most {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let _ = thread.join();
 }
 
 /// Opens the first card that may be used when this is called for the first time, and gives it when it is ready.
@@ -1095,5 +1109,37 @@ mod tests {
         let mut first = connect(Arc::new(|_| true));
         assert!(matches!(first(), Ok(None)));
         drop(first);
+        // And this one never comes back.
+        let stuck = std::thread::spawn(|| {
+            loop {
+                std::thread::park();
+            }
+        });
+        leave(stuck, Duration::from_millis(20));
+    }
+
+    /// The card was lost by this with the driver of NVIDIA: see `Shared::queue`.
+    #[test]
+    fn one_thread_makes_kernels_while_another_starts_them() {
+        let shader = double();
+        for card in Found::all().unwrap_or_default() {
+            let same = card.clone();
+            let maker = std::thread::spawn(move || {
+                let mut card = Vulkan::new(open(&same).unwrap());
+                for by in 0..200 {
+                    let other = DOUBLE.replace("* 2u", &format!("* {by}u"));
+                    let spirv = mosaic_spirv::kernel(&other).unwrap().into();
+                    card.program(&Shader { spirv, ..double() }).unwrap();
+                }
+            });
+            let mut card = Vulkan::new(open(&card).unwrap());
+            let program = card.program(&shader).unwrap();
+            let both = lists(&mut card, &[1; 64]);
+            while !maker.is_finished() {
+                let ticket = start(&mut card, &shader, program, both, [0, 64, 0]).unwrap();
+                assert_eq!(wait(&mut card, ticket).stopped, None);
+            }
+            maker.join().unwrap();
+        }
     }
 }
