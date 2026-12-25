@@ -29,7 +29,7 @@ use words::{Words, px};
 
 /// What `fits(self)` takes for granted where nobody wrote a `spec`.
 const TO_FIT: Assumed = Assumed {
-    passed_fits: true,
+    used_well: true,
     usual_window: true,
     usual_texts: false,
 };

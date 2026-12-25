@@ -807,7 +807,17 @@ impl<'a> Body<'_, 'a> {
         if left.ty == TypeTable::NEVER || right.ty == TypeTable::NEVER {
             return self.never_both(left, right, span);
         }
+        let reported = self.c.diagnostics.len();
         if !self.must_be_comparable(left.ty, span) {
+            for side in [a.span, b.span] {
+                let ty = self.type_at(side).unwrap_or(TypeTable::ERROR);
+                if let Ty::Optional(_) = self.c.kind(ty)
+                    && let Some(diagnostic) = self.c.diagnostics.get_mut(reported)
+                {
+                    let new = diagnostic.clone().label(side, "this can be `none`");
+                    *diagnostic = new;
+                }
+            }
             return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
         }
         self.compare(op, left, right, span)

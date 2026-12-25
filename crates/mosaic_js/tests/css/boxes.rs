@@ -1,6 +1,6 @@
 //! Random trees in Chromium, against `mosaic_layout`.
 
-use mosaic_abi::{Anchor, NodeKind, PropId, Sticky};
+use mosaic_abi::{Anchor, Extent, NodeKind, PropId, Sticky};
 use mosaic_js::css::{Options, Static, page};
 use mosaic_layout::Size;
 
@@ -49,7 +49,41 @@ fn tree(seed: u64) -> Arena {
         root.style.align_self = None;
         root.style.gap = Rng(seed).pick(&[0.0, 8.0, 24.0]);
     }
+    let shares: Vec<bool> = (0..arena.nodes.len())
+        .map(|id| shares_height(&arena, id))
+        .collect();
+    for (node, shares) in arena.nodes.iter_mut().zip(shares) {
+        // Without children it would stand on the inner edge of its padding, and it has nothing to cut.
+        let is_empty = node.children.is_empty() && node.kind != Some(NodeKind::Text);
+        node.style.clip &= !is_empty && !shares;
+        // Lines that end where the text says so, because its letters have no width here.
+        if node.one_line.is_some() {
+            node.words.widths = vec![1e5; node.words.widths.len().max(1)];
+            (node.words.height, node.words.ascent) = (LINE, LINE / 2.0);
+            node.one_line = Some(LINE);
+        }
+    }
     arena
+}
+
+/// How high a line of a field is.
+const LINE: f32 = 20.0;
+
+/// Whether the height of something in a view can follow from the height of the view in a way that takes the view one element where it cuts. Then views
+/// further out count the least width of its content.
+fn shares_height(arena: &Arena, id: usize) -> bool {
+    let (mut parts, mut shares) = (0, Vec::new());
+    let mut stack = arena.nodes[id].children.clone();
+    while let Some(id) = stack.pop() {
+        let node = &arena.nodes[id as usize];
+        parts += usize::from(matches!(node.style.height, Extent::Ratio(_)));
+        if let Extent::Fill(weight) = node.style.height {
+            shares.push(weight);
+        }
+        shares.extend(Some(node.style.fill).filter(|weight| *weight > 0.0));
+        stack.extend(&node.children);
+    }
+    parts > 0 || shares.len() > 1 || shares.iter().any(|weight| *weight < 1.0)
 }
 
 /// The document around pages: text is made of boxes, and each tree has a window of its own, for which the script sets the size.
@@ -60,6 +94,8 @@ body{margin:0;font-size:0;line-height:0;word-spacing:4px;letter-spacing:0}
 .window i{display:inline-block}
 .window [data-v=Layer]{position:absolute;inset-inline-start:60px;inset-block-start:30px}
 input{height:20px;font-size:0}
+[data-v=TextInput]{line-height:20px}
+textarea{font-size:0;resize:none}
 </style>\n";
 
 #[test]
@@ -73,11 +109,11 @@ fn boxes_are_where_the_engine_puts_them() {
     let per_page = 50;
     for start in (first..first + count).step_by(per_page) {
         let seeds = start..(start + per_page as u64).min(first + count);
-        let arenas: Vec<(u64, Arena)> = seeds.map(|seed| (seed, tree(seed))).collect();
+        let mut arenas: Vec<(u64, Arena)> = seeds.map(|seed| (seed, tree(seed))).collect();
         let mut rngs: Vec<Rng> = arenas.iter().map(|(seed, _)| Rng(seed ^ 0x5eed)).collect();
         let mut roots: Vec<Static> = Vec::new();
         let mut gaps: Vec<Size> = Vec::new();
-        for ((_, arena), rng) in arenas.iter().zip(&mut rngs) {
+        for ((_, arena), rng) in arenas.iter_mut().zip(&mut rngs) {
             let mut root = style::tree(arena, 0);
             let mut around = Size::default();
             if root.kind == NodeKind::Layer {
@@ -90,6 +126,7 @@ fn boxes_are_where_the_engine_puts_them() {
                     (Anchor::Below, 0.0, 0.0),
                 ]);
                 around = Size::new(gap * x, gap * y);
+                arena.nodes[0].style.beside = anchor == Anchor::Below;
                 let anchor = style::value(&style::variant(anchor as u32, vec![]));
                 root.style.base.push((PropId::Anchor, anchor));
             }

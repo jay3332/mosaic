@@ -31,7 +31,7 @@ component Pay {
     given note != ""
     assert forall v in self.descendants { v.left >= 0px && v.inside(self) }
     assert forall s in self.states { s.step == .open || s.reaches(.paid) }
-    assert forall s in self.states { s is .open || s.reaches(.paid(_)) }
+    assert forall s in self.states { s is .paid || s.reaches(.open) }
     budget self.update_time <= 1ms
   }
 }
@@ -39,7 +39,8 @@ component Pay {
 /// A ring.
 draw Ring(width: px = 2px, tint: Color = #ff0000) {
   func paint(canvas: Canvas, size: Size) {
-    canvas.circle(Point(size.width / 2, size.height / 2), radius: size.width / 2 - width, tint)
+    let center = Point(size.width / 2, size.height / 2)
+    canvas.stroke_circle(center, radius: size.width / 2, stroke: Stroke(width, tint))
   }
 }
 

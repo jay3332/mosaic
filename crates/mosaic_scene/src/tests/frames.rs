@@ -4,7 +4,7 @@ use mosaic_abi::{Align, EventId, Fit, Interaction, NodeKind, PropId};
 use mosaic_paint::{IRect, Pixmap};
 
 use super::{Call, Spec, World, block, column, px, row, text, view};
-use crate::{Cond, EventData, Heard, ImageRef, NodeId, Picture, Point, Rect, Size, Value};
+use crate::{Cond, EventData, ImageRef, NodeId, Picture, Point, Rect, Size, Value};
 
 const RED: u32 = 0xff00_00ff;
 const GREEN: u32 = 0x00ff_00ff;
@@ -90,7 +90,7 @@ fn sizes_are_told_in_one_turn() {
         Call::Event(node, EventId::Resize, EventData::Size(size(world, node)))
     };
     let mut expected: Vec<Call> = [node, children[0], children[1]]
-        .map(|n| Call::Resized(n, size(&world, n)))
+        .map(|n| Call::Resized(n, 0, size(&world, n)))
         .to_vec();
     expected.extend([node, children[0], children[1], children[2]].map(|n| event(&world, n)));
     expected.extend([Call::Settle, Call::Mounted]);
@@ -98,7 +98,7 @@ fn sizes_are_told_in_one_turn() {
     world.set(children[0], 0, px(30.0));
     world.check();
     let expected = [
-        Call::Resized(children[0], Size::new(30.0, 10.0)),
+        Call::Resized(children[0], 0, Size::new(30.0, 10.0)),
         event(&world, children[0]),
         Call::Settle,
         Call::Mounted,
@@ -106,54 +106,81 @@ fn sizes_are_told_in_one_turn() {
     assert_eq!(world.host.take(), expected);
 }
 
-/// A component doesn't hear of a direction that it doesn't use. `resize` is about both.
+/// Each instance hears only of what it uses: a change of the other side alone is no new size for it. Handlers hear of
+/// both.
 #[test]
-fn only_directions_that_are_used_are_told() {
+fn a_new_size_is_one_that_matters() {
     let mut world = World::new(200.0, 100.0);
-    let views = [
-        (true, false, false),
-        (false, true, false),
-        (true, false, true),
-    ];
-    let nodes = views.map(|(width, height, listens)| {
-        let mut spec = block(10.0, 10.0, RED)
-            .slot(PropId::Width, 0)
-            .slot(PropId::Height, 1);
-        if listens {
-            spec = spec.on(EventId::Resize);
-        }
-        let node = world.add(spec);
-        world.set(node, 0, px(10.0));
-        world.set(node, 1, px(10.0));
-        world.scene.watch_size(node, width, height);
-        node
-    });
-    let told = |world: &mut World| -> Vec<Call> {
+    let spec = block(10.0, 10.0, RED)
+        .slot(PropId::Width, 0)
+        .slot(PropId::Height, 1)
+        .watch_sides(true, false)
+        .watch_sides(false, true)
+        .on(EventId::Resize);
+    let node = world.add(spec);
+    let mut step = |width: f32, height: f32| {
+        world.set(node, 0, px(width));
+        world.set(node, 1, px(height));
+        world.host.take();
         world.check();
         let mut calls = world.host.take();
-        calls.retain(|call| matches!(call, Call::Resized(..) | Call::Event(..)));
+        calls.retain(|call| !matches!(call, Call::Settle | Call::Mounted));
         calls
     };
-    assert_eq!(told(&mut world).len(), 4);
-    for node in nodes {
-        world.set(node, 1, px(20.0));
-    }
-    let size = Size::new(10.0, 20.0);
-    let event = |size| Call::Event(nodes[2], EventId::Resize, EventData::Size(size));
-    assert_eq!(
-        told(&mut world),
-        [Call::Resized(nodes[1], size), event(size)]
-    );
-    for node in nodes {
-        world.set(node, 0, px(30.0));
-    }
-    let size = Size::new(30.0, 20.0);
+    let heard = |watchers: &[usize], width: f32, height: f32| {
+        let size = Size::new(width, height);
+        let mut calls: Vec<Call> = watchers
+            .iter()
+            .map(|&watcher| Call::Resized(node, watcher, size))
+            .collect();
+        calls.push(Call::Event(node, EventId::Resize, EventData::Size(size)));
+        calls
+    };
+    assert_eq!(step(20.0, 20.0), heard(&[0, 1], 20.0, 20.0));
+    assert_eq!(step(30.0, 20.0), heard(&[0], 30.0, 20.0));
+    assert_eq!(step(30.0, 40.0), heard(&[1], 30.0, 40.0));
+    assert_eq!(step(30.0, 40.0), []);
+    assert_eq!(step(10.0, 10.0), heard(&[0, 1], 10.0, 10.0));
+}
+
+/// The height changes in the same frame, after the width did. That is the first new size of the one that uses the
+/// height, so it doesn't wait for the next frame.
+#[test]
+fn each_hears_of_one_size_in_a_frame() {
+    let mut world = World::new(200.0, 100.0);
+    let spec = block(10.0, 10.0, RED)
+        .slot(PropId::Width, 0)
+        .slot(PropId::Height, 1);
+    let node = world.add(spec.watch_sides(true, false).watch_sides(false, true));
+    world.set(node, 0, px(10.0));
+    world.set(node, 1, px(10.0));
+    world.check();
+    world.host.take();
+    let mut turns = 0;
+    world.host.settle = Some(Box::new(move |scene| {
+        turns += 1;
+        match turns {
+            1 => scene.set(node, 0, 1, px(30.0)),
+            2 => scene.set(node, 0, 0, px(40.0)),
+            _ => {}
+        }
+    }));
+    world.set(node, 0, px(20.0));
+    world.frame();
+    let resized = |world: &mut World| {
+        let mut calls = world.host.take();
+        calls.retain(|call| matches!(call, Call::Resized(..)));
+        calls
+    };
     let expected = [
-        Call::Resized(nodes[0], size),
-        Call::Resized(nodes[2], size),
-        event(size),
+        Call::Resized(node, 0, Size::new(20.0, 10.0)),
+        Call::Resized(node, 1, Size::new(20.0, 30.0)),
     ];
-    assert_eq!(told(&mut world), expected);
+    assert_eq!(resized(&mut world), expected);
+    // The width changed a second time.
+    world.frame();
+    let expected = [Call::Resized(node, 0, Size::new(40.0, 30.0))];
+    assert_eq!(resized(&mut world), expected);
 }
 
 /// Views without a size have been laid out too, which code that waits for it has to know.
@@ -165,7 +192,7 @@ fn no_size_is_told_as_well() {
     assert!(world.host.take().is_empty());
     world.check();
     let zero = Size::default();
-    assert_eq!(world.host.take()[0], Call::Resized(node, zero));
+    assert_eq!(world.host.take()[0], Call::Resized(node, 0, zero));
     world.check();
     assert_eq!(world.host.take(), [Call::Mounted]);
 }
@@ -202,42 +229,6 @@ fn sizes_that_never_settle() {
             1
         );
     }
-}
-
-/// The program uses only the width of the first view, which changes after its height did. It hears of it in the same frame.
-#[test]
-fn a_size_that_nobody_uses_does_not_count() {
-    let mut world = World::new(500.0, 100.0);
-    let sized = |spec: Spec| spec.slot(PropId::Width, 0).slot(PropId::Height, 1).watch();
-    let node =
-        world.add(row().with([sized(block(10.0, 10.0, RED)), sized(block(10.0, 10.0, RED))]));
-    let [first, second] = [0, 1].map(|n| world.child(node, n));
-    for (node, slot) in [(first, 0), (first, 1), (second, 0), (second, 1)] {
-        world.set(node, slot, px(10.0));
-    }
-    world.check();
-    world.host.take();
-    let mut known = 10.0;
-    world.host.resized = Some(Box::new(move |scene, node, size, _| {
-        if node == second {
-            scene.set(first, 0, 0, px(30.0));
-            return Heard::once(false);
-        }
-        let told = std::mem::replace(&mut known, size.width) != size.width;
-        Heard { told, later: false }
-    }));
-    world.set(first, 1, px(20.0));
-    world.set(second, 1, px(20.0));
-    let frame = world.check();
-    assert!(frame.next.is_none());
-    let expected = [
-        Call::Resized(second, Size::new(10.0, 20.0)),
-        Call::Settle,
-        Call::Resized(first, Size::new(30.0, 20.0)),
-        Call::Settle,
-        Call::Mounted,
-    ];
-    assert_eq!(world.host.take(), expected);
 }
 
 #[test]

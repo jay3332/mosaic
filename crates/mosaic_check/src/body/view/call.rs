@@ -58,21 +58,22 @@ impl<'a> Body<'_, 'a> {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
-        let mut binds_other = false;
+        let binds_other = self.binds_other(&call);
         for value in &call.universal {
             let mut ty = call.every.sig.params[value.prop].ty;
             if value.mode == ArgMode::Bind {
                 self.bound(&call, value, false);
-                binds_other = true;
-                // It is for another property, whose type isn't this one.
-                ty = TypeTable::ERROR;
+                if binds_other {
+                    // It is for another property, whose type isn't this one.
+                    ty = TypeTable::ERROR;
+                }
             }
             let raw = value.mode != ArgMode::Plain;
             let code = self.styled(value.name, raw, value.value, ty);
             self.attrs(value.name, code, &mut ranked);
         }
         // It was reported together with what it should be.
-        call.is_wrong |= binds_other && call.unbound().is_some();
+        call.is_wrong |= binds_other;
         let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()
