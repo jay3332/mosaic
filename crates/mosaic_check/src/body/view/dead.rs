@@ -3,7 +3,7 @@
 //! This looks at what is written in one place: the arguments of a call, or the body of a template. That something there wins
 //! over a template is what templates are for.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -33,7 +33,7 @@ pub(in crate::body) struct Written {
 #[derive(Clone)]
 struct Around {
     /// All of them have to hold.
-    parts: Rc<[Cond]>,
+    parts: Arc<[Cond]>,
     at: Span,
 }
 

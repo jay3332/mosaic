@@ -4,7 +4,7 @@
 //! stand, so it has to be known before any code is checked. This goes through the root statements by their form alone, and asks only what
 //! the names in them were declared as. A view that comes out of anything else, such as an item of a list, says nothing here.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{CellId, CompId, Ty, TyId, ViewKind};
@@ -239,7 +239,7 @@ impl<'a> Checker<'a> {
             return;
         };
         let changed = sig.with_kind(kind);
-        self.views.insert(id, Rc::new(changed));
+        self.views.insert(id, Arc::new(changed));
     }
 }
 

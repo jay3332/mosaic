@@ -18,7 +18,7 @@ mod shades;
 mod uses;
 mod values;
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
@@ -74,9 +74,9 @@ pub(crate) struct ThemeInfo<'a> {
     /// For the dark or light form of a theme: which one it is.
     pub is_dark: Option<bool>,
     /// The functions that its code can call.
-    pub funcs: Rc<Map<Symbol, FuncId>>,
+    pub funcs: Arc<Map<Symbol, FuncId>>,
     /// Functions of themes that it extends, each with the one that takes its place.
-    pub replaced: Rc<Map<FuncId, FuncId>>,
+    pub replaced: Arc<Map<FuncId, FuncId>>,
     /// `use T(…) for C`
     pub uses: Vec<(&'a ast::Use, &'a ast::Type)>,
 }
@@ -293,9 +293,9 @@ impl<'a> Checker<'a> {
         let before = self.themes.infos[theme].funcs.get(&name).copied();
         let same = before.filter(|before| self.have_same_type(*before, func));
         let info = &mut self.themes.infos[theme];
-        Rc::make_mut(&mut info.funcs).insert(name, func);
+        Arc::make_mut(&mut info.funcs).insert(name, func);
         if let Some(before) = same {
-            let replaced = Rc::make_mut(&mut info.replaced);
+            let replaced = Arc::make_mut(&mut info.replaced);
             for now in replaced.values_mut() {
                 if *now == before {
                     *now = func;
@@ -406,7 +406,7 @@ impl<'a> Checker<'a> {
         let value = info.tokens.get(&token).map(|t| &t.value.kind);
         let has_funcs = info
             .base
-            .is_some_and(|b| !Rc::ptr_eq(&info.funcs, &self.themes.infos[b].funcs));
+            .is_some_and(|b| !Arc::ptr_eq(&info.funcs, &self.themes.infos[b].funcs));
         matches!(value, Some(ast::ExprKind::Bool(is)) if *is == dark)
             && info.tokens.len() == 1
             && info.uses.is_empty()

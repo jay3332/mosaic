@@ -1,6 +1,6 @@
 //! The root view of a component, which takes the size, the look and the events that are given to the component.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
@@ -71,7 +71,7 @@ impl<'a> Checker<'a> {
             body.c.comps[comp].is_broken = true;
         } else {
             let mut calls = Vec::new();
-            let found = body.mark_block(BlockId(0), &Rc::new(meaning), &mut calls);
+            let found = body.mark_block(BlockId(0), &Arc::new(meaning), &mut calls);
             if !(found && is_right) {
                 body.c.comps[comp].is_broken = true;
             }
@@ -90,7 +90,7 @@ impl<'a> Checker<'a> {
         let mut body = self.comp_body(comp, module);
         let reported = body.c.diagnostics.len();
         let count = body.c.program.comps[comp].blocks[BlockId(0)].views.len();
-        let found = count == 1 && body.mark_block(BlockId(0), &Rc::default(), &mut Vec::new());
+        let found = count == 1 && body.mark_block(BlockId(0), &Arc::default(), &mut Vec::new());
         // The place that needs one says so.
         self.diagnostics.truncate(reported);
         self.comps[comp].has_root = Some(found);
@@ -317,7 +317,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Marks the root of a block, and gives it what the component says about its meaning. Whether there is one is only
     /// known for functions now.
-    fn mark_block(&mut self, id: BlockId, meaning: &Rc<Sheet>, calls: &mut Vec<FuncId>) -> bool {
+    fn mark_block(&mut self, id: BlockId, meaning: &Arc<Sheet>, calls: &mut Vec<FuncId>) -> bool {
         let (comp, _) = self.here();
         let views = std::mem::take(&mut self.c.program.comps[comp].blocks[id].views);
         let mut out = Vec::with_capacity(views.len());
@@ -333,7 +333,7 @@ impl<'a> Body<'_, 'a> {
         &mut self,
         id: BlockId,
         mut view: View,
-        meaning: &Rc<Sheet>,
+        meaning: &Arc<Sheet>,
         calls: &mut Vec<FuncId>,
         out: &mut Vec<View>,
     ) -> bool {
@@ -446,7 +446,7 @@ impl<'a> Body<'_, 'a> {
         func: FuncId,
         value: &Code,
         values: &[Expr],
-        meaning: &Rc<Sheet>,
+        meaning: &Arc<Sheet>,
         calls: &mut Vec<FuncId>,
         out: &mut Vec<View>,
     ) -> bool {
