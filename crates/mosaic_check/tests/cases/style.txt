@@ -30,9 +30,9 @@ component A {
   }
 }
 >> type.mismatch 11:16 `10`: this is an `int`, and an `Extent` is expected
->>   fix (certain): give it the unit `px`: 11:18 `` -> `px`
+>>   fix (likely): give it the unit `px`: 11:18 `` -> `px`
 >> type.mismatch 12:16 `10.5`: this is a `float`, and an `Extent` is expected
->>   fix (certain): give it the unit `px`: 12:20 `` -> `px`
+>>   fix (likely): give it the unit `px`: 12:20 `` -> `px`
 >> type.mismatch 13:15 `"10px"`: this is a `string`, and an `Extent` is expected
 >>   fix (certain): write it without quotes: 13:15 `"10px"` -> `10px`
 >> syntax.unit 14:18 `vw`: `vw` is not a unit
@@ -501,7 +501,7 @@ component A {
 >>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
 >>   fix (likely): write `Border(color.line, 2px)`: 7:20 `2px` -> `Border(color.line, 2px)`
 >> type.mismatch 7:33 `50`: this is an `int`, and a `Corners` is expected
->>   fix (certain): give it the unit `px`: 7:35 `` -> `px`
+>>   fix (likely): give it the unit `px`: 7:35 `` -> `px`
 >> type.mismatch 7:45 `4px`: this is a `px`, and a `Shadow` is expected
 >>   note: a shadow comes from the theme: `shadow.sm`, `shadow.md`, `shadow.lg`
 >> type.mismatch 8:20 `width`: this is a `px`, and a `Border` is expected

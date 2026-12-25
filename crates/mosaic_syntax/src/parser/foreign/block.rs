@@ -434,6 +434,12 @@ impl Parser<'_> {
         self.bump();
         self.path();
         let mut edits = Vec::new();
+        // The names in the braces have its name before them elsewhere.
+        let status = if self.at(T::LBrace) {
+            FixStatus::Likely
+        } else {
+            FixStatus::Certain
+        };
         if self.at(T::LBrace) {
             edits.push(self.edit(start.start, self.tok.span.end, ""));
             if let Some(close) = self.pair(self.pos) {
@@ -452,7 +458,7 @@ impl Parser<'_> {
                 start,
                 format!("there is no `{word}`; every file is a module"),
             )
-            .fix_edits(FixStatus::Certain, format!("remove `{word}`"), edits),
+            .fix_edits(status, format!("remove `{word}`"), edits),
         );
     }
 }

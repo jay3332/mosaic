@@ -145,7 +145,7 @@ impl Parser<'_> {
                 properties.push(p.property_as_param(docs.is_some(), &mut params));
                 return;
             }
-            p.member_words();
+            p.member_words(true);
             if p.at(T::Spec) && p.nth(1) == T::LBrace {
                 specs.push(p.spec());
                 return;
@@ -364,7 +364,7 @@ impl Parser<'_> {
 
     fn any_member(&mut self, owner: Owner, out: &mut Vec<Member>) {
         let mut docs = self.docs();
-        self.member_words();
+        self.member_words(owner != Owner::Service);
         if matches!(
             self.tok.kind,
             T::Ident | T::Var | T::Let | T::Const | T::Render

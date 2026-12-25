@@ -340,7 +340,7 @@ component Field {
 >> call.arguments 4:28 `)`: `change` also needs `at: int`
 >>   2:31 `at`: declared here
 >> type.mismatch 4:38 `1`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 4:38 `1` -> `"1"`
+>>   fix (likely): write it as a text: 4:38 `1` -> `"1"`
 >> call.order 4:84 `1`: an argument without a name can't follow one with a name
 >>   fix (likely): name it `at`: 4:84 `` -> `at: `
 >> type.void 4:92 `change("b")`: `change` doesn't give a value

@@ -439,9 +439,9 @@ impl<'a> Checker<'a> {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
             }
-            if foreign.same {
+            if let Some(status) = foreign.fix {
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", foreign.write),
                     name.span,
                     foreign.write,

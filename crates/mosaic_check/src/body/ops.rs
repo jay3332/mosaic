@@ -655,7 +655,7 @@ impl<'a> Body<'_, 'a> {
             if is_number && self.fits(value.ty, ty) {
                 let text = self.c.text(e.span);
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    FixStatus::Likely,
                     format!("make it a `{name}`"),
                     e.span,
                     format!("{name}({text})"),
@@ -690,11 +690,9 @@ impl<'a> Body<'_, 'a> {
             }
             if !matches!(self.c.kind(found.ty), Ty::Optional(_) | Ty::Never) {
                 let shown = self.show(found.ty);
-                self.report(Diagnostic::error(
-                    "type.not_optional",
-                    value.span,
-                    format!("this is a `{shown}`, which is never `none`"),
-                ));
+                let message = format!("this is a `{shown}`, which is never `none`");
+                let diagnostic = Diagnostic::error("type.not_optional", value.span, message);
+                self.report(self.is_never_none(diagnostic, &found, |d| d));
                 return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
             }
             self.c.index.types.push((none.span, found.ty));

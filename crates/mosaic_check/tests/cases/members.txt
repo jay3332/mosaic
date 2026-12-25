@@ -226,7 +226,7 @@ func c() {
 >> assign.mutating 17:3 `xs`: `xs` is a parameter, so it can't be changed by `cut`
 >>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = xs`
 >> warning name.unused 21:7 `f`: nothing uses the name `f`
->>   fix (certain): use `_` where a value isn't needed: 21:7 `f` -> `_`
+>>   fix (likely): use `_` where a value isn't needed: 21:7 `f` -> `_`
 >> name.not_a_value 21:26 `xs.cut`: `cut` changes the value it is called on, so it can only be called
 >>   note: a lambda can call it: `() => xs.cut(…)`
 

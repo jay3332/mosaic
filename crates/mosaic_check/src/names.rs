@@ -122,17 +122,16 @@ impl<'a> Checker<'a> {
 
         let used = match wanted {
             Wanted::Type | Wanted::Trait => Use::Type,
-            Wanted::Need => Use::Value,
-            Wanted::Value if text.starts_with(char::is_uppercase) => Use::Component,
-            Wanted::Value => Use::Value,
+            Wanted::Value if self.is_like_view(name.span) => Use::Component,
+            Wanted::Value | Wanted::Need => Use::Value,
         };
         if let Some(foreign) = foreign(text, used) {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
             }
-            if foreign.same {
+            if let Some(status) = foreign.fix {
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", foreign.write),
                     name.span,
                     foreign.write,
@@ -161,9 +160,17 @@ impl<'a> Checker<'a> {
             return;
         }
 
+        // Neither is a component, for a name that is written as one of a value.
+        let after = &file[name.span.end as usize..];
+        let is_alone = matches!(wanted, Wanted::Value)
+            && text.starts_with(char::is_lowercase)
+            && !after.starts_with(['(', '{', '.', '<'])
+            && !after.starts_with(" {");
         let accepted = |names: &Map<Symbol, Entry>| {
             let names = names.iter().filter(|(_, e)| is_wanted(e.def));
-            names.map(|(n, _)| n.as_str()).collect::<Vec<_>>()
+            let names = names.map(|(n, _)| n.as_str());
+            let names = names.filter(|n| !is_alone || !n.starts_with(char::is_uppercase));
+            names.collect::<Vec<_>>()
         };
         let mut own = accepted(&self.modules[module].names);
         own.extend(locals.iter().map(|n| n.as_str()));
@@ -185,6 +192,17 @@ impl<'a> Checker<'a> {
             diagnostic = diagnostic.note(SIGN);
         }
         self.report(diagnostic);
+    }
+
+    /// Whether a name is written as a view is: with `(…)` or `{ … }` behind it, at the beginning of a statement or of
+    /// what is behind a `=>`.
+    fn is_like_view(&self, name: Span) -> bool {
+        let text = &self.project.sources.file(name.file).text;
+        let after = &text[name.end as usize..];
+        let before = &text[..name.start as usize];
+        let line = before.trim_end_matches([' ', '\t']);
+        (after.starts_with(['(', '{']) || after.starts_with(" {"))
+            && (line.is_empty() || line.ends_with(['\n', '{', '}', ';']) || line.ends_with("=>"))
     }
 
     /// Reports a name such as `T` that is meant as a type parameter, once for the item that should declare it.
