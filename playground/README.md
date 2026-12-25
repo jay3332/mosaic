@@ -5,6 +5,7 @@ A page where anybody tries Mosaic without installing it. Everything is computed 
 ```sh
 rustup target add wasm32-unknown-unknown
 node playground/build.mjs                    # makes playground/mosaic.wasm and playground/made, in about a minute
+node playground/build.mjs --show             # makes playground/show.wasm, in which programs run, in some minutes
 node playground/serve.mjs                    # http://127.0.0.1:8080
 node --test playground/test/*.test.mjs       # tests all of it
 node playground/page.mjs --out site          # puts what a server needs into the folder site
@@ -12,15 +13,18 @@ node playground/page.mjs --out site          # puts what a server needs into the
 
 | Place | What it is |
 |---|---|
-| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--web` takes in the generator for the web, `--parts` says where the bytes are |
+| `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--web` takes in the generator for the web, `--show` makes the module in which programs run, `--parts` says where the bytes are |
 | `page.mjs` | Makes `made/`, which the page takes from other folders: the colors from `editors/prism`, the icons from `std/icons`, the programs from `programs/` and `examples/`, the logo from `branding/`. `build.mjs` calls it. After a change in one of these, `node page.mjs` is enough |
 | `serve.mjs` | A small server for trying it |
 | `index.html`, `style.css`, `page/` | [The page](#the-page) |
 | `programs/` | The small programs to begin with, one idea each. The number in the name is their place in the list, and the first line says what they show |
 | `parts.mjs` | Says where the bytes are, for any module with names |
 | `mosaic.wasm` | The module. It isn't in the repository |
+| `show.wasm` | The same with the interpreter, the engine and two fonts, for [programs that run](#programs-that-run). It isn't in the repository either |
 | `compiler/index.js` | **What the page uses**: a class whose functions give promises. All types are in it, as JSDoc |
 | `compiler/worker.js` | The thread that the compiler runs on |
+| `compiler/stage.js` | **What the page uses to show a program**: a class with a canvas |
+| `compiler/player.js` | The thread on which a program runs |
 | `compiler/module.js` | The module without a thread: `open(module).ask({ do: 'check', … })`. For tests, and for Node |
 | `speed.mjs` | Says how long checking 200 lines takes, in Node and in Chromium |
 | `typing.mjs` | Says how long a key takes until it is painted, in Chromium |
@@ -96,8 +100,9 @@ if (found) for (const { message, line, from, to, fixes } of found.diagnostics) {
 | `apply(files, fix)` | Makes one fix out of `diagnostics[…].fixes`: `{ ok, changed }` |
 | `format(files, { file })` | `{ ok, changed }`, and what `check` gives if there are syntax errors. Files that have some stay as they are |
 | `outline(files, { file })` | What the program declares: `{ name, files: [{ file, declarations: [{ kind, name, signature, line, from, to, parts }] }] }` |
-| `compile(files, { dev })` | The page that the program becomes: see [below](#compile) |
+| `compile(files, { dev, run })` | The page that the program becomes: see [below](#compile) |
 | `explain(code)` | What a code such as `type.mismatch` means: `{ title, text, wrong, right }` |
+| `interrupt()` | Ends whatever the thread does, and starts another one |
 | `close()` | Ends the thread |
 | `stop()` | Lets the compiler stop as if it had a mistake, to try what the page does then |
 
@@ -168,6 +173,36 @@ The generator for the web isn't finished, and until it is, every program without
 - `page` is all of it in one document, for the `srcdoc` of a frame with `sandbox="allow-scripts"`.
 - `packages` are the names and addresses that the script imports, which a page would have to get from somewhere.
 - `sizes` are bytes, without compression.
+
+**Functions run already**, without `app` and without views. `run` is the name of one that has no parameters and gives nothing, and without it that is `main`. The answer then has `run`, and `page` calls it. What it prints goes to `console.log`.
+
+## Programs that run
+
+```js
+import { Stage } from './compiler/stage.js';
+
+const stage = new Stage(element, { heard: ({ printed, stopped, stuck }) => { /* … */ } });
+const answer = await stage.show(files, { dark: true });
+```
+
+`show` runs a component of the program inside of `element`, painted into a canvas that is always as large as it. The interpreter runs it and the engine paints it, the same as in tests and in windows of a desktop, so every view and every component of the library works today, without the generator for the web. `show.wasm` is only loaded when somebody makes a `Stage`.
+
+| `show(files, { component, dark })` gives | When |
+|---|---|
+| `{ ok: true, component, components, lost }` | It runs. `component` is the one that is shown, and `components` are all that can be, by their paths, such as `cards.row.Row`. `lost` are states that had to begin again: `[{ name, why }]` |
+| what `check` gives | It has errors. What was shown before goes on |
+| `{ ok: false, reason, missing: [] }` | There is nothing to see, because it has no component |
+| `undefined` | `show` was called again meanwhile, as with [`check`](#what-is-out-of-date) |
+
+- **Without `component`** it is the one from before, or else the last one that is exported, or else the last one. Properties that need a value get one that fits their type.
+- **A changed program goes on** where it was: call `show` again with the new texts after every change, and everything that a component remembers stays, as long as the state has the same name and type. With another `dark` it begins anew.
+- **`heard`** gets what the program says, whenever there is something: `printed`, a list of lines; `stopped`, the reason why it doesn't go on, `{ message, file, line, column, from, to }`; `stuck`, if it was ended because it didn't answer for 4 seconds; `open`, an address that it wants to open, which the page can show or leave; `title`, the name of its window. After `stopped` and `stuck` the last picture stays or is gone, and the next `show` begins anew.
+- **It can reach nothing.** The program is data for the interpreter and not code of the page: no network, no files, no storage, no cookies, no DOM, whatever it tries. So it needs no frame, and a program out of an address can do no more than paint and print. A copy to the clipboard only happens within a second after a key or a click in it.
+- **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.
+- **Keys** go to the program while it has the focus, also Tab. After Escape, the next Tab leaves it, as in the editor.
+- `close()` takes everything away.
+
+What it can't do: assistive technology sees only one field with a name in it, and not the program. The pictures of addresses aren't loaded. And a browser without `OffscreenCanvas` (Safari before 16.4) can't show anything: then `new Stage` throws.
 
 ## The module by itself
 
