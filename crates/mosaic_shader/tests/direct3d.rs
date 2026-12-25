@@ -1,6 +1,6 @@
 //! Compiles functions and kernels in HLSL with the compiler that Windows has, runs them with Direct3D 11, and compares them with the interpreter.
 //!
-//! Without a graphics card, software of Windows does its work, which is called WARP. `dxc` and Vulkan are in `mosaic_compute`.
+//! Software of Windows can do the work of a graphics card, which is called WARP. `dxc` and Vulkan are in `mosaic_compute`.
 #![cfg(windows)]
 
 mod common;
@@ -16,7 +16,8 @@ use windows::Win32::Graphics::Direct3D::Fxc::{
     D3DCOMPILE_IEEE_STRICTNESS, D3DCOMPILE_OPTIMIZATION_LEVEL3, D3DCompile,
 };
 use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0, ID3DBlob,
+    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0,
+    ID3DBlob,
 };
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_CONSTANT_BUFFER, D3D11_BIND_SHADER_RESOURCE, D3D11_BIND_UNORDERED_ACCESS,
@@ -25,7 +26,8 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_SUBRESOURCE_DATA, D3D11_USAGE_DEFAULT, D3D11_USAGE_STAGING, D3D11CreateDevice,
     ID3D11Buffer, ID3D11Device, ID3D11DeviceContext,
 };
-use windows::core::{PCSTR, s};
+use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::core::{Interface, PCSTR, s};
 
 /// `/Gis`, without which the compiler assumes that no number is NaN and may change the order of arithmetic.
 const ALWAYS: u32 = D3DCOMPILE_IEEE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
@@ -75,7 +77,7 @@ fn compile(text: &str) -> Result<Vec<u8>, String> {
 }
 
 /// What Direct3D promises: `+ - *` give the nearest number and NaN where they should, but numbers near zero count as zero, and other functions may
-/// be further off than elsewhere. The compiler takes `-0.0` for `0.0`, too, whatever the options are.
+/// be further off than elsewhere. The optimizer of the compiler also takes `-0.0` for `0.0`.
 fn judge() -> Judge {
     Judge {
         near: false,
@@ -86,44 +88,51 @@ fn judge() -> Judge {
 
 /// A graphics card, or what does its work.
 struct Card {
-    name: &'static str,
+    name: String,
     device: ID3D11Device,
     context: ID3D11DeviceContext,
 }
 
 impl Card {
+    /// The card of this computer if it has one, and WARP.
     fn all() -> Vec<Self> {
-        let ways = [
-            ("a graphics card", D3D_DRIVER_TYPE_HARDWARE),
-            ("WARP", D3D_DRIVER_TYPE_WARP),
-        ];
-        let made = ways.map(|(name, kind)| {
-            let (mut device, mut context) = (None, None);
-            // SAFETY: everything that is written to is there until the end.
-            let made = unsafe {
-                D3D11CreateDevice(
-                    None,
-                    kind,
-                    HMODULE::default(),
-                    D3D11_CREATE_DEVICE_FLAG(0),
-                    Some(&[D3D_FEATURE_LEVEL_11_0]),
-                    D3D11_SDK_VERSION,
-                    Some(&raw mut device),
-                    None,
-                    Some(&raw mut context),
-                )
-            };
-            println!("Direct3D with {name}: {made:?}");
-            made.ok()?;
-            Some(Self {
-                name,
-                device: device?,
-                context: context?,
-            })
-        });
-        let made: Vec<_> = made.into_iter().flatten().collect();
-        assert!(!made.is_empty(), "every Windows has WARP");
-        made
+        let kinds = [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP];
+        let mut all: Vec<_> = kinds.into_iter().filter_map(Self::new).collect();
+        // Without a card, both are WARP.
+        all.dedup_by(|a, b| a.name == b.name);
+        assert!(!all.is_empty(), "every Windows has WARP");
+        all
+    }
+
+    fn new(kind: D3D_DRIVER_TYPE) -> Option<Self> {
+        let (mut device, mut context) = (None, None);
+        // SAFETY: everything that is written to is there until the end.
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                kind,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_FLAG(0),
+                Some(&[D3D_FEATURE_LEVEL_11_0]),
+                D3D11_SDK_VERSION,
+                Some(&raw mut device),
+                None,
+                Some(&raw mut context),
+            )
+        }
+        .ok()?;
+        let (device, context) = (device?, context?);
+        let card = device.cast::<IDXGIDevice>().expect("each has one");
+        // SAFETY: both only look something up.
+        let about = unsafe { card.GetAdapter().and_then(|card| card.GetDesc()) };
+        let name = String::from_utf16_lossy(&about.expect("it has a name").Description);
+        let name = name.trim_end_matches('\0').to_owned();
+        println!("Direct3D with {name}");
+        Some(Self {
+            name,
+            device,
+            context,
+        })
     }
 
     /// A buffer with these words. If it isn't the one with the numbers for all items, shaders see a structure in each word.

@@ -36,10 +36,12 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 | NVIDIA for Vulkan, driver 580.159.04, also behind WebGPU | Turns `1.0 - f32(a < b)` into `f32(a >= b)` | 0 and not 1 if one of them is NaN | The same |
 | Mesa 26.2 for OpenGL | Turns `!(a < b)` into `a >= b`, however the negation is written, and `if (a < b) { r = 0; } else { r = 1; }` too | The wrong branch or number if one of them is NaN | The same |
 | Mesa 23.2 for OpenGL | Makes the machine's minimum of `if (b < a) { r = b; } else { r = a; }` | `b` and not NaN if `a` is NaN | The same |
-| `naga` and `tint` for Vulkan | Make a comparison of `a != b` that is false for NaN | `x != x` never finds NaN | `!mo_same(a, b)`, and `mo_is_nan` looks at the bits |
+| `naga`, `tint` and `dxc` 1.10 for Vulkan | Make a comparison of `a != b` that is false for NaN | `x != x` never finds NaN | `!mo_same(a, b)`, and `mo_is_nan` looks at the bits |
 | NVIDIA for Vulkan, driver 580.159.04 | Crashes with SIGILL if a loop can end at the last 2 to 4 bits of something that the loop around it counts: `for j in 0..<(i & 3)`, or `if j == (i & 7) { break }` | The process that makes the pipeline ends. In Chrome that is the one for all graphics, so WebGPU is lost | A round of the loop around can go to the last number and skip the rest: `repeat` in `lower/stmt.rs` |
 | Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
 | The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |
+| Microsoft's `d3dcompiler_47.dll`, also called `fxc` | Can't change an item of an array in a structure if the position is computed, and unrolls every loop that does so | `error X3500: array reference cannot be used as an l-value`, or `X3511` for the loop | Such a variable is an array of one structure: `L0 x[1]; x[0].at[i] = v`. See `changed_at_positions` in `dialect.rs` |
+| The same, and `dxc` for HLSL 2016 and 2018 | Keep the variable of a loop until the end of the function | A second loop with the same one gets `warning X3078`, and an error from `dxc` | Another name in `mo_rem_float` |
 
 One mistake isn't worked around here: NVIDIA's compiler for Vulkan, driver 580.159.04, can compute wrong numbers around a short `if`, without any message.
 This gives `y` as if `z` had been added twice:
@@ -56,15 +58,53 @@ It concerns WebGPU in Chrome, and SPIR-V from naga and from glslang, with whole 
 wrong in WebGPU, and none in WebGL 2. With checked arithmetic (`s + z`) none of 600 was wrong through WGSL, and 1 through glslang. For Vulkan,
 `mosaic_spirv` puts a barrier into such branches, and then none is wrong. WGSL only has barriers for whole groups, which can't stand in a branch.
 
+`fxc` has another one. Its optimizer takes `-0.0` for `0.0`, and `asfloat(x)` for 0 if the bits of `x` that it knows mean a number below 1.2e-38. Zeros
+then lose their sign, also in `a % b`. Only `/Od` keeps them, which optimizes nothing.
+
 Dividing by 0 is undefined in most of these languages, even where the result doesn't count. Compilers may then do it before the check that guards it, and drop
 the check. So nothing is ever divided by 0 here: after a check that fails, the divisor is 1.
+
+## HLSL
+
+The text is for shader model 5.0 and later. These compilers take it, and all of them need `/Gis`:
+
+| | How |
+| --- | --- |
+| Direct3D 11 and 12, with what every Windows has | `D3DCompile` in `d3dcompiler_47.dll` with `D3DCOMPILE_IEEE_STRICTNESS`, `cs_5_0` |
+| Direct3D 12 | `dxc -Gis -T cs_6_0`. HLSL 2021, which it takes if nothing else is said, 2016, 2018 and 202x give the same results |
+| Vulkan | `dxc -Gis -T cs_6_0 -spirv`. Registers have to become different bindings: a kernel has `b0`, `u0`, `u1` and `t0`, so `-fvk-u-shift 1 0 -fvk-t-shift 3 0` puts them at 0 to 3 |
+
+**`/Gis` makes all arithmetic `precise`.** Without it a compiler may compute `a * b + c` with one rounding, change the order of a sum, and assume that no
+number is NaN. Nothing in the text says `precise`, because the arithmetic of whoever calls these functions would need it as well. What it changes: DXIL loses
+the flag `fast`, SPIR-V gets `NoContraction` and `SignedZeroInfNanPreserve`, and `fxc` marks each instruction. Without it, `small_not_contracted` in
+`tests/cases.mos` was wrong for 26 of 400 arguments and `near_degrees` for 10, on a card of NVIDIA with Vulkan.
+
+**Comparisons with NaN** are then as everywhere: false, and `!(a < b)` is true. The exception is `a != b` with `dxc` for Vulkan, see the table above. In DXIL
+it is right.
+
+**Numbers below 1.2e-38** count as 0 in Direct3D, before and after each operation and in comparisons. From shader model 6.2 on, `-denorm preserve` asks a card to
+keep them. For Vulkan, `dxc` asks for nothing without this option, and the card decides.
+
+What Direct3D promises for the rest, by its [specification](https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm), in units in the
+last place where nothing else is said:
+
+| | Direct3D |
+| --- | --- |
+| `+ - *` | The nearest number, as on the processor |
+| `a / b` | It may be `a * (1 / b)`, which is off by up to 1.5. For `b` above 8.5e37 it may be 0, and NaN if `a` is infinite |
+| `sqrt` | 1 |
+| `exp2`, `log2` | 2^-21 of the result. From 0.5 to 2, `log2` may be off by 2^-21 |
+| `sin`, `cos` | 0.0008 from -100π to 100π, and nothing beyond. That is more than WGSL allows, which is 2^-11 |
+
+`fxc` makes `exp`, `log` and `pow` of `exp2` and `log2`, so `pow` is off by as much as `exp(y * log(x))` is, and it computes `atan` by itself.
 
 ## Tests
 
 `cargo test -p mosaic_shader` needs no graphics card, except on a Mac, where it uses Metal and OpenGL. `naga` reads all WGSL and GLSL, and a C++ compiler runs
 the texts for HLSL and CUDA on the processor if there is one. Where Linux has a card of NVIDIA, and NVRTC or `nvcc`, `tests/cuda.rs` runs the text for CUDA there,
-and otherwise says what is missing. `cargo test -p mosaic_compute --test hlsl` runs the text for HLSL on graphics cards, if `dxc` is there, which the SDK of
-Vulkan has. WebGL 2 and WebGPU need Chrome:
+and otherwise says what is missing. On Windows, `tests/direct3d.rs` compiles the text for HLSL with what Windows has, and runs it with Direct3D 11 on the
+card and with WARP, which is software. `cargo test -p mosaic_compute --test hlsl` runs it with Vulkan, if `dxc` is there, which the SDK of Vulkan has, and
+makes DXIL of it. WebGL 2 and WebGPU need Chrome:
 
 ```sh
 cargo test --release -p mosaic_shader --test browser -- --ignored --nocapture
