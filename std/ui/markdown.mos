@@ -8,7 +8,8 @@
 //!
 //! It reads CommonMark with what GitHub adds to it: tables, boxes for things to do, `~~`, addresses without brackets, and notes such as `> [!TIP]`.
 //! `::name{a="1"}` in a line of its own, or `:::name` up to `:::`, is a tag, which can be any component. HTML is shown as the text that it is, and a link
-//! leads only to where any `href` can, so a text from a stranger does no harm.
+//! leads only to where any `href` can, so a text from a stranger runs nothing. Its pictures are loaded from wherever it says, and that place learns that
+//! somebody reads it. A `show` with `case picture(_, label) => Text(label)` leaves them out.
 
 import ui.markdown_blocks.{draft}
 import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
@@ -17,16 +18,19 @@ import ui.markdown_signs.{entity_name, slug, unescaped}
 
 /// Shows Markdown: headings, texts, lists, tables, pictures, quotes and code in colors.
 ///
-/// It is as wide as what is around it. Lines of more than about 70 letters are hard to read, so give it a `max_width` in a wide window.
+/// In a column it fills the width, and in a bubble of a chat it is only as wide as its words. Lines of more than about 70 letters are hard to read, so give
+/// it a `max_width` in a wide window. The text of a stranger runs nothing, but its pictures are loaded from wherever it says.
 ///
 /// ```mosaic
+/// import markdown.{Markdown}
+///
 /// Markdown(answer, font: font.small)
 /// Markdown(question, color: color.on_accent)
 /// Markdown(guide, link: to => "/guide/$to", max_width: 680px)
 /// ```
 export component Markdown {
   property text: string
-  /// Where a link leads. It gets the address as it stands in the text.
+  /// Where a link leads. It gets the address as it stands in the text. With `""` the words are no link.
   property link: (string) -> string = to => to
   /// Gets each block and its usual view, and gives the one that is shown. The usual view of a tag is what stands in it. One's own ends with
   /// `case _ => markdown.notes(block, usual)`, so that the notes of GitHub stay what they are.
@@ -156,11 +160,13 @@ struct Finisher {
   mutating func id_of(title: string) -> string {
     let name = slug(title)
     var id = name
-    while let count = ids[id] {
-      ids[name] = count + 1
-      id = "$name-${count + 1}"
+    var count = ids[name] ?? 0
+    while ids.contains(id) {
+      count += 1
+      id = "$name-$count"
     }
     ids[id] = 0
+    ids[name] = count
     return id
   }
 }
@@ -225,17 +231,12 @@ export func summary(text: string) -> string {
 }
 
 func shortened(text: string, to: int) -> string {
-  let words = text.words()
-  var count = -1
-  var taken = 0
-  for word in words {
-    if count + 1 + word.count > to { break }
-    count += 1 + word.count
-    taken += 1
-  }
-  // Chinese and Japanese have no spaces between words.
-  if taken == 0 { return (words.first ?? "").slice(0, to) }
-  return words.take(taken).join(" ")
+  let chars = text.words().join(" ").chars()
+  if chars.count <= to { return string.from_chars(chars) }
+  // Chinese and Japanese have no spaces between words, so a text ends behind any of their letters.
+  var end = to
+  while end > 0 && chars[end] != ' ' && chars[end - 1].code < 0x2e80 { end -= 1 }
+  return string.from_chars(chars.slice(0, if end == 0 { to } else { end })).trim()
 }
 
 /// The same text, with other addresses of links and pictures. All else stays as it is, so this is for Markdown that somebody else reads.
@@ -256,6 +257,7 @@ export func with_links(text: string, link: (string) -> string) -> string {
   let found = draft(lines, starts)
   var places = found.addresses
   for source in found.sources {
+    var source = source
     for (from, to) in address_places(source.text.slice(source.from), found.references) {
       places.push((source.place(source.from + from), source.place(source.from + to)))
     }
@@ -339,6 +341,7 @@ test "headings have the ids of GitHub" {
   expect drawn("# Cooking the *rice*\n## What's next?")
     == "h1#cooking-the-rice(Cooking the _rice_) h2#whats-next(What's next?)"
   expect drawn("# A\n# A\n# A-1\n# A") == "h1#a(A) h1#a-1(A) h1#a-1-1(A-1) h1#a-2(A)"
+  expect drawn("# A-1\n# A\n# A\n# A") == "h1#a-1(A-1) h1#a(A) h1#a-2(A) h1#a-3(A)"
   expect drawn("Title\n===\n\nSmaller\n---") == "h1#title(Title) h2#smaller(Smaller)"
   expect drawn("# C#\n#5 is no heading\n### Closed ###") == "h1#c(C#) p(#5 is no heading) h3#closed(Closed)"
 }
@@ -363,6 +366,7 @@ test "links" {
   expect drawn("[a](/b) and [**c** d](/e \"Title\")") == "p([a](/b) and [*c*](/e)[ d](/e))"
   expect drawn("[a][b], [B] and [c]\n\n[b]: https://b.example")
     == "p([a](https://b.example), [B](https://b.example) and [c])"
+  expect drawn("[b]: c\n--") == "p(--)"
   expect drawn("[a](<b c>) [a](b(c)) [a](b c)") == "p([a](b c) [a](b(c)) [a](b c))"
   expect drawn("[a [b](/c) d](/e)") == "p([a [b](/c) d](/e))"
   // Where it leads is a question for the program: this one leads nowhere.
@@ -374,6 +378,8 @@ test "addresses without brackets" {
     == "p(See [https://a.example/b_c_d](https://a.example/b_c_d), or [www.b.example](https://www.b.example).)"
   expect drawn("<https://a.example> me@a.example")
     == "p([https://a.example](https://a.example) [me@a.example](mailto:me@a.example))"
+  expect drawn("'a.b+c@d.example' or a/b@c.example")
+    == "p('[a.b+c@d.example](mailto:a.b+c@d.example)' or a/[b@c.example](mailto:b@c.example))"
   expect drawn("(https://a.example/b_(c))") == "p(([https://a.example/b_(c)](https://a.example/b_(c))))"
   expect drawn("[https://a.example](/b)") == "p([https://a.example](/b))"
   expect drawn("`https://a.example` 10:30 a@b") == "p(`https://a.example` 10:30 a@b)"
@@ -395,6 +401,7 @@ test "lists" {
   expect drawn("a\n- b") == "p(a) ul(item(p(b)))"
   expect drawn("- a\nb") == "ul(item(p(a b)))"
   expect drawn("- [ ] a\n- [x] b\n- [c] d") == "ul(-item(p(a)) +item(p(b)) item(p([c] d)))"
+  expect drawn("- [ ]\n- [x] \n- [x]y") == "ul(-item() +item() item(p([x]y)))"
 }
 
 test "quotes and notes" {
@@ -420,6 +427,7 @@ test "tables" {
 
 test "tags" {
   expect drawn("::forecast{city=\"New York\" days=3 wide}") == "forecast{city=New York,days=3,wide=}()"
+  expect drawn("::a{b=(c) d=\"\"}") == "a{b=(c),d=}()"
   expect drawn(":::note{title='Not at noon'}\na\n\n- b\n:::\nc")
     == "note{title=Not at noon}(p(a) ul(item(p(b)))) p(c)"
   expect drawn("::::a\n:::b\nc\n:::\nd\n::::") == "a{}(b{}(p(c)) p(d))"
@@ -460,7 +468,17 @@ test "a summary has whole words" {
   expect summary("# Rice") == ""
   let long = summary("word, ".repeated(100))
   expect long.count <= 160 && long.count > 150 && long.ends_with("word,")
+  expect summary("a".repeated(200)).count == 160
   expect summary("米".repeated(200)).count == 160
+  expect summary("使用 Mosaic " + "米".repeated(200)).count == 160
+}
+
+test "the time grows with the length alone" {
+  // Each of them took minutes once.
+  let n = 20000
+  expect parse("/www.".repeated(n)).count == 1
+  expect with_links("[a](b)\n".repeated(n), link: _ => "c") == "[a](c)\n".repeated(n)
+  expect with_links("[a]: b\n".repeated(n), link: _ => "c") == "[a]: c\n".repeated(n)
 }
 
 test "only addresses change" {
@@ -507,6 +525,39 @@ test "notes and tags are views" {
   expect view.find(.group, "Mine").text == "Inside"
   expect view.text.contains("Stays")
   expect !view.text.contains("other")
+}
+
+/// How wide a `Markdown` is that has as much room as it wants.
+component Wide {
+  property text: string
+  state width = 0px
+  Column {
+    Row {
+      Column(max_width: 280px, on resize(size) => width = size.width) { Markdown(text) }
+    }
+    if width > 0px && width < 100px { Text("narrow") }
+  }
+}
+
+test "a bubble is as wide as its words" {
+  expect (render Wide("Hi") at (600px, 800px)).text.contains("narrow")
+  expect !(render Wide("Hi, how are you, and what is there to eat?") at (600px, 800px)).text.contains(
+    "narrow",
+  )
+}
+
+test "a link can be left out" {
+  let view =
+    render Markdown("[a](/b) and [c](d)", link: to => if to == "d" { "" } else { to }) at (600px, 800px)
+  expect view.has(.link, "a") && !view.has(.link, "c")
+  expect view.text.contains("c")
+}
+
+test "a text with far too many levels can be shown" {
+  let notes = (1..80).map(i => "> ".repeated(i) + "[!TIP]\n" + ">".repeated(i)).join("\n") + "\nb"
+  for text in [notes, "- ".repeated(80) + "b", "> - ".repeated(80) + "b"] {
+    expect (render Markdown(text) at (300px, 600px)).text.contains("b")
+  }
 }
 
 test "a text that is still being written can be shown" {

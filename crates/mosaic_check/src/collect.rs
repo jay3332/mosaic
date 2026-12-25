@@ -670,7 +670,7 @@ impl<'a> Checker<'a> {
         } else if self.modules[module].is_std || import.path.len() > 1 {
             diagnostic = diagnostic.note("a path leads from the source root of the package to a file: `cards.track_row` is `cards/track_row.mos`");
         } else {
-            diagnostic = diagnostic.note("other packages are listed under `[dependencies]` in mosaic.toml; the standard library needs no import");
+            diagnostic = diagnostic.note("other packages are listed under `[dependencies]` in mosaic.toml; most of the standard library needs no import");
         }
         let _ = item;
         self.report(diagnostic);

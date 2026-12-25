@@ -1129,7 +1129,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 - **Notes.** `values["title"]` is the kind, `Tip`, or what stands behind `[!TIP]` in the same line.
 - **`www.example.com`** leads to `https:`, where GitHub says `http:`.
 - **Entities** are the 252 names of HTML 4 and all numbers. HTML 5 has 2,000 more that nobody types, and they would be in the script of each page.
-- **Limits.** Blocks are in each other up to 64 levels, and what is deeper is text. A row of a table with fewer cells than columns gets empty ones, up to 50,000 in a text. So the time grows with the length alone, and no text stops the program.
+- **Limits.** Blocks are in each other up to 32 levels, where a list counts as two, and what is deeper is text. A row of a table with fewer cells than columns gets empty ones, up to 50,000 in a text. So the time grows with the length alone, and no text stops the program.
 - **Parts** begin at the headings of the text itself, and not at those in a quote or a list.
 - **The head of a file** isn't read by `parse`. `ui.markdown_head` splits it off and reads it, for `markdown.files`. A comment in it is a mistake with its line, as is all of YAML that isn't in [section 3](#3-contents).
 
