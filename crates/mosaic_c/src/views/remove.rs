@@ -2,15 +2,12 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::CompKind;
-
 use super::frame::Writer;
 use super::nodes::{ROOT, node_ref};
 use super::plan::{
     ChoicePiece, FrameKind, NodePiece, Piece, ProvidePiece, Provides, UsePiece, Yield,
 };
 use super::text::Text;
-use crate::code::function::mentions;
 
 impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     /// Takes the contents away, last to first.
@@ -321,11 +318,17 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         }
     }
 
-    /// Whether a node is the outermost one of the frame.
+    /// Whether a node is the outermost one of the frame, always or in one of the branches.
     fn is_top(&self, node: &NodePiece<'p>) -> bool {
-        top_nodes(&self.frame().views)
-            .iter()
-            .any(|top| top.name == node.name)
+        fn has(views: &[Piece], name: &str) -> bool {
+            views.iter().any(|piece| match piece {
+                Piece::Node(top) => top.name == name,
+                Piece::Provide(provide) => has(&provide.views, name),
+                Piece::Choice(choice) => choice.branches.iter().any(|b| has(&b.views, name)),
+                _ => false,
+            })
+        }
+        has(&self.frame().views, &node.name)
     }
 
     /// `nodes`, which goes through the outermost nodes.
@@ -343,7 +346,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let var = self.frame().var();
         for piece in views {
             match piece {
-                Piece::Node(node) => t.line(&format!("each({});", node_ref(&node.name, false))),
+                Piece::Node(node) => t.line(&format!("each({});", self.node_text(node))),
                 Piece::Comp(usage) => t.line(&format!(
                     "mos_frame_nodes((mos_frame *){var}->{}, each);",
                     usage.name

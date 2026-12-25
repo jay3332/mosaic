@@ -453,8 +453,8 @@ pub struct Prop {
     pub from: u8,
     /// Kind of an extent.
     pub tag: u8,
-    /// Always 0.
-    pub unused: u8,
+    /// For ids, with `tag` as the lower part: the number of the component whose code gives it, or 0.
+    pub more: u8,
     /// A `float`, an `int32_t` or a `uint32_t`.
     pub bits: u32,
 }

@@ -826,7 +826,10 @@ fn run(seed: u64, edits: usize, gentle: bool) {
                     .is_some_and(|e| (e.scale, e.stretch) != (1.0, (1.0, 1.0)));
                 node.look.transforms() || more
             };
-            if !frame.moves.is_empty() && world.scene.nodes.alive().any(turned) {
+            // Those of large blurs lie on a grid that is fixed to the window, and what is moved comes from another place on it.
+            let is_soft = |ix| world.scene.nodes[ix].look.blur * model.scale >= 6.0;
+            let about = |ix| turned(ix) || is_soft(ix);
+            if !frame.moves.is_empty() && world.scene.nodes.alive().any(about) {
                 world.allowed = 1;
             }
             whole = world.whole();

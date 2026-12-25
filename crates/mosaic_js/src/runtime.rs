@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME DIRECTION TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME DEV
 }
 
 /// Parts that follow from others.
@@ -45,6 +45,8 @@ const FOLLOW: &[(Part, &[Part])] = {
     &[
         (PARK, &[MOUNT, TASKS]),
         (EXIT, &[ENTER, AFTER, STAGE]),
+        (DEEP, &[EXIT]),
+        (THEME, &[SCOPE]),
         (PLACES, &[ENTER, AFTER, STAGE]),
         (LAYER, &[FIRST, GONE, AFTER, SHOW]),
         (SHARED, &[GONE, AFTER, SHOW]),
@@ -78,6 +80,7 @@ const NEEDS: &[(&str, Part)] = {
         ("follow", SCOPE),
         ("service", SCOPE),
         ("serve", SCOPE),
+        ("newHome", HOME),
         ("localeHere", SCOPE),
         ("startThemes", THEME),
         ("turnTime", TIME),
@@ -86,6 +89,7 @@ const NEEDS: &[(&str, Part)] = {
         ("viewWith", SLOT),
         ("eachKeyed", KEYS),
         ("gone", GONE),
+        ("platformView", GONE),
         ("parked", PARK),
         ("mount", MOUNT),
         ("readInt", LONG),
@@ -186,6 +190,7 @@ impl Runtime {
             .map(|(name, var)| (Symbol::new(name), *var))
             .collect();
         let mut found: Vec<Item> = Vec::new();
+        let mut names = std::collections::HashSet::new();
         for (name, text) in MODULES {
             let text = with_parts(text, self.parts);
             let items = read::module(&text, &mut script.vars).unwrap_or_else(|(at, what)| {
@@ -193,6 +198,11 @@ impl Runtime {
                 panic!("{name}.js, line {line} without the parts that aren't used: {what}")
             });
             for item in items {
+                debug_assert!(
+                    names.insert(item.name),
+                    "`{}` is twice in the runtime",
+                    item.name
+                );
                 let var = *top
                     .entry(item.name)
                     .or_insert_with(|| script.vars.add(item.name));

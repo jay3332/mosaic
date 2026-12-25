@@ -11,6 +11,7 @@
 //! size 100 30
 //! file notes.txt some text    for the program to find
 //! run examples/files.mos      from the root of the repository
+//! start target/todo           a compiled program, instead of that
 //! wait Some words
 //! press Down Down Enter "text" Ctrl+S
 //! click Some words
@@ -26,6 +27,7 @@
 
 use std::path::Path;
 
+use super::common::Folder;
 use super::play::{KINDS, Play};
 
 #[test]
@@ -70,10 +72,20 @@ fn perform(script: &str, kind: super::play::Kind) {
                 continue;
             }
             "file" => {
-                files.push(words.split_once(' ').unwrap_or((words, "")));
+                let (name, text) = words.split_once(' ').unwrap_or((words, ""));
+                files.push((name, text.replace("\\n", "\n")));
+                continue;
+            }
+            "start" => {
+                let data = Folder::new(&[]);
+                play = Some(Play::start(words, &[], kind, size, data));
                 continue;
             }
             "run" => {
+                let files: Vec<_> = files
+                    .iter()
+                    .map(|(name, text)| (*name, text.as_str()))
+                    .collect();
                 play = Some(Play::with_files(&root.join(words), kind, size, &files));
                 continue;
             }

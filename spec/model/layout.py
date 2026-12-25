@@ -338,11 +338,13 @@ def spread(j, f, k):
             "Around": (f / (2 * k), f / k), "Evenly": (f / (k + 1), f / (k + 1))}[j]
 
 def baseline(v):
-    if v.kind in ("Text", "TextInput"):
-        if not v.d["words"]: return v.h
-        middle = v.kind == "TextInput" and v.d["one_line"] is None
-        return v.lead_y + v.d["ascent"] + ((v.h - natural_height(v) - v.inset_y) / 2 if middle else 0)
     bottom = v.border_top + max(v.h - v.border_y, v.pad_y)
+    if v.kind in ("Text", "TextInput") and v.d["words"]:
+        line = v.lead_y + v.d["ascent"]
+        if v.kind == "Text": return line
+        if v.d["one_line"] is not None: return min(line, bottom)
+        return line + (v.h - natural_height(v) - v.inset_y) / 2
+    if v.kind in ("Text", "TextInput"): return v.h
     if v.kind == "Scroll" and not v.children: return bottom
     if not v.children or v.kind == "Custom": return v.h
     first = v.children

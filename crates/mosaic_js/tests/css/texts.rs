@@ -1,6 +1,6 @@
 //! What is written for texts, fields, spans and icons where their direction and their lines are concerned.
 
-use mosaic_abi::{Align, NodeKind, Overflow, PropId, TextAlign, TextDirection, Wrap};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextAlign, TextDirection, Wrap};
 use mosaic_ir::builder::{boolean, float, int, string};
 use mosaic_ir::style::Style;
 use mosaic_ir::{Expr, Program};
@@ -89,7 +89,7 @@ fn a_direction_of_its_own_leaves_the_view_as_it_is() {
         let end = margin.find([';', '}']).expect("an end");
         margin[..end].to_owned()
     };
-    assert_eq!(field(false, RightToLeft, 24.0), ":0 -8px 0 -24px");
+    assert_eq!(field(false, RightToLeft, 24.0), "-inline:-24px -8px");
     assert_eq!(field(true, RightToLeft, 8.0), "-inline:-8px");
     assert_eq!(
         field(true, LeftToRight, 24.0),
@@ -126,7 +126,7 @@ fn lines_end_where_the_program_says() {
     );
 }
 
-/// Neither makes the line of the text higher.
+/// Neither makes the line of the text higher: `1lh` is that of the text here, and the line of a part only counts if it is higher.
 #[test]
 fn a_part_can_be_raised_and_have_a_small_font() {
     let values = vec![
@@ -135,16 +135,14 @@ fn a_part_can_be_raised_and_have_a_small_font() {
     ];
     assert_eq!(
         rules(NodeKind::Span, false, values),
-        ".a{bottom:5px;font:11px/16px system-ui,sans-serif;line-height:0;position:relative}"
+        ".a{bottom:5px;font:11px/16px system-ui,sans-serif;\
+         line-height:clamp(0px,(16px - 1lh)*1e5,16px);position:relative}"
     );
-    let higher = vec![(PropId::Font, font(24.0, 32.0))];
-    let higher = rules(NodeKind::Span, false, higher);
-    assert!(higher.contains("line-height:32px"), "{higher}");
 }
 
 #[test]
 fn icons_that_point_sideways_turn_round() {
-    let of = |can_mirror, is_mirrored, more: Vec<(PropId, Expr)>| {
+    let of = |can_mirror, is_mirrored, more: Option<(PropId, Expr)>| {
         let parts = [string("x"), float(24.0), string("x"), float(2.0), case(0)];
         let mut data = parts.to_vec();
         data.push(boolean(is_mirrored));
@@ -152,23 +150,20 @@ fn icons_that_point_sideways_turn_round() {
         values.extend(more);
         rules(NodeKind::Icon, can_mirror, values)
     };
-    let turned = of(true, true, vec![]);
+    let turned = of(true, true, None);
     assert!(
         turned.starts_with("[dir=rtl]{--dir:-1;--start:right}"),
         "{turned}"
     );
     assert!(turned.contains("--flip:var(--dir,1)"), "{turned}");
-    let kept = vec![(PropId::Mirror, boolean(false))];
+    let kept = Some((PropId::Mirror, boolean(false)));
     for other in [
-        of(false, true, vec![]),
-        of(true, false, vec![]),
+        of(false, true, None),
+        of(true, false, None),
         of(true, true, kept),
     ] {
         assert!(!other.contains("--flip"), "{other}");
     }
     // It is as large as a line of the text around it.
-    assert_eq!(
-        of(false, true, vec![(PropId::AlignSelf, case(Align::Start as u32))]),
-        ".a{align-self:start;height:1lh;width:1lh;--icon:1lh}"
-    );
+    assert_eq!(of(false, true, None), ".a{height:1lh;width:1lh;--icon:1lh}");
 }

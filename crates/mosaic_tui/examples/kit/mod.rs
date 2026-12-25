@@ -461,6 +461,8 @@ impl Look {
             .p(PropId::PlaceholderColor, Value::Color(self.muted))
             .p(PropId::CaretColor, Value::Color(self.accent))
             .p(PropId::SelectionColor, Value::Color(self.selection))
+            // The frame shows it.
+            .p(PropId::FocusRing, Value::Color(0))
             .on(EventId::Change)
             .on(EventId::Submit);
         let frame = row()
@@ -470,7 +472,6 @@ impl Look {
             .fill(self.raised)
             .border(1.0, self.strong)
             .radius(8.0)
-            .p(PropId::FocusRing, Value::Color(0))
             .when(
                 Interaction::Focused,
                 &PropId::BORDER_COLORS.map(|p| (p, Value::Color(self.focus))),

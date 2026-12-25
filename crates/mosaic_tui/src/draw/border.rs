@@ -103,6 +103,11 @@ impl Drawer<'_> {
         if is_flat(area, lines) {
             return self.draw_flat(area, lines);
         }
+        let is_accent = lines.widths.iter().all(|w| (2.0..BLOCKS).contains(w));
+        if e.bottom - e.top == 2 && is_accent && self.filled != e {
+            // It surrounds something that is chosen, and its lines would go through what is in there.
+            return self.tint_box(area, strongest(lines));
+        }
         let has: [bool; 4] = std::array::from_fn(|n| {
             lines.widths[n] > 0.0 && lines.room[n] && lines.colors[n] & 0xff != 0
         });
