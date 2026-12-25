@@ -189,10 +189,15 @@ impl Project {
 
     /// The name that a file of a package has in the program.
     pub(crate) fn asset_name(&self, package: PackageId, path: &str) -> String {
-        if self.root().is_none_or(|root| root == package) {
+        let Some(root) = self.root().filter(|root| *root != package) else {
             return path.to_owned();
+        };
+        // The package that is built can have a folder with the name of one that it uses.
+        let mut folder = self.packages[package].name.to_string();
+        while self.what_is_at(root, &folder) != There::Nothing {
+            folder.insert_str(0, "packages/");
         }
-        format!("{}/{path}", self.packages[package].name)
+        format!("{folder}/{path}")
     }
 
     fn what_is_at(&self, package: PackageId, path: &str) -> There {

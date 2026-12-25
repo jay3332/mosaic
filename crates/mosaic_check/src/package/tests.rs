@@ -493,6 +493,38 @@ fn checked(loaded: &Loaded) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Two pictures never share a name, or one would be shown in place of the other.
+#[test]
+fn a_folder_with_the_name_of_a_package() {
+    let folder = Folder::new("same_name");
+    folder.package("cups", "1.0.0", "");
+    folder.write("cups/a.svg", "<svg/>");
+    let code = "export const cup = asset(\"a.svg\")\n";
+    folder.write("cups/src/cups.mos", code);
+    folder.write("photos/a.svg", "<svg/>");
+    let code = "import cups.{cup}\nexport const all = [cup, asset(\"cups/a.svg\")]\n";
+    let uses = "[dependencies]\ncups = { path = \"../cups\" }";
+    let names = |assets: &str, code: &str| {
+        folder.package("site", "1.0.0", &format!("{assets}\n{uses}"));
+        folder.write("site/src/site.mos", code);
+        let loaded = folder.load("site");
+        assert_eq!(codes(&loaded), []);
+        let found = crate::check(&loaded.project);
+        assert!(found.diagnostics.is_empty(), "{:?}", found.diagnostics);
+        let mut names: Vec<_> = found.assets.into_iter().map(|asset| asset.name).collect();
+        names.sort();
+        names
+    };
+    let named = "[assets]\ncups = \"../photos\"";
+    assert_eq!(names(named, code), ["cups/a.svg", "packages/cups/a.svg"]);
+    // A folder of its own.
+    folder.write("site/cups/a.svg", "<svg/>");
+    assert_eq!(names("", code), ["cups/a.svg", "packages/cups/a.svg"]);
+    fs::remove_dir_all(folder.at("site/cups")).unwrap();
+    let code = code.replace("asset(\"cups/a.svg\")", "cup");
+    assert_eq!(names("", &code), ["cups/a.svg"]);
+}
+
 #[test]
 fn folders_outside_of_the_package() {
     let folder = Folder::new("assets");
