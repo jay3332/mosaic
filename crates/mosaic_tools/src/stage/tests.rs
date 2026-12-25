@@ -343,6 +343,23 @@ fn state_stays_after_an_edit() {
     assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
 }
 
+/// What the checker doesn't compile yet isn't called a mistake of the program. When it does, this needs another example or can go.
+#[test]
+fn what_is_not_compiled_yet() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+theme Mine { color { text = #112233 } }
+component Inner { property look: Theme
+  Column(theme: self.look) { Text(\"a\") }
+}
+component Outer { Inner(look: Mine) }
+",
+    )]);
+    let stop = open_one(&small, "Outer", &[]).stop().unwrap();
+    assert!(stop.message.contains("can't be run yet"), "{stop:?}");
+}
+
 /// A window that nobody gave a height is as high as what is in it, also after an edit, but never too high for a picture.
 #[test]
 fn as_high_as_needed() {
