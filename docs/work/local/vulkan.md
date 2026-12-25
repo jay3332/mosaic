@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 09:55 UTC
+Updated: 2026-12-25 10:10 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -55,21 +55,21 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | `mosaic_vulkan`: six tests with every card | Pass on the card and on lavapipe (Mesa 23.2.1) |
 | `mosaic_compute`, unit tests, `whole` | Pass on both |
 | `functions`, all 152 functions | 50,463 runs on the card and 50,063 on lavapipe, 279 of them stop, all as in the interpreter |
-| `functions`, random ones, seeds 1 to 10 (still without the layer) | All pass on lavapipe. On the card 1 to 5, 7 and 9 pass. 6 (`small_random4`, `small_random40`), 8 (`small_random5`, `small_random59`) and 10 (`small_random5`) end the process with SIGILL, in the compiler of the driver |
+| `functions`, random ones, seeds 1 to 10 | All pass on lavapipe. On the card 1 to 5, 7 and 9 pass. 6 (`small_random40`), 8 (`small_random59`) and 10 (`small_random5`) end the process with SIGILL, in the compiler of the driver, with the texts that `mosaic_shader` writes at the moment |
+| `painting`: kernels with OpenGL in the context that also paints, as before | Passes on the card |
 | `cargo check -p mosaic_vulkan -p mosaic_compute --features mosaic_compute/vulkan --target x86_64-pc-windows-gnu`, and `mosaic_compute` for `wasm32-unknown-unknown` | No error and no warning |
 
 ## How to go on
-**Step 1, kernels.** `mosaic_spirv` from `Kernel::wgsl`, then `mosaic_vulkan`, then `mosaic_compute/src/vulkan.rs`.
-- `Kernel::wgsl` has the bindings that Vulkan needs: numbers 0, least position 1, result 2, lists from 3 on. The entry is `mo_main`.
-- `window/library.rs` and `names.rs` of `mosaic_gpu` open libraries and fill tables, but the new crate is below that one. Move them down if a program without the feature stays as small as it is.
-- The instance asks for 1.3, and each user looks at the version of the card. Without `vkEnumerateInstanceVersion` the loader is of 1.0, which isn't enough.
-- Kernels take a family of queues that computes and doesn't draw (here number 2), else the first one. Its timestamps have 64 bits here.
-- The device is opened on a thread. Until then `Connect` answers `Ok(None)`, as in browsers, and the processor computes.
-- Memory for reading is visible, coherent and cached; if there is none, visible and coherent, which always exists.
-- A kernel gets the mode for rounding only if it has no `OpFDiv`, `OpFRem` or `OpFMod`, and only cards with `shaderRoundingModeRTEFloat32` get that kernel. A test should make sure of the first.
-- The layer: `VK_LAYER_PATH=<SDK>/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=<SDK>/lib`, and `VK_LAYER_KHRONOS_validation` in the program.
-- Two random functions end the same compiler without the mode ([`nvidia.md`](nvidia.md), number 1 of what fails). The tests with random functions will find them again.
-- Then `dxc -spirv` can make modules of the HLSL that `mosaic_shader` writes, which has never run.
+**Step 1, kernels**, is there. What is open:
+- Three of the ten seeds end the compiler of the driver, see above. The correction belongs to `mosaic_shader` ([`nvidia.md`](nvidia.md), number 1 of what fails). When it is there: `MOSAIC_SEEDS=10 cargo test -p mosaic_compute --test functions random -- --nocapture`.
+- Nobody has lost a real card. The tests imitate it: `lose`, a submission that is never done, and work that somebody forgets.
+- Windows is only compiled. Android, and cards of AMD and Intel: not tried.
+- `dxc -spirv` could make modules of the HLSL that `mosaic_shader` writes, which has never run.
+
+What the next steps can use:
+- `mosaic_vulkan::Device` has one queue, and makes buffers. Textures need the same blocks of memory, but not in one block with buffers. To use more of Vulkan, add its names to the lists in `crates/mosaic_vulkan/tools/vk.py`, and run that.
+- A device that goes away ends the test if the validation layer has said something. Turn on the feature `check` of `mosaic_vulkan` for tests, as `mosaic_compute` does, and set the variables above.
+- `mosaic_spirv::pixel` translates both texts of `mosaic_shader::Pixel::glsl`, with the bindings of step 2.
 
 **Step 2, the painter.** Before each text come the numbers as a block (`target`, `u[16]`) at binding 0, and `t0` to `t4` at 1 to 5. Positions are those of Metal, with a viewport of negative height. `out` and `in` get their places by name, and attributes with 16 bits become `ivec4`.
 - `pipeline` can only say that the driver refused a shader, not why. `what_is_wrong_with_a_shader` in `mosaic_gpu/tests/device.rs` looks for the word that the compiler complains about, and there are no words of SPIR-V for such a text. So Vulkan needs a case of its own there: a shader that comes without words is an error that says so.
@@ -84,6 +84,8 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 None.
 
 ## For others
-- [`architecture.md`](../../design/architecture.md), table of crates, once they exist: `mosaic_vulkan`, "Vulkan: the loader, the card, memory and submissions", nothing; `mosaic_spirv`, "Shaders and kernels as SPIR-V, for the tools", shader. The first one belongs to the runtime crates below the table.
+- [`architecture.md`](../../design/architecture.md), table of crates: `mosaic_vulkan`, "Vulkan: the loader, cards, memory and submissions", nothing; `mosaic_spirv`, "Shaders and kernels as SPIR-V, for the tools", nothing but `naga`. The first one belongs to the runtime crates below the table. `mosaic_compute` isn't in it yet either.
+- `.github/workflows/ci.yml`: `PARTS` doesn't have the two new crates. With the packages `mesa-vulkan-drivers`, `vulkan-validationlayers` and `spirv-tools` of Ubuntu, kernels would run there on lavapipe, with the layer.
+- `crates/mosaic_shader/tests/common/mod.rs`: `Judge` has a second switch, `near`. With Vulkan, sums and products are those of the processor, but sines and quotients are only as near as WGSL promises. `local/cuda` changes the same struct.
 - `mosaic_shader`: quotients could be exact on every card if the remainder were computed in integers and the last digit corrected. Then kernels that divide wouldn't be `nearly`. Not tried.
-- `local/cuda` changes `System` and `Shader` in `mosaic_compute/src/lib.rs`, and so will step 1: each adds a case and a field.
+- `local/cuda` changes `System` and `Shader` in `mosaic_compute/src/lib.rs`, and so does this branch: each adds a case and a field.
