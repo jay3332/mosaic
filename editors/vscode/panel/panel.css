@@ -39,7 +39,8 @@ select {
   color: var(--vscode-dropdown-foreground);
   text-overflow: ellipsis;
 }
-header select { border-color: var(--vscode-contrastBorder, transparent); background: transparent; color: inherit; }
+/* Only as wide as what is chosen. */
+header select { field-sizing: content; max-width: 100%; border-color: var(--vscode-contrastBorder, transparent); background: transparent; color: inherit; }
 header select:enabled:hover { background: var(--vscode-toolbar-hoverBackground); }
 option { background: var(--vscode-dropdown-listBackground, var(--vscode-dropdown-background)); color: var(--vscode-dropdown-foreground); }
 input[type='number'] { width: 60px; }
