@@ -41,7 +41,7 @@ Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `
 | `first.text_to(last)`, `day.ago(today)`, `duration.text()` | `Dec 24 – 26, 2026`, `in 3 days`, `1 hr, 30 min` |
 | `names.listed()` | `Ana, Ben, and Cleo` |
 
-`Date.at(clock.now(), offset)` is today. `mosaic docs Date` shows the styles.
+`Date.at(clock.now(), offset)` is today. `mosaic docs Date` shows the styles. One and many are two whole sentences: `if n == 1 { "1 photo is new" } else { "${n.text()} photos are new" }`.
 
 ## Functions and flow
 
