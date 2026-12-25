@@ -553,3 +553,68 @@ export extend float3 {
   /// The `tilt` of something that looks in this direction.
   computed tilt: deg = y.atan2((x * x + z * z).sqrt())
 }
+
+test "the camera is as near as shows everything" {
+  for (radius, height, width, tilt) in [
+    (6.5, 5.0, 700px, 28deg),
+    (0.5, 0.9, 800px, 15deg),
+    (5.7, 1.0, 300px, 89deg),
+    (2.1, 8.0, 400px, -60deg),
+    (1.0, 0.0, 420px, 0deg),
+  ] {
+    let seen = Seen(Size(width, 420px), radius: radius, height: height)
+    let across = half_angle.tan() * (width / seen.size.shortest)
+    let upright = half_angle.tan() * (420px / seen.size.shortest)
+    let camera = Camera(tilt: tilt)
+    // Each point of its two edges needs so much.
+    var needed = 0.0
+    for i in 0..<720 {
+      let angle = 0.5deg * i
+      for y in [-height / 2, height / 2] {
+        let p = float3(radius * angle.sin(), y, radius * angle.cos())
+        let near = p.dot(camera.toward)
+        needed = max(needed, near + max(p.dot(camera.right).abs() / across, p.dot(camera.up).abs() / upright))
+      }
+    }
+    expect (seen.far(tilt) / needed - 1).abs() < 0.0001
+  }
+}
+
+test "the camera's directions are at right angles to each other" {
+  for (turn, tilt) in [(0deg, 0deg), (35deg, 15deg), (200deg, -70deg), (-90deg, 89deg)] {
+    let camera = Camera(turn, tilt)
+    expect camera.toward.dot(camera.right).abs() < 0.000001 && (camera.up.length - 1).abs() < 0.000001
+    expect (camera.right.cross(camera.up) - camera.toward).length < 0.000001
+    // The angles of a direction are those of a camera that is there.
+    expect (Camera(camera.toward.turn, camera.toward.tilt).toward - camera.toward).length < 0.000001
+  }
+}
+
+/// A drag of something that stands on the floor at (1, 0, 2), seen in this direction.
+func drag_seen(way: float3) -> Drag3D = Drag3D(
+  Drag(.moved, .zero, .zero, .zero, .zero, .zero, .zero),
+  began: float3(1, 0, 2),
+  taken: float3(1.2, 0.6, 2.1),
+  eye: float3(3, 4, 9),
+  way: way.normalized,
+)
+
+test "what was taken stays under the pointer" {
+  let beside = (d: Drag3D, at: float3) => (d.taken + (at - d.began) - d.eye).cross(d.way).length
+  for way in [float3(-1, -2, -4), float3(0.5, -0.4, -3), float3(-2, -3, -1)] {
+    let d = drag_seen(way)
+    let wall = d.across(float3(0, 0, 1))
+    let drawer = d.along(float3(2, 0, 0))
+    expect beside(d, d.place) < 0.000001 && d.place.y.abs() < 0.000001
+    expect beside(d, wall) < 0.000001 && (wall.z - 2).abs() < 0.000001
+    // Beside a line there is no nearer place on it.
+    expect drawer.y == 0 && drawer.z == 2
+    for by in [-0.01, 0.01] { expect beside(d, drawer) < beside(d, drawer + float3(by, 0, 0)) }
+  }
+}
+
+test "something that is dragged toward the horizon doesn't jump" {
+  // 1px of a picture that is 600px high has about 0.0012.
+  let places = (0..<60).map(i => drag_seen(float3(0, -0.05 + 0.0012 * float(i), -1)).place)
+  for (a, b) in places.zip(places.drop(1)) { expect (b - a).length < 8 && b.length < 100 }
+}
