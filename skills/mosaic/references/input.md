@@ -45,6 +45,7 @@ component TaskCard {
 ```
 
 - The innermost view with `on click` gets the click. The ones around it don't.
+- `p.kind` says what pressed: `.mouse`, `.touch`, `.pen`, `.keyboard` for Enter and Space, `.assistive` for a screen reader. Ask for the kind you mean, as in `p.kind == .touch`, and let everything else be the general case.
 - A `drag` goes from `.started`, which comes with the press, to `.ended`, also when it was only a click. No click follows once a mouse has moved 3px, or a finger 10px. `d.x_ratio` is what a slider needs.
 - A drag that ends isn't yet one that was meant: ask for more than 10px before you act on it, or a click with an unsteady hand does both.
 - A `Drag` doesn't know which keys and which button are held. Where Shift, Alt or the right button mean something, use `pointer_down`, `pointer_move`, `pointer_up` and `pointer_cancel`, with a state for what is held.

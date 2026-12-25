@@ -1,7 +1,15 @@
 //! What event handlers receive.
 
 /// What is pointing. (abi)
-export enum PointerKind { case mouse  case touch  case pen }
+export enum PointerKind {
+  case mouse
+  case touch
+  case pen
+  /// Enter or Space on what has the focus, or the menu key. Then the `position` is the middle of the view, and says nothing.
+  case keyboard
+  /// Assistive technology, such as a screen reader, as far as the system tells. The `position` is the middle here too.
+  case assistive
+}
 /// abi
 export enum PointerButton { case primary  case secondary  case middle }
 
