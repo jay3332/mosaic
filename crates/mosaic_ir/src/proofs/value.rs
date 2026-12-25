@@ -11,10 +11,8 @@ use crate::{Dim, EnumId, IntTy, Program, RefinedId, StructId, Ty, TyId, types_ut
 /// Most items of a list, map or set, and characters of a string.
 pub(super) const MOST_ITEMS: i128 = i32::MAX as i128;
 
-/// Parts of a value that is put into another one.
-static MOST_PARTS: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
-    std::env::var("MOST_PARTS").map_or(usize::MAX, |n| n.parse().unwrap())
-});
+/// Most parts of a value that is put into another one, counting shared ones each time. No example loses anything with 200.
+const MOST_PARTS: usize = 200;
 
 /// A value at hand: a variable's, or what an expression gave.
 #[derive(Clone, PartialEq, Debug)]
@@ -272,11 +270,11 @@ impl State {
 
     /// The same about a value, for putting it into something. Nothing is known about one with more than [`MOST_PARTS`].
     ///
-    /// A type that has itself in it, such as a block with a list of blocks, gets one level deeper in each round of a loop that puts what it has
-    /// into the next one. With several cases of that kind, there would be several times as much to compare each time.
+    /// A value with others of its type in it, such as a block with a list of blocks, gets one level deeper in each round of a loop that puts what
+    /// it has into the next one. If several cases have such parts, each round would have several times as much to compare as the one before.
     pub fn loosen(&self, value: &Val) -> Loose {
         let loose = self.loosen_all(value);
-        if loose.has_more_than(*MOST_PARTS) {
+        if loose.has_more_than(MOST_PARTS) {
             return Loose::Any;
         }
         loose
