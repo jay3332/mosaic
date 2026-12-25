@@ -95,8 +95,10 @@ impl Parser<'_> {
     /// Whether this is a part of the pattern in `s.reaches(.failed(_))`, which is read like the argument of any other call.
     #[cold]
     fn is_in_reached_pattern(&self) -> bool {
+        // Patterns are short, and with a longer way back, many `_` in a row would take time that grows with the square of their number.
+        const MOST: usize = 200;
         let mut inside = 0;
-        for at in (2..self.pos).rev() {
+        for at in (2..self.pos).rev().take(MOST) {
             match self.tokens[at].kind {
                 T::RParen => inside += 1,
                 T::LParen if inside > 0 => inside -= 1,
