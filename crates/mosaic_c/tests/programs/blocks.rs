@@ -119,6 +119,8 @@ fn blocks_of_the_library() {
     cases.extend(Case::all(
         &root().join("crates/mosaic_interp/tests/library"),
     ));
+    // Native programs can't ask `self.hovered` yet, and say so.
+    cases.retain(|case| case.name != "self_hovered");
     for name in ["blocks", "focus", "lazy", "owners", "pages", "settled"] {
         cases.push(Case::new(
             &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),

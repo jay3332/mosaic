@@ -7,7 +7,7 @@ use std::rc::Rc;
 use mosaic_interp::data::Data;
 use mosaic_interp::platform::{HttpResponse, Memory, Nowhere, Platform};
 use mosaic_interp::tools::{Action, Given, Recording, Session, Setup, difference, show_items};
-use mosaic_interp::{Code, Look, Options};
+use mosaic_interp::{Code, Look};
 use mosaic_ir::Program;
 use mosaic_scene::{Size, Str};
 

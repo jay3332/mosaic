@@ -75,7 +75,7 @@ static void themes(void) {
   change(main, MOS_NO_THEME, 1);
   change(main, MOS_NO_THEME, MOS_NO_THEME);
   printf("the window is narrow and dark\n");
-  around = (mos_surroundings){400, 600, true, false, false, 1};
+  around = (mos_surroundings){400, 600, true, false, false, 1, true};
   mos_surroundings_set(&main->inst.frame, &around), mos_settle();
   change(main, 1, MOS_NO_THEME); // the same theme again
   change(main, 0, MOS_NO_THEME);
