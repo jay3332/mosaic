@@ -5,6 +5,7 @@ mod comings;
 mod layers;
 mod lists;
 mod moments;
+mod parts;
 mod places;
 mod random;
 mod scrolls;
@@ -15,7 +16,8 @@ use mosaic_abi::{PropId, Repeat};
 
 use super::{Spec, World};
 use crate::node::Node;
-use crate::{Motion, NodeId, Transition, Value};
+use crate::test_util::Random;
+use crate::{Motion, Motions, NodeId, Transition, Value};
 
 const RED: u32 = 0xff00_00ff;
 const BLUE: u32 = 0x0000_ffff;
@@ -43,6 +45,19 @@ fn motion(motion: Motion) -> Value {
     Value::Motion(Rc::new(motion))
 }
 
+/// One motion for every part, or one for each.
+fn some_motions(r: &mut Random, some: fn(&mut Random) -> Motion) -> Motions {
+    match r.below(3) {
+        0 => Motions {
+            place: some(r),
+            size: some(r),
+            color: some(r),
+            opacity: some(r),
+        },
+        _ => some(r).into(),
+    }
+}
+
 /// Differs in nothing from the normal look yet.
 fn way(motion: Motion) -> Transition {
     Transition {
@@ -52,7 +67,7 @@ fn way(motion: Motion) -> Transition {
         scale: 1.0,
         rotate: 0.0,
         collapse: false,
-        motion,
+        motion: motion.into(),
         delay: 0.0,
         repeats: Repeat::Once,
         with_parent: false,

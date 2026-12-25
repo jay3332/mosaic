@@ -30,7 +30,8 @@ fn fade(duration: f32) -> Value {
             duration,
             points: [0.0, 0.0, 1.0, 1.0],
             delay: 0.0,
-        },
+        }
+        .into(),
         delay: 0.0,
         repeats: Repeat::Once,
         with_parent: false,

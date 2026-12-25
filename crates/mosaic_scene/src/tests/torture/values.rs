@@ -7,8 +7,8 @@ use mosaic_abi::{Anchor, Extent, Interaction, NodeKind, PropId, Repeat, ValueKin
 use super::super::string;
 use crate::test_util::Random;
 use crate::{
-    Cond, Font, Icon, ImageRef, Motion, Paint, ShadowLayer, Stop, StyleDef, StyleRule, StyleValue,
-    Tracks, Transition, Value,
+    Cond, Font, Icon, ImageRef, Motion, Motions, Paint, ShadowLayer, Stop, StyleDef, StyleRule,
+    StyleValue, Tracks, Transition, Value,
 };
 
 pub(super) const COLORS: [u32; 8] = [
@@ -70,8 +70,13 @@ pub(super) fn wild(random: &mut Random) -> f32 {
 pub(super) fn motion(random: &mut Random, any: bool) -> Motion {
     let r = random;
     let delay = pick(r, &[0.0, 0.0, 0.0, 50.0, 300.0]);
-    match r.below(7) {
+    match r.below(8) {
         0 => Motion::Instant,
+        7 => Motion::Steps {
+            count: pick(r, &[0, 1, 4, u32::MAX]),
+            duration: if any { wild(r) } else { 200.0 },
+            delay,
+        },
         1..=3 => Motion::Curve {
             duration: pick(r, &[0.0, 16.0, 100.0, 300.0, 1000.0]),
             points: pick(
@@ -107,6 +112,19 @@ pub(super) fn motion(random: &mut Random, any: bool) -> Motion {
     }
 }
 
+fn motions(random: &mut Random, any: bool) -> Motions {
+    let r = random;
+    if one_in(r, 2) {
+        return motion(r, any).into();
+    }
+    Motions {
+        place: motion(r, any),
+        size: motion(r, any),
+        color: motion(r, any),
+        opacity: motion(r, any),
+    }
+}
+
 fn transition(random: &mut Random, any: bool) -> Transition {
     let r = random;
     let mut made = Transition {
@@ -116,7 +134,7 @@ fn transition(random: &mut Random, any: bool) -> Transition {
         scale: pick(r, &[1.0, 1.0, 0.5, 0.0]),
         rotate: pick(r, &[0.0, 0.0, 0.0, 45.0]),
         collapse: one_in(r, 3),
-        motion: motion(r, any),
+        motion: motions(r, any),
         delay: pick(r, &[0.0, 0.0, 30.0]),
         repeats: match r.below(12) {
             0 => Repeat::Forever,
@@ -288,6 +306,7 @@ pub(super) fn value(random: &mut Random, prop: PropId, kind: NodeKind, any: bool
             stroke: pick(r, &[2.0, 0.0]),
             fill_rule: pick(r, &[crate::FillRule::NonZero, crate::FillRule::EvenOdd]),
         })),
+        P::Animate if one_in(r, 3) => Value::Motions(Rc::new(motions(r, any))),
         P::Animate => Value::Motion(Rc::new(motion(r, any))),
         P::Enter | P::Exit => Value::Transition(Rc::new(transition(r, any))),
         P::Shared => string(pick(r, &["", "a", "b"])),

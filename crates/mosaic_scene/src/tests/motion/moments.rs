@@ -3,7 +3,7 @@
 use mosaic_abi::{Anchor, NodeKind, PropId};
 
 use super::super::{World, px, view};
-use super::{boxes, fade, linear, near, spring, way};
+use super::{boxes, fade, linear, near, some_motions, spring, way};
 use crate::test_util::Random;
 use crate::{Motion, NodeId, Shown, Transition, Value};
 
@@ -34,14 +34,15 @@ fn some_motion(r: &mut Random) -> Motion {
 }
 
 fn some_way(r: &mut Random) -> Transition {
-    let motion = some_motion(r);
+    let motion = some_motions(r, some_motion);
     Transition {
+        motion,
         opacity: r.below(2) as f32,
         offset_x: r.below(30) as f32,
         offset_y: r.below(30) as f32,
         scale: 1.0 + r.below(2) as f32 * 0.5,
         rotate: r.below(3) as f32 * 30.0,
-        ..way(motion)
+        ..way(Motion::Instant)
     }
 }
 
@@ -54,7 +55,8 @@ struct Stage {
 impl Stage {
     fn add(&mut self, r: &mut Random, parent: NodeId) -> NodeId {
         let kind = [NodeKind::Row, NodeKind::Column][r.below(2) as usize];
-        let spec = view(kind).animate(some_motion(r));
+        let animate = Value::Motions(some_motions(r, some_motion).into());
+        let spec = view(kind).p(PropId::Animate, animate);
         let spec = (spec.enter(some_way(r))).exit(some_way(r));
         let slots = SLOTS.iter().enumerate();
         let spec = slots.fold(spec, |spec, (slot, (prop, ..))| {

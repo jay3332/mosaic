@@ -4,7 +4,7 @@
 use mosaic_abi::{Extent, NodeKind, PropId, Repeat};
 
 use super::super::{World, difference, px, save, view};
-use super::{BLUE, GREEN, RED, motion};
+use super::{BLUE, GREEN, RED, some_motions};
 use crate::test_util::Random;
 use crate::{Motion, NodeId, Point, Scene, Shown, System, Transition, Value};
 
@@ -32,8 +32,13 @@ fn pick<T: Clone>(r: &mut Random, from: &[T]) -> T {
 
 fn some_motion(r: &mut Random) -> Motion {
     let delay = if r.below(4) == 0 { 50.0 } else { 0.0 };
-    match r.below(5) {
+    match r.below(6) {
         0 => Motion::Instant,
+        5 => Motion::Steps {
+            count: r.below(8),
+            duration: 40.0 + r.below(200) as f32,
+            delay,
+        },
         1 | 2 => Motion::Curve {
             duration: 40.0 + r.below(200) as f32,
             points: pick(
@@ -74,7 +79,7 @@ fn some_transition(r: &mut Random, enter: bool) -> Transition {
         scale,
         rotate: if r.below(6) == 0 { 30.0 } else { 0.0 },
         collapse: r.below(3) == 0,
-        motion: some_motion(r),
+        motion: some_motions(r, some_motion),
         delay: if r.below(5) == 0 { 30.0 } else { 0.0 },
         repeats: match r.below(12) {
             0 if enter => Repeat::Forever,
@@ -101,7 +106,7 @@ fn some_value(r: &mut Random, prop: PropId) -> Value {
         PropId::Opacity => Value::F32(pick(r, &[0.0, 0.25, 0.5, 1.0])),
         PropId::Scale => Value::F32(pick(r, &[1.0, 1.0, 1.5])),
         PropId::OffsetX | PropId::OffsetY => Value::F32(r.below(40) as f32 - 20.0),
-        PropId::Animate => motion(some_motion(r)),
+        PropId::Animate => Value::Motions(some_motions(r, some_motion).into()),
         PropId::Text => super::super::string(pick(r, &["Some words", "x", "Other and more words"])),
         _ => Value::F32(r.below(12) as f32),
     }

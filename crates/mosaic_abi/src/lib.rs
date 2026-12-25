@@ -94,7 +94,7 @@ pub enum ValueKind {
     Paint,
     /// The standard library's `Shadow` struct.
     Shadow,
-    /// The standard library's `Motion` enum.
+    /// The standard library's `Motions` struct, or the `Motion` enum when all parts move the same way.
     Motion,
     /// The standard library's `Transition` struct.
     Transition,
@@ -104,6 +104,36 @@ pub enum ValueKind {
     Image,
     /// The standard library's `IconData` struct.
     Icon,
+    /// The standard library's `Loop` struct.
+    Loop,
+}
+
+/// What a property belongs to when each part of a view has a motion of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Part {
+    /// Where it is painted, how large and how it is turned, without a change of the layout.
+    Place,
+    /// What layout works with, and the corners.
+    Size,
+    /// What it is filled and drawn with.
+    Color,
+    /// How much of it, and of what is behind it, can be seen.
+    Opacity,
+}
+
+impl Part {
+    /// Every part, in the order of the fields of `Motions`.
+    pub const ALL: [Self; 4] = [Self::Place, Self::Size, Self::Color, Self::Opacity];
+
+    /// The name of its field.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Place => "place",
+            Self::Size => "size",
+            Self::Color => "color",
+            Self::Opacity => "opacity",
+        }
+    }
 }
 
 /// What must be redone when a property changes.
@@ -379,6 +409,50 @@ props! {
     /// The number of a theme of the program, from which the view and everything inside take their tokens. It isn't a part of styles: programs
     /// give it to the scene by itself.
     Theme = "theme": Enum, Layout, inherited;
+    /// What goes on and on.
+    Loop = "loop": Loop, Meaning;
+    /// How much later each view inside comes or goes than the one before, in ms.
+    Stagger = "stagger": F32, Meaning;
+    /// The place in the program of a `shared` name with nothing worked out in it, 0 for any other. Compilers set it.
+    SharedAt = "shared_at": I32, Meaning;
+}
+
+impl PropId {
+    /// The part of a view that it belongs to, if [`PropId::animatable`].
+    pub const fn part(self) -> Option<Part> {
+        Some(match self {
+            Self::OffsetX | Self::OffsetY | Self::Scale | Self::Rotate => Part::Place,
+            Self::Width
+            | Self::Height
+            | Self::MinWidth
+            | Self::MaxWidth
+            | Self::MinHeight
+            | Self::MaxHeight
+            | Self::PadTop
+            | Self::PadEnd
+            | Self::PadBottom
+            | Self::PadStart
+            | Self::Gap
+            | Self::LineGap
+            | Self::BorderTop
+            | Self::BorderEnd
+            | Self::BorderBottom
+            | Self::BorderStart
+            | Self::RadiusTopStart
+            | Self::RadiusTopEnd
+            | Self::RadiusBottomEnd
+            | Self::RadiusBottomStart => Part::Size,
+            Self::Background
+            | Self::BorderTopColor
+            | Self::BorderEndColor
+            | Self::BorderBottomColor
+            | Self::BorderStartColor
+            | Self::Shadow
+            | Self::Color => Part::Color,
+            Self::Opacity | Self::Blur | Self::BackdropBlur => Part::Opacity,
+            _ => return None,
+        })
+    }
 }
 
 named_enum! {
@@ -544,6 +618,20 @@ named_enum! {
         Forever = "forever",
         /// Returns to where it began, then starts over.
         BackAndForth = "back_and_forth",
+    }
+}
+
+named_enum! {
+    /// When a transition runs.
+    pub enum Cue {
+        /// When the view comes or goes and what is around it stays.
+        Alone = "alone",
+        /// Also when it comes or goes together with its surroundings.
+        WithParent = "with_parent",
+        /// When it can be seen for the first time.
+        InSight = "in_sight",
+        /// Not in time: how far it is depends on how far it is scrolled into sight.
+        ByScroll = "by_scroll",
     }
 }
 
@@ -931,6 +1019,22 @@ mod tests {
         assert!(PropId::Color.inherited() && PropId::Color.animatable());
         assert!(PropId::Font.inherited() && !PropId::Font.animatable());
         assert!(!PropId::Width.inherited() && PropId::Width.animatable());
+    }
+
+    #[test]
+    fn what_moves_belongs_to_a_part() {
+        for prop in PropId::ALL {
+            assert_eq!(prop.part().is_some(), prop.animatable(), "{}", prop.name());
+        }
+    }
+
+    /// They are in programs that are built already.
+    #[test]
+    fn numbers_stay() {
+        let new = [PropId::Loop, PropId::Stagger, PropId::SharedAt];
+        assert_eq!(new.map(|prop| prop as u8 - PropId::Theme as u8), [1, 2, 3]);
+        let cues = [Cue::Alone, Cue::WithParent, Cue::InSight, Cue::ByScroll];
+        assert_eq!(cues.map(|cue| cue as u8), [0, 1, 2, 3]);
     }
 
     #[test]

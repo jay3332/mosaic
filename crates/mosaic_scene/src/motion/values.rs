@@ -3,7 +3,7 @@
 //! [`shown`] stands between the value that styles ask for and the one that is used. Each value that moves has a
 //! [`Track`], which is there until [`shown`] was asked after its end: then the value is the one that styles ask for.
 
-use mosaic_abi::{Extent, PropId};
+use mosaic_abi::{Extent, Part, PropId};
 use mosaic_layout::LayoutStyle;
 
 use super::curve::Moment;
@@ -202,10 +202,8 @@ pub(crate) fn shown(scene: &mut Scene, ix: u32, prop: PropId, target: &Value) ->
     } else if current(&scene.nodes[ix], prop) == goal || (follows && is_carried(scene, ix, prop)) {
         return target.clone();
     }
-    let motion = match scene.nodes[ix].has(Flags::ANIMATED) {
-        true => scene.motion_of(ix, PropId::Animate),
-        false => Motion::Instant,
-    };
+    let part = prop.part().filter(|_| scene.nodes[ix].has(Flags::ANIMATED));
+    let motion = part.map_or(Motion::Instant, |part| scene.motion_of(ix, part));
     match start(scene, ix, prop, (goal, follows), &motion, track) {
         Some(new) => {
             let value = if new.open {
@@ -357,10 +355,11 @@ pub(crate) fn measured(scene: &mut Scene) -> bool {
 }
 
 impl Scene {
-    /// The motion that a property has.
-    pub(super) fn motion_of(&self, ix: u32, prop: PropId) -> Motion {
-        match self.value(ix, prop) {
+    /// The motion that `animate` has for a part.
+    pub(super) fn motion_of(&self, ix: u32, part: Part) -> Motion {
+        match self.value(ix, PropId::Animate) {
             Value::Motion(motion) => *motion,
+            Value::Motions(motions) => motions.of(part),
             _ => Motion::Instant,
         }
     }
