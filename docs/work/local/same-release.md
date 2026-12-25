@@ -48,7 +48,7 @@ On an Apple M1 Max with macOS 26.3, while other tasks kept it busy (a load of 13
 - Read `Code::needs_size`, `Component::uses_size`, `LoadText::inputs` and `View::waits()`. Don't look for `CellKind::SelfWidth` or walk through functions: after `opt` the answer can be another one.
 - `needs_size` can be true for code that is constant. It still waits.
 - A component with a side in `uses_size` can have no cell for it. It is told its size nevertheless, because its first size lets the views go on that wait.
-- Code in `ExprKind::MakeView` has no `needs_size` of its own: the code around it waits.
+- Code in `ExprKind::MakeView` has a `needs_size` of its own, and the code around it has it then too, so asking the code around it is enough.
 - An `async computed` starts again when one of `inputs` changes, not when something changes that the call still reads.
 - C: `mos_node_watch_size` gets the two sides of `uses_size`, and isn't called if there are none. If two instances have the same root view, or one gets another root view in the same frame, `kind->resized` has to do what `Runtime::sized` in `mosaic_interp/src/runtime/frames.rs` does: leave out a side that isn't used, and take one other size in a frame. `mos_resized` can't say "later" yet; `mosaic_rt/src/host.rs` answers with `Heard::once`, one for each node.
 - JavaScript: the same rule for the observer of sizes.

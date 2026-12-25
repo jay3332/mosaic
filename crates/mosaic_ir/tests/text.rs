@@ -165,7 +165,7 @@ fn inputs_stay_when_nothing_reads_them_anymore() {
     assert_eq!(load(&after), before);
 }
 
-/// `let card = Card(is_wide: self.width > 100px)` as a value: the code around the call waits, and not the one in it.
+/// `let card = Card(is_wide: self.width > 100px)` as a value: the code around the call waits like the one in it.
 #[test]
 fn a_component_that_is_a_value_waits_as_a_whole() {
     let mut b = Builder::new();
@@ -197,7 +197,7 @@ fn a_component_that_is_a_value_waits_as_a_whole() {
         let ExprKind::MakeView(usage) = &value.expr.kind else {
             panic!("no component on {level:?}")
         };
-        assert!(!usage.waits(), "{level:?}");
+        assert!(usage.waits(), "{level:?}");
     }
 }
 
