@@ -353,7 +353,7 @@ impl Scene {
             };
             // Another finger may go on. What was only stopped goes back if it was pulled beyond its end.
             if (moved || press.stopped)
-                && self.nodes[ix].scroll().is_some()
+                && (self.nodes[ix].scroll().is_some() || self.is_text_input(ix))
                 && !self.input.presses.iter().any(|other| other.claim == claim)
             {
                 let velocity = if moved { velocity } else { Point::default() };
@@ -392,11 +392,11 @@ impl Scene {
         press.is_claimed()
     }
 
-    /// Whether views of a path hear nothing because one of them is disabled.
+    /// Whether views of a path hear nothing because one of them is disabled or, since the press began, `inert`.
     pub(super) fn is_path_off(&self, path: &Path) -> bool {
         path.all.iter().any(|&id| {
             let ix = self.nodes.find(id);
-            ix.is_some_and(|ix| self.is_disabled(ix))
+            ix.is_some_and(|ix| self.is_disabled(ix) || self.is_inert(ix))
         })
     }
 
@@ -641,6 +641,7 @@ impl Scene {
             delta: self.movement(drag.last, at),
             velocity: self.movement(Point::default(), speed),
             size: self.size_of(ix),
+            claimed: press.claim == Some(Claim::Drag(drag.view)),
         };
         Some((ix, EventData::Drag(data)))
     }

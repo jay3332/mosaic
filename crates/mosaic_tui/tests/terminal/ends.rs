@@ -1,11 +1,12 @@
 //! The examples as programs of their own, in a terminal of the system behind which the emulator is: whatever happens to
 //! them, the terminal is as it was before.
 
+use std::os::fd::AsRawFd;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::emulator::Emulator;
+use super::emulator::{Color, Emulator};
 use super::picture;
 use super::session::{Session, example};
 
@@ -69,7 +70,7 @@ fn signals() {
 /// Even when it can't do anything anymore, as after an access to memory that isn't there.
 #[test]
 fn crashes() {
-    for signal in [libc::SIGSEGV, libc::SIGABRT] {
+    for signal in [libc::SIGSEGV, libc::SIGBUS, libc::SIGABRT] {
         let mut session = Session::start("tasks", &[], (80, 24));
         session.wait_for("Water the plants");
         session.signal(signal);
@@ -89,24 +90,26 @@ fn crashes() {
         text.starts_with(PROMPT) && text.contains("this is what was asked for"),
         "{text}"
     );
+    // A crash that nobody sent, and what the standard library says about it.
+    let mut session = Session::start("tasks", &["--crash"], (80, 24));
+    session.wait_for("Water the plants");
+    session.type_in(b"\x1b[23~");
+    let status = session.end();
+    assert_eq!(status.signal(), Some(libc::SIGABRT), "{status:?}");
+    session.is_clean();
+    let text = session.terminal.text();
+    assert!(
+        text.starts_with(PROMPT) && text.contains("has overflowed its stack"),
+        "{text}"
+    );
 }
 
 /// A shell is needed for that, as nobody else could continue it.
 #[test]
 fn stops_and_goes_on() {
-    if !std::path::Path::new("/bin/bash").exists() {
+    let Some(mut session) = Session::shell((80, 24)) else {
         return;
-    }
-    let mut session = Session::start_with(
-        "/bin/bash",
-        &["--norc", "--noprofile", "-i"],
-        (80, 24),
-        true,
-        |c| {
-            c.env("PS1", "% ");
-        },
-    );
-    session.wait_for("%");
+    };
     session.type_in(format!("{}\r", example("tasks").display()).as_bytes());
     session.wait_for("Water the plants");
     let before = session.terminal.text();
@@ -114,12 +117,12 @@ fn stops_and_goes_on() {
     session.wait_for("Stopped");
     let is_quiet = |session: &Session| {
         let t = &session.terminal;
-        // The shell wants to know what is pasted.
+        // The shell wants to know what is pasted, and that of macOS sends 8 bits for keys with Option.
         assert_eq!(
             t.modes
                 .iter()
                 .copied()
-                .filter(|m| *m != 2004)
+                .filter(|m| ![1034, 2004].contains(m))
                 .collect::<Vec<_>>(),
             [7, 25]
         );
@@ -133,6 +136,16 @@ fn stops_and_goes_on() {
     assert_eq!(session.terminal.text(), before);
     session.type_in(b" ");
     session.wait_for("3 of 6");
+    // Stopped without being asked. Several times, as it matters what the system does first.
+    let before = session.terminal.text();
+    for _ in 0..4 {
+        let program = unsafe { libc::tcgetpgrp(session.master.as_raw_fd()) };
+        assert!(program > 0 && program != session.child.id() as i32);
+        unsafe { libc::kill(program, libc::SIGSTOP) };
+        session.wait_for("Stopped");
+        session.type_in(b"fg\r");
+        session.wait_until("the same as before", |t| t.text() == before);
+    }
     session.type_in(b"q");
     session.wait_until("shell", |t| !t.is_on_other_page());
     is_quiet(&session);
@@ -144,15 +157,10 @@ fn stops_and_goes_on() {
 /// that then, which would stop it for good.
 #[test]
 fn ends_while_it_is_stopped() {
-    if !std::path::Path::new("/bin/bash").exists() {
-        return;
-    }
-    let args = ["--norc", "--noprofile", "-i"];
     for (name, option, shown) in [("tasks", "", "Water"), ("trouble", "--lines", "ready")] {
-        let mut session = Session::start_with("/bin/bash", &args, (80, 24), true, |c| {
-            c.env("PS1", "% ");
-        });
-        session.wait_for("%");
+        let Some(mut session) = Session::shell((80, 24)) else {
+            return;
+        };
         session.type_in(format!("{} {option}\r", example(name).display()).as_bytes());
         session.wait_for(shown);
         session.type_in(b"\x1a");
@@ -169,14 +177,9 @@ fn ends_while_it_is_stopped() {
 /// Moves of the mouse and answers that arrive while the program ends aren't typed into the shell.
 #[test]
 fn nothing_is_left_for_the_shell() {
-    if !std::path::Path::new("/bin/bash").exists() {
+    let Some(mut session) = Session::shell((80, 24)) else {
         return;
-    }
-    let args = ["--norc", "--noprofile", "-i"];
-    let mut session = Session::start_with("/bin/bash", &args, (80, 24), true, |c| {
-        c.env("PS1", "% ");
-    });
-    session.wait_for("%");
+    };
     for end in [&b"q"[..], b"\x1a"] {
         session.type_in(format!("{}\r", example("tasks").display()).as_bytes());
         session.wait_for("Water the plants");
@@ -211,6 +214,26 @@ fn goes_on_without_a_shell() {
     session.is_clean();
 }
 
+/// How often the threads of a program began to run or stopped.
+#[cfg(target_os = "macos")]
+fn wakes(id: u32) -> i32 {
+    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of_val(&info) as i32;
+    let to = (&raw mut info).cast();
+    let got = unsafe { libc::proc_pidinfo(id as i32, libc::PROC_PIDTASKINFO, 0, to, size) };
+    assert_eq!(got, size, "{}", std::io::Error::last_os_error());
+    info.pti_csw
+}
+
+/// How often a program had to wait for something.
+#[cfg(not(target_os = "macos"))]
+fn wakes(id: u32) -> String {
+    let status = std::fs::read_to_string(format!("/proc/{id}/status")).unwrap_or_default();
+    let mut lines = status.lines();
+    let line = lines.find(|l| l.starts_with("voluntary_ctxt_switches"));
+    line.expect("the system tells it").to_owned()
+}
+
 /// Nothing is done and nothing is sent while nothing happens.
 #[test]
 fn rests() {
@@ -219,18 +242,9 @@ fn rests() {
     // The probes for answers that never came are over by now.
     session.pump(Duration::from_millis(1500));
     let count = session.received.len();
-    let wakes = || {
-        let status = std::fs::read_to_string(format!("/proc/{}/status", session.child.id()))
-            .unwrap_or_default();
-        let line = status
-            .lines()
-            .find(|l| l.starts_with("voluntary_ctxt_switches"))
-            .map(str::to_owned);
-        line.unwrap_or_default()
-    };
-    let before = wakes();
+    let before = wakes(session.child.id());
     std::thread::sleep(Duration::from_secs(2));
-    let after = wakes();
+    let after = wakes(session.child.id());
     assert_eq!(before, after);
     session.pump(Duration::from_millis(50));
     assert_eq!(session.received.len(), count);
@@ -256,10 +270,41 @@ fn resizes() {
     assert!(resize(60, 20).contains("Water the"));
 }
 
+#[cfg(target_os = "macos")]
+const CLIPBOARD: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/clipboard");
+
+/// Fills it with programs that stand for those of macOS for the clipboard, but write to a file. A line above the text says
+/// which locale they were started with.
+#[cfg(target_os = "macos")]
+fn fake_clipboard() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::path::PathBuf::from(CLIPBOARD);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = dir.join("text");
+    let _ = std::fs::remove_file(&text);
+    let text = text.display();
+    for (name, script) in [
+        ("pbcopy", format!("(echo \"$LC_ALL\"; /bin/cat) > '{text}'")),
+        ("pbpaste", format!("/usr/bin/tail -n +2 '{text}'")),
+    ] {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+}
+
 /// What people do with a mouse, and with text that they copy.
 #[test]
 fn mouse_and_clipboard() {
-    let mut session = Session::start("tasks", &[], (90, 26));
+    let mut session = Session::start_with("tasks", &[], (90, 26), true, |c| {
+        #[cfg(target_os = "macos")]
+        {
+            fake_clipboard();
+            c.env("PATH", CLIPBOARD).env_remove("LANG");
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = c;
+    });
     session.wait_for("Water the plants");
     let find = |session: &Session, words: &str| {
         let found = session.terminal.find(words);
@@ -297,7 +342,7 @@ fn mouse_and_clipboard() {
     session.type_in(b"\x03");
     session.wait_until("a copied word", |t| t.clipboard == "zwölf".as_bytes());
     // It is pasted over all of it. The terminal doesn't tell what is on its clipboard, but the program knows.
-    session.type_in(b"\x01\x16");
+    session.type_in(b"\x1b[97;5u\x16");
     let start = Instant::now();
     while session.terminal.find("one zwölf").is_some() {
         session.pump(Duration::from_millis(100));
@@ -307,11 +352,83 @@ fn mouse_and_clipboard() {
         );
     }
     session.wait_for("▏ zwölf");
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        std::fs::read_to_string(format!("{CLIPBOARD}/text")).unwrap(),
+        "en_US.UTF-8\nzwölf"
+    );
     // With nothing to copy, the same key ends the program.
     std::thread::sleep(Duration::from_millis(1100));
     session.type_in(b"\x03");
     assert!(session.end().success());
     session.is_clean();
+}
+
+/// Option and Command with keys, as the terminals of macOS send them.
+#[test]
+fn keys_of_a_mac() {
+    let mut session = Session::start("tasks", &[], (80, 24));
+    session.wait_for("Water the plants");
+    session.type_in(b"none two three");
+    // Option with Left twice, from Terminal and Ghostty and then from kitty, and with Right.
+    session.type_in(b"\x1bb\x1b[1;3D1");
+    session.wait_for("▏ one 1two three");
+    session.type_in(b"\x1bf2");
+    session.wait_for("▏ one 1two2 three");
+    // Option with Backspace.
+    session.type_in(b"\x1b\x7f");
+    session.wait_for("▏ one  three");
+    // Letters that Option types.
+    session.type_in("å∂é".as_bytes());
+    session.wait_for("▏ one å∂é three");
+    // Command with Left, Right and Backspace, from Ghostty.
+    session.type_in(b"\x01<\x05>");
+    session.wait_for("▏ <one å∂é three>");
+    session.type_in(b"\x1b[D\x15");
+    session.wait_for("▏ > ");
+    session.type_in(b"\x03");
+    assert!(session.end().success());
+    session.is_clean();
+}
+
+/// The terminal of macOS shows many questions instead of answering them, but tells its colors: at the start, and after
+/// another program had it. What it still answers at the end is taken in as well.
+#[test]
+fn light_terminal_of_a_mac() {
+    let mut session = Session::start_with("tasks", &[], (80, 24), true, |c| {
+        c.env("TERM_PROGRAM", "Apple_Terminal")
+            .env("TERM_PROGRAM_VERSION", "466");
+    });
+    session.background = "ffff/ffff/ffff";
+    session.wait_for("Water the plants");
+    #[track_caller]
+    fn is_light(session: &Session) {
+        let (x, y) = session.terminal.find("Book the train").unwrap();
+        let pen = &session.terminal.cell(x, y).pen;
+        let Color::Rgb(color) = pen.fg else {
+            panic!("{pen:?}")
+        };
+        let parts = color.to_be_bytes();
+        let is_dark = parts[1..].iter().all(|part| *part < 0x60);
+        assert!(is_dark, "{color:06x} on white");
+    }
+    is_light(&session);
+    // It got a dark one while the program was stopped.
+    session.background = "1212/1212/1212";
+    session.signal(libc::SIGSTOP);
+    std::thread::sleep(Duration::from_millis(30));
+    session.signal(libc::SIGCONT);
+    session.wait_until("light letters", |t| {
+        let at = t.find("Book the train");
+        at.is_some_and(|(x, y)| matches!(t.cell(x, y).pen.fg, Color::Rgb(c) if c & 0xff > 0xa0))
+    });
+    session.type_in(b"q");
+    assert!(session.end().success());
+    session.is_clean();
+    let sent = String::from_utf8_lossy(&session.received).into_owned();
+    for unknown in ["$p", "\x1bP", "\x1b[?u", "\x1b[5n", "\x1b[6n", "\x1b[>0q"] {
+        assert!(!sent.contains(unknown), "{unknown:?}");
+    }
 }
 
 /// A terminal that says nothing at all, and one that calls itself dumb.

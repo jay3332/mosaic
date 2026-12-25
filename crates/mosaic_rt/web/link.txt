@@ -14,6 +14,7 @@ stack-size=1048576
 --export=mos_page_text
 --export=mos_page_compose
 --export=mos_page_select
+--export=mos_page_shared
 --export=mos_page_focus
 --export=mos_page_clipboard
 --export=mos_page_done

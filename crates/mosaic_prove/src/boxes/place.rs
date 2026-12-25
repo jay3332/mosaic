@@ -269,7 +269,7 @@ impl Geometry {
         if self.is_unknown(id) {
             return self.anywhere();
         }
-        if let Content::Text(text) | Content::Field(text) = self.node(id).content.clone() {
+        if let Content::Text(text) | Content::Field(text, _) = self.node(id).content.clone() {
             return text.ascent.clone() + style.lead_y();
         }
         let model = self.model(id);

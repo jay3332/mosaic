@@ -23,7 +23,9 @@ pub fn score(question: &str, name: &str) -> Option<i32> {
         return Some(700 - length);
     }
     let lower = |c: char| c.to_lowercase().next().unwrap_or(c);
-    let question: Vec<char> = question.chars().filter(|c| *c != '_').map(lower).collect();
+    let is_between = |c: char| c == '_' || c == ' ';
+    let question = question.chars().filter(|c| !is_between(*c));
+    let question: Vec<char> = question.map(lower).collect();
     // Most names are out after this.
     let mut letters = name.chars().map(lower);
     if !question.iter().all(|c| letters.any(|d| d == *c)) {
@@ -32,10 +34,10 @@ pub fn score(question: &str, name: &str) -> Option<i32> {
     let mut words = Vec::new();
     let mut before = '_';
     for c in name.chars() {
-        let is_start = before == '_'
+        let is_start = is_between(before)
             || (c.is_uppercase() && !before.is_uppercase())
             || (c.is_numeric() && !before.is_numeric());
-        if c != '_' {
+        if !is_between(c) {
             words.push((lower(c), is_start));
         }
         before = c;
@@ -82,6 +84,7 @@ mod tests {
             ("t2", "trash_2"),
             ("count_l", "countLetters"),
             ("arrd", "arrow_down"),
+            ("pi", "func pixel"),
         ] {
             assert!(score(question, name).is_some(), "{question} {name}");
         }

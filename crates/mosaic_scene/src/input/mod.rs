@@ -229,9 +229,10 @@ impl Scene {
         std::iter::successors(Some(ix), |&at| self.nodes.parent(at))
     }
 
-    /// Whether a view or one around it is disabled. Then nothing in its chain gets events from the user.
+    /// Whether a view or one around it is disabled or `inert`. Then nothing in its chain gets events from the user.
     fn is_off(&self, ix: u32) -> bool {
-        self.around(ix).any(|at| self.is_disabled(at))
+        self.around(ix)
+            .any(|at| self.is_disabled(at) || self.is_inert(at))
     }
 
     /// Whether `disabled` is set on a view itself.
@@ -242,6 +243,16 @@ impl Scene {
         } else {
             // It may have changed since styles were computed.
             yes(&self.value(ix, PropId::Disabled))
+        }
+    }
+
+    /// Whether `inert` is set on a view itself.
+    fn is_inert(&self, ix: u32) -> bool {
+        let node = &self.nodes[ix];
+        if node.dirty & (dirty::MEANING | dirty::RULES) == 0 {
+            node.is_inert()
+        } else {
+            yes(&self.value(ix, PropId::Inert))
         }
     }
 
@@ -374,20 +385,16 @@ pub(crate) fn wants_focus(scene: &mut Scene, ix: u32) {
     scene.input.focus.wanted.push(id);
 }
 
-/// The children of a lazy container that must stay because something in them is pressed, which is what the `bool` says,
-/// or has the focus.
-pub(crate) fn held_children(
-    scene: &Scene,
-    container: u32,
-) -> impl Iterator<Item = (u32, bool)> + '_ {
-    let focused = scene.input.focus.first().map(|id| (id, false));
+/// The children of a lazy container that must stay because something in them is pressed or has the focus.
+pub(crate) fn held_children(scene: &Scene, container: u32) -> impl Iterator<Item = u32> + '_ {
+    let focused = scene.input.focus.first();
     let pressed = scene
         .input
         .presses
         .iter()
         .filter(|press| press.needs_view());
-    let pressed = pressed.filter_map(|press| Some((press.hit()?, true)));
     pressed
+        .filter_map(|press| press.hit())
         .chain(focused)
-        .filter_map(move |(id, pressed)| Some((scene.child_around(container, id)?, pressed)))
+        .filter_map(move |id| scene.child_around(container, id))
 }

@@ -6,10 +6,12 @@ worked. One that stops is printed with its place, and starts anew with the next 
 
 ```sh
 mosaic-preview examples/todo.mos                               # a file
-mosaic-preview examples/apps/notes                             # a package
-mosaic-preview examples/chat.mos --component Bubble            # another component than `Main`, `App` or the first
+mosaic-preview examples/apps/board                             # a package
+mosaic-preview examples/chat.mos --component Bubble            # one component
 mosaic-preview examples/todo.mos --picture todo.png --size 800x600   # a picture, without a window
 ```
+
+Without an `app`, it shows the component `Main` or `App`, or the first one. If a component has properties that need values, these are made up.
 
 | File | Does |
 |---|---|

@@ -448,6 +448,7 @@ impl Window {
                 self.event(Event::Key(Key {
                     named: NamedKey::Process,
                     character: String::new(),
+                    base: String::new(),
                     text: String::new(),
                     ..key
                 }));

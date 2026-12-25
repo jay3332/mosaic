@@ -2,6 +2,7 @@
 //!
 //! Structs are objects with their fields by name; missing fields use the default, and fields the struct doesn't have are ignored. An optional is `null` or
 //! missing. Enums without payloads are strings; other cases are objects with one field named after the case. Durations are milliseconds.
+//! An `Instant` is a text such as `2026-12-25T09:30:00.250Z`, a `Date` one such as `2026-12-25`, and a `Time` one such as `09:30:00`.
 
 /// Why a text could not be read as a value.
 export struct JsonError {
@@ -10,7 +11,40 @@ export struct JsonError {
   path: string
 }
 
-/// A value as JSON.
-export intrinsic func encode<T: Codable>(value: T, pretty: bool = false) -> string
-/// The value in a JSON text.
-export intrinsic func decode<T: Codable>(text: string) -> Result<T, JsonError>
+/// Any value of JSON, for what has no type of its own: what a service sends without saying what it is, or a `null` that has to be in the text.
+///
+/// In a text it is the value itself. An optional field that is `none` isn't written, so `image: Json?` says all three: `none` leaves the
+/// name out, `.null` writes `null`, and `.text("a.png")` a text.
+export enum Json {
+  case null
+  case bool(bool)
+  /// A whole number beyond 2⁵³ isn't exact here. Read it as an `int64`.
+  case number(float)
+  case text(string)
+  case list(List<Json>)
+  case object(Map<string, Json>)
+
+  /// The value with this name in an object. `none` if there is none, or if this isn't an object.
+  func get(key: string) -> Json? = if let .object(all) = self { all[key] } else { none }
+  /// The value at this place in a list, from 0.
+  func at(index: int) -> Json? = if let .list(all) = self { all.get(index) } else { none }
+}
+
+/// How the names of fields and cases are written in a text. In a program they are written in snake_case, and many services write them in another way.
+///
+/// The keys of a `Map` are values and not names, so they always stay as they are.
+export enum Names {
+  /// As in the program: `tag_list`.
+  case same
+  /// `tagList`
+  case camel
+  /// `tag-list`
+  case kebab
+  /// `TagList`
+  case pascal
+}
+
+/// A value as JSON. With `names: .camel`, the field `tag_list` is written as `tagList`.
+export intrinsic func encode<T: Codable>(value: T, pretty: bool = false, names: Names = .same) -> string
+/// The value in a JSON text. With `names: .camel`, the field `tag_list` is read from `tagList`.
+export intrinsic func decode<T: Codable>(text: string, names: Names = .same) -> Result<T, JsonError>

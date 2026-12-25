@@ -109,7 +109,10 @@ pub fn all(project: &Project) -> Vec<IconEntry> {
                 continue;
             };
             for member in &set.members {
-                if let TypeMember::Const(docs, icon) = member {
+                if let TypeMember::Const {
+                    docs, decl: icon, ..
+                } = member
+                {
                     icons.push(IconEntry {
                         name: icon.name.name.to_string(),
                         words: docs.as_deref().unwrap_or_default().trim().to_owned(),

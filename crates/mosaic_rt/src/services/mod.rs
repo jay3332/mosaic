@@ -9,6 +9,8 @@ pub(crate) mod folder;
 pub(crate) mod http;
 pub(crate) mod storage;
 pub(crate) mod tell;
+#[cfg_attr(target_family = "wasm", allow(dead_code))] // Pages tell of changes themselves.
+pub(crate) mod watch;
 
 #[cfg(target_os = "android")]
 pub(crate) mod android;
@@ -25,7 +27,7 @@ use crate::core::{borrow, give_new, keep};
 use crate::nodes::Number;
 use crate::ops::Ticket;
 #[cfg(any(feature = "terminal", feature = "test-host"))]
-use crate::ops::{Answer, finish};
+use crate::ops::{Answer, Sharing, finish};
 use crate::runtime::{Focus, with};
 
 /// Something that only the front can do.
@@ -96,9 +98,10 @@ pub(crate) fn refuse(wish: &Wish) {
     match wish {
         Wish::Paste(ticket) => finish(*ticket, &Answer::Text(None)),
         Wish::Choose { ticket, .. } => finish(*ticket, &Answer::Files(Vec::new())),
-        Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } | Wish::Share { ticket, .. } => {
+        Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } => {
             finish(*ticket, &Answer::Done(false));
         }
+        Wish::Share { ticket, .. } => finish(*ticket, &Answer::Shared(Sharing::Cancelled)),
         Wish::Title(_) | Wish::Close | Wish::OpenUrl(_) | Wish::Copy(_) => {}
     }
 }

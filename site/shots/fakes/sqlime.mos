@@ -1,0 +1,7 @@
+//! SQLite is written in C, which can't run in the interpreter. The program has a small engine of its own for its tests.
+import small.engine.{SmallSqlite}
+import sqlite.{sqlite}
+
+app Fakes {
+  provide sqlite = SmallSqlite()
+}

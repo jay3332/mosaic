@@ -280,7 +280,9 @@ impl Runtime {
                     span,
                 };
                 let value = match what {
-                    JsonOp::Encode => crate::json::encode(&cx, ty, &value, false)?,
+                    JsonOp::Encode => {
+                        crate::json::encode(&cx, ty, &value, false, Default::default())?
+                    }
                     JsonOp::Decode => {
                         let mosaic_ir::Ty::Enum(id, _) = cx.ty(ty) else {
                             return Err(Trap::new(
@@ -289,7 +291,7 @@ impl Runtime {
                             ));
                         };
                         let ty = cx.program().enums[*id].cases[0].payload[0].1;
-                        crate::json::decode(&mut cx, ty, value.as_str())?
+                        crate::json::decode(&mut cx, ty, value.as_str(), Default::default())?
                     }
                 };
                 set(self, d, value)
@@ -445,7 +447,9 @@ impl Runtime {
         if self.stack.frames.len() >= self.most_calls {
             return Err(too_deep());
         }
-        // One that is awaited belongs to the task that waits, any other to the instance.
+        // One that is awaited belongs to the task that waits, any other to the instance whose function it is. What an `async computed`
+        // calls is awaited too, though by no task: it belongs to the instance that has the cell. A function outside of any instance runs
+        // for its caller.
         let caller = self
             .stack
             .frames
@@ -455,7 +459,8 @@ impl Runtime {
         let task = match &caller {
             Some(caller) => Task::call_of(caller),
             None => {
-                let task = Task::new(from.map(|scope| scope.instance().clone()));
+                let owner = if awaited { from } else { to.as_ref().or(from) };
+                let task = Task::new(owner.map(|scope| scope.instance().clone()));
                 self.give_owner(&task);
                 task
             }

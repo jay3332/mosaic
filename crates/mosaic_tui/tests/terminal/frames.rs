@@ -190,7 +190,7 @@ fn thick_frames() {
             .size(160.0, 80.0)
             .fill(look.raised)
             .f(prop, width)
-            .p(PropId::BorderColor, mosaic_scene::Value::Color(look.focus))
+            .lines(look.focus)
             .with([text(&format!("{width} px"))])
     };
     let list = |widths: &[f32]| {

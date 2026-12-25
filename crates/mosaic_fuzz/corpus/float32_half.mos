@@ -1,0 +1,10 @@
+// Chapter 5, "Texts of values": 6.98828125 is exactly between 6.988281 and 6.988282 cut to eight digits, 6.9882812 and 6.9882813, which
+// both read back as the same `float32`. Of two that are equally near, the even one is taken.
+
+func main() {
+  let x: float32 = 6.98828125
+  print("$x ${-x}")
+}
+
+// prints "6.9882812 -6.9882812"
+// ends

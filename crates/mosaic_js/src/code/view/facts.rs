@@ -1,0 +1,297 @@
+//! What the generator of views has to know about the whole program: which properties can change after an instance was made, and whether anybody can
+//! notice the order in which views are made.
+
+use std::collections::HashSet;
+
+use mosaic_abi::{EventId, PropId};
+use mosaic_base::{BitSet, Idx};
+use mosaic_ir::visit::{Visitor, read as walk};
+use mosaic_ir::{
+    CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind, Func, FuncBody,
+    FuncId, HandlerEvent, Program, StmtKind, ThemeId, Ty,
+};
+
+use super::Moving;
+
+/// Facts about all components.
+pub(in crate::code) struct Facts {
+    /// Properties that can get another value.
+    pub moving: Moving,
+    /// Effects can run while views are made or removed, so everything has to happen in exactly the order of the source.
+    pub is_ordered: bool,
+    /// Some view has a theme of its own.
+    pub has_parts: bool,
+    /// The themes that the program can have anywhere, the usual one first.
+    pub themes: Vec<ThemeId>,
+    /// Those that code uses as values, for a view or for the page.
+    pub given: Vec<ThemeId>,
+    /// Views are looked for by their `id`.
+    pub asks_focus: bool,
+}
+
+impl Facts {
+    pub fn of(program: &Program) -> Self {
+        let mut uses = Uses {
+            comp: None,
+            is_free: false,
+            found: Vec::new(),
+        };
+        walk::walk_program(&mut uses, program);
+        let mut moving = Moving::new();
+        // Properties of a call in a function have the values that the function has then.
+        for (_, usage) in uses.found.iter().filter(|(comp, _)| comp.is_none()) {
+            moving.extend(usage.iter().map(|(_, comp, cell)| (*comp, *cell)));
+        }
+        let mut goes_on = true;
+        while goes_on {
+            goes_on = false;
+            for (from, usage) in &uses.found {
+                let Some(from) = from else { continue };
+                for (reads, comp, cell) in usage {
+                    if !moving.contains(&(*comp, *cell))
+                        && reads.iter().any(|id| {
+                            changes(program, &moving, *from, CellId::new(id), &mut BitSet::new())
+                        })
+                    {
+                        moving.insert((*comp, *cell));
+                        goes_on = true;
+                    }
+                }
+            }
+        }
+        // Routes are shown with new parameters as long as they are the same.
+        for (_, comp) in program.app.iter().flat_map(|app| &app.routes) {
+            moving.extend(
+                program.comps[*comp]
+                    .props
+                    .iter()
+                    .map(|prop| (*comp, prop.cell)),
+            );
+        }
+        let mut looks = Looks {
+            program,
+            has_parts: false,
+            themes: Vec::new(),
+            asks_focus: false,
+            theme: program.opaques.iter().position(|ty| ty.name == "Theme"),
+        };
+        walk::walk_program(&mut looks, program);
+        let mut themes = usual_themes(program);
+        for id in &looks.themes {
+            if !themes.contains(id) {
+                themes.push(*id);
+            }
+        }
+        Self {
+            moving,
+            is_ordered: is_ordered(program),
+            has_parts: looks.has_parts,
+            themes,
+            given: looks.themes,
+            asks_focus: looks.asks_focus,
+        }
+    }
+}
+
+/// The themes of the page, for light and dark.
+pub(super) fn usual_themes(program: &Program) -> Vec<ThemeId> {
+    let named = |name: &str| {
+        let mut themes = program.themes.iter_enumerated();
+        themes
+            .find(|(_, theme)| theme.name == name)
+            .map(|(id, _)| id)
+    };
+    let (light, dark) = match &program.app {
+        Some(app) => (Some(app.theme), Some(app.dark_theme)),
+        None => (named("Base"), named("BaseDark")),
+    };
+    let mut out: Vec<ThemeId> = light.into_iter().collect();
+    out.extend(dark.filter(|id| light != Some(*id)));
+    out
+}
+
+/// Looks for themes in views and code.
+struct Looks<'p> {
+    program: &'p Program,
+    has_parts: bool,
+    themes: Vec<ThemeId>,
+    asks_focus: bool,
+    /// The number of the type `Theme`.
+    theme: Option<usize>,
+}
+
+impl Visitor for Looks<'_> {
+    fn attr(&mut self, attr: &mosaic_ir::Attr) {
+        self.has_parts |= attr.prop == PropId::Theme;
+        self.code(&attr.value);
+    }
+    fn expr(&mut self, e: &Expr) {
+        if let Ty::Opaque(ty) = self.program.types.get(e.ty)
+            && Some(ty.index()) == self.theme
+            && let ExprKind::Const(Const::Int(id)) = &e.kind
+            && let Ok(id) = u32::try_from(*id)
+            && !self.themes.contains(&ThemeId(id))
+        {
+            self.themes.push(ThemeId(id));
+        }
+        walk::walk_expr(self, e);
+    }
+    fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
+        if let FuncBody::Intrinsic(name) = &self.program.funcs[*id].body {
+            self.asks_focus |= mosaic_ir::intrinsics::normalized(name.as_str()) == "focus.to";
+        }
+    }
+}
+
+/// Whether a cell can have another value later.
+fn changes(
+    program: &Program,
+    moving: &Moving,
+    comp: CompId,
+    id: CellId,
+    seen: &mut BitSet,
+) -> bool {
+    if seen.contains(id.index()) {
+        return false;
+    }
+    seen.insert(id.index());
+    match &program.comps[comp].cells[id].kind {
+        CellKind::Prop => moving.contains(&(comp, id)),
+        CellKind::Computed(code) | CellKind::Let(code) => {
+            let read = reads(program, code);
+            read.iter()
+                .any(|id| changes(program, moving, comp, CellId::new(id), seen))
+        }
+        _ => true,
+    }
+}
+
+/// The cells that a code reads, also through functions.
+fn reads(program: &Program, code: &Code) -> BitSet {
+    reads_of(program, &code.expr)
+}
+
+fn reads_of(program: &Program, e: &Expr) -> BitSet {
+    struct Reads<'a>(&'a Program, BitSet);
+    impl Visitor for Reads<'_> {
+        fn cell(&mut self, id: &CellId) {
+            self.1.insert(id.index());
+        }
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
+            if self.0.funcs[*id].owner.is_some() {
+                self.1.union_with(&self.0.funcs[*id].reads);
+            }
+        }
+    }
+    let mut reads = Reads(program, BitSet::new());
+    reads.expr(e);
+    reads.1
+}
+
+type Given = Vec<(BitSet, CompId, CellId)>;
+
+/// Finds every call of a component.
+struct Uses {
+    comp: Option<CompId>,
+    /// In a function, whose variables can be part of the properties.
+    is_free: bool,
+    found: Vec<(Option<CompId>, Given)>,
+}
+
+impl Visitor for Uses {
+    fn component(&mut self, comp: &Component) {
+        self.comp = Some(CompId(self.comp.map_or(0, |id| id.0 + 1)));
+        walk::walk_component(self, comp);
+    }
+    fn func(&mut self, func: &Func) {
+        self.is_free = true;
+        walk::walk_func(self, func);
+        self.is_free = false;
+    }
+    fn comp_use(&mut self, usage: &CompUse) {
+        let from = if self.is_free { None } else { self.comp };
+        let given = usage.props.iter().map(|(cell, code)| {
+            let mut read = BitSet::new();
+            struct Cells<'a>(&'a mut BitSet);
+            impl Visitor for Cells<'_> {
+                fn cell(&mut self, id: &CellId) {
+                    self.0.insert(id.index());
+                }
+            }
+            Cells(&mut read).code(code);
+            (read, usage.comp, *cell)
+        });
+        self.found.push((from, given.collect()));
+        walk::walk_comp_use(self, usage);
+    }
+}
+
+/// Whether something happens when views are made, updated or removed that a person or another part of the program can notice.
+fn is_ordered(program: &Program) -> bool {
+    struct Search<'p>(&'p Program, bool);
+    impl Visitor for Search<'_> {
+        fn component(&mut self, comp: &Component) {
+            self.1 |= !comp.mounts.is_empty();
+            for cell in &comp.cells {
+                match &cell.kind {
+                    CellKind::Async { .. } => self.1 = true,
+                    CellKind::State(code) => self.1 |= does_something(self.0, &code.expr),
+                    _ => {}
+                }
+            }
+            walk::walk_component(self, comp);
+        }
+        fn handler(&mut self, handler: &mosaic_ir::Handler) {
+            self.1 |= matches!(
+                handler.event,
+                HandlerEvent::Scene(EventId::Appear | EventId::Disappear)
+            );
+            self.func_id(&handler.func, None);
+        }
+    }
+    let mut search = Search(program, false);
+    for comp in &program.comps {
+        search.component(comp);
+    }
+    search.1
+}
+
+/// Whether evaluating a value can change something outside of it.
+fn does_something(program: &Program, e: &Expr) -> bool {
+    struct Search<'p> {
+        program: &'p Program,
+        found: bool,
+        seen: HashSet<FuncId>,
+    }
+    impl Visitor for Search<'_> {
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
+            if !self.found && self.seen.insert(*id) {
+                match &self.program.funcs[*id].body {
+                    FuncBody::Expr(body) => self.expr(body),
+                    FuncBody::Intrinsic(name) => {
+                        self.found |= !mosaic_ir::intrinsics::info(name.as_str()).pure;
+                    }
+                    _ => self.found = true,
+                }
+            }
+        }
+        fn expr(&mut self, e: &Expr) {
+            self.found |= matches!(
+                e.kind,
+                ExprKind::CallService(..) | ExprKind::Emit(..) | ExprKind::Spawn(_)
+            );
+            walk::walk_expr(self, e);
+        }
+        fn stmt(&mut self, s: &mosaic_ir::Stmt) {
+            self.found |= matches!(s.kind, StmtKind::Defer(_));
+            walk::walk_stmt(self, s);
+        }
+    }
+    let mut search = Search {
+        program,
+        found: false,
+        seen: HashSet::new(),
+    };
+    search.expr(e);
+    search.found
+}

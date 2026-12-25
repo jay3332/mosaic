@@ -57,6 +57,7 @@ fn drag(d: &Drag) -> Value {
         point(d.delta),
         point(d.velocity),
         size(d.size),
+        Value::Bool(d.claimed),
     ])
 }
 
@@ -67,6 +68,7 @@ fn key(k: &Key) -> Value {
         modifiers(k.modifiers),
         Value::Bool(k.repeated),
         Value::Bool(k.command),
+        Value::Str(k.base.clone()),
     ])
 }
 

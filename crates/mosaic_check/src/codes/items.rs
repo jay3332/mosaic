@@ -4,6 +4,36 @@ use super::{Entry, error, warning};
 
 pub const ENTRIES: &[Entry] = &[
     error(
+        "export.private_member",
+        "Only the module of this member knows it",
+        "`private` keeps a member to its module, which can change it without breaking others. Use what the module offers instead, or add a function there.",
+        r#"
+// file: main.mos
+import counter.{Counter}
+
+export func seen(counter: Counter) -> int = counter.count
+// file: counter.mos
+export struct Counter {
+  private count: int = 0
+
+  mutating func add() { count += 1 }
+}
+"#,
+        r#"
+// file: main.mos
+import counter.{Counter}
+
+export func seen(counter: Counter) -> int = counter.total()
+// file: counter.mos
+export struct Counter {
+  private count: int = 0
+
+  mutating func add() { count += 1 }
+  func total() -> int = count
+}
+"#,
+    ),
+    error(
         "export.private_type",
         "Something exported shows a type that isn't",
         "Whoever uses an exported item also meets the types in its signature, so these are exported too. Write `export` in front of the type, or keep the item to yourself.",

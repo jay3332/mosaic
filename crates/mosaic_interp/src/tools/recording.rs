@@ -33,6 +33,10 @@ pub enum Step {
     Act(u32, Action),
     /// The person prefers something else.
     Look(Look),
+    /// This place has other clocks.
+    Travelled,
+    /// Somebody has followed a link from outside.
+    Open(String),
     /// The windows have another size.
     Size(Size),
     /// The program went back to a state.

@@ -102,7 +102,7 @@ Where a word could be read as a keyword and as a name, the productions in #sec("
   table.header[Where][Contextual keywords],
   [Items], words("component", "service", "context", "template", "theme", "layout", "draw", "gesture", "platform", "extern", "kernel", "test", "explore", "app", "type"),
   [Members], words("property", "event", "state", "computed", "consume", "watch", "mount", "semantics", "spec", "given", "assert", "budget"),
-  [Functions], words("static", "mutating", "pure", "intrinsic", "needs"),
+  [Members and functions], words("private", "static", "mutating", "pure", "intrinsic", "needs"),
   [Statements], words("provide", "expect", "go", "key"),
   [Expressions], words("forall", "exists", "where", "render", "with", "at"),
   [Arguments and style], words("on", "use", "when", "set", "bind", "raw"),

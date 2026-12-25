@@ -387,8 +387,16 @@ export component Viewer {
         Button(on click => search("")) { "Show all" }
       }
     }
-    Row(pad_x: space.md, gap: space.md, font: font.small, color: color.text_muted, border_top: color.line) {
-      Text("${shown.count} of ${entries.count} entries", live: .polite, fill: true)
+    Flow(
+      pad_x: space.md,
+      pad_y: space.xs,
+      gap: space.md,
+      justify: .between,
+      font: font.small,
+      color: color.text_muted,
+      border_top: color.line,
+    ) {
+      Text("${shown.count} of ${entries.count} entries", live: .polite)
       Text("↑↓ choose   Esc show all")
     }
   }
@@ -512,7 +520,7 @@ Why F8, and not a letter such as N? `pressed` gets each key before the field doe
 The two texts at the bottom name the errors and the key:
 
 ```mos
-      Text("${shown.count} of ${entries.count} entries, $errors with errors", live: .polite, fill: true)
+      Text("${shown.count} of ${entries.count} entries, $errors with errors", live: .polite)
       Text("↑↓ choose   F8 next error   Esc show all")
 ```
 
@@ -849,8 +857,16 @@ export component Viewer {
         Button(on click => search("")) { "Show all" }
       }
     }
-    Row(pad_x: space.md, gap: space.md, font: font.small, color: color.text_muted, border_top: color.line) {
-      Text("${shown.count} of ${entries.count} entries, $errors with errors", live: .polite, fill: true)
+    Flow(
+      pad_x: space.md,
+      pad_y: space.xs,
+      gap: space.md,
+      justify: .between,
+      font: font.small,
+      color: color.text_muted,
+      border_top: color.line,
+    ) {
+      Text("${shown.count} of ${entries.count} entries, $errors with errors", live: .polite)
       Text("↑↓ choose   F8 next error   Esc show all")
     }
   }

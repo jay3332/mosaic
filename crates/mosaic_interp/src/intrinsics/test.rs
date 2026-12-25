@@ -44,6 +44,8 @@ pub(super) const TABLE: &Table = &[
             })
         }),
     ),
+    ("found.find", Now(find)),
+    ("found.find_all", Now(find_all)),
     (
         "found.focus",
         Now(|cx, a| hands(cx, a, |hands, node, _| hands.focus(node))),
@@ -210,8 +212,17 @@ fn role(value: &Value) -> Role {
     Role::from_u8(value.as_case() as u8).expect("the cases of `Role` are those of the scene")
 }
 
+/// Where to look: in a window, or in a view of it.
+fn place(cx: &mut Cx<'_>, value: &Value) -> Result<(u32, Option<NodeId>), Trap> {
+    if let Handle::TestView(window) = value.as_handle() {
+        return Ok((*window, None));
+    }
+    found(cx, value).map(|(window, view)| (window, Some(view)))
+}
+
 fn find(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
-    let (window, role, label) = (window(&args[0]), role(&args[1]), args[2].as_str());
+    let (window, view) = place(cx, &args[0])?;
+    let (role, label) = (role(&args[1]), args[2].as_str());
     let name = role.name();
     let what = if label.is_empty() {
         name.to_owned()
@@ -220,13 +231,13 @@ fn find(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     };
     Ok(found_value(
         window,
-        testing::find(cx.scene(window)?, role, label).only(&what)?,
+        testing::find(cx.scene(window)?, view, role, label).only(&what)?,
     ))
 }
 
 fn find_all(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
-    let window = window(&args[0]);
-    let all = testing::find_all(cx.scene(window)?, role(&args[1]));
+    let (window, view) = place(cx, &args[0])?;
+    let all = testing::find_all(cx.scene(window)?, view, role(&args[1]));
     Ok(Value::list(
         all.into_iter()
             .map(|node| found_value(window, node))
@@ -236,10 +247,12 @@ fn find_all(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 
 fn has(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let scene = cx.scene(window(&args[0]))?;
-    Ok((!testing::find(scene, role(&args[1]), args[2].as_str())
-        .found
-        .is_empty())
-    .into())
+    Ok(
+        (!testing::find(scene, None, role(&args[1]), args[2].as_str())
+            .found
+            .is_empty())
+        .into(),
+    )
 }
 
 fn by_id(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {

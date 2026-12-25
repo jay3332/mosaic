@@ -74,17 +74,20 @@ impl<'p> Fun<'_, 'p> {
 
     /// `(x) => x + n`
     pub(crate) fn closure(&mut self, func: FuncId, captures: &'p [Expr], e: &'p Expr) -> Val {
-        if self.cx.has_instance(func) {
+        let instance = if self.cx.has_instance(func) {
             let host = self.host;
-            return match host.closure(self, func, captures, e) {
-                Some(val) => val,
+            let of = host.instance_of(&mut self.needs, func);
+            match of.zip(host.instance(self, func)) {
+                Some((of, pointer)) => Some((of, pointer)),
                 None => {
                     self.problem(e.span, "this needs a component");
-                    Val::constant("NULL", Own::Static)
+                    return Val::constant("NULL", Own::Static);
                 }
-            };
-        }
-        if captures.is_empty() {
+            }
+        } else {
+            None
+        };
+        if captures.is_empty() && instance.is_none() {
             return Val::constant(self.cx.func_value(&mut self.needs, e.ty, func), Own::Static);
         }
         let on_stack = self.on_stack.take().is_some_and(|arg| std::ptr::eq(arg, e));
@@ -102,10 +105,27 @@ impl<'p> Fun<'_, 'p> {
         if keeps {
             self.need(Item::ClosureKind(func));
         }
-        self.need(Item::Func(func));
+        // A function that is called by name too has another one around it that gets its instance out of the value.
+        let is_lambda = self.cx.analysis.is_lambda(self.cx.program, func);
+        self.need(if is_lambda {
+            Item::Func(func)
+        } else {
+            Item::FuncValue(func)
+        });
         let fx = vals.iter().fold(Fx::NONE, |fx, v| fx.and(v.fx));
-        let parts: Vec<&str> = vals.iter().map(|v| v.text.as_str()).collect();
+        let mut parts: Vec<String> = vals.into_iter().map(|v| v.text).collect();
+        if let Some((of, pointer)) = &instance {
+            parts.insert(
+                0,
+                if keeps {
+                    format!("mos_frame_keep({})", of.frame_of(pointer))
+                } else {
+                    pointer.clone()
+                },
+            );
+        }
         let name = self.cx.funcs[func].clone();
+        let callee = if is_lambda { "" } else { "_call" };
         let ty = self.cx.ty(&mut self.needs, e.ty).to_owned();
         let head = if keeps {
             format!("MOS_FN_OWNED(&{name}_kind)")
@@ -116,7 +136,7 @@ impl<'p> Fun<'_, 'p> {
         self.declared += 1;
         self.stmt(
             &format!(
-                "{name}_data {data} = {{{{{head}, {name}}}, {}}}",
+                "{name}_data {data} = {{{{{head}, {name}{callee}}}, {}}}",
                 parts.join(", ")
             ),
             fx,

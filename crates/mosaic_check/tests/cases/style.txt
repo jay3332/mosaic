@@ -245,8 +245,7 @@ component A {
 }
 >> name.unknown 6:10 `hover`: there is no name `hover` here
 >>   fix (certain): use `hovered`: 6:10 `hover` -> `hovered`
->> style.condition 7:10 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 8:13 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
 >> type.mismatch 9:10 `active`: a condition is a `bool`, and this is a `string`
 >>   fix (likely): test whether it has something: 9:16 `` -> `.count > 0`
 >> component.unknown_argument 10:24 `opacty`: `Button` has no property `opacty`
@@ -365,6 +364,18 @@ component A {
 >> access.no_label 13:5 `Image`: nobody who only hears the program knows what this picture shows
 >>   note: say it with `label: "…"`, or with `label: .decorative` that it adds nothing
 >>   fix (likely): say that it only decorates: 13:29 `` -> `, label: .decorative`
+
+## what nobody can use needs no label
+component A {
+  property is_out: bool = true
+  Column {
+    Box(on click => print("x"), inert: true)
+    Box(inert: true) { Box(on click => print("x")) }
+    Box(on click => print("x"), inert: is_out)
+  }
+}
+>> access.no_label 6:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 
 ## labels through components
 component Closer { event close(); Box(on click => close()) { Icon(.x) } }

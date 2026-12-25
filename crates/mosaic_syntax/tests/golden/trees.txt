@@ -1333,3 +1333,33 @@ const f = "${#"\"#}"
   (const d "a \\n\n\n  $b \"c\"\n")
   (const e "a\"b")
   (const f (str "\\")))
+
+=== private members
+struct A {
+  private a: int = 1
+  private const b = 2
+  private computed c: int = 3
+  private static func d() {}
+  private: bool
+}
+service s {
+  private property a: int
+  private state b: int
+  private async computed c = d()
+  private func e()
+}
+---
+(module
+  (struct
+    A
+    (field private a int (= 1))
+    (field private bool)
+    (const b 2 private)
+    (computed private c int (= 3))
+    (func static private d block))
+  (service
+    s
+    (property a (: int) private)
+    (state b (: int) private)
+    (async-computed c (call d ()) private)
+    (func private e)))

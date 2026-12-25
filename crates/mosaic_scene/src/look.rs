@@ -47,7 +47,8 @@ pub(crate) struct Look {
     pub background: Fill,
     pub scrim: Fill,
     pub shadow: Option<Rc<[ShadowLayer]>>,
-    pub border_color: u32,
+    /// Top, end, bottom, start, like the styles.
+    pub border_colors: [u32; 4],
     /// Top start, top end, bottom end, bottom start.
     pub radii: [f32; 4],
     pub opacity: f32,
@@ -59,7 +60,7 @@ pub(crate) struct Look {
     /// Toward the end, and down.
     pub offset: Point,
     pub z: i32,
-    pub border_style: LineStyle,
+    pub border_styles: [LineStyle; 4],
     pub origin: Align,
     pub blend: Blend,
     pub clip: bool,
@@ -71,7 +72,7 @@ impl Default for Look {
             background: Fill::Color(0),
             scrim: Fill::Color(0),
             shadow: None,
-            border_color: 0,
+            border_colors: [0; 4],
             radii: [0.0; 4],
             opacity: 1.0,
             blur: 0.0,
@@ -80,7 +81,7 @@ impl Default for Look {
             rotate: 0.0,
             offset: Point::default(),
             z: 0,
-            border_style: LineStyle::Solid,
+            border_styles: [LineStyle::Solid; 4],
             origin: Align::Center,
             blend: Blend::Normal,
             clip: false,
@@ -117,6 +118,7 @@ impl Look {
         let number = || finite(value);
         let length = || finite(value).max(0.0);
         let case = |all: fn(u8) -> Option<Align>, or| case(value, all, or);
+        let line = || self::case(value, LineStyle::from_u8, LineStyle::Solid);
         match prop {
             P::Background => self.background = Fill::from_value(value),
             P::Scrim => self.scrim = Fill::from_value(value),
@@ -126,10 +128,14 @@ impl Look {
                     _ => None,
                 }
             }
-            P::BorderColor => self.border_color = color(value),
-            P::BorderStyle => {
-                self.border_style = self::case(value, LineStyle::from_u8, LineStyle::Solid)
-            }
+            P::BorderTopColor => self.border_colors[0] = color(value),
+            P::BorderEndColor => self.border_colors[1] = color(value),
+            P::BorderBottomColor => self.border_colors[2] = color(value),
+            P::BorderStartColor => self.border_colors[3] = color(value),
+            P::BorderTopStyle => self.border_styles[0] = line(),
+            P::BorderEndStyle => self.border_styles[1] = line(),
+            P::BorderBottomStyle => self.border_styles[2] = line(),
+            P::BorderStartStyle => self.border_styles[3] = line(),
             P::RadiusTopStart => self.radii[0] = length(),
             P::RadiusTopEnd => self.radii[1] = length(),
             P::RadiusBottomEnd => self.radii[2] = length(),
@@ -147,6 +153,12 @@ impl Look {
             P::Clip => self.clip = yes(value),
             _ => {}
         }
+    }
+
+    /// Whether any edge has a line that can be seen, with a border of these widths: top, end, bottom, start.
+    pub fn has_border(&self, widths: [f32; 4]) -> bool {
+        let edges = widths.into_iter().zip(self.border_colors);
+        edges.into_iter().any(|(w, c)| w > 0.0 && c & 0xff != 0)
     }
 
     /// Turned or scaled when painted.
