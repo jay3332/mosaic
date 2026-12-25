@@ -15,6 +15,10 @@ use crate::{
 /// How many expressions to look through for the place where a local is read.
 const FARTHEST: u32 = 400;
 
+/// How deep inside an expression a local is replaced by its value. A long row of values, each of them for the next one, would otherwise become an
+/// expression that is as deep as the row is long, and everything that goes through it needs as much stack.
+const DEEPEST: u32 = 64;
+
 /// Cleans up a body. Its first `given` locals are set by whoever runs it, and are kept. The last value of `result` is needed after the
 /// body has run.
 pub(super) fn run(
@@ -96,8 +100,11 @@ impl Clean<'_> {
         stable.1
     }
 
-    /// Puts `value` where `id` is read, if that is the first thing that happens in `e`.
-    fn first_read(&self, e: &mut Expr, id: LocalId, value: &mut Option<Expr>) -> Next {
+    /// Puts `value` where `id` is read, if that is the first thing that happens in `e`, which is `deep` levels inside the whole.
+    fn first_read(&self, e: &mut Expr, id: LocalId, value: &mut Option<Expr>, deep: u32) -> Next {
+        if deep > DEEPEST {
+            return Next::Stop;
+        }
         match &e.kind {
             ExprKind::Local(other) if *other == id => {
                 if let Some(value) = value.take() {
@@ -118,11 +125,11 @@ impl Clean<'_> {
                 // Blocks come apart where they can, so this one starts with something that stays.
                 let first = stmts.first_mut();
                 return match (first, end) {
-                    (Some(first), _) => match self.first_read_in(first, id, value) {
+                    (Some(first), _) => match self.first_read_in(first, id, value, deep + 1) {
                         Next::Found => Next::Found,
                         _ => Next::Stop,
                     },
-                    (None, Some(e)) => self.first_read(e, id, value),
+                    (None, Some(e)) => self.first_read(e, id, value, deep + 1),
                     (None, None) => Next::Inert,
                 };
             }
@@ -131,7 +138,7 @@ impl Clean<'_> {
         let (mut any, mut found) = (false, Next::Inert);
         each_operand(e, |operand| {
             any = true;
-            found = self.first_read(operand, id, value);
+            found = self.first_read(operand, id, value, deep + 1);
             found == Next::Inert
         });
         if found != Next::Inert {
@@ -144,21 +151,27 @@ impl Clean<'_> {
         }
     }
 
-    fn first_read_in(&self, s: &mut Stmt, id: LocalId, value: &mut Option<Expr>) -> Next {
+    fn first_read_in(
+        &self,
+        s: &mut Stmt,
+        id: LocalId,
+        value: &mut Option<Expr>,
+        deep: u32,
+    ) -> Next {
         let plain = |place: &Place| place.path.iter().all(|s| matches!(s, PlaceStep::Field(_)));
         match &mut s.kind {
             StmtKind::Let(_, e)
             | StmtKind::Expr(e)
             | StmtKind::Return(Some(e))
-            | StmtKind::LetPattern(_, e, _) => self.first_read(e, id, value),
+            | StmtKind::LetPattern(_, e, _) => self.first_read(e, id, value, deep),
             StmtKind::For { iter, .. } => match iter {
-                Iter::Value(e) => self.first_read(e, id, value),
-                Iter::Range { start, end, .. } => match self.first_read(start, id, value) {
-                    Next::Inert => self.first_read(end, id, value),
+                Iter::Value(e) => self.first_read(e, id, value, deep),
+                Iter::Range { start, end, .. } => match self.first_read(start, id, value, deep) {
+                    Next::Inert => self.first_read(end, id, value, deep),
                     other => other,
                 },
             },
-            StmtKind::Assign(place, e) if plain(place) => self.first_read(e, id, value),
+            StmtKind::Assign(place, e) if plain(place) => self.first_read(e, id, value, deep),
             // The place is read before the value is evaluated, which nobody notices when that changes nothing.
             StmtKind::AssignOp(_, place, e)
                 if plain(place)
@@ -166,7 +179,7 @@ impl Clean<'_> {
                         .as_ref()
                         .is_some_and(|v| self.cx.facts.quiet(self.cx.program, v)) =>
             {
-                self.first_read(e, id, value)
+                self.first_read(e, id, value, deep)
             }
             _ => Next::Stop,
         }
@@ -253,8 +266,8 @@ impl Clean<'_> {
         }
         let mut value = Some(value);
         match (stmts.last_mut(), end) {
-            (Some(next), _) => self.first_read_in(next, id, &mut value),
-            (None, Some(end)) => self.first_read(end, id, &mut value),
+            (Some(next), _) => self.first_read_in(next, id, &mut value, 0),
+            (None, Some(end)) => self.first_read(end, id, &mut value, 0),
             (None, None) => Next::Stop,
         };
         value

@@ -5,6 +5,8 @@ use std::process::Command;
 
 use mosaic_base::json::Json;
 
+#[cfg(target_os = "linux")]
+use crate::common::MOSAIC;
 use crate::common::{Folder, MANIFEST, Ran};
 
 const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  state n = 0\n  Column {\n    \"Hello\"\n    Button(on click => n += 1) { \"More\" }\n    \"$n\"\n  }\n}\n";
@@ -125,6 +127,80 @@ fn says_what_is_in_the_way() {
     let ran = folder.run(&["build", "-t", "web", "--base", "shop"]);
     assert!(ran.err.contains("such as `/shop/`"), "{}", ran.err);
     assert_eq!(ran.code, Some(2));
+}
+
+/// Where memory is limited, systems refuse threads. With fewer of them the same is made and said.
+#[cfg(target_os = "linux")]
+#[test]
+fn works_with_little_memory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Stands for a C compiler: it keeps what it is given, and all that it makes is a program that does nothing.
+    const COMPILER: &str = r#"#!/bin/sh
+if [ "$1" = --version ]; then echo "gcc 13.2.0"; exit; fi
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) made=$2 ;;
+    *.c) cp "$1" "$KEPT" ;;
+  esac
+  shift
+done
+cp /bin/true "$made"
+"#;
+    let app = APP.replace("targets { web, terminal }", "title = \"Small\"");
+    let folder = Folder::package(&format!("{app}\ntest \"adds\" {{ expect 1 + 1 == 2 }}\n"));
+    folder.write("tools/stand-in", COMPILER);
+    folder.write("tools/library.a", "");
+    let tools = folder.path().join("tools");
+    fs::set_permissions(tools.join("stand-in"), PermissionsExt::from_mode(0o755))
+        .expect("it is ours");
+    // The name of a compiler can't have spaces, but the places where it is looked for can.
+    let mut path = tools.clone().into_os_string();
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap_or_default());
+
+    // In KB. The command alone has 128 MB for its stack.
+    let run = |limit: &str, words: &[&str]| {
+        let kept = folder.path().join(format!("kept-{limit}"));
+        fs::create_dir_all(&kept).expect("a folder");
+        let ran = Command::new("sh")
+            .args(["-c", "ulimit -d \"$0\" && exec \"$@\"", limit, MOSAIC])
+            .args(words)
+            .current_dir(folder.path())
+            .env("KEPT", &kept)
+            .env("PATH", &path)
+            .env("MOSAIC_CC", "stand-in")
+            .env("MOSAIC_LIBRARY", tools.join("library.a"))
+            .env(
+                "XDG_CACHE_HOME",
+                folder.path().join(format!("cache-{limit}")),
+            )
+            .env_remove("RUST_BACKTRACE")
+            .output()
+            .expect("there is a shell");
+        assert_eq!(
+            ran.status.code(),
+            Some(0),
+            "{words:?} with {limit}: {ran:?}"
+        );
+        let mut files: Vec<_> = fs::read_dir(&kept)
+            .expect("the folder")
+            .map(|entry| entry.expect("an entry").file_name())
+            .collect();
+        files.sort();
+        let read = |name: &std::ffi::OsString| fs::read(kept.join(name)).expect("a file");
+        let texts: Vec<_> = files.iter().map(read).collect();
+        (files, texts)
+    };
+    let build = ["build", "-t", "linux", "--offline"];
+    let usual = run("unlimited", &build);
+    assert!(usual.1.concat().len() > 10_000, "it made no C");
+    for limit in ["400000", "700000"] {
+        assert!(run(limit, &build) == usual, "with {limit} there is other C");
+        for words in [&["check"][..], &["fmt", "--check"], &["test"]] {
+            run(limit, words);
+        }
+    }
 }
 
 /// Compiles the library with windows and text the first time, unless `MOSAIC_LIBRARY` or the cache has it.

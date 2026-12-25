@@ -210,9 +210,9 @@ pub fn run_tests(
     let mut results = Vec::with_capacity(wanted.len());
     std::thread::scope(|scope| {
         let (sender, receiver) = mpsc::channel();
-        for slot in &slots {
+        let work = |slot| {
             let (sender, wanted, next) = (sender.clone(), &wanted, &next);
-            let work = move || {
+            move || {
                 // Nothing in a program can be used by two threads at once.
                 let program = Rc::new(program.clone());
                 while let Some(test) = wanted.get(next.fetch_add(1, Ordering::Relaxed)) {
@@ -221,12 +221,19 @@ pub fn run_tests(
                         return;
                     }
                 }
-            };
-            std::thread::Builder::new()
+            }
+        };
+        for (started, slot) in slots.iter().enumerate() {
+            let thread = std::thread::Builder::new()
                 .name("tests".to_owned())
-                .stack_size(STACK)
-                .spawn_scoped(scope, work)
-                .expect("the system has threads");
+                .stack_size(STACK);
+            if thread.spawn_scoped(scope, work(slot)).is_err() {
+                // The system has no memory for more, and the others do what is left. Without any, nobody looks at the clock.
+                if started == 0 {
+                    work(slot)();
+                }
+                break;
+            }
         }
         drop(sender);
         // This thread looks at the clock.

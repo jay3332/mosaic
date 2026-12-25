@@ -15,7 +15,6 @@ pub mod items;
 mod known;
 mod maps;
 mod names;
-mod parallel;
 pub mod services;
 pub mod target;
 pub mod testing;
@@ -26,6 +25,7 @@ pub mod whole;
 use std::borrow::Cow;
 
 use mosaic_base::SourceMap;
+use mosaic_base::threads::with_stack;
 use mosaic_ir::{FuncId, Program};
 
 pub use code::Problem;
@@ -79,7 +79,7 @@ pub fn generate_program(
     options: &Options,
     roots: Roots,
 ) -> Output {
-    parallel::with_stack(|| {
+    with_stack(|| {
         // A `mount` with `defer`s of its own is a task that stays until its instance is removed, even if it never waits.
         let stay: Vec<FuncId> = (program.comps.iter().flat_map(|comp| &comp.mounts).copied())
             .filter(|func| !program.funcs[*func].is_async)
@@ -123,7 +123,7 @@ pub fn generate_with(
     host: &dyn Host,
     roots: impl FnOnce(&Cx) -> (Vec<FuncId>, Vec<Item>) + Send,
 ) -> Output {
-    parallel::with_stack(|| {
+    with_stack(|| {
         let cx = Cx::new(program, sources, options);
         let (funcs, items) = roots(&cx);
         let mut output = file::assemble(&cx, host, &funcs, &items);

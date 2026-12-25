@@ -4,7 +4,7 @@
 use crate::maps::HashMap;
 
 use crate::known::Known;
-use crate::parallel::for_each;
+use mosaic_base::threads::for_each;
 use mosaic_base::{BitSet, Idx, IndexVec};
 use mosaic_ir::uses::{Body, Calls, Uses};
 use mosaic_ir::visit::{Visitor, read};

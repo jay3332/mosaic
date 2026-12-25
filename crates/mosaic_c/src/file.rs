@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::sync::OnceLock;
 
+use mosaic_base::threads::for_each;
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::{ExternId, FuncBody, FuncId, GlobalId, StructId};
 
@@ -17,7 +18,6 @@ use crate::code::function::{self, Made};
 use crate::context::Cx;
 use crate::host::Host;
 use crate::items::{Item, Needs};
-use crate::parallel::for_each;
 
 /// How many functions of one source file go into the same C file while a program is being written.
 const IN_ONE_FILE: usize = 48;
