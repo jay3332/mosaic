@@ -463,6 +463,14 @@ impl<'p> Gen<'p> {
                 true => last,
                 false => js::Expr::binary(Binary::Sub, last, first.clone()),
             };
+            // The length and the positions are numbers in any case.
+            let is_big = match g.types.get(iter.expr.ty) {
+                Ty::Tuple(ends) => g.types.is_big(ends[0]),
+                _ => false,
+            };
+            if is_big {
+                count = js::Expr::call(js::Expr::global("Number"), vec![count], Span::default());
+            }
             if !is_exclusive {
                 count = js::Expr::binary(Binary::Add, count, js::Expr::int(1));
             }
@@ -475,6 +483,9 @@ impl<'p> Gen<'p> {
             let (x, i) = (g.var("_"), g.var("i"));
             let value = match is_zero {
                 true => i.into(),
+                false if is_big => {
+                    js::Expr::binary(Binary::Add, first, super::super::ops::big(i.into()))
+                }
                 false => js::Expr::binary(Binary::Add, first, i.into()),
             };
             let f = js::Func::giving(vec![x, i], value);

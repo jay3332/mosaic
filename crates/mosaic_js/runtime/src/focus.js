@@ -34,8 +34,9 @@ export const FOCUSABLE = 'button,input,textarea,a[href],[tabindex]';
 export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ? [el] : [], ...el.querySelectorAll(FOCUSABLE)]).filter(el => !el.closest(':disabled,[aria-disabled=true],[inert]')
   && !isBehind(el)                                                                                                  //?LAYER
 );
-/** Where Tab stops in some elements, which may be inside of each other. */
-export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }));
+/** Where Tab stops in some elements, which may be inside of each other: those with a `tab_index` above 0 come first. */
+export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }))
+  .sort((a, b) => (a.tabIndex || 1 / 0) - (b.tabIndex || 1 / 0) || 0);
 /** To an element, or the first one in it that takes it: in a focus group in there, the one that Tab goes to. Asking whether one can be seen would lay out the page once more. */
 export const giveFocus = el => {
   const list = focusables([el]);
