@@ -104,3 +104,22 @@ fn the_65th_layout_never_runs() {
         (Some(65), Some(64))
     );
 }
+
+#[test]
+fn a_width_that_depends_on_a_height_follows_it() {
+    let mut arena = Arena::default();
+    let row = arena.add(None, NodeKind::Row, LayoutStyle::default());
+    let turned = program(&mut arena, Some(row), Program::Turned);
+    let column = arena.add(Some(turned), NodeKind::Column, LayoutStyle::default());
+    let text = arena.text(column, &[50.0]);
+    // So that it needs no width.
+    arena.nodes[text as usize].words.cut = true;
+    let mut layout = Layout::new();
+    layout.update(&arena, &[row], window(500.0, 100.0), false);
+    assert_eq!(arena.rect(turned).width, 16.0);
+    // As wide as before, but higher.
+    arena.nodes[text as usize].words.height = 40.0;
+    layout.changed_content(text);
+    layout.update(&arena, &[row], window(500.0, 100.0), false);
+    assert_eq!(arena.rect(turned).width, 40.0);
+}

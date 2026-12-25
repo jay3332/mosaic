@@ -274,7 +274,12 @@ impl<I: Copy + Eq> Layout<I> {
         self.found
             .sort_unstable_by_key(|&(id, _)| tree.cache(id).depth());
         for (id, height) in self.found.drain(..) {
-            tree.cache(id).height.set(height);
+            let cache = tree.cache(id);
+            cache.height.set(height);
+            if cache.around.get() > 0 {
+                // A program may ask for its size before its turn comes.
+                cache.clear(Flags::WIDTHS.and(Flags::HEIGHT).and(Flags::ARRANGED));
+            }
             self.path.push(id);
         }
     }
