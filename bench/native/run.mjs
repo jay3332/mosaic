@@ -22,8 +22,8 @@ const help = `node run.mjs [options]
 
   --toolkits a,b    which to compare (default: all that this machine can build)
                     ${usual.join(', ')}
-                    or in other ways: ${others('mosaic')}, and slint-<renderer>[-<style>][-x11][-<opt-level>] with the renderers femtovg,
-                    skia, skia-software, software, the styles material, cupertino, cosmic, and the levels s, z
+                    or in other ways: ${others('mosaic')}, and slint-<renderer>[-<style>][-x11|-least][-<opt-level>] with the
+                    renderers femtovg, skia, skia-software, software, the styles material, cupertino, cosmic, and the levels s, z
   --programs a,b    counter, todo, rows (default: all)
   --only a,b        size, check, start, idle, scroll, type (default: all). The last four together are called speed
   --samples n       rounds (default 5). In each, every program is started three times and measured once
@@ -47,7 +47,7 @@ function fail(text) {
   process.exit(1);
 }
 function choose(name, all, usual = all, chosen = options[name]?.split(',') ?? usual) {
-  for (const one of chosen) if (!all.includes(one)) fail(`--${name}: there is no "${one}". There are ${all.join(', ')}.`);
+  for (const one of chosen) if (!all.includes(one)) fail(`--${name}: there is no "${one}". There are ${usual.join(', ')}, and --help has the rest.`);
   return all.filter(one => chosen.includes(one));
 }
 if (options.help) {

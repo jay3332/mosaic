@@ -292,13 +292,14 @@ export const toolkits = {
 
 // The same toolkits in other ways that they offer. They are only measured if somebody names them.
 for (const level of ['speed', 'size']) toolkits[`mosaic-${level}`] = { ...mosaic(`Mosaic, for ${level}`, level), isVariant: true };
-// Slint with one renderer instead of two, in each style, only for X11, and made for size instead of speed.
+// Slint with one renderer instead of two, in each style, without some of what a desktop needs, and made for size instead of
+// speed. apps/slint/Cargo.toml says what is in each of them.
 for (const renderer of ['femtovg', 'skia', 'skia-software', 'software']) {
   for (const style of ['fluent', 'material', 'cupertino', 'cosmic']) {
-    for (const system of ['desktop', 'x11']) {
+    for (const system of ['desktop', 'x11', 'least']) {
       for (const level of ['', 's', 'z']) {
-        const ways = [renderer, style === 'fluent' ? '' : style, system === 'x11' ? 'x11' : '', level].filter(Boolean);
-        const title = `Slint, ${ways.join(', ')}`.replace(/, ([sz])$/, ', opt-level "$1"');
+        const ways = [renderer, style === 'fluent' ? '' : style, system === 'desktop' ? '' : system, level].filter(Boolean);
+        const title = `Slint, ${ways.join(', ')}`.replace('x11', 'only X11').replace('least', 'only X11, without accessibility').replace(/, ([sz])$/, ', opt-level "$1"');
         const env = { SLINT_STYLE: style, ...level ? { CARGO_PROFILE_RELEASE_OPT_LEVEL: level } : {} };
         toolkits[['slint', ...ways].join('-')] = { ...toolkits.slint, title, build: cargo('slint', { features: [renderer, system], env }), isVariant: true };
       }

@@ -11,14 +11,16 @@ slint = { version = "=1.19.1", default-features = false }
 # As its template has it: with femtovg, which paints with OpenGL, and the software renderer for where there is none.
 default = ["slint/default"]
 # With one renderer, and without what these programs don't use.
-one = ["slint/std", "slint/compat-1-2", "slint/accessibility"]
+one = ["slint/std", "slint/compat-1-2"]
 femtovg = ["one", "slint/renderer-femtovg"]
 skia = ["one", "slint/renderer-skia"]
 skia-software = ["one", "slint/renderer-skia-software"]
 software = ["one", "slint/renderer-software"]
 # On Linux with X11 and Wayland, or only with X11, which its documentation recommends for a smaller program.
-desktop = ["slint/backend-winit"]
-x11 = ["slint/backend-winit-x11"]
+desktop = ["slint/backend-winit", "slint/accessibility"]
+x11 = ["slint/backend-winit-x11", "slint/accessibility"]
+# And without support for screen readers, only to see how small it gets.
+least = ["slint/backend-winit-x11"]
 
 [profile.release]
 lto = true

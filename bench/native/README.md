@@ -49,7 +49,7 @@ Every window has a content of 800 × 600 points. All else looks as the toolkit m
 Two of them can be made in other ways too, which are only measured when somebody names them:
 
 - **Mosaic** at the levels `speed` and `size`: `mosaic-speed`, `mosaic-size`. `mosaic` is `balanced`, which people get if they say nothing.
-- **Slint** as `slint-<renderer>[-<style>][-x11][-<level>]`. The renderer is `femtovg` (OpenGL), `skia` (OpenGL), `skia-software` or `software`, and is alone in the program, where `slint` has femtovg and software, as its template does. The style is `material`, `cupertino` or `cosmic`, and without one `fluent`, the default. `x11` leaves out Wayland, which its documentation recommends for a smaller program. The level is `s` or `z`, as in `opt-level`. So `slint-software-x11-z` is as small as it gets.
+- **Slint** as `slint-<renderer>[-<style>][-x11|-least][-<level>]`. The renderer is `femtovg` (OpenGL), `skia` (OpenGL), `skia-software` or `software`, and is alone in the program, where `slint` has femtovg and software, as its template does. The style is `material`, `cupertino` or `cosmic`, and without one `fluent`, the default. `x11` leaves out Wayland, which its documentation recommends for a smaller program, and `least` leaves out support for screen readers too, which a program for people shouldn't. The level is `s` or `z`, as in `opt-level`. So `slint-software-least-z` is as small as it gets.
 
 Versions are fixed: in `Cargo.toml`, `package.json` and `pubspec.yaml` and their lock files. GTK, Qt, WebKitGTK, Flutter and Xcode are the ones on the machine, and the report names them.
 
