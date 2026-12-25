@@ -218,7 +218,7 @@ export const large = 5
 >> name.unknown 5:34 `Spot`: there is no name `Spot` here
 >>   note: the module `limits` exports it
 >>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{Spot}\n\n`
->> name.unknown 6:45 `Way`: there is no name `Way` here
+>> name.unknown 6:42 `Way`: there is no name `Way` here
 >>   note: the module `limits` exports it
 >>   fix (certain): import it from `limits`: 1:1 `` -> `import limits.{Way}\n\n`
 >> name.unknown 7:39 `sizes`: there is no name `sizes` here

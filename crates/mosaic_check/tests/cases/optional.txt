@@ -403,8 +403,9 @@ func unknown(text: string) {
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> name.unknown 23:24 `nothing`: there is no name `nothing` here
 
-## variables from outside of a lambda, on the right of `??` in it
-func filled(xs: List<int?>, n: int, other: int?) -> List<int?> = xs.map(x => x ?? if n > 1 { other } else { n })
+## variables from outside of a lambda, in code that is checked in several ways
+func made<T>(n: int) -> T? = none
+func filled(xs: List<int>, other: int) -> List<int> = xs.map(x => made(other) ?? x + other)
 
 ## views in a lambda, on the right of `??`
 component Noted {
