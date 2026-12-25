@@ -183,8 +183,7 @@ mod tests {
 
     #[test]
     fn a_program_with_the_list_has_all() {
-        let code =
-            "import std.icons.all.{icons}\n\ncomponent Page { Text(icons.count.format()) }\n";
+        let code = "import std.icons.all.{icons}\n\ncomponent Page { Text(\"${icons.count}\") }\n";
         let project = Project::single("page.mos", code);
         assert!(used_icons(&project).is_empty());
         assert_eq!(diagnose(&project).diagnostics, []);
