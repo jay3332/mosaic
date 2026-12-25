@@ -115,7 +115,7 @@ pub fn encode(pixmap: &Pixmap) -> Vec<u8> {
     if !palette.is_empty() {
         chunk(b"PLTE", &palette);
     }
-    chunk(b"IDAT", &compress_to_vec_zlib(&data, 6));
+    chunk(b"IDAT", &compress_to_vec_zlib(&data, 4));
     chunk(b"IEND", &[]);
     out
 }
@@ -163,6 +163,21 @@ fn numbered(pixmap: &Pixmap) -> Option<(Vec<u8>, Vec<u8>)> {
     Some((data, palette))
 }
 
+/// Leaves what a filter doesn't predict of a row, and says how far that is from nothing in all. `around` is the row itself, and the
+/// bytes to the left, above, and above to the left of each. Every filter is a loop of its own, which compilers make fast.
+fn filter_row(out: &mut [u8], around: [&[u8]; 4], predict: impl Fn(u8, u8, u8) -> u8) -> u64 {
+    let count = out.len();
+    let [row, left, above, corner] = around.map(|bytes| &bytes[..count]);
+    for i in 0..count {
+        out[i] = row[i].wrapping_sub(predict(left[i], above[i], corner[i]));
+    }
+    let sums = out.chunks(256).map(|part| {
+        let far = part.iter().map(|v| u32::from((*v as i8).unsigned_abs()));
+        u64::from(far.sum::<u32>())
+    });
+    sums.sum()
+}
+
 /// Rows with so many bytes for each pixel, each with the number of its filter in front.
 fn filtered<const BYTES: usize>(pixmap: &Pixmap) -> Vec<u8> {
     let width = pixmap.width().max(1) as usize;
@@ -191,15 +206,18 @@ fn filtered<const BYTES: usize>(pixmap: &Pixmap) -> Vec<u8> {
             to.copy_from_slice(&[straight(r), straight(g), straight(b), a][..BYTES]);
         }
         // The usual way to choose: the filter whose output is closest to zero.
-        let mut least = u64::MAX;
-        let mut chosen = 0;
+        let (mut least, mut chosen) = (u64::MAX, 0);
         for filter in 0..5 {
-            let around = row[BYTES..].iter().zip(&row).zip(&above[BYTES..]).zip(&above);
-            let mut sum = 0;
-            for (to, (((here, left), above), corner)) in tried.iter_mut().zip(around) {
-                *to = here.wrapping_sub(predict(filter, *left, *above, *corner));
-                sum += u64::from((*to as i8).unsigned_abs());
-            }
+            let around = [&row[BYTES..], &row, &above[BYTES..], &above];
+            let sum = match filter {
+                0 => filter_row(&mut tried, around, |_, _, _| 0),
+                1 => filter_row(&mut tried, around, |left, _, _| left),
+                2 => filter_row(&mut tried, around, |_, above, _| above),
+                3 => filter_row(&mut tried, around, |left, above, _| {
+                    predict(3, left, above, 0)
+                }),
+                _ => filter_row(&mut tried, around, paeth),
+            };
             if sum < least {
                 (least, chosen) = (sum, filter);
                 std::mem::swap(&mut best, &mut tried);
@@ -509,6 +527,22 @@ mod tests {
                     assert!(decode(&file).is_err());
                 }
             }
+        }
+    }
+
+    #[test]
+    fn few_and_many_colors() {
+        // 256 of them fit into a palette, and one more doesn't. Some rows are as the one above.
+        for (count, color) in [(1, 3), (2, 3), (256, 3), (257, 2)] {
+            let pixels = (0..80 * 40).map(|i| {
+                let number = (i % 80 + i / 240 * 80) % count;
+                0xff00_0000 | (number * 0x01_03_07)
+            });
+            let pixmap = Pixmap::from_pixels(80, 40, pixels.collect()).unwrap();
+            let file = encode(&pixmap);
+            // The kind of pixels stands behind the signature, the name of the chunk, the size and the bits.
+            assert_eq!(file[25], color, "{count}");
+            assert_eq!(decode(&file).unwrap().pixels(), pixmap.pixels(), "{count}");
         }
     }
 
