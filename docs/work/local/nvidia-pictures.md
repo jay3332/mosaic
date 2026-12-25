@@ -1,6 +1,6 @@
 # Pictures that are read through a trait
-Status: ready
-Updated: 2026-12-25 14:05 UTC
+Status: working
+Updated: 2026-12-25 15:05 UTC
 Paths: `crates/mosaic_check/src/shaders.rs`, a case in `tests/cases/drawing.txt`
 
 A finding of [`review-2`](review-2.md), which the board gives to `nvidia`.
