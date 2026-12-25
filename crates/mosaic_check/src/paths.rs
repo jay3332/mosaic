@@ -282,7 +282,12 @@ impl Checker<'_> {
         let mut put = PutIn {
             calls,
             with,
-            types: self.program.globals.iter().map(|global| global.ty).collect(),
+            types: self
+                .program
+                .globals
+                .iter()
+                .map(|global| global.ty)
+                .collect(),
             lookup,
         };
         write::walk_program(&mut put, &mut self.program);

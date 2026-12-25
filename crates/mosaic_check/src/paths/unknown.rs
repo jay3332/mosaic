@@ -16,6 +16,11 @@ impl Checker<'_> {
         let calls = unknown.way.iter().map(|(_, call)| *call);
         let mut places = [unknown.at].into_iter().chain(calls);
         let at = places.find(is_own).unwrap_or(unknown.at);
+        let is_heavy = matches!(unknown.what, What::Work | What::Constant(_));
+        if is_heavy && self.diagnostics.iter().any(Diagnostic::is_error) {
+            // A mistake elsewhere can be the reason.
+            return None;
+        }
         let message = self.why_unknown(&unknown.what)?;
         let mut diagnostic = Diagnostic::error("asset.constant", at, message);
         // The way down to the call that opens the file.
