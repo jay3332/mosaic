@@ -1,13 +1,13 @@
 //! Formatting, as few and small changes, so that cursors stay where they are.
 
 use mosaic_base::json::Json;
-use mosaic_base::{FileId, Span};
+use mosaic_base::Span;
 use mosaic_syntax::format::{format, format_range};
 use mosaic_syntax::token::TokenKind;
 
+use crate::closed::closed;
 use crate::protocol::{Reply, text_edit};
 use crate::question::Question;
-use crate::walk::{Node, around};
 
 /// Texts that differ in more lines than this are replaced as a whole, which takes less time than looking for the
 /// shortest way.
@@ -34,46 +34,10 @@ pub fn range(question: &Question) -> Reply {
 /// Answers `textDocument/onTypeFormatting`: a block that was just closed.
 pub fn on_type(question: &Question) -> Reply {
     let offset = question.offset()?;
-    let tokens = &question.parsed().tokens;
-    let closing = tokens
-        .iter()
-        .position(|token| token.span.end == offset && token.kind == TokenKind::RBrace);
-    let Some(closing) = closing else {
-        return Ok(Json::Null);
-    };
-    // Only when it closes something in a whole item: what is around can be half finished.
-    let closing = tokens[closing].span;
-    match format_range(question.text(), closing.start..closing.end) {
-        Ok(Some(edit)) => {
-            let line = question.source().line_index(closing.start);
-            let last =
-                question.source().line_start(line) + question.source().line_text(line).len() as u32;
-            let begin = beginning(question, closing);
-            let first = question
-                .source()
-                .line_start(question.source().line_index(begin));
-            let all = one(question, Some(edit));
-            let keep = |json: &Json| {
-                let span = json
-                    .get("range")
-                    .map(|range| crate::protocol::read_range(range, question.source(), FileId(0)));
-                span.is_some_and(|span| span.is_ok_and(|s| first <= s.start && s.end <= last))
-            };
-            Ok(match all {
-                Json::Arr(edits) => Json::Arr(edits.into_iter().filter(keep).collect()),
-                other => other,
-            })
-        }
-        _ => Ok(Json::Null),
-    }
-}
-
-/// Where something begins that ends with a brace: a view, a loop, or an `if` with all that is before its last `else`.
-fn beginning(question: &Question, closing: Span) -> u32 {
-    let path = around(&question.parsed().module, closing);
-    let ending = path.iter().filter_map(Node::span);
-    let ending = ending.filter(|span| span.end == closing.end);
-    ending.map(|span| span.start).min().unwrap_or(closing.start)
+    let mut tokens = question.parsed().tokens.iter();
+    let closing = tokens.find(|t| t.span.end == offset && t.kind == TokenKind::RBrace);
+    let new = closing.and_then(|t| closed(question.text(), question.parsed(), t.span));
+    Ok(new.map_or(Json::Null, |new| edits(question, &new)))
 }
 
 fn one(question: &Question, edit: Option<mosaic_base::Edit>) -> Json {
