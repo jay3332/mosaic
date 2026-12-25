@@ -263,6 +263,34 @@ func f<T /* t */ >(a: List</* of */ int>) -> /* result */ int {
   match a { case /* any */ _ => b }
 }
 
+=== in the braces of an import
+import ui.{
+  // Text,
+}
+import a.{/* nothing yet */}
+import layout.{
+  // The usual ones.
+  Row, // across
+  Column,
+  // Grid,
+
+  // Stack,
+}
+---
+import a.{
+  /* nothing yet */
+}
+import layout.{
+  Column,
+  // The usual ones.
+  Row, // across
+  // Grid,
+  // Stack,
+}
+import ui.{
+  // Text,
+}
+
 === between imports
 import b // b
 // About a.

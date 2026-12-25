@@ -24,6 +24,8 @@ pub(super) struct Imports<'a> {
 pub(super) struct Group<'a> {
     path: Vec<&'a str>,
     names: Option<Vec<Name<'a>>>,
+    /// Comments on lines of their own after the last name, such as names that are commented out.
+    last: Vec<Comment>,
     before: Vec<Comment>,
     after: Option<Comment>,
 }
@@ -198,6 +200,7 @@ impl<'a> Group<'a> {
                     })
                     .collect()
             }),
+            last: Vec::new(),
             before: Vec::new(),
             after: None,
         };
@@ -217,8 +220,10 @@ impl<'a> Group<'a> {
                 Some(entries) if in_braces && comment.span.start < item.span.end => {
                     let on_line = next > 0
                         && walker.breaks_between(end_of(&names[next - 1]), comment.span.start) == 0;
-                    if on_line || next == names.len() {
+                    if on_line {
                         entries[next - 1].after.push(*comment);
+                    } else if next == names.len() {
+                        group.last.push(*comment);
                     } else {
                         entries[next].before.push(*comment);
                     }
@@ -231,6 +236,7 @@ impl<'a> Group<'a> {
 
     fn join(&mut self, other: Self) {
         self.before.extend(other.before);
+        self.last.extend(other.last);
         match (&self.after, other.after) {
             (None, after) => self.after = after,
             // Two comments can't share the end of a line.
@@ -270,9 +276,10 @@ impl<'a> Group<'a> {
             doc.text(part);
         }
         if let Some(names) = &self.names {
-            let commented = names
-                .iter()
-                .any(|n| !n.before.is_empty() || !n.after.is_empty());
+            let commented = !self.last.is_empty()
+                || names
+                    .iter()
+                    .any(|n| !n.before.is_empty() || !n.after.is_empty());
             let group = doc.open();
             doc.text(".{");
             doc.indent(1);
@@ -302,6 +309,10 @@ impl<'a> Group<'a> {
                     }
                     doc.comment(text(src, comment), Before::Code, After::Line);
                 }
+            }
+            for comment in &self.last {
+                doc.line(1, false);
+                doc.comment(text(src, comment), Before::Line, After::Line);
             }
             doc.dedent(1);
             doc.line(0, false);
