@@ -136,7 +136,10 @@ for JavaScript
 /// The parts of a list with commas.
 fn list(value: &str) -> impl Iterator<Item = String> {
     let parts = value.split(',').map(str::trim);
-    let parts: Vec<String> = parts.filter(|part| !part.is_empty()).map(str::to_owned).collect();
+    let parts: Vec<String> = parts
+        .filter(|part| !part.is_empty())
+        .map(str::to_owned)
+        .collect();
     parts.into_iter()
 }
 
@@ -172,7 +175,9 @@ mod tests {
         let close = |a: &str, b: &str| (a.to_owned(), b.to_owned());
         assert_eq!(args.c.close, [close("t", "f"), close("u", "")]);
         let needs = args.c.wanted.needs.iter();
-        let needs: Vec<_> = needs.map(|(name, service)| (&*name.0, &**service)).collect();
+        let needs: Vec<_> = needs
+            .map(|(name, service)| (&*name.0, &**service))
+            .collect();
         assert_eq!(needs, [("a*", "files"), ("b", "files"), ("c", "network")]);
         assert_eq!(args.c.wanted.only.len(), 2);
         assert_eq!(args.js.wanted.docs, Docs::Full);
