@@ -67,6 +67,7 @@
   ("syntax.watch", false, [Several values are watched together as #raw("watch (a, b) { … }").]),
   ("test.picture", false, []),
   ("test.slow", false, []),
+  ("text.cells", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("type.whole_division", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("view.announced", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
 )
