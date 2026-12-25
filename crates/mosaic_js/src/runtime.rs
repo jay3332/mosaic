@@ -79,6 +79,7 @@ const NEEDS: &[(&str, Part)] = {
         ("serve", SCOPE),
         ("localeHere", SCOPE),
         ("fontsHere", SCOPE),
+        ("storageHere", SCOPE),
         ("startThemes", THEME),
         ("turnTime", TIME),
         ("memo", MEMO),

@@ -1,5 +1,7 @@
 //! Async functions, which are generators, and tasks, by section 7 of the runtime's README.
 
+use std::collections::HashSet;
+
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{Component, Expr, ExprKind, Func, FuncBody, FuncId, Program, ServiceId, Ty};
@@ -14,9 +16,12 @@ pub(super) struct Facts {
     owners: BitSet,
     /// Several tasks can go on in one turn, whose order counts then.
     several: bool,
-    /// Services whose methods go to the runtime directly, because the program never has another implementation.
-    direct: BitSet,
+    /// Functions of services that go to the runtime directly, because the program never has another implementation.
+    direct: Direct,
 }
+
+/// Functions of services, by their places.
+type Direct = HashSet<(ServiceId, u32)>;
 
 /// Intrinsics that get the instance.
 const FOR_AN_INSTANCE: &[&str] = &["list.map_async", "focus.to"];
@@ -64,15 +69,15 @@ impl Facts {
         self.owners.contains(id.index())
     }
 
-    /// Whether calls of the service's functions need no instance of it.
-    pub(super) fn is_direct(&self, id: ServiceId) -> bool {
-        self.direct.contains(id.index())
+    /// Whether calls of this function of a service need no instance of it.
+    pub(super) fn is_direct(&self, id: ServiceId, method: u32) -> bool {
+        self.direct.contains(&(id, method))
     }
 }
 
-/// Services that nothing provides and whose own implementation has nothing to remember, like most of the platform. Their functions are like any
-/// others.
-fn direct(program: &Program, defaults: &Defaults) -> BitSet {
+/// Functions of services that nothing provides, if their own implementation has nothing to remember, like most of the platform. They are like
+/// any others then. What the runtime does itself is so next to values too, as in `storage`.
+fn direct(program: &Program, defaults: &Defaults) -> Direct {
     struct Provides(BitSet);
     impl Visitor for Provides {
         fn view(&mut self, block: mosaic_ir::BlockId, view: &mosaic_ir::View) {
@@ -98,14 +103,21 @@ fn direct(program: &Program, defaults: &Defaults) -> BitSet {
     for (service, _) in program.app.iter().flat_map(|app| &app.provides) {
         provided.0.insert(service.index());
     }
-    let mut direct = BitSet::new();
+    let mut direct = Direct::new();
     for (id, default) in defaults.iter_enumerated() {
-        let is_direct = default.is_some_and(|comp| {
-            let of = &program.comps[comp];
-            of.cells.is_empty() && of.watches.is_empty() && of.mounts.is_empty()
-        });
-        if is_direct && !provided.0.contains(id.index()) {
-            direct.insert(id.index());
+        let Some(default) = default.filter(|_| !provided.0.contains(id.index())) else {
+            continue;
+        };
+        let of = &program.comps[default];
+        let keeps_nothing = of.cells.is_empty() && of.watches.is_empty() && of.mounts.is_empty();
+        // What a stand-in such as `TestClock` leaves to the runtime needs its state.
+        let is_own = program.services[id].default == Some(default);
+        let methods = of.implements.iter().flat_map(|of| &of.methods);
+        for (method, func) in (0..).zip(methods) {
+            let is_ours = matches!(program.funcs[*func].body, FuncBody::Intrinsic(_));
+            if keeps_nothing || is_own && is_ours {
+                direct.insert((id, method));
+            }
         }
     }
     direct
@@ -118,7 +130,7 @@ struct Search<'p> {
     /// Who calls or makes whom.
     calls: Vec<(FuncId, FuncId)>,
     several: bool,
-    direct: BitSet,
+    direct: Direct,
 }
 
 impl Search<'_> {
@@ -153,8 +165,8 @@ impl Search<'_> {
             }
             _ => walk::walk_expr(self, e),
         }
-        if let ExprKind::CallService(id, ..) = &e.kind
-            && !self.direct.contains(id.index())
+        if let ExprKind::CallService(id, method, _) = &e.kind
+            && !self.direct.contains(&(*id, *method))
         {
             self.needs();
         }

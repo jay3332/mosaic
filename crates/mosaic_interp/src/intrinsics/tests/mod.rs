@@ -39,6 +39,7 @@ const BUILT_IN: &[&str] = &[
     "list.map_async",
     mosaic_ir::locale::CURRENT,
     mosaic_ir::locale::FONTS,
+    mosaic_ir::locale::STORAGE_PROBLEM,
 ];
 
 /// Every `intrinsic func` and `intrinsic computed` of the standard library has an implementation, and there are no others.

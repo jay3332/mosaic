@@ -17,9 +17,10 @@
 //! - **Everything else**, such as the defaults of other contexts and tests, has the program's own language. A test `with { locale: … }` has
 //!   that one.
 //!
-//! One more fact goes the same way, without a context.
+//! Two more facts go the same way. They have no context, and everything else has the value from the start of a program.
 //! - **The fonts of a window** are a number that is another one after a font has arrived. Every size of a text depends on them, and
 //!   `text_size` of the library passes [`FONTS`] on to say so.
+//! - **Whether `storage` can write** is [`STORAGE_PROBLEM`], for `storage.problem`.
 
 mod words;
 
@@ -43,6 +44,9 @@ pub const CURRENT: &str = "locale.current";
 /// The intrinsic that gives the state of the fonts, an `int`. There is none after [`crate::mono`] either.
 pub const FONTS: &str = "fonts_now";
 
+/// The intrinsic that says why `storage` can't write, an optional enum. There is none after [`crate::mono`] either.
+pub const STORAGE_PROBLEM: &str = "storage_problem";
+
 /// The language of a program that doesn't say which one it is written in, as in [`Program::languages`].
 pub const DEFAULT_LANGUAGE: &str = "en";
 
@@ -57,7 +61,7 @@ struct Fact {
     own: fn(&Program) -> ExprKind,
 }
 
-const FACTS: [Fact; 2] = [
+const FACTS: [Fact; 3] = [
     Fact {
         current: CURRENT,
         name: "locale",
@@ -70,6 +74,12 @@ const FACTS: [Fact; 2] = [
         has_context: false,
         own: |_| ExprKind::Const(Const::Int(0)),
     },
+    Fact {
+        current: STORAGE_PROBLEM,
+        name: "storage_problem",
+        has_context: false,
+        own: |_| ExprKind::None,
+    },
 ];
 
 /// The program's own language, as a `Locale`.
@@ -80,7 +90,8 @@ fn own_language(program: &Program) -> ExprKind {
     ExprKind::Struct(vec![Expr::new(tag, TypeTable::STR, Span::default())])
 }
 
-/// Replaces every call of [`CURRENT`] and [`FONTS`]. With `keep_ids` a function that somebody has the id of keeps its parameters.
+/// Replaces every call of [`CURRENT`], [`FONTS`] and [`STORAGE_PROBLEM`]. With `keep_ids` a function that somebody has the id of keeps its
+/// parameters.
 pub(crate) fn resolve(program: &mut Program, keep_ids: bool) {
     for fact in &FACTS {
         hand_over(program, fact, keep_ids);

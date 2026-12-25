@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_check::Project;
-use mosaic_interp::platform::Memory;
+use mosaic_interp::platform::{Memory, StorageProblem};
 use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_interp::{Look, Options, Runtime, Trap, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -280,7 +280,7 @@ fn json() {
     check_functions("json.mos", include_str!("library/json.mos"), JSON);
 }
 
-const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\n1500ms\nat /next";
+const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\ncopied too\n1500ms\nat /next";
 
 #[test]
 fn services() {
@@ -374,6 +374,59 @@ export component App {
         session.set_look(look);
         assert!(session.tree().contains(wanted), "{}", session.tree());
     }
+}
+
+/// Views see that nothing can be stored any more, and that it works again.
+#[test]
+fn a_storage_that_is_full() {
+    let mut session = session(
+        r#"
+service notes {
+  consume storage
+  state all = storage.get("notes") ?? ""
+  computed is_safe = storage.problem == none
+  func add(text: string) { all += text; storage.set("notes", all) }
+}
+export component App {
+  consume notes
+  consume storage
+  state changes = 0
+  computed kept = match storage.problem {
+    case none => "kept"
+    case .full => "full"
+    case .refused => "refused"
+  }
+  watch storage.problem { changes += 1 }
+  Column {
+    Button("Write", on click => notes.add("a"))
+    Button("Forget", on click => storage.remove("notes"))
+    Text("${notes.all}, $kept, ${notes.is_safe}, $changes")
+  }
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let mut press = |name: &str, problem: Option<StorageProblem>, wanted: &str| {
+        let memory: &mut Memory = session.platform().expect("the one of these tests");
+        memory.storage_problem = problem;
+        for action in Action::parse_all(&format!("click {name:?}")).expect("an action") {
+            session.act(&action).expect("nothing stops");
+        }
+        assert!(session.tree().contains(wanted), "{}", session.tree());
+        let memory: &mut Memory = session.platform().expect("the one of these tests");
+        memory.storage.get("notes").map(ToString::to_string)
+    };
+    let (full, refused) = (Some(StorageProblem::Full), Some(StorageProblem::Refused));
+    let kept = |text: &str| Some(text.to_owned());
+    assert_eq!(press("Write", None, "a, kept, true, 0"), kept("a"));
+    assert_eq!(press("Write", full, "aa, full, false, 1"), kept("a"));
+    assert_eq!(press("Write", full, "aaa, full, false, 1"), kept("a"));
+    assert_eq!(
+        press("Forget", refused, "aaa, refused, false, 2"),
+        kept("a")
+    );
+    assert_eq!(press("Forget", None, "aaa, kept, true, 3"), None);
 }
 
 /// What pressed a button, as far as the system tells.

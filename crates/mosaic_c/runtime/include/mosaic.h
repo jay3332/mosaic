@@ -316,7 +316,7 @@ mos_str mos_storage_get(mos_str key);          // null is none
 void mos_storage_set(mos_str key, mos_str value);
 void mos_storage_remove(mos_str key);
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
-void mos_clipboard_write_text(mos_str text);
+void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 void mos_window_set_title(mos_str title);
 void mos_window_close(void);
 void mos_window_open_url(mos_str url);
@@ -382,6 +382,7 @@ void mos_files_remove(mos_op *op, mos_str path);
 void mos_files_list(mos_op *op, mos_str folder);      // mos_file_names
 void mos_files_choose(mos_op *op, mos_strs types, bool many); // mos_drop_items
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
+void mos_notifications_ask(mos_op *op); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // bool
 
@@ -465,6 +466,7 @@ typedef struct mos_surroundings {
   bool right_to_left;
   uint8_t theme; // place in mos_app.themes
   int32_t fonts; // how often the fonts have changed, and with them the sizes of texts
+  uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work: 0 it did, 1 no room, 2 not allowed
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

@@ -474,12 +474,12 @@ n0._motion = settle;                               // animate
 | Mosaic | Runtime |
 |---|---|
 | `http.send` | `yield* send(request)` |
-| `storage` | `getKept setKept removeKept`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
+| `storage` | `getKept setKept removeKept`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes writeFile removeFile listFiles`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
-| `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
+| `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)` |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
-| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)` |
+| notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)` |
 | `window` | `setTitle openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |

@@ -8,10 +8,10 @@ use mosaic_scene::{Font, Host, Input, NodeId, Room, Ruler, Scene, Size, StyleId,
 
 use super::{Props, Runtime};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
-use crate::platform::{Answer, OperationId};
+use crate::platform::{Answer, OperationId, StorageProblem};
 use crate::value::Theme;
 use crate::views::{NodeView, Root};
-use crate::{Code, Trap, Value};
+use crate::{Code, Str, Trap, Value};
 
 /// A window with what it shows.
 pub(super) struct Window {
@@ -71,6 +71,19 @@ pub struct WindowInfo {
     pub name: Symbol,
     /// `title`, `width`, `min_width`, … with their values.
     pub args: Vec<(Symbol, Value)>,
+}
+
+/// Why values can't be stored: what the program knows, and what is so since it tried it last.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Storage {
+    pub known: Option<StorageProblem>,
+    now: Option<StorageProblem>,
+}
+
+impl Storage {
+    fn is_known(&self) -> bool {
+        self.known == self.now
+    }
 }
 
 impl Runtime {
@@ -309,6 +322,35 @@ impl Runtime {
         });
     }
 
+    /// `storage.set` and `storage.remove`.
+    pub(crate) fn store(&mut self, key: &str, value: Option<&Str>) {
+        self.platform.store(key, value);
+        self.storage.now = self.platform.storage_problem();
+    }
+
+    /// Lets the program follow if storing values doesn't work any more, or works again. True if that was so.
+    pub(super) fn notice_storage(&mut self) -> bool {
+        if self.storage.is_known() {
+            return false;
+        }
+        self.storage.known = self.storage.now;
+        self.turn("a problem with storage", |rt| {
+            let stamp = rt.now.next();
+            rt.nowhere.changed = stamp;
+            for window in &mut rt.windows {
+                window.around.changed = stamp;
+            }
+            // Services belong to every window, and are there without any.
+            for window in 0..rt.windows.len().max(1) as u32 {
+                rt.tops()
+                    .iter()
+                    .for_each(|top| mark_environment(top, window));
+            }
+            Ok(())
+        });
+        true
+    }
+
     /// How large a text is in the window of an instance, or in the first one for code outside of any.
     pub(crate) fn measure(
         &mut self,
@@ -387,7 +429,8 @@ impl Runtime {
 
     /// When something is due without anything happening: call [`frame`](Self::frame) or [`wake`](Self::wake) then.
     pub fn wake_at(&self) -> Option<f64> {
-        let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty();
+        let waiting =
+            !self.frame_waiters.is_empty() || !self.known.is_empty() || !self.storage.is_known();
         let timer = self.timers.first(None);
         if waiting {
             Some(timer.map_or(self.time, |timer| timer.min(self.time)))
@@ -401,6 +444,7 @@ impl Runtime {
         self.pass_time(now);
         self.fire_timers(None);
         self.go_on_with_known();
+        self.notice_storage();
     }
 
     /// What was known at once goes on now.

@@ -172,6 +172,8 @@ test "says when there is no connection" {
 
 You need this for what is outside of the program. Storage, files and the clipboard are empty at the beginning of each test, and nothing of them stays, so a test never touches those of your computer.
 
+Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`.
+
 Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
 
 ## Other sizes

@@ -231,6 +231,8 @@ impl<'a> Validator<'a> {
                     "window.width" | "window.height" => cell.ty == TypeTable::PX,
                     "dark" | "reduced_motion" => cell.ty == TypeTable::BOOL,
                     "fonts" => cell.ty == TypeTable::INT,
+                    "storage_problem" => matches!(program.types.get(cell.ty), Ty::Optional(of)
+                        if matches!(program.types.get(*of), Ty::Enum(..))),
                     "direction" => matches!(program.types.get(cell.ty), Ty::Enum(..)),
                     "locale" => matches!(program.types.get(cell.ty), Ty::Struct(..)),
                     _ => false,

@@ -29,7 +29,7 @@ as far as the program is concerned; the scene shows an `exit` transition from wh
 | `Context`, `Service` | follows the provider's cell |
 | `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |
 | `SelfWidth`, `SelfHeight` | size last given to the root node. Before the first layout they are **unknown**: they read as the window's size, and views that depend on them wait (see below) |
-| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`) |
+| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`); `storage.problem` |
 
 "Differs" is structural inequality for equatable types, except that NaN is the same as itself, 0.0 and -0.0 differ, and the order of maps and sets counts. Values that contain functions or views always differ.
 

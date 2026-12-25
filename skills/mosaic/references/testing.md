@@ -44,6 +44,26 @@ service FakeHttp for http {
 }
 ```
 
+Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`.
+
+```mosaic
+component CopyLink {
+  property link: string
+  consume clipboard
+  state said = ""
+  Column(gap: space.sm) {
+    Button(on click => said = if await clipboard.write_text(link) { "Copied" } else { "Copy it by hand: $link" }) { "Copy" }
+    Text(said, live: .polite)
+  }
+}
+
+test "says when the clipboard refuses" {
+  let view = render CopyLink(link: "example.com/28") with { clipboard: TestClipboard(allowed: false) }
+  view.find(.button, "Copy").click()
+  expect view.text.contains("by hand")
+}
+```
+
 Another service that a test often stands in for is `router`: to begin somewhere else than at the start, and to look at where a press has led.
 
 ```mosaic

@@ -742,6 +742,7 @@ pub struct Surroundings {
     pub right_to_left: bool,
     pub theme: u8,
     pub fonts: i32,
+    pub storage_problem: u8,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.

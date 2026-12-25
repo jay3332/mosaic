@@ -729,10 +729,10 @@ void mos_storage_remove(mos_str key) {
   if (dict(&storage) && mos_dict_remove(&storage, key, &old)) mos_str_drop(old);
 }
 void mos_clipboard_read_text(mos_op *op) { later(op, CLIPBOARD, NULL, NULL); }
-void mos_clipboard_write_text(mos_str text) {
+void mos_clipboard_write_text(mos_op *op, mos_str text) {
   mos_str_drop_some(clipboard);
   clipboard = mos_str_keep(text);
-  printf("  clipboard: %.*s\n", FAKE_TEXT(text));
+  printf("  clipboard: %.*s\n", FAKE_TEXT(text)), later(op, YES, NULL, NULL);
 }
 void mos_window_set_title(mos_str title) { printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(void) { printf("  the window closes\n"); }
@@ -781,6 +781,7 @@ void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, N
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
+void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, YES, NULL, NULL); }
 
