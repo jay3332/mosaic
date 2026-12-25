@@ -317,6 +317,74 @@ fn what_could_stop_the_program_stays() {
     });
 }
 
+/// A component has cells of its own for what it reads of services and contexts, and reading these can stop the program too.
+#[test]
+fn what_stops_in_a_service_or_context_stays() {
+    let mut b = Builder::new();
+    let default = b.component("Sizes");
+    let sizes = b.program.services.push(Service {
+        name: "sizes".into(),
+        span: Span::default(),
+        methods: vec![],
+        cells: vec![("near".into(), T::INT), ("far".into(), T::INT)],
+        default: Some(default),
+    });
+    let one = b.state(default, "one", int(1));
+    let change = b.method(default, ROOT, "change", &[], T::VOID, |_| {
+        steps(vec![assign_cell(one, int(2))])
+    });
+    b.program.funcs[change].is_async = true;
+    b.program.comps[default].mounts.push(change);
+    let computed = |b: &mut Builder, name, op, by| {
+        let code = b.code(|_| binary(op, cell(one, T::INT), int(by)));
+        b.cell(default, name, T::INT, CellKind::Computed(code))
+    };
+    let cells = vec![
+        computed(&mut b, "near", BinaryOp::BitAnd, 3),
+        computed(&mut b, "far", BinaryOp::Shl, 64),
+    ];
+    b.program.comps[default].kind = CompKind::Service;
+    b.program.comps[default].implements = Some(Implements {
+        service: sizes,
+        methods: vec![],
+        cells,
+    });
+    let mut context = |name: &str, by| {
+        b.program.contexts.push(Context {
+            name: name.into(),
+            ty: T::INT,
+            default: Code::constant(binary(BinaryOp::Div, int(1), int(by))),
+            span: Span::default(),
+        })
+    };
+    let (whole, share) = (context("whole", 1), context("share", 0));
+
+    let page = b.component("Page");
+    b.program.comps[page].consumes = vec![sizes];
+    let mut reads = Vec::new();
+    for (name, kind) in [
+        ("near", CellKind::Service(sizes, 0)),
+        ("far", CellKind::Service(sizes, 1)),
+        ("whole", CellKind::Context(whole)),
+        ("share", CellKind::Context(share)),
+    ] {
+        reads.push(discard(cell(b.cell(page, name, T::INT, kind), T::INT)));
+    }
+    b.method(page, ROOT, "read", &[], T::VOID, |_| steps(reads));
+    b.view(
+        page,
+        ROOT,
+        View::Node(Box::new(text_node(Code::constant(string("x"))))),
+    );
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "read"),
+        "{
+  @far
+  @share
+}"
+    );
+}
+
 #[test]
 fn floats_keep_every_bit() {
     let a: &[(&str, TyId)] = &[("a", T::FLOAT)];
