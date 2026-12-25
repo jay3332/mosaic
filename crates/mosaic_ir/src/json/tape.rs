@@ -109,10 +109,7 @@ impl<'t> Tape<'t> {
     }
 
     /// Keys of an object, with the parts that hold their values.
-    pub fn entries(
-        &self,
-        part: usize,
-    ) -> impl Iterator<Item = (usize, usize)> + use<'_, 't> {
+    pub fn entries(&self, part: usize) -> impl Iterator<Item = (usize, usize)> + use<'_, 't> {
         self.inside(part).step_by(2).map(|key| (key, key + 1))
     }
 

@@ -499,7 +499,10 @@ fn folders_outside_of_the_package() {
     folder.package("site", "1.0.0", "[assets]\nguide = \"../docs/guide\"");
     folder.write("docs/guide/start.md", "Hello");
     folder.write("docs/guide/pictures/a.svg", "<svg/>");
-    folder.write("docs/guide/dishes.json", "[{ \"photo\": \"pictures/a.svg\" }]");
+    folder.write(
+        "docs/guide/dishes.json",
+        "[{ \"photo\": \"pictures/a.svg\" }]",
+    );
     let code = "struct Dish { photo: image }
 export const text = asset.text(\"guide/start.md\")
 export const names = asset.names(\"guide\")
@@ -513,7 +516,11 @@ export const picture = asset(\"guide/pictures/a.svg\")
     assert_eq!(checked(&loaded), []);
     let found = crate::check(&loaded.project);
     // All of them are looked at again when they change.
-    let mut seen: Vec<PathBuf> = found.seen.iter().map(|one| one.place().to_owned()).collect();
+    let mut seen: Vec<PathBuf> = found
+        .seen
+        .iter()
+        .map(|one| one.place().to_owned())
+        .collect();
     seen.sort();
     let guide = |path: &str| folder.at("docs/guide").join(path);
     let expected = [
@@ -573,7 +580,10 @@ guide = \"../docs/guide\"";
     let loaded = folder.load("site");
     let expected = [
         ("package.file", "there is no folder `../docs/gide`"),
-        ("package.file", "`../docs/note.md` is a file, and not a folder"),
+        (
+            "package.file",
+            "`../docs/note.md` is a file, and not a folder",
+        ),
         (
             "package.file",
             "the package has a `pictures` itself, so nobody could say which of the two is meant",

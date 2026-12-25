@@ -983,7 +983,13 @@ fn is_moment(word: &str) -> bool {
         let start = word.as_bytes().get(..form.len());
         start.is_some_and(|start| {
             let mut all = start.iter().zip(form.bytes());
-            all.all(|(c, form)| if form == b'0' { c.is_ascii_digit() } else { *c == form })
+            all.all(|(c, form)| {
+                if form == b'0' {
+                    c.is_ascii_digit()
+                } else {
+                    *c == form
+                }
+            })
         })
     };
     let is_part = |c: char| c.is_ascii_digit() || "-+:.TtZz".contains(c);

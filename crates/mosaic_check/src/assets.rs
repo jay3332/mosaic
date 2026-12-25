@@ -274,9 +274,15 @@ pub(crate) fn path_in(folder: &str, least: usize, path: &str) -> String {
 fn path_from(folder: &str, path: &str) -> String {
     let around: Vec<&str> = folder.split('/').filter(|part| !part.is_empty()).collect();
     let parts: Vec<&str> = path.split('/').collect();
-    let same = around.iter().zip(&parts).take_while(|(a, b)| a == b).count();
+    let same = around
+        .iter()
+        .zip(&parts)
+        .take_while(|(a, b)| a == b)
+        .count();
     let up = around[same..].iter().map(|_| "..");
-    up.chain(parts[same..].iter().copied()).collect::<Vec<_>>().join("/")
+    up.chain(parts[same..].iter().copied())
+        .collect::<Vec<_>>()
+        .join("/")
 }
 
 /// Whether a path leads to something in a folder, or in one of the folders there.
@@ -384,7 +390,10 @@ impl Written<'_> {
                 Some(
                     error
                         .note("`asset.value` reads files that end with `.json` and `.toml`")
-                        .note(format!("`asset.text({:?})` is the text of a file", self.path)),
+                        .note(format!(
+                            "`asset.text({:?})` is the text of a file",
+                            self.path
+                        )),
                 )
             }
             _ => None,

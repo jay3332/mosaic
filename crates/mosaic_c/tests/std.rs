@@ -381,7 +381,10 @@ func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
 fn values_in_files() {
     macro_rules! file {
         ($name:literal) => {
-            include_str!(concat!("../../mosaic_interp/tests/library/contents/", $name))
+            include_str!(concat!(
+                "../../mosaic_interp/tests/library/contents/",
+                $name
+            ))
         };
     }
     let mut project = Project::new();

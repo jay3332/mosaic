@@ -8,8 +8,8 @@ use mosaic_base::source::{is_code, is_code_at, without_ending};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_package::toml::CODE;
 use mosaic_package::{
-    AssetFolder, Here, Link, Lock, Package, Resolver, Sources, Store, Version, canonical, default_cache,
-    read_manifest,
+    AssetFolder, Here, Link, Lock, Package, Resolver, Sources, Store, Version, canonical,
+    default_cache, read_manifest,
 };
 
 use super::files;

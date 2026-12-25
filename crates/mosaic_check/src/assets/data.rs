@@ -184,13 +184,21 @@ fn not_json(file: FileId, text: &str, at: usize, message: &str) -> Diagnostic {
         return error(len, message.to_owned());
     }
     if rest.starts_with("//") || rest.starts_with("/*") || found == '#' {
-        let len = rest.lines().next().map_or(len, |line| line.trim_end().len());
+        let len = rest
+            .lines()
+            .next()
+            .map_or(len, |line| line.trim_end().len());
         return error(len, "JSON has no comments".to_owned())
             .note("TOML has them, as in `# This is one`, and `asset.value` reads it as well");
     }
     if matches!(found, ']' | '}') && before.ends_with(',') {
         let comma = Span::new(file, before.len() as u32 - 1, before.len() as u32);
-        return Diagnostic::error("asset.content", comma, "JSON has no comma after the last entry").fix(
+        return Diagnostic::error(
+            "asset.content",
+            comma,
+            "JSON has no comma after the last entry",
+        )
+        .fix(
             mosaic_base::FixStatus::Certain,
             "leave the comma out",
             comma,

@@ -10,7 +10,6 @@
 mod address;
 mod arguments;
 mod asset;
-mod content;
 mod assigned;
 mod async_;
 mod attempt;
@@ -19,6 +18,7 @@ mod behind;
 mod call;
 mod collections;
 mod compare;
+mod content;
 mod control;
 mod convert;
 mod expr;

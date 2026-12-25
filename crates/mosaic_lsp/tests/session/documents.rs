@@ -343,7 +343,12 @@ fn files_outside_of_the_package_are_watched() {
         let patterns = watchers.filter_map(|w| w.get("globPattern"));
         patterns
             .filter(|pattern| pattern.get("baseUri").is_some())
-            .map(|pattern| (text(pattern, "baseUri").to_owned(), text(pattern, "pattern").to_owned()))
+            .map(|pattern| {
+                (
+                    text(pattern, "baseUri").to_owned(),
+                    text(pattern, "pattern").to_owned(),
+                )
+            })
             .collect()
     };
     client.until("the patterns", |client| watched(client).len() == 2);

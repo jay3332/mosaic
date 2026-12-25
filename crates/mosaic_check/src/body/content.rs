@@ -246,7 +246,9 @@ impl Reader<'_, '_, '_, '_> {
             Ty::Opaque(_) if self.body.c.is_picture(ty) => {
                 let address = self.string(data, subject)?;
                 let (file, call) = (self.file, self.call);
-                let picture = self.body.picture_of_file(file, address, data.span, ty, call);
+                let picture = self
+                    .body
+                    .picture_of_file(file, address, data.span, ty, call);
                 picture.map_err(|problem| {
                     self.report(*problem);
                     Wrong
@@ -275,19 +277,14 @@ impl Reader<'_, '_, '_, '_> {
     }
 
     /// An `Instant`, a `Date` or a `Time`.
-    fn moment(
-        &mut self,
-        data: &Data<'_>,
-        form: JsonForm,
-        ty: TyId,
-        subject: Subject<'_>,
-    ) -> Read {
+    fn moment(&mut self, data: &Data<'_>, form: JsonForm, ty: TyId, subject: Subject<'_>) -> Read {
         let text = self.string(data, subject)?;
         let small = |value: i32| Const::Int(value.into());
         let parts = match form {
             JsonForm::Instant => parse_instant(text).map(|ms| vec![Const::Float(ms)]),
-            JsonForm::Date => parse_date(text)
-                .map(|(year, month, day)| [year, month, day].map(small).to_vec()),
+            JsonForm::Date => {
+                parse_date(text).map(|(year, month, day)| [year, month, day].map(small).to_vec())
+            }
             _ => parse_time(text).map(|s| [s / 3600, s / 60 % 60, s % 60].map(small).to_vec()),
         };
         let Some(parts) = parts else {
@@ -383,10 +380,7 @@ impl Reader<'_, '_, '_, '_> {
                 .label(self.call, "read here"),
             wrong: message,
         });
-        self.make(
-            ExprKind::Convert(Conversion::Refine, Box::new(value)),
-            ty,
-        )
+        self.make(ExprKind::Convert(Conversion::Refine, Box::new(value)), ty)
     }
 
     fn bytes(&mut self, data: &Data<'_>, item: TyId, ty: TyId, subject: Subject<'_>) -> Read {
@@ -483,7 +477,9 @@ impl Reader<'_, '_, '_, '_> {
                     Some(key) => Ok(self.constant(Const::Int(key), ty)),
                     None => self.wrong(
                         entry.span,
-                        format!("the key `{name}` has to be a whole number from {least} to {greatest}"),
+                        format!(
+                            "the key `{name}` has to be a whole number from {least} to {greatest}"
+                        ),
                     ),
                 }
             }
@@ -502,9 +498,13 @@ impl Reader<'_, '_, '_, '_> {
             if let Some(first) = last.insert(&*entry.name, entry.span)
                 && is_known(&entry.name)
             {
-                let message = format!("`{}` is there again below, and only the last one counts", entry.name);
+                let message = format!(
+                    "`{}` is there again below, and only the last one counts",
+                    entry.name
+                );
                 self.report(
-                    Diagnostic::warning("asset.content", first, message).label(entry.span, "this one counts"),
+                    Diagnostic::warning("asset.content", first, message)
+                        .label(entry.span, "this one counts"),
                 );
             }
         }
@@ -563,9 +563,7 @@ impl Reader<'_, '_, '_, '_> {
         let mut missing: Vec<&str> = Vec::new();
         for (at, (name, ty)) in fields.iter().enumerate() {
             let value = match found[at] {
-                Some(data) => self
-                    .value(data, *ty, Subject::Named(name), depth + 1)
-                    .ok(),
+                Some(data) => self.value(data, *ty, Subject::Named(name), depth + 1).ok(),
                 None => match default(self, at, *ty) {
                     Some(value) => Some(value),
                     None if matches!(self.body.c.kind(*ty), Ty::Optional(_)) => {
@@ -582,14 +580,18 @@ impl Reader<'_, '_, '_, '_> {
         }
         // A name with a mistake in it is one problem, and not two.
         for entry in unknown {
-            let free = fields.iter().zip(&found).filter(|(_, found)| found.is_none());
+            let free = fields
+                .iter()
+                .zip(&found)
+                .filter(|(_, found)| found.is_none());
             let free = free.map(|((name, _), _)| &**name);
             let better = crate::suggest::similar(&entry.name, free);
             let needed = better.and_then(|name| missing.iter().position(|other| *other == name));
             let name = &entry.name;
             let mut problem = match needed.map(|at| missing.remove(at)) {
                 Some(better) => {
-                    let message = format!("`{owner}` has no field `{name}`, and `{better}` is missing");
+                    let message =
+                        format!("`{owner}` has no field `{name}`, and `{better}` is missing");
                     Diagnostic::error("asset.content", entry.span, message)
                 }
                 None => {
@@ -674,7 +676,11 @@ impl Reader<'_, '_, '_, '_> {
             _ => {
                 let mut cases = self.body.c.program.enums[id].cases.iter();
                 let is_plain = cases.all(|case| case.payload.is_empty());
-                let wanted = if is_plain { "a text" } else { "a text or an object" };
+                let wanted = if is_plain {
+                    "a text"
+                } else {
+                    "a text or an object"
+                };
                 return self.expected(wanted, data, subject);
             }
         };

@@ -193,7 +193,9 @@ impl<'a> Body<'_, 'a> {
     /// Whether an object in JSON can be a value of this type.
     fn can_be_a_table(&self, ty: TyId) -> bool {
         match self.c.kind(ty) {
-            Ty::Struct(..) => JsonForms::of(&self.c.program).form(self.c.kind(ty)) == JsonForm::Parts,
+            Ty::Struct(..) => {
+                JsonForms::of(&self.c.program).form(self.c.kind(ty)) == JsonForm::Parts
+            }
             Ty::Enum(..) | Ty::Map(..) => true,
             Ty::Optional(inner) => self.can_be_a_table(*inner),
             Ty::Refined(id) => self.can_be_a_table(self.c.program.refined[*id].base),

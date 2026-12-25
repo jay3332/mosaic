@@ -188,7 +188,8 @@ const FIRST_FOUND: u32 = 1 << 31;
 impl Found {
     fn slot(&self, at: u32) -> &OnceLock<FoundFile> {
         let chunk = (at + 1).ilog2();
-        let files = self.chunks[chunk as usize].get_or_init(|| (0..1 << chunk).map(|_| OnceLock::new()).collect());
+        let files = self.chunks[chunk as usize]
+            .get_or_init(|| (0..1 << chunk).map(|_| OnceLock::new()).collect());
         &files[(at + 1 - (1 << chunk)) as usize]
     }
 
@@ -329,7 +330,10 @@ mod tests {
         assert_eq!(other.locate(Span::new(changed, 1, 2)), "7.json:1:2");
         assert_eq!(other.place_of_found(changed), Some(Path::new("/7.json")));
         assert_eq!(other.place_of_found(main), None);
-        assert_eq!((map.file(main).path.as_str(), map.iter().count()), ("main.mos", 1));
+        assert_eq!(
+            (map.file(main).path.as_str(), map.iter().count()),
+            ("main.mos", 1)
+        );
         assert!(SourceMap::is_found(changed) && !SourceMap::is_found(main));
         // Another map can go on with them, but not for ever.
         let mut next = SourceMap::new();

@@ -3,8 +3,8 @@
 use mosaic_base::{Diagnostic, FixStatus};
 use mosaic_ir::{Ty, TyId};
 
-use super::{Body, Direct};
 use super::infer::Given;
+use super::{Body, Direct};
 use crate::decl::Sig;
 use crate::text::count_of;
 

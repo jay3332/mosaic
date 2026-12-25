@@ -542,10 +542,7 @@ static = false
     ));
     let folders = manifest.assets.iter().map(|one| (&*one.name, &*one.path));
     let folders: Vec<(&str, &str)> = folders.collect();
-    let expected = [
-        ("guide", "../docs/guide"),
-        ("the pictures", "../pictures"),
-    ];
+    let expected = [("guide", "../docs/guide"), ("the pictures", "../pictures")];
     assert_eq!(folders, expected);
     let link = &manifest.links[0];
     assert_eq!(link.library, "sqlite3");
@@ -577,7 +574,10 @@ fn moments_in_data() {
         ("09:30:00", "\"09:30:00\""),
         ("09:30", "\"09:30\""),
         ("2026-12-25T09:30:00Z", "\"2026-12-25T09:30:00Z\""),
-        ("2026-12-25 09:30:00.5+01:00", "\"2026-12-25T09:30:00.5+01:00\""),
+        (
+            "2026-12-25 09:30:00.5+01:00",
+            "\"2026-12-25T09:30:00.5+01:00\"",
+        ),
         ("[2026-12-25, 09:30:00]", "[\"2026-12-25\", \"09:30:00\"]"),
         ("2026-12-25 # Christmas", "\"2026-12-25\""),
         ("2026", "2026"),

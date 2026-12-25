@@ -696,7 +696,9 @@ pub(crate) fn constant(c: &Const) -> Option<Value> {
         Const::Str(v) => Value::string(v.as_str()),
         Const::Color(v) => Value::Num(i64::from(*v).into()),
         Const::Void => Value::Void,
-        Const::Bytes(v) => Value::list(v.iter().map(|b| Value::Num(i64::from(*b).into())).collect()),
+        Const::Bytes(v) => {
+            Value::list(v.iter().map(|b| Value::Num(i64::from(*b).into())).collect())
+        }
     })
 }
 
