@@ -218,9 +218,15 @@ impl<'a> Body<'_, 'a> {
             (false, _) => error(format!(
                 "`{word}` is only known in the condition of a `when`"
             ))
-            .note(format!(
-                "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
-            )),
+            .note(if self.is_template() || !is_of_self(found) {
+                format!(
+                    "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
+                )
+            } else {
+                format!(
+                    "`when {word} {{ set … }}` changes how a view looks, and `self.{word}` is about the whole component"
+                )
+            }),
         };
         self.report(diagnostic);
         true
@@ -918,4 +924,12 @@ fn closing(text: &str) -> Option<usize> {
         }
     }
     None
+}
+
+/// Whether `self.` in front of it asks the same about the whole component.
+fn is_of_self(what: Interaction) -> bool {
+    matches!(
+        what,
+        Interaction::Hovered | Interaction::Pressed | Interaction::Focused
+    )
 }

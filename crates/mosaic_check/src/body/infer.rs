@@ -227,8 +227,10 @@ impl<'a> Body<'_, 'a> {
         }
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
-        let mut declared = sig.params.iter().map(|p| p.ty).chain(want);
-        if self.quiet_implied || declared.any(|ty| self.c.has_error(ty)) {
+        if self.quiet_implied
+            || want.is_some_and(|ty| self.c.has_error(ty))
+            || self.has_wrong_head(&sig)
+        {
             // What doesn't exist there could have said what is unknown.
             for slot in &mut known {
                 slot.get_or_insert(TypeTable::ERROR);
@@ -644,6 +646,25 @@ impl<'a> Body<'_, 'a> {
         known.copy_from_slice(&before);
         let base = self.c.underlying(actual);
         base != actual && self.c.unify_call(wanted, base, known)
+    }
+
+    /// Whether a function names types or traits that don't exist, so that nobody knows how its type parameters are found.
+    pub(super) fn has_wrong_head(&mut self, sig: &Sig) -> bool {
+        let of_bounds = sig.generics.iter().flat_map(|g| &g.bounds);
+        let mut types = of_bounds
+            .flat_map(|(_, args)| args.iter().copied())
+            .chain(sig.params.iter().map(|p| p.ty));
+        if types.any(|ty| self.c.has_error(ty)) {
+            return true;
+        }
+        let Some(place) = sig.params.first() else {
+            return false;
+        };
+        let mut unbound = self.c.unbound.iter();
+        unbound.any(|(module, name)| {
+            self.c.modules[*module].file == place.span.file
+                && sig.generics.iter().any(|g| g.name == *name)
+        })
     }
 
     /// What a wrong argument for `ty` would have said about type parameters isn't missing in the next ones: it was reported.

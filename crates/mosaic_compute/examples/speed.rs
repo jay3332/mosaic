@@ -7,7 +7,8 @@
 //! - `speed 17` rests so many milliseconds before each run, as a program does that computes once for each picture of a screen. A card, the way to it and
 //!   threads take longer when they had nothing to do.
 //! - `speed start` is about the first time that a card runs a kernel: when the driver has to compile it, and when it has kept what it compiled.
-//! - `speed poll` shows how much work a card gets at once, when a program asks as often as it can, and when it asks once for each picture of a screen.
+//! - `speed poll` shows how much work a card gets at once, and how long all of it takes, when a program asks as often as it can, and when it asks once for
+//!   each picture of a screen. The same again with a driver that seems to have no clock.
 
 use std::process::Command;
 use std::rc::Rc;
@@ -197,18 +198,41 @@ fn connect() -> Result<impl Fn() -> Compute, String> {
     } else {
         Some(Gpu::offscreen()?)
     };
-    Ok(connect_with(gpu))
+    Ok(connect_with(gpu, true))
 }
 
-fn connect_with(gpu: Option<Gpu>) -> impl Fn() -> Compute {
+/// Whoever computes doesn't find out that a driver has a clock, if `has_clock` isn't set.
+fn connect_with(gpu: Option<Gpu>, has_clock: bool) -> impl Fn() -> Compute {
     move || match &gpu {
         #[cfg(not(target_vendor = "apple"))]
         Some(gpu) => {
             let (gpu, same) = (gpu.clone(), gpu.clone());
+            let find = move |name: &std::ffi::CStr| match name.to_bytes() {
+                b"glQueryCounter" | b"glQueryCounterEXT" if !has_clock => std::ptr::null(),
+                _ => same.find(name),
+            };
             // SAFETY: both come from the same context, which stays as long as somebody has it.
-            unsafe { Compute::with_opengl(move || gpu.make_current(), move |name| same.find(name)) }
+            unsafe { Compute::with_opengl(move || gpu.make_current(), find) }
         }
-        _ => Compute::new(),
+        _ => {
+            let _ = has_clock;
+            Compute::new()
+        }
+    }
+}
+
+/// Sends everything to the card that OpenGL was told so far.
+fn flush(gpu: &Gpu) {
+    #[cfg(target_vendor = "apple")]
+    let _ = gpu;
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        type Flush = unsafe extern "system" fn();
+        let flush = gpu.find(c"glFlush");
+        if gpu.make_current() && !flush.is_null() {
+            // SAFETY: the function has this type by this name, and its context is current.
+            unsafe { std::mem::transmute::<*const std::ffi::c_void, Flush>(flush)() }
+        }
     }
 }
 
@@ -425,35 +449,48 @@ fn table(rest: u64) -> Result<(), String> {
 /// How many milliseconds of work the card gets from one call of [`Compute::poll`]. While it does that, it paints nothing.
 fn pieces() -> Result<(), String> {
     let gpu = Gpu::offscreen()?;
-    let connect = connect_with(Some(gpu.clone()));
     let works = all();
-    let work = &works[4];
+    let [.., work, same] = &works[..] else {
+        return Err("there is no kernel".into());
+    };
     let words: Rc<[u32]> = (0..12_000_000).collect();
     println!(
-        "{:<24} {:>6} {:<22} {:>6}  learned, in picoseconds per item: one thread, all threads, the card",
-        "ms of work for one call", "calls", "", "most"
+        "{:<36} {:>6} {:<22} {:>6} {:>8}  learned, in picoseconds per item: one thread, all threads, the card",
+        "ms of work for one call", "calls", "", "most", "all, ms"
     );
     // A list that takes long, for a program that does nothing else, and for one that paints 60 pictures in a second.
-    for (how, rest) in [("asks again at once", 200), ("asks every 16 ms", 16_000)] {
-        let mut compute = connect();
+    for (how, rest, has_clock) in [
+        ("asks again at once", 200, true),
+        ("asks every 16 ms", 16_000, true),
+        ("asks again at once, without a clock", 200, false),
+        ("asks every 16 ms, without a clock", 16_000, false),
+    ] {
+        let mut compute = connect_with(Some(gpu.clone()), has_clock)();
         compute.only(Some(Place::Card));
         for _ in 0..3 {
-            let args = lists(&compute, work, &words);
+            // The clock of the card also goes on while the processor copies a list for it, so that is done before.
+            let args = lists(&compute, same, &words);
+            let there = run(&mut compute, same, args);
+            let args = arguments(work, || there.clone());
             let job = compute.over(&work.kernel, args);
             let mut job = job.map_err(|e| e.to_string())?;
             // Asking a clock waits for the card, so that is for later.
             let mut timers = Vec::new();
+            let start = Instant::now();
             loop {
                 let timer = Timer::new(&gpu).ok_or("the driver doesn't say how long it works")?;
                 timer.start();
                 let done = compute.poll(&mut job);
                 timer.stop();
+                // Otherwise the time ends when the next call sends something.
+                flush(&gpu);
                 timers.push(timer);
                 if done.map_err(|e| e.to_string())?.is_some() {
                     break;
                 }
                 std::thread::sleep(Duration::from_micros(rest));
             }
+            let all = since(start);
             let mut times = Samples::default();
             for time in timers.iter().filter_map(Timer::wait) {
                 // Most calls find that there is nothing to do.
@@ -462,9 +499,9 @@ fn pieces() -> Result<(), String> {
                 }
             }
             let memory = compute.memory();
-            let learned = memory.lines().nth(1).map_or("", |line| &line[17..]);
+            let learned = memory.lines().last().map_or("", |line| line[17..].trim());
             println!(
-                "{how:<24} {:>6} {times:<22} {:>6.1}  {learned}",
+                "{how:<36} {:>6} {times:<22} {:>6.1} {all:>8.1}  {learned}",
                 times.len(),
                 times.most()
             );

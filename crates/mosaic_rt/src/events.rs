@@ -7,7 +7,7 @@ use mosaic_abi::EventId;
 use mosaic_scene::{DropItem, EventData, Modifiers, Point, PointerKind, Size};
 
 use crate::abi::{self, List, TextRef};
-use crate::core::{give, give_bytes, give_list, mos_free, take};
+use crate::core::{give, give_bytes, give_list, mos_free, mos_handles, take};
 use crate::nodes::{Cx, Listener, Number, Press};
 use crate::runtime::with;
 
@@ -226,6 +226,8 @@ fn is_press(event: EventId) -> bool {
 fn call(listener: &Listener, event: EventId, data: *const c_void) -> bool {
     let mut used = false;
     for handler in listener.of(event) {
+        // SAFETY: it only remembers that a handler comes.
+        unsafe { mos_handles() };
         // SAFETY: the program gave these together, and `data` is what this event has.
         used = used || unsafe { (handler.call)(listener.cx, data) } && event == EventId::Key;
     }

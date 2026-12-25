@@ -283,6 +283,26 @@ component A {
 >>   5:3 `Button`: the width depends on what is inside here
 >>   fix (likely): let the parent decide the width: 14:93 `` -> `, width: .fill`
 
+## whether the pointer can hover
+component Hint {
+  property text: string
+  computed is_open = !can_hover
+  Row(when can_hover && !hovered { set opacity = 50% }, when !can_hover { set pad_y = space.sm }) {
+    if can_hover { Text(text, opacity: 80%) } else { Text(text) }
+    if is_open { "?" }
+  }
+}
+component Wrong {
+  state own = can_hovr
+  Row(when can_hover == "yes" { set opacity = 50% }, on click => can_hover = false) { "$own" }
+}
+func outside() -> bool = can_hover
+>> name.unknown 10:15 `can_hovr`: there is no name `can_hovr` here
+>> type.operator 11:12 `can_hover == "yes"`: `==` can't compare a `bool` with a `string`
+>> assign.target 11:66 `can_hover`: this is a fact, which the program can't change, so nothing can be assigned to it
+>> name.unknown 13:26 `can_hover`: `can_hover` is only known in components
+>>   note: a function gets it as an argument, from the component that calls it
+
 ## mistakes in rules
 component A {
   property active: string
@@ -337,13 +357,13 @@ component A {
   Column { if hovered { "x" }; Text("a", on click => print("$focused")); "$over $open" }
 }
 >> style.condition 2:16 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 3:19 `pressed`: `pressed` is only known in the condition of a `when`
->>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when pressed { set … }` changes how a view looks, and `self.pressed` is about the whole component
 >> style.condition 4:15 `hovered`: `hovered` is only known in the condition of a `when`
->>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
 >> style.condition 4:62 `focused`: `focused` is only known in the condition of a `when`
->>   note: `when focused { set … }` changes how a view looks, and `on` handles what happens
+>>   note: `when focused { set … }` changes how a view looks, and `self.focused` is about the whole component
 
 ## names that hide what rules know
 component A {
@@ -702,6 +722,97 @@ component A {
 >>   fix (certain): write `!pressed`: 5:14 `false == pressed` -> `!pressed`
 >> style.condition 6:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
 
+## whether the pointer is somewhere in the component
+component Card {
+  property title: string
+  computed is_near = self.hovered || self.focused
+  Column(pad: space.md, when self.pressed { set opacity = 80% }, when self.hovered && !hovered { set gap = 2px }) {
+    Text(title, color: if self.hovered { color.accent } else { color.text })
+    if is_near { Text("Open") }
+    Button(on click => print("${self.focused}")) { "a" }
+  }
+}
+>> warning style.literal 4:108 `2px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 4:108 `2px` -> `space.xxs`
+>>   fix (likely): say that it is meant to be the same in every theme: 4:108 `` -> `raw `
+
+## `self.hovered` where there is no such thing
+service looks { func a() -> bool = self.hovered }
+template Near for Column { set gap = if self.hovered { 1px } else { 2px }  when self.hovered { set pad = 1px } }
+component A {
+  property is_near: bool = self.hovered
+  Column(use Near(), when self.focus_visible { set gap = 1px }, when self.hoverd { set pad = 2px }) {
+    "a"
+    if hovered { "b" }
+    Button(on click => { self.hovered = true }) { "c" }
+  }
+}
+func outside() -> bool = self.hovered
+>> type.unknown_member 1:41 `hovered`: `looks` has no member `hovered`
+>> style.condition 2:46 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 2:86 `hovered`: `hovered` is about the view with this rule, and not about `self`
+>>   fix (certain): leave out `self.`: 2:81 `self.` -> ``
+>> warning style.literal 2:106 `1px`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 2:106 `` -> `raw `
+>> component.default 4:28 `self.hovered`: the default of a property can't use what people do with it, `self.hovered`
+>>   note: defaults are made from constants, tokens, contexts, pure functions and other properties, before the instance has anything else
+>> style.condition 5:32 `focus_visible`: `focus_visible` is about the view with this rule, and not about `self`
+>>   fix (certain): leave out `self.`: 5:27 `self.` -> ``
+>> warning style.literal 5:58 `1px`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 5:58 `` -> `raw `
+>> type.unknown_member 5:75 `hoverd`: `A` has no member `hoverd`
+>>   fix (likely): use `hovered`: 5:75 `hoverd` -> `hovered`
+>> warning style.literal 5:94 `2px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 5:94 `2px` -> `space.xxs`
+>>   fix (likely): say that it is meant to be the same in every theme: 5:94 `` -> `raw `
+>> style.condition 7:8 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `self.hovered` is about the whole component
+>> assign.target 8:26 `self.hovered`: this is a fact, which the program can't change, so nothing can be assigned to it
+>> name.self 11:26 `self`: there is no `self` here, because this isn't part of a type
+
+## limits that aren't lengths
+component Page {
+  property is_wide: bool
+  property limit: Extent = 50%
+  Column(width: .fill, min_width: .hug, max_width: if is_wide { 960px } else { 80% }, min_height: limit) {
+    Text("a", max_width: 50%, min_width: control.target, when hovered { set max_width = 200px }, max_height: .auto)
+    Text("b", min_height: if is_wide { 10px } else { 20px })
+  }
+}
+
+## limits that share the free space
+component Page {
+  property is_wide: bool
+  Row {
+    Text("a", min_width: .fill)
+    Text("b", max_height: if is_wide { 2fr } else { 20px })
+    Text("c", min_width: true)
+  }
+}
+>> style.limit 4:27 `fill`: `min_width` can't be a share of the space that is left
+>>   note: a limit is a length, a percentage or `.hug`. To take the space that is left, write `width: .fill`
+>> style.limit 5:40 `2fr`: `max_height` can't be a share of the space that is left
+>>   note: a limit is a length, a percentage or `.hug`. To take the space that is left, write `height: .fill`
+>> type.mismatch 6:26 `true`: this is a `bool`, and an `Extent` is expected
+
+## the size of a component that isn't narrower than its content
+component Half {
+  Column(width: 50%, min_width: .hug) { Text("${self.width}") }
+}
+component Part {
+  Column(width: .fill, min_width: 50%, max_width: 80%) { Text("${self.width}") }
+}
+component Around {
+  Part(min_width: .hug)
+}
+>> layout.cyclic 2:49 `self.width`: `self.width` is only known if the width of `Half` doesn't depend on what it shows
+>>   2:33 `.hug`: the width depends on what is inside here
+
 ## shortcuts that are texts
 component Page {
   Column {
@@ -778,3 +889,36 @@ component Card {
 >>   note: a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`
 >> type.operator 6:18 `100px + 20`: `+` doesn't work between a `px` and a number
 >>   fix (likely): give the number the unit `px`: 6:28 `` -> `px`
+
+## fonts by the name of their weight
+component Page {
+  Column {
+    Text("a", font: bold)
+    Text("a", font: .bold)
+    Text("a", font: light)
+    Text("a", font: bold, weight: 700)
+    Text("a", font: font.title, weight: 700)
+    Text("a", font: title)
+  }
+}
+>> name.unknown 3:21 `bold`: there is no name `bold` here
+>>   fix (likely): use `font.body.bold`: 3:21 `bold` -> `font.body.bold`, 6:21 `bold` -> `font.body.bold`
+>> type.unknown_implied 4:22 `bold`: `Font` has nothing named `.bold`
+>>   fix (likely): use `font.body.bold`: 4:21 `.bold` -> `font.body.bold`
+>> name.unknown 5:21 `light`: there is no name `light` here
+>>   fix (likely): use `font.body.with(weight: 300)`: 5:21 `light` -> `font.body.with(weight: 300)`
+>> component.unknown_argument 6:27 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.body.with(weight: 700)`
+>> component.unknown_argument 7:33 `weight`: `Text` has no property `weight`
+>>   note: it is a part of the font: `font: font.title.with(weight: 700)`
+>> name.unknown 8:21 `title`: there is no name `title` here
+>>   fix (certain): use `font.title`: 8:21 `title` -> `font.title`
+
+## tokens made from themselves
+theme A { color { accent = accent; line = color.lin; danger = color.danger; link = color.accent } }
+theme B { color { accent: Color = if look.dark { accent } else { #112233 } } }
+>> name.unknown 1:28 `accent`: there is no name `accent` here
+>> token.unknown 1:49 `lin`: there is no token `lin` in the group `color`
+>>   fix (likely): use `link`: 1:49 `lin` -> `link`
+>> theme.cycle 1:69 `danger`: the token `color.danger` can't be made from itself
+>> name.unknown 2:50 `accent`: there is no name `accent` here

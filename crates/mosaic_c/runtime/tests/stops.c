@@ -27,6 +27,10 @@ static bool always(mos_inst *i) {
   runs++;
   return mos_changed(i, 1, 0), true;
 }
+static bool loads(mos_inst *i) {
+  mos_due_load(MOS_AT(1, 78));
+  return mos_changed(i, 1, 0), true;
+}
 static bool often(mos_inst *i) { // without mos_due, and 100 times
   return MOS_UNUSED(i), ++runs <= 100;
 }
@@ -119,6 +123,11 @@ static void stop_with(int number) {
       mos_str s = mos_json_text(&w);
       printf("%d brackets\n", (int)s->bytes);
       if (number == 41) exit(0);
+      break;
+    }
+    case 43: {
+      static const mos_kind kind = {.size = sizeof(mos_inst), .watch = often, .fetch = loads};
+      settle(&kind, 1);
       break;
     }
     default: printf("end\n"); exit(0);
