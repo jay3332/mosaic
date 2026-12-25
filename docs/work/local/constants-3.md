@@ -1,6 +1,6 @@
 # the rest of what is computed ahead
-Status: working
-Updated: 2026-12-25 15:32 UTC
+Status: ready
+Updated: 2026-12-25 16:43 UTC
 Paths: this report, `crates/mosaic_check/src/consts.rs`, `codes/expressions.rs` and `codes/tests/mod.rs` there, `crates/mosaic_lsp/src/completion`, `crates/mosaic_ir/src/opt/intrinsic.rs`, `std/core/numbers.mos`, a rule in chapter 5 of `spec`, `crates/mosaic_fuzz/src/make/library.rs`
 
 ## Done
@@ -27,7 +27,7 @@ It also comes for constants that need functions of traits. The page of the code 
 
 This also helps every other constant with these functions.
 
-**Functions of the library that stop because of an argument.** I looked at everything in `std/core` that calls `panic`, whose comment says that it stops, or that calculates with `int`, and at the exported functions of `std/ui`.
+**Functions of the library that stop because of an argument.** I looked at everything in `std/core` that calls `panic`, whose comment says that it stops, or that calculates with `int`, and at the exported functions of `std/ui`, except for those of `markdown`, which are new: there I only made sure that none calls `panic`.
 
 These are `const func` now, so a wrong call with constant arguments is an error where it stands:
 
@@ -61,18 +61,26 @@ The comments of `fixed` and `rounded` didn't say that they stop. They do now.
 
 ## How it was tested
 
-On the Apple M1 Max, beside other builds. "The shared branch" is a copy of its commit, tested in the same way.
+On the Apple M1 Max, beside other builds, with the shared branch at `f71a7a58` merged in. "The shared branch" is a copy of its commit, tested in the same way.
 
 **What passes**
 
 - `const_funcs.txt` has four new cases: constants that are too much work, each with one warning and none for those that need them; the same with functions of traits; patterns that ignore case, with Latin, Cyrillic, Greek and Georgian letters; and the three functions of numbers.
 - The completion has seven new places. `evaluate.rs` computes `"straße éÿ жё λς ა".upper()`, and leaves `ƛ`, and `ΑΣ` in lower case, to the program.
 - I compared the upper and lower case of every character once: Rust and Node, both with Unicode 17, agree on all of them, and Python 3.8 with Unicode 12.1 on all but the 196. There is no test that does this. `is_letter` is the same in Rust and Node for all 480 characters that are computed ahead.
-- `mosaic_ir`, `mosaic_lsp`, `mosaic_fuzz`; `library` and `blocks` of `mosaic_interp --features check`; `tests` and `library` of `mosaic_js`; `blocks_of_the_library` of `mosaic_c`, with one thread.
+- `mosaic_ir`, `mosaic_lsp`, and `mosaic_fuzz` except for one test; `library` and `blocks` of `mosaic_interp --features check`; `golden`, `tests` and `library` of `mosaic_js`.
 - `mosaic check` for the 42 programs and packages in `examples` and `site`: no error, and none has the new warning.
 - Clippy for `mosaic_ir`, `mosaic_check`, `mosaic_lsp` and `mosaic_fuzz`. `spec/check_grammar.py`, `spec/diagnostics.py --check`, `spec/properties.py --check`. `mosaic fmt --check` for `numbers.mos`.
 
-RED
+**What is red, here and on the shared branch alike**
+
+- `mosaic_check`: `certain` (`name.not_a_value` is new), `components_with_two_ways_to_the_next` of `large`, and 7 cases of `golden`, the same ones: a number that is wanted for an angle, arguments in the order of another language, errors that nobody looks at, keys of gestures, statements that do nothing, services for a component, and a value in a struct of its own.
+- `mosaic_tools`: `what_is_offered_is_proved`.
+- `mosaic_fuzz`: `codes_are_covered`, because `type.too_large` has no program there yet.
+- `mosaic_cli` without the two tests that open windows: `gallery::rows` in the terminal.
+- `mosaic_c`: `blocks_of_the_library`, only because of the block `background`: `in_background` isn't supported in compiled programs yet.
+
+The last test passed before I took in the newest shared branch. I didn't run `mosaic_prove`, the other programs of `mosaic_c` and the tests with windows.
 
 ## Questions
 
@@ -82,11 +90,8 @@ RED
 
 - `List.index_of_min` says that it stops for an empty list. It gives 0.
 - `List.chunked(0)` never ends, and takes memory all the time.
-- `int.pow` says that the exponent must not be negative. It gives 1 then: `2.pow(-1)`.
-
-I changed none of the three, because programs could see it.
-
+- `int.pow` says that the exponent must not be negative. It gives 1 then: `2.pow(-1)`. I changed none of these three, because programs could see it.
 - In `mosaic_fuzz` I changed how random programs use `pow`: the number before the dot is at most 215 now. A power of constants that is too large is a mistake since today, and the test for random interfaces came upon one. So these programs no longer try a power that stops while they run.
 
 ## To go on
-The tests, and what they find.
+Nothing is left from the list, except for the answer to the question.
