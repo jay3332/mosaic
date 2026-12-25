@@ -6,6 +6,7 @@
 use std::fmt::Write;
 
 use mosaic_ir::Program;
+use mosaic_shader::MOST_ROUNDS;
 
 use super::shader::{Case, Rng, compile, with_arguments};
 
@@ -34,7 +35,7 @@ pub fn branches(seed: u64, count: usize) -> (Program, Vec<Case>) {
         std::fs::write(format!("{to}/branches.mos"), &g.out).expect("a folder");
     }
     let names: Vec<_> = names.iter().map(String::as_str).collect();
-    with_arguments(compile(&g.out), &names)
+    with_arguments(compile(&g.out), &names, MOST_ROUNDS)
 }
 
 impl Gen {

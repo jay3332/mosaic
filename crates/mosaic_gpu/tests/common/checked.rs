@@ -1,10 +1,5 @@
 //! A device that looks over the renderer's shoulder.
 
-#[path = "../../../../ci/left_out.rs"]
-#[allow(clippy::duplicate_mod)] // Tests include this file beside others that have it.
-mod left_out;
-
-use left_out::left_out;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::num::NonZeroU32;
