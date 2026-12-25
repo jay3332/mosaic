@@ -212,6 +212,18 @@ pub(crate) struct Load {
     /// `reload()` was called.
     pub asked: bool,
     pub run: Option<Rc<Task>>,
+    /// Whether the run goes on for inputs that are others by now.
+    pub outdated: Outdated,
+}
+
+/// Whether the run of an `async computed` that only computes is out of date.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub(crate) enum Outdated {
+    #[default]
+    No,
+    /// It may still go on, until the timer with this number.
+    Since(u64),
+    TooLong,
 }
 
 /// The theme for a part of the tree.
