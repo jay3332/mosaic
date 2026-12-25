@@ -218,7 +218,12 @@ fn straight(pixel: u32) -> [u8; 4] {
 }
 
 /// A part of a picture in front of a color, as R, G, B.
-pub(crate) fn part_of(pixels: &Pixmap, at: (i32, i32), size: (i32, i32), behind: u32) -> Vec<[u8; 3]> {
+pub(crate) fn part_of(
+    pixels: &Pixmap,
+    at: (i32, i32),
+    size: (i32, i32),
+    behind: u32,
+) -> Vec<[u8; 3]> {
     let [r, g, b, _] = behind.to_be_bytes();
     let mut out = Vec::with_capacity((size.0 * size.1) as usize);
     for y in 0..size.1 {

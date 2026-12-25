@@ -63,7 +63,9 @@ pub fn render(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
             return match output.write_all(&picture).and_then(|()| output.flush()) {
                 Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
                     let reason = files::describe(&error);
-                    Err(Failure::tool(format!("the picture can't be written: {reason}")))
+                    Err(Failure::tool(format!(
+                        "the picture can't be written: {reason}"
+                    )))
                 }
                 _ => Ok(Exit::Fine),
             };
@@ -114,7 +116,9 @@ fn write(path: &Path, picture: &[u8]) -> Result<(), Failure> {
         let reason = files::describe(&error);
         Failure::tool(format!("{} can't be written: {reason}", files::shown(path)))
     };
-    if let Some(folder) = path.parent().filter(|folder| !folder.as_os_str().is_empty())
+    if let Some(folder) = path
+        .parent()
+        .filter(|folder| !folder.as_os_str().is_empty())
         && !folder.is_dir()
     {
         fs::create_dir_all(folder).map_err(failed)?;
