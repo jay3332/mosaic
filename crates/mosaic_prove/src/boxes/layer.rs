@@ -6,7 +6,7 @@ use mosaic_abi::{Anchor, NodeKind};
 use mosaic_solver::{Formula, Term};
 
 use super::{Cases, Ext, Geometry, Limit, NodeId, Style};
-use crate::math::{Range, is_true};
+use crate::math::{Range, is_false, is_true};
 
 /// How many gaps to the edges of the window stay free, along x and y.
 pub(crate) fn gaps_around(anchor: Anchor) -> (i64, i64) {
@@ -97,13 +97,27 @@ impl Geometry {
         } else {
             (self.height(id), self.window.1.clone())
         };
+        // Its start is that of the view that it is in.
+        let turned = match self.node(id).parent {
+            Some(parent) if sideways => self.turned(parent),
+            _ => Formula::FALSE,
+        };
         let last = &window - &size - &gap;
         let middle = (&window - &size) / 2;
         let place = self.pick(&anchors, |g, anchor| {
             use Anchor::*;
             let (from, to) = match anchor {
                 Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before => {
-                    g.around(id, sideways)
+                    let (from, to) = g.around(id, sideways);
+                    if is_false(&turned) {
+                        (from, to)
+                    } else {
+                        let back = (&window - &to, &window - &from);
+                        (
+                            g.cx.ite(&turned, back.0, from),
+                            g.cx.ite(&turned, back.1, to),
+                        )
+                    }
                 }
                 Pointer => {
                     let why = g.cx.note("where the pointer is");
@@ -146,8 +160,9 @@ impl Geometry {
                 }
             }
         });
-        let place = self.cx.min([place, window - size]);
-        self.cx.positive(place)
+        let place = self.cx.min([place, &window - &size]);
+        let place = self.cx.positive(place);
+        (self.cx).ite(&turned, window - size - &place, place)
     }
 
     /// Both edges of the view that a layer is in.

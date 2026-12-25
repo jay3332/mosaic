@@ -246,7 +246,7 @@ impl Tree for Arena {
         self.nodes[id as usize].apart
     }
     fn is_rtl(&self, id: u32, window: bool) -> bool {
-        let mut at = Some(id).filter(|_| self.turns);
+        let mut at = self.turns.then_some(id);
         while let Some(node) = at.map(|id| &self.nodes[id as usize]) {
             if let Some(rtl) = node.rtl {
                 return rtl;

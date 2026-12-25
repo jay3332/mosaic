@@ -28,7 +28,7 @@ const HERE: &str = "view_direction";
 
 impl Program {
     /// Whether a context holds the direction of the views around an instance, as an optional.
-    pub(crate) fn is_direction(&self, id: ContextId) -> bool {
+    pub fn is_direction(&self, id: ContextId) -> bool {
         let context = &self.contexts[id];
         context.name == HERE && context.span == Span::default()
     }

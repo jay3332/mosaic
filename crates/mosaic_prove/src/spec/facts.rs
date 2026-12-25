@@ -343,7 +343,10 @@ impl Machine<'_> {
         let (from, to) = self.span(around, sideways);
         let style = self.g.style(around);
         let (before, both) = if sideways {
-            (style.lead_x(), style.inset_x())
+            let (lead, both) = (style.lead_x(), style.inset_x());
+            // Its padding is on the side where it starts itself.
+            let turned = self.g.turned(around);
+            (self.g.cx.ite(&turned, &both - &lead, lead), both)
         } else {
             (style.lead_y(), style.inset_y())
         };
