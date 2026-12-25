@@ -15,6 +15,7 @@ use crate::{
     unicode::{Props, Script},
 };
 use read_fonts::model;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -175,6 +176,8 @@ pub struct FontDb {
     generics: [Option<Box<str>>; 4],
     directories: Vec<PathBuf>,
     files: Vec<File>,
+    /// Those that come with Mosaic.
+    bundled: Range<u32>,
     faces: Vec<Face>,
     families: Vec<FamilyEntry>,
     fonts: Vec<Font>,
@@ -210,6 +213,7 @@ impl FontDb {
             generics: [const { None }; 4],
             directories: Vec::new(),
             files: Vec::new(),
+            bundled: 0..0,
             faces: Vec::new(),
             families: Generic::ALL
                 .iter()
@@ -273,6 +277,7 @@ impl FontDb {
 
     /// Registers the fonts that come with Mosaic, and makes `system` and `system_mono` stand for them.
     pub fn add_bundled(&mut self) {
+        let start = self.files.len() as u32;
         for data in [
             assets::INTER,
             assets::INTER_ITALIC,
@@ -282,6 +287,7 @@ impl FontDb {
             // They are tested to load.
             let _ = self.register(FontData::from_static(data));
         }
+        self.bundled = start..self.files.len() as u32;
         for generic in Generic::ALL {
             let family = if generic == Generic::Mono {
                 "JetBrains Mono"
@@ -293,6 +299,9 @@ impl FontDb {
     }
 
     /// Adds the fonts in a file. They are used before those of the machine. Returns the name of the first family.
+    ///
+    /// Of fonts that fit equally well, the one that was added first is used, and those of [`add_bundled`](Self::add_bundled) last: a program can
+    /// bring its own Inter.
     pub fn register(&mut self, data: impl Into<FontData>) -> Result<Family, FontError> {
         let data = data.into();
         let (mut found, bases) = open(&data)?;
@@ -631,17 +640,22 @@ impl FontDb {
     /// only faces with that character count.
     fn best(&mut self, faces: &[u32], look: Look, must_have: Option<char>) -> Option<FontId> {
         let stands_in = must_have.is_some();
-        let mut order: Vec<(u32, u32)> = faces
+        let mut order: Vec<(u32, bool, u32)> = faces
             .iter()
             .map(|f| {
                 let face = &self.faces[*f as usize];
                 let path = self.files[face.file as usize].path.as_ref();
                 let apple = path.is_some_and(|p| system::is_apple(p));
-                (mismatch(&face.info, look, apple && stands_in), *f)
+                let is_bundled = self.bundled.contains(&face.file);
+                (
+                    mismatch(&face.info, look, apple && stands_in),
+                    is_bundled,
+                    *f,
+                )
             })
             .collect();
         order.sort_unstable();
-        for (_, f) in order {
+        for (.., f) in order {
             if must_have.is_some_and(|c| !self.covers(f, c)) {
                 continue;
             }

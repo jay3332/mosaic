@@ -207,11 +207,12 @@ pub struct Known(HashMap<PathBuf, (State, Opened)>);
 /// The size of a file, and when it was changed.
 type State = (u64, Option<SystemTime>);
 
-/// The data and the fonts of a file.
-type Opened = Result<(Arc<Vec<u8>>, Vec<FaceInfo>), Problem>;
+/// The data and the fonts of a file, or what is wrong with it.
+pub type Opened = Result<(Arc<Vec<u8>>, Vec<FaceInfo>), Problem>;
 
 impl Known {
-    fn read(&mut self, place: &Path) -> Opened {
+    /// The data of a file as [`FontFile::data`] has it, and the fonts in it.
+    pub fn read(&mut self, place: &Path) -> Opened {
         let state = fs::metadata(place).map(|data| (data.len(), data.modified().ok()));
         let state = state.unwrap_or_default();
         if let Some((before, opened)) = self.0.get(place)

@@ -6,7 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::root;
-use mosaic_font::{Known, families, files, read};
+use mosaic_font::{Keep, Known, families, files, read, smaller};
+use mosaic_text::{FontData, FontDb, TextStyle, assets};
 
 struct Package(PathBuf);
 
@@ -160,4 +161,27 @@ fn only_what_is_different_is_read_again() {
     assert_ne!(before[1].faces, after[1].faces);
     fs::remove_file(package.0.join("fonts/a.ttf")).unwrap();
     assert_eq!(read(&package.0, &mut known).0.len(), 1);
+}
+
+#[test]
+fn a_family_that_mosaic_has_too() {
+    let with = |letters: &str| {
+        let keep = Keep {
+            letters: Some(&letters.chars().collect()),
+            hints: false,
+        };
+        FontData::from(smaller(assets::INTER, keep).unwrap())
+    };
+    let mut db = FontDb::bundled();
+    db.register(with("Mos")).unwrap();
+    db.register(with("Mosaic")).unwrap();
+    for (name, letters) in [("Inter", "Mos"), ("JetBrains Mono", "Mosaic")] {
+        let family = db.family(name);
+        let id = db.find(&TextStyle {
+            family,
+            ..TextStyle::default()
+        });
+        let has: String = "Mosaic".chars().filter(|c| db.font(id).has(*c)).collect();
+        assert_eq!(has, letters, "{name}");
+    }
 }
