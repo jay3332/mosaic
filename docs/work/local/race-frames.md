@@ -1,6 +1,6 @@
 # Frames under X11 without the Present extension, and waiting for parts of a millisecond
-Status: working
-Updated: 2026-12-25 12:58 UTC
+Status: ready
+Updated: 2026-12-25 13:12 UTC
 Paths: `crates/mosaic_shell/src/unix/x11/vsync.rs`, `wait` in `crates/mosaic_shell/src/unix/mod.rs`
 
 ## Done
@@ -24,7 +24,7 @@ The processor time for each refresh stays the same, 0.43 to 0.45 ms, and no pict
 - The workflow `shell.yml` ran for this branch (run 51782113585), and all of its seven jobs passed. On Linux that are 173 tests, among them those with Sway, Weston, GNOME and KDE; one is ignored, and two say that they left something out ("klipper is not installed", "KWin can't turn off a display that is a window"). A window that waits still wakes up 0 times in 10 seconds.
 - `a_timer_draws_as_many_frames_as_there_are_pictures` is new. It gives a clock without the extension frames that take 0.5, 10 and 20 ms to draw. With the line of before it fails.
 - The table is from `node run.mjs`'s own probe: the wheel turns 600 times in 10 seconds, the programs take turns, two rounds each, at the level `balanced`. A file named `libxcb-present.so.0` that is no library kept the program from loading the real one. Intel Xeon w5-2465X, 6 of its 32 threads for this alone, Xvfb 21.1.4, Rust 1.101, 2026-12-25.
-- `cargo fmt` and `cargo clippy -p mosaic_shell --all-targets -- -D warnings` find nothing.
+- `cargo fmt` and `cargo clippy -p mosaic_shell --all-targets -- -D warnings` find nothing. The shared branch of 13:10 UTC changes nothing in this crate, and with it `try.yml` passes (run 51790287940), where the tests that need a display are left out.
 - With the packages of Ubuntu 22.04, three tests with Sway fail, and none of them because of this change:
   - `devices_and_displays_come_and_go`: Sway 1.7 says "Invalid output subcommand: unplug".
   - `fractional_scales_are_sharp`: neither Sway 1.7 nor wlroots 0.15 has the protocol for fractional scales.
