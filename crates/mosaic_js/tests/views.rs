@@ -141,8 +141,9 @@ fn test_blocks() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Tests that ask for exact places, or for places in something that is rotated. Only a browser knows those.
+/// Tests that ask for exact places, for places in something that is rotated, or for what is on its way. Only a browser knows those.
 const EXACT: &[&str] = &[
+    "what a layout does with its children takes no time, also where they move",
     "the pointer in a view is where it is without what turns it, and arrows are steps",
     "a view with a direction lays out what is in it",
     "the pointer, keys, scrolling and places go by the direction of the view",

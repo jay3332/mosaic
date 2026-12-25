@@ -6,7 +6,10 @@ use std::fmt::Write;
 
 use mosaic_abi::{Interaction, NodeKind, PropId};
 use mosaic_base::IndexVec;
-use mosaic_ir::style::{Cond, Constant, Slot, Source, Style, StyleValue, Styles};
+use mosaic_ir::builder::color;
+use mosaic_ir::style::{
+    Cond, Constant, Slot, Source, Style, StyleRule, StyleValue, Styles, Widths,
+};
 use mosaic_ir::{
     CellId, CompId, CompUse, Const, Expr, ExprKind, Node, Program, ThemeId, TokenId, Ty, View,
 };
@@ -404,9 +407,18 @@ impl<'p> Page<'p> {
     /// The page in one state, as something that never changes.
     pub fn frozen(&self, id: usize, state: &State) -> Static {
         let shown = &self.shown[id];
+        let mut style = self.resolved(id, state);
+        // Only what can change has a motion, so there is something that would, in a window without a width.
+        if style.base.iter().any(|(prop, _)| *prop == PropId::Animate) {
+            let clear = Constant::new(&color(0)).expect("a constant");
+            style.rules.push(StyleRule {
+                cond: Cond::WindowWidth(Widths::new(None, Some(1.0))),
+                values: vec![(PropId::Color, StyleValue::Const(clear))],
+            });
+        }
         Static {
             kind: shown.node.kind,
-            style: self.resolved(id, state),
+            style,
             attributes: self.attributes(id),
             content: content(shown.node.kind).into(),
             children: shown

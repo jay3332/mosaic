@@ -260,6 +260,46 @@ test "children of a layout keep the widths that they have themselves" {
   expect places() == [0px, 85px, 125px, 140px, 200px, 212px]
 }
 
+/// Shows only one of its children.
+layout OneOf(index: int) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    children[index].place(x: index * 30px, y: 0px, width: 100px + index * 40px)
+    return Size(200px, 40px)
+  }
+}
+
+component Pages {
+  state index = 0
+  let slow: Motion = linear(1s)
+  Column {
+    Button("Next", on click => index = 1 - index)
+    OneOf(index) {
+      for i in 0..<2 {
+        // What moves is only their own: not where they are, and not whether they can be seen.
+        Box(id: "page $i", animate: slow, opacity: if index == i { 100% } else { 0% }) {
+          Button("In $i", animate: slow, opacity: if index == i { 100% } else { 50% }, on click => index = i)
+        }
+      }
+    }
+  }
+}
+
+test "what a layout does with its children takes no time, also where they move" {
+  let clock = TestClock()
+  let view = render Pages() with { clock, motion: true }
+  let first = view.by_id("page 0").bounds
+  expect view.find_all(.button).map(b => b.label) == ["Next", "In 0"]
+  view.find(.button, "Next").click()
+  clock.advance(100ms)
+  expect view.find_all(.button).map(b => b.label) == ["Next", "In 1"]
+  let second = view.by_id("page 1")
+  expect second.bounds.x == first.x + 30px && second.bounds.width == 140px
+  expect second.shown.box.x == second.bounds.x && second.shown.box.width == 140px
+  expect second.shown.opacity > 5% && second.shown.opacity < 15%
+  view.settle()
+  expect second.shown.opacity == 100%
+}
+
 component Ink {
   property given: Color
   computed own = color.text

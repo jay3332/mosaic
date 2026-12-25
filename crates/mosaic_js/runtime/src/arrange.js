@@ -1,6 +1,7 @@
 // `layout`: children are placed by the program. The element is a grid with `position: relative`, and its children have `position: absolute; grid-area: 1/1`,
 // which puts them relative to its content box.
 import { isMirrored } from './event.js';
+import { sizeOf } from './scroll.js';
 import { now, turn, turnInFrame } from './tree.js';
 
 /** The size that `px.unlimited` is. */
@@ -18,8 +19,8 @@ export const childOf = el => {
   const measure = width => {
     set('width', width !== undefined ? Math.max(width, 0) + 'px' : hasWidth ? null : by('max-content') + 'px');
     set('height');
-    const { width: w, height: h } = getComputedStyle(el);
-    return { $width: parseFloat(w) || 0, $height: parseFloat(h) || 0 };
+    const [$width, $height] = sizeOf(el);
+    return { $width, $height };
   };
   const child = {
     $width: 0,
@@ -80,16 +81,14 @@ export const arranging = (el, fixed, arrange) => {
       if (!ends) own = undefined;
     }
     if (own === undefined || Math.abs(own - height) > .1) go(width, height);
-    for (const c of all) {
-      c._el.style.visibility = c._placed ? '' : 'hidden';
-      sizes.set(c._el, [c.$width, c.$height]);
-    }
+    for (const c of all) c._el.style.visibility = c._placed ? '' : 'hidden';
+    for (const c of all) sizes.set(c._el, sizeOf(c._el));
     width = el.offsetWidth;
     height = el.offsetHeight;
   };
   const isOther = child => {
-    const s = getComputedStyle(child), [w, h] = sizes.get(child) || [];
-    return Math.abs(w - parseFloat(s.width)) > .1 || Math.abs(h - parseFloat(s.height)) > .1;
+    const [w, h] = sizeOf(child), [oldW, oldH] = sizes.get(child) || [];
+    return Math.abs(oldW - w) > .1 || Math.abs(oldH - h) > .1;
   };
   const observer = new ResizeObserver(entries => {
     if (entries.some(({ target }) => target === el ? el.offsetWidth !== width || el.offsetHeight !== height : isOther(target))) turnInFrame(run);
