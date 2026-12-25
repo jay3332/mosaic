@@ -11,7 +11,7 @@ use crate::play::{Play, place, problems};
 pub struct Page {
     /// The file `index.html`. It asks for the other two as `app.css` and `app.js`. Empty if a function runs, which needs no page.
     pub html: String,
-    /// The style sheet.
+    /// The style sheet. Empty if it is so short that a release has it in the page.
     pub css: String,
     /// The script, an ES module.
     pub js: String,
