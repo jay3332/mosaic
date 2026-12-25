@@ -83,6 +83,13 @@ impl<'a> Tasks<'a> {
         ] {
             *text = limited(text, case.most).into();
         }
+        let mut shaders = vec![shader];
+        if shaders[0].compute.contains("mo_more") {
+            // What only some versions of Mesa get has to be right with every driver.
+            let mut shader = shaders[0].clone();
+            shader.compute = format!("#define mo_more 1\n{}", shader.compute).into();
+            shaders.push(shader);
+        }
         let widths: Vec<_> = made.params.iter().map(|p| p.words()).collect();
         let first = &case.inputs[0];
         let split: usize = widths[..count - same].iter().sum();
@@ -102,16 +109,19 @@ impl<'a> Tasks<'a> {
                     (None, first[part].to_vec())
                 }
             });
-            self.orders.push(Order {
-                shader: shader.clone(),
-                args: args.collect(),
-                stops: rows.iter().position(is_stop),
-            });
-            self.tasks.push(Task {
-                case,
-                made: made.clone(),
-                rows,
-            });
+            let args: Vec<_> = args.collect();
+            for shader in &shaders {
+                self.orders.push(Order {
+                    shader: shader.clone(),
+                    args: args.clone(),
+                    stops: rows.iter().position(is_stop),
+                });
+                self.tasks.push(Task {
+                    case,
+                    made: made.clone(),
+                    rows: rows.clone(),
+                });
+            }
         };
         // The runs that go to their end, all at once.
         if !goes.is_empty() {

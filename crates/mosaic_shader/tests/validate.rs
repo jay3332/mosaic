@@ -30,12 +30,18 @@ fn glsl_is_valid() {
     let (program, cases) = common::cases();
     for case in &cases {
         let module = translate(&program, &[case.func], Language::Glsl).expect("it could be");
-        let text = format!("#version 450 core\n{}void main() {{}}\n", module.text);
-        let options = naga::front::glsl::Options::from(naga::ShaderStage::Fragment);
-        let parsed = naga::front::glsl::Frontend::default()
-            .parse(&options, &text)
-            .unwrap_or_else(|error| panic!("{}: {}", case.name, error.emit_to_string(&text)));
-        validate(&parsed, &text, &case.name);
+        // The second one is for some versions of Mesa.
+        for first in ["", "#define mo_more 1\n"] {
+            let text = format!(
+                "#version 450 core\n{first}{}void main() {{}}\n",
+                module.text
+            );
+            let options = naga::front::glsl::Options::from(naga::ShaderStage::Fragment);
+            let parsed = naga::front::glsl::Frontend::default()
+                .parse(&options, &text)
+                .unwrap_or_else(|error| panic!("{}: {}", case.name, error.emit_to_string(&text)));
+            validate(&parsed, &text, &case.name);
+        }
     }
 }
 
