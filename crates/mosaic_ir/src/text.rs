@@ -117,6 +117,8 @@ struct Found<'p> {
 impl Visitor for Found<'_> {
     fn code(&mut self, code: &Code) {
         (self.sized).push(self.is_sized && needs_size(self.program, self.comp, &code.expr));
+        // A view that is a value has codes of its own.
+        read::walk_code(self, code);
     }
     fn cell_decl(&mut self, cell: &crate::Cell) {
         if let CellKind::Async { call, .. } = &cell.kind {
@@ -135,6 +137,7 @@ struct Note {
 impl VisitorMut for Note {
     fn code(&mut self, code: &mut Code) {
         code.needs_size = self.sized.next().unwrap_or_default();
+        write::walk_code(self, code);
     }
     fn cell_decl(&mut self, cell: &mut crate::Cell) {
         if let CellKind::Async { text, .. } = &mut cell.kind {

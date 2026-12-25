@@ -188,8 +188,10 @@ static void conversions(void) {
   CHECK(!mos_i64_from(9223372036854775808.0).has && mos_i64_from(-9223372036854775808.0).value == INT64_MIN && mos_i64_from(9223372036854774784.0).value == 9223372036854774784, "int64.from");
   CHECK(!mos_i64_from(0.5).has && !mos_i64_from(NAN).has && !mos_i64_from(-INFINITY).has && mos_i64_from(-0.0).has, "int64.from");
   CHECK(!mos_u64_from(-1).has && mos_u64_from(INT64_MAX).value == INT64_MAX && !mos_u64_to_i64(UINT64_C(1) << 63).has && mos_u64_to_i64(INT64_MAX).has, "uint64");
-  CHECK(mos_wrapping_mul(INT32_MIN, -1) == INT32_MIN && mos_wrapping_add(INT32_MAX, 1) == INT32_MIN && mos_wrapping_sub(INT32_MIN, 1) == INT32_MAX, "wrapping");
-  CHECK(mos_saturating_add(INT32_MIN, INT32_MIN) == INT32_MIN && mos_saturating_sub(0, INT32_MIN) == INT32_MAX && mos_clamped_u8(INT32_MIN) == 0, "saturating");
+  CHECK(mos_wrapping_mul_i32(INT32_MIN, -1) == INT32_MIN && mos_wrapping_add_i32(INT32_MAX, 1) == INT32_MIN && mos_wrapping_sub_i32(INT32_MIN, 1) == INT32_MAX, "wrapping");
+  CHECK(mos_saturating_add_i32(INT32_MIN, INT32_MIN) == INT32_MIN && mos_saturating_sub_i32(0, INT32_MIN) == INT32_MAX && mos_clamped_u8(INT32_MIN) == 0, "saturating");
+  CHECK(mos_wrapping_mul_u16(65535, 65535) == 1 && mos_wrapping_mul_i8(-128, -1) == -128 && mos_wrapping_mul_i64(INT64_MIN, -1) == INT64_MIN && mos_wrapping_sub_u64(0, 1) == UINT64_MAX && mos_wrapping_add_i16(32767, 1) == -32768 && mos_wrapping_sub_u8(0, 1) == 255, "wrapping of other sizes");
+  CHECK(mos_saturating_add_u64(UINT64_MAX, 1) == UINT64_MAX && mos_saturating_sub_u64(0, UINT64_MAX) == 0 && mos_saturating_add_i64(INT64_MIN, -1) == INT64_MIN && mos_saturating_sub_i64(0, INT64_MIN) == INT64_MAX && mos_saturating_sub_i8(-1, -128) == 127 && mos_saturating_add_u8(200, 100) == 255 && mos_saturating_sub_u32(1, 2) == 0 && mos_saturating_sub_i64(-1, INT64_MIN) == INT64_MAX, "saturating of other sizes");
 }
 
 // `min = if b < a { b } else { a }` and `max = if a < b { b } else { a }`, where NaN is above every number.

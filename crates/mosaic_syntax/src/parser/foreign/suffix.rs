@@ -36,6 +36,9 @@ impl Parser<'_> {
         if self.at(T::As) || word == "satisfies" {
             return self.cast(left);
         }
+        if self.at(T::If) {
+            return self.at_python_choice() && self.python_choice(left);
+        }
         if word == "instanceof" {
             self.report(
                 Diagnostic::error(
@@ -64,6 +67,57 @@ impl Parser<'_> {
             return true;
         }
         self.unit_apart(left)
+    }
+
+    /// At `if`: true when an `else` follows on this line, and no `{` before it.
+    fn at_python_choice(&self) -> bool {
+        let mut depth = 0u32;
+        for token in self.tokens[self.pos + 1..].iter().take(256) {
+            match token.kind {
+                _ if token.newline_before && depth == 0 => return false,
+                T::Else if depth == 0 => return true,
+                T::LBrace if depth == 0 => return false,
+                T::LParen | T::LBracket | T::LBrace | T::StrStart => depth += 1,
+                T::RParen | T::RBracket | T::RBrace | T::StrEnd if depth > 0 => depth -= 1,
+                T::RParen | T::RBracket | T::RBrace | T::StrEnd | T::Eof => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// `a if c else b`, at `if`.
+    fn python_choice(&mut self, left: &mut Expr) -> bool {
+        let word = self.tok.span;
+        let known = self.diagnostics.len();
+        self.bump();
+        let cond = self.beside(Self::expr);
+        if !self.eat(T::Else) {
+            self.expected("`else`");
+            return true;
+        }
+        let no = self.beside(|p| p.expr_after("`else`"));
+        let yes = std::mem::replace(left, self.missing_expr());
+        let span = yes.span.to(no.span);
+        let texts = [cond.span, yes.span, no.span].map(|span| self.slice(span));
+        let text = format!("if {} {{ {} }} else {{ {} }}", texts[0], texts[1], texts[2]);
+        // With a mistake inside, its own fix comes first.
+        if self.diagnostics.len() == known {
+            self.report(
+                Diagnostic::error(
+                    "syntax.ternary",
+                    word,
+                    "a choice between two values is written `if c { a } else { b }`",
+                )
+                .fix(FixStatus::Certain, "write `if`", span, text),
+            );
+        }
+        *left = if self.wrap() {
+            super::choice(span, cond, yes, no)
+        } else {
+            yes
+        };
+        true
     }
 
     /// `x as T`, `x as? T` and `x satisfies T`

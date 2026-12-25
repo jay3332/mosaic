@@ -14,14 +14,14 @@ use super::apple as system;
 #[cfg(target_family = "wasm")]
 use crate::front::web as system;
 
-/// Lets the user send this to someone. False if the system has nothing for it.
+/// Lets the user send this to someone, and answers the operation then. False if the system has nothing for it.
 #[cfg(feature = "desktop")]
-pub(crate) fn share(title: &str, text: &str, url: &str) -> bool {
+pub(crate) fn share(ticket: crate::ops::Ticket, title: &str, text: &str, url: &str) -> bool {
     #[cfg(any(target_vendor = "apple", target_os = "android"))]
-    return system::share(title, text, url);
+    return system::share(ticket, title, text, url);
     #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
     {
-        let _ = (title, text, url);
+        let _ = (ticket, title, text, url);
         false
     }
 }

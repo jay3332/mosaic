@@ -14,10 +14,8 @@ draw Glass(curve: px = 24px, zoom: float = 1.0, tint: Color = #ffffff24) {
     let out = (way.x / away, way.y / away)
     let slope = (1.0 - edge / curve).clamp(0.0, 1.0)
     let bend = curve * slope * slope * slope * 1.8
-    let flat = Point(
-      size.center.x + (at.x - size.center.x) / zoom,
-      size.center.y + (at.y - size.center.y) / zoom,
-    )
+    let flat =
+      Point(size.center.x + (at.x - size.center.x) / zoom, size.center.y + (at.y - size.center.y) / zoom)
     // Glass bends blue light more than red light.
     let red = soft(behind, inward(flat, out, bend * 0.86), slope)
     let green = soft(behind, inward(flat, out, bend), slope)
@@ -33,7 +31,8 @@ draw Glass(curve: px = 24px, zoom: float = 1.0, tint: Color = #ffffff24) {
 
 func length(way: Point) -> px = 1px * (way.x / 1px).hypot(way.y / 1px)
 
-func inward(from: Point, out: (float, float), by: px) -> Point = Point(from.x - by * out.0, from.y - by * out.1)
+func inward(from: Point, out: (float, float), by: px) -> Point =
+  Point(from.x - by * out.0, from.y - by * out.1)
 
 /// The color around a position. The curved edge spreads it.
 func soft(behind: Layer, at: Point, slope: float) -> Color {
@@ -166,9 +165,7 @@ component Knob {
     animate: motion.quick,
     when hovered { set background = raw #ffffff33 },
     on click => press(),
-  ) {
-    Icon(icon, size: 26px)
-  }
+  ) { Icon(icon, size: 26px) }
 }
 
 test "the round glass can be moved" {

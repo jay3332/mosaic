@@ -825,3 +825,17 @@ service store {
 >> assign.target 18:5 `second.x`: `second` is a `let`, so it can't be assigned to
 >>   note: it is a copy, so `first` stays as it is if it changes
 >>   fix (likely): make `second` a `var`: 17:5 `let` -> `var`
+
+## the last item of a copy
+
+func last(names: List<string>, more: List<string>?) -> string? {
+  var names = names
+  var more = more
+  let a = names.pop()
+  let b = more?.pop()
+  return a ?? b
+}
+func lost(more: List<string>?) {
+  var more = more
+  more?.pop()
+}

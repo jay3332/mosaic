@@ -3,6 +3,7 @@
 use mosaic_base::Span;
 
 use crate::checker::Checker;
+use crate::text::is_inside;
 
 /// How much was found before some code was checked.
 #[derive(Clone, Copy)]
@@ -68,8 +69,4 @@ impl Checker<'_> {
 pub(crate) fn keep<T>(all: &mut Vec<T>, from: usize, stays: impl Fn(&T) -> bool) {
     let new = all.split_off(from);
     all.extend(new.into_iter().filter(stays));
-}
-
-pub(crate) fn is_inside(span: Span, code: Span) -> bool {
-    span.file == code.file && code.start <= span.start && span.end <= code.end
 }

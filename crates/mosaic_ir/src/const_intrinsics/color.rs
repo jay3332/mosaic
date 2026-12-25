@@ -31,10 +31,11 @@ pub fn oklch(lightness: f64, chroma: f64, hue: f64, alpha: f64) -> u32 {
         0.0
     };
     let hue = if hue.abs() < f64::INFINITY { hue } else { 0.0 };
+    let (sin, cos) = math::turn_of_hue(hue);
     let lab = Lab {
         l: unit(lightness),
-        a: c * math::cos_degrees(hue),
-        b: c * math::sin_degrees(hue),
+        a: c * cos,
+        b: c * sin,
     };
     pack(to_rgb(lab), alpha)
 }

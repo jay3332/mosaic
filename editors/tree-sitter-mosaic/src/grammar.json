@@ -285,6 +285,10 @@
             },
             {
               "type": "STRING",
+              "value": "private"
+            },
+            {
+              "type": "STRING",
               "value": "async"
             },
             {
@@ -1071,6 +1075,18 @@
     "field_declaration": {
       "type": "SEQ",
       "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "private"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
         {
           "type": "FIELD",
           "name": "name",
@@ -1995,6 +2011,18 @@
       "type": "SEQ",
       "members": [
         {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "private"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
           "type": "STRING",
           "value": "property"
         },
@@ -2089,6 +2117,18 @@
     "state_declaration": {
       "type": "SEQ",
       "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "private"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
         {
           "type": "STRING",
           "value": "state"
@@ -8119,6 +8159,10 @@
       {
         "type": "STRING",
         "value": "watch"
+      },
+      {
+        "type": "STRING",
+        "value": "private"
       },
       {
         "type": "STRING",

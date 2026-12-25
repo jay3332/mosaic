@@ -77,6 +77,10 @@ pub use value::Longer;
 pub use view::{Meaning, ViewId};
 pub use when::What;
 
+pub(crate) use motion::motion_script;
+pub(crate) use text::number;
+pub(crate) use theme::named_token;
+
 use state::Reader;
 use theme::Themes;
 use view::{Own, View};

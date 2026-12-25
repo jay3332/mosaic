@@ -774,6 +774,13 @@ WRONG = [
     (None, "type A = ()"),
     (None, "type A = int | none"),
     (None, "type A = (a: int) -> int"),
+    # Private members
+    (None, "struct A { static private func f() {} }"),
+    (None, "enum A { private case b }"),
+    (None, "trait A { private func f() }"),
+    (None, "component A { private state b = 1 }"),
+    (None, "service a { private consume b }"),
+    (None, "private func f() {}"),
 ]
 
 # Right programs that are easy to get wrong.

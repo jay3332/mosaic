@@ -67,7 +67,7 @@ component ProductPage {
 }
 ```
 
-For small differences use a rule instead of two trees: `Row(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
+For small differences use a rule instead of two trees: `Row(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 `self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout`, `DetailLayout` and `Page` already adapt.
 
 What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. `self.width < 640px` in two components are two questions. Look at the widths between the usual ones, too.
@@ -106,6 +106,7 @@ It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
 - A badge on a picture: `Box { Image(…)  Badge("New", align_self: .top_end, offset_x: -8px, offset_y: 8px) }`.
 - Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"  if open { Menu(on close => open = false) { … } } }`.
 - Dialogs and sheets: anywhere, behind an `if`. Never build one from `Box` and `z`.
+- Something that covers the whole window, such as a photo: `Layer(modal: true, on dismiss => close()) { Column(width: .fill, fill: true, min_height: 0px, background: color.surface) { … } }`.
 - `sticky: .top` keeps a heading visible inside its `Scroll`. It needs a `background`, or what goes by below it shows through. In a `Row(align: .start)`, a column that stays beside a long one needs `height: .hug`, and room at its top with `pad_top`.
 - A `Scroll` cuts off everything that reaches out of it: the ring of the focus (give it 4px of `pad`), shadows, and what is being dragged.
 - Messages from `toasts` lie at the bottom, over the buttons there. Where these matter, as on a phone, say what happened in the row itself: "Removed. Put back".
@@ -118,9 +119,11 @@ It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
 
 | Symptom | Usual cause |
 |---|---|
+| A card or a box is as high as the window | A view fills when something in it does. Take `fill: true` out of it, or give the card `height: .hug` |
 | Something isn't as wide as expected | The parent is a `Row` or hugs. Add `fill: true` or `width: .fill` |
 | A `Scroll` doesn't scroll | Its height isn't limited. `fill: true` in a column with a fixed or filling height |
 | Children of a `Row` don't line up at the top | It centers; use `align: .start`, or `.baseline` for texts of different sizes |
 | The cells of a `Grid` are narrow or cut off | `align: .start` in a `Grid` is for both directions. Leave it out |
 | A child is stretched | `align: .start` on the `Column` or `Box`, or `align_self: .start` |
+| Something in a `Card` with a height isn't in its middle | Give the height to a column in it: `Card { Column(min_height: 240px, justify: .center, align: .center) { … } }` |
 | Something `sticky` scrolls away | What it stands in is no higher than itself, or it is as high as that: give it `height: .hug` |

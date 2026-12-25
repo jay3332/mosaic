@@ -223,7 +223,8 @@ impl Geometry {
             _ => {
                 let natural = g.natural_if(id, &!&shrinks);
                 let whole = style.max_height.at_most(&mut g.cx, natural);
-                g.cx.ite(&shrinks, Term::zero(), whole)
+                let least = g.least_height(id);
+                g.cx.ite(&shrinks, least, whole)
             }
         });
         let least = style.min_height.or(&mut self.cx, otherwise);

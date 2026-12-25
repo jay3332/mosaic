@@ -1,6 +1,6 @@
 //! What goes in and what comes out.
 
-use mosaic_base::{SourceMap, Span, Symbol};
+use mosaic_base::{SourceMap, Symbol};
 use mosaic_ir::{FuncId, Optimize, Program};
 
 use crate::code::{Facts, Gen, Missing};
@@ -130,10 +130,7 @@ pub fn generate(
     let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
     match &options.entry {
-        Entry::App => g.missing.push(Missing {
-            what: "an app with views".to_owned(),
-            at: Span::default(),
-        }),
+        Entry::App => g.app(),
         Entry::Tests => g.tests(),
         Entry::Functions(wanted) => {
             for (id, name) in wanted {
@@ -142,7 +139,19 @@ pub fn generate(
             }
         }
     }
-    Ok(files(&g.script()?, sources, options))
+    g.finish();
+    // Tests show views too.
+    let page = (options.entry == Entry::App || g.has_views()).then(|| g.page());
+    let mut output = files(&g.script()?, sources, options);
+    if let Some(page) = page {
+        for (path, text) in [("app.css", page.css), ("index.html", page.html)] {
+            output.files.push(File {
+                path: path.to_owned(),
+                text,
+            });
+        }
+    }
+    Ok(output)
 }
 
 fn files(script: &Script, sources: Option<&SourceMap>, options: &Options) -> Output {

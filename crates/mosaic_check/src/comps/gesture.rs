@@ -13,6 +13,7 @@ use super::{CellInfo, Sort, ViewSig, ViewTarget, Written};
 use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId, TypeParams};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::look::{Called, Parameter};
 use crate::members::Env;
 use crate::text::similar;
 
@@ -177,6 +178,7 @@ impl<'a> Checker<'a> {
         let every = self.every_view();
         let mut found: Vec<Handler> = Vec::new();
         let mut names: Vec<Ident> = Vec::new();
+        self.phase_here(&every, ast);
         for handler in &ast.handlers {
             let name = handler.event;
             if name.name == Symbol::EMPTY {
@@ -219,6 +221,35 @@ impl<'a> Checker<'a> {
             });
         }
         found
+    }
+
+    /// Notes the events that a phase can handle, for an editor that asks what could stand after `on`.
+    fn phase_here(&mut self, every: &ViewSig, ast: &'a ast::Phase) {
+        let mut handlers = ast.handlers.iter();
+        let Some(asked) = handlers.find(|h| self.is_here(h.event.span)) else {
+            return;
+        };
+        let events = every.events.iter();
+        let events = events.filter(|event| EVENTS.iter().any(|name| event.sig.name == **name));
+        let events: Vec<Parameter> = events
+            .map(|event| Parameter {
+                name: event.sig.name,
+                ty: None,
+                declared: self.index.definitions[event.def].span,
+                definition: Some(event.def),
+                is_optional: true,
+                is_given: ast.handlers.iter().any(|h| h.event.name == event.sig.name),
+            })
+            .collect();
+        self.call_here(Called {
+            name: ast.name.span,
+            parens: asked.span,
+            params: Vec::new(),
+            own_params: 0,
+            own_events: events.len(),
+            events,
+            gives: None,
+        });
     }
 
     /// Reports a handler for something that a phase doesn't hear of. `of_view` says that views do, and `free` has the events
