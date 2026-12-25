@@ -23,7 +23,7 @@
 /// func year(text: string) -> string? = day.find(text)?.named("year")
 /// ```
 ///
-/// As a constant, a pattern is checked and prepared while the program is compiled.
+/// Best as a constant: a mistake in it is found while the program is checked, and it is prepared only once. In a function, it is read again at every call.
 export struct Regex {
   /// The pattern as it was written.
   pattern: string
@@ -65,7 +65,7 @@ export struct Regex {
   static func escape(text: string) -> string {
     var out = ""
     for c in text {
-      out += if "\\.+*?()|[]{}^$-&".contains("$c") { "\\$c" } else { "$c" }
+      out += if "\\.+*?()|[]{}^$-&".contains("$c") { "\\" + "$c" } else { "$c" }
     }
     return out
   }
@@ -673,9 +673,10 @@ struct Reader {
       case '^' => return .ok(Part(.place(if flags.by_line { .line_start } else { .text_start }), 1, true))
       case '$' => return .ok(Part(.place(if flags.by_line { .line_end } else { .text_end }), 1, true))
       case '*' | '+' | '?' | '{' {
+        let itself = "\\" + "$c"
         return wrong(
           start,
-          "There is nothing in front of “$c” that it could repeat. For the character itself, write “\\$c”.",
+          "There is nothing in front of “$c” that it could repeat. For the character itself, write “$itself”.",
         )
       }
       case '\\' {
@@ -847,6 +848,7 @@ struct Reader {
       return wrong(start, "There is nothing behind “\\”. For the character itself, write “\\\\”.")
     }
     at += 1
+    let all = written(start)
     match c {
       case 'd' => return .ok(.set(digits))
       case 'D' => return .ok(.set(CharSet(outside(digits.ranges))))
@@ -868,24 +870,24 @@ struct Reader {
       case _ if c >= '1' && c <= '9' || c == 'k' {
         return wrong(
           start,
-          "A group can't be used again inside of the pattern with “\\$c”: looking for that can take time without end. Compare the groups of the match instead.",
+          "A group can't be used again inside of the pattern with “$all”: the time for that isn't in proportion to the text. Compare the groups of the match instead.",
           at,
         )
       }
       case 'p' | 'P' => return wrong(
         start,
-        "“\\$c” isn't there. “\\w” has the letters, marks and digits of all languages.",
+        "“$all” isn't there. “\\w” has the letters, marks and digits of all languages.",
         at,
       )
       case '<' | '>' {
         return wrong(
           start,
-          "“\\$c” isn't there. The edge of a word is “\\b”, and the character itself is “$c”.",
+          "“$all” isn't there. The edge of a word is “\\b”, and the character itself is “$c”.",
           at,
         )
       }
       case _ if c.is_letter() || c.is_digit() =>
-        return wrong(start, "“\\$c” means nothing. For the character itself, write “$c”.", at)
+        return wrong(start, "“$all” means nothing. For the character itself, write “$c”.", at)
       case _ => return .ok(.char(c))
     }
   }
