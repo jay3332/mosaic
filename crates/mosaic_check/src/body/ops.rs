@@ -104,6 +104,9 @@ impl<'a> Body<'_, 'a> {
                         return self.negative_vector(id, value, span);
                     }
                     _ => {
+                        if let Some(lanes) = self.lanes_without_sign(ty, operand.span, span) {
+                            return lanes;
+                        }
                         let shown = self.show(ty);
                         self.report(Diagnostic::error(
                             "type.operator",
@@ -126,6 +129,9 @@ impl<'a> Body<'_, 'a> {
                         Expr::new(ExprKind::Unary(UnaryOp::Not, Box::new(value)), ty, span)
                     }
                     _ => {
+                        if let Some(lanes) = self.lanes_negated(ty, operand.span, span) {
+                            return lanes;
+                        }
                         if self.meant_as_whole(ty, operand.span, span) {
                             return self.error(span);
                         }
@@ -214,7 +220,7 @@ impl<'a> Body<'_, 'a> {
             self.not_the_view(e);
             return self.convert(value, TypeTable::BOOL, e.span);
         }
-        if self.own_in_rule(e, value.ty) {
+        if self.own_in_rule(e, value.ty) || self.lanes_as_condition(&value, e.span) {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, e.span);
         }
         let shown = self.show(value.ty);
@@ -302,7 +308,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         want: Want,
     ) -> Expr {
-        match op {
+        let reported = self.c.diagnostics.len();
+        let value = match op {
             Op::And | Op::Or => self.logic(op, a, b, span),
             Op::Coalesce => self.coalesce(a, b, span, want),
             Op::In => self.contained_in(a, b, span),
@@ -315,7 +322,9 @@ impl<'a> Body<'_, 'a> {
                 };
                 self.arithmetic(op, side, b, span, want)
             }
-        }
+        };
+        self.lanes_tested(op, (a, b), span, reported)
+            .unwrap_or(value)
     }
 
     /// `a + b` for `a += b`, where `a` was found before.

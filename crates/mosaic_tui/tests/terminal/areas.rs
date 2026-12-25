@@ -240,17 +240,17 @@ fn drawings_in_few_colors() {
                     black.push((x, y, cell.clone()));
                 }
                 if cell.text.trim().is_empty() {
-                    found.insert(cell.pen.bg.clone());
+                    found.insert(cell.pen.bg);
                 } else {
-                    found.insert(cell.pen.fg.clone());
-                    found.insert(cell.pen.bg.clone());
+                    found.insert(cell.pen.fg);
+                    found.insert(cell.pen.bg);
                 }
             }
         }
         let shaded = screen.cell(35, 5);
         assert_eq!(shaded.text, "░", "{}", screen.text());
         found.retain(|color| !matches!(color, Color::Own));
-        let expected = [shaded.pen.fg.clone(), Color::Number(4)];
+        let expected = [shaded.pen.fg, Color::Number(4)];
         assert!(
             found.iter().all(|color| expected.contains(color)),
             "{found:?} on {own}\n{}\n{black:?}",
@@ -300,7 +300,7 @@ fn dots_in_few_colors() {
         text("Late").color(yellow),
     ])]));
     world.check();
-    let pen = |x: usize| world.terminal.cell(x, 0).pen.fg.clone();
+    let pen = |x: usize| world.terminal.cell(x, 0).pen.fg;
     assert_eq!(pen(0), Color::Number(3), "{}", world.terminal.text());
     assert_eq!(pen(2), Color::Number(0));
 }

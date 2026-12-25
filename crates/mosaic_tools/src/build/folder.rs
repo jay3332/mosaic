@@ -220,24 +220,18 @@ fn lock(place: &Path) -> Result<Option<File>, Failure> {
     let Ok(file) = options else {
         return Ok(None);
     };
-    // The one before may be about to end.
-    let mut locked = file.try_lock();
-    for _ in 0..10 {
-        if !matches!(locked, Err(TryLockError::WouldBlock)) {
-            break;
+    // A program that is just being started holds everything open that this one has, for a moment.
+    for _ in 0..50 {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(20)),
+            Err(TryLockError::Error(_)) => return Ok(None),
         }
-        std::thread::sleep(Duration::from_millis(50));
-        locked = file.try_lock();
     }
-    match locked {
-        Ok(()) => Ok(Some(file)),
-        Err(TryLockError::WouldBlock) => Err(Failure::tool(format!(
-            "another build is writing into `{}`",
-            shown(place)
-        ))
-        .hint("Wait until it is done, or give another folder with `--out`.")),
-        Err(TryLockError::Error(_)) => Ok(None),
-    }
+    Err(
+        Failure::tool(format!("another build is writing into `{}`", shown(place)))
+            .hint("Wait until it is done, or give another folder with `--out`."),
+    )
 }
 
 fn remove(folder: &Path) -> Result<(), Failure> {
