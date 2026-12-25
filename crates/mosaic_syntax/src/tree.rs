@@ -308,7 +308,7 @@ impl From<&TypeMember> for Tree {
                 .docs(docs.as_ref())
                 .with(ty)
                 .group("=", value),
-            TypeMember::Func(f) => f.into(),
+            TypeMember::Func(f) => (&**f).into(),
         }
     }
 }
@@ -422,7 +422,7 @@ impl From<&Member> for Tree {
             }
             MemberKind::Semantics(args) => Tree::new("semantics").all(args),
             // The function shows its own comments.
-            MemberKind::Func(f) => return f.into(),
+            MemberKind::Func(f) => return (&**f).into(),
             MemberKind::Spec(s) => s.into(),
             MemberKind::View(s) => Tree::new("view").with(s),
         };
@@ -696,15 +696,6 @@ impl From<&Block> for Tree {
     }
 }
 
-impl<'a, T> From<&'a Box<T>> for Tree
-where
-    &'a T: Into<Tree>,
-{
-    fn from(boxed: &'a Box<T>) -> Self {
-        (&**boxed).into()
-    }
-}
-
 impl From<&Stmt> for Tree {
     fn from(stmt: &Stmt) -> Self {
         match &stmt.kind {
@@ -715,8 +706,8 @@ impl From<&Stmt> for Tree {
                 value,
                 or_else,
             } => Tree::new(if *mutable { "var" } else { "let" })
-                .with(pattern)
-                .group(":", ty)
+                .with(&**pattern)
+                .group(":", ty.as_deref())
                 .with(value)
                 .group("else", or_else),
             StmtKind::Assign { target, op, value } => {
@@ -737,9 +728,9 @@ impl From<&Stmt> for Tree {
                 key,
                 body,
             } => Tree::new("for")
-                .with(pattern)
+                .with(&**pattern)
                 .with(iter)
-                .group("key", key)
+                .group("key", key.as_deref())
                 .with(body),
             StmtKind::Provide { name, value, body } => {
                 Tree::new("provide").with(name).with(value).with(body)
@@ -756,7 +747,7 @@ impl From<&Condition> for Tree {
     fn from(cond: &Condition) -> Self {
         let part = |part: &ConditionPart| match part {
             ConditionPart::Expr(e) => e.into(),
-            ConditionPart::Let(pattern, value) => Tree::new("let").with(pattern).with(value),
+            ConditionPart::Let(pattern, value) => Tree::new("let").with(&**pattern).with(value),
         };
         match cond.parts.as_slice() {
             [one] => part(one),
@@ -818,7 +809,7 @@ impl From<&Expr> for Tree {
             } => Tree::new(if *exclusive { "..<" } else { ".." })
                 .with(&**start)
                 .with(&**end),
-            ExprKind::Is(value, pattern) => Tree::new("is").with(&**value).with(pattern),
+            ExprKind::Is(value, pattern) => Tree::new("is").with(&**value).with(&**pattern),
             ExprKind::Member {
                 object,
                 name,
@@ -880,7 +871,7 @@ impl From<&Arg> for Tree {
                     None => Tree::new("arg").with(value),
                 }
             }
-            ArgKind::On(handler) => handler.into(),
+            ArgKind::On(handler) => (&**handler).into(),
             ArgKind::Use(u) => u.into(),
             ArgKind::When(cond, rules) => Tree::new("when").with(cond).all(rules),
         }

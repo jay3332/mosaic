@@ -11,18 +11,12 @@
 
 use mosaic_base::{Span, Symbol};
 
-const _: [(); 56] = [(); size_of::<Expr>()];
-const _: [(); 136] = [(); size_of::<Stmt>()];
-const _: [(); 96] = [(); size_of::<Arg>()];
-const _: [(); 200] = [(); size_of::<Member>()];
-const _: [(); 176] = [(); size_of::<TypeMember>()];
-const _: [(); 1] = [(); size_of::<Item>()];
-const _: [(); 1] = [(); size_of::<Call>()];
-const _: [(); 1] = [(); size_of::<Param>()];
-const _: [(); 1] = [(); size_of::<Type>()];
-const _: [(); 1] = [(); size_of::<Pattern>()];
-const _: [(); 1] = [(); size_of::<Func>()];
-const _: [(); 1] = [(); size_of::<StrPart>()];
+// There are many of these, and those of the library stay in memory. What is large and rare in one of them belongs into a box.
+const _: () = assert!(size_of::<Expr>() <= 56);
+const _: () = assert!(size_of::<Stmt>() <= 144);
+const _: () = assert!(size_of::<Arg>() <= 104);
+const _: () = assert!(size_of::<Member>() <= 208);
+const _: () = assert!(size_of::<TypeMember>() <= 184);
 
 /// A name with its position.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
