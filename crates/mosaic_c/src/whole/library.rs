@@ -140,6 +140,7 @@ impl Library<'_> {
             target.rust_name().to_owned(),
             level.to_owned(),
             features.clone(),
+            driver::stamp(&root.join("crates/mosaic_rt/tools/build.py")),
         ];
         stamps(root, &mut parts);
         if tests {

@@ -133,7 +133,11 @@ fn makes_programs() {
     let ran = folder.run(&["build", "-t", "terminal"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     let name = format!("small-o{}", std::env::consts::EXE_SUFFIX);
-    assert!(folder.path().join("dist/terminal").join(&name).is_file());
+    let program = fs::read(folder.path().join("dist/terminal").join(&name)).expect("a program");
+    let home = std::env::home_dir().expect("a home").into_os_string();
+    let mut parts = program.windows(home.len());
+    let tells = parts.any(|part| part == home.as_encoded_bytes());
+    assert!(!tells, "the program says who built it");
     assert!(
         folder
             .read("dist/terminal/licenses.txt")
