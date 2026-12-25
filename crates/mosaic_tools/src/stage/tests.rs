@@ -80,7 +80,7 @@ fn what_is_shown() {
     assert_eq!(find("Button"), "Button");
     let text = refused(&small, "Card3", &[]);
     assert!(
-        text.contains("no component `Card3`") && text.contains("`Card2`"),
+        text.contains("no component `Card3`") && text.contains("Is it `Card1`?"),
         "{text}"
     );
     let text = refused(&small, "Box1", &[]);
