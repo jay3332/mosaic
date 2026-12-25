@@ -188,8 +188,8 @@ Several sources can give a value to the same property $p$ of a view. This sectio
 The last one, $k_m$, is the strongest: what a component is given wins over what it does itself.
 
 #algorithm("Value of a property", takes: [a property $p$ and a view with the calls $k_1, ..., k_m$], gives: [a value])[
-  + For each call from $k_m$ down to $k_1$. Of one whose component takes $p$ for itself, only the templates for `View` count:
-    + Look for a value in the call (below). If there is one, it is the result.
+  + For each call from $k_m$ down to $k_1$:
+    + Look for a value in the call (below). If the component of $k_i$ takes $p$ for itself, only the templates for `View` count here. If there is a value, it is the result.
     + If $k_i$ isn't $k_1$ and the component has a `semantics` that sets $p$, that is the result.
   + If the property is inherited, the result is the value for $p$ of the view around this one. For content in a `Layer`, that is the view where the layer is written. For the outermost view it is the value of the window.
   + Otherwise the result is the property's default.
@@ -213,7 +213,7 @@ In words: outer before inner, arguments before templates, later before earlier, 
 *`none`.* A value that is `none` counts as not given, so the next weaker one counts. A rule with `set max_lines = none` doesn't lift a limit that an argument gives; `max_lines: if open { none } else { 1 }` does.
 This is about universal arguments and properties of built-in views. For a property that a component declares itself, `none` is a value like any other.
 
-#error-rule("style.none", severity: "warning")[`set` gives the value `none` to a universal argument or a property of a built-in view, where it does nothing.]
+#error-rule("style.none", severity: "warning")[A `none` that is written out does nothing: as the value of a `set` for a universal argument or a property of a built-in view, or as such an argument when a template of the same call gives a value.]
 
 #note[A plain argument beats every rule of a template. `Button(use Primary, background: color.danger)` looks the same under the pointer. To keep the effect, write a rule next to the argument, or give the template a parameter.]
 
