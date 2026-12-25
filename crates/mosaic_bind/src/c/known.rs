@@ -64,7 +64,12 @@ pub(super) fn all<'h>(
     // Where the group of functions begins that share a comment, and what it says.
     let mut group = 0;
     for func in funcs {
-        let mut said = said::read(sources.of(tree, func.from, func.to));
+        let written = sources.lines(tree, func.from, func.to).join("\n");
+        let parts = params(&written, func.name);
+        let text = sources.of(tree, func.from, func.to);
+        // The last comment of `f(Display* /* display */);` is a name.
+        let is_name_only = parts.iter().any(|it| it.comment == text.trim());
+        let mut said = said::read(if is_name_only { "" } else { text });
         let mut names: Vec<String> = func
             .sig
             .params
@@ -100,7 +105,12 @@ pub(super) fn all<'h>(
         } else {
             Rc::new(said)
         };
-        let written = sources.lines(tree, func.from, func.to).join("\n");
+        // `Display* /* display */, unsigned long* /* pixels */`, as Xlib writes them.
+        for (i, part) in parts.iter().enumerate().take(names.len()) {
+            if names[i].is_empty() && is_name(&part.comment) && !names.contains(&part.comment) {
+                names[i].clone_from(&part.comment);
+            }
+        }
         let is_deprecated = func.said.is_deprecated
             || said.is_deprecated
             || (written.split(|c: char| !c.is_alphanumeric() && c != '_'))
@@ -113,7 +123,7 @@ pub(super) fn all<'h>(
             is_shared,
             is_deprecated,
             names,
-            written: params(&written, func.name),
+            written: parts,
             sentences: Vec::new(),
             nulls: nulls.remove(func.name).unwrap_or_default(),
             section: None,
@@ -238,6 +248,19 @@ fn letters(text: &str, name: &str, count: usize) -> Vec<String> {
         is_call.then_some(all)
     });
     calls.into_iter().next().unwrap_or_default()
+}
+
+/// Whether a comment behind the type of a parameter is a name for it, and doesn't say something about it.
+fn is_name(comment: &str) -> bool {
+    const OTHER: &[&str] = &[
+        "in", "out", "inout", "optional", "unused", "nullable", "opt", "const", "null", "reserved",
+        "void", "input", "output", "ignored",
+    ];
+    comment.starts_with(|c: char| c.is_ascii_alphabetic())
+        && comment
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !OTHER.contains(&comment.to_lowercase().as_str())
 }
 
 /// The parameters of a function as they are written.
@@ -462,6 +485,10 @@ impl Known<'_> {
         {
             return Some(way);
         }
+        // `int *x_return`, as X11 says it.
+        if self.names[i].ends_with("_return") || self.names[i].ends_with("_ret") {
+            return Some(Way::Out);
+        }
         const BOTH: &[&str] = &[
             "on input",
             "on entry",
@@ -576,8 +603,8 @@ impl Known<'_> {
         can
     }
 
-    /// Whether something says that a pointer is for more than one value.
-    pub(super) fn is_many(&self, i: usize) -> bool {
+    /// Whether something says that a pointer is for more than one value. A pointer to a byte is, where bytes are meant.
+    pub(super) fn is_many(&self, i: usize, is_byte: bool) -> bool {
         let words = self.written.get(i).map_or(&[][..], |it| &it.words);
         words.iter().any(|word| {
             word.contains("reads_") || word.contains("writes_") || word.contains("_ecount")
@@ -586,10 +613,11 @@ impl Known<'_> {
             let from = at.map_or(0, |at| at.saturating_sub(5));
             let to = at.map_or(words.len(), |at| (at + 8).min(words.len()));
             words[from..to].iter().any(|word| {
+                let word = plain(word);
                 matches!(
-                    plain(word).trim_end_matches('s'),
+                    word.trim_end_matches('s'),
                     "array" | "buffer" | "element" | "vector" | "matrix" | "list"
-                )
+                ) || is_byte && word == "bytes"
             })
         })
     }

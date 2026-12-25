@@ -161,6 +161,30 @@ int notes_page_encode(notes_page *page, const short *pcm, int frame_size);
 int notes_page_keep(notes_page *page, const unsigned char *chunk_list, int num_chunks);
 int notes_page_digest(notes_page *page, unsigned char *md, unsigned int *s);
 
+/* Names that only comments have, and functions that seem to end something. */
+typedef struct notes_desk notes_desk;
+notes_desk *notes_open_desk(const char * /* title */);
+int notes_desk_vendor_release(notes_desk * /* desk */);
+void notes_close_desk(notes_desk * /* desk */);
+int notes_desk_size(notes_desk * /* desk */, int * /* width_return */, int * /* height_return */);
+int notes_desk_colors(notes_desk * /* desk */, unsigned long * /* pixels_return */, int /* npixels */);
+int notes_desk_grab(notes_desk * /* desk */, int /* owner_events */);
+
+typedef struct notes_shelf notes_shelf;
+notes_shelf *notes_shelf_new(void);
+int notes_shelf_add(notes_shelf *shelf, const char *title);
+void notes_shelf_unref(void *shelf);
+
+typedef struct notes_parcel notes_parcel;
+notes_parcel *notes_parcel_new(void);
+void notes_parcel_free_address(notes_parcel *parcel);
+void notes_parcel_unref(notes_parcel *parcel);
+void notes_parcel_free(notes_parcel **parcel);
+
+/* A function behind a macro for a variable that the program doesn't have. */
+int notes_plugin_count(void);
+#define notes_plugin_count notes_api->plugin_count
+
 /* One type with two names, each with a function that ends it. */
 typedef struct notes_mark notes_mark, notes_tag;
 notes_mark *notes_mark_new(void);

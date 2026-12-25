@@ -82,8 +82,8 @@ struct Taken {
 /// What isn't certain about a function.
 #[derive(Default)]
 struct Unsure {
-    /// Parameters that are `out`, but the header doesn't say so.
-    outs: Vec<String>,
+    /// Parameters that are `out`, but the header doesn't say so. By their place, because some have no name.
+    outs: Vec<usize>,
     doubts: Vec<Doubt>,
 }
 
@@ -97,11 +97,16 @@ impl<'h> Decide<'h> {
         if known.is_for_windows() && !self.tree.macros.iter().any(|it| it.name == "_WIN32") {
             return Err("is only there on Windows".to_owned());
         }
+        if self.hidden.contains(known.func.name) {
+            return Err("is hidden by a macro with its name".to_owned());
+        }
         let mut unsure = Unsure::default();
         let mut params = Vec::new();
         let mut i = 0;
         while i < sig.params.len() {
+            let asked = unsure.outs.len();
             let taken = self.param(known, i, &mut unsure)?;
+            unsure.outs[asked..].fill(params.len());
             let name = self.param_name(known, i, &taken.ty, taken.pass);
             params.push((name, taken.ty, taken.pass));
             i += 1 + usize::from(taken.has_count);
@@ -389,6 +394,13 @@ impl<'h> Decide<'h> {
                 "Mosaic gives the number of bytes there. If each of them is more than one, others would be read beyond the end.",
             ));
         }
+        // `g_object_unref(gpointer object)`
+        if *bare.kind == Kind::Void
+            && known.func.sig.params.len() == 1
+            && let Some(name) = self.ended_by(known.func.name)
+        {
+            return one(Type::Named(name));
+        }
         match (bare.kind, bare.is_const) {
             (Kind::Func(_), _) => match self.constant_handle(ty) {
                 // Without the constant, the library would keep a text that Mosaic takes back.
@@ -429,7 +441,7 @@ impl<'h> Decide<'h> {
             (Kind::Record(_), true) => refused(STRUCT),
             (Kind::Record(_), false) => {
                 if known.way(i) == Some(Way::Out)
-                    && !known.is_many(i)
+                    && !known.is_many(i, false)
                     && let Some(ty) = self.structure(of)
                 {
                     return Ok(Taken {
@@ -462,16 +474,22 @@ impl<'h> Decide<'h> {
                     return Err(UNKNOWN.to_owned());
                 };
                 let name = known.names[i].as_str();
+                // `unsigned long *pixels_return, int npixels`
+                let name = name.strip_suffix("_return").unwrap_or(name);
                 let is_plural = name.len() > 3
                     && name.ends_with('s')
                     && !name.ends_with("ss")
-                    && !name.ends_with("us");
+                    && !name.ends_with("us")
+                    && !name.starts_with("min_")
+                    && !name.starts_with("max_");
+                let is_byte = matches!(number, Type::Int(Int::Uint8 | Int::Int8));
                 let is_many = is_array
                     || is_followed
+                    || self.is_perhaps_counted(known, i, name)
                     || self.is_count_before(known, i)
                     || is_plural && !has_word(&words, NOT_PLURAL)
                     || has_word(&words, MANY)
-                    || known.is_many(i);
+                    || known.is_many(i, is_byte);
                 match known.way(i) {
                     _ if is_many => refused(MEMORY),
                     Some(Way::Both) => refused(BOTH),
@@ -484,17 +502,11 @@ impl<'h> Decide<'h> {
                     }
                     Some(Way::In) => refused(HOW_MANY),
                     // `unsigned char *md` is memory for a digest, unless something says that it is one number.
-                    None if matches!(number, Type::Int(Int::Uint8 | Int::Int8))
-                        && !self.is_for_one(known, i) =>
-                    {
-                        refused(MEMORY)
-                    }
+                    None if is_byte && !self.is_for_one(known, i) => refused(MEMORY),
                     _ if !self.is_exactly(of) => refused(OTHER_TYPE),
                     way => {
                         if way.is_none() && !self.is_for_one(known, i) {
-                            unsure
-                                .outs
-                                .push(self.param_name(known, i, &number, Pass::Out));
+                            unsure.outs.push(i);
                         }
                         Ok(Taken {
                             ty: number,
@@ -518,7 +530,10 @@ impl<'h> Decide<'h> {
         };
         if let Some(name) = self.handle(of) {
             let words = &known.words;
-            if known.is_many(i) || self.is_count(known, i + 1) || self.is_count_before(known, i) {
+            if known.is_many(i, false)
+                || self.is_count(known, i + 1)
+                || self.is_count_before(known, i)
+            {
                 return Err("takes several handles at once".to_owned());
             }
             if has_word(words, &["free", "destroy", "delete", "close", "unref"])
@@ -779,6 +794,21 @@ impl<'h> Decide<'h> {
             && !(i > 1 && is_pointer(&known.func.sig.params[i - 2].ty))
     }
 
+    /// Whether what follows a place for a number can be how many of them there is room for: `out, olen`, or a number without
+    /// a name behind a pointer without one. `map, nmap` too, with this name for the place.
+    fn is_perhaps_counted(&self, known: &Known<'h>, i: usize, of: &str) -> bool {
+        let Some(next) = known.func.sig.params.get(i + 1) else {
+            return false;
+        };
+        let name = known.names[i + 1].to_lowercase();
+        matches!(self.number(&next.ty), Some(Type::Int(_)))
+            && (["len", "length", "size"]
+                .iter()
+                .any(|end| name.ends_with(end))
+                || of.len() > 1 && name.strip_prefix('n').is_some_and(|name| name == of)
+                || name.is_empty() && known.names[i].is_empty() && known.way(i).is_none())
+    }
+
     /// Whether the count behind a pointer is that of its items: `key, key_len` and `data, size`, but not `pcm, frame_size`,
     /// which has as many numbers for each frame as there are channels. A wrong one would be read beyond the end.
     fn is_its_count(&self, known: &Known<'h>, i: usize, is_wide: bool) -> bool {
@@ -888,20 +918,13 @@ fn is_text(of: &Ty<'_>, words: &[String]) -> bool {
 }
 
 /// The doubt about pointers to numbers, with their names in the declaration.
-fn about_outs(names: &[String], item: &Item) -> Option<Doubt> {
+fn about_outs(places: &[usize], item: &Item) -> Option<Doubt> {
     let ItemKind::Func(func) = &item.kind else {
         return None;
     };
-    let is_it = |param: &&Param| {
-        param.pass == Pass::Out
-            && names
-                .iter()
-                .any(|name| crate::names::Params::default().name(name) == param.name)
-    };
-    let names: Vec<String> = func
-        .params
+    let names: Vec<String> = places
         .iter()
-        .filter(is_it)
+        .filter_map(|i| func.params.get(*i))
         .map(|param| format!("`{}`", param.name))
         .collect();
     let question = match names.as_slice() {

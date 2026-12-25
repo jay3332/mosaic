@@ -89,6 +89,8 @@ pub(super) struct Decide<'h> {
     made: HashSet<Key<'h>>,
     /// The functions that take or give a handle.
     touching: HashMap<Key<'h>, Vec<&'h Known<'h>>>,
+    /// Functions whose names are macros for something else, as in sqlite3ext.h.
+    hidden: HashSet<&'h str>,
     handles: BTreeMap<Key<'h>, Used<'h>>,
     /// Handles in the order of their first use.
     order: Vec<Key<'h>>,
@@ -115,6 +117,7 @@ impl<'h> Decide<'h> {
             funcs: HashMap::new(),
             made: HashSet::new(),
             touching: HashMap::new(),
+            hidden: hidden(input.tree),
             handles: BTreeMap::new(),
             order: Vec::new(),
             structs: BTreeMap::new(),
@@ -512,6 +515,21 @@ pub(super) fn parts(name: &str) -> Vec<String> {
     name.split('_')
         .filter(|part| !part.is_empty())
         .map(str::to_owned)
+        .collect()
+}
+
+/// Names of functions that are macros too: `#define sqlite3_free sqlite3_api->free` needs a variable that the program doesn't
+/// have. Another name is fine, as in `#define gzopen gzopen64`.
+fn hidden<'h>(tree: &Header<'h>) -> HashSet<&'h str> {
+    let funcs: HashSet<&str> = tree.funcs.iter().map(|func| func.name).collect();
+    let is_name = |text: &str| {
+        let text = text.trim_matches(['(', ')', ' ', '\t']);
+        !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_')
+    };
+    tree.macros
+        .iter()
+        .filter(|it| !it.is_function && funcs.contains(it.name) && !is_name(it.value))
+        .map(|it| it.name)
         .collect()
 }
 

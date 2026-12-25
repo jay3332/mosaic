@@ -82,7 +82,9 @@ right and that somebody can decide in a minute.
 - **`close:` for C, if one function has only this handle as its parameter and says in its name that it ends it** (`close`, `free`, `destroy`,
   `finalize`, …). Without it, memory is never given back. With a wrong one, it is given back twice, which is worse. `--close
   sqlite3=sqlite3_close_v2` decides if there are several: that one is made for languages that close things late. `--close sqlite3=` says that
-  there is none.
+  there is none. The name mustn't say more than the names of the handle and of the functions that make one: `XVendorRelease(display)`
+  gives a number, `snd_pcm_hw_free(pcm)` leaves the sound card open, and `av_packet_unref(packet)` only empties the packet next to
+  `av_packet_free(&packet)`. Then there is a doubt instead.
 - **A function that gives a handle with `close:` is only declared if it surely makes a new one**: its name has `open`, `create`, `new`,
   `copy`, … and it doesn't take another one of the kind, unless it copies. `sqlite3_db_handle(stmt)` gives the database that is open already.
   Mosaic would close it a second time.
