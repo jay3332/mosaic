@@ -223,6 +223,25 @@ impl Cx<'_> {
         self.runtime.act(window, act)
     }
 
+    /// Looks at the window of a test with everything where it is without motion.
+    pub(crate) fn look_at_rest<R>(
+        &mut self,
+        window: u32,
+        look: impl FnOnce(&Scene) -> R,
+    ) -> Result<R, Trap> {
+        self.runtime.look_at_rest(window, look)
+    }
+
+    /// Lets time pass in the window of a test, in ms.
+    pub fn pass(&mut self, window: u32, by: f64) -> Result<(), Trap> {
+        self.runtime.pass_in(window, by)
+    }
+
+    /// Lets time pass in the window of a test until nothing moves but what repeats forever.
+    pub fn settle(&mut self, window: u32) -> Result<(), Trap> {
+        self.runtime.settle_window(window)
+    }
+
     /// Changes the size of the window of a test, and lets the program run until it is idle.
     pub fn resize(&mut self, window: u32, size: Size) -> Result<(), Trap> {
         self.runtime.resize_test(window, size)
