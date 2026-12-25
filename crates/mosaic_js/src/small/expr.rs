@@ -132,7 +132,8 @@ fn place(e: &Expr) -> Option<usize> {
 /// Whether nobody notices when this isn't calculated.
 fn only_reads(e: &Expr) -> bool {
     match e {
-        Expr::Num(_) | Expr::Str(_) | Expr::Bool(_) | Expr::Undefined | Expr::Var(_) => true,
+        Expr::Num(_) | Expr::Str(_) | Expr::Bool(_) => true,
+        Expr::Null | Expr::Undefined | Expr::Var(_) => true,
         Expr::Member(of, ..) => only_reads(of),
         Expr::Array(parts) => parts.iter().all(only_reads),
         Expr::Object(props) => {

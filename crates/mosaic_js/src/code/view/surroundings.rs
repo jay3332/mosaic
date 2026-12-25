@@ -222,13 +222,13 @@ impl<'p> Gen<'p> {
         }
         if size.is_window {
             // The first one is often that of the window, which is known.
-            let is_new = sides.iter().fold(
-                js::Expr::from(size.known).negated(),
-                |test, (own, new)| {
-                    let differs = js::Expr::binary(Binary::Ne, (*own).into(), (*new).into());
-                    js::Expr::binary(Binary::Or, test, differs)
-                },
-            );
+            let is_new =
+                sides
+                    .iter()
+                    .fold(js::Expr::from(size.known).negated(), |test, (own, new)| {
+                        let differs = js::Expr::binary(Binary::Ne, (*own).into(), (*new).into());
+                        js::Expr::binary(Binary::Or, test, differs)
+                    });
             body = vec![Stmt::new(Js::If(is_new, body, Vec::new()))];
         }
         let params = if size.height.is_some() {
