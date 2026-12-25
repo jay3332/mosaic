@@ -17,6 +17,7 @@ fn help_and_version() {
         "add",
         "remove",
         "update",
+        "bind",
         "outline",
         "docs",
         "icons",
