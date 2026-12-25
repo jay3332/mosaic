@@ -60,7 +60,8 @@ fn smaller(text: &str, for_reading: bool) -> String {
         let is_about_icon = lines
             .peek()
             .is_some_and(|next| self::drawing(next).is_some());
-        let is_kept = for_reading && start.starts_with("///") && !is_about_icon;
+        let is_docs = start.starts_with("///") || start.starts_with("//!");
+        let is_kept = for_reading && is_docs && !is_about_icon;
         match drawing {
             _ if start.starts_with("//") && !is_kept => {}
             Some(drawing) if for_reading => {
@@ -68,6 +69,9 @@ fn smaller(text: &str, for_reading: bool) -> String {
                 out.push_str(&line[drawing.end..]);
             }
             _ => out.push_str(line),
+        }
+        if is_kept && out == line && text.lines().any(|line| self::drawing(line).is_some()) {
+            out.push_str(" Here they are without their drawings.");
         }
         out.push('\n');
     }
