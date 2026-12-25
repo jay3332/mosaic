@@ -17,6 +17,7 @@ use mosaic_text::FontDb;
 use mosaic_tools::report::count;
 use mosaic_tools::run::system::{Desk, Wish};
 use mosaic_tools::run::watchdog::Watchdog;
+use mosaic_tools::stage::OwnFonts;
 
 use crate::source::{self, Loaded};
 use crate::trouble::Trouble;
@@ -58,6 +59,8 @@ pub struct Preview {
     resize: Option<Input>,
     /// The next frame has nothing in common with the last one.
     is_new: bool,
+    /// The fonts of the package.
+    fonts: OwnFonts,
     /// Why the program has stopped, until somebody has asked, and whether it was told.
     stop: Option<Trouble>,
     is_told: bool,
@@ -79,6 +82,7 @@ pub struct Preview {
 impl Preview {
     /// Starts a program at the time `now`.
     pub fn start(loaded: Loaded, around: Around, now: f64) -> Result<Self, Wrong> {
+        let fonts = OwnFonts::among(&loaded.assets);
         let desk = Desk::new(loaded.assets);
         let system = around
             .place
@@ -99,7 +103,7 @@ impl Preview {
         let sources = loaded.sources.clone();
         let options = Options {
             places: Some(Rc::new(move |span| sources.locate(span))),
-            fonts: around.fonts.clone(),
+            fonts: fonts.clone().with(around.fonts.clone()),
             cancel: around
                 .dog
                 .as_ref()
@@ -114,6 +118,7 @@ impl Preview {
         let mut preview = Self {
             session,
             desk,
+            fonts,
             sources: loaded.sources,
             missing: loaded.missing,
             around,
@@ -172,7 +177,15 @@ impl Preview {
             // The changed program is laid out for this size from the start.
             self.session.resize(*size);
         }
+        let fonts = OwnFonts::among(&loaded.assets);
         self.desk.go_on(loaded.assets);
+        if fonts != self.fonts {
+            self.fonts = fonts;
+            let usual = (self.around.fonts)();
+            if usual.as_cells().is_none() {
+                self.set_fonts(usual);
+            }
+        }
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
         if let (Some(loaded), Some(_)) = (again, self.session.stopped()) {
             return self.start_anew(loaded, now);
@@ -455,7 +468,8 @@ impl Preview {
     }
 
     /// The terminal measures letters in another way than before.
-    pub fn set_fonts(&mut self, fonts: FontDb) {
+    pub fn set_fonts(&mut self, mut fonts: FontDb) {
+        self.fonts.add_to(&mut fonts);
         let scene = self.session.scene();
         *scene.fonts() = fonts;
         scene.fonts_changed();

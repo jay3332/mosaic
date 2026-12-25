@@ -65,6 +65,7 @@
 //! - `mosaic approve` needs what [`crate::test`] finds. Tests make a program of their own, because they need no subject.
 //! - A test called `sample` is to give values for properties, in place of those made from types.
 
+mod fonts;
 mod notes;
 mod offstage;
 mod render;
@@ -83,6 +84,7 @@ use mosaic_interp::tools::{Action, Restored, Session, sample};
 use mosaic_interp::{Code, Options};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
+pub use fonts::OwnFonts;
 pub use notes::{Notes, Stop};
 pub use offstage::Offstage;
 pub use render::{File, Film, Picture, Place, Rendered, SIDE, Shot, Shots};
@@ -376,9 +378,11 @@ impl Stage {
 fn start(play: &Play) -> Result<Session, Failure> {
     let mut platform = Box::new(Offstage::new(&play.around));
     platform.assets = play.places.clone();
+    let usual = Options::default();
     let options = Options {
         step_limit: Some(STEPS),
-        ..Options::default()
+        fonts: OwnFonts::among(&play.places).with(usual.fonts.clone()),
+        ..usual
     };
     let session = Session::start(play.program.clone(), platform, play.setup.clone(), options);
     session.map_err(|wrong| Failure::usage(wrong.to_string()))

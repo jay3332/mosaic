@@ -434,6 +434,30 @@ fn all_files_of_a_program_are_watched() {
     assert!(screen.has("mistake"));
 }
 
+/// Nothing in the code changes, only what its words look like.
+#[test]
+fn a_font_is_there_as_soon_as_its_file_is() {
+    let main = "export component App {\n  Text(\"Wide\", font: Font(family: \"Source Sans 3\", size: 40px, line: 48px))\n}\n";
+    let folder = Folder::new("fonts", main);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    let before = screen.pixels.clone();
+    let own = folder.0.join("fonts/any name.ttf");
+    fs::create_dir_all(own.parent().unwrap()).unwrap();
+    let font = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../spec/assets/fonts/SourceSans3-Black.ttf"
+    );
+    fs::copy(font, &own).unwrap();
+    screen.read();
+    assert!(
+        before != screen.pixels,
+        "the font of the package isn't used"
+    );
+    fs::remove_file(own).unwrap();
+    screen.read();
+    assert!(before == screen.pixels, "a font stays without its file");
+}
+
 #[test]
 fn a_picture_that_was_missing_corrects_the_program() {
     let main = "export component App {\n  Column {\n    Text(\"Covers\")\n    Image(asset(\"covers/one.png\"), label: \"One\")\n  }\n}\n";

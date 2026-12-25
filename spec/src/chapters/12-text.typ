@@ -27,7 +27,7 @@ With `.exact`, the fonts that come with the program are the only ones used, and 
 
 A `Font` describes how text looks. Its numbers are limited before they are used: `size` to 0px–10000px, `line` to 0px–100000px, `tracking` to 10000px on either side, and `weight` to 1–1000.
 
-*Finding a font.* `family` is the name of one of the fonts that come with the program, or of one that is installed, or one of these four: `system`, `system_mono`, `system_serif` and `system_rounded`. They stand for the platform's own fonts, and with `.exact` for fonts that come with the implementation.
+*Finding a font.* The fonts that come with a program are those in the folder `fonts` beside `mosaic.toml`, of its package and of all that it depends on. `family` is the name of one of them, or of one that is installed, or one of these four: `system`, `system_mono`, `system_serif` and `system_rounded`. They stand for the platform's own fonts, and with `.exact` for fonts that come with the implementation.
 Names are compared without regard to case.
 
 + A font that comes with the program is used before one that is installed.

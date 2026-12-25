@@ -59,6 +59,19 @@ impl Sum {
     }
 }
 
+/// The same with the fonts and other files that a program takes along.
+pub fn with_files(mut parts: Vec<Part>, files: &[mosaic_bundle::File]) -> Vec<Part> {
+    let mut sum = Sum::default();
+    for file in files {
+        let is_font = file.name.starts_with("fonts/") || file.name.contains("/fonts/");
+        let size = std::fs::metadata(&file.path).map_or(0, |info| info.len());
+        sum.add(if is_font { "Fonts" } else { "Files" }, &file.name, size);
+    }
+    parts.extend(sum.parts());
+    parts.sort_by_key(|part| std::cmp::Reverse(part.size));
+    parts
+}
+
 /// One entry in the list of a linker.
 #[derive(Debug, PartialEq, Eq)]
 struct Piece<'a> {
