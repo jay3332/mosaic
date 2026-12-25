@@ -114,7 +114,7 @@ pub fn lines(messages: &[Json]) -> String {
 
 /// The answer to a request.
 #[track_caller]
-pub fn answer<'a>(answers: &'a [Json], id: impl Into<Json>) -> &'a Json {
+pub fn answer(answers: &[Json], id: impl Into<Json>) -> &Json {
     let id = id.into();
     let mut found = answers
         .iter()
