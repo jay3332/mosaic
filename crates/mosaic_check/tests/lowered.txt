@@ -624,3 +624,62 @@ component main.Page {
     }
   }
 }
+
+## a gesture
+gesture Hold(first: int = 1) { event done(n: int); state n = 0
+  func more() { n += first; claim() }
+  when idle { on pointer_down { more(); go held }; on key(k) { if k.named == .enter { go held }; return k.named == .escape } }
+  when held { on pointer_up { done(n); go idle } } }
+component Pad { Text("Pad") }
+component Page { state n = 0; Column(label: "$n", use Hold(on done(m) => n = m), use Hold(first: n, on done => {})) {
+  Pad(use Hold(on done => n = 0)) } }
+=>
+component main.Page {
+  state @n: int = 0
+  block 0() {
+    Column root {
+      label = concat(text(@n)) deps {@n}
+      use main.Hold {
+        on done => Page.on_done
+      }
+      use main.Hold {
+        @first: @n deps {@n}
+        on done => Page.on_done
+      }
+      main.Pad {
+        use main.Hold {
+          on done => Page.on_done
+        }
+      }
+    }
+  }
+}
+
+## the inside of a gesture
+gesture Page(first: int = 1, second: int = first + 1) {
+  event done(n: int)
+  state n = first
+  computed twice = n * second
+  func more() { n += second; claim() }
+  when idle { on pointer_down(p) => if p.position.x > 3px { more(); go held }
+    on key(k) { if k.named == .enter { go held }; return k.named == .escape } }
+  when held { on pointer_up { done(twice); go idle }; on hover => go idle } }
+=>
+component main.Page gesture {
+  state @phase: int = 0
+  property @first: int = 1
+  property @second: int = @first + 1 deps {@first}
+  state @n: int = @first deps {@first}
+  computed @twice: int = @n * @second deps {@second, @n}
+  event done(n: int)
+  func more = Page.more
+  phase 0 {
+    on pointer_down => Page.on_pointer_down
+    on key => Page.on_key
+  }
+  phase 1 {
+    on pointer_up => Page.on_pointer_up
+    on hover => Page.on_hover
+  }
+  block 0() {}
+}

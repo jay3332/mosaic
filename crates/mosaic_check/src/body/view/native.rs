@@ -21,25 +21,17 @@ use crate::members::Env;
 
 impl Checker<'_> {
     /// What every view takes.
-    pub(super) fn every_view(&self) -> Rc<ViewSig> {
+    pub(crate) fn every_view(&self) -> Rc<ViewSig> {
         let found = self.lang.every_view.and_then(|id| self.view_sig(id));
-        found.unwrap_or_else(|| {
-            Rc::new(ViewSig {
-                sig: Rc::new(Sig {
-                    name: Symbol::new("View"),
-                    generics: Vec::new(),
-                    params: Vec::new(),
-                    this: None,
-                    ret: TypeTable::VIEW,
-                    is_async: false,
-                }),
-                prop_defs: Vec::new(),
-                cells: Vec::new(),
-                events: Vec::new(),
-                def: DefinitionId(0),
-                target: ViewTarget::Every,
-            })
-        })
+        found.unwrap_or_else(nothing)
+    }
+
+    /// What something takes besides what it declares: for a gesture, that is nothing.
+    pub(super) fn every_of(&self, sig: &ViewSig) -> Rc<ViewSig> {
+        match sig.target {
+            ViewTarget::Gesture(_) => nothing(),
+            _ => self.every_view(),
+        }
     }
 
     /// The default of a property of a built-in view, which has no component to ask.
@@ -121,6 +113,25 @@ impl Checker<'_> {
         }
         filler.expr(&mut code.expr);
     }
+}
+
+/// A signature without anything.
+fn nothing() -> Rc<ViewSig> {
+    Rc::new(ViewSig {
+        sig: Rc::new(Sig {
+            name: Symbol::new("View"),
+            generics: Vec::new(),
+            params: Vec::new(),
+            this: None,
+            ret: TypeTable::VIEW,
+            is_async: false,
+        }),
+        prop_defs: Vec::new(),
+        cells: Vec::new(),
+        events: Vec::new(),
+        def: DefinitionId(0),
+        target: ViewTarget::Every,
+    })
 }
 
 struct Filler<'f, 'a> {

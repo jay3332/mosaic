@@ -15,6 +15,7 @@ mod block;
 mod call;
 mod dead;
 mod fit;
+mod gesture;
 mod handler;
 mod literal;
 mod native;

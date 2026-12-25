@@ -124,8 +124,18 @@ impl<'a> Library<'a> {
             }
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
-            for mut found in declarations(project.sources(), file, module) {
+            let all = declarations(project.sources(), file, module);
+            // What is added to a type that nobody else sees.
+            let hidden: Vec<_> = all
+                .iter()
+                .filter(|found| !found.exported && !is_open && found.kind != Kind::Extend)
+                .map(|found| found.name.clone())
+                .collect();
+            for mut found in all {
                 if !found.exported && !is_open || found.kind == Kind::App {
+                    continue;
+                }
+                if found.kind == Kind::Extend && hidden.contains(&found.name) {
                     continue;
                 }
                 if package.is_none() {

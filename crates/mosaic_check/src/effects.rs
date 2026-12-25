@@ -11,6 +11,7 @@ use mosaic_ir::{FuncId, TokenId};
 use crate::checker::Checker;
 use crate::comps::Sort;
 use crate::decl::{Needed, Owner, Source};
+use crate::painters::WHY_PURE;
 
 /// Something that code does besides giving its value, or that constants can't do.
 #[derive(Clone, Copy, Debug)]
@@ -24,8 +25,10 @@ pub(crate) struct Effect {
 pub(crate) enum EffectKind {
     /// Gives a state a new value.
     Write(Symbol),
-    /// Tells the parent, or does something with a gesture.
+    /// Tells the parent.
     Emit(Symbol),
+    /// `claim()`
+    Claim,
     /// Calls a function. What that means is known when all code has been checked.
     Call(FuncId),
     /// Calls a function value whose type allows effects.
@@ -53,7 +56,7 @@ impl EffectKind {
     fn is_certain(self) -> bool {
         matches!(
             self,
-            Self::Write(_) | Self::Emit(_) | Self::Action | Self::Wait | Self::Start
+            Self::Write(_) | Self::Emit(_) | Self::Claim | Self::Action | Self::Wait | Self::Start
         )
     }
 
@@ -231,14 +234,15 @@ impl<'a> Checker<'a> {
     /// Whether a function is one that must have no effects because it doesn't say that it has some.
     pub fn must_be_pure(&self, id: FuncId) -> bool {
         let info = &self.funcs[id];
-        matches!(
-            info.owner,
+        match info.owner {
             Owner::Module
-                | Owner::Extend(_)
-                | Owner::Trait(_)
-                | Owner::Condition(_)
-                | Owner::Theme(_)
-        ) && info.needs.is_none()
+            | Owner::Extend(_)
+            | Owner::Trait(_)
+            | Owner::Condition(_)
+            | Owner::Theme(_) => info.needs.is_none(),
+            Owner::Component(_) => self.is_in_drawing(id) && !self.promises_effects(id),
+            _ => false,
+        }
     }
 
     fn hidden_effects(&mut self, does: &[Does]) {
@@ -247,10 +251,17 @@ impl<'a> Checker<'a> {
                 continue;
             }
             let is_lambda = self.funcs[passed.func].owner == Owner::Made;
+            let text = self.text(passed.span);
+            // An event is a function of its own, too.
+            let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
             let mut diagnostic = Diagnostic::error(
                 "effect.hidden",
                 passed.span,
-                if is_lambda {
+                if is_lambda && is_name {
+                    format!(
+                        "`{text}` has effects, and the type that is expected here is for functions without"
+                    )
+                } else if is_lambda {
                     "this lambda has effects, and the type that is expected here is for functions without".to_string()
                 } else {
                     format!(
@@ -267,6 +278,7 @@ impl<'a> Checker<'a> {
                         self.func_name(to)
                     ));
                 }
+                None if self.has_canvas(passed.func) => diagnostic = diagnostic.note(WHY_PURE),
                 None => {
                     diagnostic = diagnostic
                         .note("only the types `(…) -> void` and `async (…) -> T` allow effects");
@@ -366,6 +378,11 @@ impl<'a> Checker<'a> {
                 diagnostic = diagnostic
                     .note("`keep if` compares what was measured, `self.speedup`, with constants");
             }
+            (Owner::Component(comp), _) => {
+                diagnostic = diagnostic.note(self.why_pure_drawing(comp));
+            }
+            // With `needs`, nothing that paints could call it.
+            _ if self.has_canvas(id) => diagnostic = diagnostic.note(WHY_PURE),
             _ => {
                 let name = self.func_name(id);
                 diagnostic = diagnostic.note(format!(
@@ -608,6 +625,7 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Write(_) => "changes a state",
         EffectKind::Emit(_) => "sends an event",
+        EffectKind::Claim => "claims a press",
         EffectKind::Action => "calls a function value that can have effects",
         EffectKind::Wait => "waits",
         EffectKind::Start => "starts a task",

@@ -46,7 +46,7 @@ impl<'a> Body<'_, 'a> {
             ViewTarget::Node(_) | ViewTarget::Every => {
                 self.node_values(&mut call, &mut ranked, &mut children, &mut bounds);
             }
-            ViewTarget::Comp(_) | ViewTarget::Canvas(..) => {
+            ViewTarget::Comp(_) | ViewTarget::Canvas(..) | ViewTarget::Gesture(_) => {
                 arguments.own = self.own_values(&mut call, &mut bounds);
             }
         }
@@ -59,6 +59,7 @@ impl<'a> Body<'_, 'a> {
             let code = self.styled(value.name, raw, value.value, ty);
             self.attrs(value.name, code, &mut ranked);
         }
+        let gestures = self.gestures(&mut call);
         let mut styling = Styling::default();
         let has_templates = !call.templates.is_empty()
             || call.rules.iter().any(|(_, styles)| has_use(styles))
@@ -95,7 +96,8 @@ impl<'a> Body<'_, 'a> {
             .into_iter()
             .partition(|h: &Handler| matches!(h.event, HandlerEvent::Comp(_)));
         if let ViewTarget::Node(kind) = call.sig.target {
-            let node = self.node(kind, styling, outer_handlers, children, given.span);
+            let mut node = self.node(kind, styling, outer_handlers, children, given.span);
+            node.gestures = gestures;
             out.push(View::Node(Box::new(node)));
             return;
         }
@@ -117,6 +119,7 @@ impl<'a> Body<'_, 'a> {
         if let ViewTarget::Canvas(_, kind) = call.sig.target {
             let mut node = self.node(kind, styling, outer_handlers, children, given.span);
             node.comp = Some(Box::new(usage));
+            node.gestures = gestures;
             out.push(View::Node(Box::new(node)));
             return;
         }
@@ -137,6 +140,7 @@ impl<'a> Body<'_, 'a> {
         usage.outer = styling.sheet.attrs;
         usage.outer_rules = styling.sheet.rules;
         usage.outer_handlers = outer_handlers;
+        usage.outer_gestures = gestures;
         out.push(View::Comp(Box::new(usage)));
     }
 
@@ -201,7 +205,11 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The own arguments of a component, which together say what its type parameters are.
-    fn own_values(&mut self, call: &mut Use<'a>, bounds: &mut Vec<Bound<'a>>) -> Vec<Own> {
+    pub(super) fn own_values(
+        &mut self,
+        call: &mut Use<'a>,
+        bounds: &mut Vec<Bound<'a>>,
+    ) -> Vec<Own> {
         let callee = Callee {
             sig: call.sig.sig.clone(),
             known: Vec::new(),
@@ -361,7 +369,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The values of all properties that have one here.
-    fn props(
+    pub(super) fn props(
         &mut self,
         call: &Use<'a>,
         own: &[Own],
@@ -536,7 +544,7 @@ impl<'a> Body<'_, 'a> {
 
     // Events
 
-    fn handlers(&mut self, call: &Use<'a>, bounds: &[Bound<'a>]) -> Vec<Handler> {
+    pub(super) fn handlers(&mut self, call: &Use<'a>, bounds: &[Bound<'a>]) -> Vec<Handler> {
         let mut out = Vec::new();
         for bound in bounds {
             let handled = call.handlers.iter().find(|h| h.event == bound.event);
@@ -560,7 +568,10 @@ impl<'a> Body<'_, 'a> {
         ast: Option<&'a ast::Handler>,
     ) -> Option<Handler> {
         let of = call.event(event).clone();
-        let is_node = !matches!(call.sig.target, ViewTarget::Comp(_));
+        let is_node = !matches!(
+            call.sig.target,
+            ViewTarget::Comp(_) | ViewTarget::Gesture(_)
+        );
         let scene = || EventId::from_name(of.sig.name.as_str()).map(HandlerEvent::Scene);
         let to = match event {
             EventOf::Own(i) if !matches!(call.sig.target, ViewTarget::Node(_)) => {
@@ -585,7 +596,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Reports events that somebody has to handle.
-    fn unhandled(&mut self, call: &Use<'a>, handlers: &[Handler]) {
+    pub(super) fn unhandled(&mut self, call: &Use<'a>, handlers: &[Handler]) {
         let is_node = matches!(call.sig.target, ViewTarget::Node(_));
         for (i, event) in call.sig.events.iter().enumerate() {
             let name = event.sig.name;

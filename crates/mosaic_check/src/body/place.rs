@@ -11,7 +11,7 @@ use mosaic_syntax::ast::{self, PatternKind};
 use super::members::Object;
 use super::names::Root;
 use super::{Body, ItemOf, VarId, VarKind};
-use crate::comps::{Change, InstanceKind};
+use crate::comps::{Change, InstanceKind, Sort};
 use crate::effects::EffectKind;
 use crate::kept::PendingStale;
 
@@ -493,15 +493,21 @@ impl<'a> Body<'_, 'a> {
             Some((_, Change::Assigned)) => return true,
             Some((_, Change::Property)) => {
                 let shown = self.show(ty);
+                let note = match self.c.comps[comp].sort {
+                    Sort::Primitive => {
+                        format!("let a variable begin with it, as in `var next = {name}`")
+                    }
+                    _ => format!(
+                        "tell the parent with an event, such as `event change({name}: {shown})`, or keep a value of your own in a `state`"
+                    ),
+                };
                 self.report(
                     Diagnostic::error(
                         "component.assign_property",
                         whole,
                         format!("`{name}` is a property, which only the parent changes"),
                     )
-                    .note(format!(
-                        "tell the parent with an event, such as `event change({name}: {shown})`, or keep a value of your own in a `state`"
-                    )),
+                    .note(note),
                 );
                 return false;
             }

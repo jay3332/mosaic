@@ -387,6 +387,7 @@ Names and defaults of parameters aren't part of the type. A function value is ca
 Function types are equal only if all their parts are. There is no conversion from `(A) -> R` to `(B) -> S`, whatever converts between the parts; `x => f(x)` does it.
 
 A function type with the result `void`, and every `async` one, is a type of #term("action")[actions]: calling a value of it may have effects. Calling a value of any other function type has none (#sec("statements-purity")).
+A type that isn't `async` and has a parameter of the type `Canvas` isn't a type of actions, also with the result `void`: such a function paints, and does nothing else.
 
 == Structs <types-structs>
 

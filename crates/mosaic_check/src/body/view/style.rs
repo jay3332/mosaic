@@ -265,6 +265,9 @@ impl<'a> Body<'_, 'a> {
         self.open_rules();
         for style in styles {
             match &style.kind {
+                StyleKind::Use(template) if self.is_gesture(&template.name) => {
+                    self.gesture_in_rule(&template.name);
+                }
                 StyleKind::Use(template) => {
                     let template = self.template(of, template, is_live);
                     all.over(template, &self.c.program.types);

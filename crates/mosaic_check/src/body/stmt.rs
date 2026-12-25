@@ -189,8 +189,8 @@ impl<'a> Body<'_, 'a> {
                 self.expect(e, span, out);
                 false
             }
-            ast::StmtKind::Go(_) => {
-                self.later(span);
+            ast::StmtKind::Go(to) => {
+                self.go(*to, span, out);
                 true
             }
         }

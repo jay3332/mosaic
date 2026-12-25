@@ -163,8 +163,8 @@ impl<'a> Checker<'a> {
                 *bad = Some(ty);
                 return;
             }
-            Ty::Func { is_async, ret, .. } => {
-                if is_async || ret == TypeTable::VOID {
+            Ty::Func { .. } => {
+                if self.is_action(ty) {
                     *bad = Some(ty);
                 }
                 return;

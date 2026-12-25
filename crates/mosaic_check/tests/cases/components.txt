@@ -579,6 +579,7 @@ component A {
 >>   fix (certain): call `place` so: 13:8 `place` -> `arrange`
 >> layout.function 16:8 `arrange`: `Rows` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
 >> layout.function 19:8 `arrange`: `Turned` needs `func arrange(children: Children, limits: Limits) -> Size`, and this one is different
+>>   fix (certain): put them in this order: 19:16 `limits: Limits` -> `children: Children`, 19:32 `children: Children` -> `limits: Limits`
 
 ## functions of layouts and drawings that nothing uses
 draw Dot(level: float) {
