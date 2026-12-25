@@ -355,6 +355,7 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
             ("dark", "bool"),
             ("direction", "TextDirection"),
             ("reduced_motion", "bool"),
+            ("can_hover", "bool"),
         ],
         Fixed::Measure => &[
             ("contrast", ""),
@@ -457,6 +458,11 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const ROUTE: &Word = &word("route", "route \"/$0\" => ", "A page at an address");
     const WINDOW: &Word = &word("window", "window $0 {\n}", "A window with a view");
     const TARGETS: &Word = &word("targets", "targets { $0 }", "What is built");
+    const ON_STOP: &Word = &word(
+        "on stop",
+        "on stop(problem) {\n  $0\n}",
+        "What is still saved when the program has stopped",
+    );
     const PROVIDE: &Word = &word("provide", "provide $0", "Which service is used");
     const REFERENCE: &Word = &word("reference", "reference $0", "The simple version");
     const IMPL: &Word = &word("impl", "impl $0", "A fast version");
@@ -511,7 +517,7 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         }
         Place::Member(Inside::Template) => vec![SET, WHEN, USE],
         Place::Member(Inside::Theme) => vec![USE, FUNC],
-        Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE],
+        Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE, ON_STOP],
         Place::Member(Inside::Gesture) => GESTURE.iter().collect(),
         Place::Member(Inside::Phase) => vec![ON],
         Place::Member(Inside::Platform) => PLATFORM.iter().collect(),

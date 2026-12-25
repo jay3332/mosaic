@@ -158,7 +158,7 @@ extern "C" fn program(i: usize) -> usize {
             return Err(error);
         }
         // Only one of the functions stops.
-        let expected = matches!(name, "magenta" | "faded");
+        let expected = matches!(name, "magenta" | "faded" | "faint");
         if stops.iter().any(|(key, _)| *key != 2) || stops.is_empty() == expected {
             return Ok(format!("wrong {name}: stops {stops:?}"));
         }
