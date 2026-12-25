@@ -712,6 +712,7 @@ component Page {
 >>   2:9 `back`: declared here
 >>   fix (likely): make it optional: `back?`: 2:13 `` -> `?`
 >> type.mismatch 7:8 `open`: a condition is a `bool`, and this is a `() -> void`
+>>   fix (likely): ask whether somebody handles it: 7:12 `` -> ` != none`
 >> type.not_equatable 8:8 `open != back`: two values of type `() -> void` can't be compared with `!=`
 
 ## events that are given like properties

@@ -42,6 +42,17 @@ impl<'a> Body<'_, 'a> {
         Some(wrong)
     }
 
+    /// Whether this names an optional event of the component around the code.
+    pub(super) fn is_optional_event(&mut self, value: &ast::Expr) -> bool {
+        let Some((event, _)) = self.event_named(value) else {
+            return false;
+        };
+        let (InstanceKind::Event(number, _), Some(comp)) = (event.kind, self.comp()) else {
+            return false;
+        };
+        self.c.program.comps[comp].events[number as usize].optional
+    }
+
     /// `back`, `self.back` or `(back)`, if it is an event.
     fn event_named(&mut self, value: &ast::Expr) -> Option<(InstanceName, Span)> {
         let (found, span) = match &value.kind {
