@@ -83,6 +83,24 @@ fn features(
     all.join(",")
 }
 
+#[test]
+fn installed_libraries_have_what_programs_need() {
+    let script = include_str!("../../../../tools/libraries.py");
+    for (name, system, front) in [
+        ("WINDOW", System::MacOs, Front::Window),
+        ("WINDOW", System::Windows { gnu: false }, Front::Window),
+        ("WINDOW_LINUX", System::Linux { musl: false }, Front::Window),
+        ("TERMINAL", System::MacOs, Front::Terminal),
+        ("TERMINAL", System::Linux { musl: false }, Front::Terminal),
+    ] {
+        let line = format!(
+            "\n{name} = \"{}\"\n",
+            features(system, &[front], false, false)
+        );
+        assert!(script.contains(&line), "tools/libraries.py has no{line}");
+    }
+}
+
 /// What the linker needs besides the library.
 pub(super) fn needs(system: System, has_card: bool) -> impl Iterator<Item = &'static str> {
     let is_apple = matches!(system, System::MacOs | System::Ios { .. });

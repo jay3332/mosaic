@@ -99,7 +99,7 @@ pub fn build(
             renderer: renderer(workspace),
             ..how
         };
-        let ready = ready_library(*goal);
+        let ready = ready_library(*goal, front);
         let wanted = list.iter().filter(|_| programs.is_empty());
         let link: Vec<String> = wanted
             .filter_map(|list| wish_for_list(*goal, list))
@@ -327,9 +327,12 @@ pub fn runtime<'a>(ready: Option<&'a Path>, source: &'a Path) -> Result<Library<
         Some(library) => Ok(Library::File(library)),
         None if script.is_file() => Ok(Library::Source(source)),
         None => Err(Failure::tool(
-            "the library with windows, text and pictures isn't there, which every program needs",
+            "what native programs of this kind are linked with isn't installed",
         )
-        .hint("Name its file in `MOSAIC_LIBRARY`, or install Mosaic again.")),
+        .hint(format!(
+            "An installed `mosaic` has it for programs of its own system. For other systems, phones and `--lib`, Rust builds it from the source: \
+             `{FROM_SOURCE}`."
+        ))),
     }
 }
 
@@ -345,15 +348,32 @@ pub fn take_along(files: &[mosaic_bundle::File], folder: &mut Folder) -> Result<
     Ok(())
 }
 
-/// A finished library, for computers without the source of Mosaic.
-fn ready_library(host: Target) -> Option<PathBuf> {
+/// Installs a command that can build for every system.
+pub const FROM_SOURCE: &str = "cargo install --git https://github.com/jay3332/mosaic mosaic_cli";
+
+/// Whether the source is still where this command was built.
+pub fn has_source() -> bool {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/mosaic_rt/tools/build.py")
+        .is_file()
+}
+
+/// A finished library, for computers without the source of Mosaic. `tools/libraries.py` makes them.
+fn ready_library(target: Target, front: Front) -> Option<PathBuf> {
     if let Some(named) = env::var_os("MOSAIC_LIBRARY").filter(|name| !name.is_empty()) {
         return Some(named.into());
     }
     let program = env::current_exe().ok()?;
-    let below = format!("../lib/mosaic/{}/libmosaic_rt.a", host.rust_name());
-    let library = program.parent()?.join(below);
-    library.is_file().then_some(library)
+    let name = match front {
+        Front::Terminal => "libmosaic_rt_terminal.a",
+        _ => "libmosaic_rt.a",
+    };
+    // The second one is for Windows, where a program has a folder of its own.
+    let mut places = ["../lib/mosaic", "lib/mosaic"].into_iter().map(|below| {
+        let folder = program.parent()?.join(below).join(target.rust_name());
+        Some(folder.join(name)).filter(|library| library.is_file())
+    });
+    places.find_map(|library| library)
 }
 
 pub fn notices(host: Target, in_terminal: bool) -> String {
