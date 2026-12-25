@@ -1,0 +1,17 @@
+app Show {
+  title: "Fonts"
+  window: Main()
+}
+
+func face(family: string, bold: bool = false, italic: bool = false) -> Font = raw Font(family: family, size: 26px, line: 36px, weight: if bold { 700 } else { 400 }, italic: italic)
+
+component Main {
+  Column(padding: space.lg, gap: space.sm) {
+    Text("Familjen: Hamburgefonts Ä é 123", font: face("Familjen Grotesk"))
+    Text("Familjen: Hamburgefonts Ä é 123", font: face("Familjen Grotesk", bold: true))
+    Text("Reddit Mono: if a != b { 0 }", font: face("Reddit Mono"))
+    Text("STIX Two Math: ∀x ∈ ℝ, ∑ √2", font: face("STIX Two Math"))
+    Text("JetBrains Mono -> != >= fi", font: face("JetBrains Mono"))
+    Text("JetBrains Mono -> != >= fi", font: face("JetBrains Mono", italic: true))
+  }
+}
