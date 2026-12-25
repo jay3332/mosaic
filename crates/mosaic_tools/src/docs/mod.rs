@@ -147,8 +147,10 @@ impl<'a> Library<'a> {
                     {
                         found.docs = docs.trim_end().to_owned();
                     }
-                    if path == "std/core/json.mos" && found.kind == Kind::Func {
-                        let name = format!("json.{}", found.name);
+                    if let Some(before) = prefix(path)
+                        && found.kind == Kind::Func
+                    {
+                        let name = format!("{before}.{}", found.name);
                         found.head = found.head.replacen(&found.name, &name, 1);
                         found.name = name;
                     }
@@ -441,6 +443,15 @@ impl<'a> Library<'a> {
             });
         }
         Ok(Docs::found(self, question, named, found))
+    }
+}
+
+/// What the name of a function begins with if it is only found through something else.
+fn prefix(path: &str) -> Option<&'static str> {
+    match path {
+        "std/core/json.mos" => Some("json"),
+        "std/core/asset.mos" => Some("asset"),
+        _ => None,
     }
 }
 

@@ -99,3 +99,20 @@ fn golden() {
         wrong.join("\n")
     );
 }
+
+/// All icons together have over half a megabyte of drawings, which only a program gets that names their list.
+#[test]
+fn icons_that_a_program_has() {
+    let library = include_str!("../../../std/icons/lucide.mos");
+    let paths = library.split("path: \"").skip(1);
+    let paths: Vec<&str> = paths.filter_map(|rest| rest.split('"').next()).collect();
+    assert!(paths.len() > 2000, "only {}", paths.len());
+    let drawn = |source: &str| {
+        let script = compile("icons.mos", source, false);
+        paths.iter().filter(|path| script.contains(**path)).count()
+    };
+    assert_eq!(drawn("func main() -> IconData = .a_arrow_down"), 1);
+    let picker = "import std.icons.all.{icons}
+func main(wanted: string) -> List<IconData> = icons.filter(icon => icon.name.contains(wanted))";
+    assert_eq!(drawn(picker), paths.len());
+}

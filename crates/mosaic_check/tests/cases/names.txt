@@ -434,3 +434,32 @@ struct Layout {
 >> type.mismatch 3:31 `float(2)`: this is a `float`, and a `List<int>` is expected
 >>   note: `float` always means the built-in type, and the function of `Layout` is `self.float`
 >>   fix (likely): call `self.float`: 3:31 `` -> `self.`
+
+## every icon in one list
+import std.icons.all.{icons}
+component Picker {
+  state wanted = ""
+  Column { for icon in icons.filter(it => it.name.contains(wanted)).take(50) { Icon(icon, label: icon.name) } }
+}
+
+## the module with every icon under its own name
+import std.icons.all
+const count = all.icons.count
+
+## what else is imported from the standard library
+import std.icons.all.{icon}
+import std.icons.lucide
+import std.core.asset.{text}
+import std.ui.{Button}
+import std
+const count = icons.count
+
+## a module of the program with the name `std`
+// file: main.mos
+import std.icons.all.{icons}
+import std.other
+const count = icons + other.more
+// file: std/icons/all.mos
+export const icons = 3
+// file: std/other.mos
+export const more = 4

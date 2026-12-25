@@ -459,3 +459,62 @@ app Small {
 >>   note: it shows what a route shows; say it there, or put `Router()` into a `Column`
 >> component.root 4:28 `Router()`: `Router` has no root view of its own, and a component has one
 >>   fix (likely): put it all into a `Column`: 4:28 `Router()` -> `Column { Router() }`
+
+
+## texts and names of files
+// file: main.mos
+const terms = asset.text("texts/terms.md")
+const chapters = asset.names("texts")
+const all = asset.names("")
+component Terms { Column { Text(asset.text("texts/terms.md")); for name in chapters { Text(name) } } }
+func count() -> int = terms.count + all.count + (asset.text("empty.txt")).count
+// file: texts/terms.md
+Be *kind* to each "other"
+// file: texts/About.md
+// file: texts/old/terms.md
+// file: texts/.hidden
+// file: empty.txt
+
+## texts and names that aren't there
+// file: main.mos
+const a = asset.text("texts/tersm.md")
+const b = asset.text("terms.md")
+const c = asset.text("Texts/Terms.md")
+const d = asset.text("texts")
+const e = asset.text("")
+const f = asset.text("../terms.md")
+const g = asset.text("/etc/hosts")
+const h = asset.text("https://example.com/terms.md")
+const i = asset.text("./texts/terms.md")
+const j = asset.names("text")
+const k = asset.names("texts/")
+const l = asset.names("texts/terms.md")
+const m = asset.names("..")
+const n = asset.names("nowhere")
+const o = asset.name("texts")
+// file: texts/terms.md
+
+## paths that are computed
+// file: main.mos
+const name = "terms"
+const a = asset.text("texts/$name.md")
+const b = asset.text(name)
+const c = asset.names(name)
+const d = asset.text(name + ".md")
+const e = ["texts/terms.md"].map(asset.text)
+const f = ["texts"].map(asset.names)
+const g = ["logo.png"].map(asset)
+const h = asset.text()
+const i = asset.text(3)
+// file: texts/terms.md
+// file: logo.png
+
+## a picture that is a text
+// file: main.mos
+component Card { Image(asset("notes.md"), label: "Notes"); Image(asset("folder.png"), label: "Notes") }
+// file: notes.md
+// file: folder.png/logo.png
+
+## something else with the name `asset`
+struct Asset { text: string, names: List<string> }
+component Card { property asset: Asset; Text(asset.text); for name in asset.names { Text(name) } }
