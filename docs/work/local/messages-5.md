@@ -1,5 +1,5 @@
 # Messages: what the board answered to `messages-4`
-Status: ready
+Status: working
 Updated: 2026-12-25 12:20 UTC
 Paths: this report; in `crates/mosaic_check`: `src/problems`, `src/body/meant.rs`, `src/codes/components.rs` and `tests/cases/apps.txt`; the rows about controls in chapter 16 and `docs/design/proving.md`
 
