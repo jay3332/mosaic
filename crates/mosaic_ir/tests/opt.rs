@@ -1108,6 +1108,8 @@ fn a_block_whose_names_nothing_sets_is_empty() {
         View::Node(Box::new(text_node(Code::constant(text))))
     };
     b.view(page, shown, text(n));
+    // As a lambda in the block that nothing calls anymore. It goes too, also where unused functions stay.
+    b.method(page, shown, "read", &[], T::INT, |_| cell(n, T::INT));
     // The sum may be too large, so it stays. But nothing sets `n` after it.
     let maybe = b.optional(T::INT);
     let names = Pattern::Some(Box::new(Pattern::Bind(PatternVar::Cell(n))));
@@ -1124,7 +1126,7 @@ fn a_block_whose_names_nothing_sets_is_empty() {
     };
     let root = column(vec![branch, text(count)]);
     b.view(page, ROOT, View::Node(Box::new(root)));
-    let after = run(b.finish(), &release());
+    let after = run(b.finish(), &keeping());
     assert_eq!(
         print::component(&after, CompId(0)),
         r#"component Page export {
