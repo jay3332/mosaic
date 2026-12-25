@@ -189,9 +189,9 @@ impl Gen {
             ));
         }
         if name == "Grid" {
-            let columns = match self.rng.below(3) {
+            let columns = match self.rng.below(4) {
                 0 => format!("{}", self.rng.below(3) + 1),
-                1 => {
+                1 | 2 => {
                     let most = self.one_of(&["", ", most: 2", ", most: 0"]);
                     let case = self.one_of(&["fit", "fill"]);
                     format!(".{case}(min: {}{most})", self.length(5, 30))
