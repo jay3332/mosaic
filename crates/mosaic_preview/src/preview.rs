@@ -2,26 +2,30 @@
 
 use std::rc::Rc;
 
-use mosaic_base::SourceMap;
+use mosaic_base::json::Json;
+use mosaic_base::{SourceMap, obj};
 use mosaic_interp::platform::{Answer, OperationId};
-use mosaic_interp::tools::{Session, Setup, Wrong};
+use mosaic_interp::tools::{Given, Session, Setup, Wrong};
+use mosaic_interp::data::Data;
 use mosaic_interp::{Look, Options, Value};
 use mosaic_paint::{IRect, Painter, Pixmap, Renderer};
-use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Size, Str};
+use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
+use mosaic_tools::report::count;
 
-use crate::say;
 use crate::source::{self, Loaded};
 use crate::world::{Wish, World};
-use crate::{fonts, keys};
+use crate::{keys, tell};
 
 /// What is around a program when it starts.
 #[derive(Clone)]
 pub struct Around {
     pub look: Look,
-    /// The language of the person.
-    pub language: String,
+    /// Makes the fonts for a window: those of the system, or that of the terminal.
+    pub fonts: Rc<dyn Fn() -> FontDb>,
+    /// Values for properties of the component. The others get samples.
+    pub props: Vec<(String, Json)>,
     /// Of the window, instead of what the program says.
     pub size: Option<Size>,
     /// Motion takes no time.
@@ -61,20 +65,19 @@ impl Preview {
         (here.assets, here.folder) = (loaded.assets, loaded.folder);
         let setup = Setup {
             component: loaded.component,
-            samples: false,
+            props: around
+                .props
+                .iter()
+                .map(|(name, value)| (name.clone(), Given::Json(value.clone())))
+                .collect(),
+            services: loaded.services,
             size: around.size.unwrap_or(usual_size()),
             look: around.look,
             still: around.still,
             ..Setup::default()
         };
-        let language = around.language.clone();
         let options = Options {
-            fonts: Rc::new(move || {
-                let mut fonts = FontDb::system();
-                fonts.set_loader(fonts::load);
-                fonts.set_locale(&language);
-                fonts
-            }),
+            fonts: around.fonts.clone(),
             ..Options::default()
         };
         let session = Session::start(Rc::new(loaded.program), Box::new(here), setup, options)?;
@@ -105,7 +108,9 @@ impl Preview {
             self.session.runtime().end();
             let resize = self.resize.take();
             *self = Self::start(loaded, self.around.clone(), self.world.clone(), now)?;
-            say("Started anew\n");
+            tell::event("loaded", obj! { "again" => true }, |style| {
+                format!("{}\n", style.dim("Started anew."))
+            });
             if let Some(resize) = resize {
                 self.input(resize);
             }
@@ -118,7 +123,7 @@ impl Preview {
         let world = self.world();
         (world.assets, world.folder) = (loaded.assets, loaded.folder);
         let restored = self.session.reload(Rc::new(loaded.program))?;
-        say(&source::kept_text(restored.kept, restored.lost.len()));
+        tell_kept(restored.kept, restored.lost.len());
         self.sources = loaded.sources;
         self.is_new = true;
         match self.resize.clone() {
@@ -255,7 +260,7 @@ impl Preview {
         if let Some(trap) = self.session.stopped()
             && !self.is_told
         {
-            say(&source::stop_text(&self.sources, trap));
+            source::tell_stop(&self.sources, trap);
             self.is_told = true;
         }
     }
@@ -307,6 +312,26 @@ impl Preview {
         frame
     }
 
+    /// The scene of the last frame, for a terminal.
+    pub fn scene(&mut self) -> &Scene {
+        self.session.scene()
+    }
+
+    /// The color behind everything, `0xRRGGBBAA`.
+    pub fn surface(&mut self) -> Option<u32> {
+        match self.session.token("color.surface") {
+            Some(Data::Color(color)) => Some(color),
+            _ => None,
+        }
+    }
+
+    /// The terminal measures letters in another way than before.
+    pub fn set_fonts(&mut self, fonts: FontDb) {
+        let scene = self.session.scene();
+        *scene.fonts() = fonts;
+        scene.fonts_changed();
+    }
+
     /// Paints a part of the last frame.
     pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect) {
         self.session.scene().paint(painter, area);
@@ -355,6 +380,23 @@ impl Preview {
     pub fn has_stopped(&self) -> bool {
         self.session.stopped().is_some()
     }
+}
+
+/// Tells that a changed program goes on.
+fn tell_kept(kept: usize, lost: usize) {
+    let fields = obj! { "again" => false, "kept" => kept, "lost" => lost };
+    tell::event("loaded", fields, |style| {
+        let kept = match kept {
+            0 => String::new(),
+            kept => format!(", with the {} that it had", count(kept, "value")),
+        };
+        let lost = match lost {
+            0 => String::new(),
+            1 => ". One doesn't fit any more, and begins anew".to_owned(),
+            lost => format!(". {lost} don't fit any more, and begin anew"),
+        };
+        format!("{}\n", style.dim(&format!("Changed{kept}{lost}.")))
+    });
 }
 
 fn usual_size() -> Size {

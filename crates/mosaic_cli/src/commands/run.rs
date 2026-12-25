@@ -1,0 +1,57 @@
+//! `mosaic run`.
+
+use mosaic_preview::{Run, Target};
+use mosaic_tools::stage::{Setting, Surroundings};
+use mosaic_tools::{Exit, Failure};
+
+use super::seeing;
+use crate::arguments::{Call, Opt, Value};
+use crate::output::Output;
+
+/// Its options. Of those for what is around a program, it has the ones that make sense for a real window.
+pub const OPTIONS: [Opt; 9] = [
+    Opt {
+        name: "target",
+        letter: Some('t'),
+        about: "Where it runs. Without it, in a window, or in the terminal if the program is only made for that",
+        value: Some(Value::Choice(Target::NAMES)),
+    },
+    seeing::option(Setting::PROPS),
+    Opt {
+        about: "Width and height of the window in px: `390x844`",
+        value: Some(Value::Word("size", crate::complete::sizes)),
+        ..seeing::option(Setting::SIZE)
+    },
+    Opt {
+        about: "With dark colors, whatever the system prefers",
+        value: None,
+        ..seeing::option(Setting::DARK)
+    },
+    seeing::option(Setting::THEME),
+    seeing::option(Setting::LOCALE),
+    seeing::option(Setting::RTL),
+    seeing::option(Setting::REDUCED_MOTION),
+    seeing::option(Setting::WITH),
+];
+
+pub fn run(call: &Call, _: &mut Output) -> Result<Exit, Failure> {
+    let given = call
+        .options()
+        .filter(|(name, _)| Setting::ALL.iter().any(|s| s.name == *name));
+    let given: Vec<(&str, String)> = given.collect();
+    let mut all = Surroundings::read(given.iter().map(|(name, value)| (*name, value.as_str())))?;
+    let around = all.remove(0);
+    if !all.is_empty() {
+        return Err(Failure::usage("a window has one size at a time"));
+    }
+    let run = Run {
+        what: call.names().into_iter().next(),
+        target: call.value("target").and_then(|name| Target::named(&name)),
+        dark: call.has("dark").then_some(true),
+        language: call.has("locale").then(|| around.language.clone()),
+        around,
+        json: call.json,
+        color: call.color,
+    };
+    crate::on_main_thread(move || mosaic_preview::run(run))
+}

@@ -42,6 +42,8 @@ pub struct Surroundings {
     pub reduced_motion: bool,
     /// People use fingers, so controls have to be larger.
     pub touch: bool,
+    /// The program is in a terminal, and has its themes for that. Whoever shows it there also gives it the fonts of `mosaic_tui`.
+    pub terminal: bool,
     /// Services by name, each with the implementation that takes its place.
     pub services: Vec<(String, String)>,
     /// What the clocks show at the start.
@@ -102,6 +104,7 @@ impl Default for Surroundings {
             text_scale: 1.0,
             reduced_motion: false,
             touch: false,
+            terminal: false,
             services: Vec::new(),
             time: Time::default(),
         }

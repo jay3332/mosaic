@@ -38,7 +38,8 @@ pub const fn options<const N: usize, const M: usize>(own: [Opt; N]) -> [Opt; M] 
     all
 }
 
-const fn option(setting: Setting) -> Opt {
+/// The option for one thing around a program.
+pub const fn option(setting: Setting) -> Opt {
     let value = match setting.value {
         None if is(setting, Setting::DARK) => Some(Value::Maybe("both")),
         None => None,
