@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 15:05 UTC
+Updated: 2026-12-25 15:27 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts, and **this branch is the first**: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window, in a terminal and hidden. It can be merged by itself. What comes next goes onto `local/live-2`: `log`, `wait` for something, passwords, the title while a tool is there, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -46,37 +46,31 @@ Two designs were written without knowing each other: A from the side of the prog
 ## How it was tested
 On GitHub's computers with `gh workflow run try.yml --ref local/live -f crates='…'`, which also runs `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` for the same crates on Linux.
 
-At `4ab7d974`, which has the shared branch of 14:01 UTC (`ab4539ea`):
+At `d7320525`, which has the shared branch of 14:55 UTC (`dd972407`), and on Windows at `907f6156`, where the shell compiles again:
 
 | Passed | Linux | Windows | macOS |
 | --- | --- | --- | --- |
-| `mosaic_live` | 27 | 24, with named pipes | 27 |
-| `mosaic_preview` | 26, and 1 left out that measures | 26, and 1 left out | 26, and 1 left out |
-| `mosaic_cli` | 146, and 3 left out, and **1 failed**. 32 of them in a pseudo terminal | 110, and 2 left out | see below |
-| `mosaic_tools` | 226, and **4 failed** | 221, and the same **4 failed** | |
-| `mosaic_interp` | 325, and 1 left out | | |
-| `mosaic_scene` | 517 | | 517 |
+| `mosaic_live` | 27 | being tested | 27 |
+| `mosaic_preview` | 27, and 1 left out that measures | being tested | 27, and 1 left out |
+| `mosaic_cli` | 149, and 3 left out, and **1 failed**. 35 of them in a pseudo terminal | being tested | see below |
+| `mosaic_tools` | 230, and **2 failed** | being tested | |
+| `mosaic_interp` | 332, and 1 left out | | |
+| `mosaic_scene` | 519 | | 519 |
 | `mosaic_base`, `mosaic_mcp`, `mosaic_lsp`, `mosaic_play` | 13, 64, 107, 20 | | |
 
-The five that failed aren't about something that this branch changes. The same five fail on the shared branch at `ab4539ea`, in the jobs `Command` and `Tools` of its run 51796421911:
-- `prove::tests::what_is_offered_is_proved` gets one of two corrections.
-- `stage::tests::problems_are_told_where_they_are_written` uses a `padding` that `Button` doesn't have.
-- `stage::tests::what_is_shown` waits for a list of the components that can be shown, and is told that `Box1` has type parameters, so that it can't be shown by itself.
-- `test::tests::closed_layers_are_not_on_the_screen` has an `IconButton` with a mistake.
-- `gallery::choices` of `mosaic_cli` looks for `[]` in the gallery in a terminal.
+The three that failed aren't about something that this branch changes:
+- `prove::tests::what_is_offered_is_proved` gets one of two corrections, and `stage::tests::problems_are_told_where_they_are_written` uses a `padding` that `Button` doesn't have. Both failed on the shared branch at `ab4539ea`, too, in the job `Tools` of its run 51796421911.
+- `gallery::rows` of `mosaic_cli` looks for `▐✓▌ Ben Okafor` with one space, and there are two. The command of the shared branch itself, built from `dd972407`, shows two.
 
 **Of `mosaic_cli` on macOS**, all five tests of a running program passed at `7f77bac0`. What failed of the others is under *For others*.
 
 **Pictures at rest.** On macOS, `what_moves_is_told_where_it_comes_to_rest` failed once at `384287bf`: the picture that a tool got was darker than the window at rest, because of a dialog that was fading away. A slow computer had asked at a moment that the others never met. The tests here should have found it, but their clock ran on until everything was at rest, so nothing ever moved in them. Now `mosaic_preview` asks for a picture at eight steps of a program, 0, 1, 2, 4, 8 and 16 frames after each, while things move, and `mosaic_scene` has a test with a hint that closes, a dialog that is removed, and a box that is removed with a layer in it. By hand, in a program that runs, every picture was right 0, 20, 50, 80, 110 and 140 ms after a dialog had been closed, in two sizes of the window. Without the correction, the colors were wrong for the first 80 ms.
 
-**`tree` and `try` print the same as before for a component.** Before anything was changed, their answers for 41 programs of `examples` were written down (text and JSON, light and dark, two sizes, from right to left, `--source`, and four lists of actions for each program): 486 answers.
-- With `a4e0a5a1`, before the shared branch was taken in again, all 486 were the same, byte for byte.
-- With `7f77bac0`, after that, 334 were the same as with `a4e0a5a1`, and 105 have only other lines and one other name of a component in the library. The other 47 are from six programs, and what is different comes from what the library and the checker do since then: `mail` had mistakes and has none now, `kernels` has one more line of advice, a button that loads says so in its hint, a `Badge` has a pad, a `Menu` can be higher, and a `MenuButton` is up to 2 px narrower. The command of the shared branch, without this branch, gives the same for the `Badge` and the `MenuButton`.
-- Two things are different on purpose, and no recorded answer has them: `type "Name" "Ana"` finds a field by its placeholder also when it isn't empty anymore, and "there is no number N" counts the views as the program counts them.
+**`tree`, `render` and `try` print the same as without this branch for a component**, byte for byte. That was compared with the commands that GitHub built from the shared branch (`ab4539ea`) and from this one with the same shared branch in it (`e0d794b9`): 41 programs of `examples`, in text and JSON, light and dark, two sizes, from right to left, with `--source`, and with four lists of actions for each program. That is 486 answers and 40 pictures. Two things are different on purpose, and no recorded answer has them: `type "Name" "Ana"` finds a field by its placeholder also when it isn't empty anymore, and "there is no number N" counts the views as the program counts them.
 
 Every test of `try` runs once on the stage and once through JSON, with the same answer (`stage/trying/tests.rs`), and one compares a program that runs, whose dialogs fade, with the same program on the stage.
 
-**By hand**, on Linux with development builds: `apps`, `tree`, `try` with typing, keys and clicks, `state`, `resize` and `render`, for `examples/todo.mos` in a window on a private Xvfb (painted in software), in a pseudo terminal, and hidden; the same with a program whose dialogs and boxes move. The pictures were looked at.
+**By hand**, on Linux: `apps`, `tree`, `try` with typing, keys and clicks, `state`, `resize` and `render`, for `examples/todo.mos` in a window on a private Xvfb (painted in software), in a pseudo terminal, and hidden; the same with a program whose dialogs and boxes move. The pictures were looked at. The window and the terminal once more with what GitHub built after the last merge.
 
 **Not tried**: windows on a real screen, on Wayland, macOS and Windows; anything with somebody who uses the program at the same moment, except in tests; another user of the same computer who asks a program (the check of who is at the other end is tested with what the system says about the own process).
 
@@ -116,5 +110,7 @@ Both are about what comes after this part. Until there is an answer, the parts t
 - **On macOS, 6 tests of `mosaic_cli` failed at `7f77bac0`** that have nothing to do with this branch: `shells::in_bash` (`_mosaic: command not found`) and `shells::in_zsh`, and in `tests/terminal` `a_mistake_lies_over_the_program_until_it_is_corrected`, `a_program_that_begins_with_a_mistake_waits_for_its_correction`, `a_program_that_stops_says_why_and_starts_again` and `code_without_an_end_is_stopped`. Why isn't known: `gh run view 51782726439 --log-failed` has what they said.
 - **On Windows, 7 tests of `mosaic_cli` and 13 of `mosaic_tools` failed** before anybody had run them there. Messages wrote whole paths, because Windows gives a folder in two forms; that is corrected with the same lines as on `local/build-4`, so that both can be merged. The tests of the tools gave Git a folder in the form that it can't read.
 - Changed outside of the paths, each in a commit of its own: `mosaic_scene` (what is behind a dialog that fades away, no small buttons and cut rings in terminals, `at_rest` may paint, the contrast of the same two colors is computed once), `mosaic_interp` (see *Done*), `mosaic_base` (`json::write_text`), and a sentence each in `README.md` and `skills/mosaic/SKILL.md`.
+- **`dd972407` doesn't compile on Windows**: `crates/mosaic_shell/src/windows/settings.rs` has no `can_hover`. A commit of its own here says `true`, as on macOS.
+- `can_hover` also reaches tools now. A program in a window that people use with their fingers is judged as with `--touch`: controls have to be larger, and the first line of `tree` says `touch`.
 - With Cargo 1.101, test programs are in `target/debug/build/<crate>/<hash>/out` and no longer in `target/debug/deps`. `mosaic_shell` and `mosaic_rt` know that already, `mosaic_tui` does now.
 - `mosaic_live` gets this line in the table of `architecture.md`: "What a running program and a tool say to each other, how they find each other, and who may | base, abi".
