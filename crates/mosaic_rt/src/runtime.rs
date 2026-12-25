@@ -44,7 +44,7 @@ static STATE: Main<RefCell<Option<Runtime>>> = Main::new(RefCell::new(None));
 
 /// A window with what it shows.
 pub(crate) struct Window {
-    /// Made by `Box::into_raw`, and freed when the window is closed.
+    /// Made by `Box::into_raw`. Null when it was freed: then the place can have another window.
     scene: *mut Scene,
     /// The scene, as long as it isn't at work; or what it lends to the program while it waits. Null while nobody may change it.
     now: *mut Scene,
@@ -148,6 +148,21 @@ pub(crate) fn end() {
     drop(STATE.replace(None));
 }
 
+#[cfg(feature = "embed")]
+impl Runtime {
+    /// Frees the scene of a window that is closed. Its place is free for another one.
+    pub fn free_window(&mut self, place: usize) {
+        self.nodes.clear(place as u16);
+        let window = &mut self.windows[place];
+        window.root = 0;
+        window.known = Known::default();
+        window.now = ptr::null_mut();
+        let scene = std::mem::replace(&mut window.scene, ptr::null_mut());
+        // SAFETY: made by `Box::into_raw`. No code of the scene runs, and nobody finds it any more.
+        drop(unsafe { Box::from_raw(scene) });
+    }
+}
+
 impl Window {
     pub fn new(scene: Scene, around: Surroundings) -> Self {
         let scene = Box::into_raw(Box::new(scene));
@@ -174,6 +189,11 @@ impl Window {
         Some((unsafe { self.now.as_mut() }?, &mut self.known))
     }
 
+    /// Whether this is only a place for one.
+    pub fn is_free(&self) -> bool {
+        self.scene.is_null()
+    }
+
     pub fn is_open(&self) -> bool {
         !self.frame.is_null()
     }
@@ -181,8 +201,10 @@ impl Window {
 
 impl Drop for Window {
     fn drop(&mut self) {
-        // SAFETY: made by `Box::into_raw`, and nothing uses it any more.
-        drop(unsafe { Box::from_raw(self.scene) });
+        if !self.scene.is_null() {
+            // SAFETY: made by `Box::into_raw`, and nothing uses it any more.
+            drop(unsafe { Box::from_raw(self.scene) });
+        }
     }
 }
 

@@ -395,9 +395,14 @@ fn moments() {
     check(
         "moments.mos",
         include_str!("library/moments.mos"),
-        // The first two are what the first two tests end with.
+        // At the end of a test, everything in it goes too.
         "gone\ngone\ngone\nsettled",
     );
+}
+
+#[test]
+fn rest() {
+    check("rest.mos", include_str!("library/rest.mos"), "");
 }
 
 #[test]

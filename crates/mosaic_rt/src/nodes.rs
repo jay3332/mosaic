@@ -168,6 +168,23 @@ impl Nodes {
         }
     }
 
+    /// Forgets all nodes of a window.
+    #[cfg(feature = "embed")]
+    pub fn clear(&mut self, window: u16) {
+        let Some(places) = self.places.get_mut(usize::from(window)) else {
+            return;
+        };
+        for number in std::mem::take(places)
+            .into_iter()
+            .filter(|number| *number != 0)
+        {
+            let entry = &mut self.all[number as usize];
+            entry.node = None;
+            entry.more = None;
+            self.free.push(number);
+        }
+    }
+
     /// All nodes that are there, with their numbers.
     pub fn iter(&self) -> impl Iterator<Item = (Number, &Entry)> {
         let all = self.all.iter().enumerate();

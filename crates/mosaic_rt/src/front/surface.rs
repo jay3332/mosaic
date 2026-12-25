@@ -3,7 +3,7 @@
 use mosaic_paint::{IRect, Pixmap, Renderer};
 use mosaic_scene::{Frame, Scene};
 
-pub(super) struct Surface {
+pub(crate) struct Surface {
     renderer: Renderer,
     pub pixmap: Pixmap,
 }
