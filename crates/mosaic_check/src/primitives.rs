@@ -264,6 +264,9 @@ impl<'a> Checker<'a> {
 
     /// Functions that neither the layout or drawing itself nor its other functions use.
     fn unused_helpers(&mut self, comp: CompId, ast: &'a ast::Primitive, wanted: &Wanted) {
+        if self.is_known_right(self.comps[comp].module) {
+            return;
+        }
         for func in &ast.funcs {
             let name = func.name;
             if name.name == wanted.name || self.comps[comp].used.contains(&name.name) {
