@@ -2,18 +2,20 @@
 
 use mosaic_base::{FileId, Span, Symbol};
 use mosaic_ir::{CompId, FuncId, GlobalId};
+use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::ItemKind;
 
 use crate::checker::{Checked, Checker, Mention};
 use crate::comps::Sort;
 use crate::decl::{ModuleId, Owner};
 use crate::hash::Set;
+use crate::icons::used_icons;
 use crate::look::{Look, on_large_stack};
 use crate::project::Project;
 
 /// What checked code uses of the library.
 #[derive(Default)]
-pub(crate) struct Used {
+pub(crate) struct Used<'a> {
     /// The code of the library waits until something uses it.
     is_on: bool,
     /// So does all other code but that of this file.
@@ -30,6 +32,10 @@ pub(crate) struct Used {
     wanted: Set<Symbol>,
     /// What the themes of the program need was looked for.
     has_shaded: bool,
+    /// The files of the library that were read without some of their icons.
+    pub icons: &'a [(FileId, Parsed)],
+    /// A message needs the names of all icons, so this check stops, and another one has them.
+    pub lacks_icons: bool,
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
@@ -86,16 +92,29 @@ pub fn check_shown(project: &Project, library: &[&str], shown: FileId) -> Checke
 }
 
 fn check_what_is_used(project: &Project, library: &[&str], shown: Option<FileId>) -> Checked {
-    project.parse_all();
-    let looked = on_large_stack(|| {
-        let mut checker = Checker::new(project, Look::default());
-        checker.used.is_on = true;
-        checker.used.shown = shown;
-        checker.used.has_shaded = shown.is_some();
-        checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
-        checker.run()
+    project.parse(project.files().filter(|file| !project.has_icons(*file)));
+    let icons = used_icons(project);
+    let checked = on_large_stack(|| {
+        let check = |icons: &[_]| check_with(project, library, shown, icons);
+        check(&icons).or_else(|| check(&[]))
     });
-    looked.expect("nothing stops it").checked
+    checked.expect("nothing stops it with all icons")
+}
+
+/// The same with some of the icons, or all of them without a file in `icons`. `None` if a message needs all.
+pub(crate) fn check_with(
+    project: &Project,
+    library: &[&str],
+    shown: Option<FileId>,
+    icons: &[(FileId, Parsed)],
+) -> Option<Checked> {
+    let mut checker = Checker::new(project, Look::default());
+    checker.used.is_on = true;
+    checker.used.shown = shown;
+    checker.used.has_shaded = shown.is_some();
+    checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
+    checker.used.icons = icons;
+    Some(checker.run()?.checked)
 }
 
 impl Checker<'_> {

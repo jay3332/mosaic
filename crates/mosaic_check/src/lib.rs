@@ -25,6 +25,7 @@ mod finite;
 mod functions;
 mod hash;
 mod heard;
+mod icons;
 mod idle;
 mod imports;
 mod index;

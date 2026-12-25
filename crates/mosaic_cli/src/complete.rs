@@ -172,6 +172,11 @@ pub fn components() -> Vec<(String, String)> {
     here().map_or(Vec::new(), |workspace| stage::components(&workspace))
 }
 
+/// The tests of the package.
+pub fn tests() -> Vec<(String, String)> {
+    here().map_or(Vec::new(), |workspace| stage::test_names(&workspace))
+}
+
 /// The themes that there are.
 pub fn themes() -> Vec<(String, String)> {
     let workspace = here().unwrap_or_else(|| Workspace::in_memory(""));

@@ -135,10 +135,40 @@ impl XWindow {
             background,
             options,
         };
+        this.fit(c);
         this.describe(c, app, parent, dark);
         // SAFETY: the window exists.
         unsafe { (c.x.XMapRaised)(c.display, window) };
         Ok(this)
+    }
+
+    /// Makes the window smaller before it appears, if the desktop has less room for it and its frame.
+    fn fit(&mut self, c: &Connection) {
+        let scale = self.metrics.scale;
+        let room = c.room();
+        let first = |frame: (i32, i32)| {
+            let px = |all: i32, frame: i32| ((all - frame).max(1) as f32 / scale).floor();
+            let room = Size::new(px(room.0, frame.0), px(room.1, frame.1));
+            self.options.first_size(room)
+        };
+        // The window manager is only asked where its answer can matter.
+        let guess = (100.0 * scale) as i32;
+        if first((guess, guess)) == self.options.size {
+            return;
+        }
+        let size = first(match self.options.decorations {
+            true => c.frame_around(self.window),
+            false => (0, 0),
+        });
+        if size == self.options.size {
+            return;
+        }
+        self.options.size = size;
+        let pixels = |v: f32| ((v * scale).round() as u32).clamp(1, 32767);
+        let (width, height) = (pixels(size.width), pixels(size.height));
+        self.metrics = Metrics::from_pixels(width, height, scale);
+        // SAFETY: the window exists.
+        unsafe { (c.x.XResizeWindow)(c.display, self.window, width, height) };
     }
 
     /// Tells the window manager everything it wants to know before the window appears.

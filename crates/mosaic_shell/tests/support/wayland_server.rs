@@ -21,6 +21,9 @@ const GLOBALS: [(&str, u32); 6] = [
     ("wl_seat", 5),
 ];
 
+/// The room for a window with its title bar: a screen of 1024 by 768 with a panel.
+const BOUNDS: [u32; 2] = [1024, 738];
+
 /// Requests that make an object, whose number is their first argument.
 const MAKES: [(&str, u16, &str); 19] = [
     ("wl_display", 0, "wl_callback"),
@@ -338,6 +341,11 @@ impl State {
                     self.send(callback, 0, &[Number(clock())]);
                 }
                 if object == self.window && !std::mem::replace(&mut self.configured, true) {
+                    let objects = self.objects.iter();
+                    let toplevels = objects.filter(|o| *o.1 == "xdg_toplevel");
+                    if let Some(toplevel) = toplevels.map(|o| *o.0).max() {
+                        self.send(toplevel, 2, &BOUNDS.map(Number));
+                    }
                     self.send(self.xdg_surface, 0, &[Number(1)]);
                 }
             }

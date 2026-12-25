@@ -107,7 +107,7 @@ A function can have parameters of function types, except in `c` and `wasm`. In `
 - _During the call it was given to, on the same thread_, $f$ runs at once, as a part of the turn, and gives its result.
 - _Later, or from another thread_, the call is the cause of a new turn, and the foreign code doesn't wait. This works only for a function without a result. If the instance around $f$ has been removed by then, #sec("execution-life") says what $f$ can still do.
 
-In `js`, a function can also give a function, on its own, in `T?` or in `Result<T, string>`. This is a value like others, and nobody has to free it. Each call of it is a call of a foreign function. If its type isn't one of #t("action")[actions], calling it never counts as an effect (#sec("statements-function-values")), so the function that gives it must be `pure`, which promises the same for what it gives. It isn't `async`.
+In `js`, a function can also give a function, on its own, in `T?` or in `Result<T, string>`. This is a value like others, and nobody has to free it. Each call of it is a call of a foreign function. If its type isn't one of #t("action")[actions], calling it never counts as an effect (#sec("statements-function-values")), so the function that gives it must be `pure`, which promises the same for what it gives. A lambda that is given to a foreign function runs because of that call, which counts already. What comes back can run at any time, and nothing would show that it does something. It isn't `async`.
 
 #stop-rule("extern.callback")[Foreign code calls a function value that gives a result, after the call that it was given to or from another thread.]
 

@@ -1,0 +1,42 @@
+import main.{InviteRow, Home}
+import late.{Late}
+
+test "a long name" {
+  let view = render InviteRow(name: "Maximiliane Theodora von Hohenstein-Lichtenberg") at (260px, 120px)
+}
+test "a long name opens" {
+  let view = render InviteRow(name: "Maximiliane Theodora") at (420px, 120px)
+  view.find(.button, "More").click()
+}
+test "adds a row" {
+  let view = render Home() at (390px, 500px)
+  view.find(.button, "Add").click()
+  expect view.has(.text, "Cem")
+}
+test "fails in the middle" {
+  let view = render Home() at (390px, 500px)
+  view.find(.button, "Add").click()
+  expect view.find_all(.button).count == 7
+  view.find(.button, "Add").click()
+}
+test "finds nothing there" {
+  let view = render Home() at (390px, 500px)
+  view.find(.button, "Remove").click()
+}
+test "without a picture" { expect 1 + 1 == 2 }
+test "waits by its own clock" {
+  let clock = TestClock()
+  let view = render Late() with { clock } at (300px, 80px)
+  clock.advance(6s)
+  expect view.has(.text, "Done after five seconds")
+}
+test "waits not long enough" {
+  let clock = TestClock()
+  let view = render Late() with { clock } at (300px, 80px)
+  clock.advance(1s)
+}
+test "never ends" {
+  let view = render Home() at (390px, 300px)
+  var i = 0
+  while true { i += 1 }
+}

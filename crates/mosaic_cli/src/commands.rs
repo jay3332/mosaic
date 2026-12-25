@@ -42,7 +42,8 @@ const LIMIT: Opt = Opt {
     })),
 };
 
-const TREE: [Opt; 2 + seeing::AROUND] = seeing::options([
+const TREE: [Opt; 3 + seeing::AROUND] = seeing::options([
+    seeing::TEST,
     Opt {
         name: "source",
         letter: None,
@@ -52,7 +53,8 @@ const TREE: [Opt; 2 + seeing::AROUND] = seeing::options([
     seeing::LIVE,
 ]);
 
-const RENDER: [Opt; 2 + seeing::AROUND] = seeing::options([
+const RENDER: [Opt; 3 + seeing::AROUND] = seeing::options([
+    seeing::TEST,
     Opt {
         name: "out",
         letter: Some('o'),
@@ -400,7 +402,12 @@ pub const COMMANDS: &[Command] = &[
         about: "Shows what is on the screen as text, with what people will have trouble with",
         details: "Each view is a line with its name, role, words, place, size and state, so it says nearly everything that a picture \
                   does. A component is shown by itself: properties that nobody gives get samples, and nothing reaches the network, \
-                  files or the clock. A program that is running is shown as it is at that moment, and goes on.",
+                  files or the clock. A program that is running is shown as it is at that moment, and goes on.\n\n\
+                  `--test \"a long name\"` shows what a test has on the screen at its end, or where it fails, with the reason and the exit \
+                  code 1. If a component is named too, only the first one of these in each window that the test has rendered. The test \
+                  runs as with `mosaic test`, and what comes after it is up to the options: `--size` changes the size of its windows then, \
+                  as `resize` does, and `--dark` their colors. Only `--theme` and `--text-scale` count from its start. Properties, stand-ins, \
+                  language and time are up to the test.",
         arguments: &[seeing::WHAT],
         options: &TREE,
         example: "mosaic tree src/cards.mos:InviteRow --size 390,1280x800 --dark",
@@ -413,7 +420,8 @@ pub const COMMANDS: &[Command] = &[
                   is what coding agents see well, unless `--scale` says how large it is. Without `--out`, it goes into the folder \
                   `.mosaic` of the package, which Git leaves alone, and is shown at once in terminals that have pictures: Kitty, \
                   Ghostty, iTerm2, WezTerm, and those with Sixel. `--after` shows states: `--after '' --after 'hover button \"Save\"'` is \
-                  one picture as it begins, and one with the mouse on the button. Everything else is as in `mosaic tree`.",
+                  one picture as it begins, and one with the mouse on the button. `--test \"a long name\"` shows the end of a test, so every \
+                  state that a test reaches can be seen. Everything else is as in `mosaic tree`.",
         arguments: &[seeing::WHAT],
         options: &RENDER,
         example: "mosaic render src/cards.mos:InviteRow --size 390,1280x800 --dark both",

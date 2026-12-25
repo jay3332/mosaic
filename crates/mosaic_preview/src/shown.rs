@@ -1,4 +1,8 @@
-//! What is in the window or the terminal: the program, and over it what is wrong, until that is corrected.
+//! What is in the windows or the terminal: the program, and over it what is wrong, until that is corrected.
+//!
+//! What is wrong lies over every window, and whoever puts it away in one does so in all. It is about the program and not about a window: with a
+//! mistake, all of them show the last version that worked, and after a stop nothing goes on in any of them. Over one alone, the others would look
+//! as if they were right, and nobody who writes in an editor sees which of them is in front.
 //!
 //! What is wrong is shown by a program too, `problems.mos`, on a scene of its own, so that it looks the same whatever theme the other has, also if there
 //! is no other yet. It says what somebody wants by printing it. While it is there, all that a person does is for it.
@@ -19,32 +23,50 @@ use crate::source::{Loaded, News, Order, Orders};
 use crate::trouble::Trouble;
 
 /// A program with everything over it. All times are those of the caller's clock, in ms.
+///
+/// What a person does, what is painted and what a scene wants is about the window that [`use_window`](Self::use_window) says.
 pub struct Shown {
     around: Around,
     program: Option<Preview>,
     /// What it was made from, for starting it again.
     last: Option<Loaded>,
-    /// What lies over it.
-    over: Option<Preview>,
+    /// Its windows. There is always the first, also before there is a program.
+    panes: Vec<Pane>,
+    /// Which of them everything is about.
+    at: usize,
+    /// Windows were opened or closed, or the program is another one.
+    has_other_windows: bool,
     /// What shows problems, once that is ready.
     problems: Option<Loaded>,
     /// What is wrong, also if somebody has put it away.
     trouble: Option<Trouble>,
-    /// How large the window is, once somebody has said it.
-    resize: Option<Input>,
-    /// The next frame has nothing in common with the last one.
-    is_new: bool,
     orders: Orders,
     /// In a terminal.
     is_in_cells: bool,
-    /// How long lines of code are in what lies over the program.
+    /// Where tools come in.
+    live: Option<Live>,
+}
+
+/// What belongs to one window.
+#[derive(Default)]
+struct Pane {
+    /// Its number and its name in the program: see [`Preview::windows`].
+    number: u32,
+    name: String,
+    /// What lies over it.
+    over: Option<Preview>,
+    /// How large it is, once somebody has said it.
+    resize: Option<Input>,
+    /// The next frame has nothing in common with the last one.
+    is_new: bool,
+    /// How long lines of code are in what lies over it.
     columns: usize,
     /// Something else is on top than when the window was told about its pointer and text field.
     has_turned: bool,
     /// The same for the assistive programs.
-    has_another_on_top: bool,
-    /// Where tools come in.
-    live: Option<Live>,
+    is_another: bool,
+    /// The keyboard is elsewhere.
+    is_away: bool,
 }
 
 impl Shown {
@@ -58,23 +80,116 @@ impl Shown {
             around,
             program: None,
             last: None,
-            over: None,
+            panes: vec![Pane::default()],
+            at: 0,
+            has_other_windows: true,
             problems: None,
             trouble: None,
-            resize: None,
-            is_new: true,
             orders,
             is_in_cells,
-            columns: 0,
-            has_turned: false,
-            has_another_on_top: true,
             live,
         }
     }
 
     /// Whether there is anything to see.
     pub fn is_something(&self) -> bool {
-        self.program.is_some() || self.over.is_some()
+        self.program.is_some() || self.pane().over.is_some()
+    }
+
+    fn pane(&self) -> &Pane {
+        &self.panes[self.at]
+    }
+
+    fn pane_mut(&mut self) -> &mut Pane {
+        &mut self.panes[self.at]
+    }
+
+    /// The numbers of the windows that there have to be, each with a name that stays when the program is changed: see [`Preview::windows`].
+    pub fn windows(&self) -> Vec<(u32, String)> {
+        let panes = self.panes.iter();
+        panes.map(|pane| (pane.number, pane.name.clone())).collect()
+    }
+
+    /// Whether there may be other windows than at the last call, or whether they may want something else.
+    pub fn has_other_windows(&mut self) -> bool {
+        self.is_something() && std::mem::take(&mut self.has_other_windows)
+    }
+
+    /// The window that everything is about from now on. False if there is none with this number.
+    pub fn use_window(&mut self, number: u32) -> bool {
+        let at = self.panes.iter().position(|pane| pane.number == number);
+        at.map(|at| self.turn_to(at)).is_some()
+    }
+
+    fn turn_to(&mut self, at: usize) {
+        self.at = at;
+        if let Some(program) = &mut self.program {
+            program.use_window(self.panes[at].number);
+        }
+    }
+
+    /// Does something for each window.
+    fn each(&mut self, mut work: impl FnMut(&mut Self)) {
+        let before = self.at;
+        for at in 0..self.panes.len() {
+            self.turn_to(at);
+            work(self);
+        }
+        self.turn_to(before);
+    }
+
+    /// Closes the window. If it is the first one, the program ends.
+    pub fn close(&mut self) {
+        let number = self.pane().number;
+        if number == 0 {
+            return self.end();
+        }
+        if let Some(program) = &mut self.program {
+            program.close(number);
+        }
+        self.panes.remove(self.at);
+        self.has_other_windows = true;
+        self.turn_to(0);
+    }
+
+    /// Gives a place here to each window of a program that is new or was changed. What is known about it stays.
+    fn arrange(&mut self) {
+        let Some(program) = &self.program else {
+            return;
+        };
+        let mut before = std::mem::take(&mut self.panes);
+        for (number, name) in program.windows() {
+            let at = before.iter().position(|pane| pane.name == name);
+            let known = at.map(|at| before.swap_remove(at)).unwrap_or_default();
+            self.panes.push(Pane {
+                number,
+                name,
+                is_new: true,
+                has_turned: true,
+                is_another: true,
+                ..known
+            });
+        }
+        if self.panes.is_empty() {
+            self.panes.push(Pane::default());
+        }
+        self.has_other_windows = true;
+        self.at = 0;
+        self.each(|shown| {
+            let (resize, is_away) = (shown.pane().resize.clone(), shown.pane().is_away);
+            let Some(program) = &mut shown.program else {
+                return;
+            };
+            if let Some(resize) = resize {
+                program.input(resize);
+            }
+            if is_away {
+                program.input(Input::WindowFocus(false));
+            }
+        });
+        if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
+            live.anew(program);
+        }
     }
 
     /// Whether there is a program.
@@ -93,10 +208,7 @@ impl Shown {
                     Some(program) => program.load(*loaded, now)?,
                     None => self.begin(*loaded, now)?,
                 }
-                self.tell_tools();
-                self.is_new = true;
-                self.has_turned = true;
-                self.has_another_on_top = true;
+                self.arrange();
                 self.look_for_stop(now);
             }
             News::Trouble(trouble) => {
@@ -113,23 +225,23 @@ impl Shown {
 
     /// Starts a program from its beginning.
     fn begin(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
-        let mut program = Preview::start(loaded, self.around.clone(), now)?;
-        if let Some(resize) = &self.resize {
-            program.input(resize.clone());
-        }
-        self.program = Some(program);
+        self.program = Some(Preview::start(loaded, self.around.clone(), now)?);
         Ok(())
     }
 
-    /// Lays what is wrong over the program.
+    /// Lays what is wrong over the program, in all windows.
     fn cover(&mut self, now: f64) {
+        self.each(|shown| shown.cover_window(now));
+    }
+
+    fn cover_window(&mut self, now: f64) {
+        let columns = self.columns_now();
         let (Some(loaded), Some(trouble)) = (&self.problems, &self.trouble) else {
             return;
         };
-        let is_over_another = self.program.is_some();
-        self.columns = self.columns_now();
+        let is_over_another = self.program.as_ref().is_some_and(Preview::has_content);
         let props = obj! {
-            "problems" => trouble.words(self.columns),
+            "problems" => trouble.words(columns),
             "others" => trouble.others,
             "stopped" => trouble.is_stop,
             "behind" => is_over_another,
@@ -152,23 +264,25 @@ impl Shown {
         if is_over_another {
             over.is_over_another();
         }
-        if let Some(resize) = &self.resize {
+        if let Some(resize) = &self.pane().resize {
             over.input(resize.clone());
+        }
+        if self.pane().is_away {
+            over.input(Input::WindowFocus(false));
         }
         if let Some(program) = &mut self.program {
             // Nothing happens there meanwhile.
             program.input(Input::WindowFocus(false));
             program.input(leave(now));
         }
-        self.over = Some(over);
-        self.is_new = true;
-        self.has_turned = true;
-        self.has_another_on_top = true;
+        let pane = self.pane_mut();
+        (pane.over, pane.columns) = (Some(over), columns);
+        (pane.is_new, pane.has_turned, pane.is_another) = (true, true, true);
     }
 
     /// How long lines of code are that fit into the window.
     fn columns_now(&self) -> usize {
-        let width = match &self.resize {
+        let width = match &self.pane().resize {
             Some(Input::Resize { size, .. }) => f64::from(size.width),
             _ => WIDEST,
         };
@@ -179,21 +293,25 @@ impl Shown {
         columns.max(20.0) as usize
     }
 
-    /// Takes away what lies over the program.
+    /// Takes away what lies over the program, in all windows.
     fn uncover(&mut self) {
-        if self.over.take().is_some() {
-            self.is_new = true;
-            self.has_turned = true;
-            self.has_another_on_top = true;
-            if let Some(program) = &mut self.program {
-                program.input(Input::WindowFocus(true));
+        self.each(|shown| {
+            let pane = shown.pane_mut();
+            if pane.over.take().is_none() {
+                return;
             }
-        }
+            (pane.is_new, pane.has_turned, pane.is_another) = (true, true, true);
+            let has_keyboard = !pane.is_away;
+            if let Some(program) = &mut shown.program {
+                program.input(Input::WindowFocus(has_keyboard));
+            }
+        });
     }
 
     /// Does what somebody wants who has seen what is wrong.
     fn hear(&mut self, now: f64) {
-        let said = self.over.as_ref().map(Preview::heard).unwrap_or_default();
+        let overs = self.panes.iter().filter_map(|pane| pane.over.as_ref());
+        let said: Vec<String> = overs.flat_map(Preview::heard).collect();
         for said in said {
             match said.as_str() {
                 "hide" => self.uncover(),
@@ -207,9 +325,8 @@ impl Shown {
                     if let Some(last) = self.last.clone() {
                         // It has started before with the same.
                         let _ = self.begin(last, now);
-                        self.tell_tools();
+                        self.arrange();
                     }
-                    self.is_new = true;
                 }
                 _ => {}
             }
@@ -227,19 +344,35 @@ impl Shown {
 
     /// What is on top, for which all is that a person does.
     pub fn top(&mut self) -> Option<&mut Preview> {
-        self.over.as_mut().or(self.program.as_mut())
+        let over = self.panes[self.at].over.as_mut();
+        over.or(self.program.as_mut())
+    }
+
+    /// The program, and what lies over it in this window.
+    fn both(&mut self) -> impl Iterator<Item = &mut Preview> {
+        let over = &mut self.panes[self.at].over;
+        self.program.iter_mut().chain(over)
+    }
+
+    /// The program, and all that lies over it.
+    fn all(&mut self) -> impl Iterator<Item = &mut Preview> {
+        let overs = self.panes.iter_mut().filter_map(|pane| pane.over.as_mut());
+        self.program.iter_mut().chain(overs)
     }
 
     /// Somebody has put away why the program has stopped, and tries to use it all the same.
     fn remind(&mut self, is_use: bool, now: f64) {
         let is_stop = self.trouble.as_ref().is_some_and(|trouble| trouble.is_stop);
-        if is_use && is_stop && self.over.is_none() {
+        if is_use && is_stop && self.pane().over.is_none() {
             self.cover(now);
         }
     }
 
     /// Something happened to the window. Gives whether that was something for the program.
     pub fn event(&mut self, event: Event, now: f64) -> bool {
+        if let Event::Focus(on) = &event {
+            self.pane_mut().is_away = !on;
+        }
         let is_used = match event {
             Event::Resized(metrics) => {
                 self.input(crate::keys::resize(&metrics), now);
@@ -259,12 +392,12 @@ impl Shown {
     /// The same in the words of the scene. Gives whether something had a use for it.
     pub fn input(&mut self, input: Input, now: f64) -> bool {
         let is_used = if let Input::Resize { .. } = &input {
-            self.resize = Some(input.clone());
-            for one in self.program.iter_mut().chain(&mut self.over) {
+            self.pane_mut().resize = Some(input.clone());
+            for one in self.both() {
                 one.input(input.clone());
             }
-            if self.over.is_some() && self.columns != self.columns_now() {
-                self.cover(now);
+            if self.pane().over.is_some() && self.pane().columns != self.columns_now() {
+                self.cover_window(now);
             }
             true
         } else {
@@ -275,6 +408,9 @@ impl Shown {
                     ..
                 }
             );
+            if let Input::WindowFocus(on) = &input {
+                self.pane_mut().is_away = !on;
+            }
             self.remind(is_press || matches!(input, Input::Key { .. }), now);
             self.top().is_some_and(|top| top.input(input))
         };
@@ -286,9 +422,9 @@ impl Shown {
     /// The person prefers something else now.
     pub fn set_look(&mut self, look: Look) {
         self.around.look = look;
-        let all = self.program.iter_mut().chain(&mut self.over);
-        all.for_each(|one| one.set_look(look));
-        self.is_new = true;
+        self.all().for_each(|one| one.set_look(look));
+        let panes = self.panes.iter_mut();
+        panes.for_each(|pane| pane.is_new = true);
     }
 
     /// What the program has asked for is there.
@@ -301,8 +437,7 @@ impl Shown {
 
     /// Lets everything go on that has waited until now.
     pub fn pass(&mut self, now: f64) {
-        let all = self.program.iter_mut().chain(&mut self.over);
-        all.for_each(|one| one.pass(now));
+        self.all().for_each(|one| one.pass(now));
         self.hear(now);
         self.look_for_stop(now);
         self.serve(now);
@@ -316,19 +451,24 @@ impl Shown {
         // As long as nothing has come of the files, tools wait for it like everybody.
         if self.program.is_some() || self.trouble.is_some() {
             live.serve(self.program.as_mut(), self.trouble.as_ref(), now);
+            // What they did can have closed a window, and they can have asked about another one.
+            let open = self.program.as_ref().map(Preview::windows);
+            if let Some(open) = open.filter(|open| open.len() < self.panes.len()) {
+                let number = self.pane().number;
+                self.panes.retain(|pane| {
+                    pane.number == 0 || open.iter().any(|(number, _)| *number == pane.number)
+                });
+                let at = self.panes.iter().position(|pane| pane.number == number);
+                self.at = at.unwrap_or(0);
+                self.has_other_windows = true;
+            }
+            self.turn_to(self.at);
             self.look_for_stop(now);
         }
     }
 
-    /// The program is another one than before, also if it is only a new version. Tools have to know that.
-    fn tell_tools(&mut self) {
-        if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
-            live.anew(program);
-        }
-    }
-
-    /// The size that a tool wants for the window, once.
-    pub fn wanted_size(&mut self) -> Option<Size> {
+    /// The size that a tool wants for the window with this number, once.
+    pub fn wanted_size(&mut self) -> Option<(u32, Size)> {
         self.live.as_mut().and_then(Live::wanted_size)
     }
 
@@ -337,9 +477,10 @@ impl Shown {
         self.live.as_ref().map(Live::number)
     }
 
-    /// Ends the program, as when its window is closed.
+    /// Ends the program, as when its first window is closed.
     pub fn end(&mut self) {
-        self.over = None;
+        let panes = self.panes.iter_mut();
+        panes.for_each(|pane| pane.over = None);
         if let Some(program) = &mut self.program {
             program.end();
         }
@@ -366,13 +507,13 @@ impl Shown {
     /// What the scenes want from the window since the last call.
     pub fn asks(&mut self) -> Vec<Ask> {
         let of_program = self.program.as_mut().map(Preview::asks).unwrap_or_default();
-        let new = match &mut self.over {
+        let new = match &mut self.panes[self.at].over {
             // The pointer and the keyboard aren't at the program.
             Some(over) => over.asks(),
             None => of_program,
         };
         let mut asks = Vec::new();
-        if std::mem::take(&mut self.has_turned)
+        if std::mem::take(&mut self.pane_mut().has_turned)
             && let Some(top) = self.top()
         {
             let (cursor, field) = top.pointed();
@@ -384,7 +525,7 @@ impl Shown {
 
     /// Whether something else is on top than at the last call.
     pub fn has_another_on_top(&mut self) -> bool {
-        std::mem::take(&mut self.has_another_on_top)
+        std::mem::take(&mut self.pane_mut().is_another)
     }
 
     /// Whether the program has stopped.
@@ -395,15 +536,19 @@ impl Shown {
 
     /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
     pub fn next(&mut self) -> Option<f64> {
-        let all = self.program.iter_mut().chain(&mut self.over);
+        if self.pane().is_new {
+            return Some(f64::MIN);
+        }
         let for_tools = self.live.as_ref().and_then(Live::next);
-        let all = all.filter_map(Preview::next).chain(for_tools);
+        let all = self.both().filter_map(Preview::next).chain(for_tools);
         all.reduce(f64::min)
     }
 
-    /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it.
+    /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it. Nothing if a tool has closed the
+    /// window meanwhile. Then everything is about the first one.
     pub fn frame(&mut self, time: f64) -> Frame {
-        let mut frame = match (&mut self.program, &mut self.over) {
+        let over = &mut self.panes[self.at].over;
+        let mut frame = match (&mut self.program, over) {
             (Some(one), None) | (None, Some(one)) => one.frame(time),
             (Some(program), Some(over)) => {
                 let mut frame = program.frame(time);
@@ -421,13 +566,17 @@ impl Shown {
             (None, None) => Frame::default(),
         };
         self.look_for_stop(time);
+        let number = self.pane().number;
         self.serve(time);
+        if self.pane().number != number {
+            return Frame::default();
+        }
         if let Some(program) = &mut self.program {
             // What is painted is the program as it is after that.
             frame.damage.extend(program.changed_since());
         }
-        if std::mem::take(&mut self.is_new)
-            && let Some(one) = self.program.as_mut().or(self.over.as_mut())
+        if std::mem::take(&mut self.pane_mut().is_new)
+            && let Some(one) = self.both().next()
         {
             frame.moves.clear();
             frame.damage = vec![one.bounds()];
@@ -437,26 +586,23 @@ impl Shown {
 
     /// Paints a part of the last frame.
     pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect) {
-        let all = self.program.iter_mut().chain(&mut self.over);
-        all.for_each(|one| one.paint(painter, area));
+        self.both().for_each(|one| one.paint(painter, area));
     }
 
     /// The scenes of the last frame, from the lowest to the highest, for a terminal.
     pub fn scenes(&mut self) -> Vec<&Scene> {
-        let all = self.program.iter_mut().chain(&mut self.over);
-        all.map(|one| &*one.scene()).collect()
+        self.both().map(|one| &*one.scene()).collect()
     }
 
     /// The color behind everything, `0xRRGGBBAA`.
     pub fn surface(&mut self) -> Option<u32> {
-        self.program.as_mut().or(self.over.as_mut())?.surface()
+        self.both().next()?.surface()
     }
 
     /// The terminal measures letters in another way than before.
     pub fn fonts_changed(&mut self) {
         let fonts = self.around.fonts.clone();
-        let all = self.program.iter_mut().chain(&mut self.over);
-        all.for_each(|one| one.set_fonts(fonts()));
+        self.both().for_each(|one| one.set_fonts(fonts()));
     }
 }
 

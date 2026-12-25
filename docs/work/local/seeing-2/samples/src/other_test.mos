@@ -1,0 +1,9 @@
+import main.{InviteRow}
+test "a long name" {
+  let view = render InviteRow(name: "Another long name in another file") at (300px, 120px)
+}
+test "two sizes" {
+  let small = render InviteRow(name: "Dora") at (320px, 60px)
+  let large = render InviteRow(name: "Emil") at (640px, 60px)
+  large.find(.button).click()
+}
