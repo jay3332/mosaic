@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use mosaic_abi::{EventId, NodeKind, Role};
-use mosaic_base::json::{Json, write_text};
+use mosaic_base::json::{Json, Reader, write_text};
 
 use super::{
     Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys, Look,
@@ -144,8 +144,19 @@ impl Word for f64 {
 }
 
 impl Word for f32 {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "what isn't the same afterwards isn't written as a whole number"
+    )]
     fn write(&self, out: &mut String) {
-        number!(self, out);
+        // Most places are whole, and finding the digits of those takes a third of the time.
+        let whole = *self as u32;
+        match (whole as Self).to_bits() == self.to_bits() {
+            true => whole.write(out),
+            false => number!(self, out),
+        }
     }
 
     #[allow(clippy::cast_possible_truncation, reason = "it comes from an `f32`")]
@@ -638,12 +649,12 @@ impl Question {
     }
 
     /// Reads what [`text`](Self::text) made. A question with something in it that isn't known here is an error, and nothing of it may be done.
-    pub fn read(json: &Json) -> Result<Self, String> {
-        let Json::Obj(fields) = json else {
+    pub fn read(text: &str) -> Result<Self, String> {
+        let Json::Obj(fields) = Json::parse(text)? else {
             return Err("a question is an object".into());
         };
         let mut out = Self::default();
-        for (name, value) in fields {
+        for (name, value) in &fields {
             let is_read = match name.as_str() {
                 "window" => set(&mut out.window, value),
                 "act" => set(&mut out.act, value),
@@ -656,7 +667,7 @@ impl Question {
                 "since" => set(&mut out.since, value),
                 _ => None,
             };
-            is_read.ok_or_else(|| format!("`{name}` isn't understood"))?;
+            is_read.ok_or_else(|| wrong(name))?;
         }
         match out.wait {
             Some(Wait { within, .. }) if within < 0.0 => Err("no time can pass backwards".into()),
@@ -668,6 +679,11 @@ impl Question {
 fn set<T: Word>(field: &mut T, value: &Json) -> Option<()> {
     *field = T::read(value)?;
     Some(())
+}
+
+/// Why nothing of the whole is understood.
+fn wrong(name: &str) -> String {
+    format!("`{name}` isn't understood")
 }
 
 impl View {
@@ -704,10 +720,7 @@ impl View {
         });
     }
 
-    fn read(json: &Json, places: &[Place]) -> Option<Self> {
-        let Json::Obj(fields) = json else {
-            return None;
-        };
+    fn read(reader: &mut Reader<'_>, places: &[Place]) -> Result<Self, String> {
         let mut out = Self {
             number: 0,
             depth: 0,
@@ -733,40 +746,44 @@ impl View {
             events: Vec::new(),
             item: None,
         };
-        for (name, value) in fields {
-            match name.as_str() {
-                "view" => set(&mut out.number, value)?,
-                "kind" => {
-                    set(&mut out.kind, value)?;
-                    if out.name.is_empty() {
-                        out.name = out.kind.name().into();
-                    }
+        reader.object(|reader, name| {
+            let value = &reader.value()?;
+            let is_read = match name {
+                "view" => set(&mut out.number, value),
+                "kind" => set(&mut out.kind, value),
+                "spot" => set(&mut out.spot, value),
+                "depth" => set(&mut out.depth, value),
+                "name" => set(&mut out.name, value),
+                "own" => set(&mut out.is_own, value),
+                "place" => {
+                    let place = usize::read(value).and_then(|at| places.get(at));
+                    out.place = place.cloned();
+                    place.map(drop)
                 }
-                "spot" => set(&mut out.spot, value)?,
-                "depth" => set(&mut out.depth, value)?,
-                "name" => set(&mut out.name, value)?,
-                "own" => set(&mut out.is_own, value)?,
-                "place" => out.place = Some(places.get(usize::read(value)?)?.clone()),
-                "role" => set(&mut out.role, value)?,
-                "id" => set(&mut out.id, value)?,
-                "label" => set(&mut out.label, value)?,
-                "text" => set(&mut out.text, value)?,
-                "value" => set(&mut out.value, value)?,
-                "placeholder" => set(&mut out.placeholder, value)?,
-                "hint" => set(&mut out.hint, value)?,
-                "inside" => set(&mut out.label_is_inside, value)?,
-                "pad" => set(&mut out.pad, value)?,
-                "gap" => set(&mut out.gap, value)?,
-                "states" => set(&mut out.states, value)?,
-                "opacity" => set(&mut out.opacity, value)?,
-                "scroll" => set(&mut out.scroll, value)?,
-                "items" => set(&mut out.items, value)?,
-                "events" => set(&mut out.events, value)?,
-                "item" => set(&mut out.item, value)?,
-                _ => return None,
-            }
+                "role" => set(&mut out.role, value),
+                "id" => set(&mut out.id, value),
+                "label" => set(&mut out.label, value),
+                "text" => set(&mut out.text, value),
+                "value" => set(&mut out.value, value),
+                "placeholder" => set(&mut out.placeholder, value),
+                "hint" => set(&mut out.hint, value),
+                "inside" => set(&mut out.label_is_inside, value),
+                "pad" => set(&mut out.pad, value),
+                "gap" => set(&mut out.gap, value),
+                "states" => set(&mut out.states, value),
+                "opacity" => set(&mut out.opacity, value),
+                "scroll" => set(&mut out.scroll, value),
+                "items" => set(&mut out.items, value),
+                "events" => set(&mut out.events, value),
+                "item" => set(&mut out.item, value),
+                _ => None,
+            };
+            is_read.ok_or_else(|| wrong(name))
+        })?;
+        if out.name.is_empty() {
+            out.name = out.kind.name().into();
         }
-        Some(out)
+        Ok(out)
     }
 }
 
@@ -852,20 +869,22 @@ impl Moment {
         (out, pixels.map_or(&[][..], |picture| &picture.data))
     }
 
-    /// Reads what [`text`](Self::text) made.
-    pub fn read(json: &Json, pixels: Vec<u8>) -> Result<Self, String> {
-        let Json::Obj(fields) = json else {
-            return Err("an answer is an object".into());
-        };
-        let wrong = |name: &str| format!("`{name}` isn't understood");
-        let places = match json.get("places") {
-            None => Vec::new(),
-            Some(places) => read_places(places).ok_or_else(|| wrong("places"))?,
-        };
+    /// Reads what [`text`](Self::text) made, where the places come before the views in them.
+    pub fn read(text: &str, pixels: Vec<u8>) -> Result<Self, String> {
         let mut out = Self::default();
         let mut pixels = Some(pixels);
-        for (name, value) in fields {
-            let is_read = match name.as_str() {
+        let mut places = Vec::new();
+        let mut reader = Reader::new(text);
+        reader.object(|reader, name| {
+            // They are nearly all of a long answer, so each is read by itself, without a `Json` of all.
+            if name == "views" {
+                return reader.array(|reader| {
+                    out.views.push(View::read(reader, &places)?);
+                    Ok(())
+                });
+            }
+            let value = &reader.value()?;
+            let is_read = match name {
                 "name" => set(&mut out.name, value),
                 "window" => set(&mut out.window, value),
                 "now" => set(&mut out.now, value),
@@ -877,12 +896,7 @@ impl Moment {
                 "old" => set(&mut out.is_old, value),
                 "refused" => set(&mut out.refused, value),
                 "found" => set(&mut out.found, value),
-                "places" => Some(()),
-                "views" => value.as_arr().and_then(|views| {
-                    let views = views.iter().map(|view| View::read(view, &places));
-                    out.views = views.collect::<Option<_>>()?;
-                    Some(())
-                }),
+                "places" => read_places(value).map(|all| places = all),
                 "left_out" => set(&mut out.left_out, value),
                 "focus" => set(&mut out.focus, value),
                 "state" => set(&mut out.state, value),
@@ -898,12 +912,13 @@ impl Moment {
                 "stop" => set(&mut out.stop, value),
                 "picture" => {
                     out.picture = picture(value, pixels.take().unwrap_or_default());
-                    out.picture.is_some().then_some(())
+                    out.picture.as_ref().map(drop)
                 }
                 _ => None,
             };
-            is_read.ok_or_else(|| wrong(name))?;
-        }
+            is_read.ok_or_else(|| wrong(name))
+        })?;
+        reader.end()?;
         Ok(out)
     }
 }
@@ -949,7 +964,8 @@ impl Lost {
     }
 
     /// Reads what [`text`](Self::text) made. `None` for something else, such as a [`Moment`].
-    pub fn read(json: &Json) -> Option<Self> {
+    pub fn read(text: &str) -> Option<Self> {
+        let json = Json::parse(text).ok()?;
         Some(match json.get("lost")?.as_str()? {
             "nobody" => Self::Nobody,
             "closed" => Self::Closed(Word::read(json.get("why")?)?),
@@ -976,11 +992,13 @@ impl Hello {
     }
 
     /// Reads what [`text`](Self::text) made.
-    pub fn read(json: &Json) -> Result<Self, Lost> {
+    pub fn read(text: &str) -> Result<Self, Lost> {
+        let json = Json::parse(text).unwrap_or_default();
         match json.get("words").and_then(u32::read) {
             Some(words) if words > WORDS => Err(Lost::Newer),
             _ => {
-                Word::read(json).ok_or_else(|| Lost::Broken("it doesn't say who it is".to_owned()))
+                let hello = Word::read(&json);
+                hello.ok_or_else(|| Lost::Broken("it doesn't say who it is".to_owned()))
             }
         }
     }

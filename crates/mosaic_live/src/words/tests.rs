@@ -6,11 +6,11 @@ fn json(text: &str) -> Json {
 
 fn read_back(moment: &Moment) -> Moment {
     let (text, pixels) = moment.text();
-    Moment::read(&json(&text), pixels.to_vec()).expect("it is a moment")
+    Moment::read(&text, pixels.to_vec()).expect("it is a moment")
 }
 
 fn ask_back(question: &Question) -> Question {
-    Question::read(&json(&question.text())).expect("it is a question")
+    Question::read(&question.text()).expect("it is a question")
 }
 
 fn view(number: u64) -> View {
@@ -148,14 +148,14 @@ fn what_is_not_known_is_an_error() {
         "{\"find\": [{\"role\": \"buton\", \"label\": \"\"}]}",
         "{\"find\": [{\"text\": \"a\", \"nth\": 2}]}",
     ] {
-        assert!(Question::read(&json(text)).is_err(), "{text}");
+        assert!(Question::read(text).is_err(), "{text}");
     }
 }
 
 #[test]
 fn what_is_left_out_is_as_usual() {
-    let words = json("{\"look\": {}, \"wait\": {\"within\": 10}}");
-    let question = Question::read(&words).expect("it is a question");
+    let words = "{\"look\": {}, \"wait\": {\"within\": 10}}";
+    let question = Question::read(words).expect("it is a question");
     assert_eq!(question.look, Some(Look::default()));
     let wait = Wait {
         until: Until::Over,
@@ -339,6 +339,7 @@ fn broken_answers_are_errors() {
         "{\"views\": [{}, 3]}",
         "{\"views\": [{\"view\": 1, \"place\": 0}]}",
         "{\"views\": [{\"view\": 1, \"kind\": \"Row\", \"color\": 1}]}",
+        "{\"now\": 1} {}",
         "{\"places\": [\"a.mos:1\"]}",
         "{\"places\": [\"a.mos:1:2-3\"]}",
         "{\"places\": [\"a.mos:1:2-3:x\"]}",
@@ -346,7 +347,7 @@ fn broken_answers_are_errors() {
         "{\"picture\": {\"width\": 1, \"height\": 1, \"scale\": 1}}",
         "{\"picture\": {\"width\": 4000000000, \"height\": 4000000000, \"scale\": 1}}",
     ] {
-        assert!(Moment::read(&json(text), Vec::new()).is_err(), "{text}");
+        assert!(Moment::read(text, Vec::new()).is_err(), "{text}");
     }
 }
 
@@ -368,9 +369,9 @@ fn why_there_is_no_answer_comes_back() {
         Lost::Broken("no".into()),
     ];
     for lost in all {
-        assert_eq!(Lost::read(&json(&lost.text())), Some(lost));
+        assert_eq!(Lost::read(&lost.text()), Some(lost));
     }
-    assert_eq!(Lost::read(&json(&Moment::default().text().0)), None);
+    assert_eq!(Lost::read(&Moment::default().text().0), None);
 }
 
 #[test]
@@ -384,9 +385,13 @@ fn a_newer_program_is_not_misunderstood() {
         target: "window".into(),
         since: 1_700_000_000,
     };
-    assert_eq!(Hello::read(&json(&hello.text())), Ok(hello));
-    let newer = json(&format!("{{\"words\": {}, \"color\": 1}}", WORDS + 1));
+    assert_eq!(Hello::read(&hello.text()), Ok(hello));
+    let newer = format!("{{\"words\": {}, \"color\": 1}}", WORDS + 1);
     assert_eq!(Hello::read(&newer), Err(Lost::Newer));
-    let other = json("{\"words\": 1, \"color\": 1}");
-    assert!(matches!(Hello::read(&other), Err(Lost::Broken(_))));
+    for other in ["{\"words\": 1, \"color\": 1}", "{\"words\": 1"] {
+        assert!(
+            matches!(Hello::read(other), Err(Lost::Broken(_))),
+            "{other}"
+        );
+    }
 }

@@ -220,7 +220,7 @@ fn serve(shared: &Shared, mut line: Stream, hello: &str) {
     }
     loop {
         let question = match wire::read(&mut line, wire::QUESTION, None) {
-            Ok((json, _)) => Question::read(&json),
+            Ok((text, _)) => Question::read(&text),
             Err(why) if why.kind() == io::ErrorKind::InvalidData => Err(why.to_string()),
             Err(_) => return,
         };

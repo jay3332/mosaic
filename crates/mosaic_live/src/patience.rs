@@ -51,7 +51,8 @@ impl Patience {
     }
 
     /// Reads what [`text`](Self::text) made. `None` for the words of somebody else.
-    pub fn read(json: &Json) -> Option<Self> {
+    pub fn read(text: &str) -> Option<Self> {
+        let json = Json::parse(text).ok()?;
         json.get("words")?;
         let time = |name: &str| match json.get(name) {
             Some(Json::Num(seconds)) => Duration::try_from_secs_f64(*seconds).ok(),
@@ -85,12 +86,13 @@ mod tests {
     #[test]
     fn the_first_words_say_how_long() {
         let patience = Patience::of(Duration::from_millis(1500));
-        let first = Json::parse(&patience.text()).expect("it is JSON");
-        assert_eq!(Patience::read(&first), Some(patience));
+        assert_eq!(Patience::read(&patience.text()), Some(patience));
         let usual = Some(Patience::of(USUAL));
-        assert_eq!(Patience::read(&obj! { "words" => WORDS }), usual);
-        let nonsense = obj! { "words" => WORDS, "begin" => -1.0, "answer" => "long" };
-        assert_eq!(Patience::read(&nonsense), usual);
-        assert_eq!(Patience::read(&obj! { "GET" => "/" }), None);
+        assert_eq!(Patience::read("{\"words\": 1}"), usual);
+        let nonsense = "{\"words\": 1, \"begin\": -1, \"answer\": \"long\"}";
+        assert_eq!(Patience::read(nonsense), usual);
+        for other in ["{\"GET\": \"/\"}", "GET / HTTP/1.1"] {
+            assert_eq!(Patience::read(other), None);
+        }
     }
 }

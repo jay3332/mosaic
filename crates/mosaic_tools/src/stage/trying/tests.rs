@@ -1,4 +1,3 @@
-use mosaic_base::json::Json;
 use mosaic_live::{Lost, Moment, Program, Question, Until, Wait};
 
 use super::super::seen::ALL;
@@ -22,11 +21,10 @@ struct Far(Stage);
 
 impl Program for Far {
     fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
-        let read = |text: &str| Json::parse(text).expect("it is JSON");
-        let question = Question::read(&read(&question.text())).map_err(Lost::Broken)?;
+        let question = Question::read(&question.text()).map_err(Lost::Broken)?;
         let answer = self.0.ask(&question)?;
         let (text, pixels) = answer.text();
-        Moment::read(&read(&text), pixels.to_vec()).map_err(Lost::Broken)
+        Moment::read(&text, pixels.to_vec()).map_err(Lost::Broken)
     }
 }
 

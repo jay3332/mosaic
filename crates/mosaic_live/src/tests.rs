@@ -314,8 +314,8 @@ fn what_was_said_before_the_end_is_heard() {
     wire::write(&mut program, &Lost::Full.text(), &[]).expect("there is room");
     drop(program);
     assert!(wire::write(&mut tool, "{}", &[]).is_err());
-    let (json, _) = wire::read(&mut tool, wire::ANSWER, Some(LONG)).expect("it was said");
-    assert_eq!(Lost::read(&json), Some(Lost::Full));
+    let (said, _) = wire::read(&mut tool, wire::ANSWER, Some(LONG)).expect("it was said");
+    assert_eq!(Lost::read(&said), Some(Lost::Full));
 }
 
 #[test]
