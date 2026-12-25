@@ -185,14 +185,19 @@ impl Subject {
             return Ok(Self::App(None));
         }
         let all = in_files(workspace, workspace.files());
-        one_of(&all).map(Found::subject).ok_or_else(|| {
-            let name = workspace.name();
-            choose(
-                &all,
-                &format!("{name} has no `app`"),
-                &format!("{name} has nothing to show: no `app` and no component"),
-            )
-        })
+        if let Some(found) = one_of(&all) {
+            return Ok(found.subject());
+        }
+        if workspace.has_errors_in(workspace.files()) {
+            // What is wrong says more than that nothing was found, and the stage tells it.
+            return Ok(Self::App(None));
+        }
+        let name = workspace.name();
+        Err(choose(
+            &all,
+            &format!("{name} has no `app`"),
+            &format!("{name} has nothing to show: no `app` and no component"),
+        ))
     }
 
     /// What a file is about: its `app`, its component `App`, or the only component that it exports or has.
@@ -201,14 +206,43 @@ impl Subject {
             return Ok(Self::App(None));
         }
         let all = in_files(workspace, [file]);
-        one_of(&all).map(Found::subject).ok_or_else(|| {
-            let path = &workspace.sources().file(file).path;
-            choose(
-                &all,
-                &format!("`{path}` has several components"),
-                &format!("`{path}` has no component to show"),
-            )
-        })
+        if let Some(found) = one_of(&all) {
+            return Ok(found.subject());
+        }
+        let path = &workspace.sources().file(file).path;
+        if workspace.has_errors_in([file]) {
+            return Ok(Self::Component {
+                file: path.clone(),
+                name: "App".to_owned(),
+            });
+        }
+        Err(choose(
+            &all,
+            &format!("`{path}` has several components"),
+            &format!("`{path}` has no component to show"),
+        ))
+    }
+
+    /// What to show after a change of the program, when [`open`] has found this one for `what`. It is the same if somebody has named it.
+    /// Who has named only a package or a file wants to see what that is about now.
+    ///
+    /// # Errors
+    /// As for [`open`], when nothing is there to show any more.
+    pub fn after_change(&self, workspace: &Workspace, what: Option<&str>) -> Result<Self, Failure> {
+        let file = match (self, what) {
+            (Self::App(Some(_)), _) => return Ok(self.clone()),
+            (_, None) => None,
+            (_, Some(what)) if is_code(what) => Some(match workspace.file_at(Path::new(what)) {
+                Some(file) => file,
+                None => return Ok(self.clone()),
+            }),
+            (_, Some(what)) if Path::new(what).is_dir() && !is_name(what) => None,
+            _ => return Ok(self.clone()),
+        };
+        match file {
+            Some(file) => Self::of_file(workspace, file),
+            None => Self::of_package(workspace),
+        }
     }
 
     /// The component with a name, in one file or in the whole program and the library.
@@ -417,8 +451,12 @@ fn one_of<'a, 'b>(all: &'b [Found<'a>]) -> Option<&'b Found<'a>> {
 /// Why nothing was chosen, with what there is.
 fn choose(all: &[Found<'_>], several: &str, none: &str) -> Failure {
     if all.is_empty() {
-        return Failure::usage(none);
+        return Failure::usage(none).hint("One is `component App { Text(\"Hello\") }`.");
     }
+    let all: Vec<&Found<'_>> = match all {
+        [only] if only.generic => return is_generic(only.name),
+        all => all.iter().filter(|c| !c.generic).collect(),
+    };
     Failure::usage(format!("{several}, and which one to show isn't said"))
         .hint(format!("Name one: {}.", list(all, true)))
 }
