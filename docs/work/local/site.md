@@ -1,6 +1,6 @@
 # The site
 Status: working
-Updated: 2026-12-25 00:43 UTC
+Updated: 2026-12-25 04:27 UTC
 Paths: as on the board: `site/` and `.github/workflows/pages.yml`
 
 On [the sixth machine](machine-6.md).

@@ -55,7 +55,7 @@ export function html(blocks, context) {
         if (b.looks) return `<div class=looks>${context.looks(b.name, b.looks, b.alt)}</div>`;
         return `<div class="preview${b.window ? ' window' : ''}">${context.preview(b.name, b.alt)}</div>`;
       case 'icons': return context.icons(b.list);
-      case 'files': return `<nav class=files aria-label=Files><ul>${b.files.map(f => `<li><a href="#${f.id}"><code>${escape(f.name)}</code></a> ${f.lines}</li>`).join('')}</ul></nav>`;
+      case 'files': return `<nav class=files aria-label=Files><ul>${b.files.map(f => `<li><a href="${f.path ? attribute(context.link(`/${f.path}`)) : `#${f.id}`}"><code>${escape(f.name)}</code></a> ${f.lines}</li>`).join('')}</ul></nav>`;
       case 'html': return b.html;
     }
     throw new Error(`no HTML for ${b.type}`);
@@ -136,7 +136,7 @@ export function markdown(blocks, context) {
       case 'members': return b.items.map(m => `- ${fence(m.code).join(m.code.replace(/\s*\n\s*/g, ' '))}${m.docs?.length ? `: ${line(m.docs)}` : ''}`).join('\n');
       case 'shots': case 'preview': return '';
       case 'icons': return b.list.map(i => `- \`.${i.name}\`${i.words && `: ${i.words}`}`).join('\n');
-      case 'files': return b.files.map(f => `- \`${f.name}\`, ${f.lines} lines`).join('\n');
+      case 'files': return b.files.map(f => `- ${f.path ? `[\`${f.name}\`](${context.link(`/${f.path}`)})` : `\`${f.name}\``}, ${f.lines} lines`).join('\n');
       case 'html': return b.markdown ?? '';
     }
     throw new Error(`no Markdown for ${b.type}`);
