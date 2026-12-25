@@ -318,7 +318,7 @@ float mo_number({params}uint n, ivec2 p) {{ return mo_load({run}n, ivec2(p.x >> 
 
 /// Reads pictures. Four numbers are in one texel.
 const PICTURES: &str = "vec3 mo_around(float v, float size, bool is_smooth) {
-  if (!is_smooth) {
+  if (is_smooth == false) {
     float one = floor(clamp(v * size, 0.0, size - 1.0));
     return vec3(one, one, 0.0);
   }

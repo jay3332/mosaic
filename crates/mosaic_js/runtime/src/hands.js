@@ -12,7 +12,7 @@ import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers } from './layer.js';
 import { surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
-import { checkSizes, observed } from './scroll.js';
+import { checkSizes, observed, scrollFor } from './scroll.js';
 
 /** `_view`: the window that a test looks at. `_over`: what the mouse is on. `_time`: how much time has passed, in ms. */
 export const hands = { _view: undefined, _over: undefined, _time: 0 };
@@ -502,12 +502,17 @@ export const strike = (named, text, held = {}) => {
   rest();
 };
 /** What a browser does with a key that nobody has used. */
-export const afterKey = (el, named, text, { $shift: shift }, command) => {
+export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command) => {
   if (named === 2) return tab(shift);
   // The key for menus, or Shift F10.
   if (named === 16 || named === 26 && shift) {
     const { x, y, width, height } = el.getBoundingClientRect();
     return dispatch(el, globalThis.MouseEvent, 'contextmenu', { clientX: x + width / 2, clientY: y + height / 2, detail: 0 });
+  }
+  const [scroll, step] = !command && !alt && scrollFor(KEYS[named], shift) || [];
+  if (scroll) {
+    scroll.scrollBy({ ...step, behavior: 'instant' });
+    return scroll.dispatchEvent(new Event('scroll'));
   }
   if (!isField(el)) {
     if (!command && (named === 1 && /^(a|button)$/.test(el.localName) || named === 3 && el.localName === 'button')) el.click();

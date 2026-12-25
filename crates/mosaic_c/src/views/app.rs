@@ -302,7 +302,7 @@ impl<'c, 'p> Views<'c, 'p> {
                 "router",
                 "push",
                 "push",
-                "mos_str path",
+                "mos_frame *window, mos_str path",
                 ["path"].as_slice(),
             ),
             ("time_zone", "travelled", "travelled", "void", &[]),
@@ -318,7 +318,13 @@ impl<'c, 'p> Views<'c, 'p> {
                 .position(|m| program.funcs[*m].name.as_str().rsplit('.').next() == Some(method));
             let Some(at) = at else { continue };
             let mut needs = Needs::default();
-            let Some(pointer) = self.whole(&mut needs, id) else {
+            // Each window of a test can have its own.
+            let place = if field == "push" {
+                "window, 0"
+            } else {
+                "NULL, 0"
+            };
+            let Some(pointer) = self.found(&mut needs, id, place) else {
                 continue;
             };
             let Some(call) = self.call_whole(&mut needs, id, at as u32, &pointer, args) else {

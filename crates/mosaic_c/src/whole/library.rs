@@ -144,6 +144,7 @@ impl Library<'_> {
             target.rust_name().to_owned(),
             level.to_owned(),
             features.clone(),
+            driver::stamp(&root.join("crates/mosaic_rt/tools/build.py")),
         ];
         stamps(root, &mut parts);
         if tests {
@@ -155,7 +156,14 @@ impl Library<'_> {
         if library.exists() {
             return Ok(library);
         }
-        let made = driver::kept(cache, &[std::process::id().to_string()], "new.a")?;
+        // Whoever wants the same one now waits for it. Where locks don't work, it is built twice, under two names.
+        let lock = std::fs::File::create(library.with_extension("lock")).ok();
+        let _lock = lock.filter(|file| file.lock().is_ok());
+        if library.exists() {
+            return Ok(library);
+        }
+        let own = format!("{} {:?}", std::process::id(), std::thread::current().id());
+        let made = driver::kept(cache, &[own], "new.a")?;
         let mut command = Command::new("python3");
         command
             .arg(root.join("crates/mosaic_rt/tools/build.py"))
