@@ -10,6 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
+use super::meant::ICON;
 use super::names::Prefix;
 use super::target::known_types;
 use super::{Body, Want};
@@ -371,6 +372,9 @@ impl<'a> Body<'_, 'a> {
                 return Target::Error;
             }
             if self.is_line_of_its_own(name) {
+                return Target::Error;
+            }
+            if self.lacks_call(value.ty, object.span, name) {
                 return Target::Error;
             }
             let needs_value =
@@ -807,17 +811,13 @@ impl<'a> Body<'_, 'a> {
         }
         let Some(want) = want else {
             if !self.quiet_implied {
-                self.report(
-                    Diagnostic::error(
-                        "type.unknown",
-                        name.span,
-                        format!("nothing here says which type `.{}` belongs to", name.name),
-                    )
-                    .note(format!(
-                        "write the type before it: `Direction.{}`",
-                        name.name
-                    )),
+                let diagnostic = Diagnostic::error(
+                    "type.unknown",
+                    name.span,
+                    format!("nothing here says which type `.{}` belongs to", name.name),
                 );
+                let diagnostic = self.with_type_before(diagnostic, name);
+                self.report(diagnostic);
             }
             return Target::Error;
         };
@@ -862,6 +862,13 @@ impl<'a> Body<'_, 'a> {
         let corner = foreign(text, Use::Member).filter(|f| shown == "Anchor" && f.write.is_empty());
         if let Some(corner) = corner {
             diagnostic = diagnostic.note(corner.hint);
+        } else if let Some((better, note)) = self.icon_with_old_name(&shown, text) {
+            diagnostic = diagnostic.note(note).fix(
+                FixStatus::Likely,
+                format!("use `.{better}`"),
+                name.span,
+                better,
+            );
         } else if let Some(better) = similar(text, names.iter().copied()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
@@ -881,6 +888,8 @@ impl<'a> Body<'_, 'a> {
                     Span::new(name.span.file, name.span.start - 1, name.span.start),
                     format!("{other}."),
                 );
+        } else if shown == ICON {
+            diagnostic = diagnostic.note(self.icons_for(text));
         } else if names.is_empty() {
             diagnostic = diagnostic.note(format!("a `{shown}` has no cases or constants"));
         } else {

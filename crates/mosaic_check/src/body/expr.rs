@@ -436,28 +436,32 @@ impl<'a> Body<'_, 'a> {
         for part in parts.iter().filter(|p| p.ty != TypeTable::NEVER) {
             result = match result {
                 None => Some(part.ty),
-                Some(so_far) => {
-                    match self.join_two(so_far, part.ty) {
-                        Some(joined) => Some(joined),
-                        None => {
-                            let first = parts.iter().find(|p| p.ty != TypeTable::NEVER);
-                            let first = first.map_or(part.span, |p| p.span);
-                            let (a, b) = (self.show(so_far), self.show(part.ty));
-                            if !self.c.has_error(so_far) && !self.c.has_error(part.ty) {
-                                self.report(
-                                Diagnostic::error(
-                                    "type.no_join",
-                                    part.span,
-                                    format!("this is a `{b}`, and the values before it are a `{a}`"),
-                                )
-                                .label(first, format!("a `{a}`"))
-                                .note("if both fit one type, write that type where the value goes"),
-                            );
-                            }
-                            return TypeTable::ERROR;
+                Some(so_far) => match self.join_two(so_far, part.ty) {
+                    Some(joined) => Some(joined),
+                    None => {
+                        let first = parts.iter().find(|p| p.ty != TypeTable::NEVER);
+                        let first = first.map_or(part.span, |p| p.span);
+                        let (a, b) = (self.show(so_far), self.show(part.ty));
+                        if !self.c.has_error(so_far) && !self.c.has_error(part.ty) {
+                            let diagnostic = Diagnostic::error(
+                                "type.no_join",
+                                part.span,
+                                format!("this is a `{b}`, and the values before it are a `{a}`"),
+                            )
+                            .label(first, format!("a `{a}`"));
+                            self.report(match self.limit_of_size(parts) {
+                                Some((call, side, new)) => {
+                                    let title = format!("write `{side}: {new}`");
+                                    diagnostic.fix(FixStatus::Likely, title, call, new)
+                                }
+                                None => diagnostic.note(
+                                    "if both fit one type, write that type where the value goes",
+                                ),
+                            });
                         }
+                        return TypeTable::ERROR;
                     }
-                }
+                },
             };
         }
         result.unwrap_or(TypeTable::NEVER)

@@ -15,7 +15,7 @@ use super::block::is_path;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::{OtherId, ParamSig};
 use crate::hash::Map;
-use crate::suggest::{SHOWN, Use as Place, foreign};
+use crate::suggest::{SHOWN, Use as Place, foreign, foreign_where};
 use crate::text::{list_of_names, similar};
 
 /// A call of a component.
@@ -248,8 +248,9 @@ impl<'a> Body<'_, 'a> {
         if place == 0
             && let Some(first) = params.first()
         {
+            let first = first.name;
             return Some(Ident {
-                name: first.name,
+                name: self.for_another(call, first, value).unwrap_or(first),
                 span: value.span,
             });
         }
@@ -312,6 +313,69 @@ impl<'a> Body<'_, 'a> {
         None
     }
 
+    /// The property that the first argument is meant for, if it has no name and isn't for the `first` one: in
+    /// `Progress(40%, label: "Bread")`, `label` has its value already.
+    fn for_another(
+        &mut self,
+        call: &Use<'a>,
+        first: Symbol,
+        value: &'a ast::Expr,
+    ) -> Option<Symbol> {
+        let names = call.given.args.iter().filter_map(|arg| match &arg.kind {
+            ArgKind::Value { name, .. } => *name,
+            _ => None,
+        });
+        let names: Vec<Symbol> = names.map(|name| name.name).collect();
+        let params = &call.sig.sig.params;
+        let mut free = params
+            .iter()
+            .filter(|p| !names.contains(&p.name) && p.name != first);
+        // Without the other name, a number is all that surely isn't meant for a text.
+        let is_given = names.contains(&first);
+        if !is_given && !matches!(value.kind, ast::ExprKind::Number(_))
+            || free.clone().next().is_none()
+        {
+            return None;
+        }
+        let ty = self.code(|b| b.quietly_expr(value)).expr.ty;
+        if self.c.has_error(ty) {
+            return None;
+        }
+        let wanted = params.iter().find(|p| p.name == first).map(|p| p.ty)?;
+        if !is_given && (wanted != TypeTable::STR || self.fits(ty, wanted)) {
+            return None;
+        }
+        let mut fitting: Vec<(bool, Symbol)> = Vec::new();
+        for param in free.by_ref() {
+            if self.fits(ty, param.ty) {
+                fitting.push((param.has_default, param.name));
+            }
+        }
+        // One that is needed is meant more likely than one that has a value anyway.
+        let needed = fitting.iter().filter(|(has_default, _)| !has_default);
+        let needed: Vec<Symbol> = needed.map(|(_, name)| *name).collect();
+        let meant = match (&needed[..], &fitting[..]) {
+            ([one], _) => *one,
+            ([], [(_, one)]) if is_given => *one,
+            _ => return None,
+        };
+        let of = call.sig.sig.name;
+        self.report(
+            Diagnostic::error(
+                "component.unknown_argument",
+                value.span,
+                format!("only `{first}` of `{of}` can be given without its name"),
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("name it `{meant}`"),
+                value.span.at_start(),
+                format!("{meant}: "),
+            ),
+        );
+        Some(meant)
+    }
+
     fn given_twice(&mut self, name: Symbol, at: Span, first: Span) {
         let mut diagnostic = Diagnostic::error(
             "component.duplicate_argument",
@@ -358,7 +422,6 @@ impl<'a> Body<'_, 'a> {
             let names = names.filter(|n| !is_given(sig, args, *n));
             names.map(Symbol::as_str).collect()
         };
-        let own = sig.sig.params.iter().map(|p| p.name.as_str());
         let (free, known) = (free(&sig.sig.params), free(&every.sig.params));
         let free = free.into_iter();
         // What is close to a property of the component itself is meant more likely than what the name says elsewhere.
@@ -371,8 +434,14 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         if close.is_none()
-            && let Some(found) = foreign(text, Place::Argument)
+            && let Some(found) = foreign_where(text, Place::Argument, has)
         {
+            // What it is called in other components says nothing about this one.
+            let may_have = |name: &str| {
+                let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');
+                let name = Symbol::new(name);
+                !is_name || sig.prop(name).is_some() || every.prop(name).is_some()
+            };
             if let Some(status) = found.fix
                 && has(found.write)
             {
@@ -387,8 +456,10 @@ impl<'a> Body<'_, 'a> {
                     name.span,
                     found.write,
                 );
-            } else if !found.write.is_empty() {
+            } else if !found.write.is_empty() && may_have(found.write) {
                 diagnostic = diagnostic.note(format!("here it is written as `{}`", found.write));
+            } else if found.hint.is_empty() {
+                diagnostic = diagnostic.note(what_it_has(sig));
             }
             if found.hint == SHOWN {
                 diagnostic = diagnostic.note(self.only_sometimes(sig, name, args));
@@ -406,21 +477,7 @@ impl<'a> Body<'_, 'a> {
                 better,
             );
         } else {
-            let is_gesture = matches!(sig.target, ViewTarget::Gesture(_));
-            let own: Vec<String> = own.map(|n| format!("`{n}`")).collect();
-            diagnostic = diagnostic.note(if is_gesture && own.is_empty() {
-                "it has none".to_string()
-            } else if is_gesture {
-                format!("it has {}", own.join(", "))
-            } else if own.is_empty() {
-                "it takes the arguments that every view has, such as `width`, `pad` and `label`"
-                    .to_string()
-            } else {
-                format!(
-                    "it has {}, and the arguments that every view takes, such as `width` and `pad`",
-                    own.join(", ")
-                )
-            });
+            diagnostic = diagnostic.note(what_it_has(sig));
         }
         self.report(diagnostic);
     }
@@ -624,4 +681,20 @@ pub(super) fn is_given(sig: &ViewSig, args: &[ast::Arg], name: Symbol) -> bool {
         ArgKind::On(handler) => handler.event.name == name,
         _ => false,
     })
+}
+
+/// What can be given to a component, for a message about something else.
+fn what_it_has(sig: &ViewSig) -> String {
+    let own = sig.sig.params.iter().map(|p| format!("`{}`", p.name));
+    let own = own.collect::<Vec<_>>().join(", ");
+    match (matches!(sig.target, ViewTarget::Gesture(_)), &own[..]) {
+        (true, "") => "it has none".into(),
+        (true, own) => format!("it has {own}"),
+        (_, "") => {
+            "it takes the arguments that every view has, such as `width`, `pad` and `label`".into()
+        }
+        (_, own) => format!(
+            "it has {own}, and the arguments that every view takes, such as `width` and `pad`"
+        ),
+    }
 }

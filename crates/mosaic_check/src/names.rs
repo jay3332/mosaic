@@ -325,6 +325,18 @@ impl<'a> Checker<'a> {
         !found.is_empty() || hidden.is_some()
     }
 
+    /// What other modules of the same package export under a name, with their paths.
+    pub fn same_name_in_package(&self, name: Symbol, from: ModuleId) -> Vec<(Def, String)> {
+        let package = self.modules[from].package;
+        let (found, _) = self.elsewhere(name, from, Wanted::Value);
+        let own = found.into_iter().filter_map(|exported| {
+            let module = &self.modules[exported.module];
+            let entry = module.names.get(&name)?;
+            (module.package == package).then_some((entry.def, exported.path))
+        });
+        own.collect()
+    }
+
     /// Other modules that have a name: those that export it, and one that keeps it for itself.
     fn elsewhere(
         &self,
@@ -419,7 +431,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The edit that makes `name` of the module at `path` known in `module`.
-    fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
+    pub fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
         let ast = self.modules[module].ast;
         for item in &ast.items {
             let ItemKind::Import(import) = &item.kind else {

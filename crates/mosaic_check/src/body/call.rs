@@ -25,6 +25,9 @@ impl<'a> Body<'_, 'a> {
         let value = self.call_target(target, given, want);
         if self.c.diagnostics.len() > marks {
             self.call_of_hidden(call, e.span, marks);
+            if self.list_before_dot(call, marks) {
+                return self.error(e.span);
+            }
         }
         value
     }
@@ -233,7 +236,12 @@ impl<'a> Body<'_, 'a> {
 
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
         if self.c.others[id].is_view() {
-            return self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            let marks = self.c.diagnostics.len();
+            let value = self.view_value(given.span, |b, out| b.use_component(id, given, out));
+            if self.is_for_package(id, given, marks) {
+                return self.error(given.span);
+            }
+            return value;
         }
         if let ast::ItemKind::Service(_) = self.c.others[id].item.kind {
             return match self.c.view_sig(id) {

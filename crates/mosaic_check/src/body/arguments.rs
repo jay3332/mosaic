@@ -96,7 +96,10 @@ impl<'a> Body<'_, 'a> {
                 first.to(*last),
                 format!("`{}` takes {takes}, and is given {}", sig.name, args.len()),
             );
-            if !sig.params.is_empty() {
+            if let Some(new) = self.of_several(sig, given, args) {
+                diagnostic =
+                    diagnostic.fix(FixStatus::Certain, format!("use `{new}`"), given.span, new);
+            } else if !sig.params.is_empty() {
                 diagnostic =
                     diagnostic.note(format!("its parameters: {}", self.c.show_params(sig)));
             }

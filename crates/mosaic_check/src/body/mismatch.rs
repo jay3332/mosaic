@@ -19,7 +19,13 @@ impl<'a> Body<'_, 'a> {
         }
         let (from, wanted) = (self.show(value.ty), self.show(to));
         // Two types with one name in a module, which was said there.
-        if from == wanted && self.c.diagnostics.iter().any(|d| d.code == "name.duplicate") {
+        if from == wanted
+            && self
+                .c
+                .diagnostics
+                .iter()
+                .any(|d| d.code == "name.duplicate")
+        {
             return;
         }
         if let Ty::Optional(inner) = *self.c.kind(value.ty)
@@ -276,6 +282,13 @@ impl<'a> Body<'_, 'a> {
             digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok();
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
+        }
+        if target == TypeTable::FLOAT
+            && let Some((call, new, status)) = self.from_whole(base, span)
+        {
+            return diagnostic
+                .note("`from` takes a number with a fraction")
+                .fix(status, format!("use `{new}`"), call, new);
         }
         match (self.c.kind(base).clone(), self.c.kind(target).clone()) {
             (Ty::Float | Ty::Float32, Ty::Int(_)) if is_literal => {
