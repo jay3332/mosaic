@@ -1,5 +1,5 @@
 diff --git a/crates/mosaic_tools/src/docs/examples.rs b/crates/mosaic_tools/src/docs/examples.rs
-index fc65bce4..f5659fa2 100644
+index fc65bce4..010d7f29 100644
 --- a/crates/mosaic_tools/src/docs/examples.rs
 +++ b/crates/mosaic_tools/src/docs/examples.rs
 @@ -1,12 +1,15 @@
@@ -389,7 +389,7 @@ index fc65bce4..f5659fa2 100644
          }
      }
  }
-@@ -138,120 +343,203 @@ fn in_gallery(name: &str) -> Option<String> {
+@@ -138,120 +343,205 @@ fn in_gallery(name: &str) -> Option<String> {
      Some(lines.collect::<Vec<_>>().join("\n"))
  }
  
@@ -428,14 +428,16 @@ index fc65bce4..f5659fa2 100644
 +        (0..self.1.len()).any(|at| {
 +            self.word(at) == name
 +                && (is_declaring(self.before(at)) && !self.1[at].newline_before
-+                    || matches!(self.before(at), T::LBrace | T::Comma | T::As)
-+                        && self.is_in_import(at))
++                    || self.is_imported(at))
 +        })
 +    }
 +
-+    fn is_in_import(self, at: usize) -> bool {
-+        let start = (0..at).rev().find(|at| self.kind(*at) == T::Import);
-+        start.is_some_and(|start| !(start..at).any(|at| self.kind(at) == T::RBrace))
++    /// Whether an import gives this name to something: `b` in `import a.b`, and `b` and `d` in `import a.{b, c as d}`.
++    fn is_imported(self, at: usize) -> bool {
++        let is_part = |kind| matches!(kind, T::Ident | T::Dot | T::Comma | T::LBrace | T::As);
++        let start = (0..at).rev().find(|at| !is_part(self.kind(*at)));
++        start.is_some_and(|start| self.kind(start) == T::Import)
++            && !matches!(self.kind(at + 1), T::Dot | T::As)
 +    }
 +
 +    /// The values in this file that are written with a type: `names` in `names: List<string>`.
@@ -676,7 +678,7 @@ index fc65bce4..f5659fa2 100644
  /// The token that closes the bracket at `open`.
  fn matching(tokens: &[Token], open: usize) -> usize {
      let mut depth = 0i32;
-@@ -283,22 +571,20 @@ fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
+@@ -283,22 +573,20 @@ fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
      count
  }
  
@@ -712,7 +714,7 @@ index fc65bce4..f5659fa2 100644
      let mut depth = 0i32;
      for token in &tokens[first..=last] {
          match token.kind {
-@@ -312,14 +598,38 @@ fn line_around(text: &str, tokens: &[Token], at: usize) -> Option<(usize, usize)
+@@ -312,14 +600,38 @@ fn line_around(text: &str, tokens: &[Token], at: usize) -> Option<(usize, usize)
      }
      if depth > 0 {
          let open = (first..=last).find(|at| {
@@ -752,8 +754,20 @@ index fc65bce4..f5659fa2 100644
  /// A part of a text whose lines all start as far to the left as possible.
  fn without_indent(text: &str, from: usize, to: usize) -> String {
      let start = text[..from].rfind('\n').map_or(0, |at| at + 1);
+@@ -332,8 +644,8 @@ fn without_indent(text: &str, from: usize, to: usize) -> String {
+     lines.collect::<Vec<_>>().join("\n")
+ }
+ 
+-/// Which programs [`Library::example`] looks at first.
++/// The programs that [`Library::example`] looks at first, with their paths.
+ #[cfg(test)]
+-pub(super) fn programs() -> impl Iterator<Item = &'static str> {
+-    EXAMPLES.iter().map(|(path, _)| *path)
++pub(super) fn programs() -> &'static [(&'static str, &'static str)] {
++    EXAMPLES
+ }
 diff --git a/crates/mosaic_tools/src/docs/gallery.mos b/crates/mosaic_tools/src/docs/gallery.mos
-index dc41ebde..46cf1dcd 100644
+index dc41ebde..290d39ff 100644
 --- a/crates/mosaic_tools/src/docs/gallery.mos
 +++ b/crates/mosaic_tools/src/docs/gallery.mos
 @@ -17,7 +17,8 @@ component Gallery {
@@ -833,7 +847,7 @@ index dc41ebde..46cf1dcd 100644
        ],
      )
  
-@@ -125,14 +126,22 @@ component Gallery {
+@@ -125,14 +126,24 @@ component Gallery {
      Rating(label: "Your rating", value: bind stars)
  
      // DropZone
@@ -853,12 +867,14 @@ index dc41ebde..46cf1dcd 100644
 +      open: is_open,
 +      details: Text("Three days in May"),
 +      on close => is_open = false,
-+    ) { Button(on click => is_open = true) { "Details" } }
++    ) {
++      Button(on click => is_open = true) { "Details" }
++    }
 +
      // Popover
      Button(on click => is_open = !is_open) {
        "Details"
-@@ -142,10 +151,10 @@ component Gallery {
+@@ -142,10 +153,10 @@ component Gallery {
      }
  
      // MenuButton, MenuItem, MenuLine
@@ -872,7 +888,7 @@ index dc41ebde..46cf1dcd 100644
      }
  
      // Menu
-@@ -153,8 +162,8 @@ component Gallery {
+@@ -153,8 +164,8 @@ component Gallery {
        "Sort"
        if is_open {
          Menu(on close => is_open = false) {
@@ -883,7 +899,7 @@ index dc41ebde..46cf1dcd 100644
          }
        }
      }
-@@ -171,7 +180,7 @@ component Gallery {
+@@ -171,7 +182,7 @@ component Gallery {
      // CommandPalette
      if is_searching {
        CommandPalette(
@@ -893,7 +909,7 @@ index dc41ebde..46cf1dcd 100644
        )
      }
 diff --git a/crates/mosaic_tools/src/docs/mod.rs b/crates/mosaic_tools/src/docs/mod.rs
-index e3e13feb..88f5ba63 100644
+index e3e13feb..98368d4e 100644
 --- a/crates/mosaic_tools/src/docs/mod.rs
 +++ b/crates/mosaic_tools/src/docs/mod.rs
 @@ -11,6 +11,7 @@ mod words;
@@ -913,11 +929,12 @@ index e3e13feb..88f5ba63 100644
                  index.add(number, words::for_name(name), 4.0);
              }
              index.add(number, &first_sentence(entry.docs), 2.0);
-@@ -206,8 +207,10 @@ impl<'a> Library<'a> {
+@@ -206,8 +207,11 @@ impl<'a> Library<'a> {
                  Kind::Template => 0.8,
                  _ => 0.7,
              };
-+            let reach = if self.is_for_tests(page) { 0.5 } else { 1.0 };
++            let is_for_tests = is_for_tests(self.project, page);
++            let reach = if is_for_tests { 0.5 } else { 1.0 };
 +            let importance = importance * reach;
              let index = &mut self.index;
 -            index.add(number, &page.name, 10.0 * importance);
@@ -925,7 +942,7 @@ index e3e13feb..88f5ba63 100644
              // `text field` is found by `textfield`, too.
              index.add(number, &page.name.to_lowercase(), 10.0 * importance);
              if page.package.is_none() {
-@@ -237,15 +240,19 @@ impl<'a> Library<'a> {
+@@ -237,15 +241,19 @@ impl<'a> Library<'a> {
                      let full = part_name(page, part);
                      // `pad` and `gap` are asked for by themselves, and `web view` means something else.
                      if page.is_built_in {
@@ -951,7 +968,7 @@ index e3e13feb..88f5ba63 100644
                      }
                  }
              }
-@@ -309,18 +316,78 @@ impl<'a> Library<'a> {
+@@ -309,18 +317,78 @@ impl<'a> Library<'a> {
          if !whole.is_empty() {
              found.retain(|(_, topic)| self.is_built_in(*topic));
          }
@@ -964,7 +981,7 @@ index e3e13feb..88f5ba63 100644
 -            }
 +            Some(page) if page.package.is_none() && !page.is_view() => match page.is_built_in {
 +                true => 1,
-+                false => 2 + u8::from(self.is_for_tests(page)),
++                false => 2 + u8::from(self.is_for_tests(*topic)),
 +            },
              _ => 0,
          });
@@ -982,10 +999,10 @@ index e3e13feb..88f5ba63 100644
          found
      }
  
-+    /// Whether a page is about something that only tests use.
-+    fn is_for_tests(&self, page: &Page) -> bool {
-+        let file = page.declarations[0].file;
-+        self.sources().file(file).path == "std/core/test.mos"
++    /// Whether only tests use it.
++    fn is_for_tests(&self, topic: Topic) -> bool {
++        self.page(topic)
++            .is_some_and(|page| is_for_tests(self.project, page))
 +    }
 +
 +    /// Whether two topics have the same name or, as the children of several containers, the same description.
@@ -1034,7 +1051,7 @@ index e3e13feb..88f5ba63 100644
      /// Whether a topic is an argument or an event of a view that each target implements.
      pub fn is_built_in(&self, topic: Topic) -> bool {
          let page = self.page(topic).filter(|_| topic != topic.whole());
-@@ -331,10 +398,12 @@ impl<'a> Library<'a> {
+@@ -331,10 +399,12 @@ impl<'a> Library<'a> {
      pub fn search(&self, question: &str) -> Vec<Topic> {
          let hits = self.index.search(question);
          let best = hits.first().map_or(0.0, |hit| hit.score);
@@ -1049,8 +1066,21 @@ index e3e13feb..88f5ba63 100644
          good.map(|hit| self.topics[hit.thing]).collect()
      }
  
+@@ -461,6 +531,12 @@ impl Page {
+     }
+ }
+ 
++/// Whether a page is about something that only tests use.
++fn is_for_tests(project: &Project, page: &Page) -> bool {
++    let file = page.declarations[0].file;
++    project.sources().file(file).path == "std/core/test.mos"
++}
++
+ /// Whether somebody would look for a part without knowing what it belongs to.
+ fn stands_alone(page: &Page, part: &Part) -> bool {
+     match part.kind {
 diff --git a/crates/mosaic_tools/src/docs/show.rs b/crates/mosaic_tools/src/docs/show.rs
-index 942c9afc..916e1fb3 100644
+index 942c9afc..64e22589 100644
 --- a/crates/mosaic_tools/src/docs/show.rs
 +++ b/crates/mosaic_tools/src/docs/show.rs
 @@ -8,7 +8,7 @@ use mosaic_base::obj;
@@ -1062,7 +1092,7 @@ index 942c9afc..916e1fb3 100644
  
  use super::{Entry, Example, Library, Page, Topic};
  
-@@ -58,40 +58,23 @@ impl<'a> Docs<'a> {
+@@ -58,40 +58,27 @@ impl<'a> Docs<'a> {
          found: Vec<Topic>,
      ) -> Self {
          let is_whole = |topic: &Topic| !matches!(topic, Topic::Part { .. });
@@ -1076,12 +1106,7 @@ index 942c9afc..916e1fb3 100644
 -        let is_clear = !named.is_empty() && (named.iter().any(is_whole) || named.len() <= 3);
 -        let (shown, mut others) = if is_shared {
 -            let first = named[0];
-+        let mut shown = named;
-+        let mut others = Vec::new();
-+        if let Some(first) = shown.first().copied().filter(|t| library.is_built_in(*t)) {
-+            // Many containers have a `gap`, and many types something with the name of an argument. The first one shows what it
-+            // is, and the others get a line.
-             let is_shown = |topic: &Topic| *topic == first || is_whole(topic);
+-            let is_shown = |topic: &Topic| *topic == first || is_whole(topic);
 -            let (shown, mut others): (Vec<_>, Vec<_>) = named.into_iter().partition(is_shown);
 -            for topic in found {
 -                if !shown.contains(&topic) && !others.contains(&topic) {
@@ -1093,7 +1118,13 @@ index 942c9afc..916e1fb3 100644
 -            let is_new = |topic: &Topic| {
 -                let whole = topic.whole();
 -                !named.iter().any(|known| known.whole() == whole)
--            };
++        let mut shown = named;
++        let mut others = Vec::new();
++        if let Some(first) = shown.first().copied() {
++            let is_built_in = library.is_built_in(first);
++            let is_shown = |topic: &Topic| {
++                *topic == first || is_whole(topic) || !is_built_in && !library.is_for_tests(*topic)
+             };
 -            let others = found.into_iter().filter(is_new).collect();
 -            (named, others)
 -        } else {
@@ -1102,23 +1133,26 @@ index 942c9afc..916e1fb3 100644
 -                if !others.contains(&topic) {
 -                    others.push(topic);
 -                }
++            // Many containers have a `gap`, and many types something with the name of an argument. The first one shows what it
++            // is, and the others get a line.
 +            (shown, others) = shown.into_iter().partition(is_shown);
-+        } else if shown.len() > 3 && !shown.iter().any(is_whole) {
-+            others = std::mem::take(&mut shown);
++            if shown.len() > 3 && !shown.iter().any(is_whole) {
++                others.splice(..0, shown.drain(..));
+             }
+-            (Vec::new(), others)
+-        };
 +        }
 +        for topic in found {
 +            let is_known =
 +                |known: &Topic| *known == topic.whole() || library.says_same(*known, topic);
 +            if !shown.iter().chain(&others).any(is_known) {
 +                others.push(topic);
-             }
--            (Vec::new(), others)
--        };
++            }
 +        }
          let found = others.len();
          others.truncate(if shown.is_empty() {
              RESULTS
-@@ -240,7 +223,7 @@ impl<'a> Docs<'a> {
+@@ -240,7 +227,7 @@ impl<'a> Docs<'a> {
              style.name(&entry.names.join(", ")),
              style.dim("built into the language")
          );
@@ -1127,7 +1161,7 @@ index 942c9afc..916e1fb3 100644
          if let Some(example) = entry.example {
              quote("for example", example, style, &mut out);
          }
-@@ -265,7 +248,7 @@ impl<'a> Docs<'a> {
+@@ -265,7 +252,7 @@ impl<'a> Docs<'a> {
                      style.name(&part.text),
                      style.dim(&owner)
                  ));
@@ -1136,7 +1170,7 @@ index 942c9afc..916e1fb3 100644
                  if part.kind == PartKind::Token {
                      self.versions(&part.name, style, &mut out);
                  }
-@@ -305,7 +288,7 @@ impl<'a> Docs<'a> {
+@@ -305,7 +292,7 @@ impl<'a> Docs<'a> {
              out.push_str(&style.dim(&format!(" in {package}")));
          }
          out.push('\n');
@@ -1145,7 +1179,7 @@ index 942c9afc..916e1fb3 100644
          if d.kind == Kind::Theme {
              out.push_str(&format!(
                  "{} lists its tokens\n",
-@@ -313,16 +296,30 @@ impl<'a> Docs<'a> {
+@@ -313,16 +300,30 @@ impl<'a> Docs<'a> {
              ));
              return;
          }
@@ -1186,7 +1220,7 @@ index 942c9afc..916e1fb3 100644
          out.push_str(&table(&rows, style, 2));
          if page.is_view() {
              let more = style.name("mosaic docs width");
-@@ -338,7 +335,10 @@ impl<'a> Docs<'a> {
+@@ -338,7 +339,10 @@ impl<'a> Docs<'a> {
          let mut rows = Vec::new();
          for other in &self.library.pages {
              for template in &other.declarations {
@@ -1198,7 +1232,7 @@ index 942c9afc..916e1fb3 100644
                      let name = format!("use {}", style.name(&template.name));
                      rows.push((name, prose(&first_sentence(&template.docs), style)));
                  }
-@@ -448,8 +448,13 @@ fn entry_json(entry: Option<&Entry>, is_whole: bool) -> Json {
+@@ -448,8 +452,13 @@ fn entry_json(entry: Option<&Entry>, is_whole: bool) -> Json {
  /// An example, under the place that it is from.
  fn quote(place: &str, text: &str, style: Style, out: &mut String) {
      out.push_str(&format!("\n{}\n", style.dim(place)));
@@ -1213,7 +1247,7 @@ index 942c9afc..916e1fb3 100644
          out.push('\n');
      }
  }
-@@ -468,33 +473,39 @@ fn kind_of(page: &Page) -> &'static str {
+@@ -468,33 +477,39 @@ fn kind_of(page: &Page) -> &'static str {
      }
  }
  
@@ -1276,13 +1310,300 @@ index 942c9afc..916e1fb3 100644
  
  impl Answer for Docs<'_> {
 diff --git a/crates/mosaic_tools/src/docs/tests.rs b/crates/mosaic_tools/src/docs/tests.rs
-index a510af81..534a38cd 100644
+index a510af81..28917759 100644
 --- a/crates/mosaic_tools/src/docs/tests.rs
 +++ b/crates/mosaic_tools/src/docs/tests.rs
-@@ -702,3 +702,32 @@ fn nothing_is_an_answer_that_helps() {
+@@ -99,6 +99,104 @@ fn questions_find_what_they_mean() {
+         ("cleanup", "defer"),
+         ("percentage", "Ratio"),
+         ("serializable", "Codable"),
++        // Layout and looks
++        ("center a div", "Box"),
++        ("center text", "View.text_align"),
++        ("absolute position", "View.align_self"),
++        ("flexbox", "Row"),
++        ("two columns", "Grid"),
++        ("equal width columns", "Grid"),
++        ("space between items", "Row.gap"),
++        ("full width", "View.width"),
++        ("100vh", "View.height"),
++        ("sticky header", "View.sticky"),
++        ("media query", "self.width"),
++        ("responsive layout", "self.width"),
++        ("infinite scroll", "Column.lazy"),
++        ("virtualized list", "Column.lazy"),
++        ("dark mode", "look.dark"),
++        ("rounded corners", "View.radius"),
++        ("drop shadow", "View.shadow"),
++        ("gradient background", "gradient"),
++        ("hover effect", "when"),
++        ("fade out", "Transition.fade"),
++        ("spring animation", "spring"),
++        ("bold text", "Font"),
++        ("rich text", "Span"),
++        ("truncate text", "Text.overflow"),
++        ("line clamp", "Text.max_lines"),
++        // What people see and do
++        ("toast", "toasts"),
++        ("tooltip", "Tooltip"),
++        ("bottom sheet", "Sheet"),
++        ("sidebar", "SidebarLayout"),
++        ("navbar", "Bar"),
++        ("tab bar", "Tabs"),
++        ("skeleton loading", "Skeleton"),
++        ("table with sorting", "Table"),
++        ("svg icon", "Icon"),
++        ("icon button", "IconButton"),
++        ("radio buttons", "RadioGroup"),
++        ("toggle switch", "Switch"),
++        ("number input", "NumberField"),
++        ("password field", "TextField"),
++        ("search with suggestions", "Combobox"),
++        ("form validation", "Field"),
++        ("focus an input", "focus"),
++        ("focus trap", "Layer.modal"),
++        ("tab order", "View.tab_index"),
++        ("hotkey", "Key.shortcut"),
++        ("close on escape", "Layer.dismiss"),
++        ("click outside", "Layer.dismiss"),
++        ("right click", "Menu"),
++        ("swipe to delete", "gesture"),
++        ("drag and drop", "DropZone"),
++        ("upload a file", "DropZone"),
++        ("download a file", "files.save_as"),
++        ("screen reader", "View.label"),
++        ("aria-label", "View.label"),
++        ("aria-live", "View.live"),
++        // How a program works
++        ("debounce", "watch"),
++        ("timer", "clock"),
++        ("countdown", "clock"),
++        ("fetch json", "json.decode"),
++        ("post request", "http"),
++        ("loading state", "Load"),
++        ("error boundary", "ErrorNote"),
++        ("local storage", "storage"),
++        ("global state", "service"),
++        ("conditional rendering", "if"),
++        ("list rendering", "for"),
++        ("route parameters", "app"),
++        ("navigate to a page", "router"),
++        ("go back", "router.back"),
++        ("open a link in a new tab", "window.open_url"),
++        ("unit test", "test"),
++        ("mock fetch", "test"),
++        ("snapshot test", "TestView.matches_picture"),
++        ("console log", "log"),
++        // Values
++        ("try catch", "Result"),
++        ("throw error", "Result"),
++        ("null check", "optional"),
++        ("generics", "trait"),
++        ("interface", "trait"),
++        ("deep copy", "let"),
++        ("merge two objects", ".with"),
++        ("string interpolation", "string"),
++        ("split a string", "string.split"),
++        ("regular expression", "Regex"),
++        ("round a number", "float.round"),
++        ("parse int", "int.parse"),
++        ("format currency", "float.money"),
++        ("format a date", "Date.text"),
++        ("date difference", "Date.days_since"),
++        ("time zone", "clock.utc_offset"),
++        ("uuid", "random"),
++        ("filter a list", "List.filter"),
++        ("sort an array", "List.sorted"),
++        ("group by", "List.grouped"),
+     ] {
+         let found = names(&library, question);
+         if !found.iter().take(3).any(|name| name == expected) {
+@@ -182,7 +280,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
+     ("Padding", &["View.pad"]),
+     ("Center", &["Box.align"]),
+     ("Scaffold", &["Page", "SidebarLayout"]),
+-    ("AppBar", &["SidebarLayout"]),
++    ("AppBar", &["Bar", "SidebarLayout"]),
+     ("ListView", &["Column", "RowList"]),
+     ("ListView.builder", &["Column"]),
+     ("GestureDetector", &["gesture"]),
+@@ -394,6 +492,52 @@ fn what_containers_take_is_found_by_its_name() {
+     }
+ }
+ 
++/// What tests see of a view, and what one type has, are noise behind what is meant.
++#[test]
++fn common_words_have_a_short_answer() {
++    let project = Project::new();
++    let library = Library::new(&project);
++    for name in [
++        "value", "text", "width", "label", "color", "size", "open", "selected", "checked",
++        "disabled", "items", "children", "icon", "title",
++    ] {
++        let page = text(&library, name);
++        assert!(!page.contains(" in extend Found\n"), "{page}");
++        let found = names(&library, name);
++        for (i, name) in found.iter().enumerate() {
++            assert!(!found[..i].contains(name), "{page}");
++        }
++    }
++    let page = text(&library, "disabled");
++    assert!(
++        page.starts_with("disabled: bool = false in component View\n"),
++        "{page}"
++    );
++    assert_eq!(page.matches(" in component ").count(), 1, "{page}");
++    // Two themes have it, and each has a value for it.
++    let page = text(&library, "space.md");
++    assert_eq!(page.matches("\n  Base: ").count(), 1, "{page}");
++    assert_eq!(names(&library, "title")[0], "Heading");
++}
++
++#[test]
++fn code_in_a_description_is_a_block() {
++    let project = Project::new();
++    let library = Library::new(&project);
++    let code = "const name: Regex = Regex.of(\"(\\\\w+), (\\\\w+)\")\n";
++    let page = text(&library, "Regex.replace_each");
++    assert!(
++        page.contains(&format!(".\n\n  {code}\n  func turned(")),
++        "{page}"
++    );
++    let page = text(&library, "Regex");
++    assert!(
++        page.contains(&format!(".\n\n      {code}\n      func turned(")),
++        "{page}"
++    );
++    assert!(!page.contains("```") && !page.contains(" \n"), "{page}");
++}
++
+ #[test]
+ fn a_component_has_everything_about_it() {
+     let project = Project::new();
+@@ -402,7 +546,7 @@ fn a_component_has_everything_about_it() {
+     assert!(page.starts_with("component Button\n"), "{page}");
+     for part in [
+         "busy: bool = false",
+-        "Shows a spinner and ignores presses.",
++        "Shows a spinner in place of the icon",
+         "on click()",
+         "use Primary",
+         "The main action of a screen.",
+@@ -601,7 +745,7 @@ fn every_component_can_be_shown() {
+             }
+         }
+     }
+-    assert!(examples::programs().count() > 10);
++    assert!(examples::programs().len() > 10);
+     assert!(
+         without_example.is_empty(),
+         "no example program uses {without_example:?}. Show them in `src/docs/gallery.mos`"
+@@ -677,7 +821,7 @@ fn a_package_comes_before_the_library() {
+         page.starts_with("component Button in small\nOur own button.\n"),
+         "{page}"
+     );
+-    assert!(page.contains("Does something when pressed."), "{page}");
++    assert!(page.contains("Does something when pressed"), "{page}");
+     assert_eq!(names(&library, "whale")[0], "Whale");
+     assert_eq!(names(&library, "size of a whale")[0], "Button");
+     assert!(library.named("Hidden").is_empty());
+@@ -702,3 +846,125 @@ fn nothing_is_an_answer_that_helps() {
      assert_eq!(failure.exit, Exit::Usage);
      assert_eq!(failure.hints.len(), 1);
  }
++
++/// An example with the same name that means something else is worse than none.
++#[test]
++fn examples_mean_what_was_asked_for() {
++    let project = Project::new();
++    let library = Library::new(&project);
++    let example = |name: &str| {
++        let topics = library.named(name).into_iter();
++        let topic = topics.max_by_key(|topic| matches!(topic, Topic::Page(_)));
++        library.example(topic.unwrap())
++    };
++    for page in library.pages.iter().filter(|page| page.name != "View") {
++        let topic = library.named(&page.name)[0];
++        let Some(example) = library.example(topic) else {
++            continue;
++        };
++        let text = &example.text;
++        assert!(!text.starts_with("import "), "{}: {text}", page.name);
++        let is_only_declared = text.starts_with("property ") && !text.contains(" = ");
++        assert!(!is_only_declared, "{}: {text}", page.name);
++        // What a file calls by the name itself is something else.
++        if let Some((path, _)) = &example.place {
++            let mut programs = examples::programs().iter();
++            let shipped = programs.find(|(known, _)| known == path);
++            let names = match shipped {
++                Some((_, text)) => names_of(&Project::single("example.mos", *text), "example.mos"),
++                None => names_of(&project, path),
++            };
++            assert!(!names.contains(&page.name), "{path}:\n{text}");
++        }
++    }
++    // One of them calls a struct like that, one imports something else, and in one it is a value.
++    for (name, expected) in [
++        ("Regex", "Regex"),
++        ("files", "files."),
++        ("Result", "Result"),
++        ("Axis", "axis: ."),
++        ("Cursor", "cursor: ."),
++    ] {
++        let text = example(name).unwrap().text;
++        assert!(text.contains(expected), "{name}:\n{text}");
++    }
++}
++
++/// What a file declares and imports.
++fn names_of(project: &Project, path: &str) -> Vec<String> {
++    let file = project.find(path).unwrap();
++    let module = &project.parsed(file).module;
++    let declared = declarations(project.sources(), file, module).into_iter();
++    let declared = declared.filter(|found| found.kind != Kind::Extend);
++    let imported = module.items.iter().flat_map(|item| match &item.kind {
++        ItemKind::Import(import) => {
++            let names = import.names.iter().flatten();
++            let names = names.map(|name| name.alias.unwrap_or(name.name));
++            let whole = import.names.is_none().then(|| import.path.last().copied());
++            names
++                .chain(whole.flatten())
++                .map(|name| name.name.to_string())
++                .collect()
++        }
++        _ => Vec::new(),
++    });
++    declared.map(|found| found.name).chain(imported).collect()
++}
++
++#[test]
++fn examples_of_a_package_are_from_it() {
++    let folder = TestFolder::package(
++        "/// One of 52.
++struct Card { suit: string rank: int = 1 }
++
++component App { property card: Card Text(card.suit) }
++
++component Label { property card: Card Text(card.suit) }
++
++struct Toast { bread: string }
++
++component Hand {
++  let ace = Card(suit: \"spades\")
++  Label(ace)
++}
++",
++    );
++    let workspace = Workspace::open(folder.path()).unwrap();
++    let library = Library::of(&workspace);
++    let example = |name: &str| library.example(library.named(name)[0]);
++    let text = |name| example(name).unwrap().text;
++    assert_eq!(text("Card"), "let ace = Card(suit: \"spades\")");
++    assert_eq!(text("Label"), "Label(ace)");
++    // The library and its examples have both, but not these.
++    assert_eq!(example("App"), None);
++    assert_eq!(example("Toast"), None);
++}
 +
 +#[test]
 +#[ignore]
@@ -1313,7 +1634,7 @@ index a510af81..534a38cd 100644
 +    }
 +}
 diff --git a/crates/mosaic_tools/src/docs/words.rs b/crates/mosaic_tools/src/docs/words.rs
-index eed78120..58b4009b 100644
+index eed78120..ff457394 100644
 --- a/crates/mosaic_tools/src/docs/words.rs
 +++ b/crates/mosaic_tools/src/docs/words.rs
 @@ -9,8 +9,13 @@ pub(super) fn for_name(name: &str) -> &'static str {
@@ -1344,15 +1665,16 @@ index eed78120..58b4009b 100644
      (
          "Combobox",
          "autocomplete typeahead suggestions dropdown searchable select",
-@@ -47,6 +53,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -47,6 +53,8 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "CommandPalette",
          "launcher spotlight quick open keyboard search",
      ),
 +    ("Date.days_since", "difference between"),
++    ("Date.text", "format"),
      ("DateField", "datepicker date picker input"),
      (
          "Dialog",
-@@ -63,27 +70,33 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -63,27 +71,34 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("EmptyState", "placeholder blank nothing results"),
      ("Equatable", "compare equal equality"),
      ("ErrorNote", "alert error message failure errorboundary"),
@@ -1373,6 +1695,7 @@ index eed78120..58b4009b 100644
 +    ("Key.shortcut", "keyboard hotkey"),
      ("Keys", "keyboard shortcut kbd"),
      ("Layer", "overlay portal popup modal createportal teleport"),
++    ("Layer.dismiss", "escape outside"),
 +    ("Layer.modal", "focus trap"),
      (
          "Link",
@@ -1387,7 +1710,7 @@ index eed78120..58b4009b 100644
      ("Map", "dictionary hash object table"),
      ("Menu", "dropdown context right click actions"),
      ("MenuButton", "dropdown kebab more"),
-@@ -101,19 +114,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -101,19 +116,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("RadioGroup", "radio button options choice"),
      ("Rating", "stars score review"),
      ("Ratio", "percent percentage fraction share"),
@@ -1414,7 +1737,7 @@ index eed78120..58b4009b 100644
      ("SearchField", "search input filter"),
      ("Segments", "segmented control toggle button group"),
      ("Select", "dropdown picker choice option"),
-@@ -126,6 +143,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -126,6 +145,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("Skeleton", "loading placeholder shimmer"),
      ("Slider", "range track volume"),
      ("Spacer", "gap push flexible space"),
@@ -1422,7 +1745,7 @@ index eed78120..58b4009b 100644
      ("Sparkline", "mini chart trend graph"),
      (
          "Spinner",
-@@ -137,12 +155,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -137,12 +157,17 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ("Switch", "toggle on off"),
      ("Table", "grid data spreadsheet"),
      ("Tabs", "tab bar"),
@@ -1436,10 +1759,11 @@ index eed78120..58b4009b 100644
          "input textbox entry form texteditingcontroller textformfield",
      ),
 +    ("TextInput.secure", "password secret"),
++    ("Time.text", "format"),
      ("TimeField", "timepicker time picker hour minute input"),
      ("Toasts", "snackbar notification"),
      ("Tooltip", "hint hover title"),
-@@ -170,12 +192,21 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -170,12 +195,21 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "expanded flexible flexgrow fillmaxwidth modifierweight",
      ),
      ("View.focus_ring", "outline"),
@@ -1461,11 +1785,12 @@ index eed78120..58b4009b 100644
      ("View.rotate", "transform rotationeffect"),
      ("View.scale", "transform scaleeffect"),
      ("View.shadow", "boxshadow elevation"),
-@@ -183,12 +214,13 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -183,12 +217,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "View.shared",
          "hero matchedgeometryeffect crossfade layoutid sharedelement sharedtransitionlayout",
      ),
 -    ("View.width", "frame sizedbox"),
++    ("View.sticky", "pinned"),
 +    ("View.text_align", "center centered textalign"),
 +    ("View.width", "frame sizedbox full fullwidth"),
      ("View.z", "zindex"),
@@ -1477,7 +1802,7 @@ index eed78120..58b4009b 100644
      ),
      ("async", "promise future concurrent"),
      (
-@@ -201,8 +233,15 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -201,8 +237,15 @@ pub(super) const WORDS: &[(&str, &str)] = &[
      ),
      ("children", "child content slot snippet viewbuilder"),
      ("clipboard", "copy paste"),
@@ -1495,8 +1820,11 @@ index eed78120..58b4009b 100644
      (
          "component",
          "widget view function composable fragment statefulwidget statelesswidget",
-@@ -227,10 +266,13 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -225,12 +268,16 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+     ("extend", "extension impl method"),
+     ("extern", "ffi foreign native bindings"),
      ("files", "disk filesystem folder directory"),
++    ("float.money", "currency price"),
      (
          "focus",
 -        "keyboard bindthis focusnode focusrequester focusstate useref usetemplateref",
@@ -1512,7 +1840,12 @@ index eed78120..58b4009b 100644
      (
          "gesture",
          "recognizer swipe touch gesturedetector pointerinput",
-@@ -246,8 +288,9 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -242,12 +289,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+         "condition conditional ternary display hide velse vif visibility vshow",
+     ),
+     ("import", "module include require"),
++    ("int.money", "currency price"),
+     ("json.decode", "parse deserialize read"),
      ("json.encode", "stringify serialize write"),
      ("lambda", "closure arrow anonymous function"),
      ("layout", "custom arrange measure custommultichildlayout"),
@@ -1523,7 +1856,7 @@ index eed78120..58b4009b 100644
      ("match", "switch pattern"),
      (
          "mount",
-@@ -260,13 +303,14 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -260,21 +309,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "click handler onchange onclick onpressed ontap ontapgesture von",
      ),
      ("optional", "nullable maybe null"),
@@ -1537,9 +1870,10 @@ index eed78120..58b4009b 100644
 -        "navigation route page url history navigator navcontroller navigationstack usenavigate userouter gorouter",
 +        "navigation route page url history navigator navcontroller navigationstack usenavigate userouter gorouter param params",
      ),
++    ("router.back", "previous"),
      (
          "self.width",
-@@ -274,7 +318,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+         "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery responsive screen",
      ),
      (
          "service",
@@ -1548,7 +1882,7 @@ index eed78120..58b4009b 100644
      ),
      ("spec", "prove verify invariant"),
      ("spring", "animation bounce"),
-@@ -286,24 +330,38 @@ pub(super) const WORDS: &[(&str, &str)] = &[
+@@ -286,24 +337,38 @@ pub(super) const WORDS: &[(&str, &str)] = &[
          "storage",
          "save persist preferences localstorage database appstorage asyncstorage remembersaveable sharedpreferences userdefaults",
      ),
