@@ -10,7 +10,7 @@ use crate::Error;
 pub(super) const MAX_DEPTH: usize = 128;
 
 pub(super) struct Element<'a> {
-    /// The name, or nothing if it is not an SVG element.
+    /// The name without a prefix, or nothing if it is not an SVG element.
     pub name: &'a str,
     /// The index after the last element inside this one.
     pub end: usize,
@@ -23,9 +23,12 @@ pub(super) struct Element<'a> {
 #[derive(Default)]
 pub(super) struct Document<'a> {
     pub elements: Vec<Element<'a>>,
+    /// Names and values. Names that belong neither to SVG nor to links are empty.
     attributes: Vec<(&'a str, Cow<'a, str>)>,
     /// The text of all style elements.
     pub styles: String,
+    /// Other prefixes than the usual ones for the names of SVG, and for links.
+    prefixes: Vec<(&'a str, bool)>,
 }
 
 impl<'a> Document<'a> {
@@ -84,12 +87,25 @@ impl<'a> Document<'a> {
         Err(Error::Truncated)
     }
 
+    /// Which names a prefix is for, if this one matters: those of SVG, or those for links.
+    fn is_link(&self, prefix: &str) -> Option<bool> {
+        match prefix {
+            "svg" => Some(false),
+            "xlink" => Some(true),
+            _ => {
+                let mut known = self.prefixes.iter();
+                known
+                    .find(|(p, _)| *p == prefix)
+                    .map(|(_, is_link)| *is_link)
+            }
+        }
+    }
+
     /// Reads from the name of an element to the end of its tag. Returns whether nothing can be in it, and the rest.
     fn read_element(&mut self, text: &'a str, parent: usize) -> Result<(bool, &'a str), Error> {
         const WRONG: Error = Error::Corrupt("the XML is wrong");
         let is_end = |c: char| c.is_ascii_whitespace() || matches!(c, '>' | '/' | '=');
         let (name, mut rest) = text.split_at(text.find(is_end).ok_or(Error::Truncated)?);
-        let name = name.strip_prefix("svg:").unwrap_or(name);
         let first = self.attributes.len();
         let is_empty = loop {
             rest = rest.trim_ascii_start();
@@ -112,14 +128,37 @@ impl<'a> Document<'a> {
                 return Err(WRONG);
             }
             let (value, after) = value[1..].split_once(quote).ok_or(Error::Truncated)?;
-            let name = name.strip_prefix("xlink:").unwrap_or(name);
-            if !name.contains(':') {
-                self.attributes.push((name, decode(value)));
+            let value = decode(value);
+            if let Some(prefix) = name.strip_prefix("xmlns:") {
+                let is_link = match &*value {
+                    "http://www.w3.org/2000/svg" => Some(false),
+                    "http://www.w3.org/1999/xlink" => Some(true),
+                    _ => None,
+                };
+                if let Some(is_link) = is_link
+                    && self.is_link(prefix).is_none()
+                    && self.prefixes.len() < 8
+                {
+                    self.prefixes.push((prefix, is_link));
+                }
+            } else {
+                self.attributes.push((name, value));
             }
             rest = after;
         };
+        // The prefix can be declared after it is used.
+        for i in first..self.attributes.len() {
+            if let Some((prefix, name)) = self.attributes[i].0.split_once(':') {
+                let is_link = self.is_link(prefix) == Some(true);
+                self.attributes[i].0 = if is_link { name } else { "" };
+            }
+        }
         let end = self.elements.len() + 1;
-        let name = if name.contains(':') { "" } else { name };
+        let name = match name.split_once(':') {
+            None => name,
+            Some((prefix, name)) if self.is_link(prefix) == Some(false) => name,
+            Some(_) => "",
+        };
         self.elements.push(Element {
             name,
             end,

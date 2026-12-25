@@ -13,6 +13,8 @@ mod style;
 mod values;
 mod xml;
 
+use std::borrow::Cow;
+
 use budget::Budget;
 use paint::{Canvas, Source};
 use path::{Lines, Outline};
@@ -28,8 +30,20 @@ use crate::{Error, Format, Info, Options, Orientation, Pixels, check_size};
 /// The size for a picture that does not say one.
 const DEFAULT_SIZE: Point = [300.0, 150.0];
 
+/// Reads UTF-8, or UTF-16 that says so with its first character. What is wrong is replaced.
+fn text(bytes: &[u8]) -> Cow<'_, str> {
+    let (wide, unit): (_, fn([u8; 2]) -> u16) = match bytes {
+        [0xff, 0xfe, rest @ ..] => (rest, u16::from_le_bytes),
+        [0xfe, 0xff, rest @ ..] => (rest, u16::from_be_bytes),
+        _ => return String::from_utf8_lossy(bytes),
+    };
+    let units = wide.as_chunks().0.iter().copied().map(unit);
+    let characters = char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER));
+    Cow::Owned(characters.collect())
+}
+
 pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
-    let text = String::from_utf8_lossy(bytes);
+    let text = text(bytes);
     let document = Document::read(&text, true).ok()?;
     let [width, height] = pixels_of(size(&document)?);
     let orientation = Orientation::Normal;
@@ -57,7 +71,7 @@ pub(crate) fn left_out(bytes: &[u8]) -> Result<Vec<&'static str>, Error> {
 
 /// The picture, and the names of elements that belong into it and aren't.
 fn paint(bytes: &[u8], options: &Options) -> Result<(Pixels, Vec<&'static str>), Error> {
-    let text = String::from_utf8_lossy(bytes);
+    let text = text(bytes);
     let document = Document::read(&text, false)?;
     let size = size(&document).ok_or(Error::Corrupt("the first element is not svg"))?;
     let [width, height] = options

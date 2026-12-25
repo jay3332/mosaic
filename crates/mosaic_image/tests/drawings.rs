@@ -4,7 +4,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use mosaic_image::{Error, Options, Pixels, decode};
+use mosaic_image::{Error, Format, Options, Pixels, decode};
 
 /// Counts what each thread has allocated.
 struct Counting;
@@ -362,4 +362,53 @@ fn transforms_have_an_origin() {
             ((40, 80), BLUE),
         ],
     );
+}
+
+#[test]
+fn files_can_start_in_many_ways() {
+    let namespace = "http://www.w3.org/2000/svg";
+    let shape = "<path fill='red' d='M0 0h50v99H0z'/>";
+    let plain = format!("<svg xmlns='{namespace}' width='100' height='100'>{shape}</svg>");
+    let places = [((20, 50), RED), ((70, 50), NONE)];
+    let comment = format!("<!-- {} -->", "Made with care. ".repeat(500));
+    check(&format!("{comment}\n{plain}"), &places);
+    check(
+        &format!(
+            "\u{feff}<?xml version='1.0'?>{comment}<!DOCTYPE svg [\n{comment}<!ELEMENT a ANY> ] >{plain}"
+        ),
+        &places,
+    );
+    check(
+        &format!(
+            "<ns0:svg xmlns:ns0='{namespace}' xmlns:ns1='http://www.w3.org/1999/xlink' width='100' height='100'>\
+             <ns0:defs><ns0:path id='a' fill='red' d='M0 0h50v99H0z'/><other:path d='M0 0h99v99H0z'/></ns0:defs>\
+             <ns0:use ns1:href='#a'/></ns0:svg>"
+        ),
+        &places,
+    );
+
+    let text = format!("\u{feff}<?xml version='1.0' encoding='UTF-16'?><!-- \u{1f58c} -->{plain}");
+    for to_bytes in [u16::to_le_bytes, u16::to_be_bytes] {
+        let mut file: Vec<u8> = text.encode_utf16().flat_map(to_bytes).collect();
+        // Half a character at the end does no harm.
+        file.push(0);
+        assert_eq!(mosaic_image::probe(&file).unwrap().width, 100);
+        let pixels = decode(&file, Options::default()).unwrap();
+        assert_eq!(
+            pixels,
+            decode(plain.as_bytes(), Options::default()).unwrap()
+        );
+    }
+
+    for text in [
+        "<html><svg/></html>",
+        "<svgx/>",
+        "<!-- <svg/>",
+        "<!DOCTYPE svg [ <svg/>",
+        "svg",
+        "<",
+        "\u{feff}",
+    ] {
+        assert_eq!(Format::detect(text.as_bytes()), None, "{text}");
+    }
 }
