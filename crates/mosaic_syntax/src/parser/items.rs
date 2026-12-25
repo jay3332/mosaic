@@ -518,7 +518,13 @@ impl Parser<'_> {
             let alias = if p.at(T::As) {
                 p.bump();
                 if p.tok.kind.is_name() {
-                    Some(p.ident())
+                    let alias = p.ident();
+                    // It stands for the same thing, so it has the same form.
+                    match p.slice(name.span).starts_with(char::is_uppercase) {
+                        true => p.declare(alias, Case::Upper, "type"),
+                        false => p.declare(alias, Case::Snake, "value"),
+                    }
+                    Some(alias)
                 } else {
                     p.expected("a name after `as`");
                     None
