@@ -43,6 +43,8 @@ pub(crate) struct CompPlan {
     pub readers: IndexVec<CellId, Readers>,
     /// The cells of an instance and of its blocks, by place.
     pub cells: IndexVec<BlockId, Vec<CellId>>,
+    /// The cells whose values can have functions or views in them, so that they are never identical to anything.
+    pub opaque: BitSet,
     /// What depends on each service: on its cells or its functions.
     pub service_readers: Vec<(ServiceId, Readers)>,
     pub context_readers: Vec<(ContextId, Readers)>,
@@ -166,6 +168,8 @@ pub(crate) struct LoadPlan {
 
 pub(crate) struct WatchPlan {
     pub value: Piece,
+    /// There can be functions or views in it.
+    pub is_opaque: bool,
     pub func: FuncId,
 }
 
@@ -260,6 +264,7 @@ impl CompPlan {
             .iter()
             .map(|watch| WatchPlan {
                 value: planner.piece(&watch.value, root),
+                is_opaque: planner.source.facts.opaque[watch.value.expr.ty],
                 func: watch.func,
             })
             .collect();
@@ -300,6 +305,12 @@ impl CompPlan {
             contexts,
             readers: decl.cells.iter().map(|_| Readers::default()).collect(),
             cells: decl.blocks.iter().map(|_| Vec::new()).collect(),
+            opaque: decl
+                .cells
+                .iter_enumerated()
+                .filter(|(_, cell)| source.facts.opaque[cell.ty])
+                .map(|(id, _)| id.index())
+                .collect(),
             service_readers: Vec::new(),
             context_readers: Vec::new(),
             theme_readers: Readers::default(),

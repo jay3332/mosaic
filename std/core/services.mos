@@ -57,7 +57,7 @@ export enum HttpError {
   case failed(message: string)
 
   /// For people.
-  computed message: string = match self {
+  computed message: Words = match self {
     case offline => "No internet connection"
     case timeout => "The server took too long to answer"
     case status(code, _) => "The server answered with an error ($code)"
@@ -106,7 +106,7 @@ export service storage {
   /// that happens between two calls.
   ///
   /// ```
-  /// watch {
+  /// mount {
   ///   while true {
   ///     await storage.changed("user")
   ///     user = storage.get("user")
@@ -125,7 +125,7 @@ export enum FileError {
   case already_exists
 
   /// For people.
-  computed message: string = match self {
+  computed message: Words = match self {
     case not_found => "The file doesn't exist"
     case denied => "The file can't be used without permission"
     case failed(m) => m
@@ -140,7 +140,11 @@ export service files {
   /// Writes a whole file, and makes the folders that it needs. With `overwrite: false` it only makes a new one, and gives
   /// `.error(.already_exists)` when something is there, also when another program was a moment faster.
   async intrinsic func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError>
-  async intrinsic func write_bytes(path: string, data: Bytes, overwrite: bool = true) -> Result<void, FileError>
+  async intrinsic func write_bytes(
+    path: string,
+    data: Bytes,
+    overwrite: bool = true,
+  ) -> Result<void, FileError>
   async intrinsic func remove(path: string) -> Result<void, FileError>
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
@@ -156,7 +160,7 @@ export service files {
 /// Messages of the system, shown also when the app is in the background.
 export service notifications {
   /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
-  async intrinsic func show(title: string, text: string = "") -> bool
+  async intrinsic func show(title: Words, text: Words = "") -> bool
 }
 
 /// What became of something that was to be shared.
@@ -172,7 +176,7 @@ export enum ShareResult {
 /// Handing something to another app.
 export service share {
   /// Opens the system's sheet for sharing, or copies the text and the address where there is none.
-  async intrinsic func send(text: string, title: string = "", url: string = "") -> ShareResult
+  async intrinsic func send(text: Words, title: Words = "", url: string = "") -> ShareResult
 }
 
 /// Copy and paste.
@@ -214,7 +218,7 @@ export service router {
 
 /// The app's window.
 export service window {
-  intrinsic func set_title(title: string)
+  intrinsic func set_title(title: Words)
   intrinsic func close()
   /// Opens a web address in the browser.
   intrinsic func open_url(url: string)

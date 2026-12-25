@@ -60,8 +60,8 @@ export struct Machine {
 
 /// A number from 0 to 1 that looks random, and is always the same for the same two numbers.
 export func noise(a: int, b: int) -> float {
-  var x = wrapping_add(wrapping_mul(a, 374761393), wrapping_mul(b, 668265263))
-  x = wrapping_mul(x ^ (x >> 13 & 0x7ffff), 1274126177)
+  var x = a.wrapping_mul(374761393).wrapping_add(b.wrapping_mul(668265263))
+  x = (x ^ (x >> 13 & 0x7ffff)).wrapping_mul(1274126177)
   x = x ^ (x >> 16 & 0xffff)
   return float(x & 0xffffff) / 16777216.0
 }

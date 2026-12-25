@@ -10,6 +10,7 @@ import local_trips.{activities_of}
 import models.{Itinerary}
 import results.{Results}
 import search.{Search}
+import server.{Online}
 import server_trips.{ServerTrips}
 import session.{ServerSession, session}
 import trips.{trips}
@@ -23,6 +24,18 @@ const to_alaska: Itinerary = Itinerary(
   destination: "alaska",
   activities: ["glacier-trekking-and-ice-climbing"],
 )
+
+// The whole of it.
+
+test "with a server inside, it begins with the login and then shows the trips" {
+  let router = Way()
+  let clock = TestClock()
+  let view = render Online() with { router, storage: Memory(), clock }
+  expect router.path == "/login"
+  view.find(.button, "Login").click()
+  clock.advance(1s)
+  expect view.has(.heading, "Sofie's Trips")
+}
 
 // Signing in.
 

@@ -368,21 +368,7 @@ impl Lexer<'_> {
 
     fn line_comment(&mut self) {
         let start = self.pos;
-        let mut returns = false;
-        loop {
-            let rest = &self.bytes[self.pos..];
-            // Next to no comment has one of the others.
-            let odd = rest.iter().position(|b| *b < b' ' && *b != b'\t');
-            self.pos += odd.unwrap_or(rest.len());
-            match self.at(0) {
-                b'\n' => break,
-                b'\r' if self.at(1) == b'\n' => break,
-                b'\r' => returns = true,
-                _ if odd.is_none() => break,
-                _ => {}
-            }
-            self.pos += 1;
-        }
+        self.pos = memchr_newline(self.bytes, start);
         let text = &self.bytes[start..self.pos];
         let kind = match text {
             [_, _, b'/', b'/', ..] => CommentKind::Line,
@@ -390,6 +376,7 @@ impl Lexer<'_> {
             [_, _, b'!', ..] => CommentKind::ModuleDoc,
             _ => CommentKind::Line,
         };
+        let returns = text.contains(&b'\r');
         self.comment(kind, start);
         if returns {
             self.lines_in_comment(self.out.comments.len() - 1);

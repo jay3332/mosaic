@@ -177,3 +177,6 @@ Text‹("a")¦(text: "a") { "b" }›
 Column { ‹Text("a")¦Span("a")› }
 === access.no_label view
 «TextInput»(value: "a", ‹label: "b", ¦›on change => {})
+=== gpu.unsupported
+draw Alpha() { func pixel(at: Point, size: Size, behind: Layer) -> Color { let charlie = ‹1.0¦«behind»›; return behind.at(at) } }
+component Bravo { Alpha(width: 20px, height: 20px) }

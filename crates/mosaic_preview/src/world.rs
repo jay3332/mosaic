@@ -7,8 +7,9 @@ use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
@@ -47,6 +48,17 @@ pub enum Wish {
 /// What another thread has found out. It becomes an answer here, because values of programs stay on one thread.
 type Arrival = Box<dyn FnOnce(&mut World) + Send>;
 
+/// How a file is, or that there is none.
+type State = Option<(SystemTime, u64)>;
+
+fn state(path: &Path) -> State {
+    let about = fs::metadata(path).ok()?;
+    Some((about.modified().ok()?, about.len()))
+}
+
+/// How files were when the program read or wrote them last. It stays locked while the program writes one, so that this is no change by others.
+type Known = Mutex<HashMap<PathBuf, State>>;
+
 /// This computer, for one program.
 pub struct World {
     language: String,
@@ -65,6 +77,9 @@ pub struct World {
     pub pictures: Vec<(ImageRef, Picture)>,
     answers: VecDeque<(OperationId, Answer)>,
     arrivals: (Sender<Arrival>, Receiver<Arrival>),
+    known: Arc<Known>,
+    /// Those who wait until a file changes. Their threads end when they aren't here any more.
+    watching: Vec<(OperationId, Arc<()>)>,
     /// How many threads work for the program.
     pub at_work: usize,
     bell: Bell,
@@ -86,6 +101,8 @@ impl World {
             pictures: Vec::new(),
             answers: VecDeque::new(),
             arrivals: channel(),
+            known: Arc::default(),
+            watching: Vec::new(),
             at_work: 0,
             bell,
         };
@@ -163,9 +180,63 @@ impl World {
         self.at_work += 1;
         let (sender, bell) = (self.arrivals.0.clone(), self.bell.clone());
         thread::spawn(move || {
-            let _ = sender.send(work());
+            let arrival = work();
+            let _ = sender.send(Box::new(|world| {
+                world.at_work -= 1;
+                arrival(world);
+            }));
             if let Some(waker) = bell.get() {
                 waker.wake();
+            }
+        });
+    }
+
+    /// Changes a file, which the program knows then.
+    fn change(
+        &self,
+        path: &str,
+        change: impl FnOnce(&Path) -> io::Result<()>,
+    ) -> Result<(), FileFailure> {
+        let place = self.place_to_change(path)?;
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        change(&place).map_err(failure)?;
+        known.insert(place.clone(), state(&place));
+        Ok(())
+    }
+
+    /// Waits until somebody else has changed a file since the program looked at it last.
+    fn watch(&mut self, id: OperationId, path: &str) {
+        // Without a folder there is no file, and never one.
+        let Ok(place) = self.place(path) else {
+            return;
+        };
+        let is_wanted = Arc::new(());
+        let wanted: Weak<()> = Arc::downgrade(&is_wanted);
+        self.watching.push((id, is_wanted));
+        let (known, sender, bell) = (
+            self.known.clone(),
+            self.arrivals.0.clone(),
+            self.bell.clone(),
+        );
+        thread::spawn(move || {
+            while wanted.strong_count() > 0 {
+                let is_new = {
+                    let mut known = known.lock().unwrap_or_else(PoisonError::into_inner);
+                    let now = state(&place);
+                    let before = known.insert(place.clone(), now);
+                    before.is_some_and(|before| before != now)
+                };
+                if is_new {
+                    let _ = sender.send(Box::new(move |world| {
+                        world.watching.retain(|(other, _)| *other != id);
+                        world.answer(id, Answer::Changed);
+                    }));
+                    if let Some(waker) = bell.get() {
+                        waker.wake();
+                    }
+                    return;
+                }
+                thread::sleep(Duration::from_millis(250));
             }
         });
     }
@@ -236,7 +307,14 @@ impl Platform for World {
                 return Ok(());
             }
             Request::ReadFile(path) => {
-                Answer::Bytes(self.place(&path).and_then(|p| fs::read(p).map_err(failure)))
+                let read = |place: PathBuf| {
+                    let before = state(&place);
+                    let bytes = fs::read(&place).map_err(failure);
+                    let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+                    known.insert(place, before);
+                    bytes
+                };
+                Answer::Bytes(self.place(&path).and_then(read))
             }
             Request::WriteFile {
                 path,
@@ -244,15 +322,17 @@ impl Platform for World {
                 overwrite,
             } => {
                 let write = if overwrite { write } else { write_new };
-                let place = self.place_to_change(&path);
-                Answer::Done(place.and_then(|p| write(&p, &data).map_err(failure)))
+                Answer::Done(self.change(&path, |place| write(place, &data)))
             }
-            // Nobody else changes what a preview keeps.
-            Request::FileChanged(_) | Request::StoredChanged(_) => return Ok(()),
             Request::RemoveFile(path) => {
-                let place = self.place_to_change(&path);
-                Answer::Done(place.and_then(|p| fs::remove_file(p).map_err(failure)))
+                Answer::Done(self.change(&path, |place| fs::remove_file(place)))
             }
+            Request::FileChanged(path) => {
+                self.watch(id, &path);
+                return Ok(());
+            }
+            // Only this program has its texts.
+            Request::StoredChanged(_) => return Ok(()),
             Request::ListFolder(path) => Answer::Names(self.list(&path)),
             Request::ChooseFiles { types, many } => {
                 let types = types.iter().map(text).collect();
@@ -288,7 +368,6 @@ impl Platform for World {
 
     fn finished(&mut self) -> Option<(OperationId, Answer)> {
         while let Ok(arrival) = self.arrivals.1.try_recv() {
-            self.at_work -= 1;
             arrival(self);
         }
         self.answers.pop_front()
@@ -296,6 +375,7 @@ impl Platform for World {
 
     fn cancel(&mut self, id: OperationId) {
         self.answers.retain(|(other, _)| *other != id);
+        self.watching.retain(|(other, _)| *other != id);
     }
 
     fn stored(&mut self, key: &str) -> Option<Str> {
@@ -453,4 +533,50 @@ fn utc_offset(at: f64) -> f64 {
 #[cfg(not(unix))]
 fn utc_offset(_: f64) -> f64 {
     0.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn others_change_a_file() {
+        let folder = std::env::temp_dir().join(format!("mosaic-world-{}", std::process::id()));
+        let mut world = World::new("en".to_owned(), Some(folder.clone()), Bell::default());
+        let path = Str::new("a.txt");
+        let file = folder.join("files/a.txt");
+        let write = |world: &mut World, text: &str, overwrite| {
+            let request = Request::WriteFile {
+                path: path.clone(),
+                data: text.into(),
+                overwrite,
+            };
+            world.start(OperationId(1), request).unwrap();
+            world.finished().map(|(_, answer)| answer)
+        };
+        let answers = |world: &mut World, tries: u32| {
+            (0..tries).find_map(|_| {
+                thread::sleep(Duration::from_millis(20));
+                world.finished()
+            })
+        };
+        assert_eq!(write(&mut world, "mine", false), Some(Answer::Done(Ok(()))));
+        let there = Answer::Done(Err(FileFailure::AlreadyExists));
+        assert_eq!(write(&mut world, "no", false), Some(there));
+        let wait = || Request::FileChanged(path.clone());
+        world.start(OperationId(2), wait()).unwrap();
+        write(&mut world, "mine again", true);
+        assert_eq!(answers(&mut world, 30), None);
+        fs::write(&file, "by others").unwrap();
+        let changed = |id| Some((OperationId(id), Answer::Changed));
+        assert_eq!(answers(&mut world, 1000), changed(2));
+        fs::remove_file(&file).unwrap();
+        world.start(OperationId(3), wait()).unwrap();
+        assert_eq!(answers(&mut world, 1000), changed(3));
+        world.start(OperationId(4), wait()).unwrap();
+        world.cancel(OperationId(4));
+        fs::write(&file, "nobody waits").unwrap();
+        assert_eq!(answers(&mut world, 30), None);
+        fs::remove_dir_all(folder).unwrap();
+    }
 }

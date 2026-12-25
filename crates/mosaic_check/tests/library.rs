@@ -6,7 +6,7 @@ use common::{check_all, sound};
 use mosaic_check::Project;
 use mosaic_ir::{
     Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot,
-    Program, Stmt, StmtKind, StructId, TraitId, Ty, TyId, TypeTable,
+    Program, Stmt, StmtKind, TraitId, Ty, TyId, TypeTable,
 };
 
 #[test]
@@ -80,14 +80,13 @@ fn choices(program: &mut Program, param: &GenericParam) -> Vec<TyId> {
         return vec![TypeTable::INT, TypeTable::PX, TypeTable::FLOAT];
     }
     if bounds.iter().any(|b| b == "ClipShape") {
-        let shape = |id: &StructId| {
-            let name = program.structs[*id].name.as_str();
-            name == "Rect" || name == "Path"
-        };
-        let shapes: Vec<StructId> = program.structs.indices().filter(shape).collect();
-        assert_eq!(shapes.len(), 2);
-        let ty = |id| program.types.intern(Ty::Struct(id, Vec::new()));
-        return shapes.into_iter().map(ty).collect();
+        let shapes = ["Rect", "Path"].map(|name| {
+            let mut structs = program.structs.iter_enumerated();
+            let found = structs.find(|(_, s)| s.name == name);
+            found.expect("a struct of the library").0
+        });
+        let types = shapes.map(|id| program.types.intern(Ty::Struct(id, Vec::new())));
+        return types.to_vec();
     }
     let pair = program
         .types
@@ -209,4 +208,30 @@ fn generic_functions_with_several_types() {
     assert!(count > 300, "{count}");
     let problems = sound(program);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// What a package adds to a type of the library is known in that package and in those that use it. In the packages that it
+/// uses, it changes nothing.
+#[test]
+fn an_extend_changes_nothing_in_the_packages_below() {
+    let mut project = Project::new();
+    let main = project.add_package("main", "main");
+    let charts = project.add_package("charts", "charts");
+    project.add_dependency(main, "charts", charts);
+    let has_far = "trait Far { func far(by: int) -> int }\nextend int: Far { func far(by: int) -> int = by }\n";
+    let own = format!("{has_far}const mine = 1.far(2) + 1.near(2)");
+    project.add_file(main, "main.mos", own);
+    let below = "trait Near { func near(by: int) -> int }\nextend int: Near { func near(by: int) -> int = by }\n\
+                 extend int { func far() -> string = \"far\"  func both() -> string = far() + self.far() }\n\
+                 const farther = 1.far(2)\nconst far_text = 1.far()";
+    project.add_file(charts, "charts.mos", below);
+    let found: Vec<String> = check_all(&project)
+        .diagnostics
+        .iter()
+        .map(|d| format!("{}: {}", d.code, d.message))
+        .collect();
+    assert_eq!(
+        found,
+        ["call.arguments: `far` takes no arguments, and is given 1"]
+    );
 }

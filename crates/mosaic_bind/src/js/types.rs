@@ -128,6 +128,9 @@ pub(super) struct Object<'a> {
     pub symbol: Option<Symbol<'a>>,
     /// The class that its constructors make something of.
     pub class: Option<Symbol<'a>>,
+    /// Whether it is `{ [K in keyof Font]?: … }`, and `Font` for that.
+    pub is_mapped: bool,
+    pub like: Option<Symbol<'a>>,
 }
 
 #[derive(Clone, Debug)]
@@ -650,20 +653,58 @@ impl<'a, 'w> Types<'a, 'w> {
                     if it.members.is_empty()
                         && let [base @ Ty::Name(path, _)] = it.extends.as_slice()
                         && path.rest.is_empty()
-                        && matches!(path.first, "Array" | "ReadonlyArray") =>
+                        && matches!(
+                            path.first,
+                            "Array" | "ReadonlyArray" | "ArrayLike" | "Iterable"
+                        ) =>
                 {
                     let env = self.bind(symbol.scope, &it.generics, &args);
                     let mut seen = self.see(&T::Written(base, env));
                     seen.name = Some(symbol);
                     return seen;
                 }
-                DeclKind::Interface(_) | DeclKind::Class(_) | DeclKind::Enum(..) => {
+                DeclKind::Interface(it) => {
+                    let base = self.namesake(symbol, it, &args);
+                    return base.unwrap_or_else(|| Head::Named(symbol, args).into());
+                }
+                DeclKind::Class(_) | DeclKind::Enum(..) => {
                     return Head::Named(symbol, args).into();
                 }
                 _ => {}
             }
         }
         Head::Computed.into()
+    }
+
+    /// `interface Editor extends original.Editor, Additions {}` is only a way to give the same type again.
+    fn namesake(
+        &self,
+        symbol: Symbol<'a>,
+        it: &'a Members<'a>,
+        args: &[T<'a>],
+    ) -> Option<Seen<'a>> {
+        if !it.members.is_empty() || self.world.decls(symbol).len() > 1 {
+            return None;
+        }
+        let env = self.bind(symbol.scope, &it.generics, args);
+        let mut out = None;
+        for base in &it.extends {
+            let Ty::Name(path, _) = base else {
+                return None;
+            };
+            let seen = self.see(&T::Written(base, env.clone()));
+            let Head::Named(other, _) = seen.head else {
+                return None;
+            };
+            if path.rest.last().is_some_and(|last| *last == symbol.name) && out.is_none() {
+                out = Some(seen);
+            } else if !self.world.decls(other).iter().all(|decl| {
+                matches!(&decl.kind, DeclKind::Interface(it) if it.members.is_empty() && it.extends.is_empty())
+            }) {
+                return None;
+            }
+        }
+        out
     }
 
     /// Whether something is a `type`, and no interface or class.
@@ -1739,6 +1780,10 @@ impl<'a, 'w> Types<'a, 'w> {
         {
             return Head::Own(name, args.clone());
         }
+        let like = source.as_ref().and_then(|it| match it.head {
+            Head::Named(symbol, _) => Some(symbol),
+            _ => it.name.filter(|name| !self.is_generic(*name)),
+        });
         let source = source.and_then(|it| self.object(&it));
         let keys = self.see(&T::Written(&it.from, env.clone()));
         let value = |key: &Seen<'a>| it.to.as_ref().map_or(Head::Any.into(), |ty| at(ty, key));
@@ -1774,6 +1819,7 @@ impl<'a, 'w> Types<'a, 'w> {
             props.push(prop);
         }
         object.props = props;
+        (object.is_mapped, object.like) = (true, like);
         Head::Object(Fields::Made(Rc::new(object)))
     }
 

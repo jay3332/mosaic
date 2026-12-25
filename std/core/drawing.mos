@@ -261,9 +261,9 @@ export extend Canvas {
   intrinsic func fill_path(path: Path, paint: Paint, fill_rule: FillRule = .nonzero)
   intrinsic func stroke_path(path: Path, stroke: Stroke)
   /// Text with its baseline starting at `at`.
-  intrinsic func text(text: string, at: Point, font: Font, color: Color, align: TextAlign = .start)
+  intrinsic func text(text: Words, at: Point, font: Font, color: Color, align: TextAlign = .start)
   /// Width of a line of text.
-  intrinsic func measure(text: string, font: Font) -> px
+  intrinsic func measure(text: Words, font: Font) -> px
   intrinsic func image(source: image, rect: Rect)
   /// Saves position, turn, size and clip until `restore`.
   intrinsic func save()

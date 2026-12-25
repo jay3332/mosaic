@@ -379,6 +379,7 @@ impl Mixer {
             0.0
         };
         if goal == 0.0 && lane.level == 0.0 {
+            ring.add_quiet(block.len());
             lane.volume = lane.wanted_volume;
             return sounds;
         }

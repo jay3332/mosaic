@@ -217,6 +217,23 @@ pub fn dependencies() -> Vec<(String, String)> {
         .collect()
 }
 
+/// The languages with a file in the package around the current folder.
+pub fn languages() -> Vec<(String, String)> {
+    let known = here().map_or(Vec::new(), |workspace| {
+        mosaic_tools::languages::known(&workspace)
+    });
+    known
+        .into_iter()
+        .map(|language| (language.tag, language.name))
+        .collect()
+}
+
+/// All languages that there are.
+pub fn all_languages() -> Vec<(String, String)> {
+    let all = mosaic_tools::languages::all().into_iter();
+    all.map(|language| (language.tag, language.name)).collect()
+}
+
 /// All names in the documentation.
 pub fn names() -> Vec<(String, String)> {
     let of = |library: Library| {

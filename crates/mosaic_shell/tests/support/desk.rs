@@ -266,9 +266,14 @@ impl Desk {
             let script = format!("#!/bin/sh\nexec {} \"$@\" -shm\n", server.display());
             let programs = folder.join("bin");
             std::fs::create_dir(&programs).unwrap();
-            std::fs::write(programs.join("Xwayland"), script).unwrap();
-            let all = std::fs::Permissions::from_mode(0o755);
-            std::fs::set_permissions(programs.join("Xwayland"), all).unwrap();
+            // The tests say the scale to programs with `xrdb`. What KWin starts and doesn't wait for does that too, and would
+            // write an older one over it: `kcminit` for each scale, and Ubuntu's `Xwayland-session.d/00-xrdb`.
+            let nothing = "#!/bin/sh\n".to_owned();
+            for (name, script) in [("Xwayland", script), ("xrdb", nothing)] {
+                std::fs::write(programs.join(name), script).unwrap();
+                let all = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(programs.join(name), all).unwrap();
+            }
             let paths = std::env::var_os("PATH").unwrap_or_default();
             let paths = std::iter::once(programs).chain(std::env::split_paths(&paths));
             command
@@ -786,7 +791,12 @@ pub fn is_exact_at_every_scale(desk: &mut Desk) {
     desk.find(480.0, 320.0);
     for scale in [1.25, 1.5, 2.0, 1.0] {
         desk.set_scales(&[scale]);
-        let line = probe.wait_for(&["Resized", "width: 480.0, height: 3", &says(scale)]);
+        let parts = &["Resized", "width: 480.0, height: 3", &says(scale)];
+        let mut line = probe.wait_for(parts);
+        // KWin 6 may ask for a row more first, and take it back at once.
+        while let Some(later) = probe.wait(parts, Duration::from_millis(200)) {
+            line = later;
+        }
         // KWin 6 puts the title bar on whole pixels, and asks for a little less height below it.
         let height = number(&line, "height: ");
         assert!((319.0..=320.0).contains(&height), "{line}");
@@ -953,7 +963,6 @@ pub fn x11_works(desk: &mut Desk, scale: f64) {
         drop(input);
         assert!(xrdb.wait().unwrap().success());
     }
-    // KWin 6 writes them, too, and the last one wins. The program hears it, maybe after some frames.
     let frames = [("PROBE_LOG_FRAMES", "1")];
     let mut probe = Probe::start(desk.x11_command(probe_path("")), &frames);
     probe.wait_for(&["frame 1 ", &format!("scale={scale} ")]);
