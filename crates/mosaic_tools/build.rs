@@ -7,7 +7,14 @@ use std::{env, fs, io};
 fn main() -> io::Result<()> {
     let root = Path::new(&env::var("CARGO_MANIFEST_DIR").expect("set by cargo")).join("../..");
     let mut files = Vec::new();
-    collect(&root.join("examples"), "examples", &mut files)?;
+    // Blaze lets a build script read only its own package. It checks the code without the examples: see
+    // `docs/work/fast-builds.md`.
+    match collect(&root.join("examples"), "examples", &mut files) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            println!("cargo::warning=`examples` can't be read: this program shows none");
+        }
+        done => done?,
+    }
     files.sort();
 
     let mut list = String::from(

@@ -407,11 +407,12 @@ fn pictures_at_an_edge() {
 #[test]
 fn icons_that_follow_the_line() {
     let mut world = World::new(200.0, 100.0);
+    // The left half. It is one text for both, as in the library.
+    let path: crate::Str = "M0 0h10v20h-10z".into();
     let icon = |mirrors: bool| crate::Icon {
         name: "test".into(),
         size: 20.0,
-        // The left half.
-        path: "M0 0h10v20h-10z".into(),
+        path: path.clone(),
         stroke: 0.0,
         fill_rule: mosaic_paint::FillRule::NonZero,
         mirrors,
@@ -439,6 +440,10 @@ fn icons_that_follow_the_line() {
     assert!(is_left(true, false));
     assert!(!is_left(true, true));
     assert!(is_left(false, true));
+    assert!(is_left(false, false));
+    assert!(is_left(true, false));
+    assert!(!is_left(true, true));
+    // Two icons that look the same now, and don't after the direction has changed.
     assert!(is_left(false, false));
     assert!(is_left(true, false));
     assert!(!is_left(true, true));

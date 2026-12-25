@@ -127,16 +127,12 @@ fn checked_entries() {
 #[test]
 fn lists_of_several() {
     let lists = |role: Role, entry: Role, checked: &[Tristate]| {
-        let named = |spec: Spec, role: Role, label: &str| {
-            spec.p(PropId::Role, Value::Enum(role as u8))
-                .p(PropId::Label, string(label))
-        };
         let entries = checked.iter().map(|checked| {
-            let entry = named(row(), entry, "Entry");
+            let entry = row().role(entry).label("Entry");
             // Not every view around an entry is an item.
             row().with([entry.p(PropId::Checked, Value::Enum(*checked as u8))])
         });
-        named(column(), role, "Entries").with(entries)
+        column().role(role).label("Entries").with(entries)
     };
     let several = |role: Role, kit: KitRole, entry: Role, checked: &[Tristate]| {
         let mut world = shown(&lists(role, entry, checked));
@@ -154,6 +150,23 @@ fn lists_of_several() {
     assert!(!list(&[]));
     assert!(several(Role::Tree, KitRole::Tree, Role::TreeItem, &[Mixed]));
     assert!(several(Role::Table, KitRole::Table, Role::TableRow, &[Off]));
+    // A list in one of the entries has its own.
+    let inner = lists(Role::ListBox, Role::Option, &[On]);
+    let entry = |inner: Option<Spec>| {
+        view(NodeKind::Row)
+            .role(Role::TreeItem)
+            .label("Entry")
+            .p(PropId::Checked, Value::Enum(On as u8))
+            .with(inner)
+    };
+    let tree = |entries: Vec<Spec>| {
+        let mut world = shown(&column().role(Role::Tree).label("Tree").with(entries));
+        let tree = Tree::new(world.scene.accesskit_tree(), true);
+        [(KitRole::Tree, "Tree"), (KitRole::ListBox, "Entries")]
+            .map(|(role, label)| find(&tree, role, label).is_multiselectable())
+    };
+    assert_eq!(tree(vec![entry(Some(inner.clone()))]), [false, false]);
+    assert_eq!(tree(vec![entry(Some(inner)), entry(None)]), [true, false]);
     // Checkboxes in a list say nothing about its entries.
     assert!(!several(
         Role::ListBox,

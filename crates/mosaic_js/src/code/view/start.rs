@@ -3,7 +3,7 @@
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::visit::{Visitor, read as walk};
-use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Program, Ty, TyId};
+use mosaic_ir::{Cell, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, Program, Ty, TyId};
 
 use super::element::boolean;
 use super::events::Listener;
@@ -250,6 +250,12 @@ impl Visitor for Asks<'_> {
         if let FuncBody::Intrinsic(name) = &self.program.funcs[*id].body {
             self.claims |= mosaic_ir::intrinsics::normalized(name.as_str()) == "claim";
         }
+    }
+    fn cell_decl(&mut self, cell: &Cell) {
+        // A program that asks for the direction is shown in both.
+        let asks = |name: &Symbol| *name == Symbol::new("direction");
+        self.mirrors |= matches!(&cell.kind, CellKind::Environment(name) if asks(name));
+        walk::walk_cell(self, cell);
     }
     fn context_id(&mut self, id: &mosaic_ir::ContextId) {
         let name = self.program.contexts[*id].name;

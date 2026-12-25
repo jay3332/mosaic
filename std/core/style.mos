@@ -285,6 +285,7 @@ export struct IconData {
   /// Which parts a filled path has. An icon whose SVG says `fill-rule="evenodd"` loses its holes without it.
   fill_rule: FillRule = .nonzero
   /// Painted as in a mirror where lines begin on the right, as in Arabic. For an arrow that means "back", not for one that means "left".
+  /// A terminal, which shows a letter in place of an icon, only does it with arrows.
   mirrors: bool = false
 }
 
