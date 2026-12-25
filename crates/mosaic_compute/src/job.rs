@@ -4,16 +4,12 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use crate::card::{Buffer, Run, Ticket, Trouble};
-use crate::costs::{Load, learn};
+use crate::costs::{Cost, Load, learn};
 use crate::data::{Data, Recipe, State, Trash, Waste};
+use crate::pace::{GLANCE, Looks, PIECE, Pace};
 use crate::processor::{Column, WORTH_THREADS, compute};
 use crate::{Arg, Compute, Error, Kernel, Place, clock};
 
-/// How long one piece of the work should take, in nanoseconds. A card can't be interrupted, and also paints the screen, and the
-/// processor has other things to do between two pieces.
-const PIECE: f64 = 6_000_000.0;
-/// How long to look at the first items on the processor before anything is decided.
-const GLANCE: f64 = 300_000.0;
 /// The most items that every card can start at once, in whole rows of textures and in whole groups.
 const MOST_AT_ONCE: usize = 2047 * 2048;
 /// How many pieces a card has at once, so that it doesn't wait for the next one.
@@ -60,19 +56,39 @@ struct Flight {
     out: Option<Buffer>,
     /// The first item that isn't on its way.
     next: usize,
-    /// What is on its way: how many items each has.
-    pieces: VecDeque<(Ticket, usize)>,
-    last: usize,
-    /// When the first of these began, at the earliest.
-    since: f64,
+    /// What is on its way: how many items each has, and when it was started.
+    pieces: VecDeque<(Ticket, usize, f64)>,
+    looks: Looks,
+    pace: Pace,
+    /// How long the next piece should take, in nanoseconds.
+    wish: f64,
+    /// Whether a piece took long enough to say how fast the card is.
+    is_sure: bool,
     trash: Trash,
+}
+
+impl Flight {
+    /// The card took a time between these two for so many items.
+    fn learn(&mut self, cost: &mut Cost, items: usize, least: f64, most: f64) {
+        self.pace.learn(items, least, most);
+        // The next items may be more expensive, so pieces get longer in steps.
+        self.wish = (most * 8.0).clamp(GLANCE, PIECE);
+        self.is_sure |= least > GLANCE;
+        let [least, most] = [least, most].map(|time| time / items as f64);
+        // What is between them is as good as what was known.
+        if cost.card > most {
+            learn(&mut cost.card, most);
+        } else if cost.card < least {
+            learn(&mut cost.card, least);
+        }
+    }
 }
 
 impl Drop for Flight {
     fn drop(&mut self) {
         let mut trash = self.trash.borrow_mut();
         let tickets = self.pieces.drain(..);
-        trash.extend(tickets.map(|(ticket, _)| (self.card, Waste::Answer(ticket))));
+        trash.extend(tickets.map(|(ticket, ..)| (self.card, Waste::Answer(ticket))));
         trash.extend(self.out.map(|out| (self.card, Waste::Memory(out))));
     }
 }
@@ -272,8 +288,12 @@ impl Job {
                     out: Some(out),
                     next: 0,
                     pieces: VecDeque::new(),
-                    last: 0,
-                    since: 0.0,
+                    looks: Looks::default(),
+                    pace: all
+                        .pace(self.kernel.key)
+                        .map_or_else(Pace::default, |pace| pace.again()),
+                    wish: GLANCE,
+                    is_sure: false,
                     trash: self.trash.clone(),
                 });
                 Ok(true)
@@ -349,17 +369,18 @@ impl Job {
         };
         let kernel = &self.kernel;
         let key = kernel.key;
-        // What is done.
-        while let Some((ticket, count)) = flight.pieces.front().copied() {
-            let full = flight.pieces.len() == AT_ONCE || flight.next == self.items;
-            let Some(answer) = all.card()?.answer(ticket, wait && full)? else {
-                if full {
-                    return Ok(false);
-                }
+        let mut cost = all.costs.get(key);
+        // What is done, and how many items were done since the last look without a word about their time.
+        let (look, on_its_way) = (clock(), flight.pieces.len());
+        let mut is_full = false;
+        let mut silent = 0;
+        while let Some((ticket, count, _)) = flight.pieces.front().copied() {
+            is_full = flight.pieces.len() == AT_ONCE || flight.next == self.items;
+            let Some(answer) = all.card()?.answer(ticket, wait && is_full)? else {
                 break;
             };
             flight.pieces.pop_front();
-            let now = clock();
+            is_full = false;
             if let Some(at) = answer.stopped {
                 // Those before it are done, and so are all pieces before.
                 let why = answer.words.first().copied().unwrap_or(0);
@@ -372,11 +393,25 @@ impl Job {
                 }
                 return Ok(true);
             }
-            let mut cost = all.costs.get(key);
-            let time = answer.time.unwrap_or(now - flight.since);
-            learn(&mut cost.card, time / count as f64);
+            match answer.time {
+                Some(time) => flight.learn(&mut cost, count, time, time),
+                None => silent += count,
+            }
+        }
+        if flight.pieces.len() < on_its_way {
+            let next = flight.pieces.front().map_or(0.0, |(.., start)| *start);
+            let (least, most) = flight.looks.done(clock(), next);
+            if silent > 0 {
+                flight.learn(&mut cost, silent, least, most);
+            }
             all.costs.set(key, cost);
-            flight.since = now;
+            if let Some(known) = all.pace(key) {
+                *known = flight.pace;
+            }
+        }
+        flight.looks.not_done(look);
+        if is_full {
+            return Ok(false);
         }
         if flight.next == self.items {
             if !flight.pieces.is_empty() {
@@ -401,29 +436,18 @@ impl Job {
             return Ok(true);
         }
         // The next piece.
-        let cost = all.costs.get(key);
         let step = all.card()?.step();
-        let wanted = if cost.card > 0.0 {
-            (PIECE / cost.card) as usize
-        } else if cost.one > 0.0 {
-            // A card is hardly slower than one thread.
-            (PIECE / cost.one) as usize
-        } else {
-            step
-        };
-        let most = if flight.last == 0 {
-            // What is remembered may be wrong.
-            wanted / 4
-        } else {
-            wanted.min(flight.last * 8)
-        };
-        let most = (most / step * step).clamp(step, MOST_AT_ONCE);
+        // The first piece is the least that a card can do, which takes about as long as the longest item, whatever was remembered. Pieces that are
+        // only somewhat longer than that must be able to grow.
+        let most = flight.pace.items(flight.wish).div_ceil(step);
+        let most = most.saturating_mul(step).clamp(step, MOST_AT_ONCE);
         let left = self.items - flight.next;
         let count = most.min(left);
-        if all.only.is_none()
-            && cost.card * left as f64 > MUCH * cost.processor(self.items, all.threads)
-            && cost.one > 0.0
-        {
+        // Somebody looks so rarely at a card without a clock that pieces can't get longer, and a thread could do more of them in the same time.
+        let is_stuck = AT_ONCE * most <= silent && most as f64 * cost.one < PIECE;
+        let is_slow = flight.is_sure
+            && cost.card * left as f64 > MUCH * cost.processor(self.items, all.threads);
+        if all.only.is_none() && cost.one > 0.0 && (is_stuck || is_slow) {
             return Err(Trouble::Refused("a kernel is slow on this card".into()));
         }
         let Some(out) = flight.out else {
@@ -443,8 +467,9 @@ impl Job {
             }
         }
         numbers.resize(numbers.len().next_multiple_of(4), 0);
+        let start = clock();
         if flight.pieces.is_empty() {
-            flight.since = clock();
+            flight.looks.start(start);
         }
         let ticket = all.card()?.run(&Run {
             program,
@@ -453,8 +478,7 @@ impl Job {
             lists: &lists,
             out,
         })?;
-        flight.pieces.push_back((ticket, count));
-        flight.last = count;
+        flight.pieces.push_back((ticket, count, start));
         flight.next += count;
         Ok(true)
     }
