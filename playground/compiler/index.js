@@ -168,7 +168,7 @@ const INTERFACE = 1;
  * @property {number} interface
  * @property {boolean} web Whether `compile` can give a page.
  * @property {boolean} show Whether `show` can run a program.
- * @property {string[]} requests Every `do` that there is. `say` needs `ask`.
+ * @property {string[]} requests Every `do` that there is. The function `ask` needs `ask`.
  */
 
 /**
@@ -347,7 +347,7 @@ export class Compiler {
    * @param {{ isLast?: boolean }} [options] `isLast: false` if older questions with this method still count.
    * @returns {Promise<any>}
    */
-  async say(files, method, params, { isLast = true } = {}) {
+  async ask(files, method, params, { isLast = true } = {}) {
     const id = ++this.#messages, answer = await this.#ask({ do: 'ask', files: list(files), message: { jsonrpc: '2.0', id, method, params } }, isLast ? method : undefined, true);
     return answer?.said?.find((/** @type {any} */ message) => message.id === id && !message.method)?.result ?? undefined;
   }

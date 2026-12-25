@@ -3,13 +3,19 @@ import { start } from '../compiler/index.js';
 import { bytes as allBytes, show as canShow } from '../made/about.js';
 import { examples } from '../made/programs.js';
 import { AddressError, pack, unpack } from './address.js';
+import { Completion } from './complete.js';
 import { drawIcons, get, keyOf, make, say, setIcon, withCode } from './dom.js';
-import { Editor, moveMarks } from './editor.js';
+import { Editor, movePlace, moveMarks } from './editor.js';
+import { Hover, knownFrom, targetFrom } from './hover.js';
 import { dropProgram, getItem, getProgram, getPrograms, keepProgram, newId, setItem } from './keep.js';
+import { Library, nameOf } from './library.js';
+import { Links } from './links.js';
+import { Places } from './places.js';
 import { Preview } from './preview.js';
 import { ProblemList, summary } from './problems.js';
 import { ProgramMenu } from './programs.js';
 import { showFormatted, showOutline, showOutput } from './result.js';
+import { Signature } from './signature.js';
 import { makeSplit } from './split.js';
 
 /** @typedef {import('../compiler/index.js').Problem} Problem */
@@ -18,6 +24,8 @@ import { makeSplit } from './split.js';
 
 /** The name of the file for the compiler. */
 const FILE = 'main.mos';
+/** The same for the language server. */
+const OWN = `play:///${FILE}`;
 /** So long after the last key, what is found is shown. Before that, half a word would be a mistake again and again. */
 const PAUSE = 400;
 /** Milliseconds after which a stop in the loading is worth a word. */
@@ -37,6 +45,8 @@ drawIcons(document);
  */
 let now = { title: '', original: '' };
 let isOpening = false;
+/** What is behind `#` in the address, as far as it is about the program that is open. */
+let address = '';
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let keeping;
 
@@ -44,6 +54,9 @@ let keeping;
 const open = ({ text, ...program }) => {
   keep();
   now = program;
+  way.length = 0;
+  library.close();
+  showWay();
   isOpening = true;
   try {
     editor.open(text ?? program.original);
@@ -63,7 +76,8 @@ const showName = () => {
 };
 /** The page has another program in its address than the one that is open. */
 const clearAddress = () => {
-  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+  address = '';
 };
 
 /** @param {string} name */
@@ -187,6 +201,8 @@ let mosaic;
 /** Why there is no compiler. */
 let failure = '';
 let isLoaded = false;
+/** Whether the compiler can say what something is, and what can stand somewhere. */
+let canTell = false;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let patience;
 
@@ -213,10 +229,11 @@ const load = () => {
     clearTimeout(patience);
     bar.hidden = true;
   };
-  compiler.ready.then(() => {
+  compiler.ready.then(({ requests }) => {
     if (compiler !== mosaic) return;
     done();
     isLoaded = true;
+    canTell = requests.includes('ask');
     get('again').hidden = true;
   }, error => {
     if (compiler !== mosaic) return;
@@ -302,7 +319,7 @@ const show = answer => {
 };
 /** The words above the list. With the list closed they are about the problem at the caret. @param {string} text */
 const headline = text => {
-  if (text !== headline.text) hideTip();
+  if (text !== headline.text) hover.hide();
   headline.text = text;
   tellAtCaret();
 };
@@ -328,6 +345,7 @@ const list = new ProblemList({
 });
 /** @param {number} from @param {number} [to] */
 const goTo = (from, to = from) => {
+  closeLibrary();
   if (isNarrow.matches) choose('program');
   // On a phone the keyboard would hide half of what somebody wants to see.
   if (hasFinger.matches && !editor.isFocused) editor.point(from);
@@ -359,10 +377,11 @@ get('format').onclick = format;
 const step = way => {
   const { problems } = list, at = editor.selection.start;
   if (!problems.length) return say(headline.text);
+  closeLibrary();
   const next = way > 0 ? problems.find(({ from }) => from > at) ?? problems[0] : problems.findLast(({ from }) => from < at) ?? problems[problems.length - 1];
   if (isNarrow.matches) choose('program');
   editor.go(next.from);
-  showTip([next], next.from);
+  hover.tell([next], editor, next.from);
   const { line, message } = next;
   say(`Problem ${problems.indexOf(next) + 1} of ${problems.length}, line ${line}: ${message}`.replaceAll('`', ''));
 };
@@ -385,68 +404,183 @@ get('problems-list').addEventListener('keydown', (/** @type {KeyboardEvent} */ e
   if (event.key === 'Escape') editor.area.focus();
 });
 
-// ---- The message next to a place
+// ---- What the language server knows
 
-const tip = get('tip');
-/** Where the shown one is about. @type {{ from: number, to: number } | undefined} */
-let tipped;
-/** @type {ReturnType<typeof setTimeout> | undefined} */
-let resting;
+/**
+ * Asks the language server. Nobody has to hear that it gave no answer: there is no card then, and no list.
+ * @param {string} method @param {object} params @param {{ isLast?: boolean }} [options]
+ */
+const tell = async (method, params, options) => {
+  if (!canTell) return;
+  try {
+    return await mosaic.ask(files(), method, params, options);
+  } catch {}
+};
+/** The same about the program. @param {string} method @param {object} params @param {{ isLast?: boolean }} [options] */
+const tellHere = (method, params, options) => tell(method, method === 'completionItem/resolve' ? params : { textDocument: { uri: OWN }, ...params }, options);
 
-/** @param {Problem[]} problems @param {number} at */
-const showTip = (problems, at) => {
-  tip.replaceChildren(...problems.map(({ message }) => make('p', {}, withCode(message))));
-  tip.hidden = false;
-  tipped = problems[0];
-  const frame = tip.parentElement.getBoundingClientRect(), { left, top, bottom } = editor.rectOf(at), { width, height } = tip.getBoundingClientRect();
-  const isAbove = bottom + height + 8 > frame.bottom && top - height - 4 > frame.top;
-  tip.style.left = `${Math.max(Math.min(left - frame.left - 12, frame.width - width - 12), 12)}px`;
-  tip.style.top = `${isAbove ? top - frame.top - height - 4 : bottom - frame.top + 4}px`;
+/** The file in an editor. @param {Editor} from */
+const uriOf = from => from === editor ? OWN : library.uri;
+/** @param {string} uri @param {number} line */
+const whereIs = (uri, line) => uri === OWN ? `line ${line}` : nameOf(uri);
+/** What is at a place, and where that is declared. @param {Editor} from @param {number} at */
+const lookUp = async (from, at) => {
+  const uri = uriOf(from), about = { textDocument: { uri }, position: from.positionOf(at) };
+  const [hover, definition] = await Promise.all([tell('textDocument/hover', about), tell('textDocument/definition', about)]);
+  return knownFrom(from, hover, definition, uri, whereIs);
 };
-const hideTip = () => {
-  clearTimeout(resting);
-  tip.hidden = true;
-  tipped = undefined;
+/** The editor that can be seen. */
+const inSight = () => library.editor ?? editor;
+
+const hover = new Hover(get('tip'), {
+  editor: inSight,
+  problems: (from, at) => from === editor ? list.problems.filter(({ from, to }) => from <= at && (at < to || from === to && at === from)) : [],
+  ask: lookUp,
+  go: target => goToTarget(target),
+});
+const links = new Links(get('tip').parentElement, { isMac, editor: inSight, ask: lookUp, go: (from, at) => define(from, at) });
+get('editor').addEventListener('scroll', () => {
+  hover.hide();
+  completion.place();
+  signature.follow();
+}, { passive: true });
+
+/** Goes to where something is declared. @param {Editor} from @param {number} at */
+const define = async (from, at) => {
+  const { text } = from, uri = uriOf(from), answer = await tell('textDocument/definition', { textDocument: { uri }, position: from.positionOf(at) });
+  if (from !== inSight() || from.text !== text) return;
+  const target = targetFrom(answer, whereIs);
+  if (target) goToTarget(target);
+  else if (canTell) hover.note('Nothing is known about where this is declared.', from, at);
 };
-tip.parentElement.addEventListener('pointermove', (/** @type {PointerEvent} */ event) => {
-  if (event.pointerType !== 'mouse') return;
-  const { clientX, clientY, target } = event;
-  clearTimeout(resting);
-  // The pointer may go into it, to select its words.
-  if (tip.contains(target)) return;
-  resting = setTimeout(() => {
-    const at = event.buttons ? undefined : editor.placeAt(clientX, clientY), here = at === undefined ? [] : list.problems.filter(({ from, to }) => from <= at && (at < to || from === to && at === from));
-    if (!here.length) hideTip();
-    else if (tipped !== here[0]) showTip(here, here[0].from);
-  }, tip.hidden ? 300 : 150);
+
+const library = new Library(get('library'), {
+  read: async uri => (await tell('workspace/textDocumentContent', { uri }))?.text,
+  select: () => hover.follow(inSight()),
+  key: event => {
+    if (event.key !== 'Escape' || hover.isShown) return keysFor(/** @type {Editor} */ (library.editor), event);
+    leaveLibrary();
+    return true;
+  },
+  scroll: () => hover.hide(),
 });
-tip.parentElement.addEventListener('pointerleave', () => {
-  clearTimeout(resting);
-  if (!tip.hidden) resting = setTimeout(hideTip, 150);
+
+/**
+ * Where somebody was before going to a definition. The browser's own way back goes through them, on a phone with a gesture, so `history.state` says which one is
+ * shown. Places in the program move with its text.
+ * @typedef {{ uri: string, from: number, to: number, range?: import('./library.js').Range }} Stop
+ */
+const way = /** @type {Stop[]} */ ([]);
+let wayAt = history.state?.way ?? 0;
+/** @returns {Stop} */
+const stopHere = () => {
+  const { start, end } = editor.selection;
+  return library.isShown ? { uri: library.uri, from: 0, to: 0, range: library.range } : { uri: OWN, from: start, to: end };
+};
+/** @param {Stop} stop Gives whether it is there. */
+const showStop = async ({ uri, from, to, range }) => {
+  hover.hide();
+  if (uri === OWN) {
+    library.close();
+    showWay();
+    editor.go(from, to);
+  } else if (!range || !await library.open(uri, range)) return false;
+  showWay();
+  return true;
+};
+/** @param {import('./hover.js').Target} target */
+const goToTarget = async ({ uri, range }) => {
+  if (isNarrow.matches) choose('program');
+  const from = stopHere(), isOwn = uri === OWN;
+  if (!await showStop({ uri, range, from: isOwn ? editor.placeOf(range.start) : 0, to: isOwn ? editor.placeOf(range.end) : 0 })) return notice(`${nameOf(uri)} can't be opened.`);
+  way.length = wayAt = history.state?.way ?? 0;
+  way.push(from);
+  history.pushState({ way: ++wayAt }, '');
+  showWay();
+  say(isOwn ? `Line ${range.start.line + 1}` : `${nameOf(uri)}, line ${range.start.line + 1}, for reading only`);
+};
+addEventListener('popstate', ({ state }) => {
+  const from = stopHere(), before = wayAt, stop = way[wayAt = state?.way ?? 0];
+  // It is about a program that isn't open any more.
+  if (!stop) return leaveLibrary();
+  way[before] = from;
+  if (location.hash !== address) history.replaceState(state, '', location.pathname + location.search + address);
+  showStop(stop);
 });
-get('editor').addEventListener('scroll', hideTip, { passive: true });
+/** The library covers the program, which is still there under it. */
+const showWay = () => {
+  get('editor').inert = library.isShown;
+  get('back').lastElementChild.textContent = way[wayAt - 1]?.uri === OWN ? 'Back to the program' : 'Back';
+};
+get('back').onclick = () => way[wayAt - 1] ? history.back() : leaveLibrary();
+/** Goes to the program, however many files of the library somebody has looked at. */
+const leaveLibrary = () => {
+  if (!library.isShown) return;
+  const last = way.findLastIndex(({ uri }, i) => i < wayAt && uri === OWN);
+  if (last >= 0 && history.state?.way === wayAt) return history.go(last - wayAt);
+  closeLibrary();
+  editorFirst();
+};
+/** What comes next is about the program. */
+const closeLibrary = () => {
+  hover.hide();
+  library.close();
+  showWay();
+};
 
 // ---- The editor
 
-let lastAt = -1;
 const select = () => {
-  const { start } = editor.selection;
-  if (start !== lastAt && tipped && !(tipped.from <= start && start <= tipped.to)) hideTip();
-  lastAt = start;
-  list.highlight(editor.isFocused ? problemAt(start) : undefined);
+  hover.follow(editor);
+  completion.follow();
+  places.follow();
+  signature.follow();
+  list.highlight(editor.isFocused ? problemAt(editor.selection.start) : undefined);
   tellAtCaret();
+};
+/** Milliseconds, when the first half of Ctrl K Ctrl I was pressed. */
+let begun = -Infinity;
+/** The keys that both editors have. @param {Editor} from @param {KeyboardEvent} event */
+const keysFor = (from, event) => {
+  const { ctrlKey, metaKey, altKey, shiftKey } = event, key = keyOf(event), isCommand = (isMac ? metaKey : ctrlKey) && !altKey && !shiftKey, isSecond = performance.now() - begun < 2000;
+  if (/^(Control|Meta|Shift|Alt)$/.test(key)) return false;
+  begun = isCommand && key === 'k' ? performance.now() : -Infinity;
+  if (isCommand && key === 'k') return true;
+  if (isCommand && key === 'i' && isSecond) hover.open(from);
+  // The tools of the browser have this key everywhere else.
+  else if (key === 'F12' && !ctrlKey && !metaKey && !altKey && !shiftKey) define(from, from.selection.start);
+  else return false;
+  return true;
 };
 const editor = new Editor(get('editor'), {
   change: (change, how) => {
     typed = how === 'change' ? -Infinity : performance.now();
     list.problems = moveMarks(list.problems, change);
-    hideTip();
+    for (const stop of way) if (stop.uri === OWN) stop.from = movePlace(stop.from, [change]), stop.to = movePlace(stop.to, [change]);
+    hover.hide();
+    links.clear();
+    places.move(change);
+    // What somebody waits for comes first.
+    completion.typed(change, how);
+    signature.typed(how);
     if (isOpening) return;
     edited();
     check();
   },
   select,
+  // Where there are places to fill in, Tab goes to the next one, if nothing in the list was chosen.
+  key: event => event.key === 'Tab' && !completion.isChosen && places.key(event) && (completion.close(), true) || completion.key(event) || places.key(event) || signature.key(event) || keysFor(editor, event),
 });
+const places = new Places(editor);
+const completion = new Completion(editor, { card: get('suggestions'), about: get('suggestion'), row: get('suggestion-row') }, {
+  ask: tellHere,
+  isTouched: () => hasFinger.matches,
+  done: all => {
+    places.begin(all);
+    signature.typed('keys');
+  },
+});
+const signature = new Signature(editor, get('signature'), { ask: tellHere, isBelow: () => completion.isAbove });
 
 // ---- The right side
 
@@ -598,7 +732,8 @@ const runAgain = () => {
 
 /** Opens what is in the address. Gives whether there was something. */
 const openAddress = async () => {
-  let packed = location.hash.slice(1);
+  address = location.hash;
+  let packed = address.slice(1);
   if (!packed) return false;
   try {
     packed = decodeURIComponent(packed);
@@ -619,19 +754,22 @@ const openAddress = async () => {
     return false;
   }
 };
-addEventListener('hashchange', openAddress);
+addEventListener('hashchange', () => {
+  if (location.hash !== address) openAddress();
+});
 
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let copied;
 const share = async () => {
   const button = get('share-text');
   try {
-    const address = new URL(`#${await pack(editor.text)}`, location.href).href;
+    const link = new URL(`#${await pack(editor.text)}`, location.href).href;
     keep();
-    history.replaceState(null, '', address);
-    const long = address.length > 4000 ? ` It has ${address.length.toLocaleString('en')} characters, and some apps cut off long ones.` : '';
+    history.replaceState(history.state, '', link);
+    address = location.hash;
+    const long = link.length > 4000 ? ` It has ${link.length.toLocaleString('en')} characters, and some apps cut off long ones.` : '';
     try {
-      await navigator.clipboard.writeText(address);
+      await navigator.clipboard.writeText(link);
       say(`The link is copied.${long}`);
       if (long) notice(`The link is copied.${long}`);
     } catch {
@@ -687,7 +825,7 @@ addEventListener('keydown', event => {
       openList(true);
       list.focusOn(here);
     } else say('There is no problem in this line');
-  } else if (key === 'Escape' && !tip.hidden) hideTip();
+  } else if (key === 'Escape' && hover.isShown) hover.hide();
   else return;
   event.preventDefault();
 });
