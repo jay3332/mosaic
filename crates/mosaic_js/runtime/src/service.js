@@ -62,17 +62,17 @@ export const keeping = { _timer: 0, _known: new Map, _v: undefined, _subs: undef
 export const storageHere = () => keeping;
 export const getKept = key => {
   if (keeping._timer) keepNow();
-  let value;
+  // What is still in there couldn't be written.
+  let value = kept.get(key);
   try {
-    value = localStorage.getItem(key) ?? undefined;
-  } catch {
-    value = kept.get(key);
-  }
+    if (!kept.has(key)) value = localStorage.getItem(key) ?? undefined;
+  } catch {}
   keeping._known.set(key, value);
   return value;
 };
 export const setKept = (key, value) => {
-  kept.set(key, value);
+  // In the order in which they were written last.
+  kept.delete(key), kept.set(key, value);
   keeping._known.set(key, value);
   if (!keeping._timer) keeping._timer = setTimeout(keepNow), addEventListener('pagehide', keepNow);
 };
@@ -81,10 +81,10 @@ export const keepNow = () => {
   clearTimeout(keeping._timer);
   keeping._timer = 0;
   const before = keeping._problem;
-  keeping._problem = undefined;
   kept.forEach((value, key) => {
     try {
       value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value);
+      keeping._problem = undefined;
     } catch (e) {
       if (e.name !== 'QuotaExceededError') return keeping._problem = 1;
       keeping._problem = 0;
