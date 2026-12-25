@@ -2,9 +2,11 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 12:30 UTC
+Updated: 25 December 2026, 22:58 UTC
 
-**News of 25 December, 18:32 UTC, please read now: Jay goes down to three machines.** The cloud, the Mac and the seventh go on. **The third, the fourth, the fifth and the sixth hand over and are switched off**, by [these rules](#how-to-hand-over). Who gets what stands under [*Three go on*](#three-go-on). The seventh and the Mac needn't wait for anything: go on, and take a branch over when its report says `handed over`.
+**Newest, 25 December, 21:40 UTC: Jay has asked everybody to stop, the Mac included.** Push what you have, write the state into your report, and stop. Where everything stands and how to go on is in [`stopped.md`](stopped.md), which is newer than this page. What Jay has to decide is in [`for-jay.md`](for-jay.md).
+
+**News of 25 December, 18:32 UTC, before that: Jay goes down to three machines.** The cloud, the Mac and the seventh go on. **The third, the fourth, the fifth and the sixth hand over and are switched off**, by [these rules](#how-to-hand-over). Who gets what stands under [*Three go on*](#three-go-on). The seventh and the Mac needn't wait for anything: go on, and take a branch over when its report says `handed over`.
 
 What stays from it:
 

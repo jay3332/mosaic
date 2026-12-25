@@ -1,17 +1,19 @@
 # All of Mosaic, tested again and again
-Status: stopped
-Updated: 2026-12-25 20:54 UTC
+Status: handed over
+Updated: 2026-12-25 21:26 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 The seventh machine has stopped, as [all have](../stopped.md). Everything that it had is pushed.
 
 ## To go on
 
-- **`local/whole` and `local/join` are the shared branch `51afdb22` of 20:52 with one correction:** the editor shows the words that describe an icon also after a check that left them out (`mosaic_lsp/src/declared.rs`). `one_declaration_is_enough` failed without it. With it, all 113 tests of the editor server's session pass.
+- **`local/whole` and `local/join` are the shared branch `a43b2571` of 21:00 with two corrections that it needs:**
+  - Seven tests of `mosaic_interp` failed there because of chapters 14 and 15: [what was wrong](attack-14-15-fixes.md#how-it-was-tested). All 391 pass here.
+  - The editor shows the words that describe an icon also after a check that left them out (`mosaic_lsp/src/declared.rs`). `one_declaration_is_enough` failed without it. With it, all 113 tests of the editor server's session pass.
 - **`local/pages-2-join`** is in the shared branch, and nobody needs it any more.
 - **`local/live-2`** has the shared branch of 20:00, `library-4` and `pages-2` in it, with all collisions resolved. It was never compiled in this state. Its report says what comes next.
 - **`editor-preview-2`** is in the shared branch, and 34 tests of pages that need `show.wasm` never ran with it: build both modules of the playground, then run them once.
-- **The next to begin with here:** the table below, on the newest commit. No whole run was made on it from this machine. The run on the state before it was stopped after 27 of 162 parts, and what it found is in the table.
+- **The next to begin with here:** the table below, on the newest commit. No whole run was made on it from this machine, only Clippy, `mosaic_interp`, the session of `mosaic_lsp`, and about half of the others, which passed but for two that are in the table. The run on the state before it was stopped after 27 of 162 parts, and what it found is in the table.
 
 ## What fails
 
@@ -31,6 +33,8 @@ On `9cfcf4c7b` of 20:00, from `Whole` 51840200222 and 51842728239 (`004da028` of
 | **Prover** `problems_are_told_in_these_words`, `what_is_offered_helps` | ``no function `IconButton` ``: `tests/messages/specs.mos` uses `IconButton` and `Dialog`, which `tests/small/prelude.mos` doesn't have | `8e14e55b`, unfinished work of 18:20 | cloud | corrected in the shared branch, as [`stopped.md`](../stopped.md) says |
 | **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | open: 85 % have to be proved, and 65 % are, as [`library-4`](library-4.md) says |
 | **Vulkan**, seven tests | what a card gives and the interpreter doesn't | `0b6718ba` | cloud | cloud |
+| **Native** `no_compiler_warns` | Clang: "equality comparison with extraneous parentheses", for `if ((t7 == NULL)) break;` in `Piece_eq` of `std.mos` | after `f585a5b0` of 20:00 | cloud, `mosaic_c` | open |
+| `mosaic_3d`, `the_shaders_are_those_of_the_texts` | "`ci/spirv.py` has to run again, because a text or the program has changed" | after `9cfcf4c7`, seen once | cloud, `mosaic_3d` | open |
 | `mosaic_shader` and `mosaic_compute`, `browser`, two tests each | SwiftShader rounds some functions in another way | before `dd972407` | `mosaic_shader` | only with a browser without a card, so not on GitHub |
 
 ### A trait that nobody else can see

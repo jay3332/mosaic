@@ -1,5 +1,7 @@
 # Questions for Jay
 
+**[`for-jay.md`](../work/for-jay.md) is newer and has all of this**, with what to do next and each decision about the language. This list stays because other documents name its numbers.
+
 Decisions I made to keep moving. Each says what I chose; tell me if you want it otherwise.
 
 1. **License.** Answered on 24 December 2026: MIT for the whole project.
@@ -9,7 +11,7 @@ Decisions I made to keep moving. Each says what I chose; tell me if you want it 
 5. **What eight real programs asked for.** Eight programs of different kinds were written in Mosaic to find what is missing, and [`additions.md`](additions.md) says what gets built because of them. It ends with [nine decisions](additions.md#decisions-to-look-at), each with a recommendation. I follow the recommendations. The ones that you would notice most:
    - The control that has the keyboard gets its keys before handlers around it.
    - The words for dragging views are `carry`, `carried`, `targeted` and `grip`.
-   - `int / int` isn't converted to `float` silently: it is an error that says what to write.
+   - `int / int` isn't converted to `float` silently: it is an error that says what to write. (Not built yet.)
    - Sound stops while no window of the program is visible, unless a player has `background: true`.
 6. **Shaders that don't end.** A pixel stops after 65,536 rounds of its loops. It is magenta while a program is developed, and clear in a finished one.
 7. **The website** is served from `https://jay3332.github.io/mosaic/` for now, built from `main` only. A domain of its own can follow at any time.

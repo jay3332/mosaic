@@ -1,9 +1,11 @@
 # Corrections for chapters 14 and 15, execution and async
 Status: ready
-Updated: 2026-12-25 20:55 UTC
+Updated: 2026-12-25 21:26 UTC
 Paths: `spec/src/chapters/14-execution.typ`, `spec/src/chapters/15-async.typ`, `spec/model`, `docs/design/choices.md`, `crates/mosaic_interp/src/runtime`, `crates/mosaic_ir/src/text.rs`, `crates/mosaic_fuzz/src/machine`, `crates/mosaic_check/src/body/async_.rs`, `std/core/services.mos`
 
 **Taken over by the seventh machine at 18:20 UTC**, and joined into `local/join`. It has both parts of the ninth machine, `attack-14-15-fixes` and `attack-14-15-fixes-2`. The findings are those of [`chapter-14-15.md`](../findings/chapter-14-15.md).
+
+> **Taken back in the shared branch at 21:20 UTC of 25 December (`c57554a13`)**: what the findings 2, 3, 8, 9 and the putting off of 1 and 11 changed, until pages and native programs do the same. [`stopped.md`](../stopped.md#unfinished-work-of-the-cloud) says where it is. The rest is there.
 
 ## Done
 
@@ -39,5 +41,11 @@ On Linux, joined with the shared branch `9cfcf4c7` of 20:00 and [chapters 18 to 
 
 - **Passed:** Clippy of everything, the playground for browsers, `mosaic_check` with its golden files, `certain`, `shown` and `nesting`, `mosaic_tools`, `mosaic_c` (`programs`, `std`, `compilers`, `kernels`), `mosaic_js` (`views`), `mosaic_interp` (`blocks`), `mosaic_fuzz` (`parts`, `corpus`), `mosaic_cli` (`terminal`), `mosaic_tui` (`terminal`), and the server for coding agents.
 - **Failed, and not because of this:** `numbers` in `mosaic_js` and a test of the editor server, both corrected since. The prover on the library, and the browser's kernels without a graphics card, as [`whole`](whole.md) says.
-- **Not run in this state**, because the machine was stopped: most of `mosaic_interp`, with its model and its random programs. An earlier run showed failures in `values_that_stop`, `random_programs_do_what_the_model_does` (programs 22 and 30), `values_that_nobody_needs` and `a_load_has_the_inputs_that_its_text_names`. Parts of two branches were mixed in what it ran, so that says little, but **look at these four first**. `Whole` 51842728239 is of a commit that didn't have this branch yet.
+- **All of `mosaic_interp` passed later**, 391 tests with the shared branch of 21:00, but seven of them only after corrections that aren't in it yet and wait in `local/whole`. All seven were tests, and none a mistake of the interpreter:
+  - `random_programs.py` still had the old rule about inputs. With the one of chapter 15, the model and the interpreter agree in all 36 programs.
+  - `a_load_has_the_inputs_that_its_text_names` let the call write what its input is made from, which doesn't count any more. A press writes it now.
+  - `values_that_nobody_needs`, and three new scenarios that no list had, need the library. They run in `library.rs`, with the real checker.
+  - `values_that_stop` expected a line break between two texts beside each other, where chapter 19 says a space.
+  - `work_in_pieces_goes_on…` counted on 10,000 pieces of work at one time, and two of them happen at once by now. It takes work without an end.
+  - `a_window_closes_itself` lacked the service `window` of the library.
 - Four scenarios are left out by name in pages and native programs, as *What isn't here* says.

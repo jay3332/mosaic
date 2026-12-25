@@ -1,13 +1,13 @@
 # Where the work stopped, and how to go on
 
-Written on 25 December 2026, about 20:50 UTC, when Jay had all machines stop. It is for whoever goes on, on any machine. Read this first, then [`README.md`](README.md) (how work goes through git here) and [`board.md`](board.md) (tasks and decisions). Where this file and the board differ about who does what, this file is newer: **nobody is at work now.**
+Written on 25 December 2026, last changed 22:58 UTC, when Jay had all machines stop, the Mac included. It is for whoever goes on, on any machine. Read this first, then [`README.md`](README.md) (how work goes through git here) and [`board.md`](board.md) (tasks and decisions). Where this file and the board differ about who does what, this file is newer: **nobody is at work now.**
 
 ## State
 
 | | |
 | --- | --- |
-| `main` | `3e66c1853`, the last state that passed the tests which `main` waits for. The site and the playground come from it |
-| `claude/affectionate-sagan-mp30xe` | The shared branch, some 750 commits further. It compiles for all systems. Its tests: see the next section |
+| `main` | `e5ccad36c`, with documents on top. *CI*, *Site* and *Build* are green for it on GitHub. The site and the playground come from it |
+| `claude/affectionate-sagan-mp30xe` | The shared branch. It is the same as `main` at this moment |
 | `local/*` | Branches of the other machines, each with a report in `docs/work/local/<name>.md` |
 | [`unfinished/`](unfinished) | What the cloud had not finished, as patches: [see below](#unfinished-work-of-the-cloud) |
 | `legacy` | The old project |
@@ -16,22 +16,23 @@ Written on 25 December 2026, about 20:50 UTC, when Jay had all machines stop. It
 
 ## Next steps, in this order
 
-1. **Get the shared branch green and move `main`.** Look at the runs of its newest commit (`gh api "repos/jay3332/mosaic/actions/runs?head_sha=<all 40 characters>"`). Known before the last push, and corrected in it: Clippy's `chunks_exact`, `numbers`, `codes_are_covered`, `marked_things`, `a_rule_can_ask_for_the_widths_of_two_components`, the prover's `messages` and `fixes`. Corrected, but never seen to help: in *Native* nearly every test said `'mosaic/program.h' file not found`. The core of the C runtime is now written again when its files are gone and only the folder is left (`crates/mosaic_c/src/driver/core.rs`). If it still fails, that wasn't the reason, or not the only one.
+1. **Look at `Whole`.** `main` doesn't wait for it, and it isn't green: [what it says](#what-whole-says).
 2. **Join what is ready**, see the next table.
 3. **Finish the [unfinished work](#unfinished-work-of-the-cloud).** `hard.patch` makes builds of large sites forty times faster, and `watch.patch` lets `mosaic run` notice changes at once.
-4. The list [*By the end of 26 December*](board.md#by-the-end-of-26-december) says what a first good state is.
+4. **Bring the rule of `put-off.patch` to pages and native programs**, see [the table](#unfinished-work-of-the-cloud).
+5. The list [*By the end of 26 December*](board.md#by-the-end-of-26-december) says what a first good state is.
 
 ## Branches that wait
 
 | Branch | What it is | What to do |
 | --- | --- | --- |
-| `local/space` | Step 1 of scenes in the language: `Scene3D` in the interpreter. Ready and tested | Its merge has 21 collisions. They are resolved but not compiled: `git merge origin/local/space`, then `python3 docs/work/unfinished/space-resolve.py`, then for `spec/src/generated/codes.typ` `python3 spec/diagnostics.py`, and for `abi.h` take one side and run `python3 -I crates/mosaic_c/runtime/tools/abi.py`. It was made for `1f5caaccf` |
+| `local/space` | Step 1 of scenes in the language: `Scene3D` in the interpreter | It is joined with the newest state in [`space.patch`](#unfinished-work-of-the-cloud). Use that and not the branch |
 | `local/space-3d` | Step 2, the renderer | After `space` |
 | `local/live-2` | Agents see and use a running program, second part | `wait` is written and was never compiled. Its report has the order of the rest |
 | `local/attack-7-8-fixes-5-tests` | Corrections for chapters 7 and 8 | Tested. Collides in eleven files, and its report says how to resolve three of them |
-| `local/attack-fix-syntax`, `local/look-syntax-3`, `local/attack-9-10-fixes-2`, `local/browsers`, `local/constants-4`, `local/background-3`, `local/multiply-add`, `local/moments-2` | Were being worked on | Each has a report with what is left. `background-3` and `moments-2` need numbers of `MOS_INTERFACE`: it is 18 now, 19 is for `moments-2`, 20 for step 1 of `programs` in [`gpu.md`](../design/gpu.md) |
+| `local/attack-fix-syntax`, `local/attack-9-10-fixes-2`, `local/attack-12-13-fixes-2`, `local/constants-4`, `local/background-3`, `local/multiply-add`, `local/moments-2` | Were being worked on | Each has a report with what is left. `background-3` and `moments-2` need numbers of `MOS_INTERFACE`: it is 18 now, 19 is for `moments-2`, 20 for step 1 of `programs` in [`gpu.md`](../design/gpu.md) |
 
-In the shared branch already, although they may look open: `library-4`, `pages-2`, `whole`, `site`, `attack-14-15-fixes-2`, `attack-16-17-fixes`, `attack-shader`, `attack-3d`, `fonts-2`. If one of them has newer commits, join those.
+In the shared branch already, although they may look open: `library-4`, `pages-2`, `whole`, `site`, `attack-14-15-fixes-2`, `attack-16-17-fixes`, `attack-shader`, `attack-3d`, `fonts-2`, `browsers`, `look-syntax-3`. If one of them has newer commits, join those.
 
 The machines wrote their last state in `docs/work/local/machine*.md`, each on its own branch.
 
@@ -49,6 +50,8 @@ git switch -c local/watch 03b4a40ca && git apply --index docs/work/unfinished/wa
 | --- | --- | --- |
 | `hard.patch` | `1f80cd5ba` | Joins `local/race-web`: 5,000 components with `--develop` in 4.4 s and not in 179 s. All collisions are resolved. Missing: whether it compiles, whether all examples give the same bytes as before (or each difference has a reason), `growth.rs`, and the times for 100, 1,000 and 5,000 components. After it come `local/race-editor` with `race-editor-2` (the editor server, which is behind that of Slint) and `local/foreign` |
 | `watch.patch` | `03b4a40ca` | `mosaic_watch`: the system tells when a file changes, on Linux, macOS and Windows. Three readers looked for mistakes, and the corrections were half done. Missing: compile it, also for macOS and Windows, its tests, the numbers for its report (`race-watch.md`), then use it in `mosaic run` |
+| `put-off.patch` | `bf016b058` | A value that can't be worked out is put off until the views are updated, and computed values are inputs of an `async computed` themselves. The specification, its model, the interpreter and the random programs do it. **It was in the shared branch and was taken back (`c57554a13`), because pages and native programs don't do it yet**, so the three scenarios that it brings can't pass there. The patch has them written for the runtime of pages (`scenarios.page.js`): one passes, two show what is missing (a `load` and a `watch` whose value stops the program must wait for the views). The report is [`attack-14-15-fixes.md`](local/attack-14-15-fixes.md). `27de445c3` on `local/whole` has the tests of the interpreter for it |
+| `space.patch` | `bf016b058` | `local/space`, with all its collisions resolved. Everything compiles, and 1,309 tests of `mosaic_abi`, `scene`, `ir`, `interp`, `layout` and `paint` pass. It isn't in the shared branch because only the interpreter shows scenes: a page or a native program would have an empty place. Missing: the tests of the checker, the editor server, the tools, pages and native programs, and then the two other targets (steps 9 and 10 in [`gpu.md`](../design/gpu.md)) |
 | `cards.patch` | `bc1b5a5b2` | `impl gpu` and `verify … within n` in the language: grammar, checker, typed IR, interpreter, prover, editors, documents. Steps 2 and 3 of *In finished programs* in [`gpu.md`](../design/gpu.md). Much of it, but not all, had compiled. Missing: tests, and kernels in a row as one loop |
 | `joins.patch` | `8312704eb` | Corrections for graphics cards: a card is opened only once, numbers below 2^-126 and signs of zero with Vulkan, default values that read a picture. It collides with nothing. Missing: a last run of the tests of `mosaic_shader`, `mosaic_spirv` and `mosaic_compute` |
 | `machine.patch` | `47f2c00dc` | Machine code without C: `docs/design/machine-code.md`, and the crates `mosaic_low` and `mosaic_cranelift`. 3,075 of the 3,082 functions of all examples run as in the interpreter. It compiles and its tests pass, but for the last three files. Missing: join it (one collision), then views, then objects and linking. The generator for C stays the main one until then |
@@ -65,6 +68,26 @@ What the cloud's engineers did in the crates themselves is in the shared branch,
 | Editor server and command | The comparison of names for completion had just become faster, and its tests were running |
 | Terminal | Three things in `std/ui` look wrong with 16 colors on white: the entry that is marked in a palette, the key beside it, and the ring of a slider |
 | Random programs | The long runs with the newest state had just begun. `const.stops`: look whether a constant that would stop is always told |
+
+## What `Whole` says
+
+The last run was for `e5ccad36c` on 25 December. **Green**: programs, guide and skills; interpreter and scene; terminal; editor server; command; previews. **Red**, with what was seen:
+
+| Job | Test | What it says |
+| --- | --- | --- |
+| Prover | `questions_about_library_functions` | `steps_are_small` is `unknown` and should be refuted |
+| Prover on the library | `everything_in_the_library_fits`, `examples_do_what_they_say` | 65 % of the library is proved to fit, and the test asks for 85. Nobody has compared the list for the examples |
+| Checker | `what_nobody_uses_may_be_impossible` | `extend.clash` in the package `charts` of the tests. Probably an extension that the library has itself by now |
+| Web | `looks`: `edges`, `parts` | Colors of 40 to 54 pixels at edges, and in `parts` whole areas after "warm" and "dusk": **the first thing to look at, because it may be a real mistake in the themes of parts** |
+| | `golden` | `list.dev.js` and `list.release.js` have changed. Read the difference, then `UPDATE=1` |
+| | `again`: `state_stays_where_it_has_a_place` | The page was loaded again while the test asked it something |
+| | `css`: `states_look_as_if_written_down` | Page 23: a grid with rows of 216, 432 and 666 px where 648 is right |
+| Native | `compilers`: `no_compiler_warns` | Clang: two parentheses too many around an `==` in the C made of `std.mos` |
+| Random programs | `facts`: three tests | The generator writes programs that are refused, see [below](#mistakes-that-are-known-and-that-nobody-has). And program 11 is **a real mistake in the checker**: it takes the condition of `T0Wide.clamp(real(0) / real(0))` as proved, which is NaN |
+| | `parts`: `every_mistake_of_the_tables_is_found` | `style.none`, see below |
+| | `programs`: `features_appear_often` | `rows: [` appears in 2 programs only. The generator should write it more often |
+| Tools | `every_function_of_the_library_is_known` | Six functions aren't sorted in `mosaic_tools/src/fonts/letters.rs`: `storage_problem`, `text`, `value`, `names`, `asset_address`, `text_size` |
+| Vulkan | `hlsl`: `edges_do_the_same` | 53 functions differ for numbers below 2^-126. `joins.patch` has the correction for Vulkan; HLSL needs its own |
 
 ## Mistakes that are known and that nobody has
 
@@ -83,7 +106,12 @@ What the cloud's engineers did in the crates themselves is in the shared branch,
 - The code for storage, clipboard and notifications on Apple's systems, Android and Windows compiles, but never ran.
 - `mosaic bind` leaves out functions on macOS that write a length to a `size_t *`.
 
+**Graphics cards**
+- With SwiftShader, the Vulkan of Chrome without a card, two tests fail: `device::resolving_a_part` (red and not blue at 0, 0) and `frames::nothing_is_sent_or_allocated_twice` (one allocation). With Mesa's driver both pass, and GitHub tests with that one now.
+- `crates/mosaic_3d/src/gpu/packed.spv` was made of the text before the last one. `python3 ci/spirv.py <folder of the Vulkan SDK>` makes it again. Until then the text stays as it was.
+
 **Everywhere**
+- The generator of `mosaic_fuzz/tests/facts.rs` writes programs that the checker refuses now (`effect.not_pure`, in 89 of 1,024): the generator has to learn the rule. In `tests/facts/open.txt`, the second program of `5-6.5` is found now ("wrong value: elsewhere"), so look whether it is corrected. `every_mistake_of_the_tables_is_found` in `tests/parts.rs` is right: nothing is said about `Text("a", max_lines: none)` (`style.none`).
 - `out += "x"` in a loop copies the whole text each time in the interpreter. `Countdown(from: 1000000h)` stops the program.
 - `clip: true` around something wider is refuted by the prover, though it is meant. 65 % of the library is proved to fit, and the test asks for 85.
 - Seeds that find something: `ui` 900463 (`event.unheard`) and 2310017 (Shift+Tab after a row was replaced), `mistakes` 2373143 and 2378176, the optimizer with `FIRST_SEED=1012762`.
@@ -98,4 +126,4 @@ More is in the reports under *For others*, *To go on* and *What is left*, and in
 
 ## For Jay
 
-The open questions are in [`questions.md`](../design/questions.md): certificates and accounts for signing and publishing, fifteen minutes at the Mac for what needs hands, when the first release with binaries appears, whether the page about mistakes in NVIDIA's compiler goes to NVIDIA, and whether programs with `impl gpu` may bring 100 MB along.
+[`for-jay.md`](for-jay.md) has the decisions that are Jay's, what only Jay can do, and every decision about the language with its reason. Where Jay answers one, change that file, [`language.md`](../design/language.md) and the specification together.
