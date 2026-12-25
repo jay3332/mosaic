@@ -38,6 +38,8 @@ export theme Site {
 
     accent = color.indigo
     line_strong = color.text_muted
+    /// Around pictures and round links that say by themselves what they are.
+    edge: Color = either(#c5c9d6, #454a66)
     focus = color.text_accent
     scrim = #05060c99
 

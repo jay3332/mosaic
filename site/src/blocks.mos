@@ -22,7 +22,7 @@ export component PartView {
   computed runs = content.runs(part.blocks)
 
   if part.is_whole {
-    Column(gap: sizes.joint) {
+    Column(gap: sizes.joint, background: color.line) {
       for (i, block) in part.blocks.enumerated() key i { Whole(block) }
     }
   } else {
@@ -36,7 +36,7 @@ export component PartView {
             pad_bottom: raw if is_wide { 30px } else { 26px },
           )
         } else {
-          Alone(run.blocks[0], is_last: i == runs.count - 1)
+          Alone(run.blocks[0], is_first: i == 0, is_last: i == runs.count - 1)
         }
       }
     }
@@ -64,7 +64,8 @@ component Whole {
 /// Something between the texts of a topic. With more room, a program and a table keep away from the edges.
 component Alone {
   property block: Block
-  /// Whether it is the last thing in its topic.
+  /// Whether it is the first or the last thing in its topic.
+  property is_first: bool = false
   property is_last: bool = false
   consume sizes
   computed is_wide = window.width >= laptop
@@ -77,6 +78,7 @@ component Alone {
         code: code,
         goes_on: goes_on,
         pad_x: side,
+        pad_top: if is_first { side } else { 0px },
         pad_bottom: if is_last { side } else { 0px },
       )
     }
@@ -292,7 +294,11 @@ component Cards {
         pad_bottom: raw 12px,
       )
     }
-    if is_gallery { Gallery(cards) } else { Lines(cards) }
+    if is_gallery {
+      Gallery(cards, pad_top: raw if title == "" { 26px } else { 0px })
+    } else {
+      Lines(cards)
+    }
   }
 }
 
@@ -388,7 +394,7 @@ component Framed {
   state inside = false
 
   Column(href: card.to, gap: raw 2px, on hover(now) => inside = now) {
-    Box(align: .stretch, clip: true, aspect: wide, border: Border(color.line_strong, 1px)) {
+    Box(align: .stretch, clip: true, aspect: wide, border: Border(color.edge, 1px)) {
       if card.picture != "" {
         Image(picture("shots/${card.picture}-card"), label: .decorative, width: .fill, aspect: wide)
       } else {
@@ -428,10 +434,10 @@ component Chips {
           color: color.text,
           min_height: 44px,
           pad_x: raw 16px,
-          pad_y: raw 9px,
+          pad_y: raw 8px,
           radius: radius.full,
-          border: Border(color.line_strong, 1.5px),
-          when hovered { set color = color.text_accent  set border = Border(color.text_accent, 1.5px) },
+          border: Border(color.edge, 2px),
+          when hovered { set color = color.text_accent  set border = Border(color.text_accent, 2px) },
         )
       }
     }

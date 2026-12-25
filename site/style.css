@@ -229,6 +229,7 @@ dialog.search::backdrop{background:#05060C99}
 .text .gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 12px;padding:0 var(--pad) 26px}
 .gallery a{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr;height:100%;padding:0}
 .gallery :is(img,svg){outline:1px solid var(--line);outline-offset:-1px;margin-bottom:6px}.gallery .peek{display:block;overflow:hidden;aspect-ratio:8/5;padding:12px;margin-bottom:6px;white-space:pre;font-size:9px;line-height:1.5;color:#D9DBEE!important;background:var(--night);--mute:#A9ADCA;--ck:#5CCDE6!important;--ct:#fff;--cs:#74CB8D!important;--cn:#CB97D3!important}
+.group>.gallery:first-child{padding-top:26px}
 @media(max-width:599px){.gallery span{display:none}.gallery b{font-size:16px}}
 @media(min-width:600px){.text .gallery{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:28px 20px}}
 @media(hover:hover){.gallery a:hover{background:none}.gallery a:hover b{color:var(--act)}}
@@ -239,4 +240,4 @@ dialog.search::backdrop{background:#05060C99}
 /* One program with several themes, a tile for each. */
 .looks{display:grid;gap:var(--g);grid-template-columns:minmax(0,1fr);background:var(--j)}@media(min-width:600px){.looks{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(min-width:1600px){.looks{grid-template-columns:repeat(4,minmax(0,1fr))}}.look img{width:100%;height:auto;vertical-align:top}
 @media(min-width:768px){.preview .narrow{display:none}.preview .wide{display:block}}
-@media(min-width:768px){.topic>.c{padding-block:30px}.topic>.code,.topic>pre,.topic>.table:not(.long){margin-inline:var(--pad)}.topic>:is(.code,pre):last-child{margin-bottom:var(--pad)}.text .code pre{padding-inline:22px}}
+@media(min-width:768px){.topic>.c{padding-block:30px}.topic>.code,.topic>pre,.topic>.table:not(.long){margin-inline:var(--pad)}.topic>:is(.code,pre):first-child{margin-top:var(--pad)}.topic>:is(.code,pre):last-child{margin-bottom:var(--pad)}.text .code pre{padding-inline:22px}}
