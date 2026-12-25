@@ -261,6 +261,10 @@ fn icon(look: &mut Look, state: &State<'_, '_>) {
     if state.test(PropId::Data) == Some(Test::Filled) {
         look.set("fill", "currentColor");
         look.set("stroke", "none");
+        let rules = Format::Word(&["nonzero", "evenodd"]);
+        if let Some(rule) = state.part(PropId::Data, Part::IconRule, rules) {
+            look.set("fill-rule", rule);
+        }
         return;
     }
     let width = state.text(PropId::StrokeWidth, Format::Number);

@@ -236,6 +236,16 @@ export struct IconData {
   path: string
   /// Drawn as a line of this thickness; 0 fills the path.
   stroke: float = 2.0
+  /// Which parts a filled path has. An icon whose SVG says `fill-rule="evenodd"` loses its holes without it.
+  fill_rule: FillRule = .nonzero
+}
+
+/// What is inside a path that goes around something more than once, as in SVG. (abi)
+export enum FillRule {
+  /// All it goes around, except where another part of it goes the other way round.
+  case nonzero
+  /// What it goes around an odd number of times: a shape in another one is a hole.
+  case evenodd
 }
 
 /// abi

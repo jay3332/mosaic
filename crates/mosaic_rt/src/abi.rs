@@ -322,6 +322,8 @@ pub struct Icon {
     pub path: TextRef,
     /// Thickness of lines; 0 fills the path.
     pub stroke: f64,
+    /// `FillRule`: 1 is `evenodd`.
+    pub fill_rule: u8,
 }
 
 /// `mos_image`: a picture, which the program only counts.

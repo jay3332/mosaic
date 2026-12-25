@@ -204,6 +204,10 @@ pub(crate) unsafe fn icon(i: &abi::Icon) -> scene::Icon {
             size: i.size as f32,
             path: keep(i.path),
             stroke: i.stroke as f32,
+            fill_rule: match i.fill_rule {
+                1 => scene::FillRule::EvenOdd,
+                _ => scene::FillRule::NonZero,
+            },
         }
     }
 }
