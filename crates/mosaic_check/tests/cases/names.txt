@@ -260,7 +260,7 @@ component Card {
   Column {
     VStack { Text("a") }
     Title("b")
-    a("c", to: "/d")
+    a("c", href: "/d")
     Text(title)
     Text("$label")
     Box(paddingTop: 2px, bg: color.surface, backgroundColor: color.line, on press => on = true, on tap => on = false)

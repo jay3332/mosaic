@@ -1,5 +1,5 @@
 === link.nowhere warning view
-Link("a", to: "‹/¦›alpha")
+Link("a", href: "‹/¦›alpha")
 === link.nowhere warning view
 Text { Span("a", href: ‹"https://example.org"¦"example.org"›) }
 === component.duplicate_member

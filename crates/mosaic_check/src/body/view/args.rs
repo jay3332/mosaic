@@ -226,16 +226,7 @@ impl<'a> Body<'_, 'a> {
     /// Looks at what is written for an `href`.
     fn addresses(&mut self, call: &Use<'a>) {
         for arg in call.own.iter().chain(&call.universal) {
-            let is_address = match arg.name.as_str() {
-                "href" => true,
-                // `Link` and `NavItem`
-                "to" => call.on.is_some_and(|on| {
-                    let module = self.c.others[on].module;
-                    self.c.modules[module].is_std
-                }),
-                _ => false,
-            };
-            if is_address {
+            if arg.name == "href" {
                 self.address(arg.value, Leads::Anywhere);
             }
         }
