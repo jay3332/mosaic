@@ -79,6 +79,21 @@ const t6 = eq("${(none ?? 3) + 1}", "4")
 >> type.unknown 14:19 `none`: nothing here says which type `none` has
 >>   note: write the type where the value goes, as in `let x: int? = none`
 
+## optionals of optionals
+func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
+func outer(a: int??) -> int? = a ?? none
+const t1 = eq("${outer(3) ?? 0} ${outer(none) == none}", "3 true")
+func both(a: int??) -> int = (a ?? none) ?? 7
+const t2 = eq("${both(3)} ${both(none)}", "3 7")
+func found() -> int?? = run(() => none)
+const t3 = eq("${(found() ?? 5) == 5}", "false")
+func filled() -> string {
+  var map: Map<string, int?> = ["a": 1]
+  map["b"] = none
+  return "${map.count} ${"b" in map}"
+}
+const t4 = eq(filled(), "2 true")
+
 ## matching
 func eq(a: string, b: string) -> bool = if a == b { true } else { panic("${a} instead of ${b}") }
 enum Shape { case circle(r: int)  case box(w: int, h: int)  case dot }

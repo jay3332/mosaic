@@ -242,7 +242,9 @@ impl<'a> Body<'_, 'a> {
             return left;
         };
         let before = self.flow.fork();
-        let first = if super::expr::can_be_none(b) {
+        // An optional has a place for `none` itself.
+        let has_none = matches!(self.c.kind(inner), Ty::Optional(_));
+        let first = if super::expr::can_be_none(b) && !has_none {
             left.ty
         } else {
             inner

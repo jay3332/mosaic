@@ -83,7 +83,10 @@ impl<'a> Body<'_, 'a> {
                     self.growing = outer;
                     return Vec::new();
                 };
-                if self.is_entry(&read) && matches!(value.kind, ast::ExprKind::None) {
+                if self.is_entry(&read)
+                    && matches!(value.kind, ast::ExprKind::None)
+                    && !matches!(self.c.kind(ty), Ty::Optional(_))
+                {
                     self.remove_entry(target, value.span, span);
                     return Vec::new();
                 }
