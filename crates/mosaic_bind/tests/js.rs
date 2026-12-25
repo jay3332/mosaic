@@ -212,7 +212,13 @@ fn whole_packages() {
                 if has_page
                     && (!matches!(verdict, Verdict::Right(_)) || bound.text.contains("\"Element\""))
                 {
-                    verdict = node::compare(&bound.library, &project, true);
+                    let in_page = node::compare(&bound.library, &project, true);
+                    // What Node has found is still true if a page can't load it.
+                    if matches!(verdict, Verdict::NotHere(_))
+                        || !matches!(in_page, Verdict::NotHere(_))
+                    {
+                        verdict = in_page;
+                    }
                 }
                 let says = match verdict {
                     Verdict::NotHere(why) => format!("can't be loaded: {why}"),
