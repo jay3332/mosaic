@@ -35,6 +35,7 @@ fn with_extern(program: &mut Program, bound: &Bound) {
                 func: known[&it.name],
                 foreign: it.foreign.clone(),
                 outs: Vec::new(),
+                is_const: false,
             }),
             ItemKind::Handle(it) => {
                 let mut structs = program.structs.iter_enumerated();
@@ -52,6 +53,7 @@ fn with_extern(program: &mut Program, bound: &Bound) {
                 func: known[&format!("value_of_{}", it.name)],
                 foreign: Some(format!("() => module.{}", it.name)),
                 outs: Vec::new(),
+                is_const: true,
             }),
             ItemKind::Struct(_) => {}
         }

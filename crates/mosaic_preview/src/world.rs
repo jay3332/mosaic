@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
-    Answer, FileFailure, OperationId, Platform, Request, decode_picture,
+    Answer, FileFailure, OperationId, Platform, Request, decode_picture, picture_from,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -341,6 +341,7 @@ impl Platform for World {
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         let place = match source {
             Image::Bytes(bytes) => return decode_picture(&bytes.to_bytes()),
+            Image::Pixels(width, colors) => return picture_from(*width, &colors.to_bytes()),
             Image::Asset(name) => self.assets.get(name.as_str())?.clone(),
             Image::Url(url) if http::is_web(url) => {
                 let url = url.as_str().to_owned();
