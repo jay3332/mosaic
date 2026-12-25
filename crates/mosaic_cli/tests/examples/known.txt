@@ -1,8 +1,3 @@
 # What the generators can't do yet. Whoever changes that takes the line out. A `*` is for all targets.
-ports-compass * canvas.clip_rect
-ports-drawing_board * canvas.clip_rect
-ports-jetsnack * canvas.clip_rect
-ports-puzzles web panic in uses/last.rs
-ports-syncups web panic in css/selector.rs
 ports-uptime web panic in css/selector.rs
 ports-sqlime windows SQLite isn't a part of Windows, and nothing says where it is
