@@ -1,7 +1,8 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
-use mosaic_base::Symbol;
+use mosaic_base::{Span, Symbol};
 use mosaic_ir::{CompId, FuncId, GlobalId};
+use mosaic_syntax::ast::ItemKind;
 
 use crate::checker::{Checked, Checker, Mention};
 use crate::comps::Sort;
@@ -25,6 +26,8 @@ pub(crate) struct Used {
     open_comps: Vec<CompId>,
     /// Names of components and functions of the library that count as used.
     wanted: Set<Symbol>,
+    /// What the themes of the program need was looked for.
+    has_shaded: bool,
 }
 
 /// Finds everything that is wrong, like [`crate::check`], in a fraction of the time for small programs: of the library, only
@@ -106,6 +109,9 @@ impl Checker<'_> {
 
     /// Checks the code of the library that was used so far, and what that uses in turn.
     pub fn used_code(&mut self) {
+        if self.used.is_on && !std::mem::replace(&mut self.used.has_shaded, true) {
+            self.uses_shaded();
+        }
         let wanted = std::mem::take(&mut self.used.wanted);
         if !wanted.is_empty() {
             let comps = self.comps.iter_enumerated();
@@ -139,6 +145,40 @@ impl Checker<'_> {
                 }
             } else if !self.uses_defaults() {
                 return;
+            }
+        }
+    }
+
+    /// Notes everything of the library that has a background, if the program has a theme of its own: its colors must be right there
+    /// too, whether the program uses it or not. See [`Self::note_shades`].
+    fn uses_shaded(&mut self) {
+        let mut themes = self.themes.infos.indices();
+        if !themes.any(|theme| self.is_own_theme(theme)) {
+            return;
+        }
+        let mut names: Set<Span> = Set::default();
+        for module in self.modules.iter().filter(|module| module.is_std) {
+            for item in &module.ast.items {
+                let name = match &item.kind {
+                    ItemKind::Component(component) => component.name.span,
+                    ItemKind::Template(template) => template.name.span,
+                    _ => continue,
+                };
+                if self.text(item.span).contains("background") {
+                    names.insert(name);
+                }
+            }
+        }
+        for id in self.comps.indices() {
+            if names.contains(&self.program.comps[id].span)
+                && self.comps[id].sort == Sort::Component
+            {
+                self.uses_comp(id);
+            }
+        }
+        for id in self.templates.infos.indices() {
+            if names.contains(&self.templates.infos[id].ast.name.span) {
+                self.template_says(id, None);
             }
         }
     }
