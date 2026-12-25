@@ -302,10 +302,112 @@ export func nested(a: uint8, b: uint8) -> int {
   }
   return count
 }
-export func too_many_rounds(a: uint8) -> int {
-  var count = 0
-  for i in 0..<1000 { for j in 0..<int(a) % 100 { count += i ^ j } }
-  return count
+// Functions with `rounds` in their name count the rounds of their loops themselves and give that first, because the interpreter has no limit. A
+// shader stops if there are more than 65,536. For the greatest `a` there are from 65,534 to 65,537, and only a few for most others.
+func rows(a: uint8) -> int = if a == 255 { 256 } else { int(a) & 15 }
+func rest(a: uint8, b: uint8, rounds: int) -> int = if a == 255 { 65534 + (int(b) & 3) - rounds } else { int(b) & 7 }
+export func rounds_in_rounds(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<rows(a) {
+    rounds += 1
+    for j in 0..<200 {
+      rounds += 1
+      sum += i ^ j
+    }
+  }
+  for i in 0..<rest(a, b, rounds) { rounds += 1 }
+  return (rounds, sum)
+}
+export func rounds_at_the_end(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<rest(a, b, 100) { rounds += 1 }
+  for i in 0..<10 {
+    rounds += 1
+    for j in 0..<9 {
+      rounds += 1
+      sum += i ^ j
+    }
+  }
+  return (rounds, sum)
+}
+export func rounds_with_break(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<rows(a) {
+    rounds += 1
+    for j in 0..<250 {
+      rounds += 1
+      if j == i & 127 { break }
+      sum += i ^ j
+    }
+  }
+  for i in 0..<rest(a, b, rounds) { rounds += 1 }
+  return (rounds, sum)
+}
+export func rounds_with_continue(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<rows(a) {
+    rounds += 1
+    if i % 3 == 1 { continue }
+    for j in 0..<150 {
+      rounds += 1
+      if (i ^ j) & 1 == 0 { continue }
+      for k in 0..1 {
+        rounds += 1
+        sum += j ^ k
+      }
+    }
+  }
+  for i in 0..<rest(a, b, rounds) { rounds += 1 }
+  return (rounds, sum)
+}
+export func rounds_until_return(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  let end = rest(a, b, 0) + 1
+  for i in 0..<60000 {
+    rounds += 1
+    if rounds >= end { return (rounds, sum) }
+    for j in 0..<1000 {
+      rounds += 1
+      if rounds >= end { return (rounds, -sum) }
+      sum += i ^ j
+    }
+  }
+  return (0, 0)
+}
+struct Turns {
+  rounds: int
+  sum: int
+  mutating func until(x: int) -> bool {
+    for i in 0..<12 {
+      rounds += 1
+      if i == x { return true }
+      sum += i ^ x
+    }
+    return false
+  }
+}
+export func rounds_of_calls(a: uint8, b: uint8) -> (int, int) {
+  var t = Turns(rounds: 0, sum: 0)
+  for i in 0..<rows(a) {
+    t.rounds += 1
+    for j in 0..<15 {
+      t.rounds += 1
+      if i & 1 == 0 || t.until(j) { t.sum += j }
+    }
+  }
+  for i in 0..<rest(a, b, t.rounds) { t.rounds += 1 }
+  return (t.rounds, t.sum)
+}
+export func rounds_far_beyond(a: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
+  for i in 0..<1000 {
+    rounds += 1
+    for j in 0..<int(a) % 100 {
+      rounds += 1
+      sum += i ^ j
+    }
+  }
+  return (rounds, sum)
 }
 // The compiler for Vulkan in NVIDIA's driver 580.159.04 ended its process where a loop can end at the last 2 to 4 bits of something that
 // the loop around it counts.
@@ -361,12 +463,19 @@ export func masked_call(a: uint8, b: int) -> int {
   for i in 0..<int(a) { sum = ninths(count: i & 15, start: sum) }
   return sum
 }
-export func too_many_masked(a: uint8, b: uint8) -> int {
-  var sum = 0
+export func masked_rounds(a: uint8, b: uint8) -> (int, int) {
+  var (rounds, sum) = (0, 0)
   for i in 0..int(a) {
-    for j in 0..int(b) { for k in 0..<(j & 3) { sum = sum.wrapping_mul(3) ^ k } }
+    rounds += 1
+    for j in 0..int(b) {
+      rounds += 1
+      for k in 0..<(j & 3) {
+        rounds += 1
+        sum = sum.wrapping_mul(3) ^ k
+      }
+    }
   }
-  return sum
+  return (rounds, sum)
 }
 export func cases(a: int) -> int = match a {
   case 0 | 1 => 10

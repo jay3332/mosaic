@@ -34,8 +34,14 @@ pub(super) enum What {
 /// What is known about the loops of a function, or of one round of a loop.
 #[derive(Clone, Copy, Default, Debug)]
 pub(super) struct Loops {
-    /// Rounds that aren't counted while running.
-    pub rounds: u32,
+    /// How many rounds they take at most, all together. The greatest number if that isn't known.
+    pub most: u32,
+    /// Rounds that take place every time. All of them are added to the count at the start.
+    pub always: u32,
+    /// What can keep the next statement from being reached: every condition around it, and whatever may have ended all this before.
+    pub doubts: u32,
+    /// How many rounds there can have been since the count was last compared with the limit.
+    pub unseen: u32,
     /// Whether how often one of them runs depends on something that is computed.
     pub vary: bool,
     /// Whether something leaves the loop around it early.
@@ -63,6 +69,7 @@ struct Origin<'a> {
     body: &'a Expr,
     owner: Option<CompId>,
     changes_self: bool,
+    is_constant: bool,
 }
 
 /// For everything that is computed and its inputs: more members of `mo_Run`, and functions such as `mo_behind`, both in the language.
@@ -79,8 +86,8 @@ pub(crate) struct Lower<'a> {
     pub(super) shapes: Shapes,
     pub(crate) problems: Vec<Diagnostic>,
     reported: HashSet<(Span, String)>,
-    /// Nothing while it is being made, or if it can't be.
-    made: HashMap<(What, Vec<Shape>), Option<Rc<Instance>>>,
+    /// Nothing while it is being made, or if it can't be. What is called from outside is made apart from what others call, if loops are counted.
+    made: HashMap<(What, Vec<Shape>, bool), Option<Rc<Instance>>>,
     /// Functions around the one being translated, and where each calls the next one.
     pub(super) active: Vec<(What, Span)>,
     functions: String,
@@ -93,6 +100,10 @@ pub(crate) struct Lower<'a> {
     has_sight: bool,
     /// Whether parameters of what is called from outside can be lists of any length.
     pub(crate) has_buffers: bool,
+    /// Whether loops are counted.
+    pub(crate) counts: bool,
+    /// How many rounds the loops of anything that is called from outside can take. The greatest number if that isn't known.
+    pub(crate) most: u32,
 }
 
 impl<'a> Lower<'a> {
@@ -100,6 +111,8 @@ impl<'a> Lower<'a> {
         Self {
             has_sight,
             has_buffers: false,
+            counts: false,
+            most: 0,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),
@@ -270,6 +283,7 @@ impl<'a> Lower<'a> {
                     body: &global.value.expr,
                     owner: None,
                     changes_self: false,
+                    is_constant: true,
                 })
             }
             What::Func(id) => {
@@ -281,6 +295,7 @@ impl<'a> Lower<'a> {
                         body,
                         owner: func.owner.map(|(comp, _)| comp),
                         changes_self: func.inout_self,
+                        is_constant: false,
                     }),
                     _ => None,
                 }
@@ -308,7 +323,8 @@ impl<'a> Lower<'a> {
             );
             return None;
         }
-        let key = (what, params);
+        let is_entry = self.counts && self.active.is_empty();
+        let key = (what, params, is_entry);
         if let Some(made) = self.made.get(&key) {
             return made.clone();
         }
@@ -317,7 +333,9 @@ impl<'a> Lower<'a> {
         let params = key.1.clone();
         let number = self.made.len();
         self.made.insert(key.clone(), None);
-        let made = Body::new(self, origin.locals, origin.owner).function(origin, params, number);
+        let mut body = Body::new(self, origin.locals, origin.owner);
+        body.is_entry = is_entry;
+        let made = body.function(origin, params, number);
         self.active.pop();
         let made = made.map(|(instance, text)| {
             self.functions += &text;
@@ -370,6 +388,7 @@ impl<'a> Lower<'a> {
             }
             return None;
         };
+        self.most = self.most.max(instance.loops.most);
         Some(Function {
             name: instance.name.clone(),
             takes_run: instance.uses_run,

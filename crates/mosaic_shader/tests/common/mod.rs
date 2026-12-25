@@ -7,6 +7,7 @@ pub mod effect;
 pub mod entries;
 pub mod pictures;
 pub mod random;
+pub mod rounds;
 
 use std::rc::Rc;
 
@@ -17,7 +18,7 @@ use mosaic_interp::{Options, Runtime, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{FuncBody, FuncId, IntTy, Kernel, Program, Verify};
-use mosaic_shader::{Language, Module, Stop, Type, translate};
+use mosaic_shader::{Language, MOST_ROUNDS, Module, Stop, Stopped, Type, translate};
 
 /// xorshift64*
 pub struct Rng {
@@ -107,6 +108,32 @@ pub struct Case {
     /// Words of each set of arguments.
     pub inputs: Vec<Vec<u32>>,
     pub expected: Vec<End>,
+    /// After how many rounds of its loops it stops in a shader.
+    pub most: u32,
+}
+
+/// The same text with another limit for the rounds of loops, so that short runs get there too.
+pub fn limited(text: &str, most: u32) -> String {
+    const LIMIT: &str = "run.rounds >";
+    let mut parts = text.split(LIMIT);
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let is_digit = |c: char| c.is_ascii_digit();
+        let (before, after) = part.split_at(part.find(is_digit).expect("a number"));
+        out += &format!(
+            "{LIMIT}{before}{most}{}",
+            after.trim_start_matches(is_digit)
+        );
+    }
+    out
+}
+
+/// Some functions in a language. All have the same limit.
+pub fn translated(program: &Program, cases: &[Case], language: Language) -> Module {
+    let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
+    let mut module = translate(program, &funcs, language).expect("every one could be");
+    module.text = limited(&module.text, cases[0].most);
+    module
 }
 
 /// How many words the arguments take.
@@ -289,10 +316,12 @@ pub fn cases() -> (Program, Vec<Case>) {
         .lines()
         .filter_map(|line| line.strip_prefix("export func ")?.split('(').next());
     let names: Vec<_> = names.collect();
-    with_arguments(program, &names)
+    with_arguments(program, &names, MOST_ROUNDS)
 }
 
-pub fn with_arguments(program: Program, names: &[&str]) -> (Program, Vec<Case>) {
+/// Functions with random arguments, and with what the interpreter gives for them. It has no limit for loops, so functions with `rounds` in their
+/// name count for themselves: the first word that they give says how many rounds there were. In a shader, more than `most` have to stop.
+pub fn with_arguments(program: Program, names: &[&str], most: u32) -> (Program, Vec<Case>) {
     let only = std::env::var("MOSAIC_ONLY").unwrap_or_default();
     let count = setting("MOSAIC_CASES", 400);
     let mut rng = Rng::new(setting("MOSAIC_SEED", 1) as u64);
@@ -319,6 +348,7 @@ pub fn with_arguments(program: Program, names: &[&str]) -> (Program, Vec<Case>) 
             kinds: function.params.iter().flat_map(kinds).collect(),
             inputs: Vec::new(),
             expected: Vec::new(),
+            most,
         };
         for _ in 0..count {
             let mut input = Vec::new();
@@ -326,7 +356,11 @@ pub fn with_arguments(program: Program, names: &[&str]) -> (Program, Vec<Case>) 
             let mut args: Vec<_> = types
                 .map(|ty| random(&mut rng, ty, small, &mut input))
                 .collect();
-            case.expected.push(run(&mut runtime, func, &mut args));
+            let mut end = run(&mut runtime, func, &mut args);
+            if matches!(&end, End::Words(words) if name.contains("rounds") && words[0] > most) {
+                end = End::Stop(Stop::TooLong.name(), Span::default());
+            }
+            case.expected.push(end);
             case.inputs.push(input);
         }
         all.push(case);
@@ -452,13 +486,11 @@ impl Judge {
         for ((words, expected), input) in words.chunks(row).zip(&case.expected).zip(&case.inputs) {
             self.runs += 1;
             let right = match (expected, module.stop(words[0])) {
-                (_, Some(stopped)) if stopped.reason == Stop::TooLong => {
-                    // The interpreter has no such limit.
-                    case.name.starts_with("too_many")
-                }
                 (End::Stop(code, span), stopped) => {
                     self.stops += 1;
-                    stopped.is_some_and(|s| s.reason.name() == *code && s.span == *span)
+                    // Which loop had the last round isn't noted.
+                    let is_there = |s: &Stopped| s.reason == Stop::TooLong || s.span == *span;
+                    stopped.is_some_and(|s| s.reason.name() == *code && is_there(&s))
                 }
                 (End::Words(_), Some(_)) => false,
                 (End::Words(_), None) if !self.strict && unpromised(case, input, &kinds) => {

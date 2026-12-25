@@ -19,9 +19,18 @@ gives NaN are the card's own. An overflow, a position outside, a division by 0 a
 `lower` writes one text in a dialect that looks like C, and `dialect.rs` spells it in each language. `library.txt` has the functions that a shader may need,
 such as `a + b` that notices an overflow, and only those that it uses become part of it.
 
-A graphics card can't stop in the middle. The first stop is noted in `run.stop`, and what is computed afterwards doesn't count. Loops look at it and end, and
-they count their rounds together, so that none hangs the screen. Loops whose number of rounds is small and known when translating do neither, if that is so
-for all loops in them, so compilers can unroll them.
+A graphics card can't stop in the middle. The first stop is noted in `run.stop`, and what is computed afterwards doesn't count.
+
+Loops count their rounds together in `run.rounds`, so that none hangs the screen, and end when there are too many or something has stopped. That costs time, so
+it is done as seldom as possible (`repeat` in `lower/stmt.rs`):
+
+- If all loops of a function that is called from outside can't take too many rounds, as far as that is known when translating, nothing is counted.
+- Otherwise a loop with at most 1,024 rounds, together with those of the loops in it, only adds them. If they certainly take place, that is one addition for all
+  of them, at the start of the function or of the round of a loop around. If a `break` can leave it, each round adds itself. So compilers can still unroll it.
+- Every other loop looks in each round whether to go on. So does a function between two short loops if it hasn't looked for more than 1,024 rounds, and at its end if
+  nobody comes after it.
+
+A run stops exactly if its rounds are more than the limit, but it can take about 2,000 more until it notices.
 
 ## Mistakes of compilers that it works around
 

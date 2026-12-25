@@ -87,6 +87,12 @@ pub(super) struct Body<'a, 'l> {
     /// Constant lists that this function uses, by the function that makes them.
     pub constants: Vec<(String, String)>,
     pub loops: Loops,
+    /// Where the last loop is that has been written or begun, or the call of a function with one.
+    pub last_loop: Option<Span>,
+    /// Rounds that it takes to make those constant lists.
+    pub for_constants: u32,
+    /// Loops are counted, and nothing else sees the count after this function.
+    pub is_entry: bool,
     ret: Option<Shape>,
     /// The first parameter, if its last value is part of the result.
     this: Option<Shape>,
@@ -113,6 +119,9 @@ impl<'a, 'l> Body<'a, 'l> {
             span: Span::default(),
             constants: Vec::new(),
             loops: Loops::default(),
+            last_loop: None,
+            for_constants: 0,
+            is_entry: false,
             ret: None,
             this: None,
             temps: 0,
@@ -175,7 +184,14 @@ impl<'a, 'l> Body<'a, 'l> {
         let whole = self.whole(ret);
         let name = format!("f{number}_{}", plain(origin.name.as_str()));
         let ty = self.cx.shapes.name(whole).to_owned();
+        self.loops.always = self.loops.always.saturating_add(self.for_constants);
+        self.loops.unseen = self.loops.unseen.saturating_add(self.for_constants);
         let mut text = copies + &self.top + &self.out;
+        // Those of a constant are left to the functions that read it, so that it can still be made only once in each.
+        if !origin.is_constant && self.loops.always > 0 {
+            text.insert_str(0, &added(self.loops.always));
+            self.loops.always = 0;
+        }
         // Some languages want to see that every way through ends with a result.
         let last = text.trim_end().lines().next_back();
         if ty != "void" && !last.is_some_and(|line| line.starts_with("return ")) {
@@ -232,8 +248,17 @@ impl<'a, 'l> Body<'a, 'l> {
         } else {
             format!("return {text};")
         };
+        if self.is_entry
+            && let Some(last) = self.last_loop
+        {
+            let span = std::mem::replace(&mut self.span, last);
+            let look = self.look();
+            self.emit(&format!("{look};"));
+            self.span = span;
+        }
         self.emit(&text);
         self.loops.left = true;
+        self.loops.doubts += 1;
         self.dead = true;
     }
 
@@ -270,11 +295,13 @@ impl<'a, 'l> Body<'a, 'l> {
         }
     }
 
-    /// Runs `f` with an empty text, and gives what it wrote, and whether nothing gets to its end.
+    /// Runs `f` with an empty text, and gives what it wrote, and whether nothing gets to its end. It is for what doesn't always happen.
     pub fn apart<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> (String, bool, T) {
         let out = std::mem::take(&mut self.out);
         let dead = self.dead;
+        self.loops.doubts += 1;
         let result = f(self);
+        self.loops.doubts -= 1;
         let out = std::mem::replace(&mut self.out, out);
         let ends = std::mem::replace(&mut self.dead, dead);
         (out, ends, result)
@@ -341,6 +368,11 @@ impl<'a, 'l> Body<'a, 'l> {
         }
         values
     }
+}
+
+/// A statement for rounds of loops that nothing has counted yet.
+pub(super) fn added(rounds: u32) -> String {
+    format!("run.rounds = run.rounds + {rounds}u;\n")
 }
 
 /// Whether an expression changes a local. What it calls can't.

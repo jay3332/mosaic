@@ -11,7 +11,8 @@ use std::ptr::NonNull;
 
 use common::pictures::{HEIGHT, Picture, WIDTH, pictures};
 use common::random::{random_cases, seeds};
-use common::{Case, Judge};
+use common::rounds::random_loops;
+use common::{Case, Judge, translated};
 use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 use objc2::rc::Retained;
@@ -56,8 +57,7 @@ fn compare(program: &Program, cases: &[Case], fast: bool) -> Option<Judge> {
         println!("there is no graphics card");
         return None;
     };
-    let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
-    let module = translate(program, &funcs, Language::Metal).expect("every one could be");
+    let module = translated(program, cases, Language::Metal);
     let mut text = String::from("#include <metal_stdlib>\nusing namespace metal;\n") + &module.text;
     for (i, case) in cases.iter().enumerate() {
         let (columns, results) = (
@@ -143,6 +143,17 @@ fn functions_do_the_same_as_in_the_interpreter() {
 fn random_functions_do_the_same() {
     for seed in seeds() {
         let (program, cases) = random_cases(seed, 60, true);
+        if let Some(judge) = compare(&program, &cases, false) {
+            println!("seed {seed}");
+            judge.finish();
+        }
+    }
+}
+
+#[test]
+fn loops_stop_after_so_many_rounds() {
+    for seed in seeds() {
+        let (program, cases) = random_loops(seed, 60);
         if let Some(judge) = compare(&program, &cases, false) {
             println!("seed {seed}");
             judge.finish();

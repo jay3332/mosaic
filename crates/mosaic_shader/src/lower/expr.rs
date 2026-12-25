@@ -224,6 +224,8 @@ impl<'a> Body<'a, '_> {
         let name = self.temp();
         let ty = self.cx.shapes.name(made.ret).to_owned();
         self.top += &format!("{ty} {name} = {}();\n", made.name);
+        self.loops.most = self.loops.most.saturating_add(made.loops.most);
+        self.for_constants = self.for_constants.saturating_add(made.loops.always);
         self.constants.push((made.name.clone(), name.clone()));
         Val::new(name, made.ret)
     }
@@ -572,8 +574,13 @@ impl<'a> Body<'a, '_> {
 
     /// Writes a call of a translated function.
     pub fn call_made(&mut self, made: &super::Instance, args: Vec<Val>) -> Val {
-        self.loops.rounds += made.loops.rounds;
         self.loops.vary |= made.loops.vary;
+        if made.loops.most > 0 {
+            self.last_loop = Some(self.span);
+            self.loops.most = self.loops.most.saturating_add(made.loops.most);
+            self.go_on(made.loops.unseen);
+            self.count(made.loops.always);
+        }
         let run = made.uses_run.then_some("RUN");
         let texts: Vec<_> = run
             .into_iter()
