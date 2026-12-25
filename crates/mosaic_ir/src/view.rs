@@ -39,6 +39,8 @@ pub struct Component {
     pub watches: Vec<Watch>,
     /// `mount` members: async functions without parameters.
     pub mounts: Vec<FuncId>,
+    /// What it says about the page that it is shown on, with `page(…)`: each fact at most once.
+    pub page: Vec<(PageFact, Code)>,
     /// View blocks. The first is the root, for kinds that have views.
     pub blocks: IndexVec<BlockId, Block>,
     /// The service it implements.
@@ -103,6 +105,52 @@ impl ViewKind {
         } else {
             Self::Flat
         }
+    }
+}
+
+/// Something that a page says about itself. Of all components that are shown, the last one that says it counts, in the order of the tree.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum PageFact {
+    /// `string`: the title of the window too, on every target.
+    Title,
+    /// `string`
+    Description,
+    /// `image?`: what is shown where people link to it.
+    Picture,
+    /// `bool`: whether search engines may list it.
+    Listed,
+    /// `Json?`: structured data.
+    About,
+    /// `List<string>`: addresses of other forms of it.
+    Also,
+}
+
+impl PageFact {
+    /// All of them.
+    pub const ALL: [Self; 6] = [
+        Self::Title,
+        Self::Description,
+        Self::Picture,
+        Self::Listed,
+        Self::About,
+        Self::Also,
+    ];
+
+    /// Its name in the program.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Title => "title",
+            Self::Description => "description",
+            Self::Picture => "picture",
+            Self::Listed => "listed",
+            Self::About => "about",
+            Self::Also => "also",
+        }
+    }
+
+    /// The one with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|fact| fact.name() == name)
     }
 }
 
@@ -220,7 +268,15 @@ pub struct LoadText {
     pub inputs: Vec<CellId>,
     /// Cells that its text names, but that aren't inputs because it can write them.
     pub written: BitSet,
+    /// It waits for nothing but [`ExprKind::Background`](crate::ExprKind::Background), calls no service and writes no state. Then a run whose inputs
+    /// have changed may go on for a while ([`OUTDATED_FOR`]) before the next one begins, and if it ends by then, its result is the last value,
+    /// while the cell stays `loading`.
+    pub only_computes: bool,
 }
+
+/// For how long, in ms, a run of an `async computed` that [only computes](LoadText::only_computes) may go on, counted from the first change of an
+/// input since it began.
+pub const OUTDATED_FOR: f64 = 250.0;
 
 /// A property.
 #[derive(Clone, Debug)]

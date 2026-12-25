@@ -51,10 +51,13 @@ impl<'a> Body<'_, 'a> {
             parens: call.args_span,
         };
         let target = match &callee.kind {
-            ast::ExprKind::Name(name) => self.named(ast::Ident {
-                name: *name,
-                span: callee.span,
-            }),
+            ast::ExprKind::Name(name) => {
+                let name = ast::Ident {
+                    name: *name,
+                    span: callee.span,
+                };
+                self.open_service(name).unwrap_or_else(|| self.named(name))
+            }
             ast::ExprKind::Member {
                 object,
                 name,
@@ -295,7 +298,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Notes that a function is called.
-    fn called(&mut self, func: FuncId, given: Given<'a>) {
+    pub(super) fn called(&mut self, func: FuncId, given: Given<'a>) {
         self.effect(EffectKind::Call(func), given.name);
         self.mention(Mention::Func(func), given.name);
     }
@@ -331,6 +334,9 @@ impl<'a> Body<'_, 'a> {
         }
         if self.is_out_of_place(func, given.name) {
             return Expr::new(ExprKind::Error, sig.ret, given.span);
+        }
+        if self.c.lang.in_background == Some(func) {
+            return self.in_background(func, sig, known, given, want);
         }
         if let Some(value) = &this
             && given.args.is_empty()

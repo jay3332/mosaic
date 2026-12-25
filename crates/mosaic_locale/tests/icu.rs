@@ -2,7 +2,10 @@
 //! same CLDR as the tables, which `MOSAIC_NODE` can name, and does nothing without one.
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::collections::BTreeMap;
 use std::process::Command;
 
@@ -81,7 +84,9 @@ fn texts_are_those_of_icu() {
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
         .unwrap_or_default();
     if !version.starts_with(ICU) {
-        eprintln!("skipped: this needs a Node with ICU {ICU}, and there is {version:?}");
+        left_out(format_args!(
+            "this needs a Node with ICU {ICU}, and there is {version:?}"
+        ));
         return;
     }
     let output = common::node(&node, "icu.js", &(common::tags().join("\n") + "\n"));

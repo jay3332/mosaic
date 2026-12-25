@@ -369,7 +369,14 @@ component Rows {
         Text("€12,400", font: font.label.semibold.numeric, color: color.text)
       }
     }
-    TileList(items: names, key: n => n, name: n => n, tile: n => Card { Text(n) }, on select(n) => photo = n)
+    TileList(
+      items: names,
+      key: n => n,
+      name: n => n,
+      tile: n => Card { Text(n) },
+      selectable: true,
+      on select(n) => photo = n,
+    )
     Text("Opened: $photo")
   }
 }

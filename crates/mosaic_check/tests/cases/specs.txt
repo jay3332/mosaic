@@ -377,7 +377,7 @@ component Bar {
 
 service store {
   async func save(text: string)
-  func count() -> int
+  func count() -> int needs { }
 }
 
 component Bar {

@@ -171,7 +171,11 @@ fn model(tree: &Arena, window: Size, symbolic: bool) -> Model {
             NodeKind::SceneView => Content::Scene,
             _ => Content::Nothing,
         };
-        let new = geometry.add(parent, kind, style(&node.style), content, Formula::TRUE);
+        let style = Style {
+            rtl: node.rtl.map(|rtl| [Formula::TRUE, rtl.into()]),
+            ..style(&node.style)
+        };
+        let new = geometry.add(parent, kind, style, content, Formula::TRUE);
         nodes.insert(id, new);
         if !matches!(content_of(kind), Leaf::Yes) {
             stack.extend(node.children.iter().rev().map(|c| (*c, Some(new))));
@@ -268,7 +272,14 @@ fn check(tree: &Arena, window: Size, symbolic: bool, seed: u64) -> Result<(), St
             let parent = g.node(node).parent.unwrap();
             let left = g.left(node) - g.left(parent);
             let top = g.top(node) - g.top(parent);
-            measured.push(("x", left, rect.x));
+            // They count from where the root begins.
+            let from = match tree.nodes[id as usize].parent {
+                Some(parent) if tree.is_rtl(0, false) => {
+                    tree.rect(parent).width - rect.x - rect.width
+                }
+                _ => rect.x,
+            };
+            measured.push(("x", left, from));
             measured.push(("y", top, rect.y));
         }
         for (name, term, value) in measured {
@@ -325,10 +336,16 @@ fn run(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool) {
     for seed in seeds {
         let mut tree = random_tree(seed, choices);
         for (at, node) in tree.nodes.iter_mut().enumerate() {
-            let is_even = (seed + at as u64) % 2 == 0;
+            let is_even = (seed + at as u64).is_multiple_of(2);
             node.style.beside = node.kind == Some(NodeKind::Layer) && is_even;
             if node.kind == Some(NodeKind::Canvas) && is_even {
                 node.kind = Some(NodeKind::SceneView);
+            }
+            // Every other tree has nodes with a direction of their own.
+            let number = (seed / 2 + at as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+            if !seed.is_multiple_of(2) && number.is_multiple_of(4) {
+                node.rtl = Some(number.is_multiple_of(8));
+                tree.turns = true;
             }
         }
         let width = [0.0, 120.0, 320.0, 333.0, 800.0][seed as usize % 5];

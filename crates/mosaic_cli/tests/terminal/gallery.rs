@@ -287,11 +287,11 @@ fn lists_and_panes() {
 fn rows() {
     let mut play = open(DARK, SIZE, "R", "1 selected");
     // The boxes in front of rows look like any other.
-    play.sees("▐✓▌ Ben Okafor");
-    play.sees("[ ] Ana de Vries");
-    play.click("[ ] Ana de Vries", 1);
+    play.sees("▐✓▌  Ben Okafor");
+    play.sees("[ ]  Ana de Vries");
+    play.click("[ ]  Ana de Vries", 1);
     play.wait_for("2 selected");
-    play.sees("▐✓▌ Ana de Vries");
+    play.sees("▐✓▌  Ana de Vries");
     play.click("All 4", 1);
     play.wait_for("4 selected");
     // Archive is a button that does something, and the cross in front of the words chooses nothing.
@@ -446,6 +446,36 @@ fn layers() {
     play.point("Line 9");
     play.wait_without("Saves to this device");
     assert_eq!(play.quit(), "");
+}
+
+/// The entry where the arrow keys are is another color than the rest in every kind of terminal, without a hole behind its
+/// shortcut. What a slider looks like with the focus stays in its line.
+#[test]
+fn marked_things() {
+    for kind in KINDS {
+        let mut play = open(kind, SIZE, "Y", "Said: nothing");
+        play.click("Commands", 0);
+        play.wait_for("Open a trip");
+        play.rest(200);
+        let marked = behind(&play, "New trip");
+        assert_ne!(marked, behind(&play, "Open a trip"), "{kind:?}");
+        assert_eq!(marked, behind(&play, "Ctrl+N"), "{kind:?}");
+        play.press("Escape Ctrl+O");
+        play.wait_for("Volume");
+        play.rest(200);
+        let (left, y) = at(play.screen(), "Volume");
+        let thumb = |play: &Play| (left..120).find(|x| play.screen().cell(*x, y + 1).text == "●");
+        play.click_at((thumb(&play).expect("a thumb"), y + 1));
+        play.press("Right Right");
+        play.rest(300);
+        let x = thumb(&play).expect("a thumb");
+        let page = behind(&play, "Volume");
+        assert_ne!(play.screen().cell(x, y + 1).pen.bg, page.0, "{kind:?}");
+        for x in x - 2..x + 3 {
+            assert_eq!(play.screen().cell(x, y).pen.bg, page.0, "{kind:?}");
+        }
+        assert_eq!(play.quit(), "");
+    }
 }
 
 /// Whether a character is part of a spinner.

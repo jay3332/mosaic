@@ -129,7 +129,6 @@ impl Scene {
             old: &self.old,
             scale: self.window.scale,
             grid: self.grid,
-            rtl: self.rtl,
         };
         let mut walk = Walk {
             painter,
@@ -138,6 +137,7 @@ impl Scene {
             glyphs: &mut self.glyphs,
             filler: Filler {
                 pictures: &self.pictures,
+                node: self.root,
                 scale: self.window.scale,
                 opacity: 1.0,
             },
@@ -218,6 +218,7 @@ impl Walk<'_> {
             let area = to_px(window);
             let own = nodes[ix].extra().map_or(1.0, |extra| extra.opacity);
             let before = self.filler.opacity;
+            self.filler.node = ix;
             self.filler.opacity *= own.clamp(0.0, 1.0);
             self.filler
                 .fill(self.painter, &look.scrim, &area.into(), &area);
@@ -233,6 +234,7 @@ impl Walk<'_> {
         if !geometry.is_shown(ix, When::Now) || node.kind == NodeKind::Span {
             return;
         }
+        self.filler.node = ix;
         let look: &Look = &node.look;
         let pose = geometry.pose(ix, When::Now);
         let (place, edges) = geometry.step(from, node.rect(), pose.offset);
@@ -251,7 +253,7 @@ impl Walk<'_> {
             group: false,
         };
         let mut bounds = to_px(ink);
-        if let Some(turn) = geometry.turn(look, &pose, edges) {
+        if let Some(turn) = geometry.turn(look, node.is_rtl(), &pose, edges) {
             let Some(back) = turn.invert() else { return };
             self.painter.save();
             self.painter.transform(&turn);
@@ -261,7 +263,7 @@ impl Walk<'_> {
             self.turned = true;
             end.turn = true;
         }
-        let shape = geometry.shape(look, edges);
+        let shape = geometry.shape(look, node.is_rtl(), edges);
         let folds = node.folds();
         if look.backdrop_blur > 0.0 {
             // While a view fades in, what is behind it gets blurred gradually too.
@@ -291,17 +293,22 @@ impl Walk<'_> {
             _ => false,
         };
         if node.clips() && (paints_outside || !node.children.as_slice().is_empty()) {
-            let [top, right, bottom, left] = geometry.borders(&node.layout);
+            let [top, right, bottom, left] = geometry.borders(node);
             let inner = shape.inset(top, right, bottom, left);
             self.painter.save();
             self.painter.clip_rrect(&inner);
-            let inside = geometry.inside(&node.layout, edges);
+            let inside = geometry.inside(node, edges);
             self.clip = self.clip.intersect(&inside);
             end.clipped = true;
         }
         if node.room() != 1.0 {
-            let (_, edges) = geometry.step(from, node.full_rect(geometry.rtl), pose.offset);
-            self.content(node, place, &geometry.shape(look, edges), edges);
+            let (_, edges) = geometry.step(from, node.full_rect(), pose.offset);
+            self.content(
+                node,
+                place,
+                &geometry.shape(look, node.is_rtl(), edges),
+                edges,
+            );
         } else {
             self.content(node, place, &shape, edges);
         }
@@ -318,9 +325,9 @@ impl Walk<'_> {
         if !overlap(&edges, &self.clip) {
             return;
         }
-        let widths = self.geometry.borders(&node.layout);
+        let widths = self.geometry.borders(node);
         if !look.background.is_clear() {
-            let inner = behind_border(look, widths, shape, self.geometry.rtl);
+            let inner = behind_border(look, widths, shape, node.is_rtl());
             filler.fill(self.painter, &look.background, &inner, &to_px(edges));
         }
         if look.shadow.is_some() {
@@ -328,7 +335,7 @@ impl Walk<'_> {
             let inner = shape.inset(top, right, bottom, left);
             filler.shadows(self.painter, look, &inner, true);
         }
-        filler.border(self.painter, look, widths, shape, self.geometry.rtl);
+        filler.border(self.painter, look, widths, shape, node.is_rtl());
     }
 
     /// Paints what only some kinds of nodes have.
@@ -364,8 +371,8 @@ impl Walk<'_> {
     /// Where the content of a node starts, and its box without padding and border.
     pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
         let s = self.geometry.scale;
-        let [top, right, bottom, mut left] = self.geometry.insets(&node.layout);
-        let rect = node.full_rect(self.geometry.rtl);
+        let [top, right, bottom, mut left] = self.geometry.insets(node);
+        let rect = node.full_rect();
         let (width, height) = (
             (rect.width - left - right).max(0.0),
             (rect.height - top - bottom).max(0.0),
@@ -421,8 +428,8 @@ impl Walk<'_> {
         ink: impl Fn(usize) -> Ink,
     ) {
         let s = self.geometry.scale;
-        let [_, right, _, left] = self.geometry.insets(&node.layout);
-        let width = node.full_rect(self.geometry.rtl).width;
+        let [_, right, _, left] = self.geometry.insets(node);
+        let width = node.full_rect().width;
         block.settle(self.fonts, width - left - right);
         let limits = cut.unwrap_or_else(|| {
             let [left, top, right, bottom] = block.extent().map(|v| v * s);
@@ -444,10 +451,11 @@ impl Walk<'_> {
     }
 
     fn image(&mut self, node: &Node, image: ImageNode, shape: &RRect) {
-        let Some(picture) = self.filler.pictures.get(image.source) else {
+        let pictures = self.filler.pictures;
+        let Some((_, picture)) = pictures.shown(self.filler.node, image.source) else {
             return;
         };
-        let [top, right, bottom, left] = self.geometry.insets(&node.layout);
+        let [top, right, bottom, left] = self.geometry.insets(node);
         let s = self.geometry.scale;
         // Rounded corners cut the picture too.
         let inner = if [top, right, bottom, left] == [0.0; 4] {
@@ -465,7 +473,7 @@ impl Walk<'_> {
 
     /// The picture of a scene in space covers the box inside of the border.
     fn space(&mut self, node: &Node, picture: &Picture, shape: &RRect) {
-        let [top, right, bottom, left] = self.geometry.borders(&node.layout);
+        let [top, right, bottom, left] = self.geometry.borders(node);
         let inner = shape.inset(top, right, bottom, left);
         let mut area = inner.rect;
         // Where a view begins at a part of a pixel, its box can have one more or one less than the picture. That stays
@@ -629,14 +637,14 @@ impl Walk<'_> {
     fn ring(&mut self, ix: u32, edges: IRect) {
         let node = &self.geometry.nodes[ix];
         let pose = self.geometry.pose(ix, When::Now);
-        let turn = self.geometry.turn(&node.look, &pose, edges);
+        let turn = self.geometry.turn(&node.look, node.is_rtl(), &pose, edges);
         if let Some(turn) = &turn {
             self.painter.save();
             self.painter.transform(turn);
         }
         let s = self.geometry.scale;
         let (width, gap) = (thickness(RING.0 * s), (RING.1 * s).round());
-        let shape = self.geometry.shape(&node.look, edges);
+        let shape = self.geometry.shape(&node.look, node.is_rtl(), edges);
         let border = Border {
             widths: [width; 4],
             style: LineStyle::Solid,

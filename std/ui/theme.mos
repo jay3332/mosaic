@@ -157,6 +157,19 @@ export theme Base {
     data_6: Color = data(5)
   }
 
+  /// Parts of programs, as `Code` shows them with a `language`.
+  code {
+    word: Color =
+      if look.dark { part(0.0, plain(0.76, 0.95), 0.13) } else { part(0.0, plain(0.47, 0.215), 0.18) }
+    name: Color = if look.dark { part(0.0, 0.88, 0.05) } else { part(0.0, 0.33, 0.09) }
+    type: Color = if look.dark { part(-60.0, 0.82, 0.09) } else { part(-60.0, 0.43, 0.09) }
+    text: Color = if look.dark { part(-110.0, 0.80, 0.12) } else { part(-110.0, 0.44, 0.11) }
+    number: Color = if look.dark { part(65.0, 0.80, 0.11) } else { part(65.0, 0.46, 0.16) }
+    comment: Color = color.text_muted
+    sign: Color = color.text.mix(color.text_muted, 60%)
+    plain: Color = color.text
+  }
+
   /// Between and around things. Related things are close, and unrelated things are far.
   space {
     /// Between a small title and the text below it.
@@ -280,6 +293,18 @@ export theme Base {
   /// A color of the same hue as the accent.
   func like_accent(lightness: float, chroma: float) -> Color =
     oklch(lightness, chroma * strength(), color.accent.hue)
+  /// The hue of the accent. Gray has none of its own, and a color says its hue only nearly.
+  func family() -> float {
+    let is_other = color.accent.chroma >= 0.02 && turn(color.accent.hue, look.accent_hue) > 4.0
+    return if is_other { color.accent.hue } else { look.accent_hue }
+  }
+  /// The color of a part of a program, whose hue is as far as this from that of the accent.
+  func part(beside: float, lightness: float, chroma: float) -> Color =
+    oklch(lightness, chroma * look.vividness, (family() + beside + 360.0) % 360.0).readable_on([
+      color.surface,
+      color.surface_raised,
+      color.surface_sunken,
+    ])
   /// `back` a little further away from the text that stands on it.
   func away(back: Color, from: Color) -> Color =
     if from.lightness > back.lightness { back.darker(0.05) } else { back.lighter(0.05) }
@@ -294,9 +319,7 @@ export theme Base {
   /// the others follow in this order. A search found them: each two neighbors stay apart with every kind of color blindness.
   func data(index: int) -> Color {
     let hues = [41.0, 280.0, 128.0, 300.0, 84.0, 208.0]
-    // Gray has no hue of its own, and a color says its hue only nearly.
-    let is_other = color.accent.chroma >= 0.02 && turn(color.accent.hue, look.accent_hue) > 4.0
-    let accent = if is_other { color.accent.hue } else { look.accent_hue }
+    let accent = family()
     var closest = 0
     for i in 1..5 {
       if turn(hues[i], accent) < turn(hues[closest], accent) { closest = i }
@@ -342,6 +365,9 @@ export theme TerminalTheme: Base {
     // Lines have to be seen on the background of the terminal, which is rarely as dark or as light as `surface`.
     line = if look.dark { neutral(0.40, 0.0) } else { neutral(0.80, 0.0) }
     fill = color.surface_sunken
+    // The row under the pointer has to be another one of 16 colors than a white page.
+    hover = color.text.faded(if look.dark { 8% } else { 13% })
+    press = color.text.faded(if look.dark { 13% } else { 20% })
     // A thin bar is a line there.
     track = color.line
     // Without shadows and the edge of the well, `surface_raised` is lost on a card.

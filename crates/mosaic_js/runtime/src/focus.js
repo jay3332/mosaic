@@ -104,7 +104,7 @@ export const defaultKey = (e, nodes) => {
   if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP
   // More is up, and where the line goes on.
-  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored() ? el._more : el._less), true;   //?STEPS
+  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored(el) ? el._more : el._less), true;   //?STEPS
   return false;
 };
 
@@ -116,7 +116,7 @@ export const moveInGroup = (el, key) => {
   // 7 and 8 are up and down, 9 and 10 left and right, 11 and 12 the first and the last. In a field the last four move the caret.
   if (!group || key < 7 || key > 12 || el.localName === 'textarea'
     || (key < 9 ? axis === 1 : key < 11 && !axis || el.localName === 'input' && el.type !== 'checkbox' && el.type !== 'radio')) return false;
-  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored()) ? -1 : 1);
+  const items = itemsOf(group), to = key > 10 ? 11 - key : items.indexOf(el) + (key % 2 ^ (key > 8 && isMirrored(group)) ? -1 : 1);
   if (!items.length) return false;
   giveFocus(items.at(to % items.length));
   return true;

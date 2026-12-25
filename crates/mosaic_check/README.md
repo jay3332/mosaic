@@ -44,6 +44,8 @@ The type of an expression can depend on what it is for: in `a ?? b`, `b` can be 
 
 - Everything is checked again after a change, except for syntax trees, which files keep. `look` only checks code in the files that are visible, but the declarations of all.
 - What is asked for each member of a component is found once for all of them: `comps/rules/order.rs` follows what each value needs in one pass, because a component can have hundreds of values that need each other.
+- Where a component is followed into those that it shows, two ways lead to the next one as soon as it is in both branches of an `if`, and 40 such components are more ways than any computer can take. So what is found about a component is kept for the next question (`comps/rules/labels.rs`, `keys.rs`), or the number of steps is limited (`Steps` in `comps/rules/walk.rs`). `tests/large.rs` has programs of this kind.
+- Types grow in the same way: `let b = (a, a)` has twice the parts of `a`. `Checker::ty` counts them, and one with more than 2000 is `type.too_large`. All other code can go through the parts of a type without a limit of its own.
 - The solver for refinement types has a fixed number of steps, not a time limit, so that the same code is right on every machine.
 
 ## Diagnostics
@@ -56,7 +58,7 @@ A diagnostic is for somebody who doesn't know yet what the rule is.
 - Names from other languages are known: `hover` in a rule, `useState`, `.flex_start`, `string.length`. See `suggest` and `body/meant.rs`.
 - Every code has an entry in `codes`, with an example that is wrong and one that is right. Both are checked by a test, and `mosaic explain` shows them.
 
-Things that follow from an error elsewhere are left out in `finish.rs`: a name isn't unused if the code that would use it couldn't be read. `misfits.rs` leaves out what is wrong with the uses of a declaration whose type doesn't fit its value. What people from other languages write is in `suggest/`, and `body/meant.rs`, `body/unknown.rs`, `body/hidden.rs` and `body/called_on.rs` find what a name that nothing has stands for at its place. A name that doesn't exist hides more where it is declared, and the checker remembers that:
+Things that follow from an error elsewhere are left out in `finish.rs`: a name isn't unused if the code that would use it couldn't be read. `misfits.rs` leaves out what is wrong with the uses of a declaration whose type doesn't fit its value. What people from other languages write is in `suggest/`, and `body/meant.rs`, `body/unknown.rs`, `body/hidden.rs`, `body/called_on.rs` and `body/keys.rs` find what a name that nothing has stands for at its place. A name that doesn't exist hides more where it is declared, and the checker remembers that:
 
 - `extend Nodee { … }`: its members are missing on the type that was meant (`Checker::homeless`).
 - `extend Fish: Anmal` and `<T: Anmal>`: the type may have any trait and any member (`Checker::may_have_more`).

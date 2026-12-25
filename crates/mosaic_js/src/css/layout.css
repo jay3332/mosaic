@@ -21,7 +21,7 @@
 
 /* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
-.limit > *:empty { display: none; }
+.limit > .B:empty { display: none; }
 .cl { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
@@ -136,7 +136,7 @@ canvas:not(.pic) { contain: size; }
 .C:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .pic:not(.w, .hx, .as) { width: 100%; }
 
 /* Layers. --gx and --gy are what stays free at the edges of the window, --aw and --ah the size that percentages are of. */
-.L { position: fixed; inset-block: 0 auto; inset-inline: 0 auto; overflow: visible; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
+.L { position: fixed; inset: 0 auto auto 0; overflow: visible; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
 .L { width: max-content; max-width: calc(100% - var(--gx)); max-height: calc(100% - var(--gy)); }
 .L.lx { width: 100%; }
 .L.ly { height: 100% !important; }

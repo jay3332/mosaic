@@ -122,6 +122,7 @@ static const struct {
     {"max_width_size", KIND_EXTENT},
     {"min_height_size", KIND_EXTENT},
     {"max_height_size", KIND_EXTENT},
+    {"direction", KIND_ENUM},
     {"at", KIND_NUMBERS},
     {"turn", KIND_NUMBERS},
     {"tilt", KIND_NUMBERS},

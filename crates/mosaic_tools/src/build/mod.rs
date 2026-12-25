@@ -8,11 +8,13 @@
 
 mod about;
 mod folder;
+mod fonts;
 mod library;
 mod native;
 mod parts;
 mod web;
 
+pub(crate) use native::{FROM_SOURCE, has_source};
 use std::env;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -64,6 +66,8 @@ pub struct Options {
     pub out: Option<PathBuf>,
     /// For looking for mistakes: readable, with a map to the source.
     pub develop: bool,
+    /// A page can give its state to a changed one, for `mosaic run`.
+    pub keeps_state: bool,
     /// Say what takes the space.
     pub explain: bool,
     /// The path of a page on its server, such as `/shop/`. Without it, `/`.

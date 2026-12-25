@@ -12,8 +12,8 @@ use mosaic_check::package::Loader;
 use mosaic_ir::Program;
 use mosaic_ir::mono::MonoOptions;
 
-use super::about::assets;
 use super::folder::Folder;
+use super::fonts::native_files;
 use super::native::{NOTICES, links, notices, runtime, take_along, unwritable, wrong};
 use super::{Content, Options, Said, level, scene_in};
 use crate::answer::Failure;
@@ -99,8 +99,11 @@ pub fn build(
         let size = file.metadata().map_err(|e| unwritable(place, &e))?.len();
         folder.has(&file.file_name().to_string_lossy(), size);
     }
-    let mut content = Content::default();
-    let files = assets(workspace, checked);
+    let (files, notes) = native_files(workspace, checked, false, &cache)?;
+    let mut content = Content {
+        notes,
+        ..Content::default()
+    };
     if !files.is_empty() {
         let note = "A program with this library looks for the files in `assets` beside itself.";
         content.notes.push(note.to_owned());

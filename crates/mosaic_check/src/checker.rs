@@ -33,6 +33,9 @@ use crate::templates::Templates;
 use crate::themes::Themes;
 use crate::tokens::Tokens;
 
+/// Nobody writes a type with more parts. But a few names for tuples of tuples lead to more of them than any computer can hold.
+const LARGEST_TYPE: u32 = 2000;
+
 /// What checking a [`Project`] gives.
 #[derive(Debug, Default)]
 pub struct Checked {
@@ -91,10 +94,11 @@ pub(crate) struct ServiceInfo<'a> {
     pub place: Place<&'a ast::Service>,
     /// Functions and cells by name.
     pub members: Map<Symbol, ServiceMember>,
-    /// How its own implementation is made, if it has code for everything.
+    /// How its own implementation is made, if it has code for everything. Its properties may lack values.
     pub made: Option<Arc<ViewSig>>,
-    /// Its code belongs to an implementation that is checked, so others that take it over don't report mistakes again.
-    pub is_checked: bool,
+    /// Where the code of each member is checked, by the places of the members. Other implementations that take it over don't
+    /// report its mistakes again.
+    pub homes: Map<usize, CompId>,
     /// Stands for the missing implementation, so that the code of the service is checked. It isn't in the program.
     pub shape: Option<CompId>,
 }
@@ -216,6 +220,10 @@ pub(crate) struct Checker<'a> {
     pub pending_stale: Vec<crate::kept::PendingStale>,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// Calls of `in_background`.
+    pub works: Vec<crate::background::Work>,
+    /// The functions after `await` and `spawn` in works. The word before them is reported.
+    pub waited_in_works: Vec<Span>,
     /// What each function does, found after all code was checked.
     pub does: Vec<crate::effects::Does>,
     /// Values whose fit is decided by evaluating them, when all functions are there.
@@ -244,6 +252,10 @@ pub(crate) struct Checker<'a> {
     pub used: crate::used::Used,
     /// Members of extensions of types that don't exist. They are missing where they were meant to be.
     pub homeless: Set<Symbol>,
+    /// How many parts each type has.
+    type_sizes: Vec<u32>,
+    /// Somebody asked for a type that is too large, which isn't reported yet.
+    has_too_large: bool,
     /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
     pub without_trait: Vec<(TyId, usize)>,
     /// Names of type parameters with a bound that doesn't exist, in the modules where they are.
@@ -341,6 +353,8 @@ impl<'a> Checker<'a> {
             pending_unused: Vec::new(),
             pending_stale: Vec::new(),
             passed: Vec::new(),
+            works: Vec::new(),
+            waited_in_works: Vec::new(),
             does: Vec::new(),
             pending_proofs: Vec::new(),
             unclear_with: Set::default(),
@@ -355,6 +369,8 @@ impl<'a> Checker<'a> {
             broken: Broken::default(),
             used: crate::used::Used::default(),
             homeless: Set::default(),
+            type_sizes: Vec::new(),
+            has_too_large: false,
             without_trait: Vec::new(),
             unbound: Set::default(),
             typed_lets: Vec::new(),
@@ -387,6 +403,7 @@ impl<'a> Checker<'a> {
             self.finish_specs();
             self.kernels_in_themselves();
             self.effects();
+            self.background();
             self.endless_copies();
             self.type_circles();
             self.constants();
@@ -417,6 +434,7 @@ impl<'a> Checker<'a> {
             self.unused_declarations();
         }
         self.finish_diagnostics();
+        self.assets.extend(self.project.fonts());
         let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,
@@ -464,10 +482,39 @@ impl<'a> Checker<'a> {
 
     // Types
 
-    /// The id of a type.
+    /// The id of a type. One that is too large is an error instead, which whoever asked for it has to report with
+    /// [`Checker::report_too_large`].
     pub fn ty(&mut self, ty: Ty) -> TyId {
-        self.program.types.intern(ty)
+        let id = self.program.types.intern(ty);
+        while self.type_sizes.len() < self.program.types.len() {
+            let new = TyId(self.type_sizes.len() as u32);
+            let mut size = 1_u32;
+            each_part(self.kind(new), &mut |part| {
+                size = size.saturating_add(self.type_sizes[part.0 as usize]);
+            });
+            self.type_sizes.push(size);
+        }
+        if self.type_sizes[id.0 as usize] > LARGEST_TYPE {
+            self.has_too_large = true;
+            return TypeTable::ERROR;
+        }
+        id
     }
+
+    /// Reports a type that was too large, at the place that asked for it.
+    pub fn report_too_large(&mut self, span: Span) {
+        if std::mem::take(&mut self.has_too_large) {
+            self.report(
+                Diagnostic::error(
+                    "type.too_large",
+                    span,
+                    format!("the type of this has more than {LARGEST_TYPE} parts"),
+                )
+                .note("a tuple of two tuples has the parts of both, so a few steps make very large ones; give what belongs together a name with a `struct`, which counts as one part"),
+            );
+        }
+    }
+
     pub fn optional(&mut self, ty: TyId) -> TyId {
         self.ty(Ty::Optional(ty))
     }

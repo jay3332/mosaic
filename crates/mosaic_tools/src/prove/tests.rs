@@ -35,7 +35,7 @@ export component BookRow {
   Row(pad: space.md, gap: space.md) {
     Text(title, fill: true, overflow: .ellipsis)
     Text(note, color: color.text_muted)
-    Button(min_width: 64px, on click => open()) { \"Open\" }
+    Button(on click => open()) { \"Open\" }
   }
 
   spec {
@@ -56,13 +56,7 @@ fn what_is_offered_is_proved() {
     assert_eq!((counts.proved, counts.refuted), (1, 2));
     let fixes = &proven.problems[0].fixes;
     let titles: Vec<_> = fixes.iter().map(|fix| fix.title.as_str()).collect();
-    assert_eq!(
-        titles,
-        [
-            "cut `note` with `overflow: .ellipsis`",
-            "let long words of `note` break with `min_width: 0px`"
-        ]
-    );
+    assert_eq!(titles, ["cut `note` with `overflow: .ellipsis`"]);
     let [edit] = &fixes[0].edits[..] else {
         panic!("{:?}", fixes[0].edits)
     };

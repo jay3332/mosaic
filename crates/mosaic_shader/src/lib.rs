@@ -39,6 +39,7 @@
 //!   until [`MOST_KERNEL_ROUNDS`].
 #![forbid(unsafe_code)]
 
+mod branches;
 mod dialect;
 mod exact;
 mod kernel;
@@ -133,6 +134,10 @@ pub(crate) struct Site {
 #[derive(Clone, Debug)]
 pub struct Module {
     /// Types, the variable or type `run`, helpers and functions, each after everything that it uses. Entry points go after it.
+    ///
+    /// In WGSL, functions may call `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their branches right. Who writes the shader around
+    /// them has to give that too. It writes something to a buffer if a number is not 0 that always is, which compilers must not know:
+    /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`.
     pub text: String,
     /// The functions that were asked for, in that order.
     pub functions: Vec<Function>,
@@ -277,6 +282,8 @@ pub fn translate(
 /// Its text calls `mo_behind(RUN, x, y)`, `mo_picture(RUN, number, x, y, is_smooth)` and `mo_value`, which takes the same, where the function
 /// looks at what is behind it and at pictures. They have to be given. The inputs are those of the [`Pixel`], in the same order.
 ///
+/// The text for CUDA has none of CUDA's own helpers here, unlike that of [`translate`]: `mosaic_c` makes C of it, for processors.
+///
 /// # Errors
 /// What [`check`] says about it.
 pub fn translate_pixel(
@@ -307,7 +314,8 @@ fn translate_for(
 ) -> Result<Module, Vec<Diagnostic>> {
     let mut lower = lower::Lower::new(program, sight.is_some());
     lower.has_buffers = has_buffers;
-    lower.is_cuda = language == Language::Cuda;
+    // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
+    lower.has_own = language == Language::Cuda && sight.is_none();
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);

@@ -296,6 +296,7 @@ export component Player<T:Equatable>{
   mount needs {net} { b() }
   func f()=1
   semantics(role: .button)
+  page( title:title,listed:false )
   Row{Text(title)}
   spec { given track.id>0  assert !open  budget 2ms on phone }
 }
@@ -320,6 +321,7 @@ export component Player<T: Equatable> {
   mount needs { net } { b() }
   func f() = 1
   semantics(role: .button)
+  page(title: title, listed: false)
   Row { Text(title) }
   spec {
     given track.id > 0

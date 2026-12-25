@@ -416,6 +416,9 @@ props! {
     MinHeightSize = "min_height_size": Extent, Layout;
     /// A greatest height that isn't a length. It counts where `MaxHeight` is NaN.
     MaxHeightSize = "max_height_size": Extent, Layout;
+    /// Which way everything in this view runs, whatever the language is: a [`TextDirection`]. Its own `pad_start`, `offset_x` and so on go by
+    /// it too, but not where the view itself stands.
+    Direction = "direction": Enum, Layout, inherited;
     // Things in space. What they are given moves in `mosaic_space`, if it moves.
     /// Where a thing is, in what it is in.
     At = "at": Numbers, Paint;

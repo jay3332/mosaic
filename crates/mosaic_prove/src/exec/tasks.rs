@@ -26,6 +26,8 @@ pub enum Waits {
     Time,
     /// Something outside of the program. It never comes in the same turn.
     Outside,
+    /// Works in the background. They arrive in a later turn, with values that were certain when they were started.
+    Work,
     /// Tasks that were started before: `await task` and `await (a(), b())`. They may have ended.
     Tasks,
 }
@@ -68,6 +70,7 @@ impl Machine<'_> {
                 | ExprKind::CallMut(..)
                 | ExprKind::CallValue(..)
                 | ExprKind::CallService(..)
+                | ExprKind::Background(..)
         );
         let arrivals = self.arrivals;
         self.waits = (!is_call).then_some(Waits::Tasks);
@@ -112,14 +115,19 @@ impl Machine<'_> {
     /// `(a(), b())` after `await`. If all of them are calls of something outside of the program, that is what the code waits for: the last of
     /// the answers. Otherwise it waits for tasks.
     fn start_tasks(&mut self, tasks: &[Expr], frame: &mut Frame) -> Value {
-        let mut all = Some(Waits::Time);
+        let mut all = None;
         let mut values = Vec::new();
-        for task in tasks {
+        for (i, task) in tasks.iter().enumerate() {
             self.waits = None;
             values.push(self.expr(task, frame));
-            all = match (all, self.waits.take()) {
+            let waits = self.waits.take();
+            let before = if i == 0 { waits } else { all };
+            all = match (before, waits) {
                 (None | Some(Waits::Tasks), _) | (_, None | Some(Waits::Tasks)) => None,
-                (Some(Waits::Outside), _) | (_, Some(Waits::Outside)) => Some(Waits::Outside),
+                (Some(Waits::Work), Some(Waits::Work)) => Some(Waits::Work),
+                // Only what works give by themselves is known.
+                (Some(Waits::Outside | Waits::Work), _)
+                | (_, Some(Waits::Outside | Waits::Work)) => Some(Waits::Outside),
                 (Some(Waits::Service), _) | (_, Some(Waits::Service)) => Some(Waits::Service),
                 (Some(Waits::Time), Some(Waits::Time)) => Some(Waits::Time),
             };

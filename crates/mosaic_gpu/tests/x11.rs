@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::ptr::NonNull;
 
-use common::compare;
+use common::{compare, left_out};
 use mosaic_gpu::{Gpu, Window};
 use mosaic_paint::{Color, IRect, Painter, Pixmap, RRect, Rect, Renderer};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
@@ -186,7 +186,7 @@ fn right(size: (u32, u32), picture: (u32, u32), at: f32) -> Pixmap {
 fn a_window_that_is_resized_early() {
     let (mut width, mut height) = (300, 200);
     let Some(desktop) = Desktop::start(width, height) else {
-        eprintln!("skipped: no X server");
+        left_out("no X server");
         return;
     };
     let display = NonNull::new(desktop.display);
@@ -195,7 +195,7 @@ fn a_window_that_is_resized_early() {
     // SAFETY: display and window exist until the end of the test.
     let gpu = match unsafe { Gpu::new(display, handle) } {
         Ok(gpu) => gpu,
-        Err(reason) => return eprintln!("skipped: {reason}"),
+        Err(reason) => return left_out(reason),
     };
     // SAFETY: as above, and nothing else paints there.
     let mut window = unsafe { Window::new(&gpu, handle, width, height) }.unwrap();

@@ -6,9 +6,10 @@ use mosaic_syntax::ast::Ident;
 
 use super::meant::{COLORS, ICON, WEIGHT, is_color_name};
 use super::members::Target;
+use super::shortcuts::named_key;
 use super::{Body, Want};
 use crate::members::{TypeOrName, Written};
-use crate::suggest::{Use, font_weight, foreign, look_value};
+use crate::suggest::{DIRECTION, Use, font_weight, foreign, look_value};
 use crate::text::{list_of_names, similar};
 
 impl<'a> Body<'_, 'a> {
@@ -88,11 +89,24 @@ impl<'a> Body<'_, 'a> {
             );
             return;
         }
+        if shown == "NamedKey"
+            && let Some(named) = named_key(&text.replace('_', " "))
+        {
+            // `.arrow_up`
+            let title = format!("use `.{named}`");
+            self.report(diagnostic.fix(FixStatus::Certain, title, name.span, named));
+            return;
+        }
         let gone = match shown.as_str() {
             "Anchor" => foreign(text, Use::Member)
                 .filter(|f| f.write.is_empty())
                 .map(|f| f.hint),
             "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
+            // `direction: .column`
+            "TextDirection" => {
+                let ways = ["row", "column", "horizontal", "vertical"];
+                ways.contains(&text).then_some(DIRECTION)
+            }
             _ => None,
         };
         let icons = match shown == ICON {

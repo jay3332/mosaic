@@ -7,15 +7,16 @@ use mosaic_base::{Diagnostic, Symbol};
 use mosaic_bundle::Kind;
 use mosaic_c::driver::{self, Compiler, Link, Links};
 use mosaic_c::target::{Arch, System};
-use mosaic_c::whole::{self, Front, Library, Whole};
-use mosaic_c::{Options as How, Target};
+use mosaic_c::whole::{self, Card, Front, Library, Whole};
+use mosaic_c::{Options as How, Renderer, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 use mosaic_ir::FuncBody;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 
-use super::about::{about, assets};
+use super::about::about;
 use super::folder::Folder;
+use super::fonts::native_files;
 use super::{Content, Options, Said, level, parts, scene_in};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
@@ -48,7 +49,8 @@ pub fn build(
     if let Some(found) = scene_in(&checked.program, &only, what) {
         return Ok(Err(vec![found]));
     }
-    let files = assets(workspace, checked);
+    let cache = Loader::default().cache.join("build");
+    let (files, notes) = native_files(workspace, checked, in_terminal, &cache)?;
     let kinds: &[Kind] = match target {
         // Whoever looks for mistakes gives nothing away.
         "macos" if options.develop => &[Kind::MacApp],
@@ -78,7 +80,6 @@ pub fn build(
     }
     let mut folder = Folder::new(place)?;
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
-    let cache = Loader::default().cache.join("build");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let name = format!("{}{}", about.command, goals[0].program_suffix());
     // Packages take the programs from there.
@@ -94,6 +95,7 @@ pub fn build(
         env::temp_dir().join(name)
     });
     let mut programs = Vec::new();
+    let mut card = None;
     for goal in &goals {
         let place_of_one = match &work {
             Some(work) => work.join(goal.rust_name()),
@@ -106,7 +108,11 @@ pub fn build(
         } else {
             How::release(*goal, optimize)
         };
-        let ready = ready_library(*goal);
+        let how = How {
+            renderer: renderer(workspace),
+            ..how
+        };
+        let ready = ready_library(*goal, front);
         let wanted = list.iter().filter(|_| programs.is_empty());
         let link: Vec<String> = wanted
             .filter_map(|list| wish_for_list(*goal, list))
@@ -123,14 +129,20 @@ pub fn build(
             program: &program,
         };
         let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
-        if let Err(error) = built {
-            _ = list.iter().try_for_each(fs::remove_file);
-            return wrong(error).map(Err);
+        match built {
+            Ok(built) => card = card.or(built.card),
+            Err(error) => {
+                _ = list.iter().try_for_each(fs::remove_file);
+                return wrong(error).map(Err);
+            }
         }
         programs.push(program);
     }
     let program = &programs[0];
-    let mut content = Content::default();
+    let mut content = Content {
+        notes,
+        ..Content::default()
+    };
     if let Some(list) = list {
         // Paths in it don't have to be text.
         let text = fs::read(&list).unwrap_or_default();
@@ -141,6 +153,8 @@ pub fn build(
             let note = "The linker here doesn't say what takes the space.";
             content.notes.push(note.to_owned());
         }
+        content.notes.extend(card.map(|card| why(card, workspace)));
+        content.parts = parts::with_files(content.parts, &files);
     }
     if let Some(work) = work {
         let programs = programs
@@ -167,7 +181,7 @@ pub fn build(
         for_linux(
             workspace,
             about,
-            assets(workspace, checked),
+            files,
             program,
             options,
             &mut folder,
@@ -176,6 +190,33 @@ pub fn build(
     }
     content.files = folder.finish()?;
     Ok(Ok(content))
+}
+
+/// What `mosaic.toml` wants the program to be painted with.
+fn renderer(workspace: &Workspace) -> Renderer {
+    match workspace.package().renderer.as_deref() {
+        Some("gpu") => Renderer::Gpu,
+        Some("software") => Renderer::Software,
+        _ => Renderer::Auto,
+    }
+}
+
+/// Why the program has the renderer for graphics cards, and how it gets rid of it.
+fn why(card: Card, workspace: &Workspace) -> String {
+    let what = "The program has the renderer for graphics cards";
+    let without = "`renderer = \"software\"` in `mosaic.toml` leaves it out.";
+    match card {
+        Card::Asked => {
+            format!("{what}, because `mosaic.toml` has `renderer = \"gpu\"`.")
+        }
+        Card::Shows(shown, span) => {
+            let place = workspace.sources().locate(span);
+            format!(
+                "{what}, because of `{}` in {place}. {without}",
+                shown.name()
+            )
+        }
+    }
 }
 
 /// The systems and processors that a program is built for. A phone that is simulated has the processor of this computer, and is the only one that
@@ -303,9 +344,12 @@ pub fn runtime<'a>(ready: Option<&'a Path>, source: &'a Path) -> Result<Library<
         Some(library) => Ok(Library::File(library)),
         None if script.is_file() => Ok(Library::Source(source)),
         None => Err(Failure::tool(
-            "the library with windows, text and pictures isn't there, which every program needs",
+            "what native programs of this kind are linked with isn't installed",
         )
-        .hint("Name its file in `MOSAIC_LIBRARY`, or install Mosaic again.")),
+        .hint(format!(
+            "An installed `mosaic` has it for programs of its own system. For other systems, phones and `--lib`, Rust builds it from the source: \
+             `{FROM_SOURCE}`."
+        ))),
     }
 }
 
@@ -321,15 +365,32 @@ pub fn take_along(files: &[mosaic_bundle::File], folder: &mut Folder) -> Result<
     Ok(())
 }
 
-/// A finished library, for computers without the source of Mosaic.
-fn ready_library(host: Target) -> Option<PathBuf> {
+/// Installs a command that can build for every system.
+pub const FROM_SOURCE: &str = "cargo install --git https://github.com/jay3332/mosaic mosaic_cli";
+
+/// Whether the source is still where this command was built.
+pub fn has_source() -> bool {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/mosaic_rt/tools/build.py")
+        .is_file()
+}
+
+/// A finished library, for computers without the source of Mosaic. `tools/libraries.py` makes them.
+fn ready_library(target: Target, front: Front) -> Option<PathBuf> {
     if let Some(named) = env::var_os("MOSAIC_LIBRARY").filter(|name| !name.is_empty()) {
         return Some(named.into());
     }
     let program = env::current_exe().ok()?;
-    let below = format!("../lib/mosaic/{}/libmosaic_rt.a", host.rust_name());
-    let library = program.parent()?.join(below);
-    library.is_file().then_some(library)
+    let name = match front {
+        Front::Terminal => "libmosaic_rt_terminal.a",
+        _ => "libmosaic_rt.a",
+    };
+    // The second one is for Windows, where a program has a folder of its own.
+    let mut places = ["../lib/mosaic", "lib/mosaic"].into_iter().map(|below| {
+        let folder = program.parent()?.join(below).join(target.rust_name());
+        Some(folder.join(name)).filter(|library| library.is_file())
+    });
+    places.find_map(|library| library)
 }
 
 pub fn notices(host: Target, in_terminal: bool) -> String {

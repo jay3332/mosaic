@@ -45,10 +45,11 @@ pub fn check_all(project: &Project) -> Checked {
 /// Whether checking only what is used of the library says the same. If not, the first thing that is different.
 ///
 /// What is said about the library itself doesn't count. It has no mistakes, but a program can give a type of the library a
-/// member whose name then hides another one there.
+/// member whose name then hides another one there. Nor does a translation without a text: all of the library, with its tests, has
+/// more texts than what a program uses of it.
 pub fn same_with_less(project: &Project, checked: &Checked) -> Result<(), String> {
     let less = diagnose(project).diagnostics;
-    let in_program = |d: &&Diagnostic| !project.is_std(d.span.file);
+    let in_program = |d: &&Diagnostic| !project.is_std(d.span.file) && d.code != "language.unused";
     let all: Vec<_> = checked.diagnostics.iter().filter(in_program).collect();
     let less: Vec<_> = less.iter().filter(in_program).collect();
     if all == less {
@@ -120,7 +121,10 @@ pub fn apply(project: &Project, text: &str, fix: &Fix) -> Option<String> {
     let mut edits = Vec::new();
     for edit in &fix.edits {
         let path = &project.sources().file(edit.span.file).path;
-        let (_, first, last) = starts.iter().find(|(name, ..)| name == path)?;
+        // Files with translations have no name of a package in front.
+        let is_it =
+            |name: &String| name == path || name.strip_prefix("example/") == Some(path.as_str());
+        let (_, first, last) = starts.iter().find(|(name, ..)| is_it(name))?;
         let (start, end) = (
             first + edit.span.start as usize,
             first + edit.span.end as usize,

@@ -5,6 +5,7 @@ mod again;
 mod ahead;
 mod apps;
 mod assets;
+mod background;
 mod body;
 mod bounds;
 mod checker;
@@ -25,14 +26,19 @@ mod functions;
 mod hash;
 mod heard;
 mod idle;
+mod imports;
 mod index;
 mod kept;
 mod kernels;
 mod lang;
 mod language;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 mod library;
 mod look;
 mod lost;
+mod member_blocks;
 mod member_hints;
 mod members;
 mod misfits;
@@ -58,6 +64,7 @@ mod tokens;
 mod traits;
 mod types;
 mod unheard;
+mod unknown_member;
 mod unused;
 mod used;
 

@@ -190,7 +190,7 @@ impl Scene {
             // Nobody has told that the last one is over.
             self.take_press(at, host);
         }
-        self.input.by_key = false;
+        self.input.by_press = true;
         self.close_hints();
         if kind == PointerKind::Mouse {
             self.input.hover.at = Some(now.position);
@@ -637,9 +637,9 @@ impl Scene {
             phase,
             start: drag.start,
             position: self.position_in(ix, at),
-            offset: self.movement(press.start, at),
-            delta: self.movement(drag.last, at),
-            velocity: self.movement(Point::default(), speed),
+            offset: self.movement(ix, press.start, at),
+            delta: self.movement(ix, drag.last, at),
+            velocity: self.movement(ix, Point::default(), speed),
             size: self.size_of(ix),
             claimed: press.claim == Some(Claim::Drag(drag.view)),
         };

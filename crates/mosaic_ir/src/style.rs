@@ -404,10 +404,12 @@ impl<'p> Split<'p> {
 
     /// The slot for a result, which is an earlier one if that always has the same.
     fn slot(&mut self, source: Source<'p>, kind: ValueKind, may_miss: bool) -> Slot<'p> {
+        // Without a motion of its own, the same transition has another one for `enter` than for `exit`.
+        let is_shared = kind != ValueKind::Transition;
         let known = self.slots.iter().find(|slot| {
             slot.kind == kind && slot.some.is_some() == may_miss && slot.source.repeats(&source)
         });
-        if let Some(slot) = known {
+        if let Some(slot) = known.filter(|_| is_shared) {
             return *slot;
         }
         let index = self.next_index();
