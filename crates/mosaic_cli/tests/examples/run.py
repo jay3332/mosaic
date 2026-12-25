@@ -180,7 +180,7 @@ def main():
     parser.add_argument("--made", type=Path, help="build nothing, and start what another system has built for this one with `--out`")
     options = parser.parse_args()
     if options.made:
-        return from_elsewhere(options.made)
+        return from_elsewhere(options.made.resolve())
     targets = options.target or ["web", "terminal", SYSTEM]
     known = {}
     for line in (HERE / "known.txt").read_text(encoding="utf-8").splitlines():
