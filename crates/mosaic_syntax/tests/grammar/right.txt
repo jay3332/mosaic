@@ -200,3 +200,17 @@ enum E { case a private computed b: int = 1 } extend E { private mutating func p
 ---
 service s { private property a: int private state private = 1; private state b: int private async computed c = 1
 private computed d: int private func e() consume private }
+---
+func f(fn: (int) -> bool, xs: List<int>) {
+  if fn(1) { a() }
+  while !fn(2) && fn(3) { b() }
+  if let x = xs.first, fn(x) { c() }
+  for x in fn(3) { d() }
+  match fn(1) { case y if fn(y) => e() case _ => g() }
+}
+---
+component A {
+  watch lambda(b) { c() }
+  if function(1) { D() } else if def(2) { E() }
+  for x in fun(3) { F() }
+}
