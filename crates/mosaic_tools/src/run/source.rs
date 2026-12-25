@@ -34,7 +34,7 @@ pub struct Made {
     pub program: Result<Program, Vec<Trouble>>,
     /// Where its pictures are, by their names in the program.
     pub assets: HashMap<String, PathBuf>,
-    /// The files and folders besides the modules that it depends on.
+    /// The files besides its modules that it depends on.
     pub seen: Vec<Seen>,
     /// The files, for saying where something is.
     pub sources: SourceMap,
@@ -203,11 +203,13 @@ impl Changes {
         let is_over = Arc::new(AtomicBool::new(false));
         let over = is_over.clone();
         let mut seen = first.seen.clone();
-        let mut watcher = Watcher::for_program(&workspace, &seen);
+        let mut watcher = Watcher::for_sources(Vec::new());
+        watcher.follow_seen(&workspace, &seen);
         let work = move || {
             while !over.load(Ordering::Relaxed) {
                 let goes_on = || !over.load(Ordering::Relaxed);
-                if watcher.wait(Some(PATIENCE), &goes_on).is_empty() {
+                let changed = watcher.wait(Some(PATIENCE), &goes_on);
+                if changed.is_empty() {
                     continue;
                 }
                 // The package can be gone for a moment, as when somebody goes to another commit.
@@ -216,8 +218,8 @@ impl Changes {
                     continue;
                 }
                 let made = make(&workspace);
-                seen = made.seen.clone();
-                watcher.follow(&workspace, &seen);
+                seen.clone_from(&made.seen);
+                watcher.follow_seen(&workspace, &seen);
                 if to.send(made).is_err() {
                     return;
                 }
