@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 09:35 UTC
+Updated: 2026-12-25 09:58 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -47,3 +47,4 @@ None yet.
 3. `crates/mosaic_lsp`: the problems of a document come with those of the whole package, which is checked from the beginning 25 ms after the last key. The larger the project, the longer it takes: about 0.1 s after a key with 100 components, 0.2 s with 1,000 and 1 s with 5,000. A check of the document alone, which answers requests (`Package::near` in `packages.rs`, line 144), takes 12 to 19 ms with 100 and with 1,000. If its problems were published first, those that somebody is typing at would be there after that time, whatever the size of the project.
 4. The memory of the same server: 44 MB with a project of 44 components, of which 33 are its own and not files. Nearly all of that must be the library, because 1,000 components take only 60 MB more. After a few changes it has 62 MB with 44 components, and 167 instead of 105 with 1,000: what the last check of the whole package has found stays until the next one is done, so there are two at a time.
 5. `crates/mosaic_lsp/src/rename.rs`, line 159: renaming checks all files that have the name twice, as they are and as they will be. What they are is known already when the whole package was checked, and both checks can run at the same time. It takes 0.2 s when 375 files change and 1.2 s when 1,861 do.
+6. `crates/mosaic_c/src/parallel.rs`: each thread reserves 512 MB for its stack. With 1,000 components the generator starts eight of them, and where a program may have 4 GB at most (`ulimit -d 4000000`), it stops with `a thread: Os { code: 11, kind: WouldBlock }`. With six threads it works, and uses 0.17 GB. If a thread can't be started, the others could do its work. To see it: `cargo run --release -p mosaic_c --example build -- <folder>/mosaic --optimize develop` with that limit and at least eight processors.
