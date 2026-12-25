@@ -32,7 +32,7 @@ Linux with x86-64, 4 cores.
 - `python3 skills/check.py`: 35 examples, no problems. `cargo test -p mosaic_check --test documents`: 3 pass.
 - Step 3: `mosaic_scene`, `mosaic_play` and `mosaic_tui`: 668 tests pass. `mosaic_shell`, on Linux: all pass. `mosaic_rt --features test-host`: 52 pass. `mosaic_interp --lib`: 118 pass.
 - New tests: `no_key_is_lost_after_autofocus`, `keys_right_after_a_layer_came_or_went` and `other_keys_wait_for_the_frame` in `mosaic_scene`, the table of `told`, composing a word again with undo, and a word that was taken in again in `field.rs`.
-- **Not tested**: a real keyboard of a phone or a Mac. What they do is only tried with calls to `field.rs` in its unit tests, which run everywhere. The code of Apple, Android and Windows around it hasn't been compiled here since the change.
+- **Not tested**: a real keyboard of a phone or a Mac. What they do is only tried with calls to `field.rs` in its unit tests, which run everywhere. `cargo check -p mosaic_shell` passes for macOS, iOS, Android and Windows (MSVC), but that code wasn't run.
 - `cargo test -p mosaic_js --test library`, in the night: all 15 tests fail, on the shared branch too, for a reason that has nothing to do with this (see *For others*). Nothing about `editing` is wrong in what they print.
 
 ## Questions
@@ -43,6 +43,8 @@ Linux with x86-64, 4 cores.
 
 - **`mosaic_js`**, from step 4 of the design on: its function for what was written answers the table `crates/mosaic_scene/src/edit/told.txt`. Please read that file in its test, and don't copy it.
 - **`mosaic_js`**: `zone_offset` gives `NaN` in JavaScript for `NaN`, both infinities and very large numbers, and 0 in the interpreter. This alone lets all 15 tests of `--test library` fail (8 answers are wrong, and all of them are this function).
+
+- **`system-look`**: `text_scale` in `mosaic_shell/src/event.rs` is only used on Linux, so `clippy -D warnings` fails for `mosaic_shell` on macOS, Android and Windows (`function text_scale is never used`). It came with `a73f092e`, which says that it is unfinished.
 
 ## To go on
 
