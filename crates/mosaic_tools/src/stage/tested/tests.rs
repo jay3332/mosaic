@@ -161,7 +161,11 @@ fn what_is_asked_for_comes_after_the_end() {
     let (text, _) = seen(None, "a row opens", &[("size", "250"), ("dark", "both")]);
     has(
         &text,
-        &["250x", "dark", "light", "Invited by mail"],
+        &[
+            "\"a row opens\" 250x",
+            ", dark: the same as",
+            "Invited by mail",
+        ],
         &["400x300"],
     );
     // What the test says itself stays.
