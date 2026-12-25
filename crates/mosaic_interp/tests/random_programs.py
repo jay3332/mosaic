@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Makes random programs with the log that the executable model of the specification gives for them.
 
-    python3 crates/mosaic_interp/tests/random_programs.py FIRST COUNT [MOST_BYTES] > programs.txt
+    python3 crates/mosaic_interp/tests/random_programs.py FIRST COUNT [MOST_BYTES] [--heights] > programs.txt
     PROGRAMS=programs.txt cargo test -p mosaic_interp --test random_programs
 
-`random_programs.txt` is made with `0 40 8000`. Each program is made once as data, and turned both into source and into what
+`random_programs.txt` is made with `0 40 8000`, and then `0 20 8000 --heights`, whose programs use `self.height` in about half of the places where
+the others use `self.width`. Each program is made once as data, and turned both into source and into what
 `spec/model/turns.py` runs. Everything random is decided before it runs. `random_programs.rs` compares what the interpreter prints.
 """
 
@@ -17,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "spec" / "model"))
 from turns import All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, Slot, Use  # noqa: E402
 
 DEEPEST = 2
+SIDES = ("width", "height")
+WINDOW = (1280, 100000)
 
 
 class TooLong(Exception):
@@ -30,10 +33,10 @@ class Model(Machine):
         return getattr(code, "sized", False)
 
     def find(self, frame, name):
-        return frame.inst.width if name == "width" else super().find(frame, name)
+        return getattr(frame.inst, name) if name in SIDES else super().find(frame, name)
 
     def uses_size(self, comp):
-        return getattr(comp, "is_sized", False)
+        return getattr(comp, "sides", ())
 
     def turn(self, cause):
         self.turns = getattr(self, "turns", 0) + 1
@@ -46,11 +49,13 @@ class Model(Machine):
 
 
 def cell_text(name):
-    return {"width": "${(self.width / 1px).round()}", "shared.v": "${shared.v}", "load": "${show(load)}"}.get(name, f"${name}")
+    if name in SIDES:
+        return f"${{{cell_source(name)}}}"
+    return {"shared.v": "${shared.v}", "load": "${show(load)}"}.get(name, f"${name}")
 
 
 def cell_source(name):
-    return {"width": "(self.width / 1px).round()"}.get(name, name)
+    return f"(self.{name} / 1px).round()" if name in SIDES else name
 
 
 def read(x, name):
@@ -59,7 +64,7 @@ def read(x, name):
     value = getattr(x, name)
     if name == "load":
         return value if value == "loading" else f"ready {value[1]}"
-    return int(value) if name == "width" else value
+    return int(value) if name in SIDES else value
 
 
 def expr_source(e):
@@ -99,9 +104,9 @@ class Component:
         rng = self.rng
         self.name = f"C{depth}"
         self.state = {name: rng.randrange(3) for name in "ab"}
-        width = ("sum", "width", "a", 0)
-        self.computed = {"c": rng.choice([("sum", "a", "p", 1), ("sum", "b", "p", 0), width])}
-        self.sized_c = self.computed["c"] == width
+        size = ("sum", maker.side(), "a", 0)
+        self.computed = {"c": rng.choice([("sum", "a", "p", 1), ("sum", "b", "p", 0), size])}
+        self.sized_c = self.computed["c"] == size
         # Functions call only those after them.
         self.funcs = [None] * 5
         for i in reversed(range(5)):
@@ -121,7 +126,7 @@ class Component:
         return self.rng.choice([*"aabbpc", *items])
 
     def watched(self):
-        return self.rng.choice([("cell", "a"), ("sum", "p", "b", 0), ("cell", "c"), ("cell", "shared.v"), ("cell", "width"), ("cell", "load")])
+        return self.rng.choice([("cell", "a"), ("sum", "p", "b", 0), ("cell", "c"), ("cell", "shared.v"), ("cell", self.maker.side()), ("cell", "load")])
 
     def expr(self, items=()):
         return self.rng.choice([self.number(), self.number(), ("cell", self.cell(items)), ("sum", self.cell(items), self.cell(items), self.rng.randrange(3))])
@@ -147,7 +152,7 @@ class Component:
             case "set":
                 return ("set", rng.choice("ab"), self.expr(items))
             case "print":
-                return ("print", self.label(), rng.sample(["a", "b", "p", "c", "shared.v", "width", "load", *items], 2))
+                return ("print", self.label(), rng.sample(["a", "b", "p", "c", "shared.v", self.maker.side(), "load", *items], 2))
             case "emit":
                 return ("emit", self.expr(items))
             case "put":
@@ -193,8 +198,8 @@ class Component:
                     writes.append(change[1])
         return reads, writes
 
-    def needs_width(self, cells):
-        return "width" in cells or self.sized_c and "c" in cells
+    def needs_size(self, cells):
+        return "width" in cells or "height" in cells or self.sized_c and "c" in cells
 
     def source(self, body, indent):
         lines = []
@@ -298,7 +303,7 @@ class Component:
 
     def parts(self, depth=0, items=()):
         rng = self.rng
-        shown = rng.sample(["a", "b", "p", "c", "shared.v", "width", "load", *items], 3)
+        shown = rng.sample(["a", "b", "p", "c", "shared.v", self.maker.side(), "load", *items], 3)
         first = ("text", self.label(), shown, self.body(rng.random() < 0.4, items=items), None, None)
         if rng.random() < 0.2:
             first = (*first[:4], self.body(rng.random() < 0.4, items=items), None)
@@ -317,7 +322,7 @@ class Component:
                 case "leaf" | "slot":
                     parts.append(("leaf",))
                 case "if":
-                    cond = ("more", "width", rng.randrange(1255, 1285)) if rng.random() < 0.3 else ("more", self.cell(items), rng.randrange(3))
+                    cond = self.maker.limit(rng.randrange(1255, 1285)) if rng.random() < 0.3 else ("more", self.cell(items), rng.randrange(3))
                     parts.append(("if", cond, self.parts(depth + 1, items), self.parts(depth + 1, items) if rng.random() < 0.5 else []))
                 case "let":
                     parts.append(("let", self.parts(depth + 1, (*items, f"v{depth}")), f"v{depth}"))
@@ -336,7 +341,7 @@ class Component:
         for part in parts:
             match part:
                 case ("text", label, cells, click, appear, bye):
-                    lines.append(f'Text("{label} {" ".join(map(cell_text, cells))}", on click {{')
+                    lines.append(f'Text("{label} {" ".join(map(cell_text, cells))}"{self.maker.height_source}, on click {{')
                     lines += self.source(click, "  ")
                     for event, body in (("appear", appear), ("disappear", bye)):
                         if body:
@@ -364,7 +369,7 @@ class Component:
         return [indent + line for line in lines]
 
     def sized(self, code, cells):
-        code.sized = self.needs_width(cells)
+        code.sized = self.needs_size(cells)
         return code
 
     def view_model(self, parts):
@@ -378,7 +383,7 @@ class Component:
                     if bye:
                         on["disappear"] = self.code(bye)
                     show = lambda x, label=label, cells=cells: f"{label} {' '.join(str(read(x, c)) for c in cells)}"
-                    made.append(Node("text", {"text": show}, on=on))
+                    made.append(Node("text", {"text": show, **self.maker.height}, on=on))
                 case ("slot",):
                     made.append(Slot(lambda x: x.children))
                 case ("leaf",):
@@ -456,7 +461,8 @@ class Component:
             mounts=[self.code(body, is_mount=True) for body in self.mounts],
             view=[Node("box", {"pad": lambda x: value(x, self.pad)}, self.view_model(self.view), {"disappear": self.code(self.bye)} if self.bye else {})],
         )
-        self.made.is_sized = "self.width" in self.to_source()
+        source = self.to_source()
+        self.made.sides = {side for side in SIDES if f"self.{side}" in source}
         return self.made
 
 
@@ -473,25 +479,38 @@ class Held:
 
 
 class Maker:
-    def __init__(self, seed):
+    def __init__(self, seed, heights=False):
         self.rng, self.labels = random.Random(seed), 0
+        # Of its own, so that a program is otherwise the same with and without.
+        self.sides = random.Random(f"heights {seed}") if heights else None
+        self.height, self.height_source = ({"height": 10}, ", height: 10px") if heights else ({}, "")
         self.shared = Comp("shared", state={"v": 0}, funcs={"put": lambda x, v: x.set(v=v)})
         shown = lambda x: f"leaf {x.use('shared').v}"
         bye = lambda x: x.use("shared").put(1)
-        self.leaf = Comp("Leaf", uses=("shared",), view=[Node("text", {"text": shown}, on={"disappear": bye})])
+        self.leaf = Comp("Leaf", uses=("shared",), view=[Node("text", {"text": shown, **self.height}, on={"disappear": bye})])
         self.top = Component(self, DEEPEST)
         self.steps = []
         for _ in range(6):
             what = self.rng.random()
             self.steps.append(("click", self.rng.randrange(20)) if what < 0.6 else ("advance", self.rng.randrange(30)))
 
+    def side(self):
+        """The side of the size that is used next."""
+        return self.sides.choice(SIDES) if self.sides else "width"
+
+    def limit(self, width):
+        if self.side() == "width":
+            return ("more", "width", width)
+        return ("more", "height", self.sides.randrange(10, 400))
+
     def source(self):
         comps, comp = [], self.top
         while comp:
             comps.append(comp.to_source())
             comp = comp.inner
-        lines = [LIBRARY, *comps, f"component App {{ {self.top.name}(p: 0) }}", 'test "random" {', "  let clock = TestClock()"]
-        lines += [f"  let view = render App() with {{ clock }} at (1280px, 100000px)", "  print(view.text)"]
+        library = LIBRARY.replace('"leaf ${shared.v}"', f'"leaf ${{shared.v}}"{self.height_source}')
+        lines = [library, *comps, f"component App {{ {self.top.name}(p: 0) }}", 'test "random" {', "  let clock = TestClock()"]
+        lines += [f"  let view = render App() with {{ clock }} at ({WINDOW[0]}px, {WINDOW[1]}px)", "  print(view.text)"]
         for what, n in self.steps:
             lines.append(f"  click(view.find_all(.button), {n})" if what == "click" else f"  clock.advance({n}ms)")
             lines += ['  print("--")', "  print(view.text)"]
@@ -499,6 +518,8 @@ class Maker:
 
     def log(self):
         m = Model({"shared": self.shared})
+        m.window.set(WINDOW[0])
+        m.window_height.set(WINDOW[1])
         m.open(Comp("App", view=[Use(self.top.model(), {"p": 0})]), provide={"clock": m.clock.impl()})
         m.run()
 
@@ -555,16 +576,17 @@ func click(found: List<Found>, at: int) {
 
 
 def main():
-    first, count = int(sys.argv[1]), int(sys.argv[2])
-    most = int(sys.argv[3]) if len(sys.argv) > 3 else 10**9
+    numbers = [int(arg) for arg in sys.argv[1:] if arg != "--heights"]
+    first, count, most = (*numbers, 10**9)[:3]
+    heights = "--heights" in sys.argv
     for seed in range(first, first + count):
-        made = Maker(seed)
+        made = Maker(seed, heights)
         try:
             log = "\n".join(made.log())
         except TooLong:
             print(f"{seed} takes too long", file=sys.stderr)
             continue
-        text = f"=== {seed}\n{made.source()}\n/* log\n{log}\n*/"
+        text = f"=== {seed}{' --heights' * heights}\n{made.source()}\n/* log\n{log}\n*/"
         if len(text) < most:
             print(text)
 

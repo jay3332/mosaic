@@ -9230,3 +9230,3391 @@ L21 0 0 0
 L25 1276 0 0
 L26 0 1276
 */
+=== 0 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 1
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(b)
+  Column(width: 100%, pad: 1px * a) {
+    Text("L29 $c $p $a", height: 10px, on click {
+      if p > 2 {
+        print("L30 $a ${(self.width / 1px).round()}")
+      }
+      load.reload()
+      told(2)
+    })
+    C1(p: (c + b + 0) % 4, on told(v) {
+      a = v
+      shared.put(2)
+    })
+  }
+  func f0() {
+    b = 0
+  }
+  async func f1() {
+    await clock.sleep(30ms)
+  }
+  func f2() {
+    told((b + a + 0) % 4)
+    a = c
+  }
+  async func f3() {
+    print("L28 $b $p")
+    f4()
+    b = 1
+  }
+  func f4() {
+    shared.put(2)
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 0
+  computed c = ((self.height / 1px).round() + a + 0) % 4
+  async computed load = fetch(a)
+  watch show(load) {
+    print("L13 $b $c")
+    f3()
+  }
+  mount {
+    if b > 2 {
+      f3()
+    }
+    told(0)
+    print("L14 $b ${(self.height / 1px).round()}")
+  }
+  Column(width: 100%, pad: 1px * a) {
+    Text("L15 $c ${(self.height / 1px).round()} ${shared.v}", height: 10px, on click {
+      f1()
+      b = (a + b + 2) % 4
+      load.reload()
+    }, on disappear {
+      shared.put(2)
+    })
+    if b > 2 {
+      Text("L16 $c $p $a", height: 10px, on click {
+        a = p
+        print("L17 $a $c")
+        await clock.sleep(0ms)
+      }, on appear {
+        print("L18 $b ${(self.width / 1px).round()}")
+      })
+      if b > 0 {
+        Text("L19 $a ${show(load)} $b", height: 10px, on click {
+          print("L20 $p ${shared.v}")
+          b = (p + a + 0) % 4
+          if a > 0 {
+            a = 1
+            print("L21 ${show(load)} ${shared.v}")
+          }
+        }, on disappear {
+          print("L22 $p $c")
+          load.reload()
+          b = 3
+        })
+      } else {
+        Text("L23 ${show(load)} $p ${(self.width / 1px).round()}", height: 10px, on click {
+          load.reload()
+        })
+        Leaf()
+      }
+    } else {
+      Text("L24 ${(self.width / 1px).round()} $c ${show(load)}", height: 10px, on click {
+        print("L25 $b ${(self.width / 1px).round()}")
+        await clock.sleep(0ms)
+      }, on appear {
+        shared.put(a)
+        await clock.sleep(30ms)
+        told(0)
+      })
+      if (self.width / 1px).round() > 1282 {
+        Text("L26 ${show(load)} ${(self.height / 1px).round()} $a", height: 10px, on click {
+          f0()
+          b = 2
+        }, on appear {
+          load.reload()
+          a = (b + c + 2) % 4
+        })
+        C0(p: p, on told(v) {
+          b = v
+          f3()
+        })
+        C0(p: b, on told(v) {
+          b = v
+          f3()
+        })
+      }
+    }
+    C0(p: (b + a + 1) % 4, on told(v) {
+      b = v
+      f3()
+    }) {
+      Text("L27 $a ${shared.v} ${show(load)}", height: 10px, on click {
+        b = (a + a + 2) % 4
+      })
+    }
+    C0(p: 1, on told(v) {
+      b = v
+      f3()
+    })
+  }
+  func f0() {
+    print("L11 $c ${(self.width / 1px).round()}")
+    print("L12 $b ${shared.v}")
+    f1()
+  }
+  async func f1() {
+    print("L10 $a $c")
+    await clock.sleep(20ms)
+  }
+  func f2() {
+    shared.put(a)
+    load.reload()
+    print("L9 $a ${shared.v}")
+  }
+  async func f3() {
+    await clock.sleep(10ms)
+    b = c
+  }
+  func f4() {
+    b = a
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 1
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(a)
+  Column(width: 100%, pad: 1px * 1, on disappear {
+    f1()
+  }) {
+    Text("L5 $p ${shared.v} $b", height: 10px, on click {
+      load.reload()
+      if a > 2 {
+        shared.put(3)
+        print("L6 ${show(load)} $b")
+      }
+      f2()
+    }, on disappear {
+      a = 3
+    })
+    if let v0 = load.value {
+      Text("L7 ${show(load)} ${shared.v} $p", height: 10px, on click {
+        f4()
+        print("L8 $b $p")
+        if c > 0 {
+          shared.put(2)
+        }
+      }, on disappear {
+        a = 1
+        a = 1
+      })
+    }
+  }
+  func f0() {
+    print("L4 ${(self.width / 1px).round()} $p")
+    f1()
+  }
+  async func f1() {
+    await (rest("L3 one", 10ms), rest("L3 two", 20ms))
+    load.reload()
+    a = (c + c + 0) % 4
+  }
+  func f2() {
+    f3()
+    print("L2 $a ${(self.width / 1px).round()}")
+    b = 0
+  }
+  async func f3() {
+    print("L1 ${show(load)} $a")
+    load.reload()
+  }
+  func f4() {
+    load.reload()
+    shared.put(2)
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  clock.advance(23ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 11)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 11)
+  print("--")
+  print(view.text)
+  clock.advance(11ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 0)
+  print("--")
+  print(view.text)
+  clock.advance(7ms)
+  print("--")
+  print(view.text)
+}
+/* log
+L28 1 0
+L14 0 46
+L29 1 0 0
+L15 3 46 1
+L24 1280 3 loading
+L5 2 1 1
+L5 1 1 1
+L3 one
+L3 one
+L13 3 3
+L13 3 1
+L18 3 1280
+L3 two
+L22 2 1
+L3 one
+--
+L29 1 0 0
+L15 1 56 1
+L24 1280 1 loading
+L5 3 1 1
+L5 1 1 1
+L7 loading 1 1
+L8 1 1
+--
+L29 1 0 0
+L15 1 56 2
+L24 1280 1 loading
+L5 3 2 1
+L5 1 2 1
+L7 loading 2 1
+L8 1 1
+--
+L29 1 0 0
+L15 1 56 2
+L24 1280 1 loading
+L5 3 2 1
+L5 1 2 1
+L7 loading 2 1
+L13 1 1
+L3 one
+L3 one
+--
+L29 1 0 0
+L15 1 56 2
+L24 1280 1 ready 2
+L5 3 2 1
+L5 1 2 1
+L7 loading 2 1
+L28 1 0
+--
+L29 1 0 0
+L15 1 56 2
+L24 1280 1 ready 2
+L5 3 2 1
+L5 1 2 1
+L7 loading 2 1
+L3 two
+L13 1 3
+--
+L29 1 0 0
+L15 3 66 2
+L24 1280 3 loading
+L5 3 2 1
+L7 loading 2 3
+L5 1 2 1
+L7 loading 2 1
+*/
+=== 3 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 2
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(b)
+  watch (p + b + 0) % 4 {
+    f1()
+    told(3)
+  }
+  watch shared.v {
+    load.reload()
+    shared.put(b)
+    print("L26 ${show(load)} ${(self.height / 1px).round()}")
+  }
+  mount {
+    if a > 0 {
+      print("L27 $p $a")
+      print("L28 $c ${show(load)}")
+    }
+    if b > 2 {
+      print("L29 $p $c")
+      b = 3
+    }
+  }
+  Column(width: 100%, pad: 1px * b) {
+    Text("L30 $b ${show(load)} $a", height: 10px, on click {
+      print("L31 $b $p")
+      a = (a + b + 0) % 4
+    }, on appear {
+      b = b
+    }, on disappear {
+      print("L32 $c ${show(load)}")
+      shared.put((p + c + 1) % 4)
+    })
+    C1(p: 2, on told(v) {
+      a = v
+      f1()
+    }) {
+      Text("L33 $p $a $c", height: 10px, on click {
+        load.reload()
+        print("L34 ${shared.v} ${(self.width / 1px).round()}")
+        f3()
+      })
+      Leaf()
+    }
+  }
+  func f0() {
+    print("L24 ${shared.v} $c")
+    print("L25 ${shared.v} $c")
+  }
+  async func f1() {
+    await clock.sleep(30ms)
+  }
+  func f2() {
+    print("L23 $b ${(self.height / 1px).round()}")
+  }
+  async func f3() {
+    a = 0
+  }
+  func f4() {
+    b = 1
+    told((a + a + 0) % 4)
+    print("L22 ${shared.v} $p")
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 2
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(a)
+  watch a {
+    await f3()
+    b = 1
+  }
+  watch c {
+    b = (a + b + 2) % 4
+  }
+  Column(width: 100%, pad: 1px * 1) {
+    Text("L18 $a ${shared.v} ${(self.width / 1px).round()}", height: 10px, on click {
+      print("L19 $a $p")
+    })
+    if let v0 = load.value {
+      Text("L20 ${shared.v} $b $p", height: 10px, on click {
+        load.reload()
+      }, on appear {
+        if a > 1 {
+          b = (v0 + a + 2) % 4
+        }
+      })
+      C0(p: a, on told(v) {
+        b = v
+        a = 1
+      })
+    }
+    C0(p: 3, on told(v) {
+      b = v
+      a = 1
+    }) {
+      Text("L21 $c $b ${show(load)}", height: 10px, on click {
+        f2()
+      })
+      Leaf()
+    }
+  }
+  func f0() {
+    shared.put(0)
+  }
+  async func f1() {
+    shared.put(c)
+    shared.put(2)
+    await clock.sleep(0ms)
+  }
+  func f2() {
+    print("L17 $c ${shared.v}")
+    told((a + a + 1) % 4)
+  }
+  async func f3() {
+    print("L15 $c $p")
+    load.reload()
+    await (rest("L16 one", 10ms), rest("L16 two", 20ms))
+  }
+  func f4() {
+    a = 2
+    a = b
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 0
+  state b = 2
+  computed c = ((self.width / 1px).round() + a + 0) % 4
+  async computed load = fetch(b)
+  watch (self.height / 1px).round() {
+    f0()
+    f4()
+    print("L5 $p $a")
+  }
+  watch a {
+    await (rest("L6 one", 0ms), rest("L6 two", 10ms))
+    b = 1
+    b = 2
+  }
+  Column(width: 100%, pad: 1px * 1) {
+    Text("L8 $p $b $a", height: 10px, on click {
+      print("L9 $p $b")
+      told(3)
+    })
+    if c > 2 {
+      Text("L10 $b $p $c", height: 10px, on click {
+        print("L11 ${shared.v} $p")
+        b = 0
+        b = c
+      }, on disappear {
+        f0()
+      })
+      for i1 in numbers(c, b) key i1 {
+        Text("L12 ${(self.width / 1px).round()} $b $p", height: 10px, on click {
+          load.reload()
+          if a > 2 {
+            print("L13 $a ${shared.v}")
+            print("L14 ${shared.v} $i1")
+          }
+        })
+        Leaf()
+      }
+    }
+    children
+    Leaf()
+  }
+  func f0() {
+    if b > 2 {
+      b = (b + a + 1) % 4
+      f4()
+    }
+    told(2)
+    print("L4 ${shared.v} ${(self.width / 1px).round()}")
+  }
+  async func f1() {
+    a = (a + b + 1) % 4
+    await clock.sleep(30ms)
+  }
+  func f2() {
+    load.reload()
+  }
+  async func f3() {
+    a = (a + a + 2) % 4
+    defer print("L2 deferred")
+    print("L3 $b ${(self.height / 1px).round()}")
+  }
+  func f4() {
+    print("L1 ${shared.v} $c")
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  clock.advance(18ms)
+  print("--")
+  print(view.text)
+  clock.advance(20ms)
+  print("--")
+  print(view.text)
+  clock.advance(20ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 11)
+  print("--")
+  print(view.text)
+  clock.advance(20ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 3)
+  print("--")
+  print(view.text)
+}
+/* log
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+L15 0 2
+stops: turn.endless
+*/
+=== 6 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 1
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(a)
+  mount {
+    b = 2
+    b = (b + c + 0) % 4
+  }
+  Column(width: 100%, pad: 1px * b) {
+    Text("L31 $b ${(self.height / 1px).round()} $a", height: 10px, on click {
+      load.reload()
+      load.reload()
+      print("L32 ${shared.v} $p")
+    })
+    if let v0 = load.value {
+      Text("L33 $b ${show(load)} ${shared.v}", height: 10px, on click {
+        b = 0
+        f0()
+        b = 3
+      }, on appear {
+        told((a + b + 1) % 4)
+        f3()
+      })
+      Leaf()
+    }
+    children
+  }
+  func f0() {
+    if b > 2 {
+      load.reload()
+    }
+    load.reload()
+    print("L30 $b $a")
+  }
+  async func f1() {
+    load.reload()
+    await clock.sleep(0ms)
+    defer print("L29 deferred")
+  }
+  func f2() {
+    load.reload()
+    print("L28 $p ${shared.v}")
+  }
+  async func f3() {
+    defer print("L26 deferred")
+    defer { b = 0 }
+    await clock.sleep(10ms)
+    print("L27 $c $p")
+  }
+  func f4() {
+    print("L24 $b ${show(load)}")
+    print("L25 ${(self.width / 1px).round()} $c")
+    told(1)
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 1
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(b)
+  mount {
+    shared.put(3)
+    f4()
+    defer print("L12 deferred")
+  }
+  Column(width: 100%, pad: 1px * a) {
+    Text("L13 $a ${(self.height / 1px).round()} ${shared.v}", height: 10px, on click {
+      a = 1
+      await (rest("L14 one", 0ms), rest("L14 two", 20ms))
+    }, on disappear {
+      shared.put(0)
+      f4()
+      told(2)
+    })
+    C0(p: 2, on told(v) {
+      b = v
+      a = (a + a + 0) % 4
+    }) {
+      Text("L15 ${shared.v} ${(self.height / 1px).round()} $p", height: 10px, on click {
+        if a > 0 {
+          print("L16 $p ${(self.width / 1px).round()}")
+        }
+      }, on disappear {
+        print("L17 $c ${(self.width / 1px).round()}")
+        b = 1
+        shared.put(0)
+      })
+      C0(p: 1, on told(v) {
+        b = v
+        a = (a + a + 0) % 4
+      }) {
+        Text("L18 $b ${show(load)} $c", height: 10px, on click {
+          if b > 0 {
+            print("L19 $p $b")
+            print("L20 $a $b")
+          }
+          a = (a + p + 1) % 4
+        })
+        C0(p: b, on told(v) {
+          b = v
+          a = (a + a + 0) % 4
+        })
+        C0(p: (c + a + 1) % 4, on told(v) {
+          b = v
+          a = (a + a + 0) % 4
+        }) {
+          Text("L21 $p ${shared.v} ${show(load)}", height: 10px, on click {
+            print("L22 $a $c")
+            shared.put(0)
+          })
+          C0(p: b, on told(v) {
+            b = v
+            a = (a + a + 0) % 4
+          })
+          C0(p: 0, on told(v) {
+            b = v
+            a = (a + a + 0) % 4
+          }) {
+            Text("L23 ${shared.v} ${show(load)} ${(self.height / 1px).round()}", height: 10px, on click {
+              load.reload()
+            })
+          }
+        }
+      }
+    }
+    C0(p: 3, on told(v) {
+      b = v
+      a = (a + a + 0) % 4
+    })
+  }
+  func f0() {
+    b = (p + c + 0) % 4
+    f1()
+    print("L11 $b ${shared.v}")
+  }
+  async func f1() {
+    b = p
+  }
+  func f2() {
+    f3()
+    f4()
+  }
+  async func f3() {
+    a = 1
+    a = 3
+    await clock.sleep(10ms)
+  }
+  func f4() {
+    b = 2
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 0
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(a)
+  watch show(load) {
+    told(3)
+    told(c)
+    f3()
+  }
+  watch (self.width / 1px).round() {
+    await (rest("L2 one", 0ms), rest("L2 two", 0ms))
+  }
+  mount {
+    b = (c + b + 1) % 4
+    defer print("L3 deferred")
+    defer { b = 3 }
+  }
+  mount {
+    a = 2
+    await f1()
+  }
+  Column(width: 100%, pad: 1px * b, on disappear {
+    print("L10 ${show(load)} ${(self.height / 1px).round()}")
+    shared.put((a + a + 1) % 4)
+    shared.put(b)
+  }) {
+    Text("L5 $p ${shared.v} ${show(load)}", height: 10px, on click {
+      if b > 0 {
+        print("L6 ${shared.v} $c")
+        f2()
+      }
+      f3()
+    })
+    if a > 2 {
+      Text("L7 $c ${(self.height / 1px).round()} ${shared.v}", height: 10px, on click {
+        await clock.sleep(30ms)
+        print("L8 ${show(load)} $p")
+        await f1()
+      })
+      Leaf()
+    }
+    provide shared = Other() {
+      Text("L9 $a ${(self.height / 1px).round()} $p", height: 10px, on click {
+        a = (a + b + 2) % 4
+        b = 0
+      }, on disappear {
+        f0()
+        f1()
+        b = 0
+      })
+    }
+  }
+  func f0() {
+    load.reload()
+  }
+  async func f1() {
+    f3()
+    await clock.sleep(20ms)
+    f3()
+  }
+  func f2() {
+    print("L1 ${shared.v} ${show(load)}")
+    f4()
+  }
+  async func f3() {
+    load.reload()
+    b = 2
+    told(a)
+  }
+  func f4() {
+    a = c
+    shared.put(3)
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  click(view.find_all(.button), 12)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 9)
+  print("--")
+  print(view.text)
+  clock.advance(27ms)
+  print("--")
+  print(view.text)
+  clock.advance(0ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 4)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 0)
+  print("--")
+  print(view.text)
+}
+/* log
+L31 1 12 2
+L32 0 0
+L26 deferred
+--
+L31 0 10 2
+L32 0 0
+L26 deferred
+--
+L31 0 10 2
+L27 3 0
+L26 deferred
+L27 3 0
+L26 deferred
+--
+L31 0 30 2
+L33 0 ready 3 0
+leaf 0
+--
+L31 0 30 2
+L33 0 ready 3 0
+leaf 0
+L32 0 0
+--
+L31 0 30 2
+L33 0 loading 0
+leaf 0
+L32 0 0
+L26 deferred
+--
+L31 0 30 2
+L33 0 loading 0
+leaf 0
+L26 deferred
+*/
+=== 7 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 0
+  state b = 1
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(a)
+  watch shared.v {
+    f4()
+    f0()
+  }
+  Column(width: 100%, pad: 1px * b) {
+    Text("L24 $c $a ${show(load)}", height: 10px, on click {
+      told((b + a + 0) % 4)
+      b = 2
+      await clock.sleep(20ms)
+    })
+    C1(p: 0, on told(v) {
+      b = v
+      print("L23 $b $a")
+    })
+    C1(p: a, on told(v) {
+      b = v
+      print("L23 $b $a")
+    })
+  }
+  func f0() {
+    f3()
+    told(a)
+    if a > 1 {
+      f3()
+    }
+  }
+  async func f1() {
+    f3()
+    print("L22 $a ${show(load)}")
+  }
+  func f2() {
+    shared.put((c + c + 1) % 4)
+    load.reload()
+    told(1)
+  }
+  async func f3() {
+    told(p)
+    b = 0
+  }
+  func f4() {
+    print("L21 $p ${(self.height / 1px).round()}")
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 1
+  computed c = ((self.height / 1px).round() + a + 0) % 4
+  async computed load = fetch(b)
+  Column(width: 100%, pad: 1px * b) {
+    Text("L15 $c ${(self.width / 1px).round()} $a", height: 10px, on click {
+      a = (a + p + 2) % 4
+    })
+    C0(p: b, on told(v) {
+      b = v
+      shared.put((b + a + 2) % 4)
+    }) {
+      Text("L16 $a ${(self.width / 1px).round()} ${show(load)}", height: 10px, on click {
+        told(1)
+      })
+      C0(p: (b + a + 0) % 4, on told(v) {
+        b = v
+        shared.put((b + a + 2) % 4)
+      }) {
+        Text("L17 ${(self.width / 1px).round()} $p $c", height: 10px, on click {
+          told(1)
+          if b > 2 {
+            a = 1
+          }
+          load.reload()
+        })
+      }
+      C0(p: 3, on told(v) {
+        b = v
+        shared.put((b + a + 2) % 4)
+      }) {
+        Text("L18 $a $c $p", height: 10px, on click {
+          if b > 2 {
+            f3()
+          }
+          load.reload()
+          shared.put((a + b + 0) % 4)
+        }, on appear {
+          f0()
+        })
+        C0(p: 2, on told(v) {
+          b = v
+          shared.put((b + a + 2) % 4)
+        })
+      }
+    }
+    Leaf()
+    if let v0 = load.value {
+      Text("L19 $a $p ${shared.v}", height: 10px, on click {
+        b = 2
+        b = (a + b + 0) % 4
+        f2()
+      })
+      C0(p: 1, on told(v) {
+        b = v
+        shared.put((b + a + 2) % 4)
+      }) {
+        Text("L20 $a ${show(load)} ${(self.width / 1px).round()}", height: 10px, on click {
+          load.reload()
+        })
+        Leaf()
+      }
+      C0(p: 2, on told(v) {
+        b = v
+        shared.put((b + a + 2) % 4)
+      })
+    }
+  }
+  func f0() {
+    print("L13 $p $a")
+    print("L14 $a $b")
+    shared.put(1)
+  }
+  async func f1() {
+    told((a + a + 2) % 4)
+    f3()
+    b = (c + p + 1) % 4
+  }
+  func f2() {
+    load.reload()
+    load.reload()
+    print("L12 ${(self.width / 1px).round()} $b")
+  }
+  async func f3() {
+    await clock.sleep(10ms)
+  }
+  func f4() {
+    print("L11 ${shared.v} $p")
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 0
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(b)
+  watch show(load) {
+    f1()
+    print("L4 $c $a")
+  }
+  Column(width: 100%, pad: 1px * b, on disappear {
+    f3()
+    shared.put(1)
+  }) {
+    Text("L5 $c ${show(load)} $a", height: 10px, on click {
+      await f3()
+      print("L6 ${show(load)} $c")
+    })
+    if b > 0 {
+      Text("L7 $b $a ${show(load)}", height: 10px, on click {
+        shared.put(0)
+        print("L8 $c ${shared.v}")
+        f3()
+      })
+    } else {
+      Text("L9 ${show(load)} ${(self.height / 1px).round()} ${shared.v}", height: 10px, on click {
+        await clock.sleep(0ms)
+        await (rest("L10 one", 20ms), rest("L10 two", 10ms))
+      }, on appear {
+        await clock.sleep(10ms)
+      }, on disappear {
+        a = 0
+        a = c
+        shared.put(b)
+      })
+    }
+    Leaf()
+  }
+  func f0() {
+    a = (b + p + 1) % 4
+    a = c
+  }
+  async func f1() {
+    if a > 1 {
+      f4()
+      if a > 1 {
+        print("L3 ${shared.v} $c")
+      }
+    }
+  }
+  func f2() {
+    a = b
+    shared.put(2)
+  }
+  async func f3() {
+    await clock.sleep(0ms)
+    shared.put(0)
+    if c > 0 {
+      print("L2 ${shared.v} ${show(load)}")
+    }
+  }
+  func f4() {
+    a = 0
+    b = 3
+    if p > 0 {
+      print("L1 ${(self.height / 1px).round()} ${show(load)}")
+    }
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  click(view.find_all(.button), 14)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 0)
+  print("--")
+  print(view.text)
+  clock.advance(21ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 8)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 2)
+  print("--")
+  print(view.text)
+  clock.advance(16ms)
+  print("--")
+  print(view.text)
+}
+/* log
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+L22 0 loading
+stops: turn.endless
+*/
+=== 8 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 0
+  computed c = ((self.height / 1px).round() + a + 0) % 4
+  async computed load = fetch(a)
+  watch (self.height / 1px).round() {
+    if p > 2 {
+      print("L24 ${shared.v} $a")
+    }
+    f2()
+  }
+  mount {
+    print("L25 $c $b")
+    shared.put(p)
+  }
+  Column(width: 100%, pad: 1px * a) {
+    Text("L26 $a $b ${shared.v}", height: 10px, on click {
+      await (rest("L27 one", 20ms), rest("L27 two", 0ms))
+      if a > 1 {
+        load.reload()
+      }
+    })
+    C1(p: 2, on told(v) {
+      a = v
+      f3()
+    })
+    C1(p: a, on told(v) {
+      a = v
+      f3()
+    })
+  }
+  func f0() {
+    a = 2
+    f1()
+  }
+  async func f1() {
+    print("L22 ${show(load)} $c")
+    await (rest("L23 one", 0ms), rest("L23 two", 10ms))
+  }
+  func f2() {
+    f4()
+    print("L21 ${shared.v} ${show(load)}")
+  }
+  async func f3() {
+    defer print("L20 deferred")
+    load.reload()
+  }
+  func f4() {
+    a = 1
+    b = (c + p + 1) % 4
+    told(b)
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 0
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(a)
+  mount {
+    if p > 2 {
+      if a > 1 {
+        await clock.sleep(20ms)
+        f3()
+      }
+    }
+    b = 1
+    load.reload()
+  }
+  mount {
+    defer print("L12 deferred")
+    print("L13 $p ${(self.height / 1px).round()}")
+  }
+  Column(width: 100%, pad: 1px * 1, on disappear {
+    a = 0
+    a = a
+    print("L19 ${(self.height / 1px).round()} ${shared.v}")
+  }) {
+    Text("L15 ${(self.width / 1px).round()} $c $b", height: 10px, on click {
+      defer print("L16 deferred")
+      f3()
+      print("L17 ${show(load)} $a")
+    })
+    C0(p: 1, on told(v) {
+      b = v
+      print("L14 $b ${show(load)}")
+    })
+    Leaf()
+    C0(p: (a + a + 1) % 4, on told(v) {
+      b = v
+      print("L14 $b ${show(load)}")
+    }) {
+      Text("L18 ${(self.height / 1px).round()} $p ${shared.v}", height: 10px, on click {
+        f1()
+        f0()
+        a = a
+      })
+      Leaf()
+    }
+  }
+  func f0() {
+    print("L10 ${show(load)} ${(self.width / 1px).round()}")
+    print("L11 ${shared.v} $p")
+    f4()
+  }
+  async func f1() {
+    await f3()
+  }
+  func f2() {
+    if b > 2 {
+      f4()
+    }
+    a = 2
+    b = c
+  }
+  async func f3() {
+    told(0)
+  }
+  func f4() {
+    a = 2
+    if c > 0 {
+      shared.put((a + a + 2) % 4)
+    }
+    shared.put(3)
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 0
+  state b = 1
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(a)
+  watch shared.v {
+    print("L4 ${shared.v} $p")
+    told(p)
+  }
+  watch show(load) {
+    await (rest("L5 one", 20ms), rest("L5 two", 20ms))
+    told(2)
+    defer print("L6 deferred")
+  }
+  Column(width: 100%, pad: 1px * b) {
+    Text("L7 ${show(load)} ${(self.height / 1px).round()} $c", height: 10px, on click {
+      print("L8 $b ${(self.height / 1px).round()}")
+      a = 2
+    })
+    for i0 in numbers(p, b) key i0 {
+      Text("L9 $b ${shared.v} $a", height: 10px, on click {
+        a = 2
+      }, on disappear {
+        b = c
+      })
+    }
+  }
+  func f0() {
+    print("L3 $a ${show(load)}")
+    told(3)
+    shared.put((a + p + 0) % 4)
+  }
+  async func f1() {
+    b = (b + p + 1) % 4
+    await clock.sleep(0ms)
+  }
+  func f2() {
+    told(3)
+  }
+  async func f3() {
+    print("L2 $b ${shared.v}")
+  }
+  func f4() {
+    print("L1 ${(self.height / 1px).round()} $a")
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  clock.advance(11ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 12)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 16)
+  print("--")
+  print(view.text)
+  clock.advance(5ms)
+  print("--")
+  print(view.text)
+  clock.advance(16ms)
+  print("--")
+  print(view.text)
+  clock.advance(2ms)
+  print("--")
+  print(view.text)
+}
+/* log
+L20 deferred
+L20 deferred
+L22 loading 2
+L25 2 0
+L13 2 90
+L13 0 90
+L20 deferred
+L20 deferred
+L22 loading 2
+L26 0 0 0
+L15 1280 0 1
+L7 loading 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 loading 22 0
+L9 1 0 0
+L15 1280 2 1
+L7 loading 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 loading 22 0
+L9 1 0 0
+L23 one
+L23 two
+L22 loading 2
+L23 one
+--
+L26 0 0 0
+L15 1280 0 1
+L7 ready 1 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L15 1280 2 1
+L7 ready 1 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+--
+L26 0 0 0
+L15 1280 0 1
+L7 ready 1 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L15 1280 2 1
+L7 loading 46 0
+L9 3 0 2
+L9 3 0 2
+L9 3 0 2
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L20 deferred
+L17 ready 2 1
+L16 deferred
+L22 loading 2
+--
+L26 0 0 0
+L15 1280 0 1
+L7 ready 1 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L15 1280 2 1
+L7 loading 46 0
+L9 3 0 2
+L9 3 0 2
+L9 3 0 2
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L23 one
+--
+L26 0 0 0
+L15 1280 0 1
+L7 ready 1 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L15 1280 2 1
+L7 ready 3 46 0
+L9 3 0 2
+L9 3 0 2
+L9 3 0 2
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L5 one
+L5 two
+L14 2 ready 2
+L6 deferred
+L5 one
+L5 two
+L14 2 ready 2
+L6 deferred
+L5 one
+L5 two
+L14 2 ready 2
+L6 deferred
+L23 two
+L22 loading 2
+L23 one
+L5 one
+L5 two
+L14 2 ready 2
+L6 deferred
+L23 two
+L22 loading 2
+L23 one
+--
+L26 0 0 0
+L15 1280 0 2
+L7 ready 1 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L15 1280 2 2
+L7 ready 3 46 0
+L9 3 0 2
+L9 3 0 2
+L9 3 0 2
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+--
+L26 0 0 0
+L15 1280 0 2
+L7 ready 1 46 0
+L9 3 0 0
+L9 3 0 0
+L9 3 0 0
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L15 1280 2 2
+L7 ready 3 46 0
+L9 3 0 2
+L9 3 0 2
+L9 3 0 2
+leaf 0
+L7 ready 1 22 0
+L9 1 0 0
+L19 90 1
+L12 deferred
+L19 90 1
+L12 deferred
+*/
+=== 9 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 2
+  computed c = ((self.width / 1px).round() + a + 0) % 4
+  async computed load = fetch(b)
+  watch c {
+    print("L16 ${show(load)} ${shared.v}")
+    print("L17 ${shared.v} $b")
+  }
+  Column(width: 100%, pad: 1px * 1) {
+    Text("L19 $c $a $p", height: 10px, on click {
+      await clock.sleep(30ms)
+      shared.put(1)
+      await f3()
+    }, on disappear {
+      load.reload()
+    })
+    Leaf()
+    C1(p: 0, on told(v) {
+      b = v
+      print("L18 $c ${shared.v}")
+    }) {
+      Text("L20 $b ${(self.height / 1px).round()} ${shared.v}", height: 10px, on click {
+        told(a)
+        await (rest("L21 one", 10ms), rest("L21 two", 0ms))
+      })
+      C1(p: a, on told(v) {
+        b = v
+        print("L18 $c ${shared.v}")
+      })
+      C1(p: 0, on told(v) {
+        b = v
+        print("L18 $c ${shared.v}")
+      })
+    }
+    if let v0 = load.value {
+      Text("L22 ${shared.v} ${(self.width / 1px).round()} $b", height: 10px, on click {
+        a = b
+        print("L23 $p ${shared.v}")
+      })
+      C1(p: 3, on told(v) {
+        b = v
+        print("L18 $c ${shared.v}")
+      }) {
+        Text("L24 ${show(load)} $a $c", height: 10px, on click {
+          await (rest("L25 one", 20ms), rest("L25 two", 0ms))
+          print("L26 $v0 ${shared.v}")
+        })
+        C1(p: a, on told(v) {
+          b = v
+          print("L18 $c ${shared.v}")
+        }) {
+          Text("L27 $c ${(self.height / 1px).round()} $a", height: 10px, on click {
+            print("L28 $b $v0")
+            a = 3
+          }, on appear {
+            print("L29 ${(self.width / 1px).round()} $p")
+            load.reload()
+          })
+        }
+      }
+      if c > 1 {
+        Text("L30 $p $a $b", height: 10px, on click {
+          if a > 2 {
+            print("L31 $c ${(self.width / 1px).round()}")
+            print("L32 ${show(load)} $a")
+          }
+          print("L33 ${shared.v} $c")
+          print("L34 ${shared.v} $c")
+        })
+      } else {
+        Text("L35 ${(self.height / 1px).round()} ${show(load)} $v0", height: 10px, on click {
+          told(2)
+        }, on appear {
+          f2()
+          await (rest("L36 one", 0ms), rest("L36 two", 10ms))
+          await clock.sleep(0ms)
+        })
+        C1(p: 3, on told(v) {
+          b = v
+          print("L18 $c ${shared.v}")
+        })
+      }
+    }
+  }
+  func f0() {
+    b = (b + c + 1) % 4
+  }
+  async func f1() {
+    f2()
+  }
+  func f2() {
+    load.reload()
+    print("L15 $a $b")
+  }
+  async func f3() {
+    b = 3
+    b = 3
+    await (rest("L14 one", 20ms), rest("L14 two", 0ms))
+  }
+  func f4() {
+    shared.put(3)
+    b = 1
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 0
+  computed c = ((self.width / 1px).round() + a + 0) % 4
+  async computed load = fetch(a)
+  watch show(load) {
+    load.reload()
+  }
+  Column(width: 100%, pad: 1px * a) {
+    Text("L12 ${shared.v} $c $a", height: 10px, on click {
+      print("L13 ${shared.v} $b")
+      f0()
+    }, on disappear {
+      b = (a + a + 1) % 4
+    })
+    C0(p: b, on told(v) {
+      a = v
+      print("L11 ${shared.v} $a")
+    })
+  }
+  func f0() {
+    print("L9 $c $b")
+    print("L10 $b $a")
+    a = 0
+  }
+  async func f1() {
+    b = (p + a + 1) % 4
+    print("L8 $a $p")
+  }
+  func f2() {
+    if b > 0 {
+      load.reload()
+      load.reload()
+    }
+    f3()
+  }
+  async func f3() {
+    b = (b + c + 2) % 4
+    shared.put((a + c + 1) % 4)
+    a = 1
+  }
+  func f4() {
+    a = 0
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 2
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(a)
+  watch (p + b + 0) % 4 {
+    b = 2
+    await clock.sleep(10ms)
+    b = (a + a + 0) % 4
+  }
+  mount {
+    if b > 2 {
+      print("L2 ${shared.v} $a")
+      b = 3
+    }
+  }
+  Column(width: 100%, pad: 1px * a) {
+    Text("L3 $a $b $p", height: 10px, on click {
+      if b > 1 {
+        a = 0
+      }
+    }, on appear {
+      b = (b + a + 2) % 4
+    })
+    if let v0 = load.value {
+      Text("L4 ${shared.v} ${show(load)} $v0", height: 10px, on click {
+        print("L5 $b $a")
+        print("L6 $p $b")
+      })
+      if a > 0 {
+        Text("L7 $v0 $c ${shared.v}", height: 10px, on click {
+          a = (a + c + 0) % 4
+          load.reload()
+        })
+      }
+    }
+  }
+  func f0() {
+    b = 1
+    f1()
+    a = p
+  }
+  async func f1() {
+    a = 1
+  }
+  func f2() {
+    a = 0
+    print("L1 $c ${(self.width / 1px).round()}")
+  }
+  async func f3() {
+    b = 3
+    a = c
+    told(a)
+  }
+  func f4() {
+    a = p
+    load.reload()
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  click(view.find_all(.button), 0)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 19)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 16)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 5)
+  print("--")
+  print(view.text)
+  clock.advance(2ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 9)
+  print("--")
+  print(view.text)
+}
+/* log
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+L15 1 2
+stops: turn.endless
+*/
+=== 10 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 0
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(b)
+  Column(width: 100%, pad: 1px * b, on disappear {
+    f0()
+  }) {
+    Text("L17 ${show(load)} $b $p", height: 10px, on click {
+      told(0)
+    })
+    if let v0 = load.value {
+      Text("L18 $a $b ${show(load)}", height: 10px, on click {
+        b = (a + a + 0) % 4
+        f3()
+      })
+    }
+    if let v0 = load.value {
+      Text("L19 $v0 ${shared.v} $b", height: 10px, on click {
+        f0()
+      })
+      if v0 > 1 {
+        Text("L20 $b ${shared.v} $c", height: 10px, on click {
+          print("L21 $b $v0")
+          if c > 0 {
+            b = 0
+          }
+        })
+        Leaf()
+      } else {
+        Text("L22 ${shared.v} ${show(load)} $b", height: 10px, on click {
+          await clock.sleep(30ms)
+        })
+        Leaf()
+      }
+    }
+  }
+  func f0() {
+    a = 1
+  }
+  async func f1() {
+    await clock.sleep(10ms)
+    print("L16 $c ${(self.width / 1px).round()}")
+  }
+  func f2() {
+    shared.put(p)
+    load.reload()
+    load.reload()
+  }
+  async func f3() {
+    await clock.sleep(0ms)
+    print("L15 ${show(load)} $c")
+  }
+  func f4() {
+    load.reload()
+    load.reload()
+    print("L14 $a $c")
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 1
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(a)
+  watch (self.height / 1px).round() {
+    a = (c + a + 0) % 4
+    a = b
+    await clock.sleep(20ms)
+  }
+  mount {
+    told((c + b + 1) % 4)
+    shared.put((p + c + 1) % 4)
+  }
+  mount {
+    if p > 2 {
+      f1()
+      if a > 0 {
+        b = c
+        if a > 2 {
+          print("L11 $b $p")
+        }
+      }
+    }
+  }
+  Column(width: 100%, pad: 1px * b) {
+    Text("L13 ${show(load)} ${shared.v} $a", height: 10px, on click {
+      told(2)
+      f3()
+    })
+    Leaf()
+  }
+  func f0() {
+    print("L10 $p $b")
+    a = (c + b + 1) % 4
+  }
+  async func f1() {
+    print("L8 ${(self.width / 1px).round()} $c")
+    print("L9 $p ${shared.v}")
+  }
+  func f2() {
+    b = 3
+  }
+  async func f3() {
+    f4()
+    shared.put((a + c + 2) % 4)
+  }
+  func f4() {
+    b = 0
+    b = 1
+    shared.put((c + b + 2) % 4)
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 0
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(a)
+  watch c {
+    a = 1
+    b = 1
+    f2()
+  }
+  Column(width: 100%, pad: 1px * a, on disappear {
+    if p > 1 {
+      told((p + b + 2) % 4)
+    }
+    a = b
+  }) {
+    Text("L5 ${(self.height / 1px).round()} ${show(load)} $b", height: 10px, on click {
+      print("L6 $p $c")
+      print("L7 $a ${shared.v}")
+    })
+    Leaf()
+    children
+  }
+  func f0() {
+    load.reload()
+    shared.put(3)
+    print("L3 $c $b")
+  }
+  async func f1() {
+    await clock.sleep(0ms)
+    a = b
+  }
+  func f2() {
+    f4()
+    shared.put(2)
+  }
+  async func f3() {
+    print("L2 ${shared.v} $p")
+    await clock.sleep(30ms)
+  }
+  func f4() {
+    if b > 2 {
+      print("L1 $c ${show(load)}")
+    }
+    a = 3
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  click(view.find_all(.button), 12)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 13)
+  print("--")
+  print(view.text)
+  clock.advance(5ms)
+  print("--")
+  print(view.text)
+  clock.advance(28ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 5)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 12)
+  print("--")
+  print(view.text)
+}
+/* log
+L17 loading 0 0
+--
+L17 loading 0 0
+--
+L17 loading 0 0
+--
+L17 loading 0 0
+L16 2 1280
+--
+L17 ready 1 0 0
+L18 1 0 ready 1
+L19 1 0 0
+L22 0 ready 1 0
+leaf 0
+--
+L17 loading 2 0
+L18 1 2 loading
+L19 1 0 2
+L22 0 loading 2
+leaf 0
+--
+L17 loading 2 0
+L18 1 2 loading
+L19 1 0 2
+L22 0 loading 2
+leaf 0
+*/
+=== 13 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 0
+  state b = 1
+  computed c = ((self.width / 1px).round() + a + 0) % 4
+  async computed load = fetch(b)
+  watch a {
+    print("L20 ${(self.height / 1px).round()} $b")
+  }
+  watch (self.height / 1px).round() {
+    print("L21 ${shared.v} ${(self.width / 1px).round()}")
+    defer print("L22 deferred")
+    defer { b = 2 }
+    await clock.sleep(30ms)
+  }
+  mount {
+    defer print("L23 deferred")
+    f2()
+  }
+  mount {
+    f2()
+  }
+  Column(width: 100%, pad: 1px * b) {
+    Text("L24 ${shared.v} ${(self.width / 1px).round()} $a", height: 10px, on click {
+      a = p
+    }, on appear {
+      f1()
+    })
+    C1(p: (a + b + 2) % 4, on told(v) {
+      b = v
+      shared.put((c + b + 1) % 4)
+    }) {
+      Text("L25 $b $p ${show(load)}", height: 10px, on click {
+        f1()
+      }, on appear {
+        print("L26 ${(self.height / 1px).round()} ${show(load)}")
+        await clock.sleep(0ms)
+        await (rest("L27 one", 20ms), rest("L27 two", 0ms))
+      }, on disappear {
+        if p > 2 {
+          load.reload()
+        }
+        a = b
+      })
+      C1(p: 0, on told(v) {
+        b = v
+        shared.put((c + b + 1) % 4)
+      }) {
+        Text("L28 ${(self.height / 1px).round()} $b $a", height: 10px, on click {
+          a = 0
+        }, on appear {
+          b = 1
+        }, on disappear {
+          a = 2
+          f4()
+        })
+        C1(p: (p + p + 2) % 4, on told(v) {
+          b = v
+          shared.put((c + b + 1) % 4)
+        }) {
+          Text("L29 $c ${show(load)} $a", height: 10px, on click {
+            f1()
+            print("L30 $b ${(self.width / 1px).round()}")
+          }, on appear {
+            b = (p + a + 0) % 4
+            b = 2
+          })
+        }
+      }
+      C1(p: (p + a + 1) % 4, on told(v) {
+        b = v
+        shared.put((c + b + 1) % 4)
+      }) {
+        Text("L31 $p $c $a", height: 10px, on click {
+          f3()
+        })
+        C1(p: 0, on told(v) {
+          b = v
+          shared.put((c + b + 1) % 4)
+        }) {
+          Text("L32 ${shared.v} $c $a", height: 10px, on click {
+            told((a + c + 0) % 4)
+          })
+          C1(p: (b + b + 2) % 4, on told(v) {
+            b = v
+            shared.put((c + b + 1) % 4)
+          })
+          Leaf()
+        }
+        Leaf()
+      }
+    }
+  }
+  func f0() {
+    print("L19 ${show(load)} $b")
+    f4()
+  }
+  async func f1() {
+    shared.put(0)
+    f3()
+  }
+  func f2() {
+    a = (a + c + 2) % 4
+    print("L18 $b $c")
+    a = (p + a + 2) % 4
+  }
+  async func f3() {
+    await clock.sleep(0ms)
+  }
+  func f4() {
+    a = 0
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 2
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(b)
+  mount {
+    await (rest("L11 one", 10ms), rest("L11 two", 20ms))
+    await clock.sleep(0ms)
+  }
+  Column(width: 100%, pad: 1px * 1) {
+    Text("L12 $b $a $c", height: 10px, on click {
+      print("L13 $p $b")
+    }, on appear {
+      defer print("L14 deferred")
+    })
+    C0(p: 3, on told(v) {
+      b = v
+      a = 1
+    }) {
+      Text("L15 $a ${shared.v} ${show(load)}", height: 10px, on click {
+        await f3()
+      })
+      C0(p: (b + b + 0) % 4, on told(v) {
+        b = v
+        a = 1
+      }) {
+        Text("L16 $a ${show(load)} $b", height: 10px, on click {
+          load.reload()
+        })
+        C0(p: b, on told(v) {
+          b = v
+          a = 1
+        }) {
+          Text("L17 ${show(load)} ${(self.width / 1px).round()} $p", height: 10px, on click {
+            a = 3
+          })
+        }
+      }
+    }
+  }
+  func f0() {
+    b = 1
+    print("L10 $p ${show(load)}")
+  }
+  async func f1() {
+    a = (b + b + 2) % 4
+  }
+  func f2() {
+    print("L9 ${shared.v} $p")
+    told((a + b + 1) % 4)
+  }
+  async func f3() {
+    defer print("L8 deferred")
+    defer { a = 2 }
+    b = b
+    await clock.sleep(10ms)
+  }
+  func f4() {
+    a = 2
+    shared.put((b + b + 0) % 4)
+    load.reload()
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 1
+  state b = 1
+  computed c = ((self.width / 1px).round() + a + 0) % 4
+  async computed load = fetch(b)
+  watch shared.v {
+    await clock.sleep(10ms)
+    await (rest("L4 one", 20ms), rest("L4 two", 0ms))
+  }
+  Column(width: 100%, pad: 1px * a) {
+    Text("L5 $b $c ${(self.width / 1px).round()}", height: 10px, on click {
+      f3()
+    })
+    Leaf()
+    if let v0 = load.value {
+      Text("L6 ${(self.height / 1px).round()} ${shared.v} $v0", height: 10px, on click {
+        if a > 2 {
+          f3()
+        }
+        a = 2
+        print("L7 $p $a")
+      })
+    }
+  }
+  func f0() {
+    shared.put(3)
+    print("L3 $b ${show(load)}")
+    load.reload()
+  }
+  async func f1() {
+    f2()
+    f3()
+  }
+  func f2() {
+    if a > 1 {
+      print("L2 ${show(load)} $b")
+    }
+    shared.put((b + a + 1) % 4)
+    f4()
+  }
+  async func f3() {
+    await clock.sleep(10ms)
+  }
+  func f4() {
+    a = 1
+    load.reload()
+    print("L1 ${(self.width / 1px).round()} $p")
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  click(view.find_all(.button), 4)
+  print("--")
+  print(view.text)
+  clock.advance(23ms)
+  print("--")
+  print(view.text)
+  clock.advance(5ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 9)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 15)
+  print("--")
+  print(view.text)
+  clock.advance(21ms)
+  print("--")
+  print(view.text)
+}
+/* log
+L18 1 2
+L18 1 2
+L14 deferred
+L24 0 1280 0
+L12 2 1 1
+L5 1 1 1276
+leaf 0
+L13 3 2
+--
+L24 0 1280 0
+L12 2 1 1
+L5 1 1 1276
+leaf 0
+L8 deferred
+L11 one
+L21 0 1280
+L11 two
+--
+L24 0 1280 0
+L12 2 2 2
+L5 1 1 1276
+leaf 0
+L6 32 0 2
+--
+L24 0 1280 0
+L12 2 2 2
+L5 1 1 1276
+leaf 0
+L6 32 0 2
+L13 3 2
+--
+L24 0 1280 0
+L12 2 2 2
+L5 1 1 1276
+leaf 0
+L6 32 0 2
+L7 3 2
+L22 deferred
+L21 0 1280
+L22 deferred
+L21 0 1280
+--
+L24 0 1280 0
+L12 2 2 3
+L5 1 0 1274
+leaf 0
+L6 34 0 2
+--
+L24 0 1280 0
+L12 2 2 3
+L5 1 0 1274
+leaf 0
+L6 34 0 2
+L22 deferred
+L23 deferred
+*/
+=== 14 --heights
+service shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+service Other for shared {
+  state v: int = 0
+  func put(n: int) { v = n }
+}
+component Leaf {
+  consume shared
+  Text("leaf ${shared.v}", height: 10px, on disappear => shared.put(1))
+}
+func numbers(from: int, count: int) -> List<int> {
+  var all: List<int> = []
+  for i in 0..<(count % 4) { all.push((from + i) % 5) }
+  return all
+}
+func show(load: Load<int, never>) -> string = match load {
+  case .ready(n) => "ready $n"
+  case _ => "loading"
+}
+func click(found: List<Found>, at: int) {
+  if found.count > 0 { found[at % found.count].click() }
+}
+component C2 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 2
+  computed c = (a + p + 1) % 4
+  async computed load = fetch(a)
+  watch show(load) {
+    told(2)
+  }
+  watch show(load) {
+    b = b
+    a = 3
+  }
+  mount {
+    print("L19 ${(self.height / 1px).round()} ${show(load)}")
+    f2()
+  }
+  mount {
+    load.reload()
+  }
+  Column(width: 100%, pad: 1px * b) {
+    Text("L20 ${shared.v} $p ${show(load)}", height: 10px, on click {
+      b = (a + b + 1) % 4
+      await (rest("L21 one", 20ms), rest("L21 two", 10ms))
+      await clock.sleep(0ms)
+    })
+    Leaf()
+    provide shared = Other() {
+      Text("L22 $a ${shared.v} ${(self.width / 1px).round()}", height: 10px, on click {
+        f3()
+        told(b)
+        told(a)
+      }, on appear {
+        shared.put((a + a + 0) % 4)
+        f0()
+        if b > 0 {
+          f1()
+        }
+      })
+      Leaf()
+    }
+    if let v0 = load.value {
+      Text("L23 ${(self.height / 1px).round()} $a ${shared.v}", height: 10px, on click {
+        a = p
+      })
+      C1(p: 0, on told(v) {
+        b = v
+        shared.put(b)
+      })
+      C1(p: 3, on told(v) {
+        b = v
+        shared.put(b)
+      }) {
+        Text("L24 $a ${show(load)} ${(self.width / 1px).round()}", height: 10px, on click {
+          f0()
+          a = (a + b + 1) % 4
+        })
+        C1(p: 0, on told(v) {
+          b = v
+          shared.put(b)
+        }) {
+          Text("L25 $v0 $b $p", height: 10px, on click {
+            a = (a + a + 2) % 4
+          })
+          C1(p: 0, on told(v) {
+            b = v
+            shared.put(b)
+          })
+        }
+      }
+    }
+  }
+  func f0() {
+    a = (b + b + 0) % 4
+    b = 2
+  }
+  async func f1() {
+    a = 1
+    load.reload()
+  }
+  func f2() {
+    shared.put((b + a + 2) % 4)
+  }
+  async func f3() {
+    f4()
+  }
+  func f4() {
+    a = b
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C1 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 2
+  state b = 1
+  computed c = (b + p + 0) % 4
+  async computed load = fetch(a)
+  watch c {
+    told((a + b + 2) % 4)
+    print("L13 $c ${shared.v}")
+    a = (a + a + 0) % 4
+  }
+  Column(width: 100%, pad: 1px * 1, on disappear {
+    print("L18 $c $p")
+    if a > 0 {
+      b = 3
+      a = (a + a + 1) % 4
+    }
+    f1()
+  }) {
+    Text("L14 ${(self.width / 1px).round()} $p $c", height: 10px, on click {
+      a = 1
+      if a > 2 {
+        shared.put(1)
+        b = 2
+      }
+      b = 2
+    }, on appear {
+      load.reload()
+    })
+    C0(p: 2, on told(v) {
+      a = v
+      f4()
+    }) {
+      Text("L15 ${show(load)} $p $c", height: 10px, on click {
+        print("L16 $b $p")
+        print("L17 ${show(load)} ${shared.v}")
+        f2()
+      })
+      Leaf()
+      Leaf()
+    }
+  }
+  func f0() {
+    b = b
+    f3()
+    b = (c + b + 0) % 4
+  }
+  async func f1() {
+    b = 1
+    await f3()
+  }
+  func f2() {
+    f4()
+    b = c
+    a = 3
+  }
+  async func f3() {
+    shared.put((b + b + 1) % 4)
+    f4()
+    await clock.sleep(0ms)
+  }
+  func f4() {
+    shared.put(1)
+  }
+  async func fetch(n: int) -> int {
+    await f1()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component C0 {
+  property p: int
+  property children: View
+  event told?(v: int)
+  consume clock, shared
+  state a = 0
+  state b = 2
+  computed c = ((self.height / 1px).round() + a + 0) % 4
+  async computed load = fetch(b)
+  watch a {
+    b = 0
+    print("L5 $c ${shared.v}")
+    print("L6 $c $p")
+  }
+  watch (self.height / 1px).round() {
+    b = 2
+  }
+  Column(width: 100%, pad: 1px * 1, on disappear {
+    print("L12 ${(self.width / 1px).round()} $p")
+  }) {
+    Text("L7 $c ${show(load)} $p", height: 10px, on click {
+      told((b + a + 1) % 4)
+      a = (b + a + 2) % 4
+    })
+    if let v0 = load.value {
+      Text("L8 ${(self.width / 1px).round()} $c $p", height: 10px, on click {
+        told(0)
+        a = a
+        load.reload()
+      }, on appear {
+        a = a
+      })
+      Leaf()
+    }
+    provide shared = Other() {
+      Text("L9 ${shared.v} ${(self.width / 1px).round()} $b", height: 10px, on click {
+        print("L10 $c ${show(load)}")
+      })
+      provide shared = Other() {
+        Text("L11 ${shared.v} $a $b", height: 10px, on click {
+          shared.put(2)
+          f1()
+        })
+        Leaf()
+      }
+    }
+  }
+  func f0() {
+    a = (a + b + 0) % 4
+  }
+  async func f1() {
+    await f3()
+  }
+  func f2() {
+    told(b)
+    print("L4 ${show(load)} ${(self.width / 1px).round()}")
+    f4()
+  }
+  async func f3() {
+    await (rest("L3 one", 10ms), rest("L3 two", 10ms))
+  }
+  func f4() {
+    load.reload()
+    print("L1 $p ${(self.height / 1px).round()}")
+    print("L2 $p ${(self.width / 1px).round()}")
+  }
+  async func fetch(n: int) -> int {
+    await f3()
+    return n + 1
+  }
+  async func rest(name: string, time: Duration) {
+    await clock.sleep(time)
+    print(name)
+  }
+}
+component App { C2(p: 0) }
+test "random" {
+  let clock = TestClock()
+  let view = render App() with { clock } at (1280px, 100000px)
+  print(view.text)
+  click(view.find_all(.button), 4)
+  print("--")
+  print(view.text)
+  clock.advance(17ms)
+  print("--")
+  print(view.text)
+  clock.advance(12ms)
+  print("--")
+  print(view.text)
+  clock.advance(9ms)
+  print("--")
+  print(view.text)
+  click(view.find_all(.button), 11)
+  print("--")
+  print(view.text)
+  clock.advance(19ms)
+  print("--")
+  print(view.text)
+}
+/* log
+L19 162 ready 3
+L20 1 0 ready 2
+leaf 1
+L22 3 1 1280
+leaf 0
+L23 162 3 1
+L14 1276 0 1
+L7 2 loading 2
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L14 1276 3 0
+L7 2 loading 2
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+--
+L20 1 0 ready 2
+leaf 1
+L22 3 1 1280
+leaf 0
+L23 162 3 1
+L14 1276 0 1
+L7 2 loading 2
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L14 1276 3 0
+L7 2 loading 2
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L3 one
+L3 two
+L3 one
+L3 two
+--
+L20 1 0 ready 2
+leaf 1
+L22 3 1 1280
+leaf 0
+L23 202 3 1
+L14 1276 0 1
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L14 1276 3 0
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+--
+L20 1 0 ready 2
+leaf 1
+L22 3 1 1280
+leaf 0
+L23 202 3 1
+L14 1276 0 1
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L14 1276 3 0
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+--
+L20 1 0 ready 2
+leaf 1
+L22 3 1 1280
+leaf 0
+L23 202 3 1
+L14 1276 0 1
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L14 1276 3 0
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L10 2 ready 3
+--
+L20 1 0 ready 2
+leaf 1
+L22 3 1 1280
+leaf 0
+L23 202 3 1
+L14 1276 0 1
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L14 1276 3 0
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+--
+L20 1 0 ready 2
+leaf 1
+L22 3 1 1280
+leaf 0
+L23 202 3 1
+L14 1276 0 1
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L14 1276 3 0
+L7 2 ready 3 2
+L8 1274 2 2
+leaf 1
+L9 1 1274 2
+L11 1 0 2
+leaf 0
+L12 1274 2
+L18 0 3
+L12 1274 2
+L18 1 0
+*/
