@@ -53,26 +53,28 @@ export theme Base {
     /// Hairlines between things.
     line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
     /// Outlines that show where a control is.
-    line_strong: Color = if look.dark { neutral(0.56, 0.015) } else { neutral(0.635, 0.015) }
+    line_strong: Color = if look.dark { neutral(0.53, 0.015) } else { neutral(0.655, 0.015) }
+    /// A quiet ground that shows on every surface, for tracks, wells and marks. It lets through what is behind it.
+    fill: Color = color.text.faded(if look.dark { 10% } else { 6% })
 
     /// The main action, and what is switched on.
     accent: Color = if look.dark { tone(0.55, 0.18) } else { tone(0.545, 0.19) }
     on_accent: Color = color.accent.readable()
-    /// `accent` under the pointer.
-    accent_strong: Color = if look.dark { color.accent.lighter(0.05) } else { color.accent.darker(0.05) }
+    /// `accent` under the pointer. Darker in both forms, so that the text on it stays as it is.
+    accent_strong: Color = color.accent.darker(0.05)
     on_accent_strong: Color = color.accent_strong.readable()
     /// A quiet background in the accent's hue.
     accent_soft: Color = soft(look.accent_hue)
     on_accent_soft: Color = on_soft(look.accent_hue)
 
-    /// The chosen one of a few things next to each other, in a well of `surface_sunken`.
-    chosen: Color = color.surface_raised
+    /// The chosen one of a few things next to each other, in a well of `fill`.
+    chosen: Color = if look.dark { neutral(0.38, 0.014) } else { color.surface_raised }
     on_chosen: Color = color.text
 
     /// Destroying things, and failures.
     danger: Color = oklch(0.55, 0.20, 27.0)
     on_danger: Color = color.danger.readable()
-    danger_strong: Color = if look.dark { color.danger.lighter(0.05) } else { color.danger.darker(0.05) }
+    danger_strong: Color = color.danger.darker(0.05)
     on_danger_strong: Color = color.danger_strong.readable()
     danger_soft: Color = soft(27.0)
     on_danger_soft: Color = on_soft(27.0)
@@ -80,16 +82,20 @@ export theme Base {
     text_danger: Color = if look.dark { oklch(0.76, 0.13, 27.0) } else { oklch(0.50, 0.19, 27.0) }
 
     /// Things that went well.
-    success: Color = oklch(0.52, 0.14, 152.0)
+    success: Color = if look.dark { oklch(0.70, 0.16, 152.0) } else { oklch(0.52, 0.14, 152.0) }
     on_success: Color = color.success.readable()
     success_soft: Color = soft(152.0)
     on_success_soft: Color = on_soft(152.0)
+    /// Good news in text on a surface.
+    text_success: Color = if look.dark { oklch(0.78, 0.14, 152.0) } else { oklch(0.46, 0.12, 152.0) }
 
     /// Things to look at before they go wrong.
-    warning: Color = oklch(0.82, 0.16, 80.0)
+    warning: Color = if look.dark { oklch(0.82, 0.16, 80.0) } else { oklch(0.67, 0.16, 62.0) }
     on_warning: Color = color.warning.readable()
     warning_soft: Color = soft(80.0)
     on_warning_soft: Color = on_soft(80.0)
+    /// Warnings in text on a surface.
+    text_warning: Color = if look.dark { oklch(0.82, 0.13, 80.0) } else { oklch(0.48, 0.11, 70.0) }
 
     /// The ring around what has the keyboard focus.
     focus: Color = if look.dark { tone(0.72, 0.15) } else { tone(0.58, 0.19) }
@@ -102,13 +108,13 @@ export theme Base {
     /// Between a dialog and what is behind it.
     scrim: Color = neutral(0.12, 0.02).faded(if look.dark { 65% } else { 40% })
 
-    /// Colors for kinds of data, distinguishable next to each other.
-    data_1: Color = data(0.0)
-    data_2: Color = data(1.0)
-    data_3: Color = data(2.0)
-    data_4: Color = data(3.0)
-    data_5: Color = data(4.0)
-    data_6: Color = data(5.0)
+    /// Colors for kinds of data. The first is the accent. Neighbors differ for people who are color-blind too, whatever the accent is.
+    data_1: Color = if look.dark { tone(0.68, 0.15) } else { tone(0.60, 0.17) }
+    data_2: Color = data(1)
+    data_3: Color = data(2)
+    data_4: Color = data(3)
+    data_5: Color = data(4)
+    data_6: Color = data(5)
   }
 
   /// Between and around things. Related things are close, and unrelated things are far.
@@ -158,8 +164,10 @@ export theme Base {
     label: Font = Font(look.font, size: 14px, line: 20px, weight: 500)
     /// The first sentence of a page.
     lead: Font = Font(look.font, size: 19px, line: 30px)
+    /// Names of parts within a part, such as the groups of a page of settings.
+    subheading: Font = Font(look.title_font, size: 16px, line: 24px, weight: 600, tracking: -0.1px)
     /// Names of parts.
-    heading: Font = Font(look.title_font, size: 18px, line: 26px, weight: 600, tracking: -0.1px)
+    heading: Font = Font(look.title_font, size: 20px, line: 28px, weight: 600, tracking: -0.25px)
     /// The name of a page.
     title: Font = Font(look.title_font, size: 28px, line: 34px, weight: 650, tracking: -0.5px)
     /// The largest words, once per page.
@@ -203,16 +211,34 @@ export theme Base {
   func neutral(lightness: float, chroma: float) -> Color = oklch(lightness, chroma * look.tint, look.hue)
   func tone(lightness: float, chroma: float) -> Color =
     oklch(lightness, chroma * look.vividness, look.accent_hue)
-  func soft(hue: float) -> Color = if look.dark { oklch(0.30, 0.06, hue) } else { oklch(0.945, 0.04, hue) }
+  func soft(hue: float) -> Color = if look.dark { oklch(0.285, 0.05, hue) } else { oklch(0.95, 0.035, hue) }
   func on_soft(hue: float) -> Color = if look.dark { oklch(0.86, 0.09, hue) } else { oklch(0.40, 0.12, hue) }
-  func data(index: float) -> Color {
-    // Steps of 137.5 degrees keep neighbors apart, and alternating lightness helps people who can't tell hues.
-    let lightness = if index % 2.0 == 0.0 { 0.62 } else { 0.74 }
+  /// Six colors in a ring: rust, indigo, leaf, lilac, amber and cyan. The one closest to the accent gives its place to `data_1`, and
+  /// the others follow in this order. A search found them: each two neighbors stay apart with every kind of color blindness.
+  func data(index: int) -> Color {
+    let hues = [41.0, 280.0, 128.0, 300.0, 84.0, 208.0]
+    var closest = 0
+    for i in 1..5 {
+      if turn(hues[i], look.accent_hue) < turn(hues[closest], look.accent_hue) { closest = i }
+    }
+    let at = (closest + index) % 6
+    if look.dark {
+      return oklch(
+        [0.60, 0.58, 0.56, 0.785, 0.77, 0.795][at],
+        [0.16, 0.147, 0.134, 0.161, 0.151, 0.12][at],
+        hues[at],
+      )
+    }
     return oklch(
-      if look.dark { lightness + 0.04 } else { lightness },
-      0.15,
-      (look.accent_hue + 137.5 * index) % 360.0,
+      [0.507, 0.514, 0.678, 0.704, 0.78, 0.682][at],
+      [0.127, 0.159, 0.139, 0.143, 0.172, 0.146][at],
+      hues[at],
     )
+  }
+  /// How far two hues are from each other, 0 to 180.
+  func turn(from: float, to: float) -> float {
+    let way = (from - to).abs() % 360.0
+    return if way > 180.0 { 360.0 - way } else { way }
   }
   func room(size: px) -> px = (size * look.density).rounded()
   func shade(y: px, blur: px, spread: px, strength: Ratio) -> ShadowLayer = ShadowLayer(
@@ -235,6 +261,7 @@ export theme TerminalTheme: Base {
   color {
     // Lines have to be seen on the background of the terminal, which is rarely as dark or as light as `surface`.
     line = if look.dark { neutral(0.40, 0.0) } else { neutral(0.80, 0.0) }
+    fill = color.surface_sunken
     // Without shadows and the edge of the well, `surface_raised` is lost on a card.
     chosen = color.accent_soft
     on_chosen = color.on_accent_soft
