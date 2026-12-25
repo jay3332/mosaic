@@ -11,6 +11,7 @@
 
 pub mod answer;
 pub mod bind;
+pub mod build;
 pub mod declarations;
 pub mod dependencies;
 pub mod docs;

@@ -2,6 +2,7 @@
 
 mod agents;
 mod bind;
+mod build;
 mod check;
 mod common;
 mod depend;

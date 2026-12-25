@@ -18,6 +18,7 @@ mosaic_package.workspace = true
 mosaic_abi.workspace = true
 mosaic_scene.workspace = true
 mosaic_interp.workspace = true
+mosaic_js = { path = "../mosaic_js" }
 mosaic_paint.workspace = true
 mosaic_text.workspace = true
 mosaic_tui = { path = "../mosaic_tui" }
