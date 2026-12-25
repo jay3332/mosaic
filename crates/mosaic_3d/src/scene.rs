@@ -579,7 +579,11 @@ impl Item {
 pub(crate) fn facing(world: &Matrix, own: &Matrix, right: Vec3, up: Vec3) -> Matrix {
     let turned = own.x.normalized();
     let (cos, sin) = (turned.x, turned.y);
-    let (width, height) = (world.x.length(), world.y.length());
+    let (width, mut height) = (world.x.length(), world.y.length());
+    if own.x.x * own.y.y < own.x.y * own.y.x && own.determinant() <= 0.0 {
+        // Mirrored, and not just seen from behind. The turn has the sign of X in it, so this is the other one.
+        height = -height;
+    }
     Matrix {
         x: (right * cos + up * sin) * width,
         y: (up * cos - right * sin) * height,
