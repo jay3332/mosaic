@@ -181,6 +181,11 @@ test('after a point there are members, with colors, and going on in the middle o
   await listed(page, 'text_muted');
   await page.keyboard.press('Tab');
   assert.match(await withCaret(page), /color: color\.text_muted\|\)/);
+  // Icons are there as what they are.
+  await put(page, program.replace('.plus', '|'));
+  await page.keyboard.type('.arr', { delay: 20 });
+  await listed(page, '.arrow_up');
+  await page.waitForFunction(() => [...document.querySelectorAll('#suggestions .entry')].every(entry => entry.querySelector('.drawing path')));
   await page.done();
 });
 

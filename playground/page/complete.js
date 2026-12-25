@@ -4,6 +4,7 @@
 // break otherwise. The list stays where it is while a word is written, and answers of the compiler never hold up a letter: until there is a new one, the entries of
 // the last one are shown that still fit.
 import { icon, make, say } from './dom.js';
+import { drawing, iconIn, withoutDrawing } from './drawings.js';
 import { fitting } from './match.js';
 import { putBeside, putNear } from './near.js';
 import { readSnippet } from './snippet.js';
@@ -280,21 +281,25 @@ export class Completion {
   async #explain() {
     const entry = this.#found[this.#at]?.entry;
     if (this.#card.hidden || !entry) return;
-    const text = await this.#aboutOf(entry), about = this.#about;
+    const all = await this.#aboutOf(entry), text = withoutDrawing(all), name = iconIn(all), picture = name && await drawing(name), about = this.#about;
     if (entry !== this.#found[this.#at]?.entry || this.#card.hidden) return;
     const color = colorIn(text), blocks = color ? [make('p', {}, swatch(color), make('code', {}, color))] : written(text), [code] = blocks;
     if (code?.localName === 'pre') code.className = 'declaration';
+    if (picture) blocks.splice(1, 0, make('p', {}, picture));
     about.replaceChildren(...blocks);
     about.scrollTo(0, 0);
     about.hidden = !blocks.length;
     if (blocks.length) about.hidden = !putBeside(about, this.#card, LEAST);
   }
 
-  /** Icons are best shown as what they are. The server only has their pictures when somebody asks for them, so this is done for those that can be seen, after a rest. */
+  /** Icons are best shown as what they are, once those that can be seen don't change with every letter any more. */
   async #draw() {
-    const entries = [...this.#all.children].map(option => this.#found[Number(option.id.split('-')[1])]?.entry).filter(entry => entry?.item.kind === 21 && (entry.name.startsWith('.') || entry.details === 'IconData') && !entry.about);
+    const entries = [...this.#all.children].map(option => this.#found[Number(option.id.split('-')[1])]?.entry).filter(entry => entry?.item.kind === 21 && (entry.name.startsWith('.') || entry.details === 'IconData') && !pictures.has(entry));
     if (!entries.length) return;
-    await Promise.all(entries.map(entry => this.#aboutOf(entry).then(text => pictures.set(entry, written(text).map(block => block.querySelector('.picture')).find(Boolean) ?? undefined))));
+    await Promise.all(entries.map(async entry => {
+      const drawn = await drawing(entry.name.replace(/^\./, ''));
+      if (drawn) pictures.set(entry, drawn);
+    }));
     if (!this.#card.hidden) this.#fill();
   }
 

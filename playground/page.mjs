@@ -2,6 +2,7 @@
 //
 // made/grammar.js   the colors, out of `editors/prism`
 // made/icons.js     the pictures, out of `std/icons`
+// made/drawings.js  all pictures of `std/icons`, which the page loads when somebody looks at an icon
 // made/programs.js  the programs to begin with, out of `programs/` and `examples/`
 // made/about.js     how large the modules are, out of `mosaic.wasm` and `show.wasm`
 // made/logo.svg     out of `branding`
@@ -44,11 +45,12 @@ export const make = () => {
   write('grammar.js', 'editors/prism/mosaic.js', `// @ts-nocheck\n/** @type {any} */\nconst Prism = { languages: {} };\n${read('editors/prism/mosaic.js')}export default Prism.languages.mosaic;\n`);
 
   const all = read('std/icons/lucide.mos');
-  write('icons.js', 'std/icons/lucide.mos', `/*\n${read('std/icons/LICENSE').trim()}\n*/\n/** @type {Record<string, string>} */\nexport const icons = {\n${icons.map(name => {
-    const [, path] = new RegExp(`const ${name}: IconData =\\s+IconData\\(\\s*"[^"]*",\\s*path: "([^"]*)"`).exec(all) ?? [];
-    if (!path) throw Error(`std/icons has no ${name}`);
-    return `  ${name}: '${path}',\n`;
+  const drawings = new Map([...all.matchAll(/const (\w+): IconData =\s+IconData\(\s*"[^"]*",\s*path: "([^"]*)"/g)].map(([, name, path]) => [name, path])), license = `/*\n${read('std/icons/LICENSE').trim()}\n*/\n/** @type {Record<string, string>} */\n`;
+  write('icons.js', 'std/icons/lucide.mos', `${license}export const icons = {\n${icons.map(name => {
+    if (!drawings.has(name)) throw Error(`std/icons has no ${name}`);
+    return `  ${name}: '${drawings.get(name)}',\n`;
   }).join('')}};\n`);
+  write('drawings.js', 'std/icons/lucide.mos', `${license}export const drawings = ${JSON.stringify(Object.fromEntries(drawings))};\n`);
 
   const small = readdirSync(join(here, 'programs')).filter(name => name.endsWith('.mos')).sort();
   const programs = [
@@ -92,8 +94,9 @@ export const sizes = () => {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const { values: { out } } = parseArgs({ options: { out: { type: 'string' } } });
   make();
-  const all = sizes(), sum = (/** @type {'raw' | 'gzip' | 'brotli'} */ of) => `${(all.reduce((sum, file) => sum + file[of], 0) / 1000).toFixed(0)} kB`;
-  console.log(`The page without the module: ${all.length} files, ${sum('raw')}, with gzip ${sum('gzip')}, with brotli ${sum('brotli')}`);
+  // What nobody needs before looking at an icon is counted alone.
+  const isLater = (/** @type {{ file: string }} */ { file }) => file === 'made/drawings.js', files = sizes(), all = files.filter(file => !isLater(file)), later = files.find(isLater), sum = (/** @type {'raw' | 'gzip' | 'brotli'} */ of) => `${(all.reduce((sum, file) => sum + file[of], 0) / 1000).toFixed(0)} kB`;
+  console.log(`The page without the module: ${all.length} files, ${sum('raw')}, with gzip ${sum('gzip')}, with brotli ${sum('brotli')}. Later, for icons: ${((later?.brotli ?? 0) / 1000).toFixed(0)} kB with brotli`);
   if (out) {
     if (resolve(out) === here || relative(resolve(out), here).split('/').every(part => part === '..')) throw Error(`${out} has the playground in it, and would be emptied`);
     copy(resolve(out));

@@ -5,6 +5,7 @@ import { examples } from '../made/programs.js';
 import { AddressError, pack, unpack } from './address.js';
 import { Completion } from './complete.js';
 import { drawIcons, get, keyOf, make, say, setIcon, withCode } from './dom.js';
+import { drawing } from './drawings.js';
 import { Editor, movePlace, moveMarks } from './editor.js';
 import { Hover, knownFrom, targetFrom } from './hover.js';
 import { dropProgram, getItem, getProgram, getPrograms, keepProgram, newId, setItem } from './keep.js';
@@ -430,13 +431,14 @@ const lookUp = (from, at) => {
   const uri = uriOf(from), { text } = from;
   if (looked.known && looked.at === at && looked.uri === uri && looked.text === text) return looked.known;
   const about = { textDocument: { uri }, position: from.positionOf(at) };
-  const known = Promise.all([tell('textDocument/hover', about), tell('textDocument/definition', about)]).then(([hover, definition]) => {
+  const found = Promise.all([tell('textDocument/hover', about), tell('textDocument/definition', about)]).then(async ([hover, definition]) => {
     // Something newer was asked meanwhile, or there is no answer for another reason.
-    if (hover === undefined || definition === undefined) if (looked.known === known) looked.known = undefined;
-    return knownFrom(from, hover, definition, uri, whereIs);
+    if (hover === undefined || definition === undefined) if (looked.known === found) looked.known = undefined;
+    const known = knownFrom(from, hover, definition, uri, whereIs);
+    return known?.icon ? { ...known, picture: await drawing(known.icon) } : known;
   });
-  looked = { uri, text, at, known };
-  return known;
+  looked = { uri, text, at, known: found };
+  return found;
 };
 /** The editor that can be seen. */
 const inSight = () => library.editor ?? editor;
