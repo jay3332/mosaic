@@ -1,7 +1,7 @@
 //! What depends on the settings of the user. Each test starts itself again with other variables.
 
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -303,24 +303,86 @@ fn ssh_never_asks() {
     assert!(is_kept(&calls, "-4"), "{calls}");
 }
 
-/// A server that wants a password for everything.
-fn locked_server(count: usize) -> (String, thread::JoinHandle<()>) {
-    let server = TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}/ana/charts", server.local_addr().unwrap());
-    let answer = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\
-                  Content-Length: 0\r\nConnection: close\r\n\r\n";
-    let thread = thread::spawn(move || {
-        for connection in server.incoming().take(count) {
-            let mut connection = connection.unwrap();
-            let mut lines = BufReader::new(connection.try_clone().unwrap()).lines();
-            while lines
-                .next()
-                .is_some_and(|line| line.is_ok_and(|line| !line.is_empty()))
-            {}
-            connection.write_all(answer.as_bytes()).unwrap();
-        }
-    });
-    (url, thread)
+/// A server on this computer that gives the same answer to everything.
+struct Server {
+    address: String,
+    asked: thread::JoinHandle<Vec<String>>,
+}
+
+impl Server {
+    fn new(answer: &'static str) -> Self {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = server.local_addr().unwrap().to_string();
+        let asked = thread::spawn(move || {
+            let mut asked = Vec::new();
+            for connection in server.incoming() {
+                let mut connection = connection.unwrap();
+                let lines = BufReader::new(connection.try_clone().unwrap()).lines();
+                let mut lines = lines.map_while(|line| line.ok().filter(|line| !line.is_empty()));
+                let first = lines.next().unwrap_or_default();
+                if first == "stop" {
+                    return asked;
+                }
+                lines.for_each(drop);
+                asked.push(
+                    first
+                        .split(['?', ' '])
+                        .nth(1)
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
+                let end = "Content-Length: 0\r\nConnection: close\r\n\r\n";
+                connection
+                    .write_all(format!("HTTP/1.1 {answer}\r\n{end}").as_bytes())
+                    .unwrap();
+            }
+            asked
+        });
+        Self { address, asked }
+    }
+
+    /// The paths that somebody has asked for.
+    fn stop(self) -> Vec<String> {
+        let mut connection = TcpStream::connect(self.address).unwrap();
+        connection.write_all(b"stop\n").unwrap();
+        self.asked.join().unwrap()
+    }
+}
+
+/// `git` follows servers to other addresses, and from there on anybody could have written what comes.
+#[test]
+fn a_server_that_leads_to_http() {
+    if is_child() {
+        let store = Store {
+            cache: PathBuf::from(variable("AT")).join("cache"),
+            offline: false,
+        };
+        let found = store.versions("https://example.invalid/charts");
+        assert!(matches!(found, Err(Problem::Git(_))), "{found:?}");
+        return;
+    }
+    let folder = Folder::new("leads-to-http");
+    let server = Server::new("301 Moved Permanently\r\nLocation: /other");
+    // The way for whoever has a server without encryption. It also shows that a server isn't followed from there.
+    let settings = format!(
+        "[url \"http://{}/\"]\n\tinsteadOf = https://example.invalid/\n",
+        server.address
+    );
+    folder.write("settings", &settings);
+    for (name, value) in [("OTHER", ""), ("GIT_ALLOW_PROTOCOL", "http:https")] {
+        let output = again(
+            "a_server_that_leads_to_http",
+            &[
+                ("AT", &folder.at("")),
+                ("GIT_CONFIG_GLOBAL", &folder.at("settings")),
+                (name, Path::new(value)),
+                ("NO_PROXY", Path::new("*")),
+                ("no_proxy", Path::new("*")),
+            ],
+        );
+        assert_fine(&output);
+    }
+    assert_eq!(server.stop(), ["/charts/info/refs"; 2]);
 }
 
 /// Desktops and editors have programs that ask in a window, and which server wants a password is up to a stranger.
@@ -350,8 +412,8 @@ fn no_window_asks() {
         ("OTHER", &*setting),
     ] {
         folder.write("settings", setting);
-        // Once, because nobody has a password.
-        let (url, server) = locked_server(1);
+        let server = Server::new("401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"");
+        let url = format!("http://{}/ana/charts", server.address);
         let output = again(
             "no_window_asks",
             &[
@@ -367,7 +429,8 @@ fn no_window_asks() {
         let questions = fs::read_to_string(&asked).unwrap_or_default();
         assert_eq!(questions, "", "{name}");
         assert_fine(&output);
-        server.join().unwrap();
+        // Once, because nobody has a password.
+        assert_eq!(server.stop(), ["/ana/charts/info/refs"]);
     }
 }
 

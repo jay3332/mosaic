@@ -41,7 +41,7 @@ Whoever can write into this folder decides what is built, also when `mosaic.lock
 
 ## What a repository can't do
 
-It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules, no other protocols than `https`, `http`, `ssh`, `git` and `file`. It never asks for a password, not on the terminal and not in a window: which server would get the answer is up to the stranger. Private repositories need a key that the agent of SSH knows, or a credential helper of `git`. `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` don't count here. With a command for SSH of your own, such as in `core.sshCommand`, this needs OpenSSH 8.4 or newer: older ones, and other programs, may still ask on the terminal.
+It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules. It never asks for a password, not on the terminal and not in a window: which server would get the answer is up to the stranger. Private repositories need a key that the agent of SSH knows, or a credential helper of `git`. `GIT_ASKPASS`, `SSH_ASKPASS` and `core.askPass` don't count here. With a command for SSH of your own, such as in `core.sshCommand`, this needs OpenSSH 8.4 or newer: older ones, and other programs, may still ask on the terminal.
 
 The project that is built can be a stranger's, too: its `.git/config` could name programs. So `git` runs outside of it, and settings there don't count. The same holds for settings with `includeIf "gitdir:…"`.
 
@@ -61,7 +61,15 @@ The project that is built can be a stranger's, too: its `.git/config` could name
 Beyond a limit, `git` is stopped together with all that it has started. If `mosaic` itself is killed, `git` goes on until the server has sent everything.
 
 A version is refused if one of its paths can't exist on every system: names such as `con` or `a:b`, a dot or a space at the end, two that are the same on some of them, such as `a.mos` and `A.mos`, or `é` written in two ways. Links, submodules and everything whose name starts with a dot are left out, and don't count for the hash.
-A package from the network can't have a dependency with a `file://` address, and the paths for native libraries in its `mosaic.toml` can't lead out of the repository, also not to a folder of the system such as `/usr/local/lib`. The name of a computer in an address has only letters, digits and a few signs, because it can end up in the settings of `ssh`.
+An address begins with `https://` or `ssh://`, looks like `git@github.com:ana/charts`, or begins with `file:///` for a folder on the same computer. This holds for the project that is built as well as for packages of others, and `add` says what to write in the place of another one. With `http://` and `git://`, anybody on the way could give other files the first time, when no lock has a hash yet. `file://server/x` is a folder of another computer on Windows, and looking there can sign in to it.
+
+`git` follows a server to another `https://` address, but not to `http://`. For a server in the own network that speaks nothing else, everybody who needs it can write this into the settings of `git`. It is their decision then, and not the one of the package:
+
+```sh
+git config --global url."http://git.local/".insteadOf https://git.local/
+```
+
+A package from the network can't have a dependency with a `file:///` address, and the paths for native libraries in its `mosaic.toml` can't lead out of the repository, also not to a folder of the system such as `/usr/local/lib`. The name of a computer in an address has only letters, digits and a few signs, because it can end up in the settings of `ssh`.
 
 An address with a password in it isn't added, because `mosaic.toml` and `mosaic.lock` are for everybody. The same holds for a long name with digits, as in `https://ghp_…@github.com/ana/charts`, because that is how tokens look. One that is there already works, with a warning, and messages show it without the password.
 

@@ -384,8 +384,20 @@ fn git() -> Command {
         .env("SSH_ASKPASS_REQUIRE", "force")
         // More than the largest file needs. Without it, a commit with a long message takes as much as it wants.
         .env("GIT_ALLOC_LIMIT", "300m")
-        .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file")
         .env("LC_ALL", "C");
+    // It would count more than the settings.
+    command.env_remove("GIT_ALLOW_PROTOCOL");
+    // No address has `http`, but a setting of the user can lead from one to a server that speaks nothing else. What a server
+    // says can't: with `user`, `git` doesn't follow it from `https` to `http`.
+    for rule in [
+        "allow=never",
+        "https.allow=always",
+        "ssh.allow=always",
+        "file.allow=always",
+        "http.allow=user",
+    ] {
+        command.args(["-c", &format!("protocol.{rule}")]);
+    }
     // Without these, a server that says nothing more is waited for until somebody stops it.
     for (name, value) in [
         ("GIT_HTTP_LOW_SPEED_LIMIT", "100"),
