@@ -954,9 +954,15 @@ public final class Tests extends Instrumentation {
         shell("am start -W -n " + ACTIVITY + " -a android.intent.action.VIEW -d mosaic:tell/" + line);
     }
 
-    private void openShade(String name) {
-        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS);
-        SystemClock.sleep(1500);
+    /** Pulls the list down until this is on the screen, or once. */
+    private void openShade(String name, String text) {
+        for (int i = 0; i < 5; i++) {
+            ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS);
+            SystemClock.sleep(1500);
+            if (text == null || anywhere(text) != null) {
+                break;
+            }
+        }
         picture(name);
     }
 
@@ -972,7 +978,7 @@ public final class Tests extends Instrumentation {
             tapOn("Allow");
         }
         waitFor("notice Notification(RequestId(1), Shown)");
-        openShade("shade");
+        openShade("shade", "Hello");
         check(anywhere("<b>bold</b>") != null, "the text is as it was given");
         check(anywhere("Early") == null, "one that was withdrawn is there");
         tapOn("Hello");
@@ -983,7 +989,7 @@ public final class Tests extends Instrumentation {
         waitFor("notice Notification(RequestId(" + number + "), Shown)");
         tell("renotify+" + number + "+Others%7Ctext%7CLeft%7CRight");
         waitFor("notice Notification(RequestId(" + number + "), Shown)");
-        openShade("buttons");
+        openShade("buttons", "Right");
         check(anywhere("Buttons") == null, "the one that was replaced is there");
         tapOn("Right");
         waitFor("notice Notification(RequestId(" + number + "), Action(1))");
@@ -991,7 +997,7 @@ public final class Tests extends Instrumentation {
         // The same number, again.
         tell("renotify+" + number + "+Third%7Ctext");
         waitFor("notice Notification(RequestId(" + number + "), Shown)");
-        openShade("third");
+        openShade("third", "Third");
         check(anywhere("Others") == null, "the one with the button is there");
         Rect place = place(anywhere("Third"));
         int y = place.centerY();
@@ -1006,7 +1012,7 @@ public final class Tests extends Instrumentation {
         tell("renotify+" + number + "+Gone%7Ctext");
         waitFor("notice Notification(RequestId(" + number + "), Shown)");
         tell("withdraw+" + number);
-        openShade("withdrawn");
+        openShade("withdrawn", null);
         check(anywhere("Gone") == null, "the one that was withdrawn is there");
         check(find(500, "notice Notification") == null, "nothing more comes for it");
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);

@@ -317,7 +317,7 @@ impl Shell {
         platform::show_notification(&mut *self.backend, request, notification);
     }
 
-    /// Takes a notification away. Nothing more comes for its number.
+    /// Takes a notification away. Nothing more comes for its number, except what had happened already.
     pub fn withdraw_notification(&mut self, request: RequestId) {
         platform::withdraw_notification(&mut *self.backend, request);
     }

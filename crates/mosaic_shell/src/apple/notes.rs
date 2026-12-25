@@ -70,6 +70,23 @@ struct Notes {
     open: Vec<Open>,
 }
 
+impl Notes {
+    /// What the system knows it by.
+    fn name(&self, request: RequestId, content: u32) -> String {
+        format!("{}-{}-{content}", self.run, request.0)
+    }
+
+    fn take_away(&mut self, request: RequestId) {
+        let Some(i) = self.open.iter().position(|o| o.request == request) else {
+            return;
+        };
+        let old = self.open.swap_remove(i);
+        if let Some(center) = &self.center {
+            center.withdraw(&self.name(request, old.content));
+        }
+    }
+}
+
 thread_local! {
     static NOTES: RefCell<Option<Notes>> = const { RefCell::new(None) };
 }
@@ -96,29 +113,23 @@ pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: No
     with(|notes| {
         notes.contents += 1;
         let content = notes.contents;
-        notes.open.retain(|o| o.request != request);
+        // The system shows another content under an old name only in its list, so each has a name of its own.
+        notes.take_away(request);
         notes.open.push(Open {
             request,
             content,
             shown: false,
         });
+        let name = notes.name(request, content);
         match &mut notes.center {
-            Some(center) => center.show(&format!("{}-{}", notes.run, request.0), content, &new),
+            Some(center) => center.show(&name, content, &new),
             None => show_as_script(&new, content),
         }
     });
 }
 
 pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
-    with(|notes| {
-        let count = notes.open.len();
-        notes.open.retain(|o| o.request != request);
-        if notes.open.len() < count
-            && let Some(center) = &notes.center
-        {
-            center.withdraw(&format!("{}-{}", notes.run, request.0));
-        }
-    });
+    with(|notes| notes.take_away(request));
 }
 
 /// Waits a moment for the last ones: the system may not have them yet.
@@ -160,11 +171,9 @@ fn answered(content: u32, shown: bool) {
 fn used(name: &str, action: &str) {
     let request = with(|notes| {
         // Others are from another run, whose program had another idea of their numbers.
-        let number = name.strip_prefix(&notes.run)?.strip_prefix('-')?;
-        let request = RequestId(number.parse().ok()?);
-        let i = notes.open.iter().position(|o| o.request == request)?;
-        notes.open.swap_remove(i);
-        Some(request)
+        let is_it = |o: &Open| notes.name(o.request, o.content) == name;
+        let i = notes.open.iter().position(is_it)?;
+        Some(notes.open.swap_remove(i).request)
     });
     if let Some(Some(request)) = request {
         let event = match action {
