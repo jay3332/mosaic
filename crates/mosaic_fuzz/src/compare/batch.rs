@@ -28,11 +28,24 @@ impl From<String> for Unbuilt {
 
 /// Something that makes one program out of functions, and runs them one after the other.
 pub(super) trait Batch {
+    /// Whether it can run such a program.
+    fn takes(&self, job: &Job) -> bool {
+        job.main.is_some()
+    }
+
+    /// The function in this file that does everything.
+    fn main(&self, program: &Program, file: FileId, job: &Job) -> Option<FuncId> {
+        let name = job.main.as_deref()?;
+        let mut funcs = program.funcs.iter_enumerated();
+        let found = funcs.find(|(_, f)| f.span.file == file && f.name.as_str() == name);
+        found.map(|(id, _)| id)
+    }
+
     /// Makes a program that can call each of these functions, which have no parameters.
     fn build(&mut self, program: &Rc<Program>, mains: &[FuncId]) -> Result<(), Unbuilt>;
 
-    /// Runs them from this one on. It says `=== 3` before the function with that number.
-    fn start(&mut self, from: usize) -> Result<Ran, String>;
+    /// Runs them from this one on, of so many. It says `=== 3` before the function with that number.
+    fn start(&mut self, from: usize, count: usize) -> Result<Ran, String>;
 
     /// Reads what one function did, up to the next. Nothing if it didn't come to an end.
     fn read<'t>(&self, text: &'t [u8]) -> (Option<Outcome>, &'t [u8]) {
@@ -65,13 +78,13 @@ pub(super) fn alone<B: super::Backend>(
         Err(finding) => return broken(format!("{}\n{}", finding.kind, finding.detail)),
     };
     let outcome = batch.run_checked(&[(job, &accepted)]).remove(0);
-    outcome.unwrap_or_else(|| broken("it has an interface"))
+    outcome.unwrap_or_else(|| broken("it can't run such a program"))
 }
 
-/// Which program it is, its function that does everything, and its IR.
-type Call<'a> = (usize, &'a str, &'a Accepted);
+/// Which program it is, what to do, and its IR.
+type Call<'a> = (usize, &'a Job, &'a Accepted);
 
-/// Runs programs, optimized or as they are. Those with an interface have no outcome.
+/// Runs programs, optimized or as they are. Those that it can't run have no outcome.
 pub(super) fn run(
     batch: &mut impl Batch,
     level: Option<Level>,
@@ -80,8 +93,10 @@ pub(super) fn run(
     let mut out: Vec<Option<Outcome>> = vec![None; calls.len()];
     let mut groups: Vec<(&Accepted, Vec<Call<'_>>)> = Vec::new();
     for (i, (job, accepted)) in calls.iter().enumerate() {
-        let Some(main) = &job.main else { continue };
-        let call = (i, main.as_str(), *accepted);
+        if !batch.takes(job) {
+            continue;
+        }
+        let call = (i, *job, *accepted);
         let known = groups
             .iter_mut()
             .find(|(first, _)| Rc::ptr_eq(&first.levels, &accepted.levels));
@@ -105,11 +120,9 @@ pub(super) fn run(
             }
         };
         let mut mains = Vec::new();
-        for (i, name, accepted) in group {
-            let mut funcs = program.funcs.iter_enumerated();
-            let main = funcs.find(|(_, f)| f.span.file == accepted.file && f.name.as_str() == name);
-            match main {
-                Some((main, _)) => mains.push((i, main)),
+        for (i, job, accepted) in group {
+            match batch.main(&program, accepted.file, job) {
+                Some(main) => mains.push((i, main)),
                 None => out[i] = Some(broken("the function that does everything is gone")),
             }
         }
@@ -182,7 +195,7 @@ fn go(
     let mut next = 0;
     while next < mains.len() {
         let start = next;
-        let ran = match batch.start(start) {
+        let ran = match batch.start(start, mains.len()) {
             Ok(ran) => ran,
             Err(why) => {
                 for (i, _) in &mains[start..] {

@@ -230,16 +230,22 @@ impl Tested {
     }
 
     fn failure_text(&self, result: &TestResult, style: Style) -> String {
-        let (Outcome::Failed(failure), Some(problem)) = (&result.outcome, self.problem(result))
+        let (Outcome::Failed(failure), Some(mut problem)) = (&result.outcome, self.problem(result))
         else {
             return String::new();
         };
+        // What is on the screen stands in lines of its own, below the place.
+        let below = problem.message.find('\n');
+        let below = below.map(|at| problem.message.split_off(at));
         let mut out = format!(
             "{} {}\n",
             style.error("failed:"),
             style.bold(&printable(&result.name))
         );
         out += &report::text(&self.sources, &problem, style);
+        if let Some(below) = below {
+            lines(&mut out, &below[1..]);
+        }
         if let Some([left, right]) = failure.trap.sides() {
             let (left, right) = apart(left, right);
             let _ = writeln!(out, "  left:  {}", printable(&left));

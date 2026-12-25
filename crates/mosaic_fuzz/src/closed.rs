@@ -106,7 +106,10 @@ impl<'p> Closed<'p> {
         let looks: Vec<Look> = (program.funcs.iter())
             .map(|func| {
                 let mut look = Look {
-                    is_tied: func.mode == Mode::Async || func.needs.is_some(),
+                    // Only what is around a function of a component knows its name.
+                    is_tied: func.mode == Mode::Async
+                        || func.needs.is_some()
+                        || matches!(func.owner, Owner::Part(_)),
                     ..Look::default()
                 };
                 for value in func.params.iter().filter_map(|p| p.default.as_ref()) {

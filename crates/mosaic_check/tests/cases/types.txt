@@ -519,7 +519,7 @@ func g(b: Block) -> bool = b is .heading("a")
 >> call.arguments 7:75 `)`: `line` also needs `a: int`
 >>   3:13 `a`: declared here
 >> type.unknown_implied 7:79 `plain`: `Block` has nothing named `.plain`
->>   note: it has `.both`, `.heading`, `.line` and `.word`
+>>   note: it has `.line`, `.heading`, `.both` and `.word`
 >> name.not_a_value 7:86 `.word`: the case `word` of `Block` has a payload, so it needs one here
 >>   4:13 `text`: declared here
 >>   note: it takes `text: string`

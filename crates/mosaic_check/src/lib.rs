@@ -30,6 +30,7 @@ mod imports;
 mod index;
 mod kept;
 mod kernels;
+mod lacking;
 mod lang;
 mod language;
 #[cfg(test)]

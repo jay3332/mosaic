@@ -2,6 +2,7 @@
 import { stop } from './stop.js';
 import { emptyInside, finish, idle, inside, standIn, untilIdle } from './outside.js';
 import { randomFrom } from './service.js';
+import { focusing } from './focus.js';
 import { resume, wait } from './task.js';
 import { child, kill, top, turn } from './tree.js';
 
@@ -25,8 +26,10 @@ export const runTest = async (test, given) => {
       await new Promise(done => setTimeout(done));
     }
   }
-  // What the last lines of the test have changed is followed before everything goes.
-  turn(idle), turn(kill, o);
+  // What the last lines of the test have changed is followed before everything goes, and no view hears of that.
+  turn(idle);
+  focusing._nodes = [];
+  turn(kill, o);
   top._in.splice(top._in.indexOf(o), 1);
   // Its services end in one turn, the last first. The next test makes new ones.
   turn(() => { while (top._services) kill(top._in.splice(--top._services, 1)[0]) });   //?SCOPE
