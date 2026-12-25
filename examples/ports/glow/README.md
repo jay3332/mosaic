@@ -112,9 +112,9 @@ Counted the same way on both sides: no blank lines and no comments. So the progr
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-122 tests ran, and all of them passed. The original has 37. Four of them fit and are translated with their names: "glow flags", "URL parser", "new model loads document body" and "views fill screen". The others are about pictures, enlarged letters, and what is written to the terminal for them. New are those for Markdown, tables, code, filters, pages, keys, settings and `.gitignore`.
+137 tests run, and all of them pass. The original has 37. Four of them fit and are translated with their names: "glow flags", "URL parser", "new model loads document body" and "views fill screen". The others are about pictures, enlarged letters, and what is written to the terminal for them. New are those for Markdown, tables, code, filters, pages, keys, settings and `.gitignore`.
 
-15 tests **have not run**: those in `view_tests.mos`, which use the whole program with a disk and a web in memory. Mosaic can't run tests that render or wait yet. Their types were checked as far as the tool for it can: it doesn't know the state of a fake service. What they say was tried by hand in the painter, with the same fakes or similar ones. Only that `q` closes the window can't be seen there.
+15 of them, in `view_tests.mos`, use the whole program with a disk and a web in memory: finding, filtering, opening and editing documents, links, the help, copying, a file that changes or can't be read or written, what the line for `o` takes, an empty folder, and `q`, which closes the window.
 
 The Markdown was compared in two ways, with scripts that aren't here:
 

@@ -93,7 +93,6 @@ The rule was: what the original does on purpose is done here too, also where it 
 
 **What to know when using it**
 
-- The field on the first page should have the keyboard at once. It says `autofocus: true`, but the engine doesn't do that for a `TextField` yet. Until then: Tab, or a click.
 - Keys with Alt or Command do nothing, so on a Mac Command-C isn't `c`.
 - With a finger one can choose, close and open lines, but not scroll. A keyboard or a wheel is needed.
 - In a dark terminal the colors are the light ones, because Mosaic takes the same theme for all terminals.
@@ -104,9 +103,9 @@ The rule was: what the original does on purpose is done here too, also where it 
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-111 tests ran, and all of them passed. The original has 69. Of these, 61 are translated, two of them in one test, and the names are the same where that was possible. The other 8 are about YAML and S-expressions. New are those for the patterns, for keys, messages and whole windows as text (`session_tests.mos`), one that makes lines for 59 widths and looks that none is too long, one that does 20,000 random moves and looks after each that the focus is in the window, and one that presses random keys, searches and changes the size, and looks that all lines fit.
+120 tests run, and all of them pass. The original has 69. Of these, 61 are translated, two of them in one test, and the names are the same where that was possible. The other 8 are about YAML and S-expressions. New are those for the patterns, for keys, messages and whole windows as text (`session_tests.mos`), one that makes lines for 59 widths and looks that none is too long, one that does 20,000 random moves and looks after each that the focus is in the window, and one that presses random keys, searches and changes the size, and looks that all lines fit.
 
-9 tests **have not run**: those that render (`view_tests.mos`), because Mosaic can't run such tests yet. `mosaic check` doesn't check the types in tests either. Written as functions, they have no errors except where they ask a fake service for its state, which the tool for it can't do.
+9 of them, in `view_tests.mos`, use the screens with a fake disk, clipboard and window: opening a file, or saying why it can't be shown, moving with keys, clicks and the wheel, searching, copying, a value alone, writing a file, and the help.
 
 The program was painted and used with a small program around Mosaic's own engine, at 1280, 900 and 390 px, light and dark, and as a terminal shows it, down to 25 cells: the first page, a file that is missing or broken, both modes, searching, a command, copying, the page for a value, the help, writing a file, the wheel, clicks and a window that gets smaller. That found what no test had seen: a long value that pushed the line below it out of the window and didn't scroll, a help that didn't scroll with the keys, a click below the lines after which no key did anything, and marks beside the letters that were found. It hasn't run in a real terminal.
 
