@@ -227,18 +227,16 @@ export func summary(text: string) -> string {
 }
 
 func shortened(text: string, to: int) -> string {
-  let words = text.words()
-  var count = -1
-  var taken = 0
-  for word in words {
-    if count + 1 + word.count > to { break }
-    count += 1 + word.count
-    taken += 1
-  }
-  // Chinese and Japanese have no spaces between words.
-  if taken == 0 { return (words.first ?? "").slice(0, to) }
-  return words.take(taken).join(" ")
+  let chars = text.words().join(" ").chars()
+  if chars.count <= to { return string.from_chars(chars) }
+  var end = to
+  while end > 0 && chars[end] != ' ' && !can_end_line(chars[end - 1]) { end -= 1 }
+  return string.from_chars(chars.slice(0, if end == 0 { to } else { end })).trim()
 }
+
+/// Whether a letter can be the last one of a line without a space behind it, as in Chinese and Japanese, but not in Korean.
+func can_end_line(letter: char) -> bool =
+  letter.code >= 0x2e80 && letter.code < 0xac00 || letter.code >= 0x20000 && letter.code < 0x40000
 
 /// The same text, with other addresses of links and pictures. All else stays as it is, so this is for Markdown that somebody else reads.
 ///
@@ -471,7 +469,10 @@ test "a summary has whole words" {
   expect summary("# Rice") == ""
   let long = summary("word, ".repeated(100))
   expect long.count <= 160 && long.count > 150 && long.ends_with("word,")
+  expect summary("a".repeated(200)).count == 160
   expect summary("米".repeated(200)).count == 160
+  expect summary("使用 Mosaic " + "米".repeated(200)).count == 160
+  expect summary("쌀밥 ".repeated(100)).ends_with("쌀밥")
 }
 
 test "only addresses change" {
