@@ -144,7 +144,7 @@ impl Checker<'_> {
     }
 
     /// The number of a case by its name.
-    fn case_number(&self, ty: TyId, name: &str) -> Option<u32> {
+    pub(super) fn case_number(&self, ty: TyId, name: &str) -> Option<u32> {
         let Ty::Enum(id, _) = self.kind(ty) else {
             return None;
         };

@@ -120,7 +120,7 @@ So if `e` waits (#sec("async-tasks")), `t += e` writes what $t$ was before the w
 #error-rule("async.old_value", severity: "warning")[The value that is assigned to a state is made from what that state was before an `await` in the same assignment, as in `t += await f()` and `t = t + await f()`.]
 
 *Behind `?.`.* `page?.count = 3` changes what is in the optional `page`, and the optional then has the changed value. If there is no value, nothing happens. So step 1 goes along $pi$ and looks at the optional in front of each `?.`: at the first `none`, the assignment ends, and neither the indexes behind it nor `e` are evaluated.
-Evaluating `e` can take away what was there, or wait while other code does. Therefore step 5 looks at the optionals again, and at a `none` the assignment ends there, without a change.
+An index can change what stands in front of a `?.`, and evaluating `e` can take it away, or wait while other code does. Therefore steps 2 and 5 look at the optionals again, and at a `none` the assignment ends there, without a change.
 
 In `m[k]?.n = e`, the optional is the entry of a map. The entry is replaced if there is one, and none is added.
 
@@ -308,7 +308,7 @@ Code is _pure_ if it has no effects. Its value then depends only on the names in
 
 A service that is used without any declaration is the error #code-ref("context.not_consumed").
 
-*Where code must be pure:* in view blocks and arguments of views, except for the bodies of handlers; in computed values, defaults, constants, themes and templates; in the conditions of `when`, `watch` and refinement types; in specs and kernels; in functions that are pure by the list above.
+*Where code must be pure:* in view blocks and arguments of views, except for the bodies of handlers; in computed values, defaults, constants, themes and templates; in the conditions of `when`, `watch` and refinement types; in the condition and the body of a quantifier; in specs and kernels; in functions that are pure by the list above.
 
 *The first value of a state* must be pure too, except that the effects 4 and 5 are allowed in it, also through functions. This is safe because it is evaluated exactly once. So `state items = load(storage.get("items"))` is right, and starting a task there is an error.
 
