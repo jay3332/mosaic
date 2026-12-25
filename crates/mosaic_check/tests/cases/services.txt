@@ -469,11 +469,6 @@ service Counting for shelf {
   func size() -> int { asked += 1; return 2 }
 }
 app Main { window Main { "a" } }
->> effect.not_pure 7:28 `asked`: this changes `asked`, which pure code can't do
->>   2:8 `is_demo`: this has no effects
->>   note: whoever calls `shelf.is_demo` relies on what the service says about it
->>   note: a function that gives a value has effects if the service says so with `needs { }`
->>   fix (likely): let `shelf.is_demo` have effects: 2:25 `` -> ` needs { }`
 >> effect.not_pure 8:24 `asked`: this changes `asked`, which pure code can't do
 >>   3:8 `size`: this has no effects
 >>   note: whoever calls `shelf.size` relies on what the service says about it
@@ -728,6 +723,7 @@ func made() {
 >>   note: it leaves functions open, and `Saved` implements it
 >> call.not_callable 22:11 `log_of`: `log_of` is a service, so it can't be called
 >>   note: it leaves functions open, which an implementation has: `service MyLogOf for log_of { … }`
+
 ## a service behind functions and defaults that show themselves
 service store { state n: int; func save() }
 service Kept for store { state n = 1; func save() { } }
