@@ -400,6 +400,29 @@ impl List<'_> {
         }
     }
 
+    /// Whether a module that can be seen from here has templates only for the component that is called.
+    pub fn has_templates(&self) -> bool {
+        let (project, own) = (&self.probe.project, self.question.file());
+        let Some(call) = &self.here.call else {
+            return false;
+        };
+        let name = project.sources().slice(call.name);
+        let name = name.rsplit('.').next().unwrap_or(name);
+        let mut files = project.files();
+        files.any(|file| {
+            let is_near = file == own || project.is_std(file);
+            let mut items = project.parsed(file).module.items.iter();
+            is_near
+                && items.any(|item| match &item.kind {
+                    ItemKind::Template(template) => {
+                        (file == own || item.exported)
+                            && project.sources().slice(template.target.span) == name
+                    }
+                    _ => false,
+                })
+        })
+    }
+
     /// Templates for a component.
     pub fn templates(&mut self, of: Option<Symbol>) {
         let project = self.probe.project.clone();

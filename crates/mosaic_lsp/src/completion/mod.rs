@@ -273,6 +273,8 @@ impl List<'_> {
                 // Behind variables of the function that fit, before those of the component.
                 (true, _) => -21,
                 (_, true) => i as i32,
+                // Looks are chosen more often than what they set, so they come before what can be left out.
+                _ if word.text == "use" && self.has_templates() => -21,
                 // After the arguments of the component itself, before those that every view has.
                 _ if is_of_view => 3,
                 // After variables, but before all that the module has, or the library.
