@@ -36,7 +36,7 @@ pub fn place(mappings: &[Mapping], line: u32, column: u32) -> Option<Span> {
 }
 
 const DRIVER: &str = r"
-const { readFileSync, writeFileSync } = await import('node:fs');
+const { readFileSync, writeFileSync, appendFileSync } = await import('node:fs');
 Error.stackTraceLimit = 60;
 const jobs = JSON.parse(readFileSync('jobs.json', 'utf8')), results = {};
 let printed;
@@ -46,6 +46,8 @@ for (const file of jobs) {
   results[file] = [];
   for (const run of runs) {
     printed = [];
+    writeFileSync('at.txt', file + ' ' + results[file].length);
+    const begin = Date.now();
     let end;
     try {
       let value = run();
@@ -56,6 +58,7 @@ for (const file of jobs) {
       end = { stop: e instanceof RangeError && !/^[a-z]+\./.test(e.message) ? 'program.too_deep: ' + e.message : String(e.message), stack, whole: String(e.stack) };
     }
     reset();
+    if (Date.now() - begin > 500) appendFileSync('slow.txt', file + ' ' + results[file].length + ' ' + (Date.now() - begin) + '\n');
     results[file].push({ ...end, printed });
   }
 }

@@ -34,11 +34,11 @@ const main_name = (first, last) => {
   return first;
 };
 
+const last = self => self[sub(self.length, 1)];
 const ok_or = (self, error) => {
   if (self !== undefined) return { _tag: 0, _0: self };
   else return { _tag: 1, _0: error };
 };
-const last = self => self[sub(self.length, 1)];
 const ok_or2 = (self, error) => {
   if (self !== undefined) return { _tag: 0, _0: self };
   else return { _tag: 1, _0: error };

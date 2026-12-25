@@ -233,6 +233,8 @@ fn compare(name: &str, original: &Program) {
                 }
             };
             let file = format!("m{i}");
+            let names: Vec<_> = there.iter().map(|w| w.1.replace('\n', " ").chars().take(400).collect::<String>()).collect();
+            std::fs::write(folder.join(format!("{file}.txt")), names.join("\n")).unwrap();
             let found = run(&folder, &[(file.clone(), text)]);
             for ((_, shown, _, wanted, prints), found) in there.iter().zip(&found[&file]) {
                 let is_same = found.printed == *prints
