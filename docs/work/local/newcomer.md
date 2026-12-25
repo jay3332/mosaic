@@ -44,9 +44,10 @@ What the fifth to eighth met, tried again with the command of 8d041192:
 11. `ErrorNote(on retry => x.reload())`, as in the skill, goes away while it loads, and the focus with it.
 
 ## How it was tested
-On the ninth machine, in folders without the repository.
+On the ninth machine, in folders without the repository. The tests for what is corrected here pass in run 51755654553, whose other failures are those of the shared branch.
 
 ## For others
 - For `messages-4`, each tried with `mosaic check`: `func late(a: Instant, b: Instant) -> bool = a >= b` should name `a.since(b) >= 0s`; `[none] + Status.cases` for a `List<Status?>` should say that a list has no `+`; `k.key` on a `Key` should name `is`, and `Date(2026, 1, 1).plus(days: 3)` should name `plus_days(3)`.
+- For `messages-4`: the case "a link with href" in `habits.txt` has a `Link(to: "/x")` without words. After its certain fix the words are missed, so `certain_fixes_do_no_harm_together` fails.
 - For whoever has the skills: 6, 10 and 11, and that a `Page` alone doesn't scroll, at the top.
 - For `mosaic_scene`: 7. `first_that_can_focus` could take the stop of the group, as Tab does.

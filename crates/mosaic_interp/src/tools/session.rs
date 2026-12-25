@@ -706,7 +706,7 @@ fn surround(runtime: &mut Runtime, program: &Program, setup: &Setup) -> Result<(
                 "`{implementation}` can't take the place of `{service}` here, because nothing gives it a value for `{}`, a `{}`. Give the \
                  property a default, or write a service without it for this",
                 cell.name,
-                mosaic_ir::print::ty(&program, cell.ty)
+                mosaic_ir::print::ty(program, cell.ty)
             )));
         }
         runtime.stand_in(id, comp);
