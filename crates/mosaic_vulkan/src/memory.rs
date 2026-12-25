@@ -382,7 +382,7 @@ mod tests {
             vk::MEMORY_PROPERTY_HOST_VISIBLE_BIT | vk::MEMORY_PROPERTY_HOST_COHERENT_BIT;
         const CACHED: u32 = REACHED | vk::MEMORY_PROPERTY_HOST_CACHED_BIT;
         // Each kind with its heap, and which one is right for `Card`, `Both`, `ToCard` and `FromCard`.
-        let cards: [(&[(u32, u32)], [u32; 4]); 4] = [
+        let cards: [(&[_], [u32; 4]); 4] = [
             // The processor reaches all memory of the card.
             (
                 &[

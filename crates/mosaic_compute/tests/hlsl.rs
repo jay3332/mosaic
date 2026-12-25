@@ -108,7 +108,7 @@ fn compare(compiler: &Compiler, ways: &mut [Way], program: &Program, cases: &[Ca
         };
         println!("with {:?}", way.compute.card_name());
         for (case, module, order) in &made {
-            if way.ends_loops && case.name == "too_many_rounds" {
+            if !way.can_run(case) {
                 continue;
             }
             block_on(async {

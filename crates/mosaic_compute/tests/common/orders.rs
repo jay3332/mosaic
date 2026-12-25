@@ -207,6 +207,11 @@ impl Way {
         }
     }
 
+    /// Whether it can run a function: not one with so many rounds if it [ends loops](Self::ends_loops).
+    pub fn can_run(&self, case: &Case) -> bool {
+        !(self.ends_loops && case.name.starts_with("too_many"))
+    }
+
     pub fn judge(&self) -> Judge {
         Judge {
             near: self.near,

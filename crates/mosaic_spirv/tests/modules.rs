@@ -192,9 +192,13 @@ fn what_modules_ask_for() {
         abilities(&kernel("export func f(x: float) -> int = x.round()")),
         (true, true)
     );
-    for other in ["x / 3", "x.sqrt()", "x.sin()", "x.tan()"] {
+    for other in ["x / 3", "x.sqrt()", "x.sin()"] {
         assert_eq!(float(other), (true, false), "{other}");
     }
+    assert_eq!(
+        abilities(&kernel("export func f(x: float) -> float = x.tan()")),
+        (true, false)
+    );
 }
 
 #[test]

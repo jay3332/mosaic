@@ -5,16 +5,15 @@
 mod common;
 
 use common::orders::{cards, compare};
+use common::shader::cases;
 use common::shader::random::{random_cases, seeds};
-use common::shader::{Case, cases};
 
 #[test]
 fn functions_do_the_same_as_in_the_interpreter() {
     let (program, cases) = cases();
     for mut way in cards() {
         let mut judge = way.judge();
-        let works = |case: &&Case| !way.ends_loops || case.name != "too_many_rounds";
-        let cases = cases.iter().filter(works);
+        let cases: Vec<_> = cases.iter().filter(|case| way.can_run(case)).collect();
         compare(&mut way.compute, &mut judge, &program, cases);
         let (runs, stops) = (judge.runs, judge.stops);
         let is_all = ["MOSAIC_ONLY", "MOSAIC_SOURCE"]
