@@ -851,3 +851,17 @@ component Card {
 component Page { Card(title: "a") { Text("b") } }
 >> component.no_children 6:35 `{`: `Card` has no property `children`, so nothing can stand in it
 >>   note: its views are given by name: `Card(body: Text("…"))`; only a property `children: View` gets what stands in braces
+
+## several views with something between them
+component A {
+  "a"
+  state n = 0
+  watch n { print("n") }
+  "$n"
+}
+component B {
+  "a"
+  // the second one
+  let n = 1
+  "$n"
+}

@@ -1,7 +1,9 @@
 //! Builds programs for a hidden window, and does there what a script says.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
+use std::time::Duration;
 
 use mosaic_c::whole::{Front, Library, Whole};
 use mosaic_c::{Options, Target};
@@ -125,21 +127,30 @@ impl Made {
         command
     }
 
+    /// Runs it to its end.
+    fn output(command: &mut Command) -> Result<Output, String> {
+        for _ in 0..200 {
+            match command.output() {
+                // Another thread that started a program at the wrong moment still has the file open for writing.
+                Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                done => return done.map_err(|e| e.to_string()),
+            }
+        }
+        Err("its file is still open for writing after four seconds".into())
+    }
+
     /// The names of its `test` blocks.
     pub fn tests(&self) -> Result<Vec<String>, String> {
-        let done = self
-            .command()
-            .arg("--list")
-            .output()
-            .map_err(|e| e.to_string())?;
+        let done = Self::output(self.command().arg("--list"))?;
         let names = String::from_utf8_lossy(&done.stdout);
         Ok(names.lines().map(str::to_owned).collect())
     }
 
     /// Runs one of them.
     pub fn run_test(&self, test: usize) -> Result<Ended, String> {
-        let done = self.command().args(["--run", &test.to_string()]).output();
-        let done = done.map_err(|e| e.to_string())?;
+        let done = Self::output(self.command().args(["--run", &test.to_string()]))?;
         let errors = String::from_utf8_lossy(&done.stderr).into_owned();
         let stop = errors.strip_prefix("stopped: ");
         let is_only_stop =
@@ -174,11 +185,11 @@ impl Made {
         }
         let path = self.folder.join("script.txt");
         std::fs::write(&path, script).map_err(|e| e.to_string())?;
-        let done = (self.command())
-            .env("MOSAIC_SCRIPT", &path)
-            .env("MOSAIC_SIZE", "800x600@1")
-            .output()
-            .map_err(|e| e.to_string())?;
+        let done = Self::output(
+            (self.command())
+                .env("MOSAIC_SCRIPT", &path)
+                .env("MOSAIC_SIZE", "800x600@1"),
+        )?;
         let text = String::from_utf8_lossy(&done.stdout);
         let errors = String::from_utf8_lossy(&done.stderr).into_owned();
         _ = std::fs::write(self.folder.join("out.txt"), text.as_bytes());

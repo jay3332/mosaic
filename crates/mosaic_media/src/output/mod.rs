@@ -13,6 +13,8 @@ mod windows;
 
 pub use memory::Memory;
 
+use std::time::Instant;
+
 use crate::play::Frame;
 
 /// Writes what is to be heard next. It is called from the thread that sounds, and never waits. `false` if nothing was written,
@@ -52,6 +54,14 @@ pub enum Output {
 }
 
 impl Output {
+    /// The time by which sounds begin.
+    pub(crate) fn now(&self) -> Instant {
+        match self {
+            Self::System => Instant::now(),
+            Self::Memory(memory) => memory.now(),
+        }
+    }
+
     /// Opens it. Without any device, the time still passes and nothing is heard.
     pub(crate) fn open(&self, name: &str, fill: impl Fn() -> Fill) -> (Box<dyn Device>, IsReal) {
         match self {

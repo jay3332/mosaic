@@ -9,6 +9,7 @@ mod calls;
 mod cells;
 mod choice;
 mod codes;
+mod exports;
 mod facts;
 mod frame;
 mod gesture;
@@ -46,6 +47,7 @@ use crate::names::{self, Names};
 use crate::types::layout::Repr;
 
 pub use app::Roots;
+pub(crate) use exports::Border;
 use frame::Written;
 use plan::{LinkTo, Plan};
 use site::Site;
@@ -98,7 +100,7 @@ impl<'c, 'p> Views<'c, 'p> {
             names.reserve(name);
         }
         let mut styles = Styles::new(program);
-        let facts = facts::facts(cx);
+        let facts = facts::facts(cx, roots.exports.as_ref());
         let mut comp_names: Vec<Option<String>> = vec![None; program.comps.len()];
         for (id, comp) in program.comps.iter_enumerated() {
             if reached.contains(&id) {

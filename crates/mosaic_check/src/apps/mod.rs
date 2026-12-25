@@ -7,6 +7,7 @@
 mod app;
 mod constants;
 mod explore;
+mod exports;
 mod reach;
 mod router;
 mod routes;
@@ -23,6 +24,7 @@ use crate::decl::ModuleId;
 use crate::hash::Map;
 use crate::index::DefinitionId;
 
+pub use exports::{Exports, exports};
 pub(crate) use router::ROUTER;
 pub use start::start;
 

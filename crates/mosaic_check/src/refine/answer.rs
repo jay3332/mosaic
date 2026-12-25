@@ -8,6 +8,7 @@ use mosaic_solver::{Best, Model, Outcome, Rational, Term as Sum};
 
 use super::constant::Number;
 use super::encode::Encoder;
+use super::example;
 use super::facts::Facts;
 use super::interval::Bounds;
 use super::question::Question;
@@ -259,6 +260,14 @@ impl Groups {
     }
 }
 
+/// Whether a term is a name, a call or a count, and not the result of an operation on others.
+pub(super) fn is_leaf(terms: &Terms, term: Term) -> bool {
+    matches!(
+        terms.node(term),
+        Node::Name(_) | Node::Unknown(..) | Node::Count(_)
+    )
+}
+
 /// The values in some terms that arithmetic can't look into.
 fn unknowns(terms: &Terms, roots: &[Term]) -> Vec<Term> {
     let mut seen = HashSet::new();
@@ -269,7 +278,7 @@ fn unknowns(terms: &Terms, roots: &[Term]) -> Vec<Term> {
             continue;
         }
         match terms.node(term) {
-            Node::Name(_) | Node::Unknown(..) | Node::Count(_) => found.push(term),
+            _ if is_leaf(terms, term) => found.push(term),
             Node::Arith(..) | Node::Neg(_) | Node::Abs(_) | Node::Compare(..)
                 if !terms.is_linear(term) =>
             {
@@ -305,8 +314,9 @@ fn explain(
         example: Vec::new(),
         repairs: Vec::new(),
     };
+    let asked = question.value.unwrap_or(value);
+    let mut known = Vec::new();
     {
-        let asked = question.value.unwrap_or(value);
         let kind = terms.kind(asked);
         let groups = Groups::new(terms, question);
         let mut encoder = groups.encoder(terms, question, groups.own, MESSAGE_STEPS);
@@ -326,8 +336,26 @@ fn explain(
                         misfit.example.push((*term, number));
                     }
                 }
+                // The solver looks into sums of whole numbers, but not into every operation.
+                let has_unknown_result = |term: &Term| !is_leaf(terms, *term);
+                if inside.iter().any(has_unknown_result) {
+                    encoder.solver.push();
+                    let parts: Vec<(Term, Sum)> = encoder
+                        .unknown_numbers()
+                        .iter()
+                        .filter(|(term, _)| inside.contains(term) && is_leaf(terms, *term))
+                        .map(|(term, var)| (*term, (*var).into()))
+                        .collect();
+                    for (term, number) in parts {
+                        known.push((term, known_range(&mut encoder, &number, terms.kind(term))));
+                    }
+                    encoder.solver.pop();
+                }
             }
         }
+    }
+    if !known.is_empty() {
+        example::confirm(terms, question, asked, &known, &mut misfit);
     }
     if question
         .value
