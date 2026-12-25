@@ -277,7 +277,14 @@ impl<'a> Body<'_, 'a> {
             // With one name there is nothing else that could be meant.
             [(only, _)] => {
                 let new = format!("route.{only}");
-                diagnostic.fix(FixStatus::Likely, format!("use `{new}`"), name.span, new)
+                let title = format!("use `{new}`");
+                let text = &self.c.project.sources.file(name.span.file).text;
+                // `$route.id` in a text would be `route`, and then `.id`.
+                let new = match text[..name.span.start as usize].ends_with('$') {
+                    true => format!("{{{new}}}"),
+                    false => new,
+                };
+                diagnostic.fix(FixStatus::Likely, title, name.span, new)
             }
             all => {
                 let all = all.iter().map(|(part, _)| format!("route.{part}"));

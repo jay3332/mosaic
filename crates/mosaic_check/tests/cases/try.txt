@@ -164,16 +164,16 @@ func d(t: string) -> Result<int, string> {
 >>   note: `?.` goes on if there is a value, and `?` alone passes an error on
 >>   fix (certain): write `(read(t)?)`: 2:48 `` -> `(`, 2:55 `?` -> `?)`
 >> type.not_optional 3:36 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`
->>   fix (likely): use the value, which is `none` after an error: 3:43 `` -> `.value`
+>>   fix (likely): use the value, which is `none` after an error: 3:36 `read(t)` -> `read(t).value`
 >> type.not_optional 4:52 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`
->>   fix (likely): use the value, which is `none` after an error: 4:59 `` -> `.value`
+>>   fix (likely): use the value, which is `none` after an error: 4:52 `read(t)` -> `read(t).value`
 >> type.optional 4:52 `read(t)?.count`: this is an `int?`, which can be `none`, and an `int` is expected
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> type.not_optional 6:11 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`
 >>   note: `?.` goes on if there is a value, and `?` alone passes an error on
 >>   fix (certain): write `(read(t)?)`: 6:11 `` -> `(`, 6:18 `…` -> `?)`
 >> type.not_optional 8:11 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`, so `??` has nothing to replace
->>   fix (likely): use the value, which is `none` after an error: 8:18 `` -> `.value`
+>>   fix (likely): use the value, which is `none` after an error: 8:11 `read(t)` -> `read(t).value`
 
 ## a result that is used as its value
 struct Page { body: string; size: int }
@@ -183,7 +183,7 @@ func numbers() -> Result<List<int>, int> = .ok([1])
 func save() -> Result<void, int> = .ok()
 async func load() -> Result<string, int> needs { } { return read() }
 func count() -> int = read().count
-func body() -> string = page().body
+func body() -> string? = page().body
 func all() -> string = read()
 func whole() -> Page = page()
 func total() -> int { var sum = 0; for n in numbers() { sum += n }; return sum }
@@ -199,3 +199,45 @@ func both() -> bool = read() == page()
 async func later() -> string needs { } { return await load() ?? "" }
 async func lines() -> List<string> needs { } { return (await load()).lines() }
 component App { Column { read(); "${numbers().first ?? 0}" } }
+>> type.unknown_member 7:30 `count`: a `Result<string, int>` has no `count`, only the `string` in it has one
+>>   note: it has worked or failed: `match read() { case ok(value) => …; case error(e) => … }` handles both, and `read().value` is `none` if it has failed
+>>   fix (likely): use its value, and something empty if it has failed: 7:23 `read()` -> `(read().value ?? "")`
+>> type.unknown_member 8:33 `body`: a `Result<Page, int>` has no `body`, only the `Page` in it has one
+>>   note: it has worked or failed: `match page() { case ok(value) => …; case error(e) => … }` handles both, and `page().value` is `none` if it has failed
+>>   fix (likely): use the value, which is `none` after an error: 8:32 `` -> `.value?`
+>> type.mismatch 9:24 `read()`: this is a `Result<string, int>`, and a `string` is expected
+>>   note: it has worked or failed: `match read() { case ok(value) => …; case error(e) => … }` handles both, and `read().value` is `none` if it has failed
+>>   fix (likely): use its value, and something empty if it has failed: 9:24 `read()` -> `read().value ?? ""`
+>> type.mismatch 10:24 `page()`: this is a `Result<Page, int>`, and a `Page` is expected
+>>   note: it has worked or failed: `match page() { case ok(value) => …; case error(e) => … }` handles both, and `page().value` is `none` if it has failed
+>> type.not_iterable 11:45 `numbers()`: `for` can't go through a `Result<List<int>, int>`
+>>   note: it has worked or failed: `match numbers() { case ok(value) => …; case error(e) => … }` handles both, and `numbers().value` is `none` if it has failed
+>>   fix (likely): use its value, and something empty if it has failed: 11:45 `numbers()` -> `numbers().value ?? []`
+>> type.operator 12:23 `read() == "a"`: `==` can't compare a `Result<string, int>` with a `string`
+>>   note: it has worked or failed: `match read() { case ok(value) => …; case error(e) => … }` handles both, and `read().value` is `none` if it has failed
+>> type.operator 13:22 `page() + 1`: `+` doesn't work between a `Result<Page, int>` and a number
+>>   note: it has worked or failed: `match page() { case ok(value) => …; case error(e) => … }` handles both, and `page().value` is `none` if it has failed
+>> type.not_describable 14:28 `read()`: a `Result<string, int>` has no text
+>>   note: it has worked or failed: `match read() { case ok(value) => …; case error(e) => … }` handles both, and `read().value` is `none` if it has failed
+>>   fix (likely): use its value, and something empty if it has failed: 14:28 `read()` -> `read().value ?? ""`
+>> type.not_describable 15:51 `r`: a `Result<string, int>` has no text
+>>   note: it has worked or failed: `match r { case ok(r) => …; case error(e) => … }` handles both, and `r.value` is `none` if it has failed
+>>   fix (likely): use its value, and something empty if it has failed: 15:51 `r` -> `{r.value ?? ""}`
+>> type.mismatch 16:23 `save()`: this is a `Result<void, int>`, and a `bool` is expected
+>>   note: it has worked or failed: `match save() { case ok => …; case error(e) => … }` handles both
+>> type.unknown_member 17:32 `count`: `Result<void, int>` has no member `count`
+>>   note: it has worked or failed: `match save() { case ok => …; case error(e) => … }` handles both
+>> type.unknown_member 18:32 `pages`: `Result<Page, int>` has no member `pages`
+>>   note: it has worked or failed: `match page() { case ok(value) => …; case error(e) => … }` handles both, and `page().value` is `none` if it has failed
+>> type.mismatch 19:36 `read()`: this is a `Result<string, int>`, and a `Result<int, int>` is expected
+>> type.operator 20:23 `read() == page()`: `==` can't compare a `Result<string, int>` with a `Result<Page, int>`
+>> type.not_optional 21:49 `await load()`: this is a `Result<string, int>`, which is never `none`, so `??` has nothing to replace
+>>   fix (likely): use the value, which is `none` after an error: 21:49 `await load()` -> `(await load()).value`
+>> type.unknown_member 22:70 `lines`: a `Result<string, int>` has no `lines`, only the `string` in it has one
+>>   note: it has worked or failed: `match (await load()) { case ok(value) => …; case error(e) => … }` handles both, and `((await load())).value` is `none` if it has failed
+>>   fix (likely): use its value, and something empty if it has failed: 22:55 `(await load())` -> `(((await load())).value ?? "")`
+>> view.type 23:26 `read()`: this is a `Result<string, int>`, and only views and texts can be shown
+>>   note: it has worked or failed: `match read() { case ok(value) => …; case error(e) => … }` handles both, and `read().value` is `none` if it has failed
+>> type.unknown_member 23:47 `first`: a `Result<List<int>, int>` has no `first`, only the `List<int>` in it has one
+>>   note: it has worked or failed: `match numbers() { case ok(value) => …; case error(e) => … }` handles both, and `numbers().value` is `none` if it has failed
+>>   fix (likely): use its value, and something empty if it has failed: 23:37 `numbers()` -> `(numbers().value ?? [])`

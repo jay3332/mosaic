@@ -305,7 +305,7 @@ impl<'a> Checker<'a> {
     }
 
     /// What to say about `.ok()` and `.error` on a `Result`, which are its cases and not its members.
-    fn case_of_result(&self, shown: &str, name: Ident) -> Option<Diagnostic> {
+    pub fn case_of_result(&self, shown: &str, name: Ident) -> Option<Diagnostic> {
         let text = &self.project.sources.file(name.span.file).text;
         let is_called = text[name.span.end as usize..].starts_with("()");
         let whole = Span::new(

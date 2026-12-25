@@ -221,6 +221,14 @@ app Small {
   route "/g" => Place(a: route)
   route "/h/:x" => Place(a: "$route")
 }
+>> name.unknown 4:29 `route`: `route` is no value itself, it only has the parts that the pattern names
+>>   fix (likely): use `route.x`: 4:29 `route` -> `route.x`
+>> name.unknown 5:32 `route`: `route` is no value itself, it only has the parts that the pattern names
+>>   note: here it has `route.x` and `route.y`
+>> name.unknown 6:26 `route`: `route` is no value itself, it only has the parts that the pattern names
+>>   note: in the route `"/notes/:id"`, `route.id` is the part after `/notes/`
+>> name.unknown 7:31 `route`: `route` is no value itself, it only has the parts that the pattern names
+>>   fix (likely): use `route.x`: 7:31 `route` -> `{route.x}`
 
 ## what routes show
 component Note { property id: string; "$id" }
@@ -618,6 +626,7 @@ app Demo {
 >>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
 >> name.unknown 7:39 `missing`: there is no name `missing` here
 >> name.unknown 7:60 `nam`: there is no name `nam` here
+
 ## a list that gets longer in a window where nothing scrolls
 service todos {
   state items: List<string> = []

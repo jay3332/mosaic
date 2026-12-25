@@ -240,7 +240,7 @@ fn an_extend_changes_nothing_in_the_packages_below() {
 /// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
 #[test]
 fn what_nobody_uses_may_be_impossible() {
-    let better = "type Stars = int where self >= 0 && self <= 5\n\
+    let better = "export type Stars = int where self >= 0 && self <= 5\n\
                   trait Steps { mutating func step() }\n\
                   extend int: Steps { mutating func step() { self += 1 } }\n\
                   func twice<T: Steps>(x: T) -> T { var next = x; next.step(); next.step(); return next }\n\
@@ -268,12 +268,14 @@ fn what_nobody_uses_may_be_impossible() {
     };
     let nothing: [&str; 0] = [];
     let import = "import charts\n";
+    // The package has given `int` a `step` already.
+    let of_its_own = better.replace("step", "go_up");
     assert_eq!(
         errors(import.to_owned() + &program("charts.Level(at: 0.5)")),
         nothing
     );
     assert_eq!(
-        errors(better.to_owned() + &program("Level(at: 0.5)")),
+        errors(of_its_own.clone() + &program("Level(at: 0.5)")),
         nothing
     );
     assert_eq!(
@@ -281,7 +283,7 @@ fn what_nobody_uses_may_be_impossible() {
         ["generic.missing in charts/charts.mos"]
     );
     assert_eq!(
-        errors(better.to_owned() + &program("Better()")),
+        errors(of_its_own.clone() + &program("Better()")),
         ["generic.missing in main/main.mos"]
     );
 }

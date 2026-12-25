@@ -224,6 +224,16 @@ gesture Tap {
   when down { on pointer_up { let next = go(idle); go(up); go(down, 3) } }
 }
 component App { Box(label: "a", use Hold(), use Tap()) }
+>> name.unknown 3:33 `go`: there is no name `go` here
+>>   fix (certain): write `go held`, which changes the phase: 3:35 `(held)` -> ` held`
+>> name.unknown 4:31 `go`: there is no name `go` here
+>>   fix (certain): write `go idle`, which changes the phase: 4:33 `("idle")` -> ` idle`
+>> name.unknown 7:34 `go`: there is no name `go` here
+>>   fix (certain): write `go down`, which changes the phase: 7:36 ` .down` -> ` down`
+>> name.unknown 8:42 `go`: there is no name `go` here
+>>   note: `go idle` changes the phase, and is a statement
+>> name.unknown 8:55 `up`: there is no name `up` here
+>> name.unknown 8:63 `down`: there is no name `down` here
 
 ## go before and after other statements
 gesture Hold() {

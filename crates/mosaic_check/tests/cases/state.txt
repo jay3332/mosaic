@@ -74,13 +74,14 @@ component A {
   state d = await load()
   state e = change(1)
   func add() -> int { a += 1; return a }
-  Text("$a $b $d")
+  Text("$a $b")
 }
 >> state.in_view 5:13 `add`: `add` changes `a`, and is called while a state gets its first value
 >>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
 >> async.task_value 6:13 `load()`: a task can only be named, awaited or left alone, not used as a value
->>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+>>   fix (likely): load it with `async computed`: 6:3 `state` -> `async computed`
 >> async.no_wait 7:13 `await`: `await` can only stand in code that can wait, such as an `async` function
+>>   fix (likely): load it with `async computed`: 7:3 `state` -> `async computed`, 7:13 `await ` -> ``
 >> type.void 8:13 `change(1)`: `change` doesn't give a value
 
 ## states that hold views
@@ -316,13 +317,32 @@ component A {
   async computed a = if id == 3 { count() } else { count() }
   async computed b = find(3) ?? 0
   async computed c = count().max(4) + 1
-  async computed d = if let id { find(id) } else { none }
+  async computed d = if let id = id { find(id) } else { none }
   async computed e = (await http.get("https://example.com")).value
   async computed f = await (count(), find(1))
   async computed g = [1, 2].map(n => count())
   async computed h = nothing() ?? count()
   Text("${a is .ready} ${b is .ready} ${c is .ready} ${d is .ready} ${e is .ready} ${f is .ready} ${g is .ready} ${h is .ready}")
 }
+>> load.call 6:22 `if id == 3 { count() } else { count() }`: an `async computed` is one call of an `async` function, and this is more than that
+>>   note: put this into an `async` function, and call that here
+>> load.call 7:22 `find(3) ?? 0`: an `async computed` is one call of an `async` function, and this is more than that
+>>   note: put this into an `async` function, and call that here
+>> load.call 8:22 `count().max(4) + 1`: an `async computed` is one call of an `async` function, and this is more than that
+>>   note: put this into an `async` function, and call that here
+>> load.call 9:22 `if let id = id { find(id) } else { none }`: an `async computed` is one call of an `async` function, and this is more than that
+>>   note: put this into an `async` function, and call that here
+>> load.call 10:22 `(await http.get("https://example.com")).value`: an `async computed` is one call of an `async` function, and this is more than that
+>>   note: put this into an `async` function, and call that here
+>> load.call 11:22 `await (count(), find(1))`: an `async computed` is one call of an `async` function, and this is more than that
+>>   note: put this into an `async` function, and call that here
+>> warning name.unused 12:33 `n`: nothing uses the parameter `n`
+>>   fix (certain): use `_` where a value isn't needed: 12:33 `n` -> `_`
+>> async.task_value 12:38 `count()`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+>> name.unknown 13:22 `nothing`: there is no name `nothing` here
+>> load.call 13:22 `nothing() ?? count()`: an `async computed` is one call of an `async` function, and this is more than that
+>>   note: put this into an `async` function, and call that here
 
 ## loading a call after await, with the service that it needs
 component Page {
@@ -330,6 +350,8 @@ component Page {
   async computed page = await http.get("https://example.com")
   Text("${page is .ready}")
 }
+>> load.call 3:25 `await`: an `async computed` starts the call itself, and starts it again when something that it uses has changed
+>>   fix (certain): leave out the word: 3:25 `await ` -> ``
 
 ## loaded values in other values
 async func count(from: int) -> int needs { } { return from }
@@ -501,7 +523,7 @@ component A {
   }
 }
 >> async.task_value 9:27 `step()`: a task can only be named, awaited or left alone, not used as a value
->>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+>>   fix (likely): wait for its result, an `int`: 9:27 `` -> `await `
 
 ## a task as a value in handlers and first values
 async func load() -> int needs { } { return 1 }
@@ -514,12 +536,27 @@ component App {
   state data = load()
   state typed: int = load()
   Column {
-    Button(on click => n = load()) { "$n $data $typed" }
+    Button(on click => n = load()) { "$n $typed" }
     Button(on click { defer { n = load() }; n = 2 }) { "a" }
     Box(label: "b", on key(k) { n = load(); return k.key == .enter })
     Box(label: "c", use Hold())
   }
 }
+>> async.task_value 4:37 `load()`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, and this handler can't wait; an `async` function that it calls can
+>> async.task_value 8:16 `load()`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): load it with `async computed`: 8:3 `state` -> `async computed`
+>> async.task_value 9:22 `load()`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+>> async.task_value 11:28 `load()`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): wait for its result, an `int`: 11:28 `` -> `await `
+>> async.task_value 12:35 `load()`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, and this handler can't wait; an `async` function that it calls can
+>> async.task_value 13:37 `load()`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, and this handler can't wait; an `async` function that it calls can
+>> type.unknown_member 13:54 `key`: `Key` has no member `key`
+>>   note: `k.is(.enter)` asks for a key that has a name, `k.text` is what a key types, and `k.shortcut("s")` is ⌘S or Ctrl+S
+>>   fix (likely): write `k.is(.enter)`: 13:52 `k.key == .enter` -> `k.is(.enter)`
 
 ## facts
 component A {
@@ -771,7 +808,7 @@ component Page {
 >>   note: it is loading, loaded or failed: `match all { case loading => …; case ready(all) => …; case failed(e) => … }` handles each of them
 >> type.not_iterable 7:17 `names`: `for` can't go through a `Load<List<string>, FileError>`
 >>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
->>   fix (likely): go through what is loaded, and through nothing before that: 7:17 `names` -> `names.value ?? []`
+>>   fix (likely): use what is loaded, and something empty before that: 7:17 `names` -> `names.value ?? []`
 >> type.unknown_member 8:14 `count`: a `Load<List<string>, FileError>` has no `count`, only the `List<string>` in it has one
 >>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
 >>   fix (likely): use what is loaded, and something empty before that: 8:8 `names` -> `(names.value ?? [])`
@@ -783,12 +820,12 @@ component Page {
 >>   fix (likely): use what is loaded, and something empty before that: 10:10 `text` -> `text.value ?? ""`
 >> type.not_describable 11:7 `text`: a `Load<string, FileError>` has no text
 >>   note: it is loading, loaded or failed: `match text { case loading => …; case ready(text) => …; case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
->>   fix (likely): show what is loaded, and nothing before that: 11:7 `text` -> `{text.value ?? ""}`
+>>   fix (likely): use what is loaded, and something empty before that: 11:7 `text` -> `{text.value ?? ""}`
 >> type.not_describable 11:14 `names`: a `Load<List<string>, FileError>` has no text
 >>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
 >> type.not_describable 12:8 `text`: a `Load<string, FileError>` has no text
 >>   note: it is loading, loaded or failed: `match text { case loading => …; case ready(text) => …; case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
->>   fix (likely): show what is loaded, and nothing before that: 12:12 `` -> `.value ?? ""`
+>>   fix (likely): use what is loaded, and something empty before that: 12:8 `text` -> `text.value ?? ""`
 >> type.operator 13:8 `text == "a"`: `==` can't compare a `Load<string, FileError>` with a `string`
 >>   note: it is loading, loaded or failed: `match text { case loading => …; case ready(text) => …; case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
 >> type.unknown_member 14:14 `length`: `Load<List<string>, FileError>` has no member `length`

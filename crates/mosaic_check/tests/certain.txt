@@ -40,6 +40,7 @@ name.unknown: import it from `…`
 name.unknown: leave out `…`
 name.unknown: use `…`
 name.unknown: write `…`
+name.unknown: write `…`, which changes the phase
 name.unused: only test whether there is a value
 name.unused: use `…` where a value isn't needed
 needs.missing: add `…` to `…`

@@ -109,14 +109,16 @@ impl<'a> Body<'_, 'a> {
         self.unknown.insert(phase);
         let end = go.span.end + (after.len() - rest.len()) as u32;
         let between = Span::new(go.span.file, go.span.end, end);
-        self.report(
-            Diagnostic::error("name.unknown", go.span, "there is no name `go` here").fix(
-                FixStatus::Certain,
-                format!("write `go {name}`, which changes the phase"),
-                between,
-                format!(" {name}"),
-            ),
-        );
+        let unknown = Diagnostic::error("name.unknown", go.span, "there is no name `go` here");
+        let text = &self.c.project.sources.file(go.span.file).text[..go.span.start as usize];
+        let before = text.trim_end_matches([' ', '\t']);
+        let is_step = before.ends_with(['{', ';', '\n']) || before.ends_with("=>");
+        self.report(if is_step {
+            let title = format!("write `go {name}`, which changes the phase");
+            unknown.fix(FixStatus::Certain, title, between, format!(" {name}"))
+        } else {
+            unknown.note(format!("`go {name}` changes the phase, and is a statement"))
+        });
         true
     }
 

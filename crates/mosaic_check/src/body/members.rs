@@ -574,6 +574,12 @@ impl<'a> Body<'_, 'a> {
     /// `names.count`, where `names` is still loading or may have failed.
     fn member_of_loaded(&mut self, loaded: TyId, ty: TyId, object: Span, name: Ident) {
         let (whole, part) = (self.show(ty), self.show(loaded));
+        if !self.is_load(ty)
+            && let Some(diagnostic) = self.c.case_of_result(&whole, name)
+        {
+            self.report(diagnostic);
+            return;
+        }
         let is_there = !self
             .c
             .value_members(loaded, name.name, &self.env)
