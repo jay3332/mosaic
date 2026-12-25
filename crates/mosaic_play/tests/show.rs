@@ -287,7 +287,7 @@ const PACKAGES: &str = r#", "packages": [
 #[test]
 fn only_files_that_changed() {
     let mut play = Play::new();
-    let main = "import widgets.badge.{Label}\nimport prices.{price}\nexport component Main {\n  state n = 0\n  Label(\"$price\")\n  Button(on click { n += 1; print(\"$n of $price\") }) { \"More\" }\n  Image(asset(\"logo.png\"))\n}\n";
+    let main = "import widgets.badge.{Label}\nimport prices.{price}\nexport component Main {\n  state n = 0\n  Column {\n    Label(\"$price\")\n    Button(on click { n += 1; print(\"$n of $price\") }) { \"More\" }\n    Image(asset(\"logo.png\"), label: \"Logo\")\n  }\n}\n";
     let prices = ("prices.mos", "export const price = 5\n");
     let badge = (
         "widgets:/badge.mos",
@@ -341,7 +341,7 @@ fn only_files_that_changed() {
 
 const CARD: &str = r##"
 /// How it feels.
-export enum Mood { case calm, case loud }
+export enum Mood { case calm; case loud }
 theme Sea { color { accent = #0a5f7a } }
 theme Wood { color { accent = #7a5f0a } }
 export component Card {
@@ -374,7 +374,7 @@ fn what_can_be_chosen() {
             "\"$title $count\" = \"$count $title\"\n",
         ),
     ];
-    let shown = stage(&mut play, &files, "");
+    let shown = stage(&mut play, &files, PACKAGES);
     assert!(is_ok(&shown), "{shown}");
     let choices = shown.get("choices").unwrap();
     assert_eq!(strings(choices, "themes")[..2], ["Sea", "Wood"]);
@@ -439,7 +439,7 @@ fn what_can_be_chosen() {
     assert_eq!(wrong[0].get("name").and_then(Json::as_str), Some("count"));
     let shown = stage(&mut play, &[], r#", "gone": [], "theme": "Glass""#);
     assert_eq!(
-        shown.get("reason").and_then(Json::as_str),
+        shown.get("error").and_then(Json::as_str),
         Some("there is no theme `Glass`")
     );
 }
@@ -473,9 +473,9 @@ service RainyWeather for weather { func now() -> string = "rainy" }
 export component Sky {
   consume weather
   consume http
-  async computed page = await http.get("https://example.com/sky")
+  async computed page = http.get("https://example.com/sky")
   mount { print(weather.now()) }
-  match page { .ok => "There", .error => "Failed", .loading => "Loading" }
+  Text(if page.value == none { "Loading" } else { "There" })
 }
 "#;
     let shown = stage(&mut play, &[("sky.mos", text)], "");
@@ -520,7 +520,10 @@ fn errors_elsewhere_do_not_matter() {
     let mut play = Play::new();
     let files = [
         ("a.mos", "export component A { Text(\"a\") }\n"),
-        ("b.mos", "const b: int = \"b\"\n"),
+        (
+            "b.mos",
+            "export func b(it: Strange) {}\nconst c: int = \"c\"\n",
+        ),
     ];
     let shown = stage(&mut play, &files, r#", "component": "a.A""#);
     assert!(is_ok(&shown), "{shown}");
@@ -539,8 +542,9 @@ fn errors_elsewhere_do_not_matter() {
 #[test]
 fn where_a_view_is_in_the_source() {
     let mut play = Play::new();
-    let text = "export component A {\n  Column {\n    Box(width: 50px, height: 50px)\n    Button { \"Go\" }\n  }\n}\n";
-    stage(&mut play, &[("a.mos", text)], "");
+    let text = "export component A {\n  Column {\n    Box(width: 50px, height: 50px)\n    Button(on click { print(\"go\") }) { \"Go\" }\n  }\n}\n";
+    let shown = stage(&mut play, &[("a.mos", text)], "");
+    assert!(is_ok(&shown), "{shown}");
     frame(&mut play, 0);
     let at = |play: &mut Play, x: u32, y: u32| {
         ask(play, &format!(r#"{{"do": "at", "x": {x}, "y": {y}}}"#))
@@ -567,5 +571,8 @@ fn where_a_view_is_in_the_source() {
         &format!(r#"{{"do": "input", "events": [{{"event": "focus", "has": true}}, {tab}]}}"#),
     );
     frame(&mut play, 10);
-    assert_eq!(found(&focused(&mut play)), "Button { \"Go\" }");
+    assert_eq!(
+        found(&focused(&mut play)),
+        "Button(on click { print(\"go\") }) { \"Go\" }"
+    );
 }
