@@ -154,6 +154,8 @@ pub struct Renderer {
     device: Box<dyn Device>,
     r: Recorder,
     pipelines: [Option<Pipeline>; 5],
+    /// Which of them the device has refused.
+    refused: [bool; 5],
     /// Something to look at where a shader needs a texture but won't use it.
     blank: Texture,
     quads: Ring<Quad, Buffer>,
@@ -224,6 +226,7 @@ impl Renderer {
             device,
             r: Recorder::new(limit),
             pipelines: [None; 5],
+            refused: [false; 5],
             blank,
             quads: Ring::new(),
             data: Ring::new(),
@@ -420,7 +423,7 @@ impl Renderer {
 
     fn pipeline(&mut self, program: Program) -> Option<Pipeline> {
         let i = program as usize;
-        if self.pipelines[i].is_none() && self.error.is_none() {
+        if self.pipelines[i].is_none() && !self.refused[i] {
             let mix = match program {
                 Program::Over => Mix::Over,
                 Program::Plus => Mix::Plus,
@@ -453,7 +456,11 @@ impl Renderer {
             });
             match made {
                 Ok(pipeline) => self.pipelines[i] = Some(pipeline),
-                Err(error) => self.error = Some(error),
+                // Not asked again in each frame, but the others may work.
+                Err(error) => {
+                    self.refused[i] = true;
+                    self.error = Some(error);
+                }
             }
         }
         self.pipelines[i]

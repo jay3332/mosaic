@@ -812,3 +812,26 @@ fn nothing_is_left_after_thousands_of_frames() {
     let seen = seen.borrow();
     assert!(seen.pipelines <= 5);
 }
+
+#[test]
+fn a_refused_shader_does_not_take_the_others_with_it() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    let layer = |p: &mut dyn Painter, blend, blur| {
+        p.fill_rect(Rect::new(0.0, 0.0, 200.0, 100.0), WHITE);
+        p.push_layer(&Layer {
+            blend,
+            blur,
+            ..Layer::new(Rect::new(0.0, 0.0, 200.0, 100.0))
+        });
+        p.fill_rect(Rect::new(50.0, 30.0, 70.0, 40.0), RED);
+        p.pop_layer();
+    };
+    let next = seen.borrow().pipelines;
+    seen.borrow_mut().refuse = Some(next);
+    gpu.picture(200, 100, |p| layer(p, Blend::Plus, 0.0))
+        .unwrap();
+    assert_eq!(seen.borrow().refuse, None);
+    same(&gpu, 200, 100, &|p| layer(p, Blend::Normal, 5.0));
+}

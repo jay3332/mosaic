@@ -27,6 +27,8 @@ pub struct Seen {
     pub calls: usize,
     /// The context is lost at this call. From then on nothing has an effect, as with a driver.
     pub lost_at: Option<usize>,
+    /// The pipeline after so many is refused, as by a driver that doesn't like its shader.
+    pub refuse: Option<usize>,
 }
 
 impl Seen {
@@ -223,6 +225,16 @@ impl Device for Checked {
     fn pipeline(&mut self, info: &PipelineInfo) -> Result<Pipeline, String> {
         if self.is_gone() {
             return Err("the context is lost".into());
+        }
+        let made = self.seen.borrow().pipelines;
+        if self
+            .seen
+            .borrow_mut()
+            .refuse
+            .take_if(|n| *n == made)
+            .is_some()
+        {
+            return Err("this shader is too difficult".into());
         }
         let made = self.inner.pipeline(info);
         self.seen.borrow_mut().pipelines += 1;
