@@ -1,7 +1,7 @@
 # Playground
 Status: working
 Updated: 2026-12-25 05:07 UTC
-Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp` and `mosaic_locale`, see *For others*
+Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
 
 ## Done
 
@@ -24,11 +24,15 @@ The compiler for the page, how the page asks it, the page, and **a second module
 
 `show.wasm` has the generator, and `compile` makes `index.html`, `app.css` and `app.js` of a program, and one document out of them for a frame.
 
-- **It works for whole programs** since the shared branch of 06:00. A script gave every program in `playground/programs`, `examples`, `examples/apps` and `examples/ports` to `compile`, with and without `dev`, and opened what came in Chromium: SURVEY
+- **It works for whole programs** since the shared branch of 06:00. A script gave every program in `playground/programs`, `examples`, `examples/apps` and `examples/ports` to `compile`, with and without `dev`, opened what came in Chromium, and pressed up to 14 buttons, links and fields of each. **SURVEY of 51 work in both builds.** What doesn't is in the table below.
 - An app with routes needs an address, which a document in a frame doesn't have. The document says that it begins at `/`, and then `examples/mail` goes from place to place.
 - **A program without an `app`** becomes a page of the component that `show` takes, or of the one that is asked for by name. That uses `mosaic_check::start`, as whoever builds a program does.
 - **It has a thread of its own**, so the program that runs doesn't wait for it. Where the generator stops or needs more than 10 s, the page gets a sentence and not an error.
-- **Time**, in Node with a load of 27: the small programs 0.2 s, most of `examples` 0.2 to 0.8, the largest 1 to 10 s. With `dev` two to four times as long.
+- **Time**, in Node with a load of 27 on 4 cores: the small programs 0.1 s in a release build and 0.4 with `dev`, half of all programs less than 0.5 and 0.7 s, nine of ten less than 3 and 3.6 s.
+
+What doesn't become a page, or not one that works:
+
+SURVEYTABLE
 
 ### Programs that run
 
