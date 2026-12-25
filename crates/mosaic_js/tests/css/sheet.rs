@@ -536,25 +536,29 @@ fn below(width: f32) -> Cond {
 fn a_rule_can_ask_for_the_widths_of_two_components() {
     let program = Program::default();
     let mut css = Css::new(&program, Options::default());
-    let no_style = Style::default();
     let mut view = |css: &mut Css<'_>, kind, style: &Style, comp| {
         css.view(kind, (style, &[]), Some(comp), Meaning::default(), "view")
     };
     let (outer, inner) = (CompId(0), CompId(1));
-    let sideways = value(&variant(1, vec![]));
+    let length = |prop, of| vec![(prop, value(&extent(of)))];
+    let wide = Style {
+        base: length(PropId::Width, Extent::Fill(1.0)),
+        rules: Vec::new(),
+    };
+    let sideways = vec![(PropId::Axis, value(&variant(1, vec![])))];
     let scroll = Style {
-        base: Vec::new(),
-        rules: vec![when(below(300.0), vec![(PropId::Axis, sideways)])],
+        base: length(PropId::Height, Extent::Px(100.0)),
+        rules: vec![when(below(300.0), sideways)],
     };
     let filling = Style {
         base: Vec::new(),
         rules: vec![when(
             below(700.0),
-            vec![(PropId::Height, value(&extent(Extent::Fill(1.0))))],
+            length(PropId::Height, Extent::Fill(1.0)),
         )],
     };
-    let around = view(&mut css, NodeKind::Column, &no_style, outer);
-    let root = view(&mut css, NodeKind::Column, &no_style, inner);
+    let around = view(&mut css, NodeKind::Column, &wide, outer);
+    let root = view(&mut css, NodeKind::Column, &wide, inner);
     let scroll = view(&mut css, NodeKind::Scroll, &scroll, inner);
     let filling = view(&mut css, NodeKind::Box, &filling, outer);
     css.put_in_window(around);
