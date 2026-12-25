@@ -34,12 +34,18 @@ pub const TARGETS: &[&str] = &[
     "web",
     #[cfg(target_os = "macos")]
     "macos",
+    #[cfg(target_os = "macos")]
+    "ios",
     #[cfg(windows)]
     "windows",
     #[cfg(target_os = "linux")]
     "linux",
+    "android",
     "terminal",
 ];
+
+/// Those that need tools which few have. They are built when the app or the command names them.
+const PHONES: &[&str] = &["ios", "android"];
 
 /// What a build may favor.
 pub const LEVELS: &[&str] = &["balanced", "speed", "size", "memory"];
@@ -153,7 +159,7 @@ pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
         Err(found) => return Ok(wrong(workspace, found)),
     };
     let named = names(&checked);
-    let (targets, left_out) = targets(&named, options.target.as_deref())?;
+    let (targets, left_out) = targets(&named, options.target.as_deref(), native::has_tools)?;
     let mut made = Vec::new();
     for target in &targets {
         let place = match &options.out {
@@ -274,7 +280,7 @@ pub(crate) fn page(
     *assets = places
         .filter_map(|asset| workspace.project().place_of_asset(asset))
         .collect();
-    targets(&names(&checked), Some("web"))?;
+    targets(&names(&checked), Some("web"), native::has_tools)?;
     Ok(web::page(workspace, &checked, options)?.map(|page| page.files))
 }
 
@@ -285,10 +291,12 @@ fn names(checked: &Checked) -> Vec<&str> {
     named.iter().map(|name| name.as_str()).collect()
 }
 
-/// What is built, and what the app names and can't be built. An app that names nothing is for everything.
+/// What is built, and what the app names and can't be built. An app that names nothing is for everything. `has_tools` says whether this computer
+/// has what programs for a phone need.
 fn targets(
     named: &[&str],
     wanted: Option<&str>,
+    has_tools: impl Fn(&str) -> bool,
 ) -> Result<(Vec<&'static str>, Vec<String>), Failure> {
     let has = |target: &str| named.is_empty() || named.contains(&target);
     let can = TARGETS.iter().copied();
@@ -307,11 +315,19 @@ fn targets(
         }
         return Ok((vec![found], Vec::new()));
     }
-    let found: Vec<&'static str> = can.filter(|target| has(target)).collect();
+    let is_built = |target: &&str| {
+        let is_phone = PHONES.contains(target);
+        has(target) && (!is_phone || named.contains(target) && has_tools(target))
+    };
+    let found: Vec<&'static str> = can.filter(is_built).collect();
     if found.is_empty() {
         return Err(
-            Failure::usage(format!("programs can't be built for {} here", list(named)))
-                .hint(format!("What works is {}.", list(TARGETS))),
+            Failure::usage(format!("programs can't be built for {} here", list(named))).hint(
+                match named.iter().find(|name| TARGETS.contains(name)) {
+                    Some(name) => format!("`mosaic build --target {name}` says what is missing."),
+                    None => format!("What works is {}.", list(TARGETS)),
+                },
+            ),
         );
     }
     let rest = named.iter().filter(|name| !found.contains(name));
@@ -411,6 +427,13 @@ impl Built {
         if !self.left_out.is_empty() {
             let left = list(&self.left_out);
             let _ = writeln!(out, "Left out {left}, which can't be built here.");
+            if let Some(name) = self
+                .left_out
+                .iter()
+                .find(|name| TARGETS.contains(&&***name))
+            {
+                let _ = writeln!(out, "`mosaic build --target {name}` says what is missing.");
+            }
         }
         let time = format!("{:.2} s", self.time.as_secs_f64());
         let _ = writeln!(out, "{}", style.dim(&time));
@@ -460,7 +483,7 @@ impl Wrong {
 
 #[cfg(test)]
 mod tests {
-    use super::{TARGETS, size, targets};
+    use super::{PHONES, size, targets};
 
     #[test]
     fn sizes() {
@@ -478,16 +501,22 @@ mod tests {
 
     #[test]
     fn targets_of_apps() {
-        let (all, rest) = targets(&[], None).expect("an app for everything");
-        assert_eq!((&all[..], rest), (TARGETS, Vec::new()));
-        let (some, rest) = targets(&["android", "web"], None).expect("one of them");
+        let (yes, no) = (|_: &str| true, |_: &str| false);
+        let (all, rest) = targets(&[], None, yes).expect("an app for everything");
+        assert!(all.contains(&"web") && all.contains(&"terminal") && rest.is_empty());
+        assert!(!all.iter().any(|name| PHONES.contains(name)), "{all:?}");
+        let (some, rest) = targets(&["android", "web"], None, no).expect("one of them");
         assert_eq!((some, rest), (vec!["web"], vec!["android".to_owned()]));
-        let none = targets(&["ios", "android"], None).expect_err("nothing");
+        let (both, _) = targets(&["android", "web"], None, yes).expect("both");
+        assert_eq!(both, ["web", "android"]);
+        let (one, _) = targets(&[], Some("android"), no).expect("somebody wants it");
+        assert_eq!(one, ["android"]);
+        let none = targets(&["ios", "android"], None, no).expect_err("nothing");
         assert_eq!(
             none.message,
             "programs can't be built for `ios` and `android` here"
         );
-        let other = targets(&["terminal"], Some("web")).expect_err("not for the web");
+        let other = targets(&["terminal"], Some("web"), yes).expect_err("not for the web");
         assert_eq!(other.message, "the app isn't made for `web`");
     }
 }

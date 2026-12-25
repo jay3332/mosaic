@@ -1,16 +1,18 @@
-//! A program for the system that this runs on: for its windows, or for a terminal.
+//! A program for the windows of the system that this runs on, for a terminal, or for phones.
 
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
-use mosaic_base::Diagnostic;
+use mosaic_base::{Diagnostic, Symbol};
 use mosaic_bundle::Kind;
-use mosaic_c::driver::{self, Link, Links};
-use mosaic_c::target::System;
+use mosaic_c::driver::{self, Compiler, Link, Links};
+use mosaic_c::target::{Arch, System};
 use mosaic_c::whole::{self, Front, Library, Whole};
 use mosaic_c::{Options as How, Target};
 use mosaic_check::Checked;
 use mosaic_check::package::Loader;
+use mosaic_ir::FuncBody;
+use mosaic_ir::mono::{MonoOptions, mono_with};
 
 use super::about::{about, assets};
 use super::folder::Folder;
@@ -42,11 +44,19 @@ pub fn build(
         // Only the program itself fits into an `.exe`.
         "windows" if files.is_empty() => &[Kind::Exe],
         "windows" => &[Kind::Msi],
+        "ios" => &[Kind::IosProject],
+        "android" if options.develop => &[Kind::Apk],
+        "android" => &[Kind::Apk, Kind::Aab],
         _ => &[],
     };
     let mut about = about(workspace, checked, app)?;
-    let host = Target::host();
-    about.notices = notices(host, in_terminal);
+    let goals = goals(target, options.develop);
+    about.notices = notices(goals[0], in_terminal);
+    if target == "android" && uses_network(checked) {
+        about
+            .permissions
+            .push((mosaic_bundle::Permission::Internet, String::new()));
+    }
     // Before the work, so that nobody waits for a mistake in the description.
     if !kinds.is_empty() {
         about.files.clone_from(&files);
@@ -55,50 +65,59 @@ pub fn build(
         return Err(refused(&error));
     }
     let mut folder = Folder::new(place)?;
-    let how = if options.develop {
-        How::develop(host)
-    } else {
-        let optimize = options.optimize.as_deref();
-        How::release(host, optimize.map_or(app.optimize, level))
-    };
-    let links = links(workspace, host);
+    let optimize = options.optimize.as_deref().map_or(app.optimize, level);
     let cache = Loader::default().cache.join("build");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let ready = ready_library(host);
-    let library = runtime(ready.as_deref(), &source)?;
-    let name = format!("{}{}", about.command, host.program_suffix());
-    // Packages take the program from there.
+    let name = format!("{}{}", about.command, goals[0].program_suffix());
+    // Packages take the programs from there.
     let work = (!kinds.is_empty()).then(|| folder.path().join(".program"));
-    if let Some(work) = &work {
-        fs::create_dir(work).map_err(|e| unwritable(place, &e))?;
-    }
-    let program = work.as_deref().unwrap_or(folder.path()).join(&name);
     let front = if in_terminal {
         Front::Terminal
     } else {
         Front::Window
     };
-    // It isn't a part of the result.
+    // It isn't a part of the result. One processor is enough to see what is large.
     let list = options.explain.then(|| {
         let name = format!("mosaic-{}-{target}.map", std::process::id());
         env::temp_dir().join(name)
     });
-    let link: Vec<String> = list
-        .iter()
-        .filter_map(|list| wish_for_list(host, list))
-        .collect();
-    let whole = Whole {
-        options: &how,
-        component: None,
-        fronts: &[front],
-        library,
-        extra: &[],
-        link: &link,
-        links: &links,
-        cache: &cache,
-        program: &program,
-    };
-    let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
+    let mut programs = Vec::new();
+    for goal in &goals {
+        let place_of_one = match &work {
+            Some(work) => work.join(goal.rust_name()),
+            None => folder.path().to_owned(),
+        };
+        fs::create_dir_all(&place_of_one).map_err(|e| unwritable(place, &e))?;
+        let program = place_of_one.join(&name);
+        let how = if options.develop {
+            How::develop(*goal)
+        } else {
+            How::release(*goal, optimize)
+        };
+        let ready = ready_library(*goal);
+        let wanted = list.iter().filter(|_| programs.is_empty());
+        let link: Vec<String> = wanted
+            .filter_map(|list| wish_for_list(*goal, list))
+            .collect();
+        let whole = Whole {
+            options: &how,
+            component: None,
+            fronts: &[front],
+            library: runtime(ready.as_deref(), &source)?,
+            extra: &[],
+            link: &link,
+            links: &links(workspace, *goal),
+            cache: &cache,
+            program: &program,
+        };
+        let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
+        if let Err(error) = built {
+            _ = list.iter().try_for_each(fs::remove_file);
+            return wrong(error).map(Err);
+        }
+        programs.push(program);
+    }
+    let program = &programs[0];
     let mut content = Content::default();
     if let Some(list) = list {
         // Paths in it don't have to be text.
@@ -111,11 +130,13 @@ pub fn build(
             content.notes.push(note.to_owned());
         }
     }
-    if let Err(error) = built {
-        return wrong(error).map(Err);
-    }
     if let Some(work) = work {
-        let programs = [mosaic_bundle::Program::read(&program).map_err(|e| refused(&e))?];
+        let programs = programs
+            .iter()
+            .map(|program| mosaic_bundle::Program::read(program));
+        let programs: Vec<_> = programs
+            .collect::<Result<_, _>>()
+            .map_err(|e| refused(&e))?;
         let how = mosaic_bundle::Options::default();
         for kind in kinds {
             let made = mosaic_bundle::bundle(&about, &programs, *kind, &how, folder.path());
@@ -125,7 +146,7 @@ pub fn build(
         }
         fs::remove_dir_all(work).map_err(|e| unwritable(place, &e))?;
     } else {
-        let size = fs::metadata(&program).map_err(|e| unwritable(place, &e))?;
+        let size = fs::metadata(program).map_err(|e| unwritable(place, &e))?;
         folder.has(&name, size.len());
         take_along(&files, &mut folder)?;
         folder.write(NOTICES, about.notices.as_bytes())?;
@@ -135,7 +156,7 @@ pub fn build(
             workspace,
             about,
             assets(workspace, checked),
-            &program,
+            program,
             options,
             &mut folder,
             &mut content,
@@ -143,6 +164,47 @@ pub fn build(
     }
     content.files = folder.finish()?;
     Ok(Ok(content))
+}
+
+/// The systems and processors that a program is built for. A phone that is simulated has the processor of this computer, and is the only one that
+/// matters while looking for mistakes.
+fn goals(target: &str, develop: bool) -> Vec<Target> {
+    let own = Target::host().arch;
+    let ios = |simulator, arch| Target {
+        system: System::Ios { simulator },
+        arch,
+    };
+    let android = |arch| Target {
+        system: System::Android,
+        arch,
+    };
+    match target {
+        "ios" if develop => vec![ios(true, own)],
+        "ios" => vec![ios(false, Arch::Arm64), ios(true, own)],
+        "android" if develop => vec![android(own)],
+        "android" => vec![android(Arch::Arm64), android(Arch::X64)],
+        _ => vec![Target::host()],
+    }
+}
+
+/// Whether there is a compiler for the programs of a phone.
+pub fn has_tools(target: &str) -> bool {
+    let mut goals = goals(target, false).into_iter();
+    goals.all(|goal| Compiler::find(goal).is_ok())
+}
+
+/// Whether something that isn't left out of a program for Android sends requests, for which it has to have the permission.
+fn uses_network(checked: &Checked) -> bool {
+    let only = MonoOptions {
+        target: Some(Symbol::new("android")),
+        ..MonoOptions::app()
+    };
+    let left = mono_with(checked.program.clone(), &only);
+    left.is_ok_and(|program| {
+        program.funcs.iter().any(
+            |func| matches!(func.body, FuncBody::Intrinsic(name) if name.as_str().starts_with("http.")),
+        )
+    })
 }
 
 /// Packages for Linux, beside the program itself, which whoever makes one for a distribution wants to have.
@@ -206,7 +268,7 @@ fn put(package: mosaic_bundle::Package, folder: &mut Folder, content: &mut Conte
 /// Asks the linker for a list of what it puts into the program. Microsoft's has one without the crates.
 fn wish_for_list(host: Target, list: &Path) -> Option<String> {
     let option = match host.system {
-        System::MacOs => "-map",
+        System::MacOs | System::Ios { .. } => "-map",
         System::Windows { gnu: false } => return None,
         _ => "-Map",
     };
