@@ -115,7 +115,7 @@ impl Writer {
             return self.leaf();
         }
         let deeper = depth - 1;
-        match self.rng.weighted([4, 2, 6, 3, 2, 2, 2, 2, 1, 1]) {
+        match self.rng.weighted([4, 2, 7, 3, 2, 2, 2, 2, 2, 1]) {
             0 => {
                 let left = self.int(deeper);
                 let sign = *self.rng.pick(&["+", "-", "*"]);
@@ -406,23 +406,23 @@ impl Writer {
             let ty = self.type_name(self.foci[focus].ty);
             return (ty, self.ask(focus));
         }
-        let (ty, text) = match self.rng.below(11) {
+        let (ty, text) = match self.rng.below(13) {
             0 => ("bool", self.boolean(depth)),
             1 => ("int?", self.maybe(depth)),
-            2 => ("Way", format!(".one({})", self.int(depth))),
-            3 => {
+            2 | 3 => ("Way", format!(".one({})", self.int(depth))),
+            4 | 5 => {
                 let first = self.int(depth);
                 ("Way", format!(".two({first}, {})", self.int(depth)))
             }
-            4 => ("List<int>", format!("[{}]", self.int(depth))),
-            5 => ("float", format!("real({})", self.int(depth))),
-            6 => ("string", format!("\"${{{}}}\"", self.int(depth))),
-            7 => ("(int, float)", format!("({}, 1)", self.int(depth))),
-            8 => {
+            6 => ("List<int>", format!("[{}]", self.int(depth))),
+            7 => ("float", format!("real({})", self.int(depth))),
+            8 => ("string", format!("\"${{{}}}\"", self.int(depth))),
+            9 => ("(int, float)", format!("({}, 1)", self.int(depth))),
+            10 => {
                 let body = self.in_lambda(|w| w.int(depth));
                 ("() -> int", format!("() => {body}"))
             }
-            9 => ("T", self.int(depth)),
+            11 => ("T", self.int(depth)),
             _ => ("int", self.int(depth)),
         };
         (ty.to_string(), text)

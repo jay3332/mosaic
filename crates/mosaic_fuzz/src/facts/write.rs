@@ -279,9 +279,10 @@ impl Writer {
         let ty = Refined::random(&mut self.rng, place.base);
         let homes: Vec<Home> = place.vars.iter().map(|var| self.vars[*var].home).collect();
         let is_own = homes.iter().all(|home| *home == self.home) && self.home != Home::Local;
+        let has_state = homes.contains(&Home::State);
         match self.rng.below(100) {
             // A lambda keeps the values that variables have now, but reads states when it is called.
-            0..18 => {
+            roll if roll < 8 || (roll >= 75 && has_state) => {
                 let name = self.fresh("read");
                 let head = format!("let {name} = () => {}\n", place.text);
                 self.declared_in_head(&head);
@@ -291,7 +292,7 @@ impl Writer {
                 self.readers.push((name, place.vars.clone()));
             }
             // In a component, the checker takes every call of a function for one that can change the states (4.41).
-            18..28 if is_own && self.home == Home::Field => {
+            8..18 if is_own && self.home == Home::Field => {
                 let name = self.fresh("size");
                 let base = ty.base_type();
                 let member = format!("  func {name}() -> {base} = {}\n", place.text);
@@ -300,7 +301,7 @@ impl Writer {
                 self.readers.push((name, place.vars.clone()));
             }
             // For the checker, a computed value may read any state.
-            28..36 if is_own && self.home == Home::State => {
+            18..26 if is_own && self.home == Home::State => {
                 let name = self.fresh("whole");
                 let member = format!("  computed {name} = {}\n", place.text);
                 self.members.push_str(&member);
@@ -308,7 +309,7 @@ impl Writer {
                 place.vars = self.all_at(Home::State);
                 self.readers.push((name, place.vars.clone()));
             }
-            36..46 if place.base == Base::Int => {
+            26..36 if place.base == Base::Int => {
                 let (name, other) = (format!("pick_{}", self.seed), ty.bad(&mut self.rng));
                 if !self.declared.contains(&name) {
                     self.declared.push_str(&format!(

@@ -5,9 +5,9 @@
 //! condition, and [`judge`] finds that out by running the program with the check of the interpreter. So whatever the checker lets through
 //! is tested, and what it refuses is no mistake, except where the specification says that something is known.
 //!
-//! The rules for what is known and what ends it are those of the section "What is known" in chapter 4. They only say how likely it is that
-//! the checker takes a program: most values that are asked for are known, and some were known until something may have changed them. The
-//! latter find the mistakes.
+//! The rules for what is known and what ends it are those of the section "What is known" in chapter 4, without what the checker doesn't see
+//! yet (`tests/facts/refused.txt`). They only say how likely it is that the checker takes a program: most values that are asked for are
+//! known, and some were known until something may have changed them. The latter find the mistakes.
 
 mod expr;
 #[cfg(feature = "interp")]
@@ -42,8 +42,8 @@ pub struct Ask {
 
 macro_rules! ways {
     ($($(#[$doc:meta])* $name:ident),* $(,)?) => {
-        /// Ways to change something behind the checker's back. A program may be written without some of them: then it asks for another value
-        /// where one of these is needed, and is the same everywhere else.
+        /// Ways to change something behind the checker's back. A program may be written without some of them: then it asks for another
+        /// value where one of these is needed, and is the same everywhere else.
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub struct Ways { $($(#[$doc])* pub $name: bool),* }
 
