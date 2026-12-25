@@ -381,6 +381,17 @@ name = "mosaic_base"
 version = "0.1.0"
 
 [[package]]
+name = "mosaic_bind"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_ir",
+ "mosaic_js",
+ "mosaic_syntax",
+]
+
+[[package]]
 name = "mosaic_bundle"
 version = "0.1.0"
 dependencies = [
