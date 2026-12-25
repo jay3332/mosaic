@@ -1,7 +1,21 @@
 # Seeing, second part
-Status: working
-Updated: 2026-12-25 18:55 UTC
+Status: ready
+Updated: 2026-12-25 19:07 UTC
 Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic_tools/src/{stage,run}`, for icons `crates/mosaic_check/{build.rs,src/{icons,project,used}.rs}`, and for windows what stands under *For others*
+
+**The last state, with the shared branch of 18:49 (`0b6718bac`) in it, was tested at 19:07 UTC on Linux**, and nothing failed. Where a table below says "not run" about one of these, this is newer:
+
+| Command | Result |
+|---|---|
+| `cargo test -p mosaic_preview` | 35 pass, `how_long_answers_take` is ignored |
+| `cargo test -p mosaic_tools --lib` | 237 pass, with all of `stage::tested` |
+| `cargo test -p mosaic_cli --test program seeing` | 8 pass |
+| `cargo test -p mosaic_mcp --test server seeing` | 6 pass |
+| `cargo clippy --all-targets --no-deps -- -D warnings` for `mosaic_preview`, `mosaic_tools`, `mosaic_cli`, `mosaic_mcp` and `mosaic_interp` | clean |
+
+**Run 51833539804 on GitHub** tests `mosaic_shell` and `mosaic run` on Linux, Windows, macOS, Android and iOS with this code. It was still running when this was written, and it is the first time that the size of new windows is compiled for Windows and macOS. If it is red there, look at `Window::place` first, see *To go on*.
+
+Not run on the last state: `mosaic_interp` (270 passed at 18:46, before the shared branch came in), `mosaic_cli` as a whole, and `cargo check` of `mosaic_play`, `mosaic_lsp` and `mosaic_c`.
 
 ## Done
 - `tools.md` has every option of `tree`, `render` and `try` as they are built. Each example in it was tried with the command.
@@ -115,7 +129,7 @@ With the shared branch at `ab4539ea9`, on Linux only.
 
 For `--test` and the size of windows:
 
-4. `cargo test -p mosaic_tools --lib stage::tested` and `cargo test -p mosaic_mcp --test server seeing` first. Then run what *A test as a sample* and *A window without a size* name as not run, then `clippy` for `mosaic_tools`, `mosaic_interp`, `mosaic_cli`, `mosaic_mcp` and `mosaic_shell`.
+4. What *A test as a sample* and *A window without a size* name as not run, but for what stands at the top.
 5. `cargo check -p mosaic_shell` for Windows and macOS. In `Window::place` (`windows/window.rs`), a monitor that the system says nothing about counts as one of 1 px, so the window would be that small: `first_size` needs a 0 there.
 
 The tools of `mosaic mcp` came with `local/live`, so they are not done here.
