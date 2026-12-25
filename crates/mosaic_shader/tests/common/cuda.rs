@@ -4,6 +4,10 @@
 //! `MOSAIC_NVCC` are the paths of compilers that aren't where they usually are, and `MOSAIC_CUDA_OPTIONS` has more options for them. Clang is
 //! only used if `MOSAIC_CLANG` says where it is, because many can't make programs for cards.
 
+#[path = "../../../../ci/left_out.rs"]
+#[allow(clippy::duplicate_mod)] // Tests include this file beside others that have it.
+mod left_out;
+
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -12,6 +16,7 @@ use std::ptr::{null, null_mut};
 use mosaic_shader::CUDA_OPTIONS;
 
 use super::kernels::Given;
+use left_out::left_out;
 
 unsafe extern "C" {
     fn dlopen(name: *const c_char, how: c_int) -> *mut c_void;
@@ -128,8 +133,8 @@ impl Compiler {
             .flatten()
             .collect();
         if all.is_empty() {
-            println!(
-                "skipped: there is no NVRTC, nvcc or clang; MOSAIC_NVRTC, MOSAIC_NVCC and MOSAIC_CLANG can say where they are"
+            left_out(
+                "there is no NVRTC, nvcc or clang; MOSAIC_NVRTC, MOSAIC_NVCC and MOSAIC_CLANG can say where they are",
             );
         }
         all
@@ -329,7 +334,7 @@ impl Card {
     /// The first card, if there is one. Says why not.
     pub fn new() -> Option<Self> {
         let Some(driver) = Driver::open(&["libcuda.so.1".into()]) else {
-            println!("skipped: there is no driver for CUDA");
+            left_out("there is no driver for CUDA");
             return None;
         };
         let mut name = [0u8; 128];
@@ -359,7 +364,7 @@ impl Card {
                 })
         };
         if let Err(problem) = found {
-            println!("skipped: there is no card for CUDA: {problem}");
+            left_out(format_args!("there is no card for CUDA: {problem}"));
             return None;
         }
         let name = CStr::from_bytes_until_nul(&name)

@@ -4,7 +4,10 @@
 //! arithmetic is what they get, and the compiler reports everything that C++ leaves undefined, which graphics cards do in their own ways.
 
 mod common;
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 
+use left_out::left_out;
 use std::fmt::Write as _;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
@@ -83,7 +86,7 @@ fn compiler() -> Option<String> {
     let compiler = std::env::var("CXX").unwrap_or_else(|_| "c++".into());
     let is_here = Command::new(&compiler).arg("--version").output().is_ok();
     if !is_here {
-        println!("skipped: there is no compiler for C++");
+        left_out("there is no compiler for C++");
     }
     is_here.then_some(compiler)
 }

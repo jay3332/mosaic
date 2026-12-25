@@ -16,6 +16,9 @@ mod args;
 mod c;
 pub mod docs;
 mod js;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 pub mod model;
 pub mod names;
 mod options;

@@ -594,8 +594,14 @@ impl Words<'_, '_> {
             Why::Outside(what) => format!("the prover doesn't follow {what}"),
             Why::TooHard => "it takes too long to decide".into(),
             Why::MaybeUnreachable(inputs) => {
-                let is_width = |path: &str| path == "self.width" || path == ROOM;
-                let inputs = inputs.iter().filter(|input| !is_width(&input.path));
+                let value = |path: &str| inputs.iter().find(|i| i.path == path).map(|i| &i.value);
+                // Ways are only looked for where the component is as wide as the window.
+                let window = value("window.width");
+                let is_told = |input: &&Input| match input.path.as_str() {
+                    "self.width" => window.is_some_and(|window| *window != input.value),
+                    path => path != ROOM,
+                };
+                let inputs = inputs.iter().filter(is_told);
                 let inputs: Vec<_> = inputs
                     .take(MOST_INPUTS)
                     .map(|input| self.said(input).short)

@@ -418,7 +418,7 @@ impl<'p> Gen<'p> {
     }
 
     /// Notes that the program uses a part of the runtime.
-    fn uses(&mut self, part: Part) {
+    pub(in crate::code) fn uses(&mut self, part: Part) {
         self.runtime.parts.add(part);
     }
 
