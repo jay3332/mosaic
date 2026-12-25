@@ -11,7 +11,7 @@ use crate::play::{Play, place, problems};
 pub struct Page {
     /// The file `index.html`. It asks for the other two as `app.css` and `app.js`. Empty if a function runs, which needs no page.
     pub html: String,
-    /// The style sheet. Empty if it is so short that a release has it in the page.
+    /// The style sheet.
     pub css: String,
     /// The script, an ES module.
     pub js: String,
@@ -86,6 +86,19 @@ impl Page {
                 "js" => self.js.len(),
             },
         }
+    }
+}
+
+/// The page and its style sheet, each by itself. A release has a short one in the page, but whoever looks at them wants to read both.
+#[cfg(feature = "web")]
+fn apart(html: String, css: String) -> (String, String) {
+    let inside = html.split_once("<style>").and_then(|(before, rest)| {
+        let (css, after) = rest.split_once("</style>")?;
+        Some((format!("{before}{SHEET}{after}"), css.to_owned()))
+    });
+    match inside {
+        Some(apart) if css.is_empty() => apart,
+        _ => (html, css),
     }
 }
 
@@ -215,9 +228,10 @@ impl Play {
             NoPage::NotYet(reason, missing.collect())
         })?;
         let text = |path| output.text(path).unwrap_or_default().to_owned();
+        let (html, css) = apart(text("index.html"), text("app.css"));
         Ok(Page {
-            html: text("index.html"),
-            css: text("app.css"),
+            html,
+            css,
             js: text("app.js"),
             packages: output.packages.iter().map(ToString::to_string).collect(),
             run,
