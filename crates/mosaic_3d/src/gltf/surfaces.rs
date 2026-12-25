@@ -87,13 +87,15 @@ const SOLID: Pack = (
     [Meaning::Solid, Meaning::Plain],
 );
 
+/// The pixels of a picture. If it was too large, they are only right for one meaning.
+type Read = (Option<Meaning>, Arc<Picture>);
+
 pub(super) struct Surfaces {
     /// The files of all pictures, as they are, until one is needed.
     files: Vec<Vec<u8>>,
     /// How often each picture is used by materials that aren't made yet.
     uses: Vec<u32>,
-    /// Those that were too large are only right for one meaning.
-    pictures: HashMap<usize, Vec<(Option<Meaning>, Arc<Picture>)>>,
+    pictures: HashMap<usize, Vec<Read>>,
     /// The averages of pictures. Every material could ask for them.
     means: HashMap<usize, [f32; 4]>,
     textures: HashMap<Key, Arc<Texture>>,

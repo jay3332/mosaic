@@ -407,7 +407,7 @@ impl Texture {
 /// for odd sizes, where each new pixel has a bit more than two old ones: otherwise the last one would be left out every time.
 fn merged(size: u32, i: u32) -> [(u32, f32); 3] {
     let half = size / 2;
-    if half == 0 || size % 2 == 0 {
+    if half == 0 || size.is_multiple_of(2) {
         let next = (i * 2 + 1).min(size - 1);
         return [(i * 2, 0.5), (next, 0.5), (next, 0.0)];
     }
