@@ -240,3 +240,42 @@ fn a_service_that_nothing_provides() {
     assert_eq!(code, Some(0), "{told}");
     assert!(text.contains("The rate is 7"), "{text}");
 }
+
+#[test]
+fn a_new_package_runs_as_it_is() {
+    let folder = Folder::new(&[]);
+    folder.run(&["new", "garden"]).ended(0);
+    let garden = folder.path().join("garden");
+    let mut play = Play::new(&garden, KINDS[0], (80, 24));
+    play.wait_for("Water today");
+    play.sees("8 to go");
+    play.click("Drink a glass", 0);
+    play.wait_for("7 to go");
+    let main = folder.read("garden/src/main.mos");
+    folder.write("garden/src/main.mos", main.replace("goal = 8", "goal = 5"));
+    play.wait_for("4 to go");
+    play.quit();
+}
+
+#[test]
+fn files_of_a_dependency_count_too() {
+    let main = "import parts.{Part}\n\nexport component App {\n  Part()\n}\n";
+    let part = "export component Part {\n  Text(\"The first\")\n}\n";
+    let folder = Folder::new(&[
+        (
+            "app/mosaic.toml",
+            "name = \"small\"\nversion = \"1.0.0\"\n\n[dependencies]\nparts = { path = \"../parts\" }\n",
+        ),
+        ("app/src/main.mos", main),
+        (
+            "parts/mosaic.toml",
+            "name = \"parts\"\nversion = \"1.0.0\"\n",
+        ),
+        ("parts/src/parts.mos", part),
+    ]);
+    let mut play = Play::new(&folder.path().join("app"), KINDS[0], (80, 24));
+    play.wait_for("The first");
+    folder.write("parts/src/parts.mos", part.replace("first", "second"));
+    play.wait_for("The second");
+    play.quit();
+}
