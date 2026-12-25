@@ -138,6 +138,8 @@ export component App {
 
 `hovered`, `pressed`, `focused`, `disabled`, `selected` and `checked` are there for every view. You can ask for the width with `self.width < 480px`, for a dark theme with `dark`, and combine all of them with `&&` (and), `||` (or) and `!` (not). When two rules change the same thing, the later one wins.
 
+If your component has a property or a state with one of these names, `when` means that one. With `property selected: bool`, the same as `chosen` here, that is what you want. But don't call a state `hovered`: then nobody asks for the pointer any more.
+
 `animate: motion.quick` lets the changes happen softly instead of at once.
 
 ## The same look twice

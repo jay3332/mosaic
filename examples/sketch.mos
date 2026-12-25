@@ -163,3 +163,12 @@ export component App {
     }
   }
 }
+
+test "a line is drawn and taken back" {
+  let view = render App()
+  view.find(.image, "Drawing with 0 lines").drag(Point(200px, 120px))
+  view.find(.image, "Drawing with 1 lines").drag(Point(100px, -80px))
+  expect view.has(.image, "Drawing with 2 lines")
+  view.find(.button, "Undo").click()
+  expect view.has(.image, "Drawing with 1 lines")
+}

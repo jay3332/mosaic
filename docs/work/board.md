@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 01:15 UTC
+Updated: 25 December 2026, 01:58 UTC
 
 ## Tasks for other machines
 
@@ -12,9 +12,9 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | **`forms`** (matters most), **`language-2`**, `core-2`, `regex`, `corrections`(`-2`), `agents`, `second-look`: five or more at once. `media-mac` takes half an hour | `every-state` beside them, then `pictures`. `measure` when nobody uses the computer |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | **`messages-3`** | `guide-3` |
-| The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**, the rest of `languages`, `look-text` | `pictures`, if the Mac hasn't begun it |
+| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | **`language-2`** (the other five), **`effects`**, **`same-release`**, `quick-interp`, `core-2`, `regex`, `corrections-2`, `second-look`: seven or more at once. `media-mac` takes half an hour | `every-state` beside them, then `pictures`. `measure` when nobody uses the computer |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | **`messages-3`** | `pictures`, or `guide` for what [additions 17 and 18](../design/additions.md) change, as soon as it is on the shared branch |
+| The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**, the rest of `languages` | `pictures`, if the Mac hasn't begun it |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`seeing`** (matters most), `playground`, `bind`, `desktops` | `foreign`, because `bind` has taught you what C needs |
 | The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `look`, `site`, `ports-4` | More of `ports` |
 
@@ -41,9 +41,10 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | [`pictures`](#pictures) | Nothing | `std/ui`, `mosaic_image`, `mosaic_text`, `mosaic_scene` where it is needed |
 | [`words`](#words) | Nothing | `mosaic_check` in a module of its own, `mosaic_ir`, `mosaic_locale` |
 | [`foreign`](#foreign) | Having done `bind` | `docs/design/`, then chapter 18 and `crates/mosaic_c/src/code/externs` |
-| [`guide-3`](#guide-3) | Nothing | `std/ui/views.mos` (only descriptions), `docs/guide/`, `crates/mosaic_tools/src/docs` |
 | [`media-mac`](#media) | A Mac with loudspeakers | `crates/mosaic_media` |
-| [`forms`](#forms) | Many cores, because `mosaic_check` is built often | `crates/mosaic_check`: checking `gesture`, `layout`, `draw` and `effect`, in modules of their own; `tests/cases`; what follows from it in `std/` and `examples/` |
+| [`effects`](#effects) | A graphics card, and having done `forms` | `mosaic_ir`, `mosaic_interp`, `mosaic_scene` (painting), `mosaic_paint`, `mosaic_gpu`; chapter 11 |
+| [`same-release`](#same-release) | Many cores, for random programs | `mosaic_ir` (`opt`, and what it needs), `spec/model` |
+| [`quick-interp`](#quick-interp) | Nothing | `mosaic_interp`: its code for lists and structs, `src/kernel` |
 | [`every-state`](#every-state) | A Mac that has cores to spare | The report only, and corrections where nobody works |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
@@ -52,7 +53,6 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
 | [`languages`](#languages) | Nothing. The design is accepted: steps 1 to 3, as its row under *Answers* says | New crate `crates/mosaic_locale`; `crates/mosaic_ir/src/locale.rs`; `std/core/dates.mos`; `docs/design/languages.md` |
 | [`seeing`](#seeing) | Nothing. A sense for good tools | New folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/` with small commits where they are registered |
-| [`agents`](#agents) | Nothing. The Mac has it | New crate `crates/mosaic_mcp` |
 | [`desktops`](#desktops) | Linux with GNOME's and KDE's compositors, which run without a display | `crates/mosaic_shell/src/unix` and the tests for it |
 | [`bind`](#bind) | Nothing | New crate `crates/mosaic_bind` |
 | [`playground`](#playground) | Nothing | New crate `crates/mosaic_play` and new folder `playground/` |
@@ -76,7 +76,15 @@ What was merged earlier and has nothing open is in the history of this file.
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
-| `local/forms` | `aee9911` | working | Very good, and the last gap of the checker. **Please take in the shared branch now and get it ready**: everything waits for it. While you wrote `src/primitives.rs`, the third machine and we have written about the same thing, and it is `src/comps/primitive.rs` on the shared branch. Yours is the better one, so keep yours and delete ours. Keep only what ours has more: the fix that writes `func paint(…)` for you, and the warning about functions that nothing uses. New rule 86 in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): a function with a parameter `Canvas` may paint without `needs`. A gesture inside of `when` is an error: handlers can't come and go with a condition |
+| `local/forms` | `6294c2b` | merged | Excellent, and just in time: the generators for the web and for C have what they were waiting for. 1. Yes, but beside `Draw`, as [`effects`](#effects) says, which is the next task. 2. Yes. 3. Yes, please write it. 4. Yes, exactly so. For a drawing that nobody can reach with the keyboard: right as a known exception |
+| `local/agents` | `09ebf66` | merged | Small, honest and tested with the real clients: thank you. 1. Yes, but so that every client can have it: a random word in the path, `http://127.0.0.1:7777/3f9a…`, which `mosaic mcp` prints, and `--key <word>` for an address that stays the same. 2. Yes, both. `render`, `tree` and `try` follow when `seeing` is merged, best by you. The fix that removes `?? 0` behind `max()` goes to `messages-3` |
+| `local/guide-3` | `958b7e1` | merged | Exactly what was missing. Next is `messages-3` |
+| `local/media-2` | `62dcf7e` | merged | Very good, above all the test that no Java file can be forgotten |
+| `local/hello-linux` | `5939ce1` | merged | Thank you. Exactly the size of one picture |
+| `local/look-gpu` | `78822e2` | merged | Long screenshots at half their detail: nobody else would have seen that. Next of the second looks for the Mac: `mosaic_shader` and `mosaic_compute` |
+| `local/look-layout` | `ed39322` | merged | Outstanding, above all the time that doubled with each `layout` in another. **Yes to all four**: please write them into chapter 11 on `local/look-layout-2`, for 4 with 1,000 columns and rows, and an error for a constant above it. There too, because you know it best: `too_deep` becomes a problem that the scene reports (as `ProblemKind::Link` does), the gap of a layer in a terminal, and `spec/model/layout.py` gets `limits.height`, columns of `0fr`, layers and sticky views, since your mistakes 2 to 4 were where the model is blind |
+| `local/look-text` | `c329bc2` | merged | Outstanding. That a font from the network could stop a program for a minute is exactly what nobody looks for. Next is `words` |
+| `local/language-2` | `cf5f530` | merged as far as it is | Very good. 1. No: the nearest `int` in the message is all right. The two fixes that you found go to `messages-3`. Go on with 109, 77, 76, 110 and 75 |
 | `local/every-state` | `1b967ce` | working | A good find, and the right place to correct it. Go on: a newer state with four merged branches comes tonight |
 | `local/look` | `ed50e03` | working | One word for one thing is right, and the word is `href`: every view has it already, and everybody knows it. So `Link`, `NavItem`, `ListRow` and `Button` have `href`, and are links for screen readers with it. Please rename it in all four, with what `docs/guide`, `skills` and `examples` say. In `mosaic_check/src/suggest/views.rs`, `href` leads to `to` today: turn that around. Everything else in your list of changes is accepted; `hide_label`, `RowGroup` and `ListBox` were missed by many. Addresses are read by one rule now, `Address` in `mosaic_abi` |
 | `local/desktops` | `36d5e12` | working | 2. Yes, first: `accent: Option<[u8; 3]>` and `text_scale: f32` in `Appearance`, on every system that has them, tested on the machines of GitHub. 1. In this order, each on all systems or with nothing to do where a system has none: the primary selection; `Notice::Sleep`, `Wake` and `Ending`; the clipboard with types; notifications with a number for each. Dragging out of a window waits until the language has it |
@@ -94,7 +102,7 @@ What was merged earlier and has nothing open is in the history of this file.
 | `local/messages-2` | `d1982d8` | merged | Good. 1. Yes: `let _ = store.save()` may name a task that nobody waits for, and then the warning about a lost failure stands there, too. 2. Right as an error. The next part, [`messages-3`](#messages), has six certain fixes that do harm: please begin with those. Also new for it: a refined type compares with its base again, `Short.from(text) == "abcde"`, which stopped working with an optional on one side |
 | `local/meshopt` | `ca74a10` | merged | Good |
 | `local/languages` | `f063248` | merged | Steps 1 and 2 and what you have of 3. Nobody has begun `Words` in the checker, so it is yours: [`words`](#words) |
-| `local/guide-2` | `297c1b9` | merged | Good. `useCallback` and `BuildContext` lead to the right places. Yes, the pages about `pad`, `gap`, `align` and `justify` move to the library once that has descriptions, which is [`guide-3`](#guide-3) |
+| `local/guide-2` | `297c1b9` | merged | Good. `useCallback` and `BuildContext` lead to the right places. Yes, the pages about `pad`, `gap`, `align` and `justify` move to the library once that has descriptions, which `guide-3` did |
 | `local/playground` | `10b935d` | working | One module, with `opt-level = "s"`, as long as a check stays under 50 ms: 1254 kB leave room for what comes. Yes, programs of strangers wait for *Run*. The address is `/mosaic/play/`, a part of the site |
 | `local/compute` | `1a28c8a` | merged | Excellent, and tested as such a thing has to be. The few bytes that every program grows are fine. 1. Yes: `within: Option<…>` in `Verify`, and without it a kernel with `float` stays on the processor. The checker fills it, somebody works on that now. 2. Yes: a type that only a parameter of an effect can have, with the intrinsic `layer.at`; it isn't the component `Layer`, so the checker says "the picture behind" and refuses to keep it. 3. Finished programs don't look. While developing they always do. 4. The limit of the language stays, so that results don't depend on where something runs. But a card gets at most 1,048,576 rounds for one item: who needs more is computed by the processor, as one that stops. Please do that on `local/compute-2`, it is small |
 | `local/ports` | `a95e5c4` | merged | The most useful report so far, and five beautiful programs. All 71 have an answer: the language in [additions 17](../design/additions.md#17-what-five-translated-programs-asked-for), the rest as parts of [`look`](#look), [`messages`](#messages), [`corrections`](#corrections) and `core`. 1. 20: functions without a value always have effects. 25: `Key.base` beside `text`, and a shortcut compares with both. 27: the engine is right. 58: yes, `clip` lets a box get lower. The ports can stay as they are until that is built. 2. Not into `tools/`: [`seeing`](#seeing) makes the real ones now, and may begin with yours from `site/shots/`. Go on with the next four. Old branches may stay, they do no harm |
@@ -113,16 +121,29 @@ What was merged earlier and has nothing open is in the history of this file.
 - `PROBE_GPU=1 cargo run --release -p mosaic_shell --features gpu --example probe`: resize, move between displays, sleep and wake, unplug a display. Is everything whole, are there late frames, what does it cost to do nothing?
 - Time of a frame on the card at 1080p and 4K for the scenes in the benchmark, against `mosaic_paint`. The example only knows 1080p and the time of the processor, so teach it the rest first. The result decides when `mosaic_shell` should choose which.
 
-### forms
+### effects
 
-The checker reads `gesture`, `layout`, `draw` and `effect`, but doesn't check them, and doesn't make their part of the program (`mosaic_ir`: gestures, layouts, draws). Everything else in it is done or somebody works on it: themes and templates; kernels, foreign code and specs; tests, routes and apps. So this is the last gap, and the interpreter, both generators and the prover wait for it.
+`draw` with `pixel` runs everywhere, slowly, and an `effect` with `behind` is checked but shows nothing. [`gpu.md`](../design/gpu.md) says what they should do.
 
-- The rules are in chapters 11, 13 and 14 of the specification, in chapters 8, 10 and 13 of `language.md`, and in `runtime.md`. Appendix C lists each message with its rule. What the engine expects is in `mosaic_ir`, and `mosaic_interp` runs it: its tests build such programs by hand.
-- `draw` with `pixel`, and `effect` with `behind` ([`gpu.md`](../design/gpu.md)): the parameter `behind` has a type that nothing else can have, with the intrinsic `layer.at`, and can't be kept. What a shader may use is decided by `mosaic_shader`, whose reasons become messages at the right place.
-- `layout.cyclic` misses one case: views with `fill` in a `Row` have the least width of their content as a floor, which comes back through `self.width`. The first column of the calendar in `examples/apps` gets 795px.
-- Finished means: no file in `std/` and `examples/` with one of these has a problem, and each runs in the interpreter, which you see best with a picture of it (`crates/mosaic_interp/src/tools`). Every rule has cases that pass and that fail, with exactly the right place, and a correction where one is evident.
+- **The program**: `CompKind::Draw(paint)` stays, because a machine without a graphics card needs it. Beside it, a component gets `pixel: Option<Pixel>` with the function and whether it sees what is behind. `mono` keeps it, the validator knows its type, and the generators give it to `mosaic_shader::Pixel`.
+- **What is behind**: the scene has it already where something is blurred. `pixel` gets it from there, at the scale of the display: with `mosaic_gpu` as a shader, and with `mosaic_paint` by asking for each pixel. Changes behind it paint it again. The interpreter gets `layer.at`. Compare both painters over random pictures, as `mosaic_gpu` does.
+- Functions that help an effect may take a parameter of the type of `behind`. Nothing else may have it or keep it.
+- The specification: `pixel` in chapter 11 and in `layout.function`, a rule for `gpu.unsupported`, and your sentence about views that fill a line and the least width of their content.
+- An example in `examples/` that somebody would want to have: glass that bends what is behind it, or water. Time for a frame with it in a window of 1080p.
 
-The shared branch is about two hours behind what the engineers in the cloud have. A newer state comes as soon as it compiles. Use what is in `src/comps` and `src/body` already: a `func` in a `draw` is checked like any other.
+### same-release
+
+A release must do exactly what the interpreter does without optimizing, and in about 2 of 1,000 random programs it doesn't: numbers 652, 878, 4487, 5260, 6441, 7137, 7299 and 7349 of `random_programs` in `mosaic_interp` show it. Chapters 14 and 15 decide by the text of the program which code waits for the size of a view, and what the inputs of an `async computed` are. `mosaic_ir::opt` removes branches that never run, and changes both with that.
+
+- Write both down in the program before anything is optimized: the inputs of an `async computed`, and whether a component or code needs a size. The checker knows them, or `mono` does; the validator checks them, and every backend reads them from there and doesn't work them out again. The generators for the web and for C are being written now: say in the report what they have to change, and don't change them.
+- Then make random programs until 100,000 of them do the same with `None`, `Dev` and `Release`, in the interpreter and against `spec/model`. Everything else that differs is a mistake of its own: correct it, with a test.
+- One question of the specification belongs to it. The scene reports another height as well as another width, and both count for "one other size in each frame". So a component that only uses `self.width` can get it a frame late. The answer is: only what the component uses counts. Chapter 14 should say so, and the model too.
+
+### quick-interp
+
+`mosaic run` interprets, so its speed is what everybody feels while they work. Loops over whole numbers take 13 to 26 times as long as C, which is good. **Changing a field of a struct in a list takes 100 to 460 times as long**, and that is what most programs do. `cargo run --release -p mosaic_interp --example bench` shows it, `examples/bench.c` is the same in C.
+
+The goal is less than 40 times for everything in it, without `unsafe`, and with the memory for a value not larger than now. Look at `views` in the same folder too: 1,000 new rows take about 45 ms, with about 30,000 instructions for each, and a fifth of them is for memory. Find out what the rest is.
 
 ### every-state
 
@@ -165,12 +186,6 @@ Step 3 of [`languages.md`](../design/languages.md) in the checker: `Words`, `raw
 ### foreign
 
 C, second round: entries 113 to 118 of [`ports-3.md`](local/ports-3.md) and what [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for) has decided about them. A design first, as a new section of `additions.md` in your report: bytes and texts from C, memory that the program holds for C, functions that may run beside others, C compiled for the web. Write each with SQLite, zlib and one library that calls back, and show that the old example of chapter 18 closes its database now. Then build it: chapter 18, the declarations, `crates/mosaic_c/src/code/externs`. 118, the `out` number with 64 bits, is a mistake and can be corrected right away.
-
-### guide-3
-
-- `std/ui/views.mos`: each argument of the primitive views gets its line with `///`, in the words of the guide: what it does, its default, and what surprises people. `mosaic docs` and the editor show them. The pages about `pad`, `gap`, `align` and `justify` go there.
-- What [additions 17](../design/additions.md#17-what-five-translated-programs-asked-for) and [18](../design/additions.md#18-what-eight-more-programs-asked-for) change, as soon as it is on the shared branch.
-- 141: one component decides about a width and tells the others. An example that goes wrong at 700px, and how it is right.
 
 ### media
 
@@ -220,11 +235,11 @@ Each of them gets a case in `tests/cases`, like the ones that are there. Read th
 
 **Next, from the five ports**, numbers of [`ports.md`](local/ports.md), best on a branch `local/messages-2`: 1, 2, 8 to 12, 14 to 17 and the hint of 50, as proposed there or [decided](../design/additions.md#17-what-five-translated-programs-asked-for). For 13, `watch size => …` is allowed, as for handlers. And three warnings that find real mistakes: a state that is read before an `await` and written after it, as in `elapsed += await clock.frame()`, with the wait on a line of its own as the correction (18); a `watch` with a loop that asks for the same condition, and so never starts (23); a call of an `async` function that nobody waits for, on a service, whose result says whether it has failed (`statement.lost_error` may do it already). For 6 and 7 somebody works on tests and themes in the cloud.
 
-**Then `local/messages-3`**, numbers of [`ports-2.md`](local/ports-2.md) and [`ports-3.md`](local/ports-3.md). First the certain fixes that do harm, by the new rule in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): 76, 84, 85, 119, 120, 124, 126, and 11 for a `Result`. Go through all other certain fixes with the same eyes, and let a test apply each certain fix of all cases and look at what comes out. Then 87, 88, 121 (circles in structs, with the message for components), 123, 125, 127, 128, 130, 131, the message that shows `get` for patterns of lists (81), and 145 in the formatter: items share lines when most of them are short. And links (102): an address that is written out and that `mosaic_abi::Address` doesn't read gets a warning, `"#"` above all, with `"/about"` for `"about"` and `"https://example.org"` for `"example.org"` as proposals, for `href` and `window.open_url`.
+**Then `local/messages-3`**, numbers of [`ports-2.md`](local/ports-2.md) and [`ports-3.md`](local/ports-3.md). First the certain fixes that do harm (also the one that removes `?? 0` behind a `max()`, which stops the program then, `float(x) += 0.5` for an `int`, which can't be written, and the likely `deg(float.pi)`, which takes radians for degrees), by the new rule in [additions 18](../design/additions.md#18-what-eight-more-programs-asked-for): 76, 84, 85, 119, 120, 124, 126, and 11 for a `Result`. Go through all other certain fixes with the same eyes, and let a test apply each certain fix of all cases and look at what comes out. Then 87, 88, 121 (circles in structs, with the message for components), 123, 125, 127, 128, 130, 131, the message that shows `get` for patterns of lists (81), and 145 in the formatter: items share lines when most of them are short. And links (102): an address that is written out and that `mosaic_abi::Address` doesn't read gets a warning, `"#"` above all, with `"/about"` for `"about"` and `"https://example.org"` for `"example.org"` as proposals, for `href` and `window.open_url`.
 
 ### second-look
 
-Somebody who didn't write a part reads it as an enemy would: with inputs that nobody expects, at the edges, several at once, stopped in the middle. For `mosaic_bundle` this found seven serious mistakes in an hour, in code whose tests all passed. Next, one after the other, each on a branch `local/look-<crate>`: `mosaic_package`, `mosaic_gpu` with `metal`, `mosaic_text`, `mosaic_layout` (these four have begun), then `mosaic_syntax` (sources from strangers: the playground and packages), `mosaic_media`, `mosaic_shell`, `mosaic_shader`, `mosaic_compute`, `mosaic_3d` (models from strangers), `mosaic_solver`. For each mistake: how to see it, what it means for people, the correction with a test. Also say what you tried that held.
+Somebody who didn't write a part reads it as an enemy would: with inputs that nobody expects, at the edges, several at once, stopped in the middle. For `mosaic_bundle` this found seven serious mistakes in an hour, in code whose tests all passed. Next, one after the other, each on a branch `local/look-<crate>`: `mosaic_package` and `mosaic_syntax` have begun, then `mosaic_media`, `mosaic_shell`, `mosaic_shader`, `mosaic_compute`, `mosaic_interp`, `mosaic_tui`, `mosaic_3d` (models from strangers), `mosaic_solver`. For each mistake: how to see it, what it means for people, the correction with a test. Also say what you tried that held.
 
 ### languages
 
@@ -242,16 +257,12 @@ Read `docs/design/language.md` first, and take the smallest addition to the lang
 
 The commands that run a program and say what they saw: `mosaic render`, `tree`, `try`, `run`, and later `test`. [`tools.md`](../design/tools.md) says what each of them does. The checker, the interpreter and its sessions (`mosaic_interp::tools`: actions, time by hand, trees, pictures, recording, the states that can be reached) are there since today, and every example runs, so what is missing is the part that people touch.
 
-- **A stage** in `mosaic_tools`, shared by all of them, by [`agents`](#agents) and by the editors: a component, a preview or an app with its properties, sizes, dark, theme, language, direction, size of text and stand-ins for services, run without a window. Values that nobody gave come from types and names, or from the samples of a test. Make its interface good, because much will be built on it.
+- **A stage** in `mosaic_tools`, shared by all of them, by `mosaic mcp` and by the editors: a component, a preview or an app with its properties, sizes, dark, theme, language, direction, size of text and stand-ins for services, run without a window. Values that nobody gave come from types and names, or from the samples of a test. Make its interface good, because much will be built on it.
 - **`render`**: several combinations in one picture with labels that is pleasant to look at, single files on request, and in the terminal where it can show pictures. **`tree`** with every problem that `tools.md` lists, each with its place in the source, and no false alarms on `std` and the examples. **`try`** with all actions, and a clear answer when one can't be done. **`run`** in a window (`mosaic_shell`) and in the terminal (`mosaic_tui`), where a change in the source shows at once, state stays, and an error lies over the program until it is corrected.
 - **Speed is the feature.** From the start of the command: `render` of a small component below 100 ms, `tree` below 50 ms. Measure, and look for the cause wherever it is.
 - `test` with snapshots and `mosaic approve` comes when the checker brings `test` blocks, which an engineer in the cloud writes now. Leave it a place.
 
 Tests run the real program on packages in a temporary folder. Somebody in the cloud still works on `crates/mosaic_lsp` and then looks for mistakes in the commands that exist, so stay in files of your own.
-
-### agents
-
-`mosaic mcp`, the server for coding agents, as [`tools.md`](../design/tools.md) describes it. A library with JSON-RPC over standard input and output, and over HTTP on request, without a framework, tested with the official client from npm. The tools that exist already as commands come first: `check`, `fix`, `docs`, `outline`, `icons`, `explain` from `mosaic_tools`, and the skills as resources; the ones that show pictures use the stage that [`seeing`](#seeing) makes, so leave them a place. Descriptions and answers cost the reader's attention with every request: measure their tokens, and make them as short as they can be without mistakes in use. Then `mosaic skills`, which puts the skills where the usual agents look for them; look up where that is today. The best test is an agent that builds a program with it, and what it stumbles over.
 
 ### desktops
 
@@ -354,7 +365,7 @@ Paths where the cloud changes something at the moment. Reading, trying and repor
 
 | Paths | What happens there |
 | --- | --- |
-| `crates/mosaic_check`, `std/`, `examples/` | The type checker: themes, kernels, tests, specs and apps, then an attack on all of it. Changes to the library that follow from it. Not `gesture`, `layout`, `draw`, `effect`: those are [`forms`](#forms) |
+| `crates/mosaic_check`, `std/`, `examples/` | The type checker: themes, kernels, tests, specs and apps, then an attack on all of it. Changes to the library that follow from it. |
 | `crates/mosaic_ir` | Facts for the generators. What waits for a size |
 | `crates/mosaic_interp`, `crates/mosaic_scene`, `crates/mosaic_abi` | Review and corrections. Borders with a color for each side, themes for parts of a tree |
 | `crates/mosaic_prove` | State graphs, kernels, proposed fixes |

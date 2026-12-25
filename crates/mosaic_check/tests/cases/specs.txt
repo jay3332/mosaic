@@ -1,0 +1,446 @@
+## a spec about places and sizes
+
+component PriceTag {
+  property label: string
+  property cents: int
+  Row(width: 100%, gap: space.sm, pad: space.md) {
+    Text(label, fill: true, overflow: .ellipsis)
+    Text("${cents / 100}.${(cents % 100).padded(2)}")
+  }
+  spec {
+    given cents in 0..1000000
+    given self.width in 200px..2000px
+    assert forall a, b in self.children where b.index == a.index + 1 {
+      a.right <= b.left
+    }
+    assert forall t in self.texts {
+      t.width >= t.natural_width || t.overflow is .ellipsis
+    }
+  }
+}
+
+## a spec about states
+
+enum Step { case review  case paying  case failed(string)  case paid }
+
+service payments {
+  async func charge(cents: int) -> Result<void, string>
+}
+
+component Checkout {
+  consume payments
+  state step: Step = .review
+  Column {
+    match step {
+      case review => Button(on click => pay()) { "Pay" }
+      case paying => "One moment"
+      case failed(e) => Button(on click => pay()) { "$e. Try again" }
+      case paid => "Thank you"
+    }
+  }
+  async func pay() {
+    step = .paying
+    let answer = await payments.charge(100)
+    step = if let .error(e) = answer { .failed(e) } else { .paid }
+  }
+  spec {
+    assert forall s in self.states { s is paid || s.reaches(.paid) }
+    assert forall s in self.states { s.handles(click) == (s is review || s is failed(_)) }
+    assert forall s in self.states { s.step == .paid || s.reaches(.failed) }
+    assert forall t in self.transitions where t.calls(payments.charge) {
+      t.from is .review || t.from is .failed
+    }
+    assert exists t in self.transitions { t.event == "click" && t.to is paying }
+    budget self.update_time <= 2ms on .mid_android
+    budget self.memory < 1mb
+  }
+}
+
+## all facts of views
+
+component Facts {
+  property on: bool
+  state open = false
+  computed closed = !open
+  Column {
+    Text("One")
+    if on {
+      Button(label: "Two", on click => open = !open) { Icon(IconData("x", path: "M0 0h1")) }
+    }
+  }
+  func narrow() -> bool = self.width < 400px
+  spec {
+    given on && !reduced_motion || dark
+    given self.width >= 100px && self.height <= 1000px
+    given window.width > 200px
+    assert self.left == 0px && self.top == 0px && self.right <= self.width && self.bottom >= 0px
+    assert self.natural_width >= 0px && self.natural_height >= 0px
+    assert self.parent == self && self.index == 0
+    assert forall v in self.descendants { v.inside(v.parent) && !v.overlaps(self) }
+    assert forall v in self.images { v.visible && v.contrast >= 3.0 }
+    assert forall v in self.controls { v.role == .button && v.label != "" && v.handles(click) }
+    assert forall v in self.controls { v.reachable_by_keyboard }
+    assert self.controls.count <= 1 && self.texts.all(t => t.height > 0px)
+    assert open != closed && (narrow() || !narrow())
+  }
+}
+>> layout.cyclic 12:27 `self.width`: `self.width` is only known if the width of `Facts` doesn't depend on what it shows
+>>   6:3 `Column`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 6:9 `` -> `(width: .fill)`
+
+## functions about components
+
+/// Nothing sticks out of its container.
+func contained(c: Component) -> bool = forall v in c.descendants { is_in(v, v.parent) }
+
+func is_in(v: ViewFacts, around: ViewFacts) -> bool = v.inside(around)
+
+func no_dead_ends(c: Component) -> bool =
+  forall s in c.states { exists t in c.transitions { t.from == s && t.to != s } }
+
+func all_fine(c: Component) -> bool = contained(c) && no_dead_ends(c)
+
+component One {
+  state count = 0
+  Button(on click => count += 1) { "$count" }
+  spec {
+    assert contained(self) && no_dead_ends(self)
+  }
+}
+
+component Two {
+  state on = false
+  Button(on click => on = !on) { "$on" }
+  spec {
+    assert all_fine(self)
+    assert forall v in self.children { is_in(v, self) && is_in(self, self) }
+  }
+}
+
+## a spec of a layout
+
+layout Pairs(gap: px = 8px) {
+  func arrange(children: List<Child>, limits: Limits) -> Size {
+    var y = 0px
+    for child in children {
+      let size = child.measure()
+      child.place(0px, y)
+      y += size.height + gap
+    }
+    return Size(limits.width, y)
+  }
+  spec {
+    given gap >= 0px
+    assert forall a, b in self.children where b.index > a.index { a.bottom <= b.top }
+  }
+}
+
+## what given can't use
+
+component Counter {
+  property most: int
+  state count = 0
+  computed double = count * 2
+  computed limit = most * 2
+  Button(on click => { if low() { count += 1 } }) { "$double" }
+  func low() -> bool = double < most
+  func fine() -> bool = limit > 3
+  spec {
+    given count < 10
+    given most > 3 && double < 10
+    given low()
+    given limit < 100 && fine()
+    given self.height < 100px && self.children.count == 1
+    given forall s in self.states { true }
+    given self.natural_width < 100px
+    given self == self
+    assert count >= 0
+  }
+}
+>> spec.given 11:11 `count`: `count` is a state, which `Counter` decides itself
+>>   note: `given` says what comes from outside; what a state can be is something to `assert`
+>> spec.given 12:23 `double`: `double` depends on the state `count`, which `Counter` decides itself
+>>   note: `given` says what comes from outside; what a state can be is something to `assert`
+>> spec.given 13:11 `low()`: `low` depends on the state `count`, which `Counter` decides itself
+>>   note: `low` uses `double`, which uses `count`
+>>   note: `given` says what comes from outside; what a state can be is something to `assert`
+>> spec.given 15:34 `self.children`: `self.children` follows from what the component does, so `given` can't use it
+>>   note: what comes from outside are properties, contexts, `self.width` and `self.height`
+>> spec.given 16:23 `self.states`: `self.states` follows from what the component does, so `given` can't use it
+>>   note: what comes from outside are properties, contexts, `self.width` and `self.height`
+>> spec.given 17:11 `self.natural_width`: `self.natural_width` follows from what the component does, so `given` can't use it
+>>   note: `given self.width in 200px..800px` says how much room there is
+>> spec.given 18:11 `self`: `given` can't ask about the finished component, only about its size
+>>   note: what comes from outside are properties, contexts, `self.width` and `self.height`
+>> spec.given 18:19 `self`: `given` can't ask about the finished component, only about its size
+>>   note: what comes from outside are properties, contexts, `self.width` and `self.height`
+
+## facts that nobody knows
+
+component Bar {
+  state open = false
+  Box(width: .fill, height: 8px)
+  spec {
+    assert self.thickness == 8px
+    assert self.widht > 0px
+    assert forall v in self.children { v.states.count > 0 }
+    assert forall s in self.states { s.width > 0px }
+    assert forall s in self.states { s.open || s.opn }
+    assert forall t in self.transitions { t.start == t.to }
+    assert self.update_time < 2ms
+    assert self.inside == self
+    assert forall s in self.states { s.reaches }
+  }
+}
+>> spec.fact 6:17 `thickness`: nothing is known about `thickness` of a component
+>>   note: there is `bottom`, `children`, `contrast`, `controls`, `descendants`, `handles`, `height`, `images`, `index`, `inside`, `label`, `left`, `natural_height`, `natural_width`, `overflow`, `overlaps`, `parent`, `reachable_by_keyboard`, `right`, `role`, `states`, `texts`, `top`, `transitions`, `visible` and `width`
+>> spec.fact 7:17 `widht`: nothing is known about `widht` of a component
+>>   fix (likely): use `width`: 7:17 `widht` -> `width`
+>> spec.fact 8:42 `states`: nothing is known about `states` of a view
+>>   note: only `self`, or a parameter with the type `Component`, has `states`
+>> spec.fact 9:40 `width`: nothing is known about `width` of a state
+>>   note: there is `handles`, `open` and `reaches`
+>> spec.fact 10:50 `opn`: nothing is known about `opn` of a state
+>>   fix (likely): use `open`: 10:50 `opn` -> `open`
+>> spec.fact 11:45 `start`: nothing is known about `start` of a transition
+>>   note: there is `calls`, `event`, `from` and `to`
+>> spec.fact 12:12 `self.update_time`: `self.update_time` is measured, and nothing can be proved about it
+>>   note: `budget self.update_time <= …` limits it
+>> spec.fact 13:12 `self.inside`: `inside` asks about something
+>>   note: what it asks about stands in parentheses: `inside(other)`
+>> spec.fact 14:38 `s.reaches`: `reaches` asks about something
+>>   note: what it asks about stands in parentheses: `reaches(.done)`
+
+## questions about something
+
+service store {
+  async func save(text: string)
+}
+
+func helper() {}
+
+component Bar {
+  consume store
+  state open = false
+  Button(on click => open = !open) { "x" }
+  spec {
+    assert self.inside()
+    assert self.inside(self, self)
+    assert self.overlaps(3)
+    assert self.handles("click")
+    assert self.handles(.click)
+    assert self.handles(clik)
+    assert self.handles(press_very_long)
+    assert self.handles()
+    assert forall t in self.transitions { t.calls(store.save) }
+    assert forall t in self.transitions { t.calls(store.save("x")) }
+    assert forall t in self.transitions { t.calls(helper) }
+    assert forall t in self.transitions { t.calls(store.load) }
+    assert forall s in self.states { s.reaches(true) || s.reaches(open) }
+  }
+}
+>> call.arguments 13:24 `)`: `inside` also needs `view: ViewFacts`
+>> call.arguments 14:30 `self`: `inside` takes 1 argument, and is given 2
+>>   note: its parameters: `view: ViewFacts`
+>> type.mismatch 15:26 `3`: this is an `int`, and a `ViewFacts` is expected
+>> event.unknown 16:25 `"click"`: the name of an event stands here by itself
+>>   fix (likely): use `click`: 16:25 `"click"` -> `click`
+>> event.unknown 17:25 `.click`: the name of an event stands here by itself
+>>   fix (likely): use `click`: 17:25 `.click` -> `click`
+>> event.unknown 18:25 `clik`: there is no event `clik`
+>>   fix (likely): use `click`: 18:25 `clik` -> `click`
+>> event.unknown 19:25 `press_very_long`: there is no event `press_very_long`
+>>   note: views handle events such as `click`, `change` or `key`
+>> call.arguments 20:25 `)`: `handles` asks for one event by its name
+>>   note: such as `handles(click)`
+>> type.mismatch 22:51 `store.save("x")`: `calls` asks about a function of a service
+>>   note: such as `t.calls(payments.charge)`, without parentheses after it
+>> type.mismatch 23:51 `helper`: `calls` asks about a function of a service
+>>   note: such as `t.calls(payments.charge)`, without parentheses after it
+>> type.unknown_member 24:57 `load`: the service `store` has no member `load`
+>> type.mismatch 25:67 `open`: `reaches` asks for a case of a state, such as `.paid`
+
+## which state is meant
+
+enum Step { case start  case done }
+enum Other { case start  case finished }
+
+component Two {
+  state first: Step = .start
+  state second: Other = .start
+  state third: Step? = none
+  Box(on click { first = .done; second = .finished; third = .done }, label: "Two")
+  spec {
+    assert forall s in self.states { s is start }
+    assert forall s in self.states { s is finished || s.reaches(.finished) }
+    assert forall s in self.states { s is finishd || s.reaches(.finishd) }
+    assert forall s in self.states { s is none || s.reaches(none) }
+    assert forall s in self.states { s is Other.finished }
+    assert forall s in self.states { s.reaches(.finished(3)) }
+  }
+}
+
+component Stateless {
+  Text("Hi")
+  spec { assert forall s in self.states { s is done } }
+}
+
+func ends(c: Component) -> bool = forall s in c.states { s is done || s.reaches(.done) }
+>> spec.which_state 11:43 `start`: `start` can be said of `first`, `second` and `third`, so it isn't clear which one is meant
+>>   6:9 `first`: a `Step`
+>>   7:9 `second`: an `Other`
+>>   8:9 `third`: a `Step?`
+>>   note: a case with a name of its own in one of the enums tells them apart
+>> spec.which_state 13:43 `finishd`: no state of `Two` can be `finishd`
+>>   6:9 `first`: a `Step`
+>>   7:9 `second`: an `Other`
+>>   8:9 `third`: a `Step?`
+>>   fix (likely): use `finished`: 13:43 `finishd` -> `finished`
+>> spec.which_state 13:64 `.finishd`: no state of `Two` can be `finishd`
+>>   6:9 `first`: a `Step`
+>>   7:9 `second`: an `Other`
+>>   8:9 `third`: a `Step?`
+>>   fix (likely): use `finished`: 13:65 `finishd` -> `finished`
+>> type.mismatch 16:48 `.finished(3)`: this isn't a case that a state can have
+>>   note: `reaches` takes a case, with `_` for a part that can be anything: `.failed(_)`
+>> spec.which_state 22:48 `done`: `Stateless` has no states, so nothing in it can be `done`
+>> spec.which_state 25:63 `done`: a function about any component can't know what its states are called
+>>   note: compare states with each other here, and ask for a case in the `spec` of the component
+>> spec.which_state 25:81 `.done`: a function about any component can't know what its states are called
+>>   note: compare states with each other here, and ask for a case in the `spec` of the component
+
+## outside of a spec
+
+func wide(v: ViewFacts) -> bool = v.width > 100px
+
+func first(c: Component) -> ViewFacts = c.children[0]
+
+struct Holds {
+  view: ViewFacts
+}
+
+component Bar {
+  property of: Component
+  computed count = self.children.count
+  computed is_wide = wide(self)
+  Row {
+    Text("${self.texts.count}")
+    if wide {
+      Text("Wide")
+    }
+  }
+}
+>> spec.outside 4:29 `ViewFacts`: only parameters of functions for specs can be a `ViewFacts`
+>>   note: it stands for something finished on the screen, which a `spec` makes statements about
+>> spec.outside 7:9 `ViewFacts`: only parameters of functions for specs can be a `ViewFacts`
+>>   note: it stands for something finished on the screen, which a `spec` makes statements about
+>> spec.outside 11:16 `Component`: only parameters of functions for specs can be a `Component`
+>>   note: it stands for something finished on the screen, which a `spec` makes statements about
+>> spec.outside 12:20 `self.children`: only a `spec` can ask for `self.children`
+>>   note: the views are made from what the component knows, so it can't know them; it does know `self.width` and `self.height`
+>> spec.outside 13:22 `wide`: `wide` is about finished views, so only a `spec` can use it
+>>   note: write it as `spec { assert … }` in the component
+>> spec.outside 15:13 `self.texts`: only a `spec` can ask for `self.texts`
+>>   note: the views are made from what the component knows, so it can't know them; it does know `self.width` and `self.height`
+>> spec.outside 16:8 `wide`: `wide` is about finished views, so only a `spec` can use it
+>>   note: write it as `spec { assert … }` in the component
+
+## a view where a component is needed
+
+func has_states(c: Component) -> bool = c.states.count > 0
+
+component Bar {
+  Row { Text("x") }
+  spec {
+    assert has_states(self)
+    assert has_states(self.children[0])
+    assert forall v in self.children { has_states(v) }
+  }
+}
+>> type.mismatch 8:23 `self.children[0]`: a whole component is needed here, and this is only a view
+>>   note: `self` in a `spec` is the component; a function about any view has a parameter of the type `ViewFacts`
+>> type.mismatch 9:51 `v`: a whole component is needed here, and this is only a view
+>>   note: `self` in a `spec` is the component; a function about any view has a parameter of the type `ViewFacts`
+
+## statements do nothing
+
+service store {
+  async func save(text: string)
+  func count() -> int
+}
+
+component Bar {
+  consume store
+  state open = false
+  Box(width: 8px, height: 8px, on click => open = true)
+  func close() -> bool {
+    open = false
+    return true
+  }
+  func loud() -> bool {
+    print("x")
+    return true
+  }
+  spec {
+    given loud()
+    assert close()
+    assert store.count() > 3
+    assert loud()
+    assert 3
+  }
+}
+>> access.no_label 10:3 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> effect.not_pure 20:11 `loud`: this prints something, and a `spec` only says what is true
+>>   note: a statement holds for all runs, and none of them is done while it is checked
+>> effect.not_pure 21:12 `close`: `close` changes `open`, and is called in a statement about the component
+>>   note: a `spec` only says what is true
+>> effect.not_pure 22:18 `count`: `store.count` has effects, so it can't be called in pure code
+>>   note: a `spec` only says what is true
+>> effect.not_pure 23:12 `loud`: this prints something, and a `spec` only says what is true
+>>   note: a statement holds for all runs, and none of them is done while it is checked
+>> type.mismatch 24:12 `3`: this is an `int`, and a `bool` is expected
+
+## budgets
+
+const limit = 2ms
+
+component Bar {
+  property most: Duration
+  Box(width: 8px, height: 8px)
+  spec {
+    budget self.update_time <= limit
+    budget self.update_time <= most
+    budget self.width <= 200px
+    budget self.updte_time <= 2ms
+    budget self.update_time >= 2ms
+    budget 2ms >= self.update_time
+    budget self.update_time <= 2mb
+    budget self.memory <= 2mb on .mid_andriod
+    budget self.memory <= 2mb on mid_android
+    budget self.memory <= 2mb on .huge
+    budget self
+    budget 3ms < 2ms
+  }
+}
+>> budget.form 9:32 `most`: the limit of a budget is a constant, and this can change
+>>   note: write a number, or a `const`
+>> budget.form 10:12 `self.width`: nothing measures `self.width`
+>>   note: the measures are `self.update_time` and `self.memory`
+>> budget.form 11:12 `self.updte_time`: nothing measures `self.updte_time`
+>>   fix (likely): use `update_time`: 11:17 `updte_time` -> `update_time`
+>> budget.form 12:29 `>=`: a budget is the most that something may take
+>>   fix (likely): use `<=`: 12:29 `>=` -> `<=`
+>> budget.form 13:12 `2ms >= self.update_time`: the measure of a budget stands first
+>>   fix (certain): turn it around: 13:12 `2ms >= self.update_time` -> `self.update_time <= 2ms`
+>> type.mismatch 14:32 `2mb`: this is a `ByteSize`, and a `Duration` is expected
+>> budget.form 15:34 `.mid_andriod`: there is no device profile `.mid_andriod`
+>>   fix (likely): use `.mid_android`: 15:34 `.mid_andriod` -> `.mid_android`
+>> budget.form 16:34 `mid_android`: there is no device profile `mid_android`
+>>   fix (likely): use `.mid_android`: 16:34 `mid_android` -> `.mid_android`
+>> budget.form 17:34 `.huge`: there is no device profile `.huge`
+>>   note: there is `.mid_android`; without `on`, the budget is for the device that measures
+>> budget.form 18:12 `self`: a budget compares a measure with a limit
+>>   note: such as `budget self.update_time <= 2ms` or `budget self.memory <= 1mb`
+>> budget.form 19:12 `3ms`: a budget compares a measure with a limit
+>>   note: such as `budget self.update_time <= 2ms` or `budget self.memory <= 1mb`

@@ -4,14 +4,7 @@ import music.{Album, Pattern}
 
 export component Cover {
   property album: Album
-  Picture(
-    hue: album.hue,
-    pattern: album.pattern,
-    role: .image,
-    label: "Cover of ${album.title}",
-    // The outer rings are larger than the cover, and are cut at its edge.
-    clip: true,
-  )
+  Picture(hue: album.hue, pattern: album.pattern, clip: true, role: .image, label: "Cover of ${album.title}")
 }
 
 draw Picture(hue: float, pattern: Pattern) {

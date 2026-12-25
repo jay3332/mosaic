@@ -18,8 +18,6 @@ pub mod report;
 pub mod script;
 #[cfg(feature = "syntax")]
 pub mod syntax;
-#[cfg(feature = "check")]
-mod theme;
 #[cfg(feature = "interp")]
 mod window;
 

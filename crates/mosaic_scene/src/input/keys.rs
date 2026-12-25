@@ -2,25 +2,38 @@
 
 use mosaic_abi::EventId;
 
+use crate::node::Flags;
 use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, Scene, edit};
 
 impl Scene {
-    /// The layer in front, or what the window shows. Without a focus, keys scroll in there.
-    pub(super) fn key_layer(&self) -> u32 {
-        let mut layers = self.layers_in_order().rev();
-        layers
-            .find(|&ix| self.is_shown_layer(ix))
-            .unwrap_or(self.root)
+    /// The layer in front that Escape closes, and that gets keys if nothing has the focus: a modal one, or one with a
+    /// handler for `dismiss`, so never a tooltip.
+    pub(super) fn front_layer(&self) -> Option<u32> {
+        self.layers_in_order().rev().find(|&ix| {
+            let node = &self.nodes[ix];
+            let modal = node.layer().is_some_and(|layer| layer.modal);
+            self.is_shown_layer(ix) && (modal || node.listens(EventId::Dismiss))
+        })
     }
 
-    /// What keys are for: the view with the focus, or else the layer in front, or else the outermost view of the program, which is the
-    /// first one in the window's own.
-    fn key_view(&self) -> u32 {
-        self.focused_ix().unwrap_or_else(|| {
-            let layer = self.key_layer();
-            let program = (layer == self.root).then(|| self.nodes.inside(layer).next());
-            program.flatten().unwrap_or(layer)
-        })
+    /// Where a key goes first.
+    fn key_start(&self) -> u32 {
+        self.focused_ix()
+            .or_else(|| self.front_layer())
+            .unwrap_or_else(|| self.outermost())
+    }
+
+    /// The view that a program shows in the window. The root is around it, and has nothing to do with the program.
+    fn outermost(&self) -> u32 {
+        let views = self.nodes.children(self.root).iter();
+        let mut views = views.filter(|&&ix| {
+            let node = &self.nodes[ix];
+            !node.is_layer() && !node.has(Flags::LEAVING)
+        });
+        match (views.next(), views.next()) {
+            (Some(&only), None) => only,
+            _ => self.root,
+        }
     }
 
     /// True if a handler or something in the scene has used it.
@@ -59,7 +72,7 @@ impl Scene {
 
     /// Offers a key to handlers from the inside out until one uses it.
     fn offer_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
-        let from = self.key_view();
+        let from = self.key_start();
         if self.is_off(from) {
             return false;
         }
@@ -127,12 +140,9 @@ impl Scene {
 
     /// Escape: the layer in front that is modal or can be dismissed.
     fn dismiss_front(&mut self, host: &mut dyn Host) -> bool {
-        let front = self.layers_in_order().rev().find(|&ix| {
-            let node = &self.nodes[ix];
-            let modal = node.layer().is_some_and(|layer| layer.modal);
-            self.is_shown_layer(ix) && (modal || node.listens(EventId::Dismiss))
-        });
-        let Some(ix) = front else { return false };
+        let Some(ix) = self.front_layer() else {
+            return false;
+        };
         // A modal layer without a handler stays, and so do those behind it.
         let id = self.nodes.id(ix);
         self.tell(id, EventId::Dismiss, host);
@@ -141,7 +151,7 @@ impl Scene {
 
     /// The menu key: a menu for the view with the focus.
     fn open_menu(&mut self, modifiers: Modifiers, host: &mut dyn Host) -> bool {
-        let from = self.key_view();
+        let from = self.key_start();
         if self.is_off(from) {
             return false;
         }

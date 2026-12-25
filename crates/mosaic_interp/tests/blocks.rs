@@ -71,12 +71,14 @@ fn library() {
     assert!(count >= 7, "only {count} tests");
 }
 
-/// `EXAMPLE=board` runs those whose path has this in it.
+/// `EXAMPLE=board` runs those whose path has this in it, and `EXAMPLES=folder` the programs of another folder.
 #[test]
 fn examples() {
     let mut paths = Vec::new();
+    let other = std::env::var_os("EXAMPLES").map(PathBuf::from);
+    let is_other = other.is_some();
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
-    programs(&folder, &mut paths);
+    programs(&other.unwrap_or(folder), &mut paths);
     paths.sort();
     let only = std::env::var("EXAMPLE").unwrap_or_default();
     paths.retain(|path| path.to_string_lossy().contains(&only));
@@ -87,7 +89,10 @@ fn examples() {
         all += &wrong;
     }
     assert!(all.is_empty(), "\n{all}");
-    assert!(count > 60 || !only.is_empty(), "only {count} tests");
+    assert!(
+        count > 60 || is_other || !only.is_empty(),
+        "only {count} tests"
+    );
 }
 
 /// What a test changes itself is shown as soon as it looks, and a scroll bar that goes away again doesn't keep it busy.

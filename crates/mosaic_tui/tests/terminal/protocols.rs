@@ -1,7 +1,7 @@
 //! Every example of the documents that terminals follow: the keyboard protocol of Kitty and the control sequences of
 //! xterm. Whole, cut into two at every byte, one byte at a time, and with things between them that nobody knows.
 
-use mosaic_tui::{Item, Parser, Reply};
+use mosaic_tui::{Item, Missing, Parser, Reply};
 
 use super::input::{parse, parse_in, told};
 
@@ -180,7 +180,8 @@ const GARBAGE: &[&str] = &[
     // Other attributes, the state of the printer, parameters, and what the window is like.
     "\x1b[>41;354;0c",
     "\x1b[=1;2c",
-    "\x1b[0n",
+    "\x1b[3n",
+    "\x1b[0;1n",
     "\x1b[?13n",
     "\x1b[?27;1;0;0n",
     "\x1b[2;1;1;120;120;1;0x",
@@ -383,26 +384,44 @@ fn a_paste_that_pauses() {
 /// for as long as a connection may stop, or its rest would be typed.
 #[test]
 fn what_is_worth_waiting_for() {
-    let waits = |bytes: &[u8]| {
+    let missing = |bytes: &[u8]| {
         let mut parser = Parser::new();
         parser.feed(bytes);
         while parser.next().is_some() {}
-        (parser.is_waiting(), parser.is_in_string())
+        parser.is_waiting().then(|| parser.missing())
     };
-    for short in ["\x1b", "\x1b[", "\x1bO", "\x1b]", "\x1bP", "\x1b\x1b"] {
-        assert_eq!(waits(short.as_bytes()), (true, false), "{short:?}");
+    assert_eq!(missing(b"\x1b"), Some(Missing::First));
+    for short in ["\x1b[", "\x1bO", "\x1b]", "\x1bP", "\x1b\x1b"] {
+        assert_eq!(
+            missing(short.as_bytes()),
+            Some(Missing::Second),
+            "{short:?}"
+        );
     }
     for long in [
         "\x1b[<",
         "\x1b[<35;1",
         "\x1b[1;",
-        "\x1b]1",
         "\x1b[200~a",
         "\x1b\x1b[1",
     ] {
-        assert_eq!(waits(long.as_bytes()), (true, true), "{long:?}");
+        assert_eq!(missing(long.as_bytes()), Some(Missing::Rest), "{long:?}");
     }
-    assert!(!waits(b"").0 && !waits(b"abc").0);
+    for answer in [
+        "\x1b[?1",
+        "\x1b]11;rgb",
+        "\x1b]52;c;YW",
+        "\x1bP1$r0",
+        "\x1bP>|XT",
+        "\x1b_Gi=1",
+    ] {
+        assert_eq!(
+            missing(answer.as_bytes()),
+            Some(Missing::Answer),
+            "{answer:?}"
+        );
+    }
+    assert_eq!((missing(b""), missing(b"abc")), (None, None));
 }
 
 /// Answers of real terminals.
@@ -412,6 +431,7 @@ fn answers_of_real_terminals() {
         [Item::Reply(reply)] => reply.clone(),
         other => panic!("{other:?}"),
     };
+    assert_eq!(reply(b"\x1b[0n"), Reply::Ready);
     // xterm, tmux, foot, Ghostty.
     let name = |name: &str| Reply::Name(name.into());
     assert_eq!(reply(b"\x1bP>|XTerm(390)\x1b\\"), name("XTerm(390)"));

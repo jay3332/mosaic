@@ -90,5 +90,3 @@ export function* foreignLater(name, type, call, take, fallible) {
   const taken = take && admit(name, type, v, take);
   return fallible ? { _tag: 0, _0: taken } : taken;
 }
-/** Something without parameters is a function, or a value. */
-export const ofForeign = f => typeof f === 'function' ? f() : f;
