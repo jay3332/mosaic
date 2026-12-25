@@ -8,10 +8,12 @@ use mosaic_base::obj;
 use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::{Look, tools::Wrong};
 use mosaic_paint::{IRect, Painter};
-use mosaic_scene::{Ask, Frame, Input, PointerAction, PointerKind, Scene};
+use mosaic_scene::{Ask, Frame, Input, PointerAction, PointerKind, Scene, Size};
 use mosaic_shell::{Event, PointerPhase, WindowOptions};
+use mosaic_tools::live::Trace;
 use mosaic_tools::run::system::Wish;
 
+use crate::live::Live;
 use crate::preview::{Around, Preview};
 use crate::source::{Loaded, News, Order, Orders};
 use crate::trouble::Trouble;
@@ -39,10 +41,17 @@ pub struct Shown {
     columns: usize,
     /// Something else is on top than when the window was told about its pointer and text field.
     has_turned: bool,
+    /// Where tools come in.
+    live: Option<Live>,
 }
 
 impl Shown {
-    pub fn new(around: Around, orders: Orders, is_in_cells: bool) -> Self {
+    pub fn new(around: Around, orders: Orders, is_in_cells: bool, live: Option<Live>) -> Self {
+        let trace = live.as_ref().map(|live| live.trace.clone());
+        let around = Around {
+            trace: trace.unwrap_or_default(),
+            ..around
+        };
         Self {
             around,
             program: None,
@@ -56,12 +65,18 @@ impl Shown {
             is_in_cells,
             columns: 0,
             has_turned: false,
+            live,
         }
     }
 
     /// Whether there is anything to see.
     pub fn is_something(&self) -> bool {
         self.program.is_some() || self.over.is_some()
+    }
+
+    /// Whether there is a program.
+    pub fn is_program(&self) -> bool {
+        self.program.is_some()
     }
 
     /// Something has come of the files. This fails if the program can't be shown at all.
@@ -75,6 +90,7 @@ impl Shown {
                     Some(program) => program.load(*loaded, now)?,
                     None => self.begin(*loaded, now)?,
                 }
+                self.is_another();
                 self.is_new = true;
                 self.has_turned = true;
                 self.look_for_stop(now);
@@ -122,6 +138,7 @@ impl Shown {
                 _ => Vec::new(),
             },
             dog: None,
+            trace: Trace::default(),
             ..self.around.clone()
         };
         let Ok(mut over) = Preview::start(loaded.clone(), around, now) else {
@@ -184,6 +201,7 @@ impl Shown {
                     if let Some(last) = self.last.clone() {
                         // It has started before with the same.
                         let _ = self.begin(last, now);
+                        self.is_another();
                     }
                     self.is_new = true;
                 }
@@ -281,6 +299,36 @@ impl Shown {
         all.for_each(|one| one.pass(now));
         self.hear(now);
         self.look_for_stop(now);
+        self.serve(now);
+    }
+
+    /// Does what tools want, and answers them.
+    fn serve(&mut self, now: f64) {
+        let Some(live) = &mut self.live else {
+            return;
+        };
+        // As long as nothing has come of the files, tools wait for it like everybody.
+        if self.program.is_some() || self.trouble.is_some() {
+            live.serve(self.program.as_mut(), self.trouble.as_ref(), now);
+            self.look_for_stop(now);
+        }
+    }
+
+    /// The program is another one than before, also if it is only a new version. Tools have to know that.
+    fn is_another(&mut self) {
+        if let (Some(live), Some(program)) = (&mut self.live, &mut self.program) {
+            live.anew(program);
+        }
+    }
+
+    /// The size that a tool wants for the window, once.
+    pub fn wanted_size(&mut self) -> Option<Size> {
+        self.live.as_mut().and_then(Live::wanted_size)
+    }
+
+    /// What tools call this by.
+    pub fn number(&self) -> Option<u32> {
+        self.live.as_ref().map(Live::number)
     }
 
     /// Ends the program, as when its window is closed.
@@ -302,9 +350,9 @@ impl Shown {
     }
 
     /// What the program wants from the window since the last call.
-    pub fn wishes(&self) -> Vec<Wish> {
+    pub fn wishes(&mut self) -> Vec<Wish> {
         self.program
-            .as_ref()
+            .as_mut()
             .map(Preview::wishes)
             .unwrap_or_default()
     }
@@ -337,7 +385,9 @@ impl Shown {
     /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
     pub fn next(&mut self) -> Option<f64> {
         let all = self.program.iter_mut().chain(&mut self.over);
-        all.filter_map(Preview::next).reduce(f64::min)
+        let for_tools = self.live.as_ref().and_then(Live::next);
+        let all = all.filter_map(Preview::next).chain(for_tools);
+        all.reduce(f64::min)
     }
 
     /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it.
@@ -360,6 +410,11 @@ impl Shown {
             (None, None) => Frame::default(),
         };
         self.look_for_stop(time);
+        self.serve(time);
+        if let Some(program) = &mut self.program {
+            // What is painted is the program as it is after that.
+            frame.damage.extend(program.changed_since());
+        }
         if std::mem::take(&mut self.is_new)
             && let Some(one) = self.program.as_mut().or(self.over.as_mut())
         {

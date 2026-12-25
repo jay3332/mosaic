@@ -641,7 +641,7 @@ func c() -> int needs {} = sqlite3_open("a", 3).0
 func d() -> int needs {} = sqlite3_open(path: "a")
 func e() -> float = cubrt(8.0)
 >> type.mismatch 7:26 `"8"`: this is a `string`, and a `float` is expected
->>   note: `float.parse("8")` reads a number, and gives `none` for other texts
+>>   fix (likely): write it without quotes: 7:26 `"8"` -> `8`
 >> call.arguments 8:26 `)`: `cbrt` also needs `x: float`
 >>   3:18 `x`: declared here
 >> call.arguments 9:46 `3`: `sqlite3_open` takes 1 argument, and is given 2

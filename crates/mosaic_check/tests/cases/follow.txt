@@ -62,7 +62,7 @@ func literal() -> bool = same(to: 1, of: Net(w: 1.0))
 func both(n: int) -> bool = either(to: n, other: n, of: Net(w: 1.0))
 func wrong() -> bool = same(to: "1", of: Net(w: 1.0))
 >> type.mismatch 11:33 `"1"`: this is a `string`, and a `float` is expected
->>   note: `float.parse("1")` reads a number, and gives `none` for other texts
+>>   fix (likely): write it without quotes: 11:33 `"1"` -> `1`
 
 ## Several implementations don't say it
 

@@ -20,6 +20,9 @@ fn all_cases_can_be_translated() {
         // The same every time.
         let again = translate(&program, &funcs, language).expect("it was a moment ago");
         assert_eq!(module.text, again.text);
+        // Only WGSL gets to NVIDIA's compiler for Vulkan, and a branch that stays one costs time.
+        let is_kept = module.text.contains("mo_keep();");
+        assert_eq!(is_kept, matches!(language, Language::Wgsl));
         if let Ok(to) = std::env::var("MOSAIC_WRITE") {
             std::fs::write(format!("{to}/all.{}", language.name()), &module.text).unwrap();
         }

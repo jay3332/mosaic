@@ -62,6 +62,11 @@ pub enum Code {
 }
 
 impl Code {
+    /// The one with this [name](Self::name).
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|code| code.name() == name)
+    }
+
     /// All of them.
     pub(crate) const ALL: [Self; 25] = [
         Self::IntOverflow,

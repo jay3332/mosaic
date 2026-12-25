@@ -23,7 +23,7 @@ use mosaic_syntax::ast::ItemKind;
 
 use crate::answer::{Answer, Exit, Failure, there_are};
 use crate::report::{self, View, count};
-use crate::stage::Refusal;
+use crate::stage::{OwnFonts, Refusal};
 use crate::style::{Style, printable};
 use crate::workspace::Workspace;
 
@@ -118,6 +118,7 @@ pub fn run(
         time_limit: Duration::MAX,
         step_limit: Some(STEPS),
         folders,
+        own_fonts: OwnFonts::of(workspace).read(),
         ..TestOptions::default()
     };
     let report = run_tests(&program, workspace.sources(), &options, &mut |_| {});

@@ -640,3 +640,28 @@ component A {
 >>   fix (likely): use `i` to tell the items apart: 10:17 `` -> ` key i`
 >> view.key 11:5 `for i in Own().indices`: this shows `TextField`, which has the state `shown`, and nothing says which item it belongs to
 >>   fix (likely): use `i` to tell the items apart: 11:27 `` -> ` key i`
+
+## a direction for one view
+component Quote {
+  property way: TextDirection
+  property text: string
+  Column(direction: way, pad_start: if direction is .right_to_left { space.sm } else { space.lg }) {
+    Text(text)
+  }
+}
+component Page {
+  Column {
+    Quote(way: .right_to_left, text: "a", direction: .left_to_right)
+    Row(dir: .right_to_left)
+    Row(direction: .rtl)
+    Box(direction: .column)
+    Row(when dark { set direction = .right_to_left })
+  }
+}
+>> component.unknown_argument 11:9 `dir`: `Row` has no property `dir`
+>>   fix (certain): use `direction`: 11:9 `dir` -> `direction`
+>> type.unknown_implied 12:21 `rtl`: `TextDirection` has nothing named `.rtl`
+>>   fix (likely): use `.right_to_left`: 12:21 `rtl` -> `right_to_left`
+>> type.unknown_implied 13:21 `column`: `TextDirection` has nothing named `.column`
+>>   note: `Row` puts its children side by side, `Column` below each other, `Box` above each other, and `Flow` wraps.
+>> style.rule_property 14:25 `direction`: `direction` is one for the whole view, so it can't depend on a condition

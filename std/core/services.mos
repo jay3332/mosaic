@@ -7,7 +7,7 @@ export struct Instant {
 
   /// The moment `time` later, or earlier if that is less than `0s`.
   func plus(time: Duration) -> Instant = Instant(ms + time / 1ms)
-  /// The time from `earlier` until this moment.
+  /// The time from `earlier` until this moment, such as `clock.now().since(began)` for a stopwatch.
   func since(earlier: Instant) -> Duration = 1ms * (ms - earlier.ms)
 }
 
@@ -21,7 +21,8 @@ export service clock {
   /// Continues at the moment `moment`, or at once when it has passed. For a beat that doesn't come later each time:
   /// `next = next.plus(1s)`, then `await clock.until(next)`.
   async func until(moment: Instant) { await sleep(moment.since(now())) }
-  /// Continues at the next frame, and gives the time from the call to that frame.
+  /// Continues at the next frame, and gives the time from the call to that frame. For a game, a loop in `mount` that moves everything on
+  /// by this time.
   async intrinsic func frame() -> Duration
   /// How far this place's clocks are from UTC at a moment. Views that show it follow the person to another time zone.
   func utc_offset(at: Instant) -> Duration = time_zone.offset(at)
@@ -185,7 +186,8 @@ export service files {
   ) -> Result<void, FileError>
   /// Removes a file.
   async intrinsic func remove(path: string) -> Result<void, FileError>
-  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app.
+  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app. A file is an `.error`, which is how to tell
+  /// it from a folder: `(await files.list(path)) is .ok`.
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
   /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between
