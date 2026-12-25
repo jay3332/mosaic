@@ -776,7 +776,8 @@ layout StepTitles(gap: px) {
 /// With `tiles: true`, days, hours, minutes and seconds stand beside each other, for the opening of a shop or the start of a journey.
 ///
 /// Assistive technology reads how much is left when somebody goes there, and by itself says only a few marks: an hour, ten minutes, one
-/// minute, the last ten seconds, and the end. For a timer that can be paused, keep the time that is left in a `state` of your own, and count it down with `clock`.
+/// minute, the last ten seconds, and the end. For a timer that can be paused, keep the time that is left in a `state` of your own, and count
+/// it down with `clock`.
 export component Countdown {
   /// What the time is for, for assistive technology: "The sale ends".
   property label: Words = ""
@@ -1258,7 +1259,8 @@ struct Zoom {
     return Zoom(next).moved(to, stage: stage)
   }
 
-  /// It never leaves an edge of the stage free that it could cover.
+  /// It stops where a photo that is as large as the stage meets its edge. One of another shape shows some of the ground there, because the
+  /// size of a picture isn't known here.
   func moved(by: Point, stage: Size) -> Zoom {
     let (most_x, most_y) = (stage.width * (times - 1.0) / 2, stage.height * (times - 1.0) / 2)
     return Zoom(
