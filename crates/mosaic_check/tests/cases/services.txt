@@ -475,3 +475,27 @@ app Main { window Main { "a" } }
 >> effect.not_pure 8:24 `asked`: this changes `asked`, which pure code can't do
 >>   3:8 `size`: this has no effects
 >>   note: whoever calls `shelf.size` relies on what the service says about it
+
+## tokens that a service uses through functions
+func gap() -> px = space.md
+func wide() -> px = gap() * 2.0
+func gaps() -> List<px> = [1, 2].map(n => gap() * float(n))
+service Sizes {
+  computed wider: px = wide()
+  func first() -> px = gap()
+  func all() -> List<px> { return [1, 2].map(n => wide() * float(n)) }
+  func most() -> px = gaps().max()
+}
+component Home { consume Sizes; Text("a", width: Sizes.first() + gap()) }
+>> token.no_theme 5:24 `wide`: `wide` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 6:24 `gap`: `gap` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 7:42 `map`: this uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens
+>> token.no_theme 8:23 `gaps`: `gaps` uses the token `space.md`, and a service belongs to no place on the screen, so it has no theme
+>>   1:26 `md`: the token is used here
+>>   note: components, templates and functions that they call can use tokens

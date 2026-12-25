@@ -694,6 +694,17 @@ impl<'a> Body<'_, 'a> {
         // Not once more for each function that is called.
         self.needs_wrong = true;
         if let Some(func) = self.func
+            && let Some(ast) = self.c.funcs[func].source.func()
+            && ast.is_mutating
+        {
+            let why = "a `mutating` function only changes its value, so it can't have `needs`";
+            self.report(diagnostic.note(why).note(format!(
+                "ask `{}` where `{}` is called, and give it what comes out as a parameter",
+                name.name, ast.name.name
+            )));
+            return;
+        }
+        if let Some(func) = self.func
             && self.default_of.is_none()
             && !self.c.is_in_drawing(func)
             && let Some(edit) = self.c.needs_edit(func, &[name.name])

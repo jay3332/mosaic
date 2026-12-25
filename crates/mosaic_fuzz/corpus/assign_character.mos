@@ -1,4 +1,4 @@
-// Chapter 6: a string has no places.
+// Chapter 6: a part of a text is no place.
 
 func main() {
   var alpha = "abc"

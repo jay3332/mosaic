@@ -545,3 +545,60 @@ struct Pair { both: (left: int, right: int) }
 >> syntax.type 6:33 `right:`: parts of a tuple have no names, so `right:` can't be here
 >>   note: a `struct` has names for its fields
 >>   fix (certain): remove the name: 6:33 `right: ` -> ``
+
+## a list that is written in front of a dot
+func at_once(bytes: Bytes) -> Bytes = [0].concat(bytes)
+func with_type(bytes: Bytes) -> Bytes = [uint8(0), 1].concat(bytes)
+func other(names: List<string>) -> List<int> = [1, 2].concat(names)
+func fine(numbers: List<int>) -> List<int> = [1, 2].concat(numbers)
+>> type.mismatch 1:39 `[0]`: this is a list of `int`, and `bytes` is a `List<uint8>`
+>>   note: what stands before a `.` gets no type from what is around it; `let start: List<uint8> = [0]` gives it one
+>>   fix (likely): begin with `uint8(0)`: 1:40 `0` -> `uint8(0)`
+>> type.mismatch 3:62 `names`: this is a `List<string>`, and a `List<int>` is expected
+
+## `none` among the values to choose from
+enum Light { case low case high }
+export component Page {
+  state light = Light.low
+  Column {
+    RadioGroup(label: "Light", options: [none, .low], name: x => "a", value: light, on change => print("a"))
+    RadioGroup<Light>(label: "Light", options: [none, .low], name: x => "a", value: light, on change => print("a"))
+  }
+}
+>> type.mismatch 5:42 `none`: a `Light` is always there, so it can't be `none`
+>>   note: `Light?` is the type of a `Light` or `none`
+>>   fix (likely): write the type: `RadioGroup<Light?>(…)`: 5:15 `` -> `<Light?>`
+>> warning name.unused 5:61 `x`: nothing uses the parameter `x`
+>>   fix (certain): use `_` where a value isn't needed: 5:61 `x` -> `_`
+>> type.mismatch 6:49 `none`: a `Light` is always there, so it can't be `none`
+>>   note: `Light?` is the type of a `Light` or `none`
+>> warning name.unused 6:68 `x`: nothing uses the parameter `x`
+>>   fix (certain): use `_` where a value isn't needed: 6:68 `x` -> `_`
+
+## a lambda whose parameter nothing gives a type
+struct Pet { name: string = ""; age: int = 0 }
+struct Toy { name: string = "" }
+export component Page {
+  property pets: List<Pet> = []
+  property toys: List<Toy> = []
+  let by_age = p => p.age
+  let by_name = p => p.name
+  let both = (a, b) => a.age < b.age
+  Column {
+    Table(label: "Pets", rows: pets, key: p => p.name, columns: [TableColumn("Age", text: p => "${p.age}")].filter(_ => true))
+    Table(label: "Toys", rows: toys, key: p => p.name, columns: [TableColumn("Name", text: p => p.name)].filter(_ => true))
+  }
+}
+>> type.unknown 6:16 `p`: nothing here says which type `p` has
+>>   note: `Pet` has everything that is read from it here
+>>   fix (likely): write `(p: Pet)`: 6:16 `p` -> `(p: Pet)`
+>> type.unknown 7:17 `p`: nothing here says which type `p` has
+>>   note: write it: `(p: int) => …`
+>> type.unknown 8:15 `a`: nothing here says which type `a` has
+>>   note: `Pet` has everything that is read from it here
+>>   fix (likely): write `a: Pet, b: Pet`: 8:15 `a` -> `a: Pet`, 8:18 `b` -> `b: Pet`
+>> type.unknown 10:91 `p`: nothing here says which type `p` has
+>>   note: `Pet` has everything that is read from it here
+>>   fix (likely): write `(p: Pet)`: 10:91 `p` -> `(p: Pet)`
+>> type.unknown 11:92 `p`: nothing here says which type `p` has
+>>   note: nothing else in this call says it, so write it: `(p: int) => …`

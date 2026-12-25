@@ -449,6 +449,8 @@ component A {
 >> access.no_label 13:5 `Image`: nobody who only hears the program knows what this picture shows
 >>   note: say it with `label: "…"`, or with `label: .decorative` that it adds nothing
 >>   fix (likely): say that it only decorates: 13:29 `` -> `, label: .decorative`
+>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 
 ## what nobody can use needs no label
 component A {

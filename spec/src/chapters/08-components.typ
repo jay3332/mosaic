@@ -169,6 +169,7 @@ The name of an event without a call is a function value, as in `run: retry`. Cal
 - An event without `?` is never `none`, and asking is an error.
 
 #error-rule("event.unhandled")[A call of a component has no handler for an event that isn't optional.]
+#error-rule("event.unheard", severity: "warning")[An event is called directly in a `defer` that stands directly in the block of a `mount`, or in the handler of `disappear` for a view that is there as long as the component: a view that isn't in an `if`, `match`, `for` or in the children of another component. By then the component is removed (#sec("execution-life")).]
 #error-rule("event.unknown")[A handler names an event that neither the component nor a view has.]
 #error-rule("event.duplicate")[Two handlers for the same event are in one call.]
 #error-rule("event.parameters")[A handler has more parameters than the event.]
@@ -274,7 +275,7 @@ In words: reading a computed value gives what its expression gives at that momen
 
 - `e` is pure. It may use everything in the component except `await`.
 - `e` is evaluated only when something reads the value. A computed value that nothing reads can't stop the program.
-- Computed values, defaults of properties, and the functions they call can't need each other in a circle.
+- Computed values, defaults of properties, and the functions they call can't need each other in a circle. Every use in the text counts, also one that is never reached.
 
 #error-rule("computed.cycle")[A computed value or a default needs its own value, directly or through others. The compiler follows every use in the text, also one that would never run.]
 

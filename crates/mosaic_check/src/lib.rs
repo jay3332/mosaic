@@ -40,6 +40,7 @@ mod painters;
 pub mod patterns;
 mod primitives;
 mod private;
+mod problems;
 mod project;
 pub mod refine;
 pub mod services;
@@ -53,6 +54,7 @@ mod themes;
 mod tokens;
 mod traits;
 mod types;
+mod unheard;
 mod unused;
 mod used;
 

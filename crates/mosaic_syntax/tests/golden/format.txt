@@ -1054,3 +1054,8 @@ struct A { cell:((left:int , right  :  int)->int)? }
 ---
 type G = async (a: int, (string), rest: List<int>) -> void
 struct A { cell: ((left: int, right: int) -> int)? }
+
+=== a try at the end of a key
+func f() -> int? { let a = [ b? :1,c()?:2 ] }
+---
+func f() -> int? { let a = [b?: 1, c()?: 2] }

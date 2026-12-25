@@ -439,7 +439,8 @@ component Page {
 >> bind.target 15:39 `title`: `title` belongs to the parent, and nothing here tells it about a change
 >>   note: declare an event for it: `event change(title: string)`
 >> bind.target 16:39 `person.name`: this is a part of the property `person`, which only the parent changes
->>   note: the whole property can be bound, if there is an event for it
+>>   note: `person_change` tells the parent about a whole new `person`
+>>   fix (likely): tell the parent: `on change(v) => person_change(person.with(name: v))`: 16:34 `bind ` -> ``, 16:50 `` -> `, on change(v) => person_change(person.with(name: v))`
 >> bind.target 17:39 `long`: `long` is a computed value, which can't be changed
 >>   note: `bind` takes a `state` of this component, a part of one, or a property that can be bound itself
 >> bind.target 18:39 `limit`: this isn't a place that can take a new value
@@ -659,6 +660,77 @@ component Main {
 >>   fix (likely): let it run on its own: 9:13 `` -> `spawn `
 >> warning statement.lost_error 17:24 `store.save()`: this gives a `Result<void, FileError>`, and nothing looks at whether it has failed
 >>   note: `let _ = …` says that it doesn't matter, and an `async` function can wait and look
+
+## a part of a property is bound
+struct Part { name: string = "" }
+struct Page { title: string = ""; part: Part = Part(); names: List<string> = [] }
+component Form {
+  property page: Page
+  property other: Page
+  event page_change(page: Page)
+  Column {
+    TextField(label: "Title", value: bind page.title)
+    TextField(label: "Name", value: bind page.part.name)
+    TextField(label: "First", value: bind page.names[0])
+    TextField(label: "Title", value: bind page.title, on change(v) => print(v))
+    TextField(label: "Title", value: bind other.title)
+  }
+}
+>> bind.target 8:43 `page.title`: this is a part of the property `page`, which only the parent changes
+>>   note: `page_change` tells the parent about a whole new `page`
+>>   fix (likely): tell the parent: `on change(v) => page_change(page.with(title: v))`: 8:38 `bind ` -> ``, 8:53 `` -> `, on change(v) => page_change(page.with(title: v))`
+>> bind.target 9:42 `page.part.name`: this is a part of the property `page`, which only the parent changes
+>>   note: `page_change` tells the parent about a whole new `page`
+>>   fix (likely): tell the parent: `on change(v) => page_change(page.with(part: page.part.with(name: v)))`: 9:37 `bind ` -> ``, 9:56 `` -> `, on change(v) => page_change(page.with(part: page.part.with(name: v)))`
+>> bind.target 10:43 `page.names[0]`: this is a part of the property `page`, which only the parent changes
+>>   note: `page_change` tells the parent about a whole new `page`
+>>   note: pass the value, and make the new `page` in a handler of `change`
+>> bind.target 11:43 `page.title`: this is a part of the property `page`, which only the parent changes
+>>   note: `page_change` tells the parent about a whole new `page`
+>>   note: pass the value, and make the new `page` in a handler of `change`
+>> bind.target 12:43 `other.title`: this is a part of the property `other`, which only the parent changes
+>>   note: the whole property can be bound, if there is an event for it
+
+## events that nobody hears
+component Card {
+  property children: View
+  state open = true
+  Column { if open { children } }
+}
+component Badge { Box { "a" } }
+component Changing { state open = true; if open { Box { "a" } } else { "b" } }
+component Editor {
+  event closed()
+  event left?()
+  state open = true
+  func close() { closed() }
+  Column(on disappear => closed()) {
+    Row(on disappear { open = false; left() }) { "a" }
+    Badge(on disappear => left())
+    Text("b", on appear => left())
+    // These may go away while the component stays.
+    if open { Text("c", on disappear => left()) }
+    Changing(on disappear => left())
+    Card { Text("d", on disappear => left()) }
+  }
+  mount {
+    defer closed()
+    defer { open = false; if open { left() } }
+    defer close()
+    if open { defer left() }
+    left()
+  }
+}
+>> warning event.unheard 13:26 `closed()`: nobody hears `closed`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+>> warning event.unheard 14:38 `left()`: nobody hears `left`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+>> warning event.unheard 15:27 `left()`: nobody hears `left`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+>> warning event.unheard 23:11 `closed()`: nobody hears `closed`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
+>> warning event.unheard 24:37 `left()`: nobody hears `left`: when this runs, the `Editor` is removed already
+>>   note: a service still hears what it is told here, and so does a function that the parent gives as a property
 
 ## a key handler that waits
 
