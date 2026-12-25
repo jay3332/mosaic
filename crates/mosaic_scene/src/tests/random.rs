@@ -390,7 +390,7 @@ impl Model {
             scene.set(node, layer, n as u8, value.clone());
         }
         if view.watched {
-            scene.watch_size(node);
+            scene.watch_size(node, true, true);
         }
         scene.use_theme(node, view.theme);
         node

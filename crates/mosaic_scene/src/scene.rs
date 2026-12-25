@@ -322,10 +322,13 @@ impl Scene {
         }
     }
 
-    /// Calls [`crate::Host::resized`] when the size of this node changes, and makes it what `SelfWidth` conditions
-    /// inside it are about. For the root node of a component.
-    pub fn watch_size(&mut self, node: NodeId) {
+    /// Calls [`crate::Host::resized`] when the width or the height of this node changes, whichever of them the component
+    /// uses, and makes the node what `SelfWidth` conditions inside it are about. For the root node of a component.
+    /// A direction that was asked for once stays.
+    pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
         if let Some(ix) = self.nodes.find(node) {
+            let used = &mut self.nodes[ix].own().used;
+            *used = (used.0 || width, used.1 || height);
             if !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);

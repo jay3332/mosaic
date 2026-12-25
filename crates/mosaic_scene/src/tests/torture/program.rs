@@ -481,7 +481,7 @@ impl Program {
             115 => {
                 if let Some(node) = self.any_view(scene) {
                     note!(self, "watch {node:?}");
-                    scene.watch_size(node);
+                    scene.watch_size(node, true, true);
                     self.made.get_mut(&node).expect("made").watched = true;
                 }
             }

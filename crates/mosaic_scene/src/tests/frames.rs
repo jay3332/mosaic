@@ -106,6 +106,56 @@ fn sizes_are_told_in_one_turn() {
     assert_eq!(world.host.take(), expected);
 }
 
+/// A component doesn't hear of a direction that it doesn't use. `resize` is about both.
+#[test]
+fn only_directions_that_are_used_are_told() {
+    let mut world = World::new(200.0, 100.0);
+    let views = [
+        (true, false, false),
+        (false, true, false),
+        (true, false, true),
+    ];
+    let nodes = views.map(|(width, height, listens)| {
+        let mut spec = block(10.0, 10.0, RED)
+            .slot(PropId::Width, 0)
+            .slot(PropId::Height, 1);
+        if listens {
+            spec = spec.on(EventId::Resize);
+        }
+        let node = world.add(spec);
+        world.set(node, 0, px(10.0));
+        world.set(node, 1, px(10.0));
+        world.scene.watch_size(node, width, height);
+        node
+    });
+    let told = |world: &mut World| -> Vec<Call> {
+        world.check();
+        let mut calls = world.host.take();
+        calls.retain(|call| matches!(call, Call::Resized(..) | Call::Event(..)));
+        calls
+    };
+    assert_eq!(told(&mut world).len(), 4);
+    for node in nodes {
+        world.set(node, 1, px(20.0));
+    }
+    let size = Size::new(10.0, 20.0);
+    let event = |size| Call::Event(nodes[2], EventId::Resize, EventData::Size(size));
+    assert_eq!(
+        told(&mut world),
+        [Call::Resized(nodes[1], size), event(size)]
+    );
+    for node in nodes {
+        world.set(node, 0, px(30.0));
+    }
+    let size = Size::new(30.0, 20.0);
+    let expected = [
+        Call::Resized(nodes[0], size),
+        Call::Resized(nodes[2], size),
+        event(size),
+    ];
+    assert_eq!(told(&mut world), expected);
+}
+
 /// Views without a size have been laid out too, which code that waits for it has to know.
 #[test]
 fn no_size_is_told_as_well() {

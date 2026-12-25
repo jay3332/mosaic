@@ -198,7 +198,10 @@ impl Runtime {
         let inst = scope.inst();
         let size = (f64::from(size.width), f64::from(size.height));
         let is_first = !inst.is_sized.replace(true);
-        if inst.size.replace(size) == size && !is_first {
+        let before = inst.size.replace(size);
+        let is_new = scope.plan.uses_width && before.0 != size.0
+            || scope.plan.uses_height && before.1 != size.1;
+        if !is_new && !is_first {
             return;
         }
         inst.size_changed.set(self.now.next());

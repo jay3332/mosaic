@@ -25,7 +25,8 @@ pub trait Host {
     /// [`Scene::redraw`]; until then the scene repeats what was drawn.
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
 
-    /// The size of a node changed that [`Scene::watch_size`] was called for: sets `self.width` and `self.height`.
+    /// The width or the height of a node changed, one that [`Scene::watch_size`] was called for: sets `self.width` and
+    /// `self.height`.
     /// [`settle`](Self::settle) follows when all are told.
     fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size);
 
