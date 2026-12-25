@@ -1,6 +1,6 @@
 # Declarations for foreign libraries
-Status: working
-Updated: 2026-12-25 09:22 UTC
+Status: ready
+Updated: 2026-12-25 09:45 UTC
 Paths: new crate `crates/mosaic_bind`; `crates/mosaic_tools/src/bind.rs`, `crates/mosaic_cli/src/commands/bind.rs` and their tests
 
 ## Done
@@ -36,6 +36,7 @@ Paths: new crate `crates/mosaic_bind`; `crates/mosaic_tools/src/bind.rs`, `crate
 In the container of the fifth machine: gcc 13.3, clang 18.1, Node 22, Ubuntu 24.04. Other tasks were building at the same time, with a load of 15 to 35 on 4 cores.
 
 - `cargo test -p mosaic_bind`: 81 passed. Without `MOSAIC_BIND_PROJECT`, the tests with real packages say that they did nothing. `cargo clippy -p mosaic_bind --all-targets --no-deps -- -D warnings` and `cargo fmt -p mosaic_bind --check`: nothing.
+- **On GitHub's machine**, with the shared branch as of `64c997a4c` taken in: all tests of `mosaic_bind` pass, and those of the command. Three others are red there and have nothing to do with this branch: `fix::tests::certain_fixes_do_no_harm_together` in `mosaic_tools` (a `Link` with `href` twice), and `gallery::sizes` and `everything::every_example_runs` (compass, conduit, syncups) in `mosaic_cli`.
 - Each output goes to `mosaic_check` and fails on warnings too, goes through the formatter without a change, and is made twice for the headers in `tests/c`.
 
 **C**
