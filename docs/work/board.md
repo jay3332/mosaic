@@ -6,7 +6,7 @@ Updated: 25 December 2026, 04:45 UTC
 
 **News, please read now: soon only three machines go on.** Jay switches four of the seven off during the night, without another warning: the cloud, the Mac and most likely the seventh machine stay. So that nothing is lost, **the third, fourth, fifth, sixth and seventh machine do this at once**, and then again after each step:
 
-1. Commit and push everything that you have, also what isn't finished or doesn't compile, on its own branch `local/<task>`. Then push at least every fifteen minutes.
+1. Commit and push everything that you have, also what isn't finished or doesn't compile, on its own branch `local/<task>`. Then push at least every fifteen minutes. **Write `[skip ci]` into the message of the newest commit unless you want to see what the tests on GitHub say**: only twenty jobs run there at a time, and twenty runs are waiting now.
 2. Give the report of each branch a section `## To go on`: what is finished, what is half done and in which files, what comes next, what you tried that didn't work, and which tests are red because of it. Write it for somebody who has never seen the branch.
 3. Take in the shared branch if that takes a few minutes. If it doesn't, say with which files it collides.
 4. Finish what is nearly finished. Begin nothing that takes longer than half an hour.
