@@ -1,4 +1,5 @@
-//! Rules that never do anything, because their condition can't hold or because others always win.
+//! Rules that never do anything, because their condition can't hold, because others always win or because their value is
+//! `none`.
 //!
 //! This looks at what is written in one place: the arguments of a call, or the body of a template. That something there wins
 //! over a template is what templates are for.
@@ -7,11 +8,11 @@ use std::sync::Arc;
 
 use mosaic_abi::PropId;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{StyleCond, Ty};
+use mosaic_ir::{Attr, ExprKind, StyleCond, Ty};
 
 use super::super::Body;
 use super::conditions::{Cond, clash, follows, has_error};
-use super::sheet::Own;
+use super::sheet::{Own, Sheet};
 use super::style::Ranked;
 
 /// What was written so far.
@@ -139,8 +140,11 @@ impl Body<'_, '_> {
         let mut keys = Vec::new();
         let mut rank = 0;
         let mut can_be_none = false;
-        for (at, attr) in ranked.since(&before.ranked) {
-            rank = at;
+        for (of, attr) in ranked.since(&before.ranked) {
+            if is_none(attr) {
+                return self.set_to_none(name, at, whole);
+            }
+            rank = of;
             keys.push(Key::Node(attr.prop));
             can_be_none |= matches!(self.c.kind(attr.value.expr.ty), Ty::Optional(_));
         }
@@ -164,6 +168,30 @@ impl Body<'_, '_> {
             whole,
             can_be_none,
         });
+    }
+
+    /// Reports a `set` to `none`. What is weaker counts then, as it does without the `set`.
+    fn set_to_none(&mut self, name: Symbol, at: Span, whole: Span) {
+        let whole = self.with_space_before(whole);
+        let diagnostic = Diagnostic::warning("style.none", at, GIVES_NOTHING).note(format!(
+            "for `none` in some cases, write the condition where the value is given: `{name}: if … {{ none }} else {{ … }}`"
+        ));
+        self.report(diagnostic.fix(FixStatus::Likely, "leave it out", whole, ""));
+    }
+
+    /// Reports arguments that are `none` although a template of the same call gives them a value.
+    pub(super) fn none_over_templates(&mut self, templates: &Sheet, arguments: &Sheet) {
+        for attr in &arguments.attrs {
+            let gives = |a: &Attr| a.prop == attr.prop && !is_none(a);
+            if is_none(attr) && templates.all().any(gives) {
+                let diagnostic =
+                    Diagnostic::warning("style.none", attr.value.expr.span, GIVES_NOTHING);
+                self.report(diagnostic.note(format!(
+                    "a template gives `{}` a value here, and that one counts",
+                    attr.prop.name()
+                )));
+            }
+        }
     }
 
     /// Reports each `set` that others always win over.
@@ -244,6 +272,13 @@ impl Body<'_, '_> {
         let start = before.trim_end().len() as u32;
         Span::new(span.file, start, span.end)
     }
+}
+
+const GIVES_NOTHING: &str = "this never has an effect: a value that is `none` counts as not given";
+
+/// Whether a value is a `none` that is written out.
+fn is_none(attr: &Attr) -> bool {
+    matches!(attr.value.expr.kind, ExprKind::None)
 }
 
 /// What [`Body::close_rule`] goes back to.

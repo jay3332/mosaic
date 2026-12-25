@@ -330,6 +330,42 @@ component A {
 >>   fix (likely): use `space.md`: 17:30 `13px` -> `space.md`
 >>   fix (likely): say that it is meant to be the same in every theme: 17:30 `` -> `raw `
 
+## `none` where a weaker value counts
+template Free for Text { set max_lines = none }
+template Short for Text { set max_lines = 1 }
+template Untitled for Named { set title = none }
+component Named {
+  property title: string? = "x"
+  Text(title ?? "")
+}
+export component App {
+  state open = false
+  state most: int? = none
+  Column {
+    Text("a", max_lines: 1, when open { set max_lines = none })
+    Text("b", use Free)
+    Text("c", use Short, max_lines: none)
+    Column { Text("d", max_lines: none) Text("d", use Free, max_lines: none) }
+    Text("e", max_lines: 1, when open { set max_lines = most })
+    Text("f", max_lines: 1, when open { set max_lines = if most is none { none } else { 2 } })
+    Row(focus_group: .horizontal, when open { set focus_group = none; set gap = space.sm }) {
+      Button("g", on click => { open = !open; most = 1 })
+    }
+    Named(use Untitled)
+  }
+}
+>> warning style.none 1:30 `max_lines`: this never has an effect: a value that is `none` counts as not given
+>>   note: for `none` in some cases, write the condition where the value is given: `max_lines: if … { none } else { … }`
+>>   fix (likely): leave it out: 1:25 ` set max_lines = none` -> ``
+>> warning style.none 12:45 `max_lines`: this never has an effect: a value that is `none` counts as not given
+>>   note: for `none` in some cases, write the condition where the value is given: `max_lines: if … { none } else { … }`
+>>   fix (likely): leave it out: 12:40 ` set max_lines = none` -> ``
+>> warning style.none 14:37 `none`: this never has an effect: a value that is `none` counts as not given
+>>   note: a template gives `max_lines` a value here, and that one counts
+>> warning style.none 18:51 `focus_group`: this never has an effect: a value that is `none` counts as not given
+>>   note: for `none` in some cases, write the condition where the value is given: `focus_group: if … { none } else { … }`
+>>   fix (likely): leave it out: 18:46 ` set focus_group = none` -> ``
+
 ## what only rules know
 component A {
   state open = hovered

@@ -99,6 +99,7 @@ impl<'a> Body<'_, 'a> {
             }
         }
         arguments.sheet = ranked.sheet(&self.c.program.types);
+        self.none_over_templates(&styling.sheet, &arguments.sheet);
         styling.over(arguments, &self.c.program.types);
         if call.rules.iter().any(|(_, styles)| has_use(styles)) {
             self.weaker_values(&mut call, &last);

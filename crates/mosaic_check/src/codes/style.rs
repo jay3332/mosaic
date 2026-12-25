@@ -73,6 +73,25 @@ component Panel {
 "#,
     ),
     warning(
+        "style.none",
+        "`none` gives no value",
+        "Where the value of an argument that every view has, or of a property of a built-in view, is `none`, it counts as not given. So a `set` to `none` does nothing: what an argument or a template says still counts. To have no value in some cases, write the condition where the value is given.",
+        r#"
+component Story {
+  property text: string
+  property open: bool = false
+  Text(text, max_lines: 3, when open { set max_lines = none })
+}
+"#,
+        r#"
+component Story {
+  property text: string
+  property open: bool = false
+  Text(text, max_lines: if open { none } else { 3 })
+}
+"#,
+    ),
+    warning(
         "style.overridden",
         "The rule never has an effect",
         "Whenever this `set` holds, a stronger one gives the same property another value. Of two rules that hold, the later one wins. So write the general rule first, and the more special one after it.",
