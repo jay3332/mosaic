@@ -40,7 +40,7 @@ enum Text {
 impl Work {
     fn text(&self, file: FileId) -> Text {
         match self.project.files().any(|there| there == file) {
-            true => Text::Is(self.project.sources().file(file).text.clone()),
+            true => Text::Is(self.project.sources().file(file).text.clone().into()),
             false => Text::Missing,
         }
     }
@@ -70,7 +70,7 @@ impl Work {
         let files = files.into_iter().filter(|f| self.project.is_std(*f));
         let files: Vec<FileId> = files.collect();
         let file = *dice.pick(&files)?;
-        Some((file, self.project.sources().file(file).text.clone()))
+        Some((file, self.project.sources().file(file).text.clone().into()))
     }
 
     /// Changes something, and says what.
@@ -414,7 +414,7 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
         project.add_translations(root, "de", "languages/de.toml", "");
     }
     let own = project.files().filter(|f| !project.is_std(*f));
-    let files = own.map(|f| (f, project.sources().file(f).text.clone()));
+    let files = own.map(|f| (f, project.sources().file(f).text.clone().into()));
     let mut work = Work {
         files: files.collect(),
         project,

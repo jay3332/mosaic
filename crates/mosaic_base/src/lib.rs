@@ -13,5 +13,5 @@ pub mod symbol;
 pub use decompose::decompose;
 pub use diagnostic::{Diagnostic, Edit, Fix, FixStatus, Label, Severity};
 pub use index::{BitSet, Idx, IndexVec};
-pub use source::{FileId, LineCol, SourceFile, SourceMap, Span};
+pub use source::{FileId, LineCol, SourceFile, SourceMap, Span, Text};
 pub use symbol::Symbol;

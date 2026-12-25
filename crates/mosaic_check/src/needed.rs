@@ -37,9 +37,8 @@ pub(crate) fn needed(project: &Project, of: &Set<FileId>) -> Set<FileId> {
             finder.found.insert(file);
             continue;
         }
-        let last = path.rsplit('/').next().unwrap_or(path);
         let clashes = |own: &(PackageId, &str)| own.0 == entry.package && is_same(own.1, path);
-        if written.contains(&Symbol::new(last)) || own.iter().any(clashes) {
+        if written.contains(&entry.name) || own.iter().any(clashes) {
             finder.add(file);
         }
         for item in &project.tree(file).items {

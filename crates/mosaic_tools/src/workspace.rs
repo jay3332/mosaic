@@ -427,7 +427,7 @@ impl Workspace {
         let new = &self.loaded.project;
         for file in new.files().chain(new.translations()) {
             let text = &self.loaded.project.sources().file(file).text;
-            if project.sources().file(file).text != *text {
+            if *project.sources().file(file).text != **text {
                 has_changed = true;
                 project.set_file(file, text.clone());
             }

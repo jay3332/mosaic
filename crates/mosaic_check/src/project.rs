@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use mosaic_base::source::without_ending;
-use mosaic_base::{Diagnostic, FileId, IndexVec, SourceMap, Span, define_index};
+use mosaic_base::{Diagnostic, FileId, IndexVec, SourceMap, Span, Symbol, Text, define_index};
 use mosaic_syntax::Parsed;
 use mosaic_syntax::ast::Module;
 
@@ -18,18 +18,21 @@ define_index! {
 /// Files of the standard library, parsed once for the whole process. They have the first ids in every project. Tokens and comments, a
 /// third of the memory, are left out: see [`Project::parsed`].
 static STD_TREES: LazyLock<Vec<Arc<Parsed>>> = LazyLock::new(|| {
-    let files = STD.iter().enumerate();
-    let trees = files.map(|(i, (_, text))| {
-        let parsed = mosaic_syntax::parse(FileId(i as u32), text);
-        Arc::new(Parsed {
+    let trees: Vec<OnceLock<_>> = STD.iter().map(|_| OnceLock::new()).collect();
+    let sizes = STD.iter().map(|(_, text)| text.len());
+    on_threads(sizes.collect(), |i| {
+        let parsed = mosaic_syntax::parse(FileId(i as u32), STD[i].1);
+        let tree = Arc::new(Parsed {
             // A copy has no spare room in its lists.
             module: parsed.module.clone(),
             tokens: Vec::new(),
             comments: Vec::new(),
             diagnostics: parsed.diagnostics,
-        })
+        });
+        let _ = trees[i].set(tree);
     });
-    trees.collect()
+    let trees = trees.into_iter().map(OnceLock::into_inner);
+    trees.map(|tree| tree.expect("each was parsed")).collect()
 });
 
 /// The same with tokens and comments, for the files that somebody has asked for them.
@@ -65,7 +68,9 @@ pub(crate) struct Package {
 pub(crate) struct File {
     pub package: PackageId,
     /// Below the source root: `cards/track_row.mos`.
-    pub path: String,
+    pub path: Arc<str>,
+    /// The last part of it, by which it is imported: `track_row`.
+    pub name: Symbol,
     /// Made at the first use, and again after a change. One of the library has only the tree, as in [`STD_TREES`].
     parsed: OnceLock<Arc<Parsed>>,
     /// Taken out again. Ids stay as they are.
@@ -132,7 +137,7 @@ impl Project {
             languages: Vec::new(),
         });
         for (path, text) in STD {
-            project.add_file(STD_PACKAGE, path, *text);
+            project.add(STD_PACKAGE, path, Text::Fixed(text));
         }
         project
     }
@@ -203,11 +208,17 @@ impl Project {
         path: &str,
         text: impl Into<Arc<str>>,
     ) -> FileId {
+        self.add(package, path, Text::Read(text.into()))
+    }
+
+    fn add(&mut self, package: PackageId, path: &str, text: Text) -> FileId {
         let shown = format!("{}{path}", self.packages[package].folder);
         let id = self.sources.add(shown, text);
+        let module = without_ending(path).unwrap_or(path);
         let file = File {
             package,
             path: path.into(),
+            name: Symbol::new(module.rsplit('/').next().unwrap_or(module)),
             parsed: OnceLock::new(),
             removed: false,
         };
@@ -261,7 +272,7 @@ impl Project {
 
     /// Replaces the text of a file.
     pub fn set_file(&mut self, file: FileId, text: impl Into<Arc<str>>) {
-        let text = text.into();
+        let text: Arc<str> = text.into();
         let is_module = !self.translations().any(|other| other == file);
         let entry = &mut self.files[FileIx(file.0)];
         entry.removed &= !is_module;
@@ -383,38 +394,43 @@ impl Project {
 
     /// Parses every file that hasn't been, on several threads when that pays off.
     pub fn parse_all(&self) {
-        let mut todo: Vec<(usize, FileId)> = self
-            .files()
-            .filter(|f| self.files[FileIx(f.0)].parsed.get().is_none())
-            .map(|f| (self.sources.file(f).text.len(), f))
-            .collect();
-        let total: usize = todo.iter().map(|(size, _)| size).sum();
-        let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let threads = threads.min(todo.len()).min(total / LEAST_WORK).min(8);
-        if threads < 2 {
-            for (_, file) in todo {
-                self.kept(file);
-            }
-            return;
-        }
-        // Whoever is done takes the largest file that is left.
-        todo.sort_by_key(|(size, file)| (std::cmp::Reverse(*size), *file));
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        std::thread::scope(|scope| {
-            for _ in 0..threads {
-                std::thread::Builder::new()
-                    .stack_size(PARSER_STACK)
-                    .spawn_scoped(scope, || {
-                        while let Some((_, file)) =
-                            todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                        {
-                            self.kept(*file);
-                        }
-                    })
-                    .expect("starting a thread");
-            }
+        let files = self.files();
+        let files = files.filter(|f| self.files[FileIx(f.0)].parsed.get().is_none());
+        let files: Vec<FileId> = files.collect();
+        let sizes = files.iter().map(|f| self.sources.file(*f).text.len());
+        on_threads(sizes.collect(), |i| {
+            self.kept(files[i]);
         });
     }
+}
+
+/// Calls `parse` with the place of each of these sizes, on several threads when that pays off.
+fn on_threads(sizes: Vec<usize>, parse: impl Fn(usize) + Sync) {
+    let (total, largest) = (sizes.iter().sum::<usize>(), sizes.iter().max());
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let threads = threads.min(sizes.len()).min(total / LEAST_WORK).min(8);
+    // With more of them, some would only wait for the largest file. Short code takes longer than its share.
+    let threads = threads.min(largest.map_or(0, |largest| 2 * total / largest.max(&1)));
+    let mut todo: Vec<usize> = (0..sizes.len()).collect();
+    if threads < 2 {
+        return todo.into_iter().for_each(parse);
+    }
+    // Whoever is done takes the largest file that is left.
+    todo.sort_by_key(|i| (std::cmp::Reverse(sizes[*i]), *i));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let take = || todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            std::thread::Builder::new()
+                .stack_size(PARSER_STACK)
+                .spawn_scoped(scope, || {
+                    while let Some(i) = take() {
+                        parse(*i);
+                    }
+                })
+                .expect("starting a thread");
+        }
+    });
 }
 
 /// Bytes of source for which a thread is worth starting.
