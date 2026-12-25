@@ -57,13 +57,17 @@ export func greeting(name: string) -> Words = "Hello $name"
         "`<1>` and `</1>` stand around a part of a text that has a style of its own, so that a translation can put it somewhere else. Each mark of the text is there once, is closed, and has no other number. It is a warning if one is left out.",
         r#"
 # file: main.mos
-export func terms() -> Words = "Read the terms"
+export component Terms {
+  Text { "Read the " Span("terms", color: color.text_accent) }
+}
 # file: languages/de.toml
 "Read the <1>terms</1>" = "<1>Bedingungen lesen"
 "#,
         r#"
 # file: main.mos
-export func terms() -> Words = "Read the terms"
+export component Terms {
+  Text { "Read the " Span("terms", color: color.text_accent) }
+}
 # file: languages/de.toml
 "Read the <1>terms</1>" = "<1>Bedingungen</1> lesen"
 "#,

@@ -16,7 +16,7 @@ use mosaic_ir::{
     Arm, CellId, Code, CompId, Const, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, Local,
     LocalId, Program, ServiceId, TyId,
 };
-use mosaic_syntax::ast::{self, StrPart};
+use mosaic_syntax::ast;
 
 use super::mark::{Mark, beginning, holds_text, parts};
 use crate::checker::Checker;
@@ -122,15 +122,29 @@ impl Value {
 /// A string that people read.
 #[derive(Clone, Debug)]
 pub(super) struct Found<'a> {
-    pub parts: &'a [StrPart],
+    pub parts: Vec<Piece<'a>>,
     /// Its words have an order, so none of them should be a text of its own.
     pub is_sentence: bool,
     pub role: Role,
     /// The components in whose braces it stands, the innermost last.
     pub inside: Vec<Symbol>,
     pub cases: Option<Rc<[String]>>,
-    /// For each part, what is known if it is a hole.
-    pub holes: Vec<Hole>,
+}
+
+/// A part of a text.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Piece<'a> {
+    Text(&'a str),
+    Hole {
+        /// The place of its code.
+        at: Span,
+        /// Its code, if it stands in a string.
+        code: Option<&'a ast::Expr>,
+        kind: Hole,
+    },
+    /// Here begins a part with a style of its own.
+    Open(u32),
+    Close(u32),
 }
 
 /// What stands in a hole.
@@ -153,6 +167,8 @@ pub(super) struct Flow<'c, 'a> {
     pub plain: Map<Span, Vec<Span>>,
     /// Texts that are put together with `+`, with the strings in them.
     pub pieces: Map<Span, Vec<Span>>,
+    /// `Text`s in which some parts aren't always there, with the strings in them.
+    pub changing: Map<Span, Vec<Span>>,
     /// For each place, those from which values come.
     pub from: Map<Span, Vec<Span>>,
     /// Marks of names without a written type.
@@ -181,6 +197,7 @@ impl<'c, 'a> Flow<'c, 'a> {
             found: Map::default(),
             plain: Map::default(),
             pieces: Map::default(),
+            changing: Map::default(),
             from: Map::default(),
             known: Map::default(),
             types: Map::default(),
@@ -315,13 +332,17 @@ impl<'c, 'a> Flow<'c, 'a> {
 
     // Code
 
+    /// Uses the variables of a piece of code, and gives those from before. Code inside of a function uses the ones around it.
+    pub fn enter(&mut self, locals: &'c IndexVec<LocalId, Local>) -> &'c IndexVec<LocalId, Local> {
+        if locals.is_empty() {
+            return self.locals;
+        }
+        std::mem::replace(&mut self.locals, locals)
+    }
+
     /// Looks at code with its own variables.
     pub fn code(&mut self, code: &'c Code, to: &To) -> Value {
-        // Code inside of a function uses the variables around it.
-        let outer = self.locals;
-        if !code.locals.is_empty() {
-            self.locals = &code.locals;
-        }
+        let outer = self.enter(&code.locals);
         let value = self.give(&code.expr, to);
         self.locals = outer;
         value

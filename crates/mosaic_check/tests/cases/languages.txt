@@ -127,6 +127,32 @@ app A { window Main { Shown() } }
 >>   6:10 `"Delete "`: a piece
 >>   note: write one text with holes: `"Delete $name"`
 
+## a text with styles
+# file: main.mos
+component Shown {
+  state late = true
+  state name = ""
+  Column {
+    Text { "Read the " Span("terms", color: color.text_accent) " before you order" }
+    Text { Span("Hello") }
+    Text { "Due today" if late { Span(", late", color: color.text_accent) } }
+    Text { Span(name, font: font.body.bold) " $name" }
+  }
+}
+app A { window Main { Shown() } }
+# file: languages/de.toml
+"Read the <1>terms</1> before you order" = "Vor dem Bestellen bitte die <1>Bedingungen lesen"
+"Hello" = "Hallo"
+>> warning language.missing 5:5 `Text { "Read the " Span("terms", color: color.text_accent) " before you order" }`: 3 of 4 texts aren't in German
+>>   7:12 `"Due today"`: this one too
+>>   7:39 `", late"`: this one too
+>>   note: `mosaic languages de` shows them all, for translating them
+>> warning language.pieces 7:5 `Text { "Due today" if late { Span(", late", color: color.text_accent) } }`: this text is made of pieces, and other languages order them differently
+>>   7:12 `"Due today"`: a piece
+>>   7:39 `", late"`: a piece
+>>   note: write a whole `Text` for each case, whose parts are always there
+>> language.mark de.toml:1:44 `"Vor dem Bestellen bitte die <1>Bedingungen lesen"`: `<1>` isn't closed: `</1>` is missing
+
 ## numbers and dates as machines write them
 # file: main.mos
 component Shown {

@@ -2,10 +2,10 @@
 
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 use mosaic_locale::files::{Message, Part, Texts, Used};
-use mosaic_syntax::ast::{self, ItemKind, StrPart, TypeKind};
+use mosaic_syntax::ast::{self, ItemKind, TypeKind};
 
 use super::NAME;
-use super::flow::{Flow, Found, Hole, Role};
+use super::flow::{Flow, Found, Hole, Piece, Role};
 use crate::checker::Checker;
 use crate::decl::{ModuleId, Source};
 use crate::hash::Map;
@@ -28,14 +28,17 @@ impl<'c, 'a> Flow<'c, 'a> {
         found.sort_unstable_by_key(|(module, at, _)| (*module, at.start, at.end));
         let mut list = Vec::with_capacity(found.len());
         for (module, at, found) in found {
-            let text = self.message(found.parts);
+            let text = self.message(&found.parts);
             if !text.has_letters() {
                 continue;
             }
             let module = &self.c.modules[module];
-            let holes = found.parts.iter().zip(&found.holes);
-            let numbers = holes.filter_map(|(part, hole)| match (part, hole) {
-                (StrPart::Expr(e), Hole::Number) => Some(self.hole_of(e)),
+            let numbers = found.parts.iter().filter_map(|part| match part {
+                Piece::Hole {
+                    at,
+                    kind: Hole::Number,
+                    ..
+                } => Some(self.hole_at(*at)),
                 _ => None,
             });
             list.push(Used {
@@ -51,14 +54,16 @@ impl<'c, 'a> Flow<'c, 'a> {
         Texts::new(list)
     }
 
-    fn hole_of(&self, e: &ast::Expr) -> mosaic_locale::files::Hole {
-        mosaic_locale::files::Hole::new(self.c.text(e.span))
+    fn hole_at(&self, at: Span) -> mosaic_locale::files::Hole {
+        mosaic_locale::files::Hole::new(self.c.text(at))
     }
 
-    fn message(&self, parts: &[StrPart]) -> Message {
-        Message::new(parts.iter().map(|part| match part {
-            StrPart::Text(text) => Part::Text(text.clone()),
-            StrPart::Expr(e) => Part::Hole(self.hole_of(e)),
+    fn message(&self, parts: &[Piece]) -> Message {
+        Message::new(parts.iter().map(|part| match *part {
+            Piece::Text(text) => Part::Text(text.to_owned()),
+            Piece::Hole { at, .. } => Part::Hole(self.hole_at(at)),
+            Piece::Open(mark) => Part::Open(mark),
+            Piece::Close(mark) => Part::Close(mark),
         }))
     }
 
@@ -166,12 +171,12 @@ impl<'c, 'a> Flow<'c, 'a> {
 
     fn in_pieces(&self, own: &[FileId], warnings: &mut Vec<Diagnostic>) {
         let mut all: Map<Span, Vec<Span>> = Map::default();
-        for (at, literals) in &self.pieces {
+        for (at, literals) in self.pieces.iter().chain(&self.changing) {
             all.insert(*at, literals.clone());
         }
         for (at, found) in &self.found {
             if let Role::Hole(of) = found.role
-                && self.message(found.parts).has_letters()
+                && self.message(&found.parts).has_letters()
                 && let Some(outer) = self.found.get(&of)
                 && outer.is_sentence
             {
@@ -193,6 +198,8 @@ impl<'c, 'a> Flow<'c, 'a> {
             }
             let note = if self.pieces.contains_key(&at) {
                 "write one text with holes: `\"Delete $name\"`"
+            } else if self.changing.contains_key(&at) {
+                "write a whole `Text` for each case, whose parts are always there"
             } else {
                 "write each text in one piece, and choose between them outside of it"
             };
@@ -202,8 +209,13 @@ impl<'c, 'a> Flow<'c, 'a> {
 
     /// Numbers and dates as machines write them.
     fn numbers(&self, at: Span, found: &Found, warnings: &mut Vec<Diagnostic>) {
-        for (part, hole) in found.parts.iter().zip(&found.holes) {
-            let (StrPart::Expr(e), Hole::Plain) = (part, hole) else {
+        for part in &found.parts {
+            let Piece::Hole {
+                code: Some(e),
+                kind: Hole::Plain,
+                ..
+            } = part
+            else {
                 continue;
             };
             let code = self.c.text(e.span);

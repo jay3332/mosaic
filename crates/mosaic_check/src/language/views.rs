@@ -1,6 +1,6 @@
 //! The parts of a program outside of functions, for [`Flow`]: constants, components with their views, and the app.
 
-use mosaic_abi::PropId;
+use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::{
     Attr, BlockId, CellKind, Code, CompId, CompKind, CompUse, Component, FuncId, Handler,
@@ -235,6 +235,36 @@ impl<'c, 'a> Flow<'c, 'a> {
             self.component(usage);
         }
         self.attrs(&node.attrs);
+        self.looks(node);
+        if self.marked(node) {
+            for child in &node.children {
+                if let View::Node(span) = child {
+                    let others = |attr: &&Attr| attr.prop != PropId::Text;
+                    self.attrs(span.attrs.iter().filter(others));
+                    self.looks(span);
+                }
+            }
+            return;
+        }
+        for child in &node.children {
+            self.view(child);
+        }
+        if node.kind == NodeKind::Text && node.children.len() > 1 {
+            let is_inside = |at: &Span| {
+                at.file == node.span.file && node.span.start <= at.start && at.end <= node.span.end
+            };
+            let strings = self.found.iter().filter(|(at, found)| {
+                is_inside(at) && found.is_sentence && found.role == Role::Attr(PropId::Text)
+            });
+            let strings: Vec<Span> = strings.map(|(at, _)| *at).collect();
+            if strings.len() > 1 {
+                self.changing.insert(node.span, strings);
+            }
+        }
+    }
+
+    /// What a node has besides its properties and what is in it.
+    fn looks(&mut self, node: &'c Node) {
         self.rules(&node.rules);
         for handler in &node.handlers {
             self.handler(handler, None);
@@ -242,12 +272,9 @@ impl<'c, 'a> Flow<'c, 'a> {
         for gesture in &node.gestures {
             self.component(gesture);
         }
-        for child in &node.children {
-            self.view(child);
-        }
     }
 
-    fn attrs(&mut self, attrs: &'c [Attr]) {
+    fn attrs(&mut self, attrs: impl IntoIterator<Item = &'c Attr>) {
         for attr in attrs {
             let is_for_people = matches!(
                 attr.prop,
