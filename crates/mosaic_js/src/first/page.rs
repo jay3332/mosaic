@@ -122,7 +122,7 @@ impl<'a> Browser<'a> {
             "childNodes" => nodes(dom.children(id).to_vec()),
             "children" => nodes(elements().collect()),
             "firstElementChild" => self.node_or_null(elements().next()),
-            "lastElementChild" => self.node_or_null(elements().last()),
+            "lastElementChild" => self.node_or_null(elements().next_back()),
             "childElementCount" => V::int(elements().count()),
             "isConnected" => V::Bool(self.is_in_page(id)),
             "nodeType" => V::Num(match dom.what(id) {
@@ -288,7 +288,8 @@ impl<'a> Browser<'a> {
                     return asks("HTML that isn't written as this compiler does");
                 }
                 // The program makes it again.
-                for child in dom.children(id)[before..].to_vec() {
+                let added = dom.children(id)[before..].to_vec();
+                for child in added {
                     dom.leave_out(child);
                 }
                 V::Undefined

@@ -1,5 +1,7 @@
 //! Names that nothing has: what was most likely meant.
 
+use std::hash::Hash;
+
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident, ItemKind};
@@ -9,7 +11,7 @@ use crate::decl::{Def, Entry, ModuleId};
 use crate::hash::Map;
 use crate::index::DefinitionId;
 use crate::library::{Reach, reach};
-use crate::suggest::{Foreign, Use, foreign};
+use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
 
@@ -78,11 +80,9 @@ impl<'a> Checker<'a> {
         );
 
         let (found, hidden) = self.elsewhere(name.name, module, wanted);
-        if !found.is_empty() || hidden.is_some() {
-            // The import will cure every other place too.
-            if !self.reported.insert((module, name.name)) {
-                return;
-            }
+        let is_elsewhere = !found.is_empty() || hidden.is_some();
+        if is_elsewhere && !self.reports_import(module, name) {
+            return;
         }
         diagnostic = match self.with_import(diagnostic, name.name, module, found, hidden) {
             Ok(done) => return self.report(done),
@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
         if let Some(path) = self.module_called(name.name, module)
             && self.text(Span::new(name.span.file, name.span.end, name.span.end + 1)) == "."
         {
-            if !self.reported.insert((module, name.name)) {
+            if !self.reports_import(module, name) {
                 return;
             }
             let edit = self.add_line(module, &format!("import {path}"));
@@ -109,7 +109,7 @@ impl<'a> Checker<'a> {
         if let Some((path, def)) = self.in_library(name.name, module, wanted)
             && (is_called || text.starts_with(char::is_uppercase))
         {
-            if !self.reported.insert((module, name.name)) {
+            if !self.reports_import(module, name) {
                 return;
             }
             // Many programs have an `Item` of their own, and nobody calls something else `Markdown`.
@@ -147,7 +147,10 @@ impl<'a> Checker<'a> {
                 || text.starts_with(char::is_uppercase)
                 || is_shown && is_tag(text)
         };
-        let known = foreign(text, used).filter(is_meant);
+        let is_called = next.starts_with('(');
+        let known = foreign(text, used)
+            .filter(is_meant)
+            .filter(|_| is_called || !ONLY_CALLED.contains(&text));
         let known = match next.chars().next() {
             Some('.') => number.or(known),
             Some('(') => known.or(number),
@@ -216,6 +219,12 @@ impl<'a> Checker<'a> {
             diagnostic = diagnostic.note(SIGN);
         }
         self.report(diagnostic);
+    }
+
+    /// Whether this is the place to report that a module needs an import for a name. It cures every other place too.
+    pub fn reports_import(&mut self, module: ModuleId, name: Ident) -> bool {
+        let import = (module, name.name);
+        is_place_for(import, name.span, &mut self.reported, &self.diagnostics)
     }
 
     /// Whether a name is written as a view is: with `(…)` or `{ … }` behind it, at the beginning of a statement or of
@@ -371,7 +380,8 @@ impl<'a> Checker<'a> {
         let Some((owner, generics, end)) = place else {
             return false;
         };
-        if !self.undeclared.insert((owner, name.name)) {
+        let param = (owner, name.name);
+        if !is_place_for(param, name.span, &mut self.undeclared, &self.diagnostics) {
             return true;
         }
         let (at, new) = match generics.last() {
@@ -622,6 +632,24 @@ impl<'a> Checker<'a> {
             },
         }
     }
+}
+
+/// Whether `place` is where something is reported for which one error is enough. Then it is remembered.
+///
+/// An error elsewhere only counts while it is there. Some code is checked several times, and what was said about it before is
+/// taken back.
+fn is_place_for<T: Eq + Hash>(
+    what: T,
+    place: Span,
+    reported: &mut Map<T, Span>,
+    diagnostics: &[Diagnostic],
+) -> bool {
+    let is_there = |at: &Span| diagnostics.iter().any(|d| d.is_error() && d.span == *at);
+    if reported.get(&what).is_some_and(is_there) {
+        return false;
+    }
+    reported.insert(what, place);
+    true
 }
 
 /// The elements of HTML that people write out of habit, as far as they have a component here.

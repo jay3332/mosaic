@@ -215,6 +215,8 @@ pub struct Icon {
     pub stroke: f32,
     /// Which points are inside when it is filled.
     pub fill_rule: FillRule,
+    /// Points sideways, so it is shown the other way round where the layout runs from right to left.
+    pub mirrored: bool,
 }
 
 impl Value {
@@ -266,6 +268,7 @@ impl Value {
             P::Opacity | P::Scale => Self::F32(1.0),
             P::ColumnSpan | P::RowSpan => Self::I32(1),
             P::Color => Self::Color(0x0000_00ff),
+            P::Mirror => Self::Bool(true),
             P::TransformOrigin => Self::Enum(mosaic_abi::Align::Center as u8),
             P::Blend => Self::Enum(Blend::Normal as u8),
             _ => match prop.kind() {

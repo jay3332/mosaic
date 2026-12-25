@@ -124,6 +124,38 @@ impl<'a> Body<'_, 'a> {
         true
     }
 
+    /// `let total = …` between the members of a component, and another member that reads `total`.
+    pub(super) fn report_let_of_view(&mut self, name: Ident) -> bool {
+        let Some(comp) = self.comp() else {
+            return false;
+        };
+        let mut members = self.c.comps[comp].written.iter().map(|w| w.member);
+        let found = members.find_map(|member| match &member.kind {
+            ast::MemberKind::View(stmt) => match &stmt.kind {
+                ast::StmtKind::Let {
+                    pattern, or_else, ..
+                } => matches!(pattern.kind, ast::PatternKind::Name(of) if of == name.name)
+                    .then_some((stmt.span, pattern.span, or_else.is_none())),
+                _ => None,
+            },
+            _ => None,
+        });
+        let Some((whole, declared, is_simple)) = found else {
+            return false;
+        };
+        let message = format!("there is no name `{}` here", name.name);
+        let mut diagnostic = Diagnostic::error("name.unknown", name.span, message)
+            .label(declared, "this is only known in the views after it")
+            .note("a `computed` is known in the whole component, and always up to date");
+        let keyword = Span::new(whole.file, whole.start, declared.start);
+        if is_simple && self.c.text(keyword).trim_end() == "let" {
+            let title = "make it a `computed`";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, keyword, "computed ");
+        }
+        self.report(diagnostic);
+        true
+    }
+
     /// `count.value` and `count.set(1)` for a `state` that is a value itself, and not a box with one.
     pub(super) fn report_box(&mut self, object: &ast::Expr, ty: TyId, name: Ident) -> bool {
         let is_read = matches!(name.name.as_str(), "value" | "current" | "wrappedValue");

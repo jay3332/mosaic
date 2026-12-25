@@ -85,7 +85,7 @@ export template Glass for HomeButton {
 export component BackButton {
   property to: Place
   consume router, texts
-  IconButton(use Square, icon: .arrow_left, label: texts.back, on click => go_up(to))
+  IconButton(use Square, icon: .arrow_back, label: texts.back, on click => go_up(to))
 }
 
 /// The field at the top of the search and of its results. It shows what is searched for, and leads to where that can be changed.
