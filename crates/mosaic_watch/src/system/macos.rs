@@ -104,6 +104,7 @@ pub(crate) struct System {
     bell: Bell,
     stream: Option<Stream>,
     places: Vec<Place>,
+    /// Sorted by their paths. There can be thousands of them, and for each message this looks for the few that it is about.
     roots: Vec<Root>,
     /// They are in the queue as long as they are open.
     links: Vec<(PathBuf, OwnedFd)>,
@@ -255,6 +256,7 @@ impl System {
                 follow(place, self);
             }
             self.places = places;
+            self.roots.sort_by(|a, b| a.path.cmp(&b.path));
             let is_same = roots.len() == self.roots.len()
                 && roots.iter().zip(&self.roots).all(|(a, b)| a.is_like(b));
             if is_same && (self.stream.is_some() || roots.is_empty()) {
@@ -269,6 +271,15 @@ impl System {
         is_new
     }
 
+    /// The roots with exactly this path.
+    fn roots_at(&self, path: &Path) -> &[Root] {
+        let from = self
+            .roots
+            .partition_point(|root| root.path.as_path() < path);
+        let rest = &self.roots[from..];
+        &rest[..rest.partition_point(|root| root.path == path)]
+    }
+
     /// Understands one message. Gives whether the places have to be found again.
     fn hear(&mut self, path: &Path, what: u32, told: &mut Told) -> bool {
         if what & BEFORE_IS_DONE != 0 {
@@ -276,16 +287,12 @@ impl System {
         }
         let is_there = || fs::symlink_metadata(path).is_ok();
         if what & ANYTHING != 0 {
-            let mut own = self
-                .roots
-                .iter()
-                .filter(|root| root.path == path)
-                .peekable();
-            let is_file = what & ANYTHING == ROOT
-                && own.peek().is_some()
-                && own.clone().all(Root::is_same_file);
+            let own = self.roots_at(path);
+            let is_file =
+                what & ANYTHING == ROOT && !own.is_empty() && own.iter().all(Root::is_same_file);
             if is_file {
-                own.for_each(|root| told.add(root.place.path.clone(), is_there()));
+                own.iter()
+                    .for_each(|root| told.add(root.place.path.clone(), is_there()));
                 return false;
             }
             told.add_all();
@@ -296,7 +303,7 @@ impl System {
         let is_folder = what & IS_FOLDER != 0;
         let is_done = what & (WRITTEN | RENAMED) != 0 && !is_folder && is_there();
         let mut must_follow = false;
-        for root in &self.roots {
+        for root in path.ancestors().flat_map(|path| self.roots_at(path)) {
             let Ok(rest) = path.strip_prefix(&root.path) else {
                 continue;
             };
