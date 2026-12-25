@@ -174,7 +174,7 @@ component DayChip {
   event toggle()
   Row(
     role: .checkbox,
-    label: day.title,
+    label: day.text(),
     checked: is_on,
     height: control.height,
     min_width: 52px,
@@ -188,7 +188,7 @@ component DayChip {
     cursor: .pointer,
     animate: motion.quick,
     on click => toggle(),
-  ) { Text(day.title.slice(0, 3), overflow: .clip) }
+  ) { Text(day.text(.short), overflow: .clip) }
 }
 
 /// A day and a time beside each other.

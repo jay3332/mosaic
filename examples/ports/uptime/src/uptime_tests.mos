@@ -1,7 +1,7 @@
 //! The tests of the calculator, with the names and numbers of the original.
 
 import status.{Status}
-import uptime_calculator.{Bucket, Unit, UptimeCalculator, kept_days, kept_minutes}
+import uptime_calculator.{Unit, UptimeCalculator, kept_days, kept_minutes}
 
 func utc(year: int, month: int, day: int, hour: int = 0, minute: int = 0, second: int = 0) -> Instant =
   Date(year, month, day).start().plus(1h * hour + 1min * minute + 1s * second)

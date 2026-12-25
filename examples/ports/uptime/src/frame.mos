@@ -179,10 +179,10 @@ component TopBar {
     }
     Spacer()
     Row(role: .navigation, label: texts.app_name, gap: space.xs) {
-      NavItem(text: texts.dashboard, to: "/dashboard", icon: .gauge, width: .hug)
-      NavItem(text: texts.status_pages, to: "/manage-status-page", icon: .panels_top_left, width: .hug)
-      NavItem(text: texts.maintenance, to: "/maintenance", icon: .wrench, width: .hug)
-      NavItem(text: texts.settings, to: "/settings", icon: .settings, width: .hug)
+      NavItem(text: texts.dashboard, href: "/dashboard", icon: .gauge, width: .hug)
+      NavItem(text: texts.status_pages, href: "/manage-status-page", icon: .panels_top_left, width: .hug)
+      NavItem(text: texts.maintenance, href: "/maintenance", icon: .wrench, width: .hug)
+      NavItem(text: texts.settings, href: "/settings", icon: .settings, width: .hug)
     }
   }
 }

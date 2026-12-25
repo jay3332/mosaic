@@ -29,6 +29,8 @@ service Shelf for archive {
 service OneServer for http {
   state code = 200
   state asked = 0
+  /// What it says from now on.
+  func says(code: int) { self.code = code }
   async func send(request: Request) -> Result<Response, HttpError> {
     asked += 1
     return if code == 200 {
@@ -73,13 +75,13 @@ test "a server that is gone gets another try before it is down" {
   clock.advance(1s)
   expect http.asked == 1
   expect view.has(.group, "Up: 1")
-  http.code = 503
+  http.says(503)
   clock.advance(60s)
   expect view.has(.group, "Pending: 1")
   clock.advance(20s)
   expect view.has(.group, "Down: 1")
   expect view.text.contains("Request failed with status code 503")
-  http.code = 200
+  http.says(200)
   clock.advance(60s)
   expect view.has(.group, "Up: 1")
 }
@@ -141,11 +143,15 @@ test "a status page can be changed where it is" {
 test "a narrow window has the list on a page of its own" {
   let router = At(start: "/list")
   let demo = DemoArchive()
-  let narrow =
-    render Frame() with { clock: TestClock(at: noon), archive: demo, http: DemoHttp(), router } at (390, 844)
+  let narrow = render Frame() with {
+    clock: TestClock(at: noon),
+    archive: demo,
+    http: DemoHttp(),
+    router,
+  } at (390px, 844px)
   expect narrow.has(.list, "Monitors")
   expect !narrow.has(.heading, "Quick Stats")
-  narrow.resize(1280, 800)
+  narrow.resize(1280px, 800px)
   expect router.path == "/dashboard"
 }
 

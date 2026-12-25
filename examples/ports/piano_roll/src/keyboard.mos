@@ -4,7 +4,7 @@ import desk.{desk}
 import editor.{editor}
 import instruments.{drum_name}
 import playback.{playback}
-import scales.{KeySignature, is_black, note_name}
+import scales.{is_black, note_name}
 import track.{Note, Track}
 import track_colors.{track_tint}
 

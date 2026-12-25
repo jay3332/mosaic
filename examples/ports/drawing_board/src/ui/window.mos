@@ -2,7 +2,6 @@
 
 import editor.camera.{Insets}
 import editor.commands_list.{Command}
-import editor.hints
 import elements.colors.{ink}
 import ui.desk.{desk}
 import ui.help.{Help}
@@ -18,7 +17,7 @@ import ui.toolbar.{Toolbar, UndoButtons, ZoomButtons}
 const narrow = 760px
 
 export component Window {
-  consume clipboard, clock, desk, files, focus, system, toasts
+  consume clipboard, clock, desk, files, system, toasts
   property light_look: Theme
   property dark_look: Theme
   state is_apple = false

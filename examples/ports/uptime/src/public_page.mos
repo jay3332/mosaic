@@ -2,7 +2,7 @@
 
 import addresses.{Address}
 import maintenance.{Maintenance}
-import status.{Beat, Status}
+import status.{Status}
 import words
 
 /// A monitor on a page.

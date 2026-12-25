@@ -2,7 +2,7 @@
 
 import commands.{commands}
 import controllers.{PaneMode}
-import desk.{Question, desk}
+import desk.{desk}
 import editor.{editor}
 import help.{Help}
 import instrument_browser.{InstrumentBrowser}
@@ -10,7 +10,6 @@ import lane_settings.{LaneSettings}
 import lanes.{Lane}
 import note_editing.{VelocityChange}
 import numbers.{read_number, read_whole}
-import playback.{playback}
 import scales.{KeySignature, key_names, scales}
 import signatures.{denominators}
 import track_dialogs.{ColorDialog, TrackDialog}

@@ -101,7 +101,7 @@ component EntryRow {
           UptimePill(record.stats.day?.share, status: record.status)
         }
         if let address = entry.link(own: monitor.question.url) {
-          Link(monitor.name, to: address, overflow: .ellipsis, fill: true)
+          Link(monitor.name, href: address, overflow: .ellipsis, fill: true)
         } else {
           Text(monitor.name, overflow: .ellipsis, fill: true, min_width: 0px)
         }

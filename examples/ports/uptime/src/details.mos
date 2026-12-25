@@ -104,11 +104,11 @@ export component Details {
 /// What it is and what it looks at.
 component Head {
   property monitor: Monitor
-  consume config, router
+  consume config
 
   Column(gap: space.sm) {
     if let group = config.tree.get(monitor.parent) {
-      Link(config.tree.path_name(group.id), to: "/dashboard/${group.id}")
+      Link(config.tree.path_name(group.id), href: "/dashboard/${group.id}")
     }
     Row(gap: space.sm, align: .baseline) {
       Heading(monitor.name, level: 1, overflow: .ellipsis)
@@ -122,7 +122,7 @@ component Head {
     }
     Column(gap: space.xxs, align: .start, font: font.small) {
       if monitor.kind.asks {
-        Link(without_password(monitor.question.url), to: monitor.question.url)
+        Link(without_password(monitor.question.url), href: monitor.question.url)
       }
       match monitor.kind {
         case keyword => Fact(

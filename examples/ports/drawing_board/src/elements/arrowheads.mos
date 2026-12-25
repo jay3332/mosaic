@@ -68,7 +68,7 @@ func corner_of(element: Element, at_start: bool) -> Corner? {
     past -= round
   }
   let cosine = tip.minus(corner).dot(corner.minus(before)) / (length * past)
-  return Corner(length, past, cosine.clamp(-1.0, 1.0).acos())
+  return Corner(length, past, cosine.clamp(-1.0, 1.0).acos().radians())
 }
 
 /// How much smaller than usual a head has to be that says how many.

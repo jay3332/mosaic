@@ -6,7 +6,6 @@ import editor.{editor}
 import lane_paint.{VelocityBar, VelocityBars}
 import lane_space.{velocity_at}
 import lanes.{LanePoint}
-import playback.{playback}
 import roll_paint.{BeatGrid}
 import stage.{Playhead}
 import track.{Note}
@@ -27,7 +26,6 @@ enum Held {
 export component VelocityLane {
   consume desk
   consume editor
-  consume playback
 
   state held: Held = .nothing
   state room = Size(800px, 200px)

@@ -14,7 +14,7 @@ export struct Moment {
     day.start(offset).plus(1h * time.hour + 1min * time.minute + 1s * time.second)
 
   /// `2026-03-31 09:05`.
-  computed text: string = "${day.iso} ${time.text}"
+  computed text: string = "${day.iso} ${time.iso}"
 }
 
 export enum Strategy {

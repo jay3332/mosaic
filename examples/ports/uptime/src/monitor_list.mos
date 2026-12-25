@@ -1,7 +1,6 @@
 //! The list of monitors: search, filters, groups that open, and choosing several at once.
 
 import config.{config}
-import monitor.{Monitor}
 import monitor_row.{MonitorRow, row_height}
 import monitoring.{monitoring}
 import pieces.{Commands, Confirm, StatusPill, TagChip}
@@ -235,7 +234,7 @@ func line_at(heights: List<px>, y: px, from: int) -> int? {
 component StatusFilter {
   property filter: Filter
   event filter_change(filter: Filter)
-  consume config, monitoring
+  consume monitoring
   state is_open = false
   computed tally = monitoring.tally
   computed statuses: List<Status> = [.up, .down, .pending, .maintenance]

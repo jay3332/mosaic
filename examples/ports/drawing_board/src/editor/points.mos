@@ -111,7 +111,7 @@ export extend Editor {
     let element = line_element() else { return }
     let pivot = element.points[if index == 0 { 1 } else { index - 1 }]
     let way = element.points[index].minus(pivot)
-    grab.angle = if way == .zero { none } else { way.y.atan2(way.x) }
+    grab.angle = if way == .zero { none } else { way.y.atan2(way.x).radians() }
   }
 
   /// Makes a point of the middle that was pressed, once it is clear that it is pulled.

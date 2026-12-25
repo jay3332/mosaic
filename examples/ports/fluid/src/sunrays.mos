@@ -55,7 +55,7 @@ test "without smoke, the light is the same everywhere" {
 }
 
 test "smoke throws a shadow away from the middle" {
-  let smoke = Raster(32, 32).from((x, y) => if x > 0.65 && x < 0.75 { Light(1.0, 1.0, 1.0) } else { .zero() })
+  let smoke = Raster(32, 32).from((x, _) => if x > 0.65 && x < 0.75 { Light(1.0, 1.0, 1.0) } else { .zero() })
   let rays = sunrays(smoke, Settings(sunrays_resolution: 32), 1.0)
   let row = rays.cells.slice(16 * 32, 17 * 32)
   // In front of the smoke, inside of it, behind it, and on the other side.

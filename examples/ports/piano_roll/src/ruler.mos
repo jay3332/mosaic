@@ -6,7 +6,6 @@ import playback.{playback}
 import popup.{PointMenu}
 import press.{has_command}
 import roll_space.{BeatLine}
-import schedule.{Loop}
 
 export const ruler_height: px = 32px
 

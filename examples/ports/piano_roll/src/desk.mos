@@ -57,6 +57,15 @@ export enum Question {
   case instrument(track: int, event: int?)
 }
 
+/// The parts of the window in which the keyboard can be.
+export enum Part {
+  /// The notes, and all that listens to letters only.
+  case stage
+  case tracks
+  /// Rows of buttons.
+  case bars
+}
+
 export service desk {
   consume editor
 
@@ -82,6 +91,8 @@ export service desk {
   state mode: PaneMode = .velocity
   /// Whether the keyboard is in a field of a bar. Letters are shortcuts otherwise.
   state is_typing: bool = false
+  /// Where the keyboard is.
+  state part: Part = .stage
   /// One more each time a field is done. The window takes the keyboard back then.
   state done_typing: int = 0
   state question: Question? = none
@@ -151,6 +162,10 @@ export service desk {
   }
 
   func set_typing(to: bool) { is_typing = to }
+  func enter(to: Part) { part = to }
+  func leave(from: Part) {
+    if part == from { part = .stage }
+  }
   func finish_typing() {
     is_typing = false
     done_typing += 1

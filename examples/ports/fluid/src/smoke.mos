@@ -138,7 +138,7 @@ export component Smoke {
           }
         }
       }
-      Link("The original on GitHub", to: "https://github.com/PavelDoGreat/WebGL-Fluid-Simulation")
+      Link("The original on GitHub", href: "https://github.com/PavelDoGreat/WebGL-Fluid-Simulation")
     }
   }
 
@@ -257,7 +257,7 @@ service FakeFiles for files {
 
 test "P stops the smoke, and a switch says so" {
   let clock = TestClock()
-  let view = render Smoke(start: small) at (1280px, 800px) with { clock, random: TestRandom() }
+  let view = render Smoke(start: small) with { clock, random: TestRandom() } at (1280px, 800px)
   clock.advance(100ms)
   expect !view.find(.switch, "Paused").checked
   view.type("p")
@@ -266,7 +266,7 @@ test "P stops the smoke, and a switch says so" {
 
 test "H hides the controls, and keys still arrive when a button has gone away" {
   let clock = TestClock()
-  let view = render Smoke(start: small) at (1280px, 800px) with { clock, random: TestRandom() }
+  let view = render Smoke(start: small) with { clock, random: TestRandom() } at (1280px, 800px)
   clock.advance(100ms)
   view.find(.button, "Close controls").click()
   view.type("h")
@@ -280,7 +280,7 @@ test "H hides the controls, and keys still arrive when a button has gone away" {
 test "a picture has 512 rows, however large the window is" {
   let clock = TestClock()
   let files = FakeFiles()
-  let view = render Smoke(start: small) at (800px, 400px) with { clock, files, random: TestRandom() }
+  let view = render Smoke(start: small) with { clock, files, random: TestRandom() } at (800px, 400px)
   clock.advance(100ms)
   view.find(.button, "Capture").click()
   view.find(.button, "Take screenshot").click()
@@ -291,7 +291,7 @@ test "a picture has 512 rows, however large the window is" {
 
 test "a narrow window begins with the smoke, and a wide one with the controls" {
   let clock = TestClock()
-  let view = render Smoke(start: small) at (390px, 844px) with { clock, random: TestRandom() }
+  let view = render Smoke(start: small) with { clock, random: TestRandom() } at (390px, 844px)
   expect !view.has(.region, "Controls")
   view.find(.button, "Open controls").click()
   expect view.has(.region, "Controls")

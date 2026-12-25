@@ -22,7 +22,7 @@ export theme ChalkDark: Chalk {
 }
 
 app DrawingBoard {
-  id = "com.example.drawing_board"
+  id = "com.example.drawing-board"
   title = "Drawing board"
   theme = Chalk
   window Main(width: 1280px, height: 800px, min_width: 320px, min_height: 320px) { Main() }

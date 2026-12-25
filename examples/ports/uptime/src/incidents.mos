@@ -193,7 +193,7 @@ export component PastIncidents {
     Heading(texts.past_incidents)
     for (day, some) in past.days key day.iso {
       Column(gap: space.sm) {
-        Text(day.long, font: font.label, color: color.text_muted)
+        Text(day.text(.long), font: font.label, color: color.text_muted)
         Column(background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.sm) {
           for (i, incident) in some.enumerated() key incident.id {
             Row(

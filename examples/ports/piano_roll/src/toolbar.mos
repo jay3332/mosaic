@@ -1,6 +1,5 @@
 //! The bar over the roll: the track that is edited, how it sounds, and the tools.
 
-import commands.{commands}
 import desk.{desk}
 import editor.{editor}
 import instruments.{category_of, instrument_name}

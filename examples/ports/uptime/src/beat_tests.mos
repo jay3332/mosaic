@@ -2,7 +2,7 @@
 
 import beat_rules.{Outcome, is_important, is_worth_telling, next_beat, notice}
 import checks.{Answer, Reply, is_accepted, judge, judge_failure, judge_group, request}
-import monitor.{Kind, Monitor, Pace, Question}
+import monitor.{Monitor, Pace, Question}
 import push_rules.{Call, after_call, overdue, receive}
 import status.{Beat, Status}
 

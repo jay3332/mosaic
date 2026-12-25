@@ -5,7 +5,6 @@ import elements.copies.{Dice}
 import elements.element.{Binding, Element, Look, Roundness, Words}
 import elements.text.{Letters}
 import files.json.{Json, json_texts, read_json}
-import files.names
 import files.reading.{Opened, open_text}
 import vec.{Vec}
 

@@ -5,7 +5,7 @@ import setup.{BarTimes}
 import status.{Beat, Status}
 import texts
 import wall.{wall}
-import wording.{plural, reach, since_last}
+import wording.{reach, since_last}
 
 export enum BarSize {
   /// In the lists.

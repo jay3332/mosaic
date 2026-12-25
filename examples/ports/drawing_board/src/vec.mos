@@ -18,7 +18,7 @@ export struct Vec {
   func dot(other: Vec) -> float = x * other.x + y * other.y
   func cross(other: Vec) -> float = x * other.y - y * other.x
   /// The angle from this direction to another one, between -π and π.
-  func angle(to: Vec) -> float = cross(to).atan2(dot(to))
+  func angle(to: Vec) -> float = cross(to).atan2(dot(to)).radians()
   /// A quarter turn to the left, as y goes down.
   computed left: Vec = Vec(y, -x)
   computed right: Vec = Vec(-y, x)

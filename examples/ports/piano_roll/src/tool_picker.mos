@@ -1,7 +1,7 @@
 //! What both toolbars have: the tool, the parts of a measure that things snap to, and the switch to follow the player.
 
-import desk.{Tool, desk}
-import snap.{Feel, SnapChoice, parts}
+import desk.{desk}
+import snap.{SnapChoice, parts}
 
 export component ToolPicker {
   consume desk

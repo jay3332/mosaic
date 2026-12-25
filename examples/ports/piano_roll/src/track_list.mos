@@ -24,9 +24,7 @@ export func row_over(index: int, by: px, count: int) -> int =
   (index + (by / row_height).round()).clamp(0, max(count - 1, 0))
 
 export component TrackList {
-  consume desk
   consume editor
-  consume playback
 
   state carried: Carried? = none
 

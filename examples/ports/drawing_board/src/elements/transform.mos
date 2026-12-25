@@ -37,7 +37,7 @@ export func full_turn(angle: float) -> float {
 
 /// The angle from a center to the pointer, where 0 is up.
 export func angle_to(center: Vec, pointer: Vec, steps: bool) -> float {
-  let angle = 5.0 * float.pi / 2.0 + (pointer.y - center.y).atan2(pointer.x - center.x)
+  let angle = 5.0 * float.pi / 2.0 + (pointer.y - center.y).atan2(pointer.x - center.x).radians()
   return if steps { ((angle + step / 2.0) / step).floored() * step } else { angle }
 }
 

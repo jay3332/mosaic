@@ -7,7 +7,7 @@ import vec.{Vec}
 /// of a line had before, which is found again when it is near.
 export func locked(origin: Vec, place: Vec, known: float? = none) -> Vec {
   let way = place.minus(origin)
-  let angle = way.y.atan2(way.x)
+  let angle = way.y.atan2(way.x).radians()
   var next = (angle / step + 0.5).floored() * step
   if let old = known {
     let lower = (old / step).floored() * step
@@ -66,9 +66,9 @@ test "should lock line to 15 degree steps" {
 test "a line finds its old angle again" {
   let old = 20.0 * float.pi / 180.0
   let near = locked(.zero, Vec(100.0, 100.0 * (21.0 * float.pi / 180.0).tan()), old)
-  expect (near.y.atan2(near.x) - old).abs() < 0.000001
+  expect (near.y.atan2(near.x).radians() - old).abs() < 0.000001
   let far = locked(.zero, Vec(100.0, 100.0 * (26.0 * float.pi / 180.0).tan()), old)
-  expect (far.y.atan2(far.x) - 2.0 * step).abs() < 0.000001
+  expect (far.y.atan2(far.x).radians() - 2.0 * step).abs() < 0.000001
 }
 
 test "a square has the longer side" {

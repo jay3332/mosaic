@@ -1,7 +1,7 @@
 //! Small parts that several screens share.
 
 import status.{Status}
-import tags.{Label, Tag}
+import tags.{Label}
 import texts
 import wording.{percent}
 

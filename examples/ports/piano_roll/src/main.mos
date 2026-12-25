@@ -46,6 +46,13 @@ export component Main {
   func press(key: Key) -> bool {
     let is_asking = desk.question != none || song_files.waiting != none || song_files.found != none
     if desk.is_typing || is_asking { return false }
+    // They press the button that has the focus. In the list, Enter chooses a track, and Space plays.
+    let is_for_view = match desk.part {
+      case bars => key.is(.enter) || key.is(.space)
+      case tracks => key.is(.enter)
+      case stage => false
+    }
+    if is_for_view { return false }
     let action = action_for(key, Place(page: desk.page, pane: desk.pane, tool: desk.tool)) else {
       return false
     }
@@ -107,10 +114,10 @@ export component Main {
     on drop(items) => take(items),
     on resize(size) => desk.set_narrow(size.width < narrow),
   ) {
-    TopBar()
+    Bar { TopBar() }
     match desk.page {
       case roll {
-        Toolbar()
+        Bar { Toolbar() }
         Box(fill: true, width: .fill) {
           Row(width: .fill, height: .fill) {
             if desk.shows_tracks && !desk.is_narrow { TrackPane(width: 288px) }
@@ -130,13 +137,30 @@ export component Main {
       }
       case tempo => TempoView(fill: true)
     }
-    Transport()
+    Bar { Transport() }
     Dialogs()
     FileQuestions()
     Toasts()
   }
 }
 
+/// Knows when the keyboard is on one of the buttons in it.
+component Bar {
+  property children: View
+
+  consume desk
+
+  Column(width: .fill, on focus => desk.enter(.bars), on blur => desk.leave(.bars)) { children }
+}
+
 component TrackPane {
-  Column(height: .fill, background: color.surface, border_end: color.line) { TrackList() }
+  consume desk
+
+  Column(
+    height: .fill,
+    background: color.surface,
+    border_end: color.line,
+    on focus => desk.enter(.tracks),
+    on blur => desk.leave(.tracks),
+  ) { TrackList() }
 }

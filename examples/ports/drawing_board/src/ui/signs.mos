@@ -23,25 +23,25 @@ func dashes(dash: (float, float)?) -> List<px> =
 draw Lattice(scroll: Vec, zoom: float, grid: float, fine: Color, strong: Color) {
   func paint(canvas: Canvas, size: Size) {
     let step = grid * zoom
-    let shows_fine = step >= 10.0
-    let line = (at: float, i: int, is_upright: bool) => {
-      let is_strong = i % 5 == 0
-      if !is_strong && !shows_fine { return }
-      // In the middle of a pixel, a thin line stays thin.
-      let at = 1px * (at.floored() + 0.5)
-      canvas.line(
-        if is_upright { Point(at, 0px) } else { Point(0px, at) },
-        if is_upright { Point(at, size.height) } else { Point(size.width, at) },
-        Stroke(1px, if is_strong { strong } else { fine }, dash: if is_strong { [] } else { [3px, 3px] }),
-      )
-    }
     let (left, top) = ((-scroll.x / grid).floor(), (-scroll.y / grid).floor())
     for i in left..(left + (size.width / 1px / step).ceil() + 1) {
-      line((float(i) * grid + scroll.x) * zoom, i, true)
+      line(canvas, size, (float(i) * grid + scroll.x) * zoom, i, true)
     }
     for i in top..(top + (size.height / 1px / step).ceil() + 1) {
-      line((float(i) * grid + scroll.y) * zoom, i, false)
+      line(canvas, size, (float(i) * grid + scroll.y) * zoom, i, false)
     }
+  }
+
+  func line(canvas: Canvas, size: Size, at: float, i: int, is_upright: bool) {
+    let is_strong = i % 5 == 0
+    if !is_strong && grid * zoom < 10.0 { return }
+    // In the middle of a pixel, a thin line stays thin.
+    let at = 1px * (at.floored() + 0.5)
+    canvas.line(
+      if is_upright { Point(at, 0px) } else { Point(0px, at) },
+      if is_upright { Point(at, size.height) } else { Point(size.width, at) },
+      Stroke(1px, if is_strong { strong } else { fine }, dash: if is_strong { [] } else { [3px, 3px] }),
+    )
   }
 }
 

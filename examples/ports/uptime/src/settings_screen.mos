@@ -219,7 +219,7 @@ component About {
     if archive.is_demo { Callout(text: texts.about_demo) }
     Text(texts.about_origin, font: font.small, color: color.text_muted)
     Row {
-      Link("github.com/louislam/uptime-kuma", to: "https://github.com/louislam/uptime-kuma")
+      Link("github.com/louislam/uptime-kuma", href: "https://github.com/louislam/uptime-kuma")
     }
   }
 }

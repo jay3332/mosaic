@@ -1,6 +1,5 @@
 //! Fields that the library doesn't have.
 
-import checks.{is_accepted}
 import monitor_rules.{is_code}
 import tags.{tag_colors}
 import texts

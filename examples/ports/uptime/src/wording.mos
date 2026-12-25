@@ -53,7 +53,7 @@ export func since_last(time: Duration, interval: int) -> string {
 /// `2026-03-31 09:05:07`, as the tables of the original show it.
 export func date_time(moment: Instant, offset: Duration) -> string {
   let time = Time.at(moment, offset)
-  return "${Date.at(moment, offset).iso} ${time.text}:${time.second.padded(2)}"
+  return "${Date.at(moment, offset).iso} ${time.iso}:${time.second.padded(2)}"
 }
 
 /// `UTC+05:30`.

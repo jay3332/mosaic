@@ -2,7 +2,7 @@
 
 import config.{config}
 import pieces.{Confirm, Panel}
-import places.{Place, go, leave}
+import places.{Place, go}
 import public_page.{PublicPage}
 import texts
 
