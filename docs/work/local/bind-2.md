@@ -19,7 +19,7 @@ On Linux, with the shared branch at `6cefacd0`, and after `6fc7bc77` again what 
 | `mosaic_js --test foreign`, which runs the calls in Node | 1, with functions as results and callbacks that ask foreign functions | 0 |
 | `mosaic_check` | all but these | `suggest::tests::every_name_is_there_once`, `certain`, and 8 cases of `golden` |
 
-The ten red ones have nothing to do with this: six names of cases are in `components`, `effects`, `generics`, `habits`, `library` and `specs`, and nothing of theirs is changed here. `local/join` corrects them (`1727b901`, `9e460ea4`). Not tried: packages from npm with the new declarations in a browser.
+The ten red ones are the same as in GitHub's run `Whole` of the shared branch at `6cefacd0`, job *Checker*, so they don't come from here. After `6fc7bc77`, `suggest` is green again, and of the cases in `platform`, `extern` and `effects` only the one in `effects` is still red. Not tried: packages from npm with the new declarations in a browser.
 
 
 ## Questions
