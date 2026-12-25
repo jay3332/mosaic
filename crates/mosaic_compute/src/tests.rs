@@ -676,7 +676,7 @@ fn a_card_made_of_software_is_only_for_tests() {
 
 /// A program and all of its times, in milliseconds for a list, on one thread of the processor and on the card.
 #[derive(Clone, Copy, Debug)]
-struct Program {
+struct Case {
     one: f64,
     /// How many times as fast all 12 threads are, or nothing for one thread.
     many: Option<f64>,
@@ -687,7 +687,7 @@ struct Program {
     preparing: f64,
 }
 
-impl Program {
+impl Case {
     fn start(self, place: Option<Place>) -> (Rc<Fate>, Compute, Rc<Kernel>) {
         let fate = Rc::new(Fate::default());
         fate.width.set(self.width);
@@ -731,7 +731,7 @@ fn a_try_never_costs_more_than_it_could_have_won() {
                     (1, true, 2.0),
                     (1000, true, 25.0),
                 ] {
-                    let mut program = Program {
+                    let mut case = Case {
                         one,
                         many,
                         card: 0.0,
@@ -739,10 +739,10 @@ fn a_try_never_costs_more_than_it_could_have_won() {
                         is_silent,
                         preparing,
                     };
-                    let here = program.steady(Place::Processor);
-                    program.card = here / 1e6 * times;
-                    let there = program.steady(Place::Card);
-                    let (fate, mut compute, kernel) = program.start(None);
+                    let here = case.steady(Place::Processor);
+                    case.card = here / 1e6 * times;
+                    let there = case.steady(Place::Card);
+                    let (fate, mut compute, kernel) = case.start(None);
                     let count = 300;
                     let all = lists(&fate, &mut compute, &kernel, count);
                     // What the card could have saved if it needed no time beyond the way there and back.
@@ -754,19 +754,16 @@ fn a_try_never_costs_more_than_it_could_have_won() {
                         worst = worst.max(lost / (lists * could + 1e6));
                         assert!(
                             lost <= lists * could * 1.05 + 1e6,
-                            "{lost} after {lists}: {program:?}, here {here}, there {there}"
+                            "{lost} after {lists}: {case:?}, here {here}, there {there}"
                         );
                     }
                     let is_better = there < here * 0.8;
                     let is_worse = there > here * 1.25;
                     let last = all[count - 30..].iter().filter(|(_, there)| *there).count();
                     if is_better && could * 60.0 > 42e6 {
-                        assert!(
-                            last >= 28,
-                            "{last}: {program:?}, here {here}, there {there}"
-                        );
+                        assert!(last >= 28, "{last}: {case:?}, here {here}, there {there}");
                     } else if is_worse {
-                        assert!(last <= 2, "{last}: {program:?}, here {here}, there {there}");
+                        assert!(last <= 2, "{last}: {case:?}, here {here}, there {there}");
                     }
                 }
             }
@@ -784,7 +781,7 @@ fn a_pause_never_decides_for_long() {
     for (one, card) in [(1.5, 0.3), (1.5, 6.0), (6.0, 1.0), (6.0, 20.0)] {
         for many in [None, Some(8.0)] {
             for (width, is_silent) in [(1, false), (1000, false), (1, true)] {
-                let program = Program {
+                let case = Case {
                     one,
                     many,
                     card,
@@ -792,11 +789,11 @@ fn a_pause_never_decides_for_long() {
                     is_silent,
                     preparing: 10.0,
                 };
-                let here = program.steady(Place::Processor);
-                let there = program.steady(Place::Card);
+                let here = case.steady(Place::Processor);
+                let there = case.steady(Place::Card);
                 let is_wrong = |is_there: bool| is_there != (there < here);
                 let run = |at: Option<u32>| {
-                    let (fate, mut compute, kernel) = program.start(None);
+                    let (fate, mut compute, kernel) = case.start(None);
                     PAUSE.set(at.or(Some(u32::MAX)));
                     let all = lists(&fate, &mut compute, &kernel, 60);
                     let moments = u32::MAX - PAUSE.get().unwrap_or(0);
@@ -812,7 +809,7 @@ fn a_pause_never_decides_for_long() {
                     worst = (worst.0.max(more), worst.1.max(lost));
                     assert!(
                         more <= 12 && lost <= 25.0,
-                        "{more} lists more in the wrong place, {lost} ms, after a pause at {at} of {moments}: {program:?}, here {here}, there {there}"
+                        "{more} lists more in the wrong place, {lost} ms, after a pause at {at} of {moments}: {case:?}, here {here}, there {there}"
                     );
                 }
             }
