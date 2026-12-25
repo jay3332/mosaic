@@ -1,6 +1,6 @@
 # Every example in Firefox and Safari
-Status: ready
-Updated: 2026-12-25 19:23 UTC
+Status: working
+Updated: 2026-12-25 19:58 UTC
 Paths: this report and its folder; `crates/mosaic_js/tests` where they start a browser; small corrections in `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code/view/plan.rs`, `element.rs` and `crates/mosaic_js/runtime`; `docs/design/css-mapping.md`
 
 On [the fourth machine](machine-4.md), which hands over. This is the first half: the tests run in three engines, and what they and the comparison of all examples have found so far is corrected. It can be joined as it is. The second half stands under *What is left*.
