@@ -295,13 +295,12 @@ fn answer(answer: &dyn Answer) -> Result<Blocks, Failure> {
 
 fn docs(project: &mut Project, arguments: &Arguments) -> Result<Blocks, Failure> {
     let words = arguments.text("words").unwrap_or_default().trim();
+    if let Some(guide) = skills::text_at(words).or_else(|| skills::text_called(words)) {
+        return Ok(text(guide));
+    }
     if skills::is_address(words) {
-        let found = skills::text_at(words);
-        let missing = || {
-            Failure::usage(format!("there is no `{words}`"))
-                .hint("Begin with skill://mosaic/SKILL.md.")
-        };
-        return found.map(text).ok_or_else(missing);
+        let failure = Failure::usage(format!("there is no guide `{words}`"));
+        return Err(failure.hint("Begin with skill://mosaic/SKILL.md."));
     }
     // Without a package, or with several, the library is all there is.
     match project.ask(None) {

@@ -134,7 +134,22 @@ pub fn text_at(address: &str) -> Option<&'static str> {
 
 /// Whether somebody wants a file of a skill, whether it is there or not.
 pub fn is_address(text: &str) -> bool {
-    text.starts_with(SCHEME)
+    text.starts_with(SCHEME) || text.ends_with(".md")
+}
+
+/// The text that is meant by what the guides call each other: the name of a skill, or a path as in the links of `SKILL.md`.
+pub fn text_called(name: &str) -> Option<&'static str> {
+    if let Some(skill) = SKILLS.iter().find(|skill| skill.name == name) {
+        return Some(skill.files[0].text);
+    }
+    let mut files = SKILLS.iter().flat_map(|skill| &skill.files);
+    let ends = |file: &&File| {
+        let before = file.path.strip_suffix(name);
+        before.is_some_and(|before| before.is_empty() || before.ends_with('/'))
+    };
+    let known = FILES.iter().find(|(path, _)| *path == name);
+    let known = known.map(|(_, text)| *text);
+    known.or_else(|| files.find(ends).map(|file| file.text))
 }
 
 #[cfg(test)]
@@ -162,6 +177,32 @@ mod tests {
         ] {
             assert_eq!(text_at(other), None, "{other}");
             assert_eq!(skill_at(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn as_guides_call_each_other() {
+        let first = |name: &str| text_called(name).and_then(|text| text.lines().next());
+        for (name, line) in [
+            ("references/layout.md", "# Layout"),
+            ("layout.md", "# Layout"),
+            ("mosaic/references/layout.md", "# Layout"),
+            ("mosaic-design", "---"),
+            ("mosaic-design/SKILL.md", "---"),
+        ] {
+            assert_eq!(first(name), Some(line), "{name}");
+        }
+        assert_eq!(text_called("SKILL.md"), Some(SKILLS[0].files[0].text));
+        for other in ["", "out.md", "layout", "references", ".md"] {
+            assert_eq!(text_called(other), None, "{other}");
+        }
+        // Every link in a guide leads somewhere.
+        for (path, text) in FILES {
+            for link in text.split("](").skip(1) {
+                let link = link.split(')').next().unwrap_or_default();
+                let is_file = link.ends_with(".md") && !link.contains("://");
+                assert!(!is_file || text_called(link).is_some(), "{link} in {path}");
+            }
         }
     }
 

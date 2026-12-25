@@ -186,7 +186,7 @@ impl Project {
             [] => Err(Failure::usage(
                 "there is no `mosaic.toml` here, so `path` has to name a file",
             )
-            .hint("`mosaic new <folder>` makes a package.")),
+            .hint("`mosaic new <folder>` makes a package. Or write a `mosaic.toml` with `name = \"…\"` and `version = \"0.1.0\"`, and the program in `src/main.mos`.")),
             many => {
                 let names = many.iter().take(NAMES).map(|package| {
                     let inside = package.strip_prefix(&self.root).unwrap_or(package);
