@@ -384,10 +384,6 @@ export component MenuLine {
   Box(pad_y: space.xs, pad_x: space.sm) { Divider() }
 }
 
-/// How wide the longest word of a text is.
-func longest_word(text: string, font: Font) -> px =
-  text.split(" ").map(word => font.measure(word).width).max()
-
 /// A `Button` that opens a menu with its children. It takes the looks of a `Button`, but for `Danger`.
 ///
 /// `MenuButton(icon: .ellipsis, label: "More", hide_label: true) { MenuItem("Rename", on click => rename()) }`
@@ -449,12 +445,7 @@ export component MenuButton {
       on key(k) => open_by_key(k),
       on resize(size) => width = size.width,
     ) {
-      if let view = shows {
-        view
-      } else {
-        // Only a word that is longer than this breaks.
-        Text(label, min_width: min(longest_word(label, font.label), 160px))
-      }
+      if let view = shows { view } else { label }
       if open {
         // What the menu keeps free at its end comes on top.
         Menu(label: label, min_width: min(width + space.sm, window.width), on close => open = false) {
