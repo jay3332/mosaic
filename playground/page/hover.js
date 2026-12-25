@@ -17,7 +17,7 @@ const SOON = 120;
 export class Hover {
   #card;
   #heard;
-  /** What the card is about. @type {{ editor: Editor, from: number, to: number } | undefined} */ #shown;
+  /** What the card is about, and where the caret was when it came. @type {{ editor: Editor, from: number, to: number, caret: number } | undefined} */ #shown;
   /** @type {ReturnType<typeof setTimeout> | undefined} */ #resting;
   /** Answers to older questions are for nobody. */ #turn = 0;
 
@@ -77,12 +77,14 @@ export class Hover {
 
   /** Shows what is at a place, or hides the card if that is nothing. @param {Editor} editor @param {number} at @param {boolean} isAsked With the keys, so there is an answer in any case. */
   async #look(editor, at, isAsked) {
-    const turn = ++this.#turn, letter = editor.text[at] ?? '', problems = this.#heard.problems(editor, at), asked = isAsked || letter.trim() ? this.#heard.ask(editor, at) : undefined;
+    const turn = ++this.#turn, letter = editor.text[at] ?? '', asked = isAsked || letter.trim() ? this.#heard.ask(editor, at) : undefined;
     /** With the pointer it is about the letter under it, and the server is generous. @param {Known | undefined} known */
     const fits = known => known && (isAsked || known.from <= at && at < known.to) ? known : undefined;
-    let known = problems.length ? await Promise.race([asked, new Promise(done => setTimeout(done, SOON))]) : await asked;
+    let problems = this.#heard.problems(editor, at), known = problems.length ? await Promise.race([asked, new Promise(done => setTimeout(done, SOON))]) : await asked;
     if (turn !== this.#turn) return;
     known = fits(known);
+    // The program may have been checked in between.
+    problems = this.#heard.problems(editor, at);
     if (!known && !problems.length) {
       if (!isAsked) return this.hide();
       this.note('Nothing is known about this place.', editor, at);
@@ -111,7 +113,7 @@ export class Hover {
     card.ariaLabel = known ? `About ${editor.text.slice(from, to)}` : 'What is wrong here';
     card.hidden = false;
     card.scrollTo(0, 0);
-    this.#shown = { editor, from, to };
+    this.#shown = { editor, from, to, caret: editor.selection.start };
     const { left, top, bottom } = editor.rectOf(from);
     // The lines below are those that somebody reads next.
     putNear(card, { left: left - 12, top, bottom }, { side: 'above' });
@@ -137,10 +139,15 @@ export class Hover {
     this.#look(editor, start, true);
   }
 
-  /** The caret is somewhere else. @param {Editor} editor */
+  /** The caret may be somewhere else. @param {Editor} editor */
   follow(editor) {
     const { start } = editor.selection, shown = this.#shown;
-    if (shown?.editor === editor && editor.isFocused && !(shown.from <= start && start <= shown.to)) this.hide();
+    if (shown?.editor === editor && editor.isFocused && start !== shown.caret && !(shown.from <= start && start <= shown.to)) this.hide();
+  }
+
+  /** The program has been checked again. What a name is stays right, but not what was wrong. */
+  recheck() {
+    if (this.isShown && this.#card.querySelector('.wrong')) this.hide();
   }
 
   hide() {

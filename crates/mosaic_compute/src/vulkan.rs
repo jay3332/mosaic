@@ -967,7 +967,13 @@ mod tests {
                 let answer = wait(&mut card, piece.unwrap());
                 assert_eq!((answer.stopped, &answer.words[..]), (None, &[][..]));
                 let time = answer.time.expect("both have a clock");
-                assert!((100.0..1e8).contains(&time), "{time}");
+                // Where the processor computes, other programs take their part of the time.
+                let most = if card.device.card.is_software {
+                    1e11
+                } else {
+                    1e8
+                };
+                assert!((100.0..most).contains(&time), "{time}");
             }
             let doubled = wait(&mut card, all).words;
             assert!(

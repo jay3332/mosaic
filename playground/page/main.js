@@ -319,7 +319,7 @@ const show = answer => {
 };
 /** The words above the list. With the list closed they are about the problem at the caret. @param {string} text */
 const headline = text => {
-  if (text !== headline.text) hover.hide();
+  if (text !== headline.text) hover.recheck();
   headline.text = text;
   tellAtCaret();
 };

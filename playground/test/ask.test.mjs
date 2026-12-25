@@ -422,6 +422,22 @@ test('a pointer that rests gets a card, which stays while it is in it', real, as
   await page.done();
 });
 
+test('a card that says what a name is stays when the program has been checked', real, async () => {
+  const page = await visit(), told = () => page.textContent('#problems-text');
+  await put(page, program);
+  await page.waitForTimeout(1000);
+  const before = await told();
+  await page.keyboard.type('let one = 1');
+  const at = await spot(page, 'danger', 'Text');
+  await page.mouse.move(at.x, at.y);
+  await page.waitForFunction(before => document.getElementById('problems-text').textContent !== before, before);
+  await page.waitForSelector('#tip:not([hidden])');
+  await page.waitForTimeout(600);
+  assert.ok(await page.isVisible('#tip'));
+  assert.match(await page.textContent('#tip'), /color\.danger/);
+  await page.done();
+});
+
 test('the keys open the card, and go into it', real, async () => {
   const page = await visit();
   await put(page, program.replace('hello("a")', 'hel|lo("a")').replace('    |\n', ''));
