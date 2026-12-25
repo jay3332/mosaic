@@ -116,12 +116,78 @@ service H for int { }
 >>   note: the service says `async func load()`
 >>   fix (likely): declare it as the service does: 10:69 `func load()` -> `async func load()`
 >> service.signature 11:29 `name`: `name` is a `string` in the service `store`, and an `int` here
->> service.signature 12:28 `name`: `name` is a value of the service `store`, and something else here
+>> service.signature 12:28 `name`: `name` is a value of the service `store`, and a function here
+>>   2:9 `name`: the service has it here
 >> service.signature 13:28 `set`: `set` isn't declared as in the service `store`
 >>   4:8 `set`: the service has it here
 >>   note: the service says `func set(to: string) -> bool`
 >> name.unknown 14:15 `nothing`: there is no service or context `nothing` here
 >> service.not_a_service 15:15 `int`: `int` is a type, not a service
+
+## members of another kind or type than in the service
+service prices { func today() -> int = 1; func tomorrow() -> int; func later() -> int = tomorrow() + today() }
+service Fixed for prices { state today = 5; func tomorrow() -> int = today + 1 }
+service list { property step: int = 1; property by: int = 1; func next() -> int = step + by }
+service Named for list { property step: string = "one"; state by = 2 }
+service Stepped for list { computed step = "a"; func by() -> int = 2 }
+
+## functions that an implementation leaves open
+service store { func get() -> int; func put(n: int); func clear() { } }
+service Memory for store {
+  state kept = 0
+  func get() -> int = kept
+  func put(n: int)
+  func clear()
+  func more() -> int
+}
+
+## defaults of an implementation and of its service
+const one = 1
+service store {
+  func a(by: int = 1) -> int = by
+  func b(by: int = one) -> int = by
+  func c(by: List<int> = []) -> int = by.count
+  func d(by: string = "a") -> string = by
+  func e(by: () -> int = () => 1) -> int = by()
+  func f(by: () -> int = () => 1) -> int = by()
+  func g(by: int = one) -> int = by
+}
+service Ten for store {
+  func a(by: int = 10) -> int = by
+  func b(by: int = 2 - 1) -> int = by
+  func c(by: List<int> = [one]) -> int = by.count
+  func d(by: string = "b") -> string = by
+  func e(by: () -> int = () => 1) -> int = by()
+  func f(by: () -> int = () => 2) -> int = by()
+  func g(by: int = one + 1) -> int = by
+}
+
+## an implementation takes the types that its service takes
+trait Named { func name() -> string }
+service pay { func show<T>(x: T) -> string }
+service Mine for pay { func show<T: Named>(x: T) -> string = "a" }
+service Other for pay { func show<T>(x: T) -> string = "b" }
+service Third for pay { func show(x: int) -> string = "c" }
+
+## a service that a component makes for itself
+service store { state n = 1; func up() { n += 1 } }
+service Mine for store { property by: int = 1 }
+const one = Mine()
+component App {
+  state s = Mine(by: 2)
+  Column {
+    Button(on click => s.up()) { "${s.n}" }
+    Button(on click => { let own = store(); own.up() }) { "b" }
+  }
+}
+service Other for store { state inner = Mine(); func up() { n += inner.n } }
+component Named { let x = Mine; Text("a") }
+func fresh() -> int needs { } { let own = Mine(); own.up(); return own.n }
+test "a" {
+  let own = store()
+  own.up()
+  expect own.n == fresh()
+}
 
 ## an implementation may do no more than the service says
 service names {

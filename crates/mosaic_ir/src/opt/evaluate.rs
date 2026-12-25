@@ -145,6 +145,13 @@ impl<'a> Evaluator<'a> {
         (outcome, value)
     }
 
+    /// Whether two pieces of code without parameters have values that nobody can tell apart, if both have one.
+    pub fn same(&mut self, a: &Code, b: &Code) -> Option<bool> {
+        self.needed_by([&a.expr, &b.expr]);
+        let (a, b) = (self.value(a).1?, self.value(b).1?);
+        Some(a.same(&b))
+    }
+
     /// Evaluates every token of a theme. `value` gives what each is made from; `None` leaves a token without a value. A
     /// token that needs itself is [`Outcome::Unknown`].
     pub fn tokens<'e>(&mut self, value: impl Fn(TokenId) -> Option<&'e Expr>) -> TokenValues {

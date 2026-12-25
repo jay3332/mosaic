@@ -3,20 +3,24 @@
 use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::opt::evaluate::Evaluator;
 use mosaic_ir::{
-    CellId, CompId, CompKind, FuncBody, FuncId, Implements, ServiceId, TyId, TypeTable,
+    CellId, CompId, CompKind, FuncBody, FuncId, Implements, ServiceId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
 
 use super::signature::Declared;
 use super::{Change, InstanceKind, Sort, ViewSig, ViewTarget, Written};
+use crate::body::{has_errors, is_literal};
 use crate::checker::{Checker, ServiceMember};
+use crate::consts::STEPS;
 use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
 use crate::functions::intrinsic_name;
 use crate::hash::Set;
 use crate::index::{DefinitionId, Meaning};
 use crate::members::Env;
 use crate::text::{has_word, is_inside, list_of_names};
+use crate::types::TypeScope;
 
 impl<'a> Checker<'a> {
     /// Declares the implementations of all services: those that services have themselves, and those with `for`.
@@ -137,8 +141,10 @@ impl<'a> Checker<'a> {
         def: DefinitionId,
     ) {
         let place = self.services[service].place;
-        // Mistakes in what it takes over are reported once.
-        let quiet = std::mem::replace(&mut self.services[service].is_checked, true);
+        let is_whole = self.has_bodies(ast, service);
+        let fits = self.same_kinds(ast, service, module);
+        // Mistakes in what it takes over are reported once, and not where something else has the name of what that uses.
+        let quiet = !fits || std::mem::replace(&mut self.services[service].is_checked, true);
         let mut own: Vec<&'a ast::Member> = ast.members.iter().collect();
         let mut written = Vec::with_capacity(own.len() + place.ast.members.len());
         let mut missing = Vec::new();
@@ -195,6 +201,7 @@ impl<'a> Checker<'a> {
             }
             self.comps[comp].is_broken = true;
         }
+        self.comps[comp].is_broken |= !is_whole || !fits;
         self.same_signatures(comp, service);
         // What it takes over from the library is still the library's.
         let of = self.program.services[service].name;
@@ -275,6 +282,74 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Reports functions that an implementation leaves open itself. Values without `=` are reported by the parser.
+    fn has_bodies(&mut self, ast: &ast::Service, service: ServiceId) -> bool {
+        let place = self.services[service].place;
+        let mut is_whole = true;
+        for member in &ast.members {
+            let MemberKind::Func(func) = &member.kind else {
+                continue;
+            };
+            if has_code(member) {
+                continue;
+            }
+            is_whole = false;
+            let name = func.name;
+            let mut diagnostic = Diagnostic::error(
+                "service.incomplete",
+                name.span,
+                format!(
+                    "`{}` needs a body, because an implementation leaves nothing open",
+                    name.name
+                ),
+            );
+            if let Some(wanted) = named(&place.ast.members, name.name).filter(|m| !has_code(m)) {
+                let at = member_name(wanted).map_or(wanted.span, |n| n.span);
+                let of = place.ast.name.name;
+                diagnostic = diagnostic.label(at, format!("`{of}` leaves it open here"));
+            }
+            self.report(diagnostic);
+        }
+        is_whole
+    }
+
+    /// Reports functions of an implementation where the service has a value, and the other way round.
+    fn same_kinds(&mut self, ast: &ast::Service, service: ServiceId, module: ModuleId) -> bool {
+        let place = self.services[service].place;
+        let is_func = |m: &ast::Member| matches!(m.kind, MemberKind::Func(_));
+        let mut fits = true;
+        for own in &ast.members {
+            let Some(name) = member_name(own) else {
+                continue;
+            };
+            // One that is private in another module is reported as such.
+            let wanted = named(&place.ast.members, name.name)
+                .filter(|m| is_func(m) != is_func(own))
+                .filter(|m| !m.is_private || place.module == module);
+            let Some(wanted) = wanted else {
+                continue;
+            };
+            fits = false;
+            let (there, here) = match is_func(wanted) {
+                true => ("a function", "a value"),
+                false => ("a value", "a function"),
+            };
+            let at = member_name(wanted).map_or(wanted.span, |n| n.span);
+            self.report(
+                Diagnostic::error(
+                    "service.signature",
+                    name.span,
+                    format!(
+                        "`{}` is {there} of the service `{}`, and {here} here",
+                        name.name, place.ast.name.name
+                    ),
+                )
+                .label(at, "the service has it here"),
+            );
+        }
+        fits
+    }
+
     fn missing_members(&mut self, ast: &ast::Service, service: ServiceId, missing: &[Ident]) {
         let names = list_of_names(missing.iter().map(|n| n.name));
         let of = self.program.services[service].name;
@@ -345,7 +420,12 @@ impl<'a> Checker<'a> {
                 && a.params.iter().zip(&b.params).all(|(a, b)| {
                     a.name == b.name && a.ty == b.ty && a.has_default == b.has_default
                 });
-            if has_error || same_params && a.ret == b.ret && a.is_async == b.is_async {
+            if has_error
+                || same_params
+                    && a.ret == b.ret
+                    && a.is_async == b.is_async
+                    && self.same_generics(comp, &a, &b)
+            {
                 continue;
             }
             let name = a.name;
@@ -386,6 +466,87 @@ impl<'a> Checker<'a> {
             }
             self.report(diagnostic);
             self.comps[comp].is_broken = true;
+        }
+    }
+
+    /// Whether a function of an implementation takes the types that the one of the service takes.
+    fn same_generics(&mut self, comp: CompId, own: &Sig, wanted: &Sig) -> bool {
+        if own.generics.len() != wanted.generics.len() {
+            return false;
+        }
+        let params = wanted.generics.iter().enumerate();
+        let params = params.map(|(i, param)| Ty::Param(i as u32, param.name));
+        let params: Vec<TyId> = params.map(|param| self.ty(param)).collect();
+        let around = Env::module(self.comps[comp].module);
+        self.bound_besides(&around, None, wanted, own, &params)
+            .is_none()
+    }
+
+    /// Holds the defaults in functions of implementations against those of the services, when all of them have a value.
+    pub(super) fn same_defaults(&mut self) {
+        let mut pairs = Vec::new();
+        for comp in self.program.comps.iter() {
+            let Some(implements) = &comp.implements else {
+                continue;
+            };
+            let service = implements.service;
+            let methods = &self.program.services[service].methods;
+            for (own, wanted) in implements.methods.iter().zip(methods) {
+                let params = self.funcs[*own].source.params();
+                let of_service = self.funcs[*wanted].source.params();
+                for (i, (a, b)) in params.iter().zip(of_service).enumerate() {
+                    let (Some(here), Some(there)) = (&a.default, &b.default) else {
+                        continue;
+                    };
+                    // What it takes over is the same text.
+                    if here.span != there.span && !self.project.is_std(here.span.file) {
+                        pairs.push((service, (*own, *wanted, i), a.name.name, here, there));
+                    }
+                }
+            }
+        }
+        let mut others = Vec::new();
+        for (service, (own, wanted, i), name, here, there) in pairs {
+            let (here_ty, is_written) = {
+                let ty = self.program.funcs[own].locals.raw[i].ty;
+                (ty, self.text(here.span) == self.text(there.span))
+            };
+            // Two functions are never the same value, so what is written counts.
+            let by_text = self.holds_function(here_ty);
+            let value = |func: FuncId| {
+                let code = self.program.funcs[func].defaults.get(i)?.as_ref()?;
+                (!has_errors(&code.expr)).then_some(code)
+            };
+            let (Some(own), Some(wanted)) = (value(own), value(wanted)) else {
+                continue;
+            };
+            let mut evaluator = Evaluator::new(&self.program, STEPS);
+            let same = evaluator.same(own, wanted).filter(|_| !by_text);
+            if !same.unwrap_or(is_written) {
+                others.push((service, name, here, there));
+            }
+        }
+        for (service, name, here, there) in others {
+            let of = self.program.services[service].name;
+            let mut diagnostic = Diagnostic::error(
+                "service.signature",
+                here.span,
+                format!("`{name}` has another default in the service `{of}`"),
+            )
+            .label(there.span, "the service has this one")
+            .note(format!(
+                "who calls `{of}` gets the default of the service, and code in the implementation this one"
+            ));
+            if is_literal(there) {
+                let written = self.text(there.span).to_owned();
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    "use the default of the service",
+                    here.span,
+                    written,
+                );
+            }
+            self.report(diagnostic);
         }
     }
 
@@ -484,38 +645,61 @@ impl<'a> Checker<'a> {
         for (i, cell) in cells.into_iter().enumerate() {
             let wanted = self.service_cell_type(service, i as u32);
             let name = self.program.services[service].cells[i].0;
-            let word = self.program.services[service].name;
             if cell == CellId(u32::MAX) {
                 self.comps[comp].is_broken = true;
-                if let Some(member) = self.comps[comp].members.get(&name) {
-                    let span = self.index.definitions[member.def].span;
-                    self.report(Diagnostic::error(
-                        "service.signature",
-                        span,
-                        format!(
-                            "`{name}` is a value of the service `{word}`, and something else here"
-                        ),
-                    ));
-                }
                 continue;
             }
             if self.no_state(comp, service, name) {
                 continue;
             }
-            let found = self.cell_type(comp, cell, Span::default());
-            if found == wanted || self.has_error(found) || self.has_error(wanted) {
+            self.same_type(comp, cell, service, wanted);
+        }
+        // Properties don't belong to the interface, but the code of the service uses them.
+        let place = self.services[service].place;
+        for member in &place.ast.members {
+            let MemberKind::Property(property) = &member.kind else {
+                continue;
+            };
+            let own = self.comps[comp].members.get(&property.name.name);
+            let Some(&InstanceKind::Cell(cell, _)) = own.map(|m| &m.kind) else {
+                continue;
+            };
+            let Some(ty) = &property.ty else {
+                continue;
+            };
+            if self.program.comps[comp].cells[cell].span == property.name.span {
                 continue;
             }
-            let (shown, own) = (self.show(wanted), self.show(found));
-            let span = self.program.comps[comp].cells[cell].span;
-            self.comps[comp].is_broken = true;
-            self.report(Diagnostic::error(
-                "service.signature",
-                span,
-                format!("`{name}` is a `{shown}` in the service `{word}`, and a `{own}` here"),
-            ));
+            let before = self.before();
+            let wanted = self.written(ty, &TypeScope::module(place.module));
+            self.take_back_names(before, ty.span);
+            self.same_type(comp, cell, service, wanted);
         }
     }
+
+    /// Reports a value of an implementation whose type is another one than in the service.
+    fn same_type(&mut self, comp: CompId, cell: CellId, service: ServiceId, wanted: TyId) {
+        let found = self.cell_type(comp, cell, Span::default());
+        if found == wanted || self.has_error(found) || self.has_error(wanted) {
+            return;
+        }
+        let (shown, own) = (self.show(wanted), self.show(found));
+        let of = &self.program.comps[comp].cells[cell];
+        let (name, span) = (of.name, of.span);
+        let word = self.program.services[service].name;
+        self.comps[comp].is_broken = true;
+        self.report(Diagnostic::error(
+            "service.signature",
+            span,
+            format!("`{name}` is a `{shown}` in the service `{word}`, and a `{own}` here"),
+        ));
+    }
+}
+
+/// The member with a name, if there is one.
+fn named(members: &[ast::Member], name: Symbol) -> Option<&ast::Member> {
+    let mut members = members.iter();
+    members.find(|m| member_name(m).is_some_and(|n| n.name == name))
 }
 
 /// The name of a member, if it has one.

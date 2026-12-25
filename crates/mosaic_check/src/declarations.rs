@@ -319,7 +319,7 @@ impl<'a> Checker<'a> {
             ));
         }
         if problem.is_none()
-            && let Some((param, bound)) = self.bound_besides(block, &want, &have, &to)
+            && let Some((param, bound)) = self.bound_besides(&around, Some(this), &want, &have, &to)
         {
             let message = format!(
                 "`{param}` can't need `{bound}`, because `{trait_name}` takes types without it"
@@ -414,17 +414,17 @@ impl<'a> Checker<'a> {
         ))
     }
 
-    /// A type parameter of an implementation, and a trait that it needs although the function of the trait takes types
-    /// without it. `to` has the types for the parameters of that function.
-    fn bound_besides(
+    /// A type parameter of a function, and a trait that it needs although the function that is wanted takes types without it.
+    /// `to` has the types for the parameters of the wanted one, and `around` has those of the block that the function is in.
+    pub fn bound_besides(
         &mut self,
-        block: ExtendId,
+        around: &Env,
+        this: Option<TyId>,
         want: &Sig,
         have: &Sig,
         to: &[TyId],
     ) -> Option<(Symbol, Symbol)> {
-        let (module, this) = (self.extends[block].module, self.extends[block].ty);
-        let outer = self.extends[block].generics.len();
+        let outer = around.generics.len();
         let own = have.generics.len() - outer;
         let first = want.generics.len() - own;
         if have.generics[outer..]
@@ -437,11 +437,11 @@ impl<'a> Checker<'a> {
         for (param, wanted) in generics[outer..].iter_mut().zip(&want.generics[first..]) {
             param.bounds.clone_from(&wanted.bounds);
             for ty in param.bounds.iter_mut().flat_map(|(_, args)| args) {
-                *ty = self.subst(*ty, to, Some(this));
+                *ty = self.subst(*ty, to, this);
             }
         }
         let env = Env {
-            module,
+            module: around.module,
             generics: generics.into(),
             this_trait: None,
         };

@@ -125,7 +125,7 @@ impl<'a> Checker<'a> {
 
     /// Reports a place that keeps a value with views in it.
     fn no_view_inside(&mut self, ty: TyId, at: Span, what: &str) {
-        if !self.holds_view(ty, &mut Set::default()) {
+        if !self.holds_view(ty) {
             return;
         }
         let diagnostic = Diagnostic::error(
@@ -140,7 +140,11 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a `View` is a part of the values of a type. Functions only make one.
-    fn holds_view(&self, ty: TyId, seen: &mut Set<TyId>) -> bool {
+    pub fn holds_view(&self, ty: TyId) -> bool {
+        self.finds_view(ty, &mut Set::default())
+    }
+
+    fn finds_view(&self, ty: TyId, seen: &mut Set<TyId>) -> bool {
         if !seen.insert(ty) {
             return false;
         }
@@ -149,14 +153,14 @@ impl<'a> Checker<'a> {
             Ty::Func { .. } => return false,
             Ty::Struct(id, _) => {
                 let fields = &self.program.structs[*id].fields;
-                if fields.iter().any(|f| self.holds_view(f.ty, seen)) {
+                if fields.iter().any(|f| self.finds_view(f.ty, seen)) {
                     return true;
                 }
             }
             Ty::Enum(id, _) => {
                 let cases = &self.program.enums[*id].cases;
                 let mut parts = cases.iter().flat_map(|c| &c.payload);
-                if parts.any(|(_, ty)| self.holds_view(*ty, seen)) {
+                if parts.any(|(_, ty)| self.finds_view(*ty, seen)) {
                     return true;
                 }
             }
@@ -164,7 +168,7 @@ impl<'a> Checker<'a> {
         }
         let mut found = false;
         each_part(self.kind(ty), &mut |part| {
-            found = found || self.holds_view(part, seen)
+            found = found || self.finds_view(part, seen)
         });
         found
     }

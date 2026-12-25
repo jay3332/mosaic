@@ -9,6 +9,7 @@ mod missing;
 mod order;
 mod purity;
 mod sizes;
+mod views;
 pub(crate) mod walk;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
@@ -30,6 +31,8 @@ impl Checker<'_> {
         self.endless_views();
         self.service_circles();
         self.missing_implementations();
+        self.same_defaults();
+        self.kept_views();
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
             self.unused_members(comp);
         }

@@ -108,6 +108,35 @@ component A {
 >> view.key 10:17 `for m in many`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
 >>   note: write `key` and something that is different for each item
 
+## views that a type parameter brings into a state
+component Keep<T> {
+  property x: T
+  property show: (T) -> View
+  state kept = x
+  Column { show(kept); show(x) }
+}
+component Many<T> { property x: List<T>; state kept: List<T> = x; Text("${kept.count}") }
+component Passes<T> { property x: T; Keep(x: x, show: _ => Text("a")) }
+struct Maker<T> { make: () -> T }
+component Shows<T> {
+  property x: T
+  property show: (T) -> View
+  state n = 0
+  state maker: Maker<T>? = none
+  Button(on click => { n += 1; maker = none }) { show(x); Text("$n ${maker == none}") }
+}
+func kept<T>(x: T) -> View { Keep(x: x, show: _ => Text("b")) }
+component App {
+  Column {
+    Keep(x: Text("a"), show: v => v)
+    Keep(x: 1, show: n => Text("$n"))
+    Many(x: [Text("b")])
+    Passes(x: Text("c"))
+    Shows(x: Text("d"), show: v => v)
+    kept(Text("e"))
+  }
+}
+
 ## computed values
 component A {
   property n: int = 1

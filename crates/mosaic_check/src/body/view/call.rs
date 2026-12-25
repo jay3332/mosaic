@@ -132,6 +132,7 @@ impl<'a> Body<'_, 'a> {
             return;
         };
         self.c.uses_comp(comp);
+        self.c.gives_types(&call.type_args);
         let props = self.props(&call, &styling.own, slot);
         let mut usage = CompUse {
             comp,

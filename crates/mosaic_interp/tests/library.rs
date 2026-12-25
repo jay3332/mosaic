@@ -379,6 +379,16 @@ fn optional_views() {
 }
 
 #[test]
+fn what_changes_meanwhile() {
+    check("meanwhile.mos", include_str!("library/meanwhile.mos"), "");
+}
+
+#[test]
+fn bits_of_literals() {
+    check_functions("bits.mos", include_str!("library/bits.mos"), "");
+}
+
+#[test]
 fn handled_events() {
     check("handled.mos", include_str!("library/handled.mos"), "");
 }

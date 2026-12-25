@@ -327,6 +327,12 @@ impl<'a> Body<'_, 'a> {
             Def::Other(id) if self.c.others[id].is_gesture() => {
                 diagnostic = diagnostic.note(attaches(text));
             }
+            Def::Other(id) if self.c.others[id].is_service() && self.is_of_program() => {
+                let sig = self.c.view_sig(id);
+                if let Some(note) = sig.and_then(|sig| self.how_to_provide(&sig, text)) {
+                    diagnostic = diagnostic.note(note);
+                }
+            }
             Def::Other(id)
                 if (self.c.others[id].is_view() || self.c.others[id].is_service())
                     && !self.is_constant =>

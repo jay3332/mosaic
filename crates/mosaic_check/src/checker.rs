@@ -248,6 +248,8 @@ pub(crate) struct Checker<'a> {
     pub unbound: Set<(ModuleId, Symbol)>,
     /// Names of a `let` or `var` with a written type, the types and the values.
     pub typed_lets: Vec<(Span, Span, &'a ast::Expr)>,
+    /// Something with type parameters that shows views is given a type with a `View` for one of them.
+    pub gives_views: bool,
     flags: Vec<Flags>,
 }
 
@@ -355,6 +357,7 @@ impl<'a> Checker<'a> {
             without_trait: Vec::new(),
             unbound: Set::default(),
             typed_lets: Vec::new(),
+            gives_views: false,
             flags: Vec::new(),
         }
     }

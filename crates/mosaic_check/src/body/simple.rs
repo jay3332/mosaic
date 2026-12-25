@@ -344,7 +344,7 @@ impl<'a> Checker<'a> {
 }
 
 /// Whether an expression is one that nothing has to be called for.
-fn is_literal(e: &ast::Expr) -> bool {
+pub(crate) fn is_literal(e: &ast::Expr) -> bool {
     use ast::ExprKind as K;
     match &e.kind {
         K::Number(_) | K::Bool(_) | K::None | K::Char(_) | K::Color(_) => true,
