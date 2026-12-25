@@ -22,7 +22,7 @@ use mosaic_tools::stage::{self, Extent, Refusal, Subject, Surroundings, Time};
 use mosaic_tools::{Failure, View};
 
 use crate::components::{Component, NOTHING, called};
-use crate::play::{Play, Result, needed, optional, place, problems};
+use crate::play::{Play, Result, optional, place, problems};
 use outside::Outside;
 
 /// How much of the module's stack the program may use, of 4 MB. Browsers have less for the calls themselves, which nobody can count, and with
@@ -175,7 +175,7 @@ impl Play {
         });
         let mut play = match self.prepare(&subject, &wanted.around) {
             Ok(play) => play,
-            Err(answer) => return Ok(answer),
+            Err(answer) => return answer,
         };
         if wanted.is_on_stage {
             let missing = choices::missing_services(&play);
@@ -183,7 +183,7 @@ impl Play {
                 wanted.around.services.extend(missing);
                 play = match self.prepare(&subject, &wanted.around) {
                     Ok(play) => play,
-                    Err(answer) => return Ok(answer),
+                    Err(answer) => return answer,
                 };
             }
         }
@@ -214,11 +214,13 @@ impl Play {
             .iter()
             .map(|component| component.path.as_str())
             .collect();
+        let has_app = self.has_app();
         let mut answer =
             obj! { "ok" => true, "component" => path, "components" => paths, "lost" => lost };
         if let (true, Some(shown), Json::Obj(fields)) =
             (wanted.is_on_stage, &mut self.shown, &mut answer)
         {
+            fields.push(("has_app".into(), has_app.into()));
             let left_out = shown.play.left_out.clone();
             fields.push(("left_out".into(), left_out.into()));
             fields.push(("wrong".into(), wrong.into()));
@@ -260,7 +262,8 @@ impl Play {
         &self,
         subject: &Subject,
         around: &Surroundings,
-    ) -> std::result::Result<stage::Play, Json> {
+    ) -> std::result::Result<stage::Play, Result> {
+        let is_chosen = around.theme.is_some() || !around.services.is_empty();
         let known = self
             .shown
             .as_ref()
@@ -272,8 +275,10 @@ impl Play {
             _ => stage::Play::new(&self.workspace, subject, around),
         };
         play.map_err(|refusal| match refusal {
-            Refusal::Errors(view) => problems(&self.workspace.report(view)),
-            Refusal::Failure(failure) => because(failure.message),
+            Refusal::Errors(view) => Ok(problems(&self.workspace.report(view))),
+            // It was chosen for another program. Whoever asked can do so again without it.
+            Refusal::Failure(failure) if is_chosen => Err(failure),
+            Refusal::Failure(failure) => Ok(because(failure.message)),
         })
     }
 
@@ -312,16 +317,22 @@ impl Play {
             .map_or(&[], |shown| shown.picture.bytes())
     }
 
-    /// What in the source the view at a point is, in px.
+    /// What in the source the view at a point is, in px, or without a point the view that has the focus.
     ///
     /// # Errors
     /// When nothing is shown, or the request makes no sense.
     pub fn at(&mut self, request: &Json) -> Result {
-        let side = |name| needed(request, name, Json::as_f64, "a number");
-        let point = Point::new(side("x")? as f32, side("y")? as f32);
+        let side = |name| optional(request, name, Json::as_f64, "a number");
         let shown = self.shown.as_mut().ok_or_else(nothing_shown)?;
         let project = self.workspace.project();
-        let mut node = shown.session.scene().view_at(point);
+        let mut node = match (side("x")?, side("y")?) {
+            (Some(x), Some(y)) => shown
+                .session
+                .scene()
+                .view_at(Point::new(x as f32, y as f32)),
+            (None, None) => shown.session.scene().focused(),
+            _ => return Err(Failure::usage("`x` and `y` belong together")),
+        };
         while let Some(view) = node {
             // Inside of a view of the library, it is that view.
             let own = shown.session.source_of(view);
@@ -537,10 +548,11 @@ impl Shown {
         if let Some(outside) = self.session.platform::<Outside>() {
             let printed = std::mem::take(&mut outside.printed);
             answer.push(("printed".into(), printed.into()));
+            outside.asked.drain(..).for_each(|ask| answer.push(ask));
             if let Some(unanswered) = outside.unanswered() {
+                answer.push(("stand_ins".into(), self.stand_ins()));
                 answer.push(("unanswered".into(), unanswered.into()));
             }
-            outside.asked.drain(..).for_each(|ask| answer.push(ask));
         }
         if let Some(trap) = self.session.stopped() {
             answer.push(("stopped".into(), self.reason(trap)));

@@ -52,7 +52,7 @@ impl<'a> Checker<'a> {
                 return;
             }
             let of = &self.modules[module];
-            if !self.is_looked_at(module) {
+            if self.is_for_show() || !self.is_looked_at(module) {
                 continue;
             }
             // Those of others are checked where they are built, unless somebody reads them.

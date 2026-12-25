@@ -525,6 +525,7 @@ fn errors_elsewhere_do_not_matter() {
     let shown = stage(&mut play, &files, r#", "component": "a.A""#);
     assert!(is_ok(&shown), "{shown}");
     assert_eq!(strings(&shown, "left_out"), ["b.mos"]);
+    assert_eq!(shown.get("has_app").and_then(Json::as_bool), Some(false));
     let shown = stage(
         &mut play,
         &[("a.mos", "export component A { Text(a) }\n")],
@@ -556,4 +557,15 @@ fn where_a_view_is_in_the_source() {
     let button = at(&mut play, 20, 70);
     assert!(found(&button).contains("Go"), "{button}");
     assert_eq!(at(&mut play, 5000, 5).to_string(), r#"{"ok":true}"#);
+
+    // For people who use the keyboard, it is the view with the focus.
+    let focused = |play: &mut Play| ask(play, r#"{"do": "at"}"#);
+    assert_eq!(focused(&mut play).to_string(), r#"{"ok":true}"#);
+    let tab = r#"{"event": "key", "key": "Tab", "time": 0}"#;
+    ask(
+        &mut play,
+        &format!(r#"{{"do": "input", "events": [{{"event": "focus", "has": true}}, {tab}]}}"#),
+    );
+    frame(&mut play, 10);
+    assert_eq!(found(&focused(&mut play)), "Button { \"Go\" }");
 }
