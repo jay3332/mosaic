@@ -765,6 +765,27 @@ service store { consume counter; func counter() -> int = 1 }
 service log { consume counter; func at() -> int = counter.next() }
 service Own for log { state counter = 5 }
 
+## what a `watch` needs is for its value too
+context title: string = "a"
+service store { state n = 1 }
+component App {
+  Button("up", on click => print("x"))
+  watch store.n needs { store } { print("n is ${store.n}") }
+  watch title needs { title } { print("now") }
+}
+
+## `self.name` finds what is consumed
+context title: string = "a"
+service store { state n = 1; func more() { n += 1 } }
+component App {
+  consume title, store
+  Text("${self.title} ${self.store.n}", on click => self.store.more())
+}
+component Wrong {
+  consume title, store
+  Text("${self.store} ${self.titel}")
+}
+
 ## a `consume` behind the function that needs the same
 component Editor {
   Button("save", on click => save())

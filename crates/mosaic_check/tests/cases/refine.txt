@@ -32,6 +32,18 @@ func k(p: Percent, q: Percent) -> Percent = (p + q) / 2
 >>   note: `Percent.from(p + 1)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): bring it into the range from 0 to 100: 7:33 `p + 1` -> `clamp(p + 1, 0, 100)`
 
+## `.from` and `.clamp` where the type is expected
+type Percent = int where self >= 0 && self <= 100
+type Half = Percent where self <= 50
+type Word = string where self.count > 0
+const a: Percent = .clamp(500)
+const b: Percent? = .from(5)
+const c: Half? = .from(60)
+const d: Word? = .from("x")
+func e(n: int) -> Percent = .clamp(n)
+func f(n: int) -> Percent? = .form(n)
+component App { Text("$a ${b ?? 0} ${c ?? 1} ${d ?? "?"} ${e(7)} ${f(8) ?? 1}") }
+
 ## loops
 type Percent = int where self >= 0 && self <= 100
 func a() -> List<Percent> {

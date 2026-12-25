@@ -54,7 +54,7 @@ impl<'a> Checker<'a> {
         for of in &written {
             match &of.member.kind {
                 MemberKind::Watch { value, needs, body } => {
-                    let code = self.watched_value(comp, of.module, value, of.quiet);
+                    let code = self.watched_value(comp, of.module, needs, value, of.quiet);
                     let func = self.started_block(comp, of.module, needs, body, "watch", of.quiet);
                     let watches = &mut self.program.comps[comp].watches;
                     watches.push(Watch { value: code, func });

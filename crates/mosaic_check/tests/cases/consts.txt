@@ -19,6 +19,46 @@ const d = g(1)
 >> const.cycle 6:11 `g`: the constant `d` needs its own value
 >>   5:37 `d`: `g` uses `d` here
 
+## constants that need themselves through a default or a test
+func f(x: int = start) -> int = x + 1
+const start: int = f()
+struct Place { x: int = left, y: int = 0 }
+const left: int = Place().y
+enum Way { case to(steps: int = far) case stay }
+const far: int = if Way.to() is .stay { 1 } else { 2 }
+func pair(p: (int, int) = (one, 2)) -> int = p.0
+const one: int = pair()
+type Small = int where self < limit
+const limit: int = if Small.from(3) is none { 4 } else { 5 }
+component App { Text("$start $left $far $one $limit") }
+
+## constants of types with type parameters that need themselves
+struct Pair<T> {
+  first: T?
+  const a: Pair<T> = .b
+  const b: Pair<T> = .a
+  const bad: int = 1 / 0
+}
+func is_empty(pair: Pair<int>) -> bool = pair.first is none
+component App { Text("${is_empty(.a)}") }
+
+## constants of types with type parameters that stop or have effects
+struct Crate<T> {
+  first: T?
+  const bad: int = 1 / 0
+  const far: int = checked([1].count)
+  const loud: int = told()
+  const changed: int = saved()
+  const empty: Crate<T> = Crate(first: none)
+  const size: int = Crate<int>(first: none).count()
+  func count() -> int = if first is none { 0 } else { 1 }
+}
+func checked(n: int) -> int { if n > 0 { panic("too many") }; return n }
+func told() -> int { print("a"); return 1 }
+func saved() -> int needs { } { return 1 }
+func is_empty(of: Crate<int>) -> bool = of.first is none
+component App { Text("${is_empty(.empty)}") }
+
 ## what stops
 const a = 2_000_000_000 + 2_000_000_000
 const b = 1 / 0

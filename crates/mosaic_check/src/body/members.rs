@@ -191,6 +191,9 @@ impl<'a> Body<'_, 'a> {
                 return match self.instance_name(name.name) {
                     Some(member) => self.instance_member(&member, name.span),
                     None => {
+                        if let Some(i) = self.consumed(name.name) {
+                            return self.consumed_value(i, name);
+                        }
                         if self.knows_views()
                             && let Some(fact) = self.fact_of_self(object.span, name)
                         {

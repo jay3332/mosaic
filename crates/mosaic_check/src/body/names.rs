@@ -318,30 +318,7 @@ impl<'a> Body<'_, 'a> {
                     }
                 }
             }
-            Some(Named::Consumed(i)) => {
-                let Some(comp) = self.comp() else {
-                    return Target::Error;
-                };
-                let found = &mut self.c.comps[comp].consumed[i];
-                found.used = true;
-                let what = found.what;
-                match what {
-                    Needed::Error => Target::Error,
-                    Needed::Context(id) => {
-                        let def = self.c.contexts[id].def;
-                        self.c.index.refer(name.span, def);
-                        match self.consumed_context(what, name.span) {
-                            Some(value) => Target::Value(value),
-                            None => Target::Error,
-                        }
-                    }
-                    Needed::Service(id) => {
-                        let def = self.c.services[id].place.def;
-                        self.c.index.refer(name.span, def);
-                        Target::NotAValue(Def::Service(id))
-                    }
-                }
-            }
+            Some(Named::Consumed(i)) => self.consumed_value(i, name),
             Some(Named::Fact(fact)) => Target::Value(self.fact(fact, name.span)),
             Some(Named::Group(group)) => {
                 self.group_alone(group, name.span);
@@ -571,6 +548,44 @@ impl<'a> Body<'_, 'a> {
         Expr::new(ExprKind::Global(id), ty, span)
     }
 
+    /// What a component consumes, as a value.
+    pub(super) fn consumed_value(&mut self, i: usize, name: Ident) -> Target<'a> {
+        let Some(comp) = self.comp() else {
+            return Target::Error;
+        };
+        let found = &mut self.c.comps[comp].consumed[i];
+        found.used = true;
+        let what = found.what;
+        match what {
+            Needed::Error => Target::Error,
+            Needed::Context(id) => {
+                let def = self.c.contexts[id].def;
+                self.c.index.refer(name.span, def);
+                match self.consumed_context(what, name.span) {
+                    Some(value) => Target::Value(value),
+                    None => Target::Error,
+                }
+            }
+            Needed::Service(id) => {
+                let def = self.c.services[id].place.def;
+                self.c.index.refer(name.span, def);
+                Target::NotAValue(Def::Service(id))
+            }
+        }
+    }
+
+    /// What a component consumes, in front of a `.`.
+    fn consumed_service(&mut self, i: usize, at: Span) -> Option<Prefix> {
+        let comp = self.comp()?;
+        let found = &mut self.c.comps[comp].consumed[i];
+        let Needed::Service(id) = found.what else {
+            return None;
+        };
+        found.used = true;
+        self.c.index.refer(at, self.c.services[id].place.def);
+        Some(Prefix::Service(id))
+    }
+
     /// What stands before a `.`, if it isn't a value.
     pub(super) fn prefix(&mut self, e: &'a ast::Expr) -> Option<Prefix> {
         match &e.kind {
@@ -600,18 +615,7 @@ impl<'a> Body<'_, 'a> {
                             _ => None,
                         }
                     }
-                    Named::Consumed(i) => {
-                        let comp = self.comp()?;
-                        let found = &mut self.c.comps[comp].consumed[i];
-                        match found.what {
-                            Needed::Service(id) => {
-                                found.used = true;
-                                self.c.index.refer(e.span, self.c.services[id].place.def);
-                                Some(Prefix::Service(id))
-                            }
-                            _ => None,
-                        }
-                    }
+                    Named::Consumed(i) => self.consumed_service(i, e.span),
                     Named::Group(group) => Some(Prefix::Group(group)),
                     Named::Window => Some(Prefix::Window),
                     Named::Entry(entry) => self.entry_prefix(entry, name, e.span),
@@ -620,6 +624,13 @@ impl<'a> Body<'_, 'a> {
             }
             ast::ExprKind::SelfValue if self.self_var.is_none() && self.inside.is_some() => {
                 Some(Prefix::Instance)
+            }
+            // `self.store`
+            ast::ExprKind::Member { object, name, .. }
+                if matches!(object.kind, ast::ExprKind::SelfValue) && self.self_var.is_none() =>
+            {
+                let i = self.consumed(name.name)?;
+                self.consumed_service(i, name.span)
             }
             ast::ExprKind::Member {
                 object,

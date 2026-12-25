@@ -386,7 +386,7 @@ A service can have properties, `state`, `computed`, `async computed`, `consume`,
 *Using a service.* Code uses a service by its name. `payments.charge(5)` calls a function, `cart.items` reads a state. The name must be declared:
 
 - by `consume` in the component or service, for all of its code;
-- or by `needs { payments }` at a function, `watch` or `mount`, for this code only. A handler uses what its component consumes.
+- or by `needs { payments }` at a function, `watch` or `mount`, for this code only. For a `watch`, this is its value and its body. A handler uses what its component consumes.
 
 In the code of a service, its own members are used by their names, as in a component.
 
