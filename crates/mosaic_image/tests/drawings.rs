@@ -422,3 +422,19 @@ fn declared_entities_are_replaced() {
                 <path style='&st0;' d='M0 0h30v99H0z'/><path class='a' d='M50 0h30v99H50z'/></svg>";
     check(file, &[((20, 50), RED), ((40, 50), NONE), ((60, 50), RED)]);
 }
+
+#[test]
+fn corners_are_round_only_with_two_radii() {
+    let corner = (12, 12);
+    for (radii, color) in [
+        ("rx='20' ry='0'", RED),
+        ("rx='0' ry='20'", RED),
+        ("rx='-5' ry='-5'", RED),
+        ("rx='20'", NONE),
+        ("rx='20' ry='-5'", NONE),
+        ("rx='-5' ry='20'", NONE),
+    ] {
+        let rect = format!("<rect x='10' y='10' width='80' height='80' fill='red' {radii}/>");
+        check(&svg(100, &rect), &[(corner, color), ((50, 11), RED)]);
+    }
+}

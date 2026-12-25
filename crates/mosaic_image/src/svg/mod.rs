@@ -532,10 +532,9 @@ impl<'a> Painter<'a> {
                     self.length(element, "width", view[0]),
                     self.length(element, "height", view[1]),
                 );
-                let (rx, ry) = (
-                    self.length(element, "rx", view[0]),
-                    self.length(element, "ry", view[1]),
-                );
+                // Negative radii are wrong, and count as if they weren't there.
+                let radius = |name, whole| self.length(element, name, whole).filter(|v| *v >= 0.0);
+                let (rx, ry) = (radius("rx", view[0]), radius("ry", view[1]));
                 let radii = [rx.or(ry).unwrap_or(0.0), ry.or(rx).unwrap_or(0.0)];
                 if let (Some(w), Some(h)) = (w, h)
                     && w > 0.0

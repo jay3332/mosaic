@@ -248,14 +248,15 @@ impl Outline {
 
     /// A rectangle with rounded corners.
     pub fn rect(&mut self, [x, y]: Point, [w, h]: Point, [rx, ry]: Point) {
-        let (rx, ry) = (rx.min(w / 2.0), ry.min(h / 2.0));
-        self.move_to([x + rx, y]);
         if rx <= 0.0 || ry <= 0.0 {
+            self.move_to([x, y]);
             for p in [[x + w, y], [x + w, y + h], [x, y + h]] {
                 self.line_to(p);
             }
             return self.close();
         }
+        let (rx, ry) = (rx.min(w / 2.0), ry.min(h / 2.0));
+        self.move_to([x + rx, y]);
         let (hx, hy) = (rx * (1.0 - ROUND), ry * (1.0 - ROUND));
         let (right, bottom) = (x + w, y + h);
         self.line_to([right - rx, y]);
