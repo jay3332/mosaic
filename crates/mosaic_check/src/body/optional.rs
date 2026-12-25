@@ -510,9 +510,9 @@ impl<'a> Body<'_, 'a> {
             inner
         };
         let mut right = self.value(b, Some(first));
-        // What is wrong there says nothing about the type of all.
+        // What is wrong there may have been an optional or not, so nothing is known about all of it.
         if has_errors(&right) {
-            return Expr::new(ExprKind::Error, inner, span);
+            return self.error(span);
         }
         if let Some(tested) = tested_first(b)
             && self.c.underlying(right.ty) == TypeTable::BOOL
