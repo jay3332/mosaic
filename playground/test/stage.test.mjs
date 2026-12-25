@@ -91,6 +91,63 @@ test('text is written', options, async () => {
   await printed('[]');
 });
 
+test('letters that take several keys are written', options, async () => {
+  await show('component A {\n  state name = ""\n  TextInput(bind name, label: "Name")\n  watch name { print("[$name]") }\n}\n');
+  await page.waitForTimeout(200);
+  await page.mouse.click(60, 15);
+  await page.waitForFunction(() => document.activeElement.inputMode === 'text');
+  await page.keyboard.type('a');
+  const keys = await page.context().newCDPSession(page);
+  for (const text of ['n', 'ni', '你']) await keys.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await keys.send('Input.insertText', { text: '你好' });
+  await printed('[a你好]');
+  await page.keyboard.type('!');
+  await printed('[a你好!]');
+  // What was on the way doesn't stay.
+  assert.deepEqual(await page.evaluate(() => said.flatMap(({ printed }) => printed ?? []).filter(line => /你你|ni你/.test(line))), []);
+});
+
+test('something is dragged', options, async () => {
+  const shown = await show('component A {\n  state n = 0.0\n  Slider(value: n, on change(value) { n = value; print("n is ${value.round()}") }, label: "How many")\n}\n');
+  assert.equal(shown.ok, true, JSON.stringify(shown));
+  await page.waitForTimeout(300);
+  for (let y = 5; y < 60; y += 5) {
+    await page.mouse.move(8, y);
+    await page.mouse.down();
+    await page.mouse.move(200, y, { steps: 4 });
+    // The end is outside of the place.
+    await page.mouse.move(600, y, { steps: 4 });
+    await page.mouse.up();
+  }
+  await printed('n is 100');
+});
+
+test('fingers scroll and press', options, async () => {
+  await page.close();
+  page = await browser.newPage({ hasTouch: true });
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.evaluate(async () => {
+    const { Stage } = await import('/compiler/stage.js');
+    globalThis.said = [];
+    globalThis.stage = new Stage(document.querySelector('#place'), { heard: what => said.push(what) });
+  });
+  const shown = await show('component A {\n  Scroll(height: 300px) {\n    for i in 0..<40 {\n      Button(on click { print("pressed $i") }, width: 300px, height: 50px) { "$i" }\n    }\n  }\n}\n');
+  assert.equal(shown.ok, true, JSON.stringify(shown));
+  await page.waitForTimeout(300);
+  await page.touchscreen.tap(100, 20);
+  await printed('pressed 0');
+  const fingers = await page.context().newCDPSession(page), touch = (type, y) => fingers.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 100, y }] });
+  await touch('touchStart', 280);
+  for (let y = 260; y >= 20; y -= 20) await touch('touchMove', y);
+  await touch('touchEnd');
+  await page.waitForTimeout(1500);
+  await page.touchscreen.tap(100, 20);
+  await page.waitForFunction(() => said.flatMap(({ printed }) => printed ?? []).length > 1);
+  const all = await page.evaluate(() => said.flatMap(({ printed }) => printed ?? []));
+  assert.equal(all.length, 2, 'the finger that scrolled pressed nothing');
+  assert.ok(+all[1].split(' ')[1] >= 3, all[1]);
+});
+
 test('time passes', options, async () => {
   await show('component A {\n  consume clock\n  state n = 0\n  mount { while n < 3 { await clock.sleep(50ms); n += 1; print("tick $n") } }\n  Text("$n")\n}\n');
   await printed('tick 3');
