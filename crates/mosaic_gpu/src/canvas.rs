@@ -822,7 +822,7 @@ impl Canvas<'_> {
         if self.r.masks.get(key).is_none() {
             self.rasterize(&m, region, draw);
             let (width, height) = (region.width(), region.height());
-            let cut = tiles::cut(&self.r.scratch, width, height);
+            let cut = tiles::cut(&self.r.scratch, width, height, self.r.limit as usize);
             let (size, bytes, pieces) = match &cut {
                 Some(cut) => ((cut.width, cut.height), &cut.pixels, &cut.pieces[..]),
                 None => ((width, height), &self.r.scratch, &[][..]),
