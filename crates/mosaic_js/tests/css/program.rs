@@ -441,10 +441,7 @@ impl Maker<'_> {
         let is_wide = around == Some((NodeKind::Scroll, Some(Axis::Both)));
         if !self.comps.is_empty() && self.rng.chance(25) {
             let used = self.rng.pick(&self.comps.clone());
-            let mut usage: CompUse = instance(used, Vec::new());
-            usage.outer = self.attrs(comp, NodeKind::Canvas, 30);
-            usage.outer_rules = self.rules(comp, NodeKind::Canvas, 50);
-            return View::Comp(Box::new(usage));
+            return self.call(comp, used);
         }
         self.left = self.left.saturating_sub(1);
         self.views += 1;
@@ -523,7 +520,16 @@ impl Maker<'_> {
         let mut children = Vec::new();
         if holds_more {
             for _ in 0..1 + self.rng.below(3) {
-                children.push(self.view(comp, depth + 1, Some((kind, axis))));
+                let child = self.view(comp, depth + 1, Some((kind, axis)));
+                let used = match &child {
+                    View::Comp(usage) => Some(usage.comp),
+                    _ => None,
+                };
+                children.push(child);
+                // Two of the same component can be in one view, and each call says something else.
+                if let Some(used) = used.filter(|_| self.rng.chance(40)) {
+                    children.push(self.call(comp, used));
+                }
             }
         }
         View::Node(Box::new(Node {
@@ -540,6 +546,13 @@ impl Maker<'_> {
                 ..Span::default()
             },
         }))
+    }
+
+    fn call(&mut self, comp: CompId, used: CompId) -> View {
+        let mut usage: CompUse = instance(used, Vec::new());
+        usage.outer = self.attrs(comp, NodeKind::Canvas, 30);
+        usage.outer_rules = self.rules(comp, NodeKind::Canvas, 50);
+        View::Comp(Box::new(usage))
     }
 
     /// A property that a kind of view has.
