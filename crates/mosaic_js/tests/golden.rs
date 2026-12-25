@@ -129,3 +129,18 @@ fn icons_that_a_program_has() {
 func main(wanted: string) -> List<IconData> = icons.filter(icon => icon.name.contains(wanted))";
     assert_eq!(drawn(picker), paths.len());
 }
+
+/// A file can be used in many places, and is in the script once.
+#[test]
+fn long_texts_are_there_once() {
+    let source = "const terms = asset.text(\"terms.md\")
+func main(all: bool) -> string = if all { terms } else { asset.text(\"terms.md\").trim() }
+func main_too() -> List<string> = [terms, asset.text(\"terms.md\"), asset.text(\"same.md\")]";
+    let mut project = Project::single("terms.mos", source);
+    let package = project.root().expect("the program");
+    let terms = format!("Terms{}", " and more".repeat(200));
+    project.add_asset(package, "terms.md", terms.as_str());
+    project.add_asset(package, "same.md", terms.as_str());
+    let script = script_of(&project, "terms.mos", false);
+    assert_eq!(script.matches(&terms).count(), 1, "{script}");
+}
