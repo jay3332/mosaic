@@ -200,7 +200,7 @@ impl Panorama {
     /// Reads a picture in Radiance's format, whose files end with `.hdr`.
     ///
     /// # Errors
-    /// If it is damaged, too large, or has its rows in another order.
+    /// If it is damaged, too large, or has its rows in another order or other colors than red, green and blue.
     pub fn from_hdr(bytes: &[u8]) -> Result<Self, Error> {
         const END: Error = Error::Damaged("a panorama ends too early");
         if !bytes.starts_with(b"#?") {
@@ -208,6 +208,9 @@ impl Panorama {
         }
         // An empty line ends the header, and one more says the size.
         let start = bytes.windows(2).position(|w| w == b"\n\n").ok_or(END)? + 2;
+        if bytes[..start].windows(16).any(|w| w == b"=32-bit_rle_xyze") {
+            return Err(Error::Unsupported("a panorama with other colors".into()));
+        }
         let line = bytes[start..].iter().take(64).position(|&b| b == b'\n');
         let line = line.ok_or(END)?;
         let size = std::str::from_utf8(&bytes[start..start + line]).unwrap_or_default();
@@ -757,5 +760,11 @@ mod tests {
             let file = format!("#?RADIANCE\n\n{size}\n");
             assert!(Panorama::from_hdr(file.as_bytes()).is_err());
         }
+        // Other colors aren't taken for red, green and blue.
+        let end = "\n\n-Y 1 +X 1\n\u{1}\u{2}\u{3}\u{4}";
+        let read = |head: &str| Panorama::from_hdr(format!("#?RADIANCE\n{head}{end}").as_bytes());
+        assert!(read("# was xyze\nFORMAT=32-bit_rle_rgbe").is_ok());
+        let error = read("FORMAT=32-bit_rle_xyze").unwrap_err();
+        assert!(matches!(error, Error::Unsupported(_)), "{error:?}");
     }
 }
