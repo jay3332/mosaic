@@ -654,18 +654,35 @@ pub(crate) fn is_address(url: &str) -> bool {
         }),
     };
     // Most have nothing else, and this is asked for each package in each build.
-    let is_plain = url.bytes().all(|b| b.is_ascii_graphic());
-    known && (is_plain || !url.contains(|c: char| c.is_whitespace() || c.is_control()))
+    let is_plain = url.bytes().all(|b| b.is_ascii_graphic() && b != b'%');
+    known && (is_plain || !has_other_signs(url))
+}
+
+/// Whether there are spaces or signs that control something, also those that `git` reads from `%0d`. It hands the name of the
+/// user on, in a line, to the program that knows the passwords. If older versions of both find a line break there, what
+/// follows is a line about another computer.
+fn has_other_signs(url: &str) -> bool {
+    let is_control = |part: &str| {
+        part.starts_with(['0', '1'])
+            || part
+                .get(..2)
+                .is_some_and(|two| two.eq_ignore_ascii_case("7f"))
+    };
+    url.contains(|c: char| c.is_whitespace() || c.is_control())
+        || url.split('%').skip(1).any(is_control)
 }
 
 /// Whether the rest of a `file://` address is a folder on this computer. On Windows, `file://server/x` and `file:////server/x`
-/// are on another one, and looking there can sign in to it. This is the same on all systems, so that a file means the same.
+/// are on another one, and looking there can sign in to it, and `/??/` begins a path that leads anywhere. This is the same on
+/// all systems, so that a file means the same.
 fn is_here(path: &str) -> bool {
     path.strip_prefix('/').is_some_and(|rest| {
-        // `git` reads these as `/` and `\`.
+        // `git` reads the last three as `/`, `\` and `?`.
         let first = rest.get(..3).unwrap_or_default();
-        let is_slash = |sign: &str| first.eq_ignore_ascii_case(sign);
-        !rest.is_empty() && !rest.starts_with(['/', '\\']) && !is_slash("%2f") && !is_slash("%5c")
+        let is_written = |sign: &&str| first.eq_ignore_ascii_case(sign);
+        !rest.is_empty()
+            && !rest.starts_with(['/', '\\', '?'])
+            && !["%2f", "%5c", "%3f"].iter().any(is_written)
     })
 }
 

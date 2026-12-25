@@ -418,7 +418,9 @@ impl Store {
         for (at, commit) in commits {
             let (version, locked) = needed[at];
             let new = work.folder.join(at.to_string());
-            let files = keep(&clone, place, version, commit, &new, room);
+            // Told at once: whoever stops this before the end would have a note that nobody asks about again.
+            let moved = all.moved(version, &commit);
+            let files = keep(&clone, place, (version, commit, moved), &new, room);
             if locked.is_none()
                 && let Ok(files) = &files
             {
@@ -487,8 +489,7 @@ fn find(place: &Path, version: Version, commit: &str) -> Get<Known> {
 fn keep(
     clone: &Clone,
     place: &Path,
-    version: Version,
-    commit: String,
+    (version, commit, moved): (Version, String, Option<Moved>),
     new: &Path,
     room: &Room,
 ) -> Get<Files> {
@@ -505,7 +506,7 @@ fn keep(
         folder: name,
         size,
         stamp,
-        moved: None,
+        moved,
     };
     let note_place = place.join(note_name(version, &note.commit));
     if let Err(error) = note.write(&note_place) {
@@ -518,7 +519,7 @@ fn keep(
         commit: note.commit,
         hash: note.hash,
         size,
-        moved: None,
+        moved: note.moved,
     })
 }
 

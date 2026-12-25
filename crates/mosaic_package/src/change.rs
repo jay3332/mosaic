@@ -10,7 +10,9 @@ use mosaic_base::{Diagnostic, FileId, Severity};
 use super::edit::{nowhere, remove, set, short};
 use super::files::{self, MOST_MANIFEST};
 use super::git::without_password;
-use super::graph::{Here, Packages, Resolver, Sources, canonical, find_package, read_remote};
+use super::graph::{
+    Here, MOST_FAILED, Packages, Resolver, Sources, canonical, find_package, read_remote,
+};
 use super::manifest::{
     Dependency, Manifest, Source, has_password, instead, is_address, read_manifest,
 };
@@ -184,7 +186,7 @@ impl Resolver {
                 (manifest.name, source, short(version))
             }
         };
-        self.change(folder, sources, |text, manifest| {
+        self.change(folder, sources, false, |text, manifest| {
             let name = self::name(manifest, name, &own_name, &source)?;
             // Only the version changes for a package that is there, and not how somebody has written its address.
             let mut source = source.clone();
@@ -208,7 +210,7 @@ impl Resolver {
         names: &[&str],
         sources: &mut dyn Sources,
     ) -> Result<Changed, NotChanged> {
-        self.change(folder, sources, |text, manifest| {
+        self.change(folder, sources, false, |text, manifest| {
             let mut text = text.to_owned();
             for name in names {
                 find(manifest, name)?;
@@ -227,7 +229,7 @@ impl Resolver {
         newest: bool,
         sources: &mut dyn Sources,
     ) -> Result<Changed, NotChanged> {
-        self.change(folder, sources, |text, manifest| {
+        self.change(folder, sources, names.is_empty(), |text, manifest| {
             let mut wanted = Vec::new();
             for name in names {
                 let dependency = find(manifest, name)?;
@@ -274,11 +276,13 @@ impl Resolver {
     }
 
     /// Reads `mosaic.toml`, and writes what `edit` makes of it if the packages can be found then. `edit` also names the
-    /// dependencies whose mistakes are a reason to change nothing.
+    /// dependencies whose mistakes are a reason to change nothing. `ask`: ask again about tags
+    /// that have moved.
     fn change(
         &self,
         folder: &Path,
         sources: &mut dyn Sources,
+        ask: bool,
         mut edit: impl FnMut(&str, &Manifest) -> Result<Edited, NotChanged>,
     ) -> Result<Changed, NotChanged> {
         let place = folder.join("mosaic.toml");
@@ -300,6 +304,14 @@ impl Resolver {
             }
             let (new_text, touched) = edit(&text, &old)?;
             let mut found = self.find(folder, Some(&new_text), sources);
+            let moved = if ask { found.moved() } else { Vec::new() };
+            if !moved.is_empty() {
+                drop(found);
+                // This notes what they say. If they say nothing, what they said last is still known.
+                let failed = at_once(&moved, |url| self.store.versions(url)).filter(Result::is_err);
+                failed.take(MOST_FAILED).count();
+                found = self.find(folder, Some(&new_text), sources);
+            }
             let new = &found.packages().list[0].manifest;
             let own = |diagnostic: &&Diagnostic| {
                 diagnostic.severity == Severity::Error
