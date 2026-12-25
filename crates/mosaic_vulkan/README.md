@@ -6,11 +6,16 @@ What painting and kernels need of Vulkan in common: the library, the cards, a de
 - **Nothing is loaded before it is needed.** `Card::all` opens the library of the system and its drivers, which takes a tenth of a second. Programs start
   where there is none, too. What was loaded stays until the program ends.
 - **A device has one queue**, in which everything starts in order. `commands` gives what is being collected, `submit` starts it and returns a number, and
-  `is_done` and `wait` ask for that. Painting and kernels open a device each.
+  `is_done` and `wait` ask for that.
+- **All devices for a card share what is open.** Painting and kernels have a device each, with a queue of another kind if the card has one that only
+  computes. For the driver they are one program: opening the card takes a tenth of a second, but only once, and what kernels have made can be painted.
+  When a card goes from one open device of Vulkan to another, that takes 75 µs each time with the driver of NVIDIA. Between two kinds of queues it takes
+  nothing that can be measured, but 170 µs between two queues of the kind that paints, so there is only one of each.
 - **Memory comes in pieces of 4 to 64 MB**, which buffers share. `free` gives a buffer back when the card is done with everything that was collected until
   then, so nobody has to count that.
-- **A card is lost** if the driver says so, or if the oldest submission takes ten seconds. From then on everything returns `Error::Lost` at once, and what
-  the device has stays until the program ends, because nobody knows what the card still uses.
+- **A card is lost** if the driver says so, or if the oldest submission takes ten seconds. From then on everything returns `Error::Lost` at once, for
+  everybody who shares it, and what the devices have stays until the program ends, because nobody knows what the card still uses. `Device::open` opens
+  the card again.
 
 ## Names
 

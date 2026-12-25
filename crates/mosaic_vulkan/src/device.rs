@@ -1,12 +1,13 @@
 //! A way to use a card: its commands, and what has to wait for them.
 
 use std::collections::VecDeque;
-use std::ffi::c_char;
+use std::ops::Deref;
 use std::ptr::null;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use crate::card::{FLOAT_CONTROLS, Instance};
 use crate::memory::Memory;
+use crate::shared::{Open, Shared};
 use crate::{Buffer, Card, Error, Place, vk};
 
 #[cfg(test)]
@@ -24,19 +25,14 @@ struct Batch {
     fence: vk::Fence,
 }
 
-/// A way to use a card, with one queue, in which everything starts in order.
+/// A way to use a card, with one queue, in which everything starts in order. It has what it shares with the others for this card, too: [`Shared`].
 ///
 /// It can go to another thread, but only one can use it at a time. When it goes away, it waits for what was started. Things that others made with
-/// [`vk`](Self::vk) have to be destroyed before, after [`finish`](Self::finish).
+/// [`vk`](Shared::vk) have to be destroyed before, after [`finish`](Self::finish).
 pub struct Device {
-    /// The functions of Vulkan for it.
-    pub vk: vk::OfDevice,
-    /// What Vulkan calls it.
-    pub handle: vk::Device,
-    /// The card.
-    pub card: Card,
-    queue: vk::Queue,
-    family: u32,
+    shared: Arc<Shared>,
+    /// The kind of its queue.
+    kind: u32,
     memory: Memory,
     /// What is collected for the next submission.
     open: Option<Batch>,
@@ -51,65 +47,38 @@ pub struct Device {
     idle: Vec<Batch>,
     /// Buffers that go away when the submission with this number is done, in order.
     freed: VecDeque<(u64, Buffer)>,
-    lost: Option<String>,
 }
 
 // SAFETY: nothing in it belongs to a thread. The addresses are those of mapped memory, which only this device has.
 unsafe impl Send for Device {}
 
+impl Deref for Device {
+    type Target = Shared;
+
+    fn deref(&self) -> &Shared {
+        &self.shared
+    }
+}
+
 impl Device {
-    /// Opens a card with a queue of a kind that [`Card::queue`] has found.
+    /// Opens a card for a kind of queue that [`Card::queue`] has found for painting or for kernels.
     ///
     /// # Errors
     /// If the driver doesn't want to.
-    pub fn open(card: &Card, queue: u32) -> Result<Self, Error> {
-        let instance = Instance::get().map_err(Error::Refused)?;
-        let priority = 1.0;
-        let queues = vk::DeviceQueueCreateInfo {
-            queue_family_index: queue,
-            queue_count: 1,
-            p_queue_priorities: &raw const priority,
-            ..Default::default()
-        };
-        let mut extensions: Vec<*const c_char> = Vec::new();
-        if card.version < (1, 2) && card.has(FLOAT_CONTROLS) {
-            extensions.push(FLOAT_CONTROLS.as_ptr());
+    pub fn open(card: &Card, kind: u32) -> Result<Self, Error> {
+        static OPEN: Open = Mutex::new(Vec::new());
+        Self::new(Shared::open(&OPEN, card)?, kind)
+    }
+
+    fn new(shared: Arc<Shared>, kind: u32) -> Result<Self, Error> {
+        if shared.queue(kind).is_none() {
+            return Err(Error::Refused("the card isn't used with this queue".into()));
         }
-        // Every card has this. Shaders can't reach what isn't theirs then, also those that come from programs.
-        let features = vk::PhysicalDeviceFeatures {
-            robust_buffer_access: 1,
-            ..Default::default()
-        };
-        let info = vk::DeviceCreateInfo {
-            queue_create_info_count: 1,
-            p_queue_create_infos: &raw const queues,
-            enabled_extension_count: extensions.len() as u32,
-            pp_enabled_extension_names: extensions.as_ptr(),
-            p_enabled_features: &raw const features,
-            ..Default::default()
-        };
-        let mut handle = vk::Device::NULL;
-        let of = &instance.vk;
-        // SAFETY: the card belongs to the instance, and everything that the structures point to lives until the call returns.
-        Error::check(unsafe {
-            (of.vkCreateDevice)(card.handle, &raw const info, null(), &raw mut handle)
-        })?;
-        // SAFETY: the functions are only used as long as there is this device.
-        let vk = unsafe {
-            vk::OfDevice::load(&mut |name| (of.vkGetDeviceProcAddr)(handle, name.as_ptr()))
-        };
-        // Such a driver doesn't even have the function that would destroy the device.
-        let vk = vk.map_err(Error::Refused)?;
-        let mut first = vk::Queue::NULL;
-        // SAFETY: the device was made with this queue.
-        unsafe { (vk.vkGetDeviceQueue)(handle, queue, 0, &raw mut first) };
+        let card = &shared.card;
         Ok(Self {
-            vk,
-            handle,
             memory: Memory::new(card.memory, card.most_memory),
-            card: card.clone(),
-            queue: first,
-            family: queue,
+            shared,
+            kind,
             open: None,
             running: VecDeque::new(),
             submitted: 0,
@@ -117,24 +86,7 @@ impl Device {
             patience: Duration::from_secs(10),
             idle: Vec::new(),
             freed: VecDeque::new(),
-            lost: None,
         })
-    }
-
-    /// Whether everything still works.
-    fn check(&self) -> Result<(), Error> {
-        match &self.lost {
-            Some(why) => Err(Error::Lost(why.clone())),
-            None => Ok(()),
-        }
-    }
-
-    /// Notes when an error means that nothing works any more.
-    fn note<T>(&mut self, result: Result<T, Error>) -> Result<T, Error> {
-        if let Err(Error::Lost(why)) = &result {
-            self.lost = Some(why.clone());
-        }
-        result
     }
 
     /// Makes a buffer with so many bytes. What is in it at first can be anything.
@@ -143,7 +95,8 @@ impl Device {
     /// If there is no memory for it.
     pub fn buffer(&mut self, size: usize, place: Place) -> Result<Buffer, Error> {
         self.check()?;
-        let made = self.memory.buffer(&self.vk, self.handle, size, place);
+        let Shared { vk, handle, .. } = &*self.shared;
+        let made = self.memory.buffer(vk, *handle, size, place);
         self.note(made)
     }
 
@@ -162,11 +115,12 @@ impl Device {
     /// Destroys what nobody uses any more.
     fn clean(&mut self) {
         let done = self.done();
-        while self.lost.is_none()
+        let Shared { vk, handle, .. } = &*self.shared;
+        while self.shared.check().is_ok()
             && self.freed.front().is_some_and(|(last, _)| *last <= done)
             && let Some((_, buffer)) = self.freed.pop_front()
         {
-            self.memory.free(&self.vk, self.handle, buffer);
+            self.memory.free(vk, *handle, buffer);
         }
     }
 
@@ -219,7 +173,7 @@ impl Device {
             fence: vk::Fence::NULL,
         };
         let pool = vk::CommandPoolCreateInfo {
-            queue_family_index: self.family,
+            queue_family_index: self.kind,
             ..Default::default()
         };
         let fence = vk::FenceCreateInfo::default();
@@ -276,7 +230,7 @@ impl Device {
     /// If the card is lost. It also counts as lost if this fails for another reason, because what was collected is gone.
     pub fn submit(&mut self) -> Result<u64, Error> {
         let commands = self.commands()?;
-        let Some(batch) = self.open.take() else {
+        let (Some(batch), Some(queue)) = (self.open.take(), self.shared.queue(self.kind)) else {
             return Err(Error::Refused("there are no commands".into()));
         };
         let info = vk::SubmitInfo {
@@ -293,9 +247,10 @@ impl Device {
                 })
                 .and_then(|_| {
                     let info = &raw const info;
-                    Error::check((self.vk.vkQueueSubmit)(self.queue, 1, info, batch.fence))
+                    Error::check((self.vk.vkQueueSubmit)(*queue, 1, info, batch.fence))
                 })
         };
+        drop(queue);
         self.running.push_back(batch);
         self.submitted += 1;
         if let Err(Error::Lost(why) | Error::Refused(why)) = started {
@@ -374,7 +329,10 @@ impl Device {
     /// Waits for everything, and says whether what was made with this device can be destroyed now. If the card is lost, nobody knows what it still
     /// uses, and everything stays until the program ends.
     pub fn finish(&mut self) -> bool {
-        self.wait(self.submitted).is_ok()
+        let done = self.wait(self.submitted);
+        // Whoever can't wait for another reason doesn't know it either.
+        let done = done.map_err(|error| Error::Lost(error.to_string()));
+        self.note(done).is_ok()
     }
 }
 
@@ -387,11 +345,11 @@ impl Drop for Device {
                 for batch in batches.iter().chain(&self.open) {
                     self.destroy(batch);
                 }
+                let Shared { vk, handle, .. } = &*self.shared;
                 for (_, buffer) in std::mem::take(&mut self.freed) {
-                    self.memory.free(&self.vk, self.handle, buffer);
+                    self.memory.free(vk, *handle, buffer);
                 }
-                self.memory.clear(&self.vk, self.handle);
-                (self.vk.vkDestroyDevice)(self.handle, null());
+                self.memory.clear(vk, *handle);
             }
         }
         #[cfg(feature = "check")]

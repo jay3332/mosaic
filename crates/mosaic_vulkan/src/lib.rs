@@ -1,7 +1,8 @@
 //! Graphics cards through Vulkan, for `mosaic_gpu` and `mosaic_compute`: what painting and kernels have in common.
 //!
 //! [`Card::all`] finds the cards. The library of Vulkan is only loaded then, so a program also starts where there is none. A [`Device`] is a way to
-//! use a card: it has memory, collects commands and starts them. What is made of them is the matter of others, with the functions in [`vk`].
+//! use a card: it has memory, collects commands and starts them. All devices for a card share what is open: [`Shared`]. What is made of them is the
+//! matter of others, with the functions in [`vk`].
 //!
 //! ```no_run
 //! use mosaic_vulkan::{Card, Device, Place, vk};
@@ -30,6 +31,7 @@ pub mod check;
 mod device;
 mod library;
 mod memory;
+mod shared;
 pub mod vk;
 
 use std::fmt;
@@ -37,6 +39,7 @@ use std::fmt;
 pub use card::Card;
 pub use device::Device;
 pub use memory::{Buffer, Place};
+pub use shared::Shared;
 
 /// Why something didn't work.
 #[derive(Clone, Debug, PartialEq, Eq)]

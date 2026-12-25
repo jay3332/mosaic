@@ -1,0 +1,147 @@
+//! A card that is open.
+
+use std::ffi::c_char;
+use std::ptr::null;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+
+use crate::card::{FLOAT_CONTROLS, Instance};
+use crate::{Card, Error, vk};
+
+/// A card that is open. All devices of a program for this card share it, because opening one takes a tenth of a second, and because the card of
+/// NVIDIA needs 75 µs to go from the work of one to that of another. Between two kinds of queues of the same one it needs nothing.
+pub struct Shared {
+    /// The functions of Vulkan for it.
+    pub vk: vk::OfDevice,
+    /// What Vulkan calls it.
+    pub handle: vk::Device,
+    /// The card.
+    pub card: Card,
+    /// One queue for painting and one for kernels, with their kinds. It is the same one if the card has no kind that only computes.
+    queues: Vec<(u32, Mutex<vk::Queue>)>,
+    /// Why nothing works any more.
+    lost: OnceLock<String>,
+}
+
+// SAFETY: every thread can use these functions with the device at the same time. Queues are the exception, and have locks.
+unsafe impl Send for Shared {}
+// SAFETY: as above.
+unsafe impl Sync for Shared {}
+
+/// What is open in this program.
+pub(crate) type Open = Mutex<Vec<Weak<Shared>>>;
+
+impl Shared {
+    /// Opens a card, or finds it among those that are open and work. It is closed when nobody uses it any more.
+    pub(crate) fn open(open: &Open, card: &Card) -> Result<Arc<Self>, Error> {
+        // Others that want the same card wait here until it is open.
+        let mut open = open.lock().unwrap_or_else(PoisonError::into_inner);
+        open.retain(|shared| shared.strong_count() > 0);
+        let mut there = open.iter().filter_map(Weak::upgrade);
+        let there = there.find(|it| it.card.handle == card.handle && it.lost.get().is_none());
+        if let Some(shared) = there {
+            return Ok(shared);
+        }
+        let new = Arc::new(Self::new(card)?);
+        open.push(Arc::downgrade(&new));
+        Ok(new)
+    }
+
+    /// Opens a card.
+    pub(crate) fn new(card: &Card) -> Result<Self, Error> {
+        let instance = Instance::get().map_err(Error::Refused)?;
+        let kinds = [vk::QUEUE_GRAPHICS_BIT, vk::QUEUE_COMPUTE_BIT];
+        let mut kinds: Vec<u32> = kinds.iter().filter_map(|work| card.queue(*work)).collect();
+        kinds.dedup();
+        let priority = 1.0;
+        let queues = kinds.iter().map(|&kind| vk::DeviceQueueCreateInfo {
+            queue_family_index: kind,
+            queue_count: 1,
+            p_queue_priorities: &raw const priority,
+            ..Default::default()
+        });
+        let queues: Vec<_> = queues.collect();
+        let mut extensions: Vec<*const c_char> = Vec::new();
+        if card.version < (1, 2) && card.has(FLOAT_CONTROLS) {
+            extensions.push(FLOAT_CONTROLS.as_ptr());
+        }
+        // Every card has this. Shaders can't reach what isn't theirs then, also those that come from programs.
+        let features = vk::PhysicalDeviceFeatures {
+            robust_buffer_access: 1,
+            ..Default::default()
+        };
+        let info = vk::DeviceCreateInfo {
+            queue_create_info_count: queues.len() as u32,
+            p_queue_create_infos: queues.as_ptr(),
+            enabled_extension_count: extensions.len() as u32,
+            pp_enabled_extension_names: extensions.as_ptr(),
+            p_enabled_features: &raw const features,
+            ..Default::default()
+        };
+        let mut handle = vk::Device::NULL;
+        let of = &instance.vk;
+        // SAFETY: the card belongs to the instance, and everything that the structures point to lives until the call returns.
+        Error::check(unsafe {
+            (of.vkCreateDevice)(card.handle, &raw const info, null(), &raw mut handle)
+        })?;
+        // SAFETY: the functions are only used as long as there is this device.
+        let vk = unsafe {
+            vk::OfDevice::load(&mut |name| (of.vkGetDeviceProcAddr)(handle, name.as_ptr()))
+        };
+        // Such a driver doesn't even have the function that would destroy the device.
+        let vk = vk.map_err(Error::Refused)?;
+        let queues = kinds.iter().map(|&kind| {
+            let mut queue = vk::Queue::NULL;
+            // SAFETY: the device was made with this queue.
+            unsafe { (vk.vkGetDeviceQueue)(handle, kind, 0, &raw mut queue) };
+            (kind, Mutex::new(queue))
+        });
+        Ok(Self {
+            queues: queues.collect(),
+            vk,
+            handle,
+            card: card.clone(),
+            lost: OnceLock::new(),
+        })
+    }
+
+    /// The queue of a kind. Others who want it wait as long as somebody has it.
+    pub fn queue(&self, kind: u32) -> Option<MutexGuard<'_, vk::Queue>> {
+        let (_, queue) = self.queues.iter().find(|(it, _)| *it == kind)?;
+        Some(queue.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Whether everything still works.
+    ///
+    /// # Errors
+    /// If one of those who share it has lost the card.
+    pub fn check(&self) -> Result<(), Error> {
+        match self.lost.get() {
+            Some(why) => Err(Error::Lost(why.clone())),
+            None => Ok(()),
+        }
+    }
+
+    /// Notes when an error means that nothing works any more, also for the others.
+    ///
+    /// # Errors
+    /// The same one.
+    pub fn note<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+        if let Err(Error::Lost(why)) = &result {
+            // The first reason stays.
+            let _ = self.lost.set(why.clone());
+        }
+        result
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        // If the card is lost, nobody knows what it still uses. Then everything stays until the program ends.
+        if self.lost.get().is_none() {
+            // SAFETY: everybody who used it is gone, and has waited for the card and destroyed everything before.
+            unsafe { (self.vk.vkDestroyDevice)(self.handle, null()) };
+        }
+        #[cfg(feature = "check")]
+        crate::check::assert_silent();
+    }
+}

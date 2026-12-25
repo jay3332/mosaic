@@ -76,13 +76,61 @@ enum What {
     Read(Memory),
 }
 
+/// What a card can do.
+struct Limits {
+    /// Buffers of one kernel.
+    buffers: usize,
+    /// Bytes of one list.
+    bytes: usize,
+    /// Whether NaN, infinities and the sign of zero stay, if a shader asks for that.
+    keeps_zero_and_nan: bool,
+    /// Whether it rounds to the nearest, if a shader asks for that.
+    rounds_to_nearest: bool,
+    /// Which bits of its times count. None if it has no clock for kernels.
+    clock: u64,
+    /// How many nanoseconds one more means.
+    tick: f64,
+}
+
+impl Limits {
+    fn of(card: &Found, queue: u32) -> Self {
+        let (limits, floats) = (&card.limits, &card.floats);
+        let buffers = limits
+            .max_per_stage_descriptor_storage_buffers
+            .min(limits.max_descriptor_set_storage_buffers);
+        Self {
+            buffers: MOST_BUFFERS.min(buffers as usize),
+            bytes: limits.max_storage_buffer_range as usize,
+            keeps_zero_and_nan: floats.shader_signed_zero_inf_nan_preserve_float32 != 0,
+            rounds_to_nearest: floats.shader_rounding_mode_rte_float32 != 0,
+            clock: match card.queues[queue as usize].timestamp_valid_bits {
+                0 => 0,
+                bits => u64::MAX >> 64u32.saturating_sub(bits),
+            },
+            tick: limits.timestamp_period.into(),
+        }
+    }
+
+    /// Whether the card promises about numbers with a point what the shader asks for. The numbers are from the specification of SPIR-V.
+    fn allow(&self, spirv: &[u32]) -> bool {
+        // Behind five words about the module, these are the first instructions.
+        let (first, _) = spirv.get(5..).unwrap_or_default().as_chunks();
+        let first = first.iter().take_while(|[start, _]| *start == CAPABILITY);
+        let mut abilities = first.map(|[_, ability]| *ability);
+        abilities.all(|ability| match ability {
+            4466 => self.keeps_zero_and_nan,
+            4467 => self.rounds_to_nearest,
+            _ => true,
+        })
+    }
+}
+
 /// A graphics card.
 pub(crate) struct Vulkan {
     device: Device,
     name: String,
     latency: f64,
-    /// Which bits of its times count. None if it has no clock for kernels.
-    clock: u64,
+    limits: Limits,
     kernels: Slots<Kernel>,
     lists: Slots<Memory>,
     work: Slots<Work>,
@@ -193,10 +241,7 @@ impl Vulkan {
             device: Device::open(card, queue)?,
             name: format!("{}, Vulkan {major}.{minor}", card.name),
             latency: f64::INFINITY,
-            clock: match card.queues[queue as usize].timestamp_valid_bits {
-                0 => 0,
-                bits => u64::MAX >> 64u32.saturating_sub(bits),
-            },
+            limits: Limits::of(card, queue),
             kernels: Slots::default(),
             lists: Slots::default(),
             work: Slots::default(),
@@ -210,29 +255,6 @@ impl Vulkan {
             all.latency = all.latency.min(clock() - before);
         }
         Ok(all)
-    }
-
-    /// How many buffers the card takes for one kernel.
-    fn most_buffers(&self) -> usize {
-        let limits = &self.device.card.limits;
-        let most = limits
-            .max_per_stage_descriptor_storage_buffers
-            .min(limits.max_descriptor_set_storage_buffers);
-        MOST_BUFFERS.min(most as usize)
-    }
-
-    /// Whether the card promises about numbers with a point what the shader asks for. The numbers are from the specification of SPIR-V.
-    fn promises(&self, spirv: &[u32]) -> bool {
-        let floats = &self.device.card.floats;
-        // Behind five words about the module, these are the first instructions.
-        let (first, _) = spirv.get(5..).unwrap_or_default().as_chunks();
-        let first = first.iter().take_while(|[start, _]| *start == CAPABILITY);
-        let mut abilities = first.map(|[_, ability]| *ability);
-        abilities.all(|ability| match ability {
-            4466 => floats.shader_signed_zero_inf_nan_preserve_float32 != 0,
-            4467 => floats.shader_rounding_mode_rte_float32 != 0,
-            _ => true,
-        })
     }
 
     /// Makes all parts of a kernel. If one doesn't work, those before it are there.
@@ -356,7 +378,7 @@ impl Vulkan {
         unsafe {
             let made = &raw mut slot.pool;
             Error::check((vk.vkCreateDescriptorPool)(device, pool, null(), made))?;
-            if self.clock != 0 {
+            if self.limits.clock != 0 {
                 let made = &raw mut slot.times;
                 Error::check((vk.vkCreateQueryPool)(device, times, null(), made))?;
             }
@@ -438,12 +460,12 @@ impl Vulkan {
             (vk.vkCmdBindPipeline)(commands, compute, kernel.pipeline);
             let (bind, set) = (vk.vkCmdBindDescriptorSets, &raw const set);
             bind(commands, compute, kernel.layout, 0, 1, set, 0, null());
-            if self.clock != 0 {
+            if self.limits.clock != 0 {
                 (vk.vkCmdResetQueryPool)(commands, slot.times, 0, 2);
                 (vk.vkCmdWriteTimestamp)(commands, kernels, slot.times, 0);
             }
             (vk.vkCmdDispatch)(commands, run.count().div_ceil(GROUP) as u32, 1, 1);
-            if self.clock != 0 {
+            if self.limits.clock != 0 {
                 (vk.vkCmdWriteTimestamp)(commands, kernels, slot.times, 1);
             }
         }
@@ -454,7 +476,7 @@ impl Vulkan {
 
     /// How many nanoseconds a kernel took that is done, if the card has a clock.
     fn time(&self, slot: &Slot) -> Option<f64> {
-        if self.clock == 0 {
+        if self.limits.clock == 0 {
             return None;
         }
         let mut ticks = [0u64; 2];
@@ -463,9 +485,8 @@ impl Vulkan {
         let how = vk::QUERY_RESULT_64_BIT;
         // SAFETY: there is room for both times, which the card has written.
         let result = unsafe { get(device, slot.times, 0, 2, size, to, 8, how) };
-        let time = ticks[1].wrapping_sub(ticks[0]) & self.clock;
-        let period = f64::from(self.device.card.limits.timestamp_period);
-        (result == vk::SUCCESS).then_some(time as f64 * period)
+        let time = ticks[1].wrapping_sub(ticks[0]) & self.limits.clock;
+        (result == vk::SUCCESS).then_some(time as f64 * self.limits.tick)
     }
 }
 
@@ -491,12 +512,12 @@ impl Card for Vulkan {
     }
 
     fn program(&mut self, shader: &Shader) -> Result<Program, Trouble> {
-        if shader.lists.len() + 2 > self.most_buffers() {
+        if shader.lists.len() + 2 > self.limits.buffers {
             return Err(Trouble::Refused(
                 "a kernel has too many lists for the graphics card".into(),
             ));
         }
-        if !self.promises(&shader.spirv) {
+        if !self.limits.allow(&shader.spirv) {
             return Err(Trouble::Refused(
                 "the graphics card may round in another way".into(),
             ));
@@ -520,7 +541,7 @@ impl Card for Vulkan {
 
     fn buffer(&mut self, words: usize, items: usize) -> Result<Buffer, Trouble> {
         let size = words.saturating_mul(items).max(1).saturating_mul(4);
-        if size > self.device.card.limits.max_storage_buffer_range as usize {
+        if size > self.limits.bytes {
             return Err(Trouble::Refused(
                 "a list is too long for the graphics card".into(),
             ));
@@ -893,21 +914,18 @@ mod tests {
                 };
                 assert!(text.contains(why), "{text}");
             };
-            card.device.card.limits.max_descriptor_set_storage_buffers = 2;
+            card.limits.buffers = 2;
             refused(card.program(&shader), "too many lists");
-            card.device.card.limits.max_descriptor_set_storage_buffers = 3;
-            card.device.card.floats.shader_rounding_mode_rte_float32 = 0;
+            card.limits.buffers = 3;
+            card.limits.rounds_to_nearest = false;
             refused(card.program(&floats), "round");
-            card.device.card.floats.shader_rounding_mode_rte_float32 = 1;
-            card.device
-                .card
-                .floats
-                .shader_signed_zero_inf_nan_preserve_float32 = 0;
+            card.limits.rounds_to_nearest = true;
+            card.limits.keeps_zero_and_nan = false;
             refused(card.program(&floats), "round");
-            card.device.card.limits.max_storage_buffer_range = 4000;
+            card.limits.bytes = 4000;
             assert!(matches!(card.buffer(1, 1001), Err(Trouble::Refused(_))));
             // Without a clock, and everything else goes on.
-            card.clock = 0;
+            card.limits.clock = 0;
             let program = card.program(&shader).unwrap();
             let both = lists(&mut card, &[3; 1000]);
             let ticket = start(&mut card, &shader, program, both, [0, 1000, 0]).unwrap();

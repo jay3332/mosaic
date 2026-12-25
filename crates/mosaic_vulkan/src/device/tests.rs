@@ -1,22 +1,36 @@
 //! Everything with every card that there is, also with those that the processor imitates.
 
 use std::ptr::null;
+use std::sync::Arc;
 use std::time::Duration;
 
+use crate::shared::{Open, Shared};
 use crate::{Buffer, Card, Device, Error, Place, vk};
 
-/// A device of each card. Without Vulkan there is nothing to test.
-fn devices() -> Vec<Device> {
+/// Every card with its kinds of queues for painting and for kernels. Without Vulkan there is nothing to test.
+fn cards() -> Vec<(Card, Vec<u32>)> {
     let cards = Card::all().unwrap_or_else(|why| {
         eprintln!("not tested, because of this: {why}");
         Vec::new()
     });
-    let open = |card: &Card| {
-        eprintln!("with {}", card.name);
-        let queue = card.queue(vk::QUEUE_COMPUTE_BIT).expect("it computes");
-        Device::open(card, queue).expect("a card that is listed can be opened")
+    let with_kinds = |card: Card| {
+        let work = [vk::QUEUE_GRAPHICS_BIT, vk::QUEUE_COMPUTE_BIT];
+        let mut kinds: Vec<u32> = work.iter().filter_map(|work| card.queue(*work)).collect();
+        kinds.dedup();
+        eprintln!("with {}, queues {kinds:?}", card.name);
+        assert!(!kinds.is_empty(), "it paints or computes");
+        (card, kinds)
     };
-    cards.iter().map(open).collect()
+    cards.into_iter().map(with_kinds).collect()
+}
+
+/// A device for each queue of each card.
+fn devices() -> Vec<Device> {
+    let open = |(card, kinds): (Card, Vec<u32>)| {
+        let open = |kind| Device::open(&card, kind).expect("a card that is listed can be opened");
+        kinds.into_iter().map(open).collect::<Vec<_>>()
+    };
+    cards().into_iter().flat_map(open).collect()
 }
 
 /// Everything after it sees what everything before it has written, also the processor.
@@ -183,11 +197,47 @@ fn devices_work_on_other_threads_and_at_the_same_time() {
     });
 }
 
+#[test]
+fn everybody_shares_a_card_until_it_is_lost() {
+    let open = Open::default();
+    for (card, kinds) in cards() {
+        let new = |kind: &u32| Device::new(Shared::open(&open, &card).unwrap(), *kind).unwrap();
+        let mut all: Vec<_> = kinds.iter().chain(&kinds).map(new).collect();
+        let first = Arc::downgrade(&all[0].shared);
+        let is_first = |device: &Device| std::ptr::eq(&*device.shared, first.as_ptr());
+        assert!(all.iter().all(is_first));
+        assert!(matches!(
+            Device::new(all[0].shared.clone(), 99),
+            Err(Error::Refused(_))
+        ));
+        // One of them loses it, and the others hear of that.
+        let lost = Error::Lost("as a test".into());
+        assert_eq!(all[0].note::<()>(Err(lost.clone())), Err(lost.clone()));
+        for device in &mut all {
+            assert_eq!(device.commands().err().as_ref(), Some(&lost));
+        }
+        // Whoever comes now gets a new one, although the old one is still used.
+        let mut later: Vec<_> = kinds.iter().map(new).collect();
+        assert!(!later.iter().any(is_first));
+        for device in &mut later {
+            let number = device.submit().unwrap();
+            device.wait(number).unwrap();
+        }
+        // The last one closes it.
+        let second = Arc::downgrade(&later[0].shared);
+        drop(later);
+        assert_eq!(second.strong_count(), 0);
+    }
+}
+
 /// Cards that hang can't be asked for, so a fence stands for one: it belongs to nothing that was started.
 #[test]
 fn a_card_that_does_not_answer_is_lost() {
     for asks in [false, true] {
-        for mut device in devices() {
+        for (card, kinds) in cards() {
+            // The other tests go on with theirs.
+            let shared = Arc::new(Shared::new(&card).unwrap());
+            let mut device = Device::new(shared, kinds[0]).unwrap();
             let buffer = device.buffer(100, Place::Card).unwrap();
             device.commands().unwrap();
             let batch = device.open.take();
