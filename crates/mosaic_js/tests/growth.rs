@@ -148,6 +148,36 @@ fn apart(n: usize) -> String {
     text
 }
 
+/// One component with a slot in its root, which many calls make something else of and fill with something else.
+fn filled(n: usize) -> String {
+    let mut text = String::from(
+        "component Panel {
+          property children: View
+          Column(pad: raw 8px, background: color.surface, when hovered { set align = .center }) { children }
+        }
+        component Main {
+          Column {\n",
+    );
+    (0..n).for_each(|i| writeln!(text, "Part{i}()").expect("a text"));
+    text.push_str("}\n}\n");
+    for i in 0..n {
+        write!(
+            text,
+            "component Part{i} {{
+              state on = false
+              Panel(width: {}px) {{
+                Text(\"a{i}\", fill: on, on click => on = !on)
+                Row(gap: raw {}px) {{ Text(\"b\") }}
+              }}
+            }}\n",
+            i % 90,
+            i % 5
+        )
+        .expect("a text");
+    }
+    text
+}
+
 /// A program that shows `Main`.
 fn whole(components: &str) -> String {
     let window = "window Main(width: 900px, height: 700px) { Main() }";
@@ -188,6 +218,7 @@ fn work_grows_with_the_program() {
         ("shared", shared as fn(usize) -> String),
         ("choice", choice),
         ("apart", apart),
+        ("filled", filled),
     ] {
         let [once, twice, four] = [1, 2, 4].map(|times| steps(&components(LEAST * times)));
         for (((name, once), (_, twice)), (_, four)) in once.into_iter().zip(twice).zip(four) {

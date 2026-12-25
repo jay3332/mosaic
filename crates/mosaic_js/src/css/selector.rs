@@ -273,10 +273,10 @@ impl Selectors<'_, '_, '_> {
             Some(some) => self.arounds(some, all_contexts),
         };
         let only_parent = match all_contexts.as_slice() {
-            [context] => match context.parents.as_slice() {
-                [parents] if parents.len() == 1 => Some(parents[0]),
-                _ => None,
-            },
+            [context] => {
+                let mut views = context.views();
+                views.next().filter(|_| views.next().is_none())
+            }
             _ => None,
         };
         let mut out = Vec::new();
@@ -622,13 +622,8 @@ impl Selectors<'_, '_, '_> {
             if context.is_boxed {
                 return vec![AROUND];
             }
-            let of = |view: &ViewId| self.cascade.place_by_classes(*view).parent;
-            context
-                .parents
-                .iter()
-                .flat_map(|all| all.iter())
-                .map(of)
-                .collect()
+            let of = |view: ViewId| self.cascade.place_by_classes(view).parent;
+            context.views().map(of).collect()
         };
         let (mut ours, mut others) = (Vec::new(), Vec::new());
         for (i, context) in all.iter().enumerate() {
@@ -653,14 +648,14 @@ impl Selectors<'_, '_, '_> {
             }
         }
         let mut names = Vec::new();
-        for context in some.iter().map(|i| &all[*i]) {
-            if context.parents.is_empty() {
+        for (context, views) in Context::in_order(some.iter().map(|i| &all[*i])) {
+            if views.is_empty() {
                 names.push("body>".to_string());
             }
-            for view in context.parents.iter().flat_map(|all| all.iter()) {
-                let steps = self.web.form(*view).content() + usize::from(context.is_boxed);
+            for view in views {
+                let steps = self.web.form(view).content() + usize::from(context.is_boxed);
                 let steps = "*>".repeat(steps);
-                names.push(format!("{}>{steps}", self.marker(*view)));
+                names.push(format!("{}>{steps}", self.marker(view)));
             }
         }
         names

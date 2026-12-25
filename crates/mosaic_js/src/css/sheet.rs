@@ -147,14 +147,8 @@ impl Entries {
             let text = |text: &str| marked(text, read, symbols, &symbol);
             let switch = |s: &Switch| Symbol::Toggle(owner(s.owner), s.what);
             let mut own = Vec::new();
-            for rule in cascade.written[&view].own() {
-                let of = selectors.of(
-                    view,
-                    rule.element,
-                    &rule.when,
-                    rule.contexts.as_deref(),
-                    &switch,
-                );
+            for (when, rule) in cascade.own_rules(view) {
+                let of = selectors.of(view, rule.element, &when, rule.contexts.as_deref(), &switch);
                 if of.is_empty() {
                     continue;
                 }

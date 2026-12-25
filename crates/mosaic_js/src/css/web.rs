@@ -2,6 +2,7 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use mosaic_abi::{Axis, NodeKind, Overflow, PropId};
 use mosaic_base::{Idx, IndexVec};
@@ -164,6 +165,8 @@ pub(crate) struct Web<'a, 'p> {
     pub group: HashMap<ViewId, Vec<ViewId>>,
     /// Nodes that can have another theme than what is around them.
     themed: HashSet<ViewId>,
+    /// What [`Self::sets`] said.
+    sets: RefCell<HashMap<(Vec<When>, Vec<u128>), Rc<[Set]>>>,
 }
 
 /// A component whose width the browser can't be asked for.
@@ -222,6 +225,7 @@ impl<'a, 'p> Web<'a, 'p> {
             parents,
             group,
             themed,
+            sets: RefCell::default(),
         }
     }
 
@@ -381,6 +385,24 @@ impl<'a, 'p> Web<'a, 'p> {
         (whens, rows)
     }
 
+    /// The sets of conditions that can hold together, where those matter for each other that have a common bit. `None` is that all do.
+    ///
+    /// The answers are kept: many views have the same conditions, above all those that calls make of one node.
+    pub fn sets(&self, whens: &[When], joint: Option<&[u128]>) -> Rc<[Set]> {
+        if whens.len() < 2 {
+            return sets(whens, &|_, _| true).into();
+        }
+        let joint = joint.map_or_else(|| vec![1; whens.len()], <[u128]>::to_vec);
+        let key = (whens.to_vec(), joint);
+        if let Some(known) = self.sets.borrow().get(&key) {
+            return known.clone();
+        }
+        let is_next = |on: &[usize], i: usize| on.iter().any(|j| key.1[i] & key.1[*j] != 0);
+        let found: Rc<[Set]> = sets(whens, &is_next).into();
+        self.sets.borrow_mut().insert(key, found.clone());
+        found
+    }
+
     /// Whether something can be true of a view.
     pub fn can(
         &self,
@@ -390,7 +412,7 @@ impl<'a, 'p> Web<'a, 'p> {
     ) -> bool {
         let (blocks, whens) = self.conditions(view, props);
         // Most views are always the same.
-        sets(&whens, &|_, _| true).iter().any(|Set { on, .. }| {
+        self.sets(&whens, None).iter().any(|Set { on, .. }| {
             let applies = |block: &&Block| match &block.when {
                 None => true,
                 Some(when) => whens

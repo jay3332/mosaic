@@ -4,9 +4,12 @@
 //! a browser would do with the classes and rules so far with what it should do, and writes a rule with the difference. So every state comes out
 //! right whatever the rules of the layout style sheet are, and nothing is written twice.
 
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::iter;
+use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_abi::{NodeKind, PropId};
@@ -19,7 +22,7 @@ use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
 use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
-use super::when::{Marker, Set, When, can_meet, sets};
+use super::when::{MOST_SETS, Marker, Set, When, can_meet, numbered};
 
 type C = Classes;
 
@@ -29,39 +32,88 @@ struct Contexts {
     all: Vec<Context>,
     /// Which of them it is, by what it means.
     always: HashMap<(Place, Place), usize>,
+    turns: usize,
 }
 
 impl Contexts {
-    fn add(&mut self, new: Context) {
-        if !new.changes.is_empty() {
-            self.all.push(new);
-            return;
-        }
-        match self.always.entry((new.place, new.classes)) {
-            Entry::Occupied(old) => self.all[*old.get()].parents.extend(new.parents),
-            Entry::Vacant(free) => {
-                free.insert(self.all.len());
+    /// Adds what a node is in, in all views of one that is around it.
+    fn add(&mut self, all: &[Context]) {
+        self.turns += 1;
+        for context in all {
+            let new = Context {
+                turn: self.turns,
+                ..context.clone()
+            };
+            if !new.changes.is_empty() {
                 self.all.push(new);
+                continue;
+            }
+            match self.always.entry((new.place, new.classes)) {
+                Entry::Occupied(old) => self.all[*old.get()].parents.extend(new.parents),
+                Entry::Vacant(free) => {
+                    free.insert(self.all.len());
+                    self.all.push(new);
+                }
             }
         }
+    }
+
+    /// All of them, with those in one that differ only in which views their conditions are about. What a view needs in one of these it also needs in the
+    /// others, so it is found out once.
+    fn joined(self) -> Vec<Context> {
+        if self.all.iter().filter(|c| !c.changes.is_empty()).count() < 2 {
+            return self.all;
+        }
+        let mut out: Vec<Context> = Vec::new();
+        let mut known = HashMap::new();
+        for context in self.all {
+            if context.changes.is_empty() {
+                out.push(context);
+                continue;
+            }
+            let (whens, places): (Vec<&When>, Vec<Place>) = context
+                .changes
+                .iter()
+                .map(|(when, place)| (when, *place))
+                .unzip();
+            let key = (context.place, context.classes, numbered(&whens), places);
+            match known.entry(key) {
+                Entry::Occupied(first) => {
+                    let first: &mut Context = &mut out[*first.get()];
+                    first.count += context.count;
+                    first.like.push(context);
+                }
+                Entry::Vacant(free) => {
+                    free.insert(out.len());
+                    out.push(context);
+                }
+            }
+        }
+        out
     }
 }
 
 /// What a view is for those in it, whichever they are.
+#[derive(PartialEq, Eq, Hash)]
 struct Around {
     /// When no condition holds.
     usual: Place,
     /// Conditions that make a difference.
     whens: Vec<When>,
     /// What it is when some of them hold, fewer before more.
-    states: Vec<AroundState>,
+    states: Vec<(Set, Place)>,
 }
 
-struct AroundState {
-    set: Set,
-    place: Place,
-    /// When that is, and the views in this one that the condition is about. It is only found if that state is another one than those before.
-    when: OnceCell<(When, Vec<Marker>)>,
+/// Views of a node that are the same for those in them.
+struct Alike {
+    around: Rc<Around>,
+    /// What their classes say, which don't change.
+    classes: Place,
+    /// By number.
+    views: Rc<[ViewId]>,
+    /// When the first of these views is in each of the states, and the views in it that this is about. It is only found if that state is another one than
+    /// those before.
+    whens: Vec<OnceCell<(When, Vec<Marker>)>>,
 }
 
 /// Something that a view is in.
@@ -73,10 +125,63 @@ pub(crate) struct Context {
     pub classes: Place,
     /// The views around it that are like this, in lists that others in the same views have too. None is the window.
     pub parents: Vec<Rc<[ViewId]>>,
-    /// What it means under conditions.
+    /// What it means under conditions. They are about the first of the views around it, and the same is true with each other one.
     pub changes: Vec<(When, Place)>,
     /// There is an element between the view and what it is in.
     pub is_boxed: bool,
+    /// Contexts of an earlier turn come before those of a later one, and in one turn those in views with lower numbers.
+    turn: usize,
+    /// How many contexts it is in the style sheet, if it changes: one for each view around.
+    count: usize,
+    /// Later ones that differ only in which views the conditions are about.
+    like: Vec<Self>,
+}
+
+impl Context {
+    /// One that changes in no way, or as `changes` say.
+    fn new(
+        (place, classes): (Place, Place),
+        parents: Vec<Rc<[ViewId]>>,
+        changes: Vec<(When, Place)>,
+    ) -> Self {
+        Self {
+            place,
+            classes,
+            count: parents.iter().map(|views| views.len()).sum(),
+            parents,
+            changes,
+            is_boxed: false,
+            turn: 0,
+            like: Vec::new(),
+        }
+    }
+
+    /// The views around it, each with the context that has the conditions about it.
+    fn each(&self) -> impl Iterator<Item = (&Self, ViewId)> {
+        let all = iter::once(self).chain(&self.like);
+        all.flat_map(|context| {
+            let views = context.parents.iter().flat_map(|views| views.iter());
+            views.map(move |view| (context, *view))
+        })
+    }
+
+    pub fn views(&self) -> impl Iterator<Item = ViewId> {
+        self.each().map(|(_, view)| view)
+    }
+
+    /// Some contexts as they are in the style sheet, in order: those that always mean the same with all of their views, and each other view by itself.
+    pub fn in_order<'c>(some: impl Iterator<Item = &'c Self>) -> Vec<(&'c Self, Vec<ViewId>)> {
+        let mut all: Vec<(&Self, Vec<ViewId>)> = Vec::new();
+        for context in some {
+            if context.changes.is_empty() {
+                all.push((context, context.views().collect()));
+            } else {
+                all.extend(context.each().map(|(context, view)| (context, vec![view])));
+            }
+        }
+        all.sort_by_key(|(context, views)| (context.turn, views.first().copied()));
+        all
+    }
 }
 
 /// The element around a view that has one of its own.
@@ -87,9 +192,13 @@ pub(crate) const AROUND: Classes = C::COLUMN.with(C::Z);
 pub(crate) struct Rule {
     /// The numbers of the blocks that have to apply.
     blocks: Vec<usize>,
-    pub when: When,
+    /// Some of them. When these do, all do.
+    from: Vec<usize>,
+    when: When,
     /// The numbers of the contexts that it is for. `None` is all.
     pub contexts: Option<Vec<usize>>,
+    /// The blocks are about a view around, and it is the same for each of these, by their place in the context.
+    around: Option<Range<usize>>,
     pub element: usize,
     pub values: Vec<(String, String)>,
 }
@@ -97,17 +206,13 @@ pub(crate) struct Rule {
 /// What a view adds to the one it is made of.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Written {
-    pub rules: Vec<Rule>,
+    rules: Vec<Rule>,
     /// How many rules those are that the view it is made of has.
     inherited: usize,
 }
 
-impl Written {
-    /// Only what the view adds.
-    pub fn own(&self) -> &[Rule] {
-        &self.rules[self.inherited..]
-    }
-}
+/// Blocks that apply together, and for how many of the views around, if they are about one of these.
+type Combined = (Set, Range<usize>);
 
 type Values = BTreeMap<String, String>;
 type Layered = Rc<BTreeMap<String, (String, bool)>>;
@@ -132,6 +237,8 @@ pub(crate) struct Cascade<'w, 'a, 'p> {
     layered: RefCell<HashMap<(Classes, Place), Layered>>,
     /// What [`Self::around`] said.
     arounds: RefCell<HashMap<ViewId, Rc<Around>>>,
+    /// What [`Self::alike`] said.
+    alike: RefCell<HashMap<ViewId, Rc<[Alike]>>>,
     /// What [`Self::used`] said.
     used: RefCell<HashMap<ViewId, Rc<[ViewId]>>>,
     /// What [`Self::contexts_in`] said, for all nodes that can have another theme and for all others, where it is the same for each.
@@ -153,6 +260,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             contexts: HashMap::new(),
             layered: RefCell::default(),
             arounds: RefCell::default(),
+            alike: RefCell::default(),
             used: RefCell::default(),
             shared: RefCell::default(),
         }
@@ -217,8 +325,9 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let inner = self.web.children_of(node).first();
         let inner = inner.filter(|child| self.web.merged.get(&child.view) == Some(&node));
         let inner = inner.map(|child| self.web.node(child.view));
-        let mut shared = self.shared.borrow_mut();
+        let (mut alike, mut shared) = (self.alike.borrow_mut(), self.shared.borrow_mut());
         for node in [Some(node), inner].into_iter().flatten() {
+            alike.remove(&node);
             shared.remove(&(node, false));
             shared.remove(&(node, true));
         }
@@ -310,11 +419,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             outer: C::NONE,
         };
         let always = |place: Place, parents: Vec<Rc<[ViewId]>>, is_boxed: bool| Context {
-            place,
-            classes: place,
-            parents,
-            changes: Vec::new(),
             is_boxed,
+            ..Context::new((place, place), parents, Vec::new())
         };
         let web = self.web;
         let is_layer = matches!(web.kind(node), NodeKind::Layer | NodeKind::Span);
@@ -329,22 +435,21 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                         parent: AROUND,
                         outer: C::NONE,
                     };
-                    contexts.add(always(place, vec![self.used(*parent)], true));
+                    contexts.add(&[always(place, vec![self.used(*parent)], true)]);
                 } else if places.insert(*parent) {
                     // Several calls can be in the same place.
-                    let all = self.contexts_in(*parent, node, has_theme);
-                    all.iter().for_each(|context| contexts.add(context.clone()));
+                    contexts.add(&self.contexts_in(*parent, node, has_theme));
                 }
             }
             if web.window.contains(view) && !is_layer {
-                contexts.add(always(window, Vec::new(), false));
+                contexts.add(&[always(window, Vec::new(), false)]);
             }
         }
         if contexts.all.is_empty() {
             let place = if is_layer { Place::default() } else { window };
-            contexts.add(always(place, Vec::new(), false));
+            contexts.add(&[always(place, Vec::new(), false)]);
         }
-        contexts.all
+        contexts.joined()
     }
 
     /// What there can be of a node, with what calls make of it: all that are somewhere, or everything if nobody shows it.
@@ -368,38 +473,45 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             return known.clone();
         }
         let mut contexts = Contexts::default();
-        let mut is_same = true;
-        for view in self.used(parent).iter() {
-            let (context, is_own) = self.context_in(*view, node, has_theme);
-            contexts.add(context);
-            is_same &= !is_own;
+        let mut is_shared = true;
+        for alike in self.alike(parent).iter() {
+            let (changes, is_own) = self.changes_in(alike, node, has_theme);
+            let places = (alike.around.usual, alike.classes);
+            contexts.add(&[Context::new(places, vec![alike.views.clone()], changes)]);
+            is_shared &= !is_own;
+        }
+        let several = contexts.all.iter_mut().filter(|c| c.parents.len() > 1);
+        for context in several {
+            let mut views: Vec<ViewId> = context.views().collect();
+            views.sort_unstable();
+            context.parents = vec![views.into()];
         }
         let contexts: Rc<[Context]> = contexts.all.into();
-        if is_same {
+        if is_shared {
             let mut shared = self.shared.borrow_mut();
             shared.insert((parent, has_theme), contexts.clone());
         }
         contexts
     }
 
-    /// The context that a node has in a view, and whether another one in the same view can have another.
-    fn context_in(&self, parent: ViewId, node: ViewId, has_theme: bool) -> (Context, bool) {
-        let around = self.around(parent);
+    /// What views around a node are for it under conditions, and whether they can be something else for another node.
+    fn changes_in(
+        &self,
+        alike: &Alike,
+        node: ViewId,
+        has_theme: bool,
+    ) -> (Vec<(When, Place)>, bool) {
+        let (around, parent) = (&alike.around, alike.views[0]);
         let mut is_own = false;
         let mut kept: Vec<(&[usize], Place)> = vec![(&[], around.usual)];
         let mut changes = Vec::new();
-        for state in &around.states {
-            let on = &state.set.on;
+        for ((Set { on, from }, place), known) in around.states.iter().zip(&alike.whens) {
             let wins = |(some, _): &&(&[usize], Place)| some.iter().all(|i| on.contains(i));
-            if kept
-                .iter()
-                .rfind(wins)
-                .is_some_and(|(_, old)| *old == state.place)
-            {
+            if kept.iter().rfind(wins).is_some_and(|(_, old)| old == place) {
                 continue;
             }
-            let (when, about) = state.when.get_or_init(|| {
-                let from = state.set.from.iter();
+            let (when, about) = known.get_or_init(|| {
+                let from = from.iter();
                 let when = from.fold(When::always(), |when, i| when.and(&around.whens[*i]));
                 let when = self.web.possible(parent, &when);
                 let about = when.children();
@@ -411,20 +523,40 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             if seen.is_never() {
                 continue;
             }
-            changes.push((seen, state.place));
-            kept.push((on, state.place));
+            changes.push((seen, *place));
+            kept.push((on, *place));
         }
-        let context = Context {
-            place: around.usual,
-            classes: self.place_by_classes(parent).seen(),
-            parents: vec![[parent].into()],
-            changes,
-            is_boxed: false,
-        };
-        (context, is_own)
+        (changes, is_own)
     }
 
-    /// What a view is for those in it, which each of them asks.
+    /// The views that there can be of a node, those that are the same for all in them together.
+    fn alike(&self, node: ViewId) -> Rc<[Alike]> {
+        if let Some(known) = self.alike.borrow().get(&node) {
+            return known.clone();
+        }
+        let mut all: Vec<(Rc<Around>, Place, Vec<ViewId>)> = Vec::new();
+        let mut known: HashMap<(Rc<Around>, Place), usize> = HashMap::new();
+        for view in self.used(node).iter() {
+            let around = self.around(*view);
+            let classes = self.place_by_classes(*view).seen();
+            let place = known.entry((around.clone(), classes)).or_insert(all.len());
+            match all.get_mut(*place) {
+                Some((.., views)) => views.push(*view),
+                None => all.push((around, classes, vec![*view])),
+            }
+        }
+        let all = all.into_iter().map(|(around, classes, views)| Alike {
+            whens: around.states.iter().map(|_| OnceCell::new()).collect(),
+            around,
+            classes,
+            views: views.into(),
+        });
+        let all: Rc<[Alike]> = all.collect();
+        self.alike.borrow_mut().insert(node, all.clone());
+        all
+    }
+
+    /// What a view is for those in it.
     fn around(&self, parent: ViewId) -> Rc<Around> {
         if let Some(known) = self.arounds.borrow().get(&parent) {
             return known.clone();
@@ -476,22 +608,17 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
         }
         let whens: Vec<When> = same.iter().map(|(.., when)| when.clone()).collect();
-        let mut rows = sets(&whens, &|_, _| true);
+        let rows = self.web.sets(&whens, None);
+        let mut rows: Vec<&Set> = rows.iter().filter(|set| !set.on.is_empty()).collect();
         // Later ones win, so more conditions come after fewer.
         rows.sort_by_key(|set| set.on.len());
-        let usual = place(&|_| false);
-        let rows = rows.into_iter().filter(|set| !set.on.is_empty());
-        let states = rows.map(|set| {
+        let states = rows.into_iter().map(|set| {
             let is_on =
                 |block: &Block| (set.on.iter()).any(|i| std::ptr::eq(block, &blocks[same[*i].0]));
-            AroundState {
-                place: place(&is_on),
-                set,
-                when: OnceCell::new(),
-            }
+            (set.clone(), place(&is_on))
         });
         Around {
-            usual,
+            usual: place(&|_| false),
             states: states.collect(),
             whens,
         }
@@ -516,7 +643,21 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let inherited = rules.len();
         let mut blocking = C::NONE;
 
-        for Set { on, from } in self.combinations(view, &blocks) {
+        let mut open = self.combinations(view, &blocks, &of_context);
+        open.reverse();
+        while let Some((set, mut around)) = open.pop() {
+            // Not all sets are looked at for the last of many views around, and so other rules can apply there.
+            let before = rules
+                .iter()
+                .filter(|rule| rule.blocks.iter().all(|block| set.on.contains(block)));
+            let ends = before.filter_map(|rule| rule.around.as_ref());
+            let ends = ends.flat_map(|other| [other.start, other.end]);
+            let cut = ends.filter(|end| around.start < *end && *end < around.end);
+            if let Some(cut) = cut.min() {
+                open.push((set.clone(), cut..around.end));
+                around.end = cut;
+            }
+            let Set { on, from } = set;
             let mut own_contexts = on.iter().filter_map(|i| of_context.get(i));
             let own_context = own_contexts.next();
             if own_contexts.any(|other| Some(other) != own_context) {
@@ -549,6 +690,10 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                                 .contexts
                                 .as_ref()
                                 .is_none_or(|all| all.contains(&number))
+                            && rule
+                                .around
+                                .as_ref()
+                                .is_none_or(|some| some.contains(&around.start))
                     };
                     let now = self.layered(classes[element], place_now);
                     let target = self.layered(look.classes, place);
@@ -603,8 +748,10 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     for (numbers, values) in groups {
                         rules.push(Rule {
                             blocks: on.clone(),
+                            from: from.clone(),
                             when: when.clone(),
                             contexts: (!everywhere).then_some(numbers),
+                            around: own_context.map(|_| around.clone()),
                             element,
                             values,
                         });
@@ -616,25 +763,148 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
     }
 
     /// Sets of blocks that can apply together and depend on each other, and when that is, in the order in which their rules have to be written.
-    fn combinations(&self, view: ViewId, blocks: &[Block]) -> Vec<Set> {
+    fn combinations(
+        &self,
+        view: ViewId,
+        blocks: &[Block],
+        of_context: &HashMap<usize, usize>,
+    ) -> Vec<Combined> {
         let joint = joint(self.web.kind(view), self.web.form(view), blocks);
         let some: Vec<usize> = (0..blocks.len())
             .filter(|i| !blocks[*i].is_always())
             .collect();
         let whens: Vec<When> = some.iter().map(|i| blocks[*i].when()).collect();
-        let mut all = sets(&whens, &|on, i| {
-            on.iter().any(|j| joint[some[i]] & joint[some[*j]] != 0)
+        let joint: Vec<u128> = some.iter().map(|i| joint[*i]).collect();
+        let all = self.web.sets(&whens, Some(&joint));
+        let context = |i: usize| of_context.get(&some[i]).copied();
+        let times = self.times(&self.contexts[&self.web.node(view)], &all, &context);
+        let all = all.iter().zip(times).filter(|(_, times)| *times > 0);
+        let all = all.map(|(Set { on, from }, times)| {
+            let [on, from] = [on, from].map(|of| of.iter().map(|i| some[*i]).collect());
+            (Set { on, from }, 0..times)
         });
-        for i in all
-            .iter_mut()
-            .flat_map(|set| set.on.iter_mut().chain(&mut set.from))
-        {
-            *i = some[*i];
-        }
-        all.sort_by(|Set { on: a, .. }, Set { on: b, .. }| {
+        let mut all: Vec<Combined> = all.collect();
+        all.sort_by(|(Set { on: a, .. }, _), (Set { on: b, .. }, _)| {
             (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b))
         });
         all
+    }
+
+    /// For how many views around each set is looked at. In one context each of them has the same sets, but only so many are looked at in all, in the order in
+    /// which they are found: after each one those with one more condition, in the order of these, first in the first views. `context` is that of a condition
+    /// about a view around.
+    fn times(
+        &self,
+        contexts: &[Context],
+        all: &[Set],
+        context: &dyn Fn(usize) -> Option<usize>,
+    ) -> Vec<usize> {
+        let own = |set: &Set| set.on.iter().find_map(|i| context(*i));
+        let times = all
+            .iter()
+            .map(|set| own(set).map_or(1, |own| contexts[own].count));
+        let mut times: Vec<usize> = times.collect();
+        if times.iter().sum::<usize>() <= MOST_SETS {
+            return times;
+        }
+        let known = all.iter().enumerate().map(|(at, set)| (&set.from[..], at));
+        let known: HashMap<&[usize], usize> = known.collect();
+        // The sets that are found from each one, with the context of the condition that they have more.
+        let mut next: Vec<Vec<(usize, Option<usize>)>> = vec![Vec::new(); all.len()];
+        for (at, set) in all.iter().enumerate() {
+            if let Some((last, from)) = set.from.split_last() {
+                next[known[from]].push((at, context(*last)));
+            }
+        }
+        let changing = contexts.iter().enumerate();
+        let changing = changing.filter(|(_, context)| !context.changes.is_empty());
+        let around = changing.flat_map(|(at, context)| {
+            let each = context.each();
+            each.map(move |(context, view)| (context.turn, view, at))
+        });
+        let mut around: Vec<(usize, ViewId, usize)> = around.collect();
+        around.sort_unstable();
+        times.fill(0);
+        times[0] = 1;
+        let (mut found, mut done) = (vec![0], 0);
+        while done < found.len() {
+            let set = found[done];
+            let is_about = |(_, context): &(usize, Option<usize>)| context.is_some();
+            // For a set about one view, that is the only one.
+            let (before, rest) = match next[set].iter().position(is_about) {
+                Some(first) if own(&all[set]).is_none() => next[set].split_at(first),
+                _ => (&next[set][..], &[][..]),
+            };
+            let (of_views, after) = rest.split_at(
+                rest.iter()
+                    .position(|next| !is_about(next))
+                    .unwrap_or(rest.len()),
+            );
+            let in_views = around.iter().flat_map(|(_, _, context)| {
+                let of = of_views.iter();
+                of.filter(move |(_, own)| *own == Some(*context))
+            });
+            for (set, _) in before.iter().chain(in_views).chain(after) {
+                if found.len() == MOST_SETS {
+                    return times;
+                }
+                times[*set] += 1;
+                found.push(*set);
+            }
+            done += 1;
+        }
+        times
+    }
+
+    /// The rules that a view adds to those of the one it is made of, in the order in which they are written, and when each one applies. Those about a view
+    /// around are there for each of them.
+    pub fn own_rules(&self, view: ViewId) -> Vec<(Cow<'_, When>, &Rule)> {
+        let Written { rules, inherited } = &self.written[&view];
+        let own = &rules[*inherited..];
+        let is_one = |rule: &Rule| rule.around.as_ref().is_none_or(|around| *around == (0..1));
+        if own.iter().all(is_one) {
+            let own = own.iter();
+            return own.map(|rule| (Cow::Borrowed(&rule.when), rule)).collect();
+        }
+        let contexts = &self.contexts[&self.web.node(view)];
+        let (blocks, of_context, _) = self.blocks(view);
+        let first = of_context.keys().min().copied().unwrap_or_default();
+        // As if each view around had blocks of its own.
+        let order = |rule: &Rule, around: Option<(usize, ViewId)>| {
+            let place = |block: &usize| match around {
+                Some(around) if of_context.contains_key(block) => (1, Some(around), *block),
+                _ => (if *block < first { 0 } else { 2 }, None, *block),
+            };
+            let blocks: Vec<_> = rule.blocks.iter().map(place).collect();
+            (blocks.last().copied(), blocks.len(), blocks)
+        };
+        let mut all = Vec::new();
+        for rule in own {
+            let own = rule.blocks.iter().find_map(|block| of_context.get(block));
+            let (Some(own), Some(around)) = (own, &rule.around) else {
+                all.push((order(rule, None), (Cow::Borrowed(&rule.when), rule)));
+                continue;
+            };
+            let start = of_context.iter().filter(|(_, context)| *context == own);
+            let start = start.map(|(block, _)| *block).min().unwrap_or_default();
+            let each = contexts[*own].each().skip(around.start);
+            for (context, other) in each.take(around.len()) {
+                let from = rule.from.iter().map(|block| match of_context.get(block) {
+                    Some(_) => context.changes[*block - start].0.clone(),
+                    None => blocks[*block].when(),
+                });
+                let when = from.fold(When::always(), |all, when| all.and(&when));
+                let when = self.web.possible(view, &when);
+                let first = context.parents[0][0].marker();
+                let when = when.in_other(first, other.marker());
+                all.push((
+                    order(rule, Some((context.turn, other))),
+                    (Cow::Owned(when), rule),
+                ));
+            }
+        }
+        all.sort_by(|(a, _), (b, _)| a.cmp(b));
+        all.into_iter().map(|(_, rule)| rule).collect()
     }
 }
 
