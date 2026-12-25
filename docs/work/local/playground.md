@@ -1,6 +1,6 @@
 # Playground
 Status: working
-Updated: 2026-12-25 01:17 UTC
+Updated: 2026-12-25 01:47 UTC
 Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: small commits in `mosaic_check` and `mosaic_tools`, see *For others*
 
 ## Done
@@ -97,13 +97,15 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 
 ### The same answers as natively
 
-The module gives the same answers as the crate on this machine: **22,352 programs with 111,310 problems and 45,220 fixes, and not one other answer.** They are all files in `examples/` and `std/`, all cases in the tests of the checker, each also with CRLF, with tabs, and with characters that have other lengths in UTF-8 and UTF-16, and 20,000 programs with random mistakes. For each one, every fix is made by the script at the places it was given and compared with the text that the crate makes. The slowest check took 0.2 s. Nothing stopped, nothing hung.
+The module gives the same answers as the crate on this machine: **22,352 programs with 111,310 problems and 45,220 fixes, and not one other answer.** They are all files in `examples/` and `std/`, all cases in the tests of the checker, each also with CRLF, with tabs, and with characters that have other lengths in UTF-8 and UTF-16, and 20,000 programs with random mistakes. For each one, every fix is made by the script at the places it was given and compared with the text that the crate makes. The slowest check took 0.2 s. Nothing stopped, nothing hung. With the final module, 5,352 of them were compared again, with other mistakes and the same result.
 
 Random programs found three mistakes in the checker. Two are corrected here, each with a test:
 
 - `event e(x: A.Event)` in the component `A` made the checker run out of stack (`ecc9085`).
 - `[1, 2].map(2)` was accepted without a word, and the program couldn't be made (`8146680`).
 - `diagnose` and `check` say different things if a program gives a type of the library a member that hides one of its own, as in `extend Date { func Date() … }`: then `check` reports errors inside `std`. That isn't corrected, and the test only compares what is said about the program.
+
+**Programs that run got the same treatment:** 6,600 examples with random changes, in Node with `show.wasm`. 3,949 of them could be shown, and each got 25 random clicks, drags, keys, texts, sizes and turns of the wheel. A fifth was changed once more while it ran. The module never stopped, nothing hung, and it was the program that stopped where one did, with a reason. In one of them the reason was `render` outside of a test: the checker says nothing about code with `render` yet, wherever it is, because it doesn't lower tests.
 
 **A mistake of mine** was on the branch from `ad80979` to `f3c1f8e`: a new build script had lost the line that gives the module 4 MB of stack. Deep programs then stopped it, and **Chromium lost the whole page** when that happened outside of a thread. The tests in Chromium found it, and now one in Node does too.
 
