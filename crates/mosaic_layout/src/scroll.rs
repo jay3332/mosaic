@@ -80,10 +80,10 @@ pub fn stick(edge: Sticky, view: Rect, parent: Rect, visible: Rect, rtl: bool) -
 }
 
 /// How far a view with `sticky` moves from its box when the `Scroll` around it is at `position`: the distance scrolled right and down.
-/// (In a right-to-left tree, content continues to the left and `position.x` is 0 or negative, as in browsers.)
+/// (Where a `Scroll` runs from right to left, its content continues to the left and `position.x` is 0 or negative, as in browsers.)
 ///
 /// Only the nearest `Scroll` counts, as in CSS. If there is none, or it doesn't scroll along the axis of the edge, nothing moves.
-pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) -> Point {
+pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, window_rtl: bool) -> Point {
     let edge = tree.style(id).sticky;
     let along_y = match edge {
         Sticky::Off => return Point::default(),
@@ -101,7 +101,10 @@ pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) ->
             parent_style.lead_x(),
             parent_style.inset_x() - parent_style.lead_x(),
         );
-        if rtl { (end, start) } else { (start, end) }
+        match tree.is_rtl(parent, window_rtl) {
+            true => (end, start),
+            false => (start, end),
+        }
     };
     let mut limits = Rect {
         x: left,
@@ -117,6 +120,7 @@ pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) ->
             if style.axis != Axis::Both && (style.axis == Axis::Vertical) != along_y {
                 return Point::default();
             }
+            let rtl = tree.is_rtl(at, window_rtl);
             let (start, end) = (length(style.border.start), length(style.border.end));
             let left = if rtl { end } else { start };
             let visible = Rect {
@@ -145,7 +149,7 @@ pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) ->
                     height: content.height - length(style.pad.top) - length(style.pad.bottom),
                 };
             }
-            return stick(edge, view, limits, visible, rtl);
+            return stick(edge, view, limits, visible, tree.is_rtl(id, window_rtl));
         }
         let Some(next) = tree.parent(at) else {
             return Point::default();

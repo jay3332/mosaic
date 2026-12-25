@@ -414,7 +414,7 @@ impl<'a> CellWalk<'a> {
                     top + rect.height / f32::from(geometry.grid.y),
                 ],
                 meant: meant.size,
-                radii: self.corners(look),
+                radii: self.corners(look, node.is_rtl()),
                 blurs: look.backdrop_blur > 0.0,
                 leaf: geometry.nodes.is_bar(ix),
                 lines: lines.filter(CellsLines::is_seen),
@@ -429,7 +429,7 @@ impl<'a> CellWalk<'a> {
             }
         }
         if node.clips() {
-            let inside = geometry.inside(&node.layout, edges);
+            let inside = geometry.inside(node, edges);
             self.clip = self.clip.intersect(&inside);
         }
         if !self.clip.is_empty() {
@@ -438,9 +438,9 @@ impl<'a> CellWalk<'a> {
         self.children(ix, node, place, end);
     }
 
-    fn corners(&self, look: &Look) -> [f32; 4] {
+    fn corners(&self, look: &Look, rtl: bool) -> [f32; 4] {
         let [ts, te, be, bs] = look.radii;
-        if self.geometry.rtl {
+        if rtl {
             [te, ts, bs, be]
         } else {
             [ts, te, be, bs]
@@ -451,10 +451,10 @@ impl<'a> CellWalk<'a> {
         if meant.border == [0.0; 4] {
             return None;
         }
-        let rtl = self.geometry.rtl;
+        let rtl = node.is_rtl();
         Some(CellsLines {
             widths: on_screen(meant.border, rtl),
-            room: self.geometry.borders(&node.layout).map(|v| v > 0.0),
+            room: self.geometry.borders(node).map(|v| v > 0.0),
             colors: on_screen(node.look.border_colors, rtl),
             styles: on_screen(node.look.border_styles, rtl),
         })
@@ -472,14 +472,14 @@ impl<'a> CellWalk<'a> {
                 self.picture(
                     image.source,
                     image.fit,
-                    self.corners(&node.look),
+                    self.corners(&node.look, node.is_rtl()),
                     self.cells(area),
                 );
             }
             Content::Icon(icon) => {
                 let (at, area) = self.content_box(node, place);
-                let [_, right, _, left] = self.geometry.insets(&node.layout);
-                let width = (node.full_rect(self.geometry.rtl).width - left - right).max(0.0);
+                let [_, right, _, left] = self.geometry.insets(node);
+                let width = (node.full_rect().width - left - right).max(0.0);
                 let area = self.cells(area.intersect(&edges));
                 if area.is_empty() {
                     return;
@@ -519,8 +519,8 @@ impl<'a> CellWalk<'a> {
 
     /// Where the content of a node starts, and its box without padding and border.
     pub fn content_box(&self, node: &Node, place: Place) -> (Place, IRect) {
-        let [top, right, bottom, mut left] = self.geometry.insets(&node.layout);
-        let rect = node.full_rect(self.geometry.rtl);
+        let [top, right, bottom, mut left] = self.geometry.insets(node);
+        let rect = node.full_rect();
         let (width, height) = (
             (rect.width - left - right).max(0.0),
             (rect.height - top - bottom).max(0.0),
@@ -599,8 +599,8 @@ impl<'a> CellWalk<'a> {
 
     /// Makes sure that the lines of a paragraph are those for its node.
     pub fn settle(&self, block: &Block, node: &Node) {
-        let [_, right, _, left] = self.geometry.insets(&node.layout);
-        let width = node.full_rect(self.geometry.rtl).width;
+        let [_, right, _, left] = self.geometry.insets(node);
+        let width = node.full_rect().width;
         block.settle(&mut self.scene.fonts.borrow_mut(), width - left - right);
     }
 

@@ -388,6 +388,9 @@ props! {
     /// Whether an icon that points sideways is shown the other way round where the layout runs from right to left. It is unless
     /// this is false.
     Mirror = "mirror": Bool, Paint;
+    /// Which way everything in this view runs, whatever the language is: a [`TextDirection`]. Its own `pad_start`, `offset_x` and so on go by
+    /// it too, but not where the view itself stands.
+    Direction = "direction": Enum, Layout, inherited;
 }
 
 named_enum! {

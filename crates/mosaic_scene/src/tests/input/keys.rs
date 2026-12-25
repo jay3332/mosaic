@@ -165,6 +165,7 @@ fn sliders() {
     }
     // From right to left, the line goes on to the left, and up is still more.
     stage.scene.set_rtl(true);
+    stage.frame();
     for (key, event) in [
         (NamedKey::Up, "b increment"),
         (NamedKey::Left, "b increment"),

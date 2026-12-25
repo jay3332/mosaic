@@ -109,19 +109,19 @@ impl Scene {
             }
             let pose = geometry.pose(ix, When::Now);
             let (place, edges) = geometry.step(from, node.rect(), pose.offset);
-            let point = match geometry.turn(&node.look, &pose, edges) {
+            let point = match geometry.turn(&node.look, node.is_rtl(), &pose, edges) {
                 Some(turn) => match turn.invert() {
                     Some(back) => back.apply(point),
                     None => continue,
                 },
                 None => point,
             };
-            let hit = contains(&geometry.shape(&node.look, edges), point);
+            let hit = contains(&geometry.shape(&node.look, node.is_rtl(), edges), point);
             if hit {
                 found = Some(ix);
             }
             if node.clips() {
-                let r = to_px(geometry.inside(&node.layout, edges));
+                let r = to_px(geometry.inside(node, edges));
                 let within = r.left <= point.x
                     && point.x < r.right
                     && r.top <= point.y
@@ -164,7 +164,7 @@ impl Scene {
             return None;
         }
         let s = self.window.scale;
-        let [top, right, _, left] = self.geometry().insets(&node.layout);
+        let [top, right, _, left] = self.geometry().insets(node);
         let x = (point.x - place.x as f32 - place.rest_x) / s - left;
         let y = (point.y - place.y as f32 - place.rest_y) / s - top;
         let width = (node.rect().width - left - right).max(0.0);
@@ -209,16 +209,16 @@ impl Scene {
     /// The same as programs see it: from the top start corner.
     pub(super) fn position_in(&self, ix: u32, point: Point) -> Point {
         let at = self.point_in(ix, point);
-        match self.rtl {
+        match self.nodes[ix].is_rtl() {
             true => Point::new(self.size_of(ix).width - at.x, at.y),
             false => at,
         }
     }
 
-    /// A movement as programs see it: `x` goes toward the end.
-    pub(super) fn movement(&self, from: Point, to: Point) -> Point {
+    /// A movement as a view sees it: `x` goes toward the end.
+    pub(super) fn movement(&self, ix: u32, from: Point, to: Point) -> Point {
         let by = minus(to, from);
-        match self.rtl {
+        match self.nodes[ix].is_rtl() {
             true => Point::new(-by.x, by.y),
             false => by,
         }

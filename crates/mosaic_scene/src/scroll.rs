@@ -102,7 +102,7 @@ impl Scene {
             }
             self.nodes[ix].clear(Flags::SCROLL_CHECK);
             let (viewport, content) = self.scroll_sizes(ix);
-            let (axis, rtl) = (self.nodes[ix].layout.axis, self.rtl);
+            let (axis, rtl) = (self.nodes[ix].layout.axis, self.nodes[ix].is_rtl());
             let Some(scroll) = self.nodes[ix].scroll_mut() else {
                 continue;
             };
@@ -141,7 +141,6 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
-            rtl: self.rtl,
             host: None,
             ran: None,
         }
@@ -149,8 +148,7 @@ impl Scene {
 
     /// Scrolls to an offset, or as close to it as possible. True if that changed anything.
     pub(crate) fn set_offset(&mut self, ix: u32, to: Point) -> bool {
-        let rtl = self.rtl;
-        let axis = self.nodes[ix].layout.axis;
+        let (axis, rtl) = (self.nodes[ix].layout.axis, self.nodes[ix].is_rtl());
         let Some(scroll) = self.nodes[ix].scroll_mut() else {
             return false;
         };

@@ -51,7 +51,7 @@ impl Scene {
         Some(self.nodes.id(self.hit(point)?))
     }
 
-    /// Whether the window goes from right to left.
+    /// Whether the window runs from right to left.
     pub fn is_rtl(&self) -> bool {
         self.rtl
     }

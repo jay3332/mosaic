@@ -24,8 +24,8 @@ pub(crate) fn paint(
     edges: IRect,
 ) {
     let (start, inside) = walk.content_box(node, place);
-    let [top, right, bottom, left] = walk.geometry.insets(&node.layout);
-    let rect = node.full_rect(walk.geometry.rtl);
+    let [top, right, bottom, left] = walk.geometry.insets(node);
+    let rect = node.full_rect();
     let (width, height) = (
         (rect.width - left - right).max(0.0),
         (rect.height - top - bottom).max(0.0),
@@ -37,7 +37,7 @@ pub(crate) fn paint(
     let whole = |v: f32, cell: u8| ((v / f32::from(cell) - 0.01).ceil() as i32) * i32::from(cell);
     let at = start.moved(-whole(offset.x, grid.x), -whole(offset.y, grid.y));
     let before = walk.clip;
-    let border = walk.geometry.inside(&node.layout, edges);
+    let border = walk.geometry.inside(node, edges);
     walk.clip = before.intersect(&inside).intersect(&border);
 
     let own = &node.inherited;

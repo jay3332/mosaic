@@ -106,6 +106,8 @@ impl Flags {
     pub const LIST_CHANGED: Self = Self(1 << 24);
     /// In `Scene::layers` and the other lists of special nodes.
     pub const LISTED: Self = Self(1 << 25);
+    /// Lines start at its right side: the same as `rtl` of [`Node::inherited`].
+    pub const RTL: Self = Self(1 << 26);
     /// Not new anymore, so its `autofocus` does nothing.
     pub const MET: Self = Self(1 << 27);
     /// Something about it moves, or did a moment ago: in the list of `motion`.
@@ -526,13 +528,19 @@ impl Node {
         };
     }
 
+    /// Whether start is at its right side, in it and for everything that it says about itself. Where it stands goes by
+    /// what is around it.
+    pub fn is_rtl(&self) -> bool {
+        self.has(Flags::RTL)
+    }
+
     /// The box that its content is made for: that of layout, but with all the [`room`](Self::room) it needs.
-    pub fn full_rect(&self, rtl: bool) -> Rect {
+    pub fn full_rect(&self) -> Rect {
         let mut rect = self.rect();
         if self.room() != 1.0 {
             let size = self.cache.full_size();
             // Lines start at the right then, and that is the side that stays.
-            if rtl {
+            if self.is_rtl() {
                 rect.x += rect.width - size.width;
             }
             (rect.width, rect.height) = (size.width, size.height);

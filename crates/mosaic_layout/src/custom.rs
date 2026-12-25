@@ -35,6 +35,7 @@ pub struct Children<'a, T: Tree> {
     ids: Cow<'a, [T::Id]>,
     /// Width of the parent and distance of its content box from its start edge, for mirroring.
     outer: f32,
+    rtl: bool,
     lead_x: f32,
     lead_y: f32,
     /// Where they begin in [`Layout::asked`].
@@ -60,6 +61,7 @@ impl<T: Tree> Children<'_, T> {
             tree,
             ids: Cow::Borrowed(&self.ids),
             outer: self.outer,
+            rtl: self.rtl,
             lead_x: self.lead_x,
             lead_y: self.lead_y,
             asked: self.asked,
@@ -150,7 +152,7 @@ impl<T: Tree> Children<'_, T> {
         }
         let x = self.lead_x + finite(x);
         let rect = Rect {
-            x: if self.layout.rtl {
+            x: if self.rtl {
                 self.outer - x - size.width
             } else {
                 x
@@ -162,7 +164,7 @@ impl<T: Tree> Children<'_, T> {
         child.cache.clear(Flags::HIDDEN);
         let given = child.wants.gives_height() || height.is_some();
         self.layout
-            .give_box(child.id, child.cache, rect, inner, given);
+            .give_box(self.tree, child.id, child.cache, rect, inner, given);
         size
     }
 }
@@ -225,11 +227,13 @@ impl<I: Copy + Eq> Layout<I> {
         self.trying += 1;
         if tree.cache(id).around.get() < DEEPEST {
             let asked = self.run_of(tree, id, ids.len());
+            let rtl = tree.is_rtl(id, self.rtl);
             let mut children = Children {
                 layout: self,
                 tree,
                 ids: ids.clone(),
                 outer: width + style.inset_x(),
+                rtl,
                 lead_x: style.lead_x(),
                 lead_y: style.lead_y(),
                 asked,
@@ -241,7 +245,7 @@ impl<I: Copy + Eq> Layout<I> {
         for &child in ids.iter() {
             let cache = tree.cache(child);
             if cache.is_hidden() {
-                self.give_box(child, cache, Rect::default(), 0.0, false);
+                self.give_box(tree, child, cache, Rect::default(), 0.0, false);
                 continue;
             }
             // The program may have asked for its size at another width since it placed it.

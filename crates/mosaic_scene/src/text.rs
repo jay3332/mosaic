@@ -307,7 +307,7 @@ impl Scene {
                 wrap: text.wrap,
                 direction: text.direction,
             };
-            let style = paragraph_style(&node.inherited, own, self.rtl);
+            let style = paragraph_style(&node.inherited, own, node.is_rtl());
             let span = |child: &u32| {
                 let child = &self.nodes[*child];
                 match &child.content {

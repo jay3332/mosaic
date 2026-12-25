@@ -314,11 +314,12 @@ fn way(scene: &Scene) -> Option<(u32, Point)> {
         let local = to_local(scene, at, pointer)?;
         let [top, _, _, left] = scene
             .geometry()
-            .borders(&scene.nodes[at].layout)
+            .borders(&scene.nodes[at])
             .map(|v| v / scene.window.scale);
+        let rtl = scene.nodes[at].is_rtl();
         let (now, view) = (scroll.offset, scroll.viewport);
-        let least = scroll.clamped(Point::new(f32::MIN, f32::MIN), scene.rtl);
-        let most = scroll.clamped(Point::new(f32::MAX, f32::MAX), scene.rtl);
+        let least = scroll.clamped(Point::new(f32::MIN, f32::MIN), rtl);
+        let most = scroll.clamped(Point::new(f32::MAX, f32::MAX), rtl);
         let by = Point {
             x: open(
                 beyond(local.x, left, left + view.width),
