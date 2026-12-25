@@ -1,7 +1,30 @@
 # A fifth machine
-Status: ready
-Updated: 2026-12-25 05:10 UTC
+Status: working
+Updated: 2026-12-25 18:39 UTC
 Paths: docs/work/local/machine-5.md
+
+## Handed over
+
+This machine is off. Everything that it had is on GitHub: each branch below was compared with `git ls-remote origin` at the time above. What stands under *What runs here* is from the morning of 25 December and kept as it was.
+
+| Branch | Last commit | State | Goes to |
+| --- | --- | --- | --- |
+| `seeing-2` | `7543259b5` | **working**. Being finished | The seventh, first of all |
+| `editor-preview` | `e29366465` | **working**. Being finished | The seventh |
+| `editor-preview-2` | `e881288ac` | **working**. Being finished | The seventh |
+| `playground-2` | `c773a1d56` | **working**. Being finished | The seventh |
+| `live-2` | `5237264fe` | **handed over**. Not begun here: as the eighth machine left it, with the order for joining it | The seventh |
+| `look-syntax-2` | `da2cdaa44` | **working**. Being finished | The Mac |
+| `desktops-2` | `00ac88caa` | **working**. Being finished | The Mac |
+| `fonts` | `7238b8a83` | **ready**. The foundation, finished in itself | The Mac |
+| `fonts-2` | `5b041872d` | **handed over**. What was begun for pages and native programs | The Mac |
+| `race-editor-2` | `8343c559f` | **handed over**. Not begun here. Its report says what is in it, in `race-editor-2-unfinished`, `race-editor` and `race-watch`, and what collides | The cloud |
+| `foreign` | `e6bcaa1e1` | **handed over**. Not begun here. All of step 4 of `cores.md` from another machine, not tested | Not said on the board; most of it is in the cloud's crates |
+| `look-ir` | – | Never begun: the second look at `mono` and `opt` of `mosaic_ir` | Nobody yet |
+
+**Joined, with nothing left on them**: `playground`, `seeing`, `look-syntax`, `look-package`, `bind`, `bind-2`, `desktops`, `small-machine`. These branches can be deleted.
+
+**The order that saves work**: `seeing-2` before `live-2` and `race-editor`, `editor-preview` before `editor-preview-2`, `fonts` before `fonts-2`. The reports say why.
 
 ## Done
 
