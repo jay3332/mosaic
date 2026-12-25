@@ -113,7 +113,7 @@ impl Walk<'_, '_> {
         let dark = m.dark();
         wishes.push(vec![!dark]);
         if let Some(Value::Str(tag)) = seen(m, LANGUAGE).map(|tag| m.settle(&tag)) {
-            let own = Text::constant(&m.own_tag());
+            let own = Text::constant(&m.usual_tag());
             wishes.push(vec![m.texts.equal(&mut m.g.cx, &tag, &own)]);
         }
         let names: Vec<String> = {
@@ -225,7 +225,7 @@ impl Walk<'_, '_> {
         given.size = size.each_ref().map(Rational::to_f64);
         let dark = m.dark();
         given.dark = model.holds(&dark);
-        given.language = m.own_tag();
+        given.language = m.usual_tag();
         if let Some(tag) = seen(m, LANGUAGE) {
             let fixed = m.fixed(model, &tag, TypeTable::STR);
             pins.push(m.pin(&tag, &fixed));

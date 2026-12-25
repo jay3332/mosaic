@@ -13,14 +13,14 @@ On [the fourth machine](machine-4.md). Step 3 of [`languages.md`](../../design/l
 - **Translations are part of the program**: each text becomes a `match` over the language, with its holes before it. So the interpreter, scripts, native programs and the prover all speak all languages from the first day. Titles of the app and its windows are there for each language, for the system and for stores.
 - **Forms go by what is shown**: `${views.compact()}` needs `many` in French, for "1,2 million", and "1.0 stars" isn't "1.0 star".
 - **`mosaic languages`** lists the languages and what is missing in each, with everything that a translator needs, also as JSON; `--add de` and `--tidy`.
-- **Proofs in all languages**: a statement is proved for each language of the program with any region, and an example says "the language is `de`".
+- **Proofs in all languages**: a statement is proved for each language of the program with any region, and an example says "the language is `de`". Many languages are looked at four at a time: a page with 12 texts and two `spec`s takes 0.14 s in one language, 0.18 s in 11 and 0.42 s in 31 (Linux container with 4 cores, release build, nothing else running: `cargo test --release -p mosaic_prove --features check --test languages -- --ignored --nocapture`). All at once, the prover gave up from eleven on.
 - The skill has a guide for translating, and the designs of the tools and of proving have what belongs there.
 
 ## How it was tested
 
-- `mosaic_locale`: 68 tests. The plural forms of all 111 languages are compared with ICU for whole numbers, numbers with digits and short ones.
+- `mosaic_locale`: 68 tests, and all 118 languages compared with ICU 78.3 in Node, among other things the form for whole numbers and for "1.0".
 - `mosaic_check`: `tests/cases/languages.txt` for the messages, `tests/words.rs` for what the program says in each language. `mosaic_interp`, `mosaic_js` and `mosaic_c` run one program with forms, genders, marks and exact numbers in several languages, and compare what is shown.
-- `mosaic_prove`: `tests/languages.rs`, seven programs, among them a button that is too narrow only in German, and a statement that `given locale.language == "en"` makes right.
+- `mosaic_prove`: `tests/languages.rs`, eight programs, among them a button that is too narrow only in German, and a statement that `given locale.language == "en"` makes right.
 - `mosaic_tools` and `mosaic_cli`: the lists, the changes in files, and that everything else in a file stays as somebody wrote it.
 - Every test that fails with `words` (examples, golden files, lowered programs, themes, the editor server, HTTP of `mosaic mcp`) was run on the shared branch at `a517ea97` on the same machine, and fails there in the same way. None of them is about languages.
 
