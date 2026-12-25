@@ -60,16 +60,21 @@ impl Watcher {
     }
 
     /// For everything that a program is made of: its sources, and what `asset` names. [`Self::follow`] keeps it right.
-    pub fn for_program(workspace: &Workspace, seen: &[Seen]) -> Self {
+    pub fn for_workspace(workspace: &Workspace) -> Self {
         let mut watcher = Self::for_sources(Vec::new());
-        watcher.follow(workspace, seen);
+        watcher.follow(workspace);
         watcher
     }
 
-    /// Looks at what the program is made of now. `seen` is what the last check has looked at besides the modules, as in
-    /// [`Workspace::seen`].
-    pub fn follow(&mut self, workspace: &Workspace, seen: &[Seen]) {
-        let (listed, files): (Vec<_>, Vec<_>) = seen.iter().cloned().partition(Seen::is_folder);
+    /// Looks at what the program is made of now. This checks it, if nobody has yet.
+    pub fn follow(&mut self, workspace: &Workspace) {
+        self.follow_seen(workspace, workspace.seen());
+    }
+
+    /// The same where somebody has checked the program already, and knows which files besides its modules matter.
+    pub fn follow_seen(&mut self, workspace: &Workspace, seen: &[Seen]) {
+        let seen = seen.iter().cloned();
+        let (listed, files): (Vec<_>, Vec<_>) = seen.partition(Seen::is_folder);
         let files = files.iter().map(|seen| seen.place().to_owned());
         self.look_at(
             workspace.watched().into_iter().chain(files).collect(),
@@ -87,10 +92,6 @@ impl Watcher {
     }
 
     /// Looks at other files from now on. What has changed in those that were there before is still noticed.
-    pub fn set_places(&mut self, places: Vec<PathBuf>) {
-        self.look_at(places, Vec::new());
-    }
-
     fn look_at(&mut self, places: Vec<PathBuf>, listed: Vec<Seen>) {
         if (&places, &listed) == (&self.places, &self.listed) {
             return;
@@ -337,7 +338,7 @@ mod tests {
         let folder = TestFolder::new(&[("a/x.mos", "one"), ("b/y.mos", "one")]);
         let mut watcher = Watcher::for_sources(vec![folder.join("a")]);
         folder.write("a/x.mos", "two");
-        watcher.set_places(vec![folder.join("a"), folder.join("b")]);
+        watcher.look_at(vec![folder.join("a"), folder.join("b")], Vec::new());
         assert_eq!(names(&folder, &watcher.changes()), ["a/x.mos"]);
         folder.write("b/y.mos", "two");
         assert_eq!(names(&folder, &watcher.changes()), ["b/y.mos"]);

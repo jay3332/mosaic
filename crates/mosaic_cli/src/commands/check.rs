@@ -19,7 +19,7 @@ pub fn check(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let mut workspace = Workspace::open(&path)?;
     let mut watcher = call
         .has("watch")
-        .then(|| Watcher::for_program(&workspace, workspace.seen()));
+        .then(|| Watcher::for_workspace(&workspace));
     loop {
         let exit = output.answer(&workspace.report(view(&workspace, &path, limit)))?;
         let Some(watcher) = &mut watcher else {
@@ -55,7 +55,7 @@ fn wait(
     }
     match workspace.refresh() {
         Ok(has_changed) => {
-            watcher.follow(workspace, workspace.seen());
+            watcher.follow(workspace);
             Ok(has_changed)
         }
         // The package is gone. It may come back, as it does when somebody goes to another commit.
