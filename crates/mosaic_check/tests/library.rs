@@ -28,6 +28,16 @@ fn nothing_is_said_about_the_library() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Of the library, only the code that a program uses is checked for what `mosaic check` says. What waits there isn't unused.
+#[test]
+fn nothing_is_said_about_the_library_that_a_program_does_not_use() {
+    let code = "component Main { Text(\"Hello\") }\n";
+    let project = Project::single("main.mos", code);
+    let said = mosaic_check::diagnose(&project).diagnostics;
+    let messages: Vec<_> = said.iter().map(|d| &d.message).collect();
+    assert_eq!(messages, [] as [&String; 0]);
+}
+
 /// Puts types in the place of type parameters.
 fn subst(program: &mut Program, ty: TyId, args: &[TyId]) -> TyId {
     let old = program.types.get(ty).clone();
