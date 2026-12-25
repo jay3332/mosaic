@@ -82,6 +82,7 @@ fn judge() -> Judge {
     Judge {
         near: false,
         flushes: true,
+        signs: false,
         ..Judge::new("HLSL with Direct3D", true)
     }
 }

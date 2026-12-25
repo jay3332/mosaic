@@ -72,7 +72,7 @@ The text is for shader model 5.0 and later. These compilers take it, and all of 
 | --- | --- |
 | Direct3D 11 and 12, with what every Windows has | `D3DCompile` in `d3dcompiler_47.dll` with `D3DCOMPILE_IEEE_STRICTNESS`, `cs_5_0` |
 | Direct3D 12 | `dxc -Gis -denorm preserve -T cs_6_2`. HLSL 2021, which it takes if nothing else is said, 2016, 2018 and 202x give the same results. Shader model 6.0 does if numbers near zero don't matter |
-| Vulkan | The same with `-spirv -fspv-target-env=vulkan1.2`. Registers have to become different bindings: a kernel has `b0`, `u0`, `u1` and `t0`, so `-fvk-u-shift 1 0 -fvk-t-shift 3 0` puts them at 0 to 3 |
+| Vulkan | `dxc -Gis -T cs_6_0 -spirv -fspv-target-env=vulkan1.2`. Registers have to become different bindings: a kernel has `b0`, `u0`, `u1` and `t0`, so `-fvk-u-shift 1 0 -fvk-t-shift 3 0` puts them at 0 to 3 |
 
 **`/Gis` makes all arithmetic `precise`.** Without it a compiler may compute `a * b + c` with one rounding, change the order of a sum, and assume that no
 number is NaN. Nothing in the text says `precise`, because the arithmetic of whoever calls these functions would need it as well. What it changes: DXIL loses
@@ -83,8 +83,8 @@ the flag `fast`, SPIR-V gets `NoContraction` and `SignedZeroInfNanPreserve`, and
 it is right.
 
 **Numbers below 1.2e-38** count as 0 in Direct3D, before and after each operation and in comparisons: `1e-45 > 0.0` is false. From shader model 6.2 on,
-`-denorm preserve` asks a card to keep them. For Vulkan, a card may do what it likes if nobody asks. That of NVIDIA takes them for 0 then, and with the option
-keeps them everywhere but in `sqrt`.
+`-denorm preserve` asks a card to keep them. With Vulkan, a card of NVIDIA takes them for 0, and Mesa's software keeps them. The option isn't for them: a
+driver has to offer `shaderDenormPreserveFloat32`, and NVIDIA's 580.159.04 and Mesa 23.2 don't.
 
 What Direct3D promises for the rest, by its [specification](https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm), in units in the
 last place where nothing else is said:

@@ -605,8 +605,10 @@ pub struct Judge {
     pub near: bool,
     /// Whether quotients, roots and numbers near zero have to be exact, too, which few graphics cards promise.
     pub exact: bool,
-    /// Whether numbers near zero may count as zero in all arithmetic and in comparisons, and zeros may lose their sign.
+    /// Whether numbers near zero may count as zero, in arithmetic and in comparisons.
     pub flushes: bool,
+    /// Whether zeros keep their sign.
+    pub signs: bool,
     pub problems: Vec<String>,
     pub runs: usize,
     pub stops: usize,
@@ -623,6 +625,7 @@ impl Judge {
             near: strict,
             exact: false,
             flushes: false,
+            signs: true,
             problems: Vec::new(),
             runs: 0,
             stops: 0,
@@ -809,7 +812,7 @@ impl Judge {
                         && a.is_sign_negative() != b.is_sign_negative()
                         && alike == Alike::Exactly
                         && self.strict
-                        && !self.flushes
+                        && self.signs
                     {
                         f64::INFINITY
                     } else {
