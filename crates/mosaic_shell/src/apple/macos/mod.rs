@@ -38,7 +38,7 @@ use crate::app::App;
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
@@ -492,6 +492,17 @@ impl State {
     }
 }
 
+/// The name of the program for people.
+pub(super) fn name() -> String {
+    state().map(|s| s.options.name.clone()).unwrap_or_default()
+}
+
+pub(crate) fn watch_session(_: &mut dyn Backend) {
+    if let Some(state) = state() {
+        state.watch_session();
+    }
+}
+
 /// What the program asks for.
 pub(crate) struct Native(Rc<State>);
 
@@ -663,18 +674,6 @@ impl Backend for Native {
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog) {
         let owner = window.and_then(|w| self.0.window(w));
         dialog::open(self.0.mtm, owner.as_ref().map(|w| w.ns()), request, &dialog);
-    }
-
-    fn show_notification(&mut self, request: RequestId, notification: Notification) {
-        notes::show(&self.0.options.name, request, &notification);
-    }
-
-    fn withdraw_notification(&mut self, request: RequestId) {
-        notes::withdraw(request);
-    }
-
-    fn watch_session(&mut self) {
-        self.0.watch_session();
     }
 
     fn appearance(&self) -> Appearance {

@@ -21,7 +21,7 @@ use super::{Canvas, Common, Desktop, Place, Settings};
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Point, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::shell::{Backend, Error, RawWindow, Waker};
 use connection::Connection;
@@ -506,10 +506,6 @@ fn create_cursor(c: &Connection, cursor: Cursor, scale: f32) -> XID {
 }
 
 impl Desktop for X11 {
-    fn common(&mut self) -> &mut Common {
-        &mut self.common
-    }
-
     fn theme_changed(&mut self) {
         for w in &self.windows {
             w.set_theme(&self.c, self.common.appearance.dark);
@@ -895,16 +891,8 @@ impl Backend for X11 {
         self.common.portal.open_dialog(&parent, request, dialog);
     }
 
-    fn show_notification(&mut self, request: RequestId, notification: Notification) {
-        self.common.show_notification(request, notification);
-    }
-
-    fn withdraw_notification(&mut self, request: RequestId) {
-        self.common.withdraw_notification(request);
-    }
-
-    fn watch_session(&mut self) {
-        self.common.watch_session();
+    fn common(&mut self) -> &mut Common {
+        &mut self.common
     }
 
     fn appearance(&self) -> Appearance {

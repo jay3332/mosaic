@@ -28,7 +28,7 @@ use crate::app::App;
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, Edge, Notification, Options, Presentation, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
 };
 use crate::shell::{Backend, Error, RawWindow, Waker};
 use ffi::{Arg, Connection, Incoming, Interface, Proxy};
@@ -491,10 +491,6 @@ fn ignore_broken_pipes() {
 }
 
 impl Desktop for Wayland {
-    fn common(&mut self) -> &mut Common {
-        &mut self.common
-    }
-
     fn theme_changed(&mut self) {
         for frame in self.windows.iter_mut().filter_map(|w| w.frame.as_mut()) {
             frame.changed();
@@ -872,16 +868,8 @@ impl Backend for Wayland {
         self.common.portal.open_dialog(&parent, request, dialog);
     }
 
-    fn show_notification(&mut self, request: RequestId, notification: Notification) {
-        self.common.show_notification(request, notification);
-    }
-
-    fn withdraw_notification(&mut self, request: RequestId) {
-        self.common.withdraw_notification(request);
-    }
-
-    fn watch_session(&mut self) {
-        self.common.watch_session();
+    fn common(&mut self) -> &mut Common {
+        &mut self.common
     }
 
     fn appearance(&self) -> Appearance {

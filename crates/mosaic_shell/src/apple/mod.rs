@@ -18,8 +18,9 @@ mod surface;
 
 use objc2_foundation::{NSLocale, NSRange};
 
+pub(crate) use notes::{show_notification, withdraw_notification};
 pub(crate) use run_loop::Wake;
-pub(crate) use system::{Native, run};
+pub(crate) use system::{Native, run, watch_session};
 
 /// Not found, for positions and ranges.
 const NOWHERE: usize = isize::MAX as usize;

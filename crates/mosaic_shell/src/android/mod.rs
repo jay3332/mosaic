@@ -200,6 +200,24 @@ impl State {
     }
 }
 
+/// The system tells nothing about it but what is `Suspended` here.
+pub(crate) fn watch_session(_: &mut dyn Backend) {}
+
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: Notification) {
+    let shown = state().is_some_and(|s| s.activity.show_notification(request.0 as i32, &new));
+    if !shown {
+        let notice = Notice::Notification(request, NotificationEvent::Refused);
+        reactor::queue(Item::Notice(notice));
+    }
+}
+
+pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
+    if let Some(state) = state() {
+        state.activity.withdraw_notification(request.0 as i32);
+    }
+}
+
 /// What the program asks for. What isn't here doesn't exist on this system: sizes, positions, and the like are up to the user.
 pub(crate) struct Native(Rc<State>);
 
@@ -349,21 +367,6 @@ impl Backend for Native {
         if !shown {
             reactor::queue(Item::Notice(Notice::Dialog(request, Vec::new())));
         }
-    }
-
-    fn show_notification(&mut self, request: RequestId, notification: Notification) {
-        let shown = self
-            .0
-            .activity
-            .show_notification(request.0 as i32, &notification);
-        if !shown {
-            let notice = Notice::Notification(request, NotificationEvent::Refused);
-            reactor::queue(Item::Notice(notice));
-        }
-    }
-
-    fn withdraw_notification(&mut self, request: RequestId) {
-        self.0.activity.withdraw_notification(request.0 as i32);
     }
 
     fn appearance(&self) -> Appearance {

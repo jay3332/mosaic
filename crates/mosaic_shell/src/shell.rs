@@ -99,11 +99,10 @@ pub(crate) trait Backend {
     fn write_primary(&mut self, _text: &str) {}
     fn open_url(&mut self, url: &str) -> bool;
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog);
-    /// Shows it, or shows it instead of the one that has the number already.
-    fn show_notification(&mut self, request: RequestId, notification: Notification);
-    fn withdraw_notification(&mut self, request: RequestId);
-    /// Phones have nothing like it.
-    fn watch_session(&mut self) {}
+    /// For what isn't a method here: `platform` has functions for notifications and the session, so that programs that never call them don't have
+    /// their code.
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    fn common(&mut self) -> &mut platform::Common;
     fn appearance(&self) -> Appearance;
     #[cfg(feature = "accessibility")]
     fn accessibility_active(&self, window: WindowId) -> bool;
@@ -309,18 +308,18 @@ impl Shell {
     /// The first one makes the system ask the user for the permission, where it wants one (macOS, iOS, Android from 13 on). It waits for the answer.
     pub fn show_notification(&mut self, notification: Notification) -> RequestId {
         let request = self.request();
-        self.backend.show_notification(request, notification);
+        self.replace_notification(request, notification);
         request
     }
 
     /// Shows another message in the place of this one. If that is gone already, it comes back with the new content and the same number.
     pub fn replace_notification(&mut self, request: RequestId, notification: Notification) {
-        self.backend.show_notification(request, notification);
+        platform::show_notification(&mut *self.backend, request, notification);
     }
 
     /// Takes a notification away. Nothing more comes for its number.
     pub fn withdraw_notification(&mut self, request: RequestId) {
-        self.backend.withdraw_notification(request);
+        platform::withdraw_notification(&mut *self.backend, request);
     }
 
     /// From now on, tells the program with [`Notice::Sleep`](crate::Notice::Sleep) and [`Notice::Wake`](crate::Notice::Wake) before the computer sleeps
@@ -329,7 +328,7 @@ impl Shell {
     ///
     /// It does nothing on phones, which say [`Notice::Suspended`](crate::Notice::Suspended).
     pub fn watch_session(&mut self) {
-        self.backend.watch_session();
+        platform::watch_session(&mut *self.backend);
     }
 
     /// What the user prefers. [`Notice::Appearance`](crate::Notice::Appearance) tells when it changes.

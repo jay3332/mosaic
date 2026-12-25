@@ -169,6 +169,34 @@ pub(crate) struct Common {
     access: access::Access,
 }
 
+pub(crate) fn watch_session(backend: &mut dyn Backend) {
+    let common = backend.common();
+    if common.session.is_none() {
+        let session = Session::new(&common.options, common.wake.clone());
+        common.session = Some(Box::new(session));
+    }
+}
+
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(
+    backend: &mut dyn Backend,
+    request: RequestId,
+    notification: Notification,
+) {
+    let common = backend.common();
+    let options = &common.options;
+    let notes = common
+        .notes
+        .get_or_insert_with(|| Box::new(Notes::new(options)));
+    notes.show(request, notification, &mut common.queue);
+}
+
+pub(crate) fn withdraw_notification(backend: &mut dyn Backend, request: RequestId) {
+    if let Some(notes) = &mut backend.common().notes {
+        notes.withdraw(request);
+    }
+}
+
 impl Common {
     /// `settings` is where to put what the user has set.
     fn new(options: Options, settings: Settings) -> Result<Self, Error> {
@@ -243,27 +271,6 @@ impl Common {
             .chain(self.notes.as_deref().map(|n| n as &dyn Service))
     }
 
-    fn watch_session(&mut self) {
-        if self.session.is_none() {
-            let session = Session::new(&self.options, self.wake.clone());
-            self.session = Some(Box::new(session));
-        }
-    }
-
-    fn show_notification(&mut self, request: RequestId, notification: Notification) {
-        let options = &self.options;
-        let notes = self
-            .notes
-            .get_or_insert_with(|| Box::new(Notes::new(options)));
-        notes.show(request, notification, &mut self.queue);
-    }
-
-    fn withdraw_notification(&mut self, request: RequestId) {
-        if let Some(notes) = &mut self.notes {
-            notes.withdraw(request);
-        }
-    }
-
     /// Gets files that were dropped as keys.
     fn retrieve(&mut self, dropped: &mut Vec<portal::Keyed>) {
         for files in dropped.drain(..) {
@@ -327,8 +334,6 @@ impl Canvas {
 
 /// What the loop needs from X11 or Wayland besides what programs ask for.
 pub(crate) trait Desktop: Backend {
-    fn common(&mut self) -> &mut Common;
-
     /// The connection to the display server.
     fn descriptor(&self) -> i32;
 

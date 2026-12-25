@@ -3,6 +3,7 @@
 //! A thread does everything with them, from the first one on: the system takes long for some of it. What the user does with them arrives on threads of the
 //! system.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fmt::Write as _;
 use std::ptr::null_mut;
@@ -22,7 +23,7 @@ use super::com::{
     IToastNotificationManagerStatics, IToastNotificationManagerStatics2, IToastNotifier,
     IXmlDocumentIO, Runtime, is_same,
 };
-use super::{Delivery, Wake, wide};
+use super::{Delivery, Wake, state, wide};
 use crate::event::{Notice, NotificationEvent, RequestId};
 use crate::options::{Notification, Options};
 
@@ -77,8 +78,34 @@ impl Shared {
     }
 }
 
+thread_local! {
+    static NOTES: RefCell<Option<Notes>> = const { RefCell::new(None) };
+}
+
+pub(super) fn show(request: RequestId, notification: Notification) {
+    let Some(state) = state() else { return };
+    NOTES.with_borrow_mut(|notes| {
+        notes
+            .get_or_insert_with(|| Notes::new(&state.options, state.wake.clone()))
+            .show(request, notification);
+    });
+}
+
+pub(super) fn withdraw(request: RequestId) {
+    NOTES.with_borrow_mut(|notes| {
+        if let Some(notes) = notes {
+            notes.withdraw(request);
+        }
+    });
+}
+
+/// The program has ended.
+pub(super) fn finish() {
+    drop(NOTES.take());
+}
+
 /// The thread, as the program sees it.
-pub(super) struct Notes {
+struct Notes {
     orders: Option<Sender<Order>>,
     /// Closed when the thread ends.
     ended: Receiver<()>,
@@ -87,7 +114,7 @@ pub(super) struct Notes {
 }
 
 impl Notes {
-    pub(super) fn new(options: &Options, wake: Arc<Wake>) -> Self {
+    fn new(options: &Options, wake: Arc<Wake>) -> Self {
         let shared = Arc::new(Shared {
             wake,
             open: Mutex::default(),
@@ -113,7 +140,7 @@ impl Notes {
         }
     }
 
-    pub(super) fn show(&mut self, request: RequestId, notification: Notification) {
+    fn show(&mut self, request: RequestId, notification: Notification) {
         self.contents += 1;
         let mut open = self.shared.open();
         open.retain(|o| o.0 != request);
@@ -122,7 +149,7 @@ impl Notes {
         self.order(Order::Show(request, self.contents, notification));
     }
 
-    pub(super) fn withdraw(&self, request: RequestId) {
+    fn withdraw(&self, request: RequestId) {
         let mut open = self.shared.open();
         let count = open.len();
         open.retain(|o| o.0 != request);

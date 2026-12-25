@@ -215,9 +215,10 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
         keyboard: RefCell::new(keyboard::Keyboard::default()),
     });
     STATE.set(Some(state.clone()));
-    reactor::start(app, Shell::new(Box::new(Native(state.clone(), None))));
+    reactor::start(app, Shell::new(Box::new(Native(state.clone()))));
     turn_until_done(&state);
     reactor::end();
+    notes::finish();
     let windows = state.windows.take();
     windows.iter().for_each(|w| w.destroy());
     // SAFETY: our window, on its thread.
@@ -393,8 +394,25 @@ fn last_error(what: &str) -> Error {
     Error::new(format!("{what}: {}", std::io::Error::last_os_error()))
 }
 
+pub(crate) fn watch_session(_: &mut dyn Backend) {
+    session::watch();
+}
+
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(
+    _: &mut dyn Backend,
+    request: RequestId,
+    notification: Notification,
+) {
+    notes::show(request, notification);
+}
+
+pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
+    notes::withdraw(request);
+}
+
 /// What the program asks for.
-pub(crate) struct Native(Rc<State>, Option<notes::Notes>);
+pub(crate) struct Native(Rc<State>);
 
 impl Backend for Native {
     fn open_window(&mut self, options: WindowOptions) -> Result<WindowId, Error> {
@@ -580,24 +598,6 @@ impl Backend for Native {
             let files = dialog::run(owner as HWND, &dialog);
             wake.deliver(Delivery::Notice(Notice::Dialog(request, files)));
         });
-    }
-
-    fn show_notification(&mut self, request: RequestId, notification: Notification) {
-        let state = &self.0;
-        let notes = self
-            .1
-            .get_or_insert_with(|| notes::Notes::new(&state.options, state.wake.clone()));
-        notes.show(request, notification);
-    }
-
-    fn withdraw_notification(&mut self, request: RequestId) {
-        if let Some(notes) = &self.1 {
-            notes.withdraw(request);
-        }
-    }
-
-    fn watch_session(&mut self) {
-        session::watch();
     }
 
     fn appearance(&self) -> Appearance {

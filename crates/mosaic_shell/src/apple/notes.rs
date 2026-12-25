@@ -16,6 +16,7 @@ use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSString};
 use crate::event::{Notice, NotificationEvent, RequestId};
 use crate::options::Notification;
 use crate::reactor::{self, Item};
+use crate::shell::Backend;
 
 const FRAMEWORK: &CStr =
     c"/System/Library/Frameworks/UserNotifications.framework/UserNotifications";
@@ -77,8 +78,8 @@ fn with<R>(f: impl FnOnce(&mut Notes) -> R) -> Option<R> {
     NOTES.with_borrow_mut(|notes| notes.as_mut().map(f))
 }
 
-/// Shows it, or shows it in the place of the one with this number.
-pub(super) fn show(name: &str, request: RequestId, new: &Notification) {
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: Notification) {
     let notes = NOTES.take().unwrap_or_else(|| Notes {
         center: Center::new(),
         run: format!(
@@ -102,13 +103,13 @@ pub(super) fn show(name: &str, request: RequestId, new: &Notification) {
             shown: false,
         });
         match &mut notes.center {
-            Some(center) => center.show(&format!("{}-{}", notes.run, request.0), content, new),
-            None => show_as_script(name, new, content),
+            Some(center) => center.show(&format!("{}-{}", notes.run, request.0), content, &new),
+            None => show_as_script(&new, content),
         }
     });
 }
 
-pub(super) fn withdraw(request: RequestId) {
+pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
     with(|notes| {
         let count = notes.open.len();
         notes.open.retain(|o| o.request != request);
@@ -359,14 +360,15 @@ fn category(place: usize, actions: &[String]) -> Option<Retained<NSObject>> {
 /// For a program that isn't in a bundle, as while it is written: a tool of the system shows the message, in its own name and without buttons, and says
 /// nothing more about it.
 #[cfg(target_os = "macos")]
-fn show_as_script(name: &str, new: &Notification, content: u32) {
+fn show_as_script(new: &Notification, content: u32) {
     const SCRIPT: &str = "on run argv
 display notification (item 1 of argv) with title (item 2 of argv) subtitle (item 3 of argv)
 end run";
+    let name = super::system::name();
     let mut command = std::process::Command::new("/usr/bin/osascript");
     // The words can't be taken for options, or for a part of the script.
     command
-        .args(["-e", SCRIPT, "--", &new.text, &new.title, name])
+        .args(["-e", SCRIPT, "--", &new.text, &new.title, &name])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -378,6 +380,6 @@ end run";
 
 /// Programs on phones are always in a bundle.
 #[cfg(target_os = "ios")]
-fn show_as_script(_: &str, _: &Notification, content: u32) {
+fn show_as_script(_: &Notification, content: u32) {
     on_main(move || answered(content, false));
 }
