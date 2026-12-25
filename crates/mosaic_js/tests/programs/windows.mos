@@ -1,0 +1,42 @@
+//! Several windows in one test. Tests run this in the interpreter and as JavaScript, and compare.
+
+component Counter {
+  property name: string
+  state count = 0
+  state text = ""
+  state is_open = false
+  Column(align: .start, on resize(size) => print("$name is ${size.width} wide")) {
+    Button(id: "more", on click => count += 1) { "$name $count" }
+    TextField(id: "field", label: "Name $name", value: bind text)
+    Button(id: "open", on click => is_open = true) { "Open" }
+    if is_open {
+      Dialog(title: "A dialog", on close => is_open = false) { Text("what is open in $name") }
+    }
+  }
+}
+
+/// A view that was found is asked and used in its own window, whichever was used last.
+test "views of two windows" {
+  let a = render Counter("a")
+  let b = render Counter("b")
+  let (of_a, of_b, field) = (a.by_id("more"), b.by_id("more"), a.find(.text_field, "Name a"))
+  expect of_a.shown.opacity == 1.0 && of_b.shown.opacity == 1.0
+  of_a.click()
+  of_b.click()
+  of_a.click()
+  expect of_a.text == "a 2" && of_b.text == "b 1"
+  // Each window has its own focus.
+  expect of_a.focused && of_b.focused
+  field.type("x")
+  of_b.click()
+  expect field.value == "x"
+  a.by_id("open").click()
+  // A dialog is in front of its own window only.
+  b.find(.text_field, "Name b").type("z")
+  b.press(.escape)
+  b.resize(400px, 300px)
+  print(a.text)
+  print("${b.text}, ${b.find(.text_field, "Name b").value}")
+  a.press(.escape)
+  expect !a.has(.dialog)
+}

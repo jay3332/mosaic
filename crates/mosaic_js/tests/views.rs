@@ -86,6 +86,7 @@ fn is_known(name: &str, found: &str, wanted: &str) -> bool {
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
+    "crates/mosaic_js/tests/programs/windows.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -122,6 +123,9 @@ const TESTED_TOO: &[&str] = &[
     "std/ui/dates.mos",
 ];
 
+/// Tests about motion on its way, which only a browser has.
+const MOVING: &[&str] = &["motion for all of a test, unless a view has none"];
+
 /// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not, in both kinds of builds.
 #[test]
 fn test_blocks() {
@@ -132,24 +136,29 @@ fn test_blocks() {
     let mut wrong = Vec::new();
     for path in TESTED.iter().chain(more) {
         for is_dev in [true, false] {
-            wrong.extend(differences(path, is_dev, run_tests));
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The same without a browser, where nothing has an exact place.
+/// The same without a browser, where nothing has an exact place and nothing moves.
 #[test]
 fn test_blocks_in_node() {
     let mut wrong = Vec::new();
     for path in TESTED {
-        wrong.extend(differences(path, true, run_tests_in_node));
+        wrong.extend(differences(path, true, run_tests_in_node, MOVING));
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The tests of a program that end in another way than in the interpreter, or print something else.
-fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -> Vec<String> {
+/// The tests of a program that end in another way than in the interpreter, or print something else. Without those that are `left_out`.
+fn differences(
+    path: &str,
+    is_dev: bool,
+    run: fn(&[App]) -> Vec<Vec<Outcome>>,
+    left_out: &[&str],
+) -> Vec<String> {
     let app = build(path, &Entry::Tests, is_dev);
     let program = Rc::clone(&app.program);
     let found = run(&[app]).remove(0);
@@ -157,6 +166,9 @@ fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -
     assert_eq!(found.len(), program.tests.len(), "{path}: {error:?}");
     let mut wrong = Vec::new();
     for (i, found) in found.iter().enumerate() {
+        if left_out.contains(&found.name.as_str()) {
+            continue;
+        }
         let platform = Box::new(Memory::default());
         let mut runtime = Runtime::new(Rc::clone(&program), platform, Default::default());
         let end = runtime.run_test(i);

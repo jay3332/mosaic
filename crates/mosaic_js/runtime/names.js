@@ -58,6 +58,7 @@ export const parts = {
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
   RESTART: '`view.restart()` in tests',
+  WINDOWS: '`render` in tests',
   KIND: 'what pressed, in the `Pointer` of a click',
   PROBLEM: '`storage.problem`',
   DEV: 'development builds',
