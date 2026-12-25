@@ -7,7 +7,6 @@ async.no_wait: remove `…`
 async.no_wait: write `…`, it goes on by itself
 async.operand: remove `…`
 budget.form: turn it around
-call.arguments: use `…`
 call.arguments: ask a list of them
 call.not_callable: remove the parentheses
 component.unknown_argument: handle the event
@@ -55,8 +54,8 @@ syntax.misplaced: move it there
 syntax.modifier: remove `…`
 syntax.none: write `…`
 syntax.operator: write `…`
-syntax.parens: remove them
 syntax.parameter: write `…`
+syntax.parens: remove them
 syntax.pattern: remove `…`
 syntax.separator: put one inside the other
 syntax.unexpected: write `…`
@@ -80,8 +79,8 @@ type.not_optional: use `…` alone
 type.not_optional: write `…`
 type.operator: put the test into parentheses
 type.operator: start with `…`, which makes it a `…`
-type.operator: use `…`
 type.operator: take the part with `…`
+type.operator: use `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
 type.unknown_member: call it: `…`

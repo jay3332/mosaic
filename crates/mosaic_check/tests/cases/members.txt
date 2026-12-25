@@ -498,7 +498,9 @@ func f(w: px, h: px, t: Duration) -> deg {
 >> type.unknown_member 3:23 `floor`: `Duration` has no member `floor`
 >>   note: `floor` is a function of a `float`, which a `Duration` gives divided by `1ms`
 >>   fix (likely): take its number of `ms`: 3:15 `` -> `(`, 3:22 `` -> ` / 1ms)`
->> name.unknown 5:10 `h`: there is no name `h` here
+>> type.unknown_member 5:12 `atan2`: `px` has no member `atan2`
+>>   note: `atan2` is a function of a `float`, which a `px` gives divided by `1px`
+>>   fix (likely): take its number of `px`: 5:10 `` -> `(`, 5:11 `` -> ` / 1px)`
 
 ## entries of a map that can be `none`
 func main() {
