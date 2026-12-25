@@ -119,7 +119,7 @@ If there is no tag, it ends with "but the repository has no tag for this version
 
 On x86-64 with Linux, Git 2.43 and four cores, while others were compiling with a load of 13 to 24. The shared branch was taken in three times, last in `3607925`, and these are about the state after that, except where another commit is named.
 
-- `cargo fmt -p mosaic_package --check` and `cargo clippy -p mosaic_package --all-targets --no-deps -- -D warnings`: nothing. `cargo test -p mosaic_package`: 114 passed as root. The same 114 as another user, for `9c21e37` (`nobody`, with an empty home folder, and nothing is left there or in the folder for temporary files). No test needs or avoids root.
+- `cargo fmt -p mosaic_package --check` and `cargo clippy -p mosaic_package --all-targets --no-deps -- -D warnings`: nothing. `cargo test -p mosaic_package`: 114 passed as root, and the same 114 as another user (`nobody`, with an empty home folder; nothing is left there or in the folder for temporary files). No test needs or avoids root.
 DEPENDENTS
 - **An idle check is as fast as before.** Counted by valgrind (`--tool=callgrind`) for `idle` with five packages of 100 files each, 201 rounds and the start, in turn: 231.98 and 231.87 million instructions for the program of `4932ed6`, 232.03 and 232.02 million for `9c21e37`. Before the decisions it was 230.4 to 230.5 with another copy of the same folder.
 - CI, run 51716949589 for `17f2d2f`: all tests of `mosaic_package` passed, 113 on Ubuntu and 98 on Windows. The run failed in three jobs, and none of it is about packages: tests of `mosaic_interp`, `mosaic_ir` and `mosaic_syntax` on Ubuntu and Windows, and `clippy` of Rust 1.100 stops in `mosaic_3d`. CI
@@ -153,6 +153,13 @@ These held:
 - **Braces over several lines** against `tomli` 2.4.0, which reads TOML 1.1, with 600,000 random texts, half of them damaged: the same result for each, apart from nine with the escapes of 1.1. `tomllib` of Python 3.13 reads 1.0 and refuses 125,000 of those that are right in 1.1. For the others it gives the same. The only difference is that a line break of Windows in a text over several lines stays one here. toml-test in the version of `toml-test-data` 2.14.1: 686 of 712 files are right, 23 have dates and 3 the escapes. 20,000 levels of braces, 200,000 commas and 60,000 comments: at most 0.02 s.
 - **450,000 random changes** by `add`, `remove` and `update` in all ways to write dependencies: all were made, all mean what they should, and no line and no comment about something else was lost. 60,000 times something was added and removed again: the text is the same, or it has another comma, other spaces, or an empty `[dependencies]`.
 - **27 changes in the new code**, each taking something out of it. A test failed for 22 of them. The other five have tests now (`9c21e37`): none of them was a mistake.
+
+This stays:
+
+- The exit code is 0, so a warning in CI is only seen by who looks. A server can list a commit that it doesn't have as a tag. Both follow from the decision.
+- A package with five repositories of its own can still push the warning about another one into the last line, which only says how many more there are. It names itself with that, and without it the others are shown.
+- Who wants to keep the old commit has the warning for as long as the author doesn't put the tag back.
+- `file:///net/server/x` is a folder of another computer where the system mounts it by itself. That is a setting of this computer. `file:///??/…` is refused by what is known about paths on Windows, and nobody has tried it there.
 
 ### The first two rounds
 
@@ -225,4 +232,12 @@ None. The five that stood here were answered, and *What was decided* says what i
 - **Specification, chapter 7, from the first round** (nothing was changed there): at most 80,000 files, folders and links in a commit; `mosaic.toml` at most 256 kB; a program at most 5,000 versions, 4 GiB and 50,000 dependencies; paths in `link.x` of a package from a repository stay inside of it, which is `package.refused`, also for a folder of the system such as `/usr/local/lib`: a package that only wraps a library of the system can't say where it is, and the package that is built has to; `source` stays inside of the package.
 - **`mosaic_check`**: if two types in a message have the same name, say the package, version and address of each. `locate` in `package/load.rs` reads `mosaic.toml` without a limit, and takes the one of a folder above for a single file, also if it belongs to another user.
 - **`mosaic_cli`**: `SIGTERM` could end the `git` that runs. While it waits for another process, nothing is shown; "waiting for process 123" would help.
+- **Commands that will build or run a program**, such as `run` or `try`, have to show the warnings about packages, and not only errors. Today `check`, `fix` and `update` do.
+- **`mosaic_mcp`**: on a computer that is busy, two of the tests in `tests/server/http.rs` get the answer 503 in place of the one that they expect, and not the same two each time: all of them ask one server at once. MCPSTATE
 - **The machine of the reviewers**: a test made the folder `/nonexistent`, with a small cache, as root. A person should remove it.
+
+## To go on
+
+- **Finished**: the 55 corrections of the first two rounds, and the decisions of the board (a warning when a tag has moved, addresses, `format = 1` in the lock, braces over several lines). All of it is read and tried by somebody who hadn't written it, and the shared branch is taken in. Nothing is half done.
+- **Next**: a last run of the tests of `mosaic_tools`, `mosaic_cli` and `mosaic_mcp`, and then this is ready for a merge. The sentences for chapter 7 and the code `package.moved` under *For others* belong to whoever writes the specification.
+- **Red, not because of this**: `every_template_is_right` failed on the shared branch, too.
