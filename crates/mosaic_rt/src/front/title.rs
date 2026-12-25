@@ -43,7 +43,7 @@ const COLOR: u8 = 1;
 
 fn make() -> (Scene, NodeId, Renderer) {
     let mut scene = super::new_scene();
-    scene.set_backdrop(0);
+    scene.remove_backdrop();
     let fixed = |prop, value| (prop, StyleValue::Const(value));
     let bar = scene.define_style(StyleDef {
         base: vec![

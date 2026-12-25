@@ -63,8 +63,8 @@ pub struct Scene {
     pub(crate) reduced_motion: bool,
     pub(crate) rtl: bool,
     pub(crate) system: System,
-    /// Fills the window behind everything, as `0xRRGGBBAA`.
-    pub(crate) backdrop: u32,
+    /// Fills the window behind everything, as `0xRRGGBBAA`, if anything does.
+    pub(crate) backdrop: Option<u32>,
     /// In a cell because text is measured while layout reads the tree.
     pub(crate) fonts: RefCell<FontDb>,
     pub(crate) pictures: Pictures,
@@ -142,7 +142,7 @@ impl Scene {
             reduced_motion: false,
             rtl: false,
             system: System::default(),
-            backdrop: 0xffff_ffff,
+            backdrop: Some(0xffff_ffff),
             fonts: RefCell::new(fonts),
             pictures: Pictures::default(),
             glyphs: Glyphs::default(),
@@ -178,9 +178,14 @@ impl Scene {
             moved: Vec::new(),
             values: Vec::new(),
         };
-        // It is always as large as the window, so that views that fill have something to fill.
+        // It is always as large as the window, also when its content isn't, so that views that fill or take a percentage
+        // have something to go by.
+        let constant = |prop, value| (prop, crate::StyleValue::Const(Value::F32(value)));
         let style = scene.define_style(StyleDef {
-            base: vec![(PropId::Fill, crate::StyleValue::Const(Value::F32(1.0)))],
+            base: vec![
+                constant(PropId::Fill, 1.0),
+                constant(PropId::MinHeight, 0.0),
+            ],
             rules: Vec::new(),
         });
         scene.nodes[root].stack = scene.sheets.on_top(0, style);
@@ -240,10 +245,17 @@ impl Scene {
         }
     }
 
-    /// The color behind everything, as `0xRRGGBBAA`. White at first. If it isn't opaque, whoever calls
-    /// [`paint`](Self::paint) has to clear the area before.
+    /// The color behind everything, as `0xRRGGBBAA`. White at first. If it isn't opaque, it is painted over white, or
+    /// over black in a dark theme.
     pub fn set_backdrop(&mut self, color: u32) {
-        if std::mem::replace(&mut self.backdrop, color) != color {
+        if self.backdrop.replace(color) != Some(color) {
+            self.damage.all();
+        }
+    }
+
+    /// Paints nothing behind the views. Whoever calls [`paint`](Self::paint) has to clear the area before.
+    pub fn remove_backdrop(&mut self) {
+        if self.backdrop.take().is_some() {
             self.damage.all();
         }
     }
@@ -310,10 +322,13 @@ impl Scene {
         }
     }
 
-    /// Calls [`crate::Host::resized`] when the size of this node changes, and makes it what `SelfWidth` conditions
-    /// inside it are about. For the root node of a component.
-    pub fn watch_size(&mut self, node: NodeId) {
+    /// Calls [`crate::Host::resized`] when the width or the height of this node changes, whichever of them the component
+    /// uses, and makes the node what `SelfWidth` conditions inside it are about. For the root node of a component.
+    /// A direction that was asked for once stays.
+    pub fn watch_size(&mut self, node: NodeId, width: bool, height: bool) {
         if let Some(ix) = self.nodes.find(node) {
+            let used = &mut self.nodes[ix].own().used;
+            *used = (used.0 || width, used.1 || height);
             if !self.nodes[ix].has(Flags::WATCHED) {
                 // What the conditions were about so far.
                 self.nodes[ix].own().width = self.component_width(ix);
