@@ -38,14 +38,16 @@ pub(super) fn type_of(form: &Form) -> Option<Retained<NSString>> {
                 name
             } else {
                 let kind = NSString::from_str(if is_mime { MIME } else { OLD });
-                let any: *const AnyObject = std::ptr::null();
                 // SAFETY: the methods have these types.
                 return unsafe {
+                    // The usual one for types that nobody knows. With another one, or none, the name would be different from that of other programs.
+                    let bytes: Option<Retained<AnyObject>> =
+                        msg_send_id![types()?, typeWithIdentifier: ns_string!("public.data")];
                     let found: Option<Retained<AnyObject>> = msg_send_id![
                         types()?,
                         typeWithTag: &*NSString::from_str(name),
                         tagClass: &*kind,
-                        conformingToType: any
+                        conformingToType: &*bytes?
                     ];
                     msg_send_id![&found?, identifier]
                 };
@@ -142,6 +144,11 @@ mod tests {
         for (name, is_known) in [
             ("image/jpeg", Some("public.jpeg")),
             ("application/x-example-notes", None),
+            // As `UTType(mimeType: "application/x-own")` in a program in Swift.
+            (
+                "application/x-own",
+                Some("dyn.ah62d4rv4gq80c6durvy0g2pyrf106p52fz11s5u"),
+            ),
             ("com.example.notes", Some("com.example.notes")),
             ("Rich Text Format", None),
             ("ä 语", None),
