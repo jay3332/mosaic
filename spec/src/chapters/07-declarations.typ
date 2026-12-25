@@ -27,6 +27,7 @@ An implementation can have more keys, and must reject the ones that it doesn't k
 #error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, has one that isn't known, or has a value of the wrong form.]
 
 The path of a module is its place below the source root, with `.` between the names and without the ending: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
+Files and folders whose name starts with a dot, and folders with a `mosaic.toml` of their own, don't belong to the package.
 
 #error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case, or only in their endings.]
 
@@ -154,7 +155,7 @@ In other modules, for a struct $S$ with private fields:
 - `==`, `!=` and the use as a key take all fields into account, and are allowed.
 - $S$ isn't `Codable`, wherever it is used, because JSON shows and sets every field. The module of $S$ can give it the trait with `extend S: Codable { }`, or `extend<T> S<T>: Codable { }` for one with type parameters. Then it has it everywhere, if all its fields have it.
 
-Two members with the same name don't clash if one is private and the other one is declared in another module (#sec("declarations-extend")).
+Two members with the same name don't clash if one is private and the other one can't be seen in its module (#sec("declarations-extend")).
 
 An implementation of a service in another module has the private members of the service, as the service declares them. It can't use them or have its own instead, and it can't implement a service that leaves a private member open. A member of an implementation that belongs to the interface can't be private.
 
@@ -182,7 +183,7 @@ No import is needed. Two members with the same name for one type are an error if
 
 A name that doesn't stand after a `.` is looked up in these places, in this order. The first place that has it decides.
 
-+ *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `px` `fr` `deg` `image` `void` `never`. They always mean the type.
++ *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `float2` `float3` `float4` `px` `fr` `deg` `image` `void` `never`. They always mean the type.
 + *Local names*, from the innermost block outward: what `let`, `var`, `for`, patterns and lambdas bind, then parameters, then the names in `needs`, then type parameters.
 + *Groups of tokens*, such as `color`, in components, templates, themes, layouts, drawings and gestures (#sec("style-tokens")). In a function of a module or a type, they come after all other places. A package knows the groups of the standard library, of its own themes, and of the packages that it uses, but not those of packages that use it.
 + *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, except in `static` functions and constants. These are the members of the type itself, what the standard library adds to it, and what an `extend` adds that is in the same module, or has `export` and can be seen here. What an `extend T: Trait` without `export` in another module gives needs `self.`, so that no other file changes what a name means.
@@ -220,7 +221,7 @@ func f() -> int = size          // the constant
 
 == Constants <declarations-constants>
 
-`const name: T = e` gives a name to a value that never changes, in a module or as a member of a type. Without `: T` its type is that of `e`.
+`const name: T = e` gives a name to a value that never changes, in a module or as a member of a type. Without `: T` its type is that of `e`. In a type with type parameters, the type must be written.
 #Sec("expressions-constants") says what `e` can be and when it is evaluated.
 
 Constants can use each other in any order and across modules, but not in a circle, as #code-ref("const.cycle") says.
@@ -232,14 +233,14 @@ A package speaks the language that `language` in its `mosaic.toml` names, and ea
 
 #error-rule("language.unknown")[CLDR has no data for the language of a file, or for the one that `language` names.]
 
-Such a file is a TOML file. Each key is a text for people as the program writes it, where spaces inside of `${…}` don't count and marks are written `<1>…</1>`. The key of a table at the top that is written with a header is the name of a component, function, type, service or constant, and what stands in the table counts only for texts inside of its declaration. There, the empty key stands for the text that has the name of the table.
+Such a file is a TOML file. Each key is a text for people as the program writes it, where spaces inside of `${…}` don't count and marks are written `<1>…</1>`. The key of a table at the top that is written with a header is the name of a component, function, type, service or constant, and what stands in the table counts only for texts inside of its declaration. The empty key in it stands for the text that has the name of the table, wherever that text is. A `<` of the text itself that would begin a mark is written `\<` in the key and in the translation, which is `"\\<"` in the file.
 
 A #term[translation] is a string with holes and marks of its key, or a table of forms. An empty string, and a table without entries, is no translation.
 
 *What is shown.* A text for people is evaluated in a language $l$: the one of `locale` where it is evaluated. Its holes are evaluated first, once and in their order, also those that the translation leaves out. The translation is the first one that is found
 + in the file of $l$, or without one in that of the nearest language above it, first in the table of the innermost declaration around the text and then at the top,
 + in the files of the languages above that one in the same way (`es-MX`, `es-419`, `es`).
-Without one, the text is shown as the program has it.
+Without one, the text is shown as the program has it. For a text of a dependency, the files of the program are asked first, then those of the dependency. The languages are those of the program.
 
 *Forms.* The keys of a table of forms are whole numbers, categories of CLDR's plural rules (`zero`, `one`, `two`, `few`, `many`, `other`), and names of the cases of what `by` gives, or `true` and `false`. The number that chooses is the only hole with a number, or the one that the table names: `{ "$done" = { one = …, other = … } }`. A hole has a number if it is an `int`, an `int` with `text()`, a `float` with `text(digits: …)` or `fixed(…)` where the number of digits is written out, or either with `compact()`. Forms can stand in forms.
 
@@ -252,8 +253,8 @@ The entry for exactly this number is taken, if there is one. Otherwise it is the
 #error-rule("language.missing", severity: "warning")[A text for people without a translation, once for each language with a file.]
 #error-rule("language.unused", severity: "warning")[A key that no text of the program has.]
 #error-rule("language.plain", severity: "warning")[A literal that is given to a `Words` on a way through a `string`, so that it isn't translated.]
-#error-rule("language.pieces", severity: "warning")[Several texts for people are put together: with `+`, in a hole, or as a `Text` whose parts depend on a condition.]
-#error-rule("language.number", severity: "warning")[A hole of a text for people has a `float`, `Date`, `Time`, `Instant` or `Duration` without a function that writes it in the language.]
+#error-rule("language.pieces", severity: "warning")[Several texts for people are put together: with `+`, with a literal in a hole, or as a `Text` whose parts depend on a condition.]
+#error-rule("language.number", severity: "warning")[A hole of a text for people has a `float`, `Date`, `Time` or `Duration` without a function that writes it in the language.]
 
 The warnings are only given for a package with `language` or with a file for a language.
 
@@ -275,5 +276,5 @@ A name counts as upper-case if its first character is, as for #nt("upper-name"),
 Under the same code, but only as a warning, a diagnostic reports a name in the first row that contains `_`, and one in the second row with an upper-case letter after the first character.
 Both are about the place where a name is given. An `as` in an import gives a name; without it, the name keeps the form that it has. The names inside of `extern` blocks are given by others, so nothing is reported there.
 
-A service with `for` is made with a call, so its name is upper-case. One without `for` may have either form: `consume` needs a lower-case name, and a call an upper-case one.
+A service with `for` is made with a call, so its name is upper-case. One without `for` may have either form, because it can be consumed and made with a call.
 The built-in type names in #sec("declarations-lookup") are the only exception to the table.

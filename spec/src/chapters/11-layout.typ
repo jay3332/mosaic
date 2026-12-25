@@ -568,8 +568,8 @@ A pixel whose function stops (#sec("execution-stopping")) doesn't stop the progr
 
 #choice[On a graphics card, `float` has 32 bits, and the last digits of a result may differ from #sec("types"). Where `pixel` runs on the processor, loops may go on for longer.]
 
-#error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` neither `paint` nor `pixel` or both, or its parameters or its result have other types than above. The names of the parameters are free.]
-Other functions of a `layout` or `draw` are for itself. One that nothing in it uses gets the warning #code-ref("name.unused").
+#error-rule("layout.function")[A `layout` has no function `arrange`, or a `draw` neither `paint` nor `pixel`, or its parameters or its result have other types than above. The names of the parameters are free.]
+Other functions of a `layout` or `draw` are for itself. One that nothing in it uses gets the warning #code-ref("name.unused"). In a `draw` with both `paint` and `pixel`, `paint` counts, and `pixel` gets this warning.
 
 *`platform`.* A platform view (#sec("interop")) reports its content widths, its height at a width and its baseline like a `Text`.
 

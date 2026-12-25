@@ -468,7 +468,7 @@ In words: a lambda fits a function type if its body gives the result type when t
 
 #error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected.]
 
-*What a lambda captures.* When a lambda is evaluated, it keeps the value that each `let`, `var`, parameter and `self` of a value type has at this moment, if its body mentions the name. Later assignments to the variable don't change that copy, and the body can't assign to it.
+*What a lambda captures.* When a lambda is evaluated, it keeps the value that each `let`, `var`, parameter and `self` of a value type has at this moment, if its body mentions the name. Later assignments to the variable don't change that copy, and the body can't assign to it. A `let` among views isn't kept: it is a cell like a computed value (#sec("execution-cells")), and the body reads what it is when it runs.
 Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.
 
 #error-rule("lambda.captured")[The body of a lambda assigns to a `var` or to `self` from outside, or calls a mutating function on it.]

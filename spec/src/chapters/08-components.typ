@@ -66,12 +66,12 @@ What needs the size of the instance waits until it is known (#sec("execution-siz
   + Remove what its views show, from last to first, and each thing's contents before the thing itself.
   + Cancel its tasks, the newest first (#sec("async-cancellation")).
   + Send `disappear` to the views it owned that listen to it, in reverse tree order.
-  + Run the `defer`s of every `mount` that has ended, the last `mount` first, and in it the last `defer` first.
+  + Run the `defer`s of every `mount` that has ended, those of the one that ended last first, and in it the last `defer` first.
 ]
 
 The two never overlap for two instances that are not inside each other: one is finished before the next starts.
 
-Code of a removed instance can still run in two cases: a `defer` during the removal, and a function value that something else has kept, such as the one behind an "Undo" button.
+Code of a removed instance can still run in three cases: the handler of `disappear` and a `defer` during the removal, and a function value that something else has kept, such as the one behind an "Undo" button.
 Such code reads the values that the cells had last, and can write them. Nothing shows them any more, no `watch` starts, and an event that it sends has no effect.
 A task that it starts runs until its first wait and is cancelled there.
 
@@ -94,7 +94,7 @@ Implicit conversions apply (#sec("types-conversions")).
 - The first property declared may be given without its name, as the first argument: `Text("Hi")`. All others need their name.
 - Arguments are evaluated in the order in which they are written.
 - What isn't the name of a property is an argument for the root view (#sec("views-arguments")).
-- A default may use constants, tokens, pure functions, other properties and consumed contexts, but no state and no computed value. While no argument is given it acts like a computed value: it follows the properties it uses. Defaults can't use each other in a circle.
+- A default may use constants, tokens, pure functions of modules and types, other properties and consumed contexts, but no state and no computed value. While no argument is given it acts like a computed value: it follows the properties it uses. Defaults can't use each other in a circle.
 
 #error-rule("component.missing_property")[A property without a default has no argument.]
 #error-rule("component.unknown_argument")[An argument's name is neither a property of the component nor a universal argument.]
@@ -294,7 +294,7 @@ component Marks {
 
 == Contexts <components-contexts>
 
-A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one.
+A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one. `e` is a constant expression (#sec("expressions-constants")).
 
 - `provide name = e { … }` is a statement among views. It gives the context a value for the views in its block, at any depth.
 - `consume name` is a member of a component. It makes the name a cell that can be read like a property.

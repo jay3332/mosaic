@@ -303,7 +303,7 @@ Code is _pure_ if it has no effects. Its value then depends only on the names in
 - A function that implements one of a service may have effects only if the one of the service has.
 
 #error-rule("effect.not_pure")[Code that must be pure has an effect, and #code-ref("state.in_view") doesn't apply. The message names the effect, and the calls that lead to it.]
-#error-rule("needs.missing")[A function, handler, `watch` or `mount` calls a function whose `needs` name a service or context that isn't in its own `needs`, and that the component or service around it doesn't consume.]
+#error-rule("needs.missing")[A function, `watch` or `mount` calls a function, other than one of a service, whose `needs` name a service or context that isn't in its own `needs`, and that the component or service around it neither consumes nor names in the `needs` of a member. Or a handler calls one, and its component neither consumes what this needs nor names it in the `needs` of a member.]
 #error-rule("needs.unused", severity: "warning")[A function names a service in `needs` that it doesn't use, directly or by a call.]
 
 A service that is used without any declaration is the error #code-ref("context.not_consumed").

@@ -338,7 +338,7 @@ A service can have properties, `state`, `computed`, `async computed`, `consume`,
   If nothing is left open and each of its properties has a default, it is also its own _default implementation_.
 - `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function and value that $s$ leaves open, and can't leave anything open itself.
   A function must have the same parameters, with names and defaults, the same type parameters without further bounds, the same result, and `async` where the one in $s$ has it. Defaults are the same if they have the same value, or where that can't be known, if the same is written. A `state`, computed value or property of $s$ must keep its type. A `state` stays a `state`, because functions of $s$ can assign to it. The other two can become any kind of value.
-  What it has besides isn't visible to those who use $s$, nor to the code of $s$: a name there means what it means in $s$ alone. Its `watch`es and `mount`s come after those of $s$.
+  What it has besides isn't visible to those who use $s$, nor to the code of $s$: a name there means what it means in $s$ alone. Its `watch`es and `mount`s come after those of $s$. First values are given in the order of $s$, and then in the order of what the implementation has besides.
 - A function of $s$ that calls another function of $s$ calls the one that the implementation has.
 - #Sec("declarations-private") says who can use and implement members with `private`.
 
@@ -349,7 +349,7 @@ A service can have properties, `state`, `computed`, `async computed`, `consume`,
 *Using a service.* Code uses a service by its name. `payments.charge(5)` calls a function, `cart.items` reads a state. The name must be declared:
 
 - by `consume` in the component or service, for all of its code;
-- or by `needs { payments }` at a function, `watch`, `mount` or handler, for this code only.
+- or by `needs { payments }` at a function, `watch` or `mount`, for this code only. A handler uses what its component consumes.
 
 Code that calls a function must declare everything that this function declares in `needs`. A component or service has the needs of its members in addition to what it consumes. For the instance there is no difference: it gets each of its services when it is made (#sec("async-provide")).
 
@@ -385,7 +385,7 @@ When an instance is made, it finds each service that it uses in this way, in the
 - An instance made for a `provide` is in the tree inside the `provide`, before its views, and is removed after them. All others live as long as the program.
 - The arguments of an entry are evaluated again when they change, as for a component. For `app` and `with` they are evaluated once.
 
-#error-rule("service.missing")[A place where a service without a default implementation is used can be reached from the app, an exported component without `app`, or a `render` of a test, and nothing on the way provides it.]
+#error-rule("service.missing")[A place where a service without a default implementation is used can be reached from the app or a `render` of a test, and nothing on the way provides it.]
 #error-rule("service.cycle")[Implementations on the same level, or default implementations, need each other in a circle to be made.]
 
 `service.missing` is decided from the text: the views that a component can show, the slots that it fills, and the `provide`s around them are followed through all branches. For an exported component of a library, the services it needs are part of its interface instead.
