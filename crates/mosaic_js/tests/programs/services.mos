@@ -121,6 +121,14 @@ test "storage and files" {
       case .error(e) => print("other")
     }
   }
+  for path in ["notes/a.txt", "notes", "notes/b.txt"] {
+    print(match await files.write(path, "two", overwrite: false) {
+      case ok => "new"
+      case error(e) => e.message
+    })
+  }
+  print("${(await files.read("notes/a.txt")).or("?")} ${(await files.read("notes/b.txt")).or("?")}")
+  print(match await share.send("text") { case shared => "shared"  case copied => "copied"  case cancelled => "cancelled" })
   clipboard.write_text("copied")
   print("${await clipboard.read_text() ?? "none"} ${system.platform()} ${system.language()}")
 }

@@ -80,8 +80,8 @@ export const keepNow = () => {
   });
 };
 
-// `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed
-export const fileError = e => e.name === 'NotFoundError' || e.name === 'TypeMismatchError' ? { _tag: 0 } : e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? { _tag: 1 } : { _tag: 2, _0: e.message };
+// `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed, 3 already_exists
+export const fileError = e => e.name === 'NotFoundError' || e.name === 'TypeMismatchError' ? { _tag: 0 } : e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError' ? { _tag: 1 } : e.name === 'AlreadyExists' ? { _tag: 3 } : { _tag: 2, _0: e.message };
 /** Runs `f(folder, name)` with the folder that holds something, and gives a `Result`. */
 export function* withFile(path, create, f) {
   const steps = path.split('/').filter(s => s && s !== '.'), name = steps.pop();
@@ -101,10 +101,18 @@ export function* readText(path) {
   return text === undefined ? { _tag: 1, _0: { _tag: 2, _0: 'the file is not text' } } : { _tag: 0, _0: text };
 }
 /** `data` is text or bytes. */
-export const writeFile = (path, data) => withFile(path, true, async (folder, name) => {
-  const file = await (await folder.getFileHandle(name, { create: true })).createWritable();
-  await file.write(typeof data === 'string' ? data : new Uint8Array(data));
-  await file.close();
+export const writeFile = (path, data, overwrite) => withFile(path, true, async (folder, name) => {
+  const write = async () => {
+    const file = await (await folder.getFileHandle(name, { create: true })).createWritable();
+    await file.write(typeof data === 'string' ? data : new Uint8Array(data));
+    await file.close();
+  };
+  if (overwrite) return write();
+  // Only one page of the site at a time makes new files, so that two can't both find that there is none.
+  await navigator.locks.request('new files', async () => {
+    if (await folder.getFileHandle(name).then(() => true, e => e.name !== 'NotFoundError')) throw { name: 'AlreadyExists' };
+    await write();
+  });
 });
 export const removeFile = path => withFile(path, false, (folder, name) => folder.removeEntry(name, { recursive: true }));
 /** Names in a folder, in order. */
@@ -149,10 +157,10 @@ export function* showNotice(title, body) {
   const shown = yield* settled((async () => await Notification.requestPermission() === 'granted' && !!new Notification(title, { body }))());
   return !shown._tag && shown._0;
 }
-/** Opens the system's sheet for sharing, or copies the text where there is none. False when the user changed their mind. */
+/** Opens the system's sheet for sharing, or copies the text where there is none. Cases of the std's `ShareResult`: 0 shared, 1 copied, 2 cancelled */
 export function* shareWith(text, title, url) {
-  const done = yield* settled((async () => navigator.share ? navigator.share({ title, text, url: url || undefined }) : navigator.clipboard.writeText([text, url].filter(s => s).join('\n')))());
-  return !done._tag;
+  const sheet = navigator.share, done = yield* settled((async () => sheet ? navigator.share({ title, text, url: url || undefined }) : navigator.clipboard.writeText([text, url].filter(s => s).join('\n')))());
+  return done._tag ? 2 : sheet ? 0 : 1;
 }
 
 /** `log.info` and `print` */

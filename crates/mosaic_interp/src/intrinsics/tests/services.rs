@@ -52,7 +52,7 @@ fn files() {
         Ok(Value::error(case(0, vec![])))
     );
     assert_eq!(
-        call("files.write", &[path.clone(), "hé".into()]),
+        call("files.write", &[path.clone(), "hé".into(), true.into()]),
         Ok(Value::ok(Value::Void))
     );
     assert_eq!(
@@ -70,9 +70,13 @@ fn files() {
     assert_eq!(
         call(
             "files.write_bytes",
-            &[path.clone(), Value::bytes(vec![0xff])]
+            &[path.clone(), Value::bytes(vec![0xff]), true.into()]
         ),
         Ok(Value::ok(Value::Void))
+    );
+    assert_eq!(
+        call("files.write", &[path.clone(), "x".into(), false.into()]),
+        Ok(Value::error(case(3, vec![])))
     );
     let wrong = call("files.read", from_ref(&path)).unwrap();
     assert_eq!(

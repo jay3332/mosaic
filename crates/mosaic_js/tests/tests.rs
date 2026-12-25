@@ -211,6 +211,6 @@ fn tasks() {
 
 #[test]
 fn services() {
-    let needs = "cart, search, clock, random, storage, files, clipboard, http, system, log";
+    let needs = "cart, search, clock, random, storage, files, clipboard, share, http, system, log";
     check("services.mos", include_str!("programs/services.mos"), needs);
 }

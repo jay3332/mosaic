@@ -126,6 +126,7 @@ fn file_failure(failure: &FileFailure) -> Json {
     match failure {
         FileFailure::NotFound => "not_found".into(),
         FileFailure::Denied => "denied".into(),
+        FileFailure::AlreadyExists => "already_exists".into(),
         FileFailure::Other(why) => list([why.as_str().into()]),
     }
 }
@@ -134,6 +135,7 @@ fn read_file_failure(json: &Json) -> Option<FileFailure> {
     Some(match json.as_str() {
         Some("not_found") => FileFailure::NotFound,
         Some("denied") => FileFailure::Denied,
+        Some("already_exists") => FileFailure::AlreadyExists,
         _ => FileFailure::Other(string(json.as_arr()?.first()?)?),
     })
 }
@@ -183,6 +185,15 @@ fn answer(answer: &Answer) -> Json {
             })),
         ),
         Answer::Agreed(agreed) => one("agreed", (*agreed).into()),
+        Answer::Shared(how) => one(
+            "shared",
+            match how {
+                Sharing::Shared => "shared",
+                Sharing::Copied => "copied",
+                Sharing::Cancelled => "cancelled",
+            }
+            .into(),
+        ),
         Answer::Text(text) => one("text", text.as_deref().into()),
         Answer::Foreign(done) => one("foreign", result(done, value, trap)),
     }
@@ -218,6 +229,12 @@ fn read_answer(json: &Json) -> Option<Answer> {
             _ => None,
         })?),
         "agreed" => Answer::Agreed(value.as_bool()?),
+        "shared" => Answer::Shared(match value.as_str()? {
+            "shared" => Sharing::Shared,
+            "copied" => Sharing::Copied,
+            "cancelled" => Sharing::Cancelled,
+            _ => return None,
+        }),
         "text" => Answer::Text(text(value)),
         "foreign" => Answer::Foreign(read_result(value, read_value, read_trap)?),
         _ => return None,

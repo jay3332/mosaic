@@ -96,12 +96,15 @@ export enum FileError {
   case not_found
   case denied
   case failed(message: string)
+  /// Only with `overwrite: false`.
+  case already_exists
 
   /// For people.
   computed message: string = match self {
     case not_found => "The file doesn't exist"
     case denied => "The file can't be used without permission"
     case failed(m) => m
+    case already_exists => "There is a file with this name already"
   }
 }
 
@@ -109,8 +112,10 @@ export enum FileError {
 export service files {
   async intrinsic func read(path: string) -> Result<string, FileError>
   async intrinsic func read_bytes(path: string) -> Result<Bytes, FileError>
-  async intrinsic func write(path: string, text: string) -> Result<void, FileError>
-  async intrinsic func write_bytes(path: string, data: Bytes) -> Result<void, FileError>
+  /// Writes a whole file, and makes the folders that it needs. With `overwrite: false` it only makes a new one, and gives
+  /// `.error(.already_exists)` when something is there, also when another program was a moment faster.
+  async intrinsic func write(path: string, text: string, overwrite: bool = true) -> Result<void, FileError>
+  async intrinsic func write_bytes(path: string, data: Bytes, overwrite: bool = true) -> Result<void, FileError>
   async intrinsic func remove(path: string) -> Result<void, FileError>
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
   /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't.
@@ -125,10 +130,20 @@ export service notifications {
   async intrinsic func show(title: string, text: string = "") -> bool
 }
 
+/// What became of something that was to be shared.
+export enum ShareResult {
+  /// Another app has it. On Android this comes as soon as the sheet is open, because the system doesn't say more.
+  case shared
+  /// The system has no sheet for sharing, and the text is on the clipboard now. Say so, because nothing else is seen.
+  case copied
+  /// The person changed their mind, or the system refused.
+  case cancelled
+}
+
 /// Handing something to another app.
 export service share {
-  /// Opens the system's sheet for sharing, or copies the text where there is none. `false` when the person changed their mind.
-  async intrinsic func send(text: string, title: string = "", url: string = "") -> bool
+  /// Opens the system's sheet for sharing, or copies the text and the address where there is none.
+  async intrinsic func send(text: string, title: string = "", url: string = "") -> ShareResult
 }
 
 /// Copy and paste.

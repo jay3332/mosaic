@@ -58,7 +58,7 @@ const LATER: &[(&str, &str, &str)] = &[
     ),
     ("http.send", "mos_http_send", "mos_http_result"),
     ("notifications.show", "mos_notifications_show", "bool"),
-    ("share.send", "mos_share_send", "bool"),
+    ("share.send", "mos_share_send", "uint8_t"),
 ];
 
 impl Cx<'_> {

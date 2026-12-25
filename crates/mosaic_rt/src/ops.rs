@@ -20,6 +20,18 @@ pub(crate) enum FileProblem {
     NotFound,
     Denied,
     Failed(String),
+    /// Something is there that may not be overwritten.
+    AlreadyExists,
+}
+
+/// How sharing ended: the cases of the library's `ShareResult`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+#[allow(dead_code)] // Not every system has all of them.
+pub(crate) enum Sharing {
+    Shared,
+    Copied,
+    Cancelled,
 }
 
 /// What a server answered.
@@ -47,6 +59,7 @@ pub(crate) enum Answer {
     Frame(f64),
     /// Whether it was done.
     Done(bool),
+    Shared(Sharing),
     /// Text of the clipboard.
     Text(Option<String>),
     Http(Result<Answered, HttpProblem>),
@@ -278,6 +291,7 @@ fn file_error(problem: &FileProblem) -> FileError {
         FileProblem::NotFound => (0, ptr::null_mut()),
         FileProblem::Denied => (1, ptr::null_mut()),
         FileProblem::Failed(why) => (2, give_new(why)),
+        FileProblem::AlreadyExists => (3, ptr::null_mut()),
     };
     FileError { tag, failed }
 }
@@ -361,6 +375,7 @@ pub(crate) fn finish(ticket: Ticket, answer: &Answer) {
     match answer {
         Answer::Frame(ms) => done(op, *ms),
         Answer::Done(yes) => done(op, *yes),
+        Answer::Shared(how) => done(op, *how as u8),
         Answer::Text(text) => {
             let text: TextRef = text.as_deref().map_or(ptr::null_mut(), give_new);
             done(op, text);

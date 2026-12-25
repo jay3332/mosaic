@@ -14,7 +14,7 @@ use mosaic_scene::{
 
 use super::surface::Surface;
 use crate::abi::{self, Op};
-use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Ticket, arrive, finish};
+use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Sharing, Ticket, arrive, finish};
 use crate::runtime::{Main, at_work, with};
 use crate::services::http::{Call, Reply};
 use crate::services::{self, Wish};
@@ -103,6 +103,7 @@ enum Waiting {
     Paste,
     Files(Ticket),
     Done(Ticket),
+    Shared(Ticket),
     Http(Ticket),
 }
 
@@ -345,7 +346,7 @@ fn fulfill(wish: Wish) {
             url,
         } => {
             let parts = words([title.as_str(), &text, &url]);
-            let request = wait_for(Waiting::Done(ticket));
+            let request = wait_for(Waiting::Shared(ticket));
             page!(share(request, parts.as_ptr(), parts.len()));
         }
     }
@@ -640,7 +641,23 @@ extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
     });
 }
 
-/// A message was shown, or something was shared; or not.
+/// Something was shared (0), copied (1), or not (2).
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_shared(request: u32, how: u32) {
+    event(|| {
+        if let Some(Waiting::Shared(ticket)) = answered(request) {
+            let how = match how {
+                0 => Sharing::Shared,
+                1 => Sharing::Copied,
+                _ => Sharing::Cancelled,
+            };
+            finish(ticket, &Answer::Shared(how));
+        }
+        true
+    });
+}
+
+/// A message was shown, or not.
 #[unsafe(no_mangle)]
 extern "C" fn mos_page_done(request: u32, yes: bool) {
     event(|| {

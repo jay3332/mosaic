@@ -7,7 +7,9 @@ use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
 use mosaic_scene::Str;
 
-use super::{Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request};
+use super::{
+    Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
+};
 use crate::foreign::{Name, Table};
 use crate::random::Random;
 use crate::{Code, Trap, Value};
@@ -158,7 +160,15 @@ impl Platform for Memory {
         let answer = match request {
             Request::Http { method, url, .. } => self.http(method, &url)?,
             Request::ReadFile(path) => Answer::Bytes(self.files.read(&path).map(<[u8]>::to_vec)),
-            Request::WriteFile(path, data) => Answer::Done(self.files.write(&path, data)),
+            Request::WriteFile {
+                path,
+                data,
+                overwrite,
+            } => Answer::Done(if !overwrite && self.files.exists(&path) {
+                Err(FileFailure::AlreadyExists)
+            } else {
+                self.files.write(&path, data)
+            }),
             Request::RemoveFile(path) => Answer::Done(self.files.remove(&path)),
             Request::ListFolder(path) => {
                 let names = self.files.list(&path);
@@ -171,9 +181,13 @@ impl Platform for Memory {
                 }
                 Answer::Files(files)
             }
-            Request::SaveAs(..) | Request::Notify { .. } | Request::Share { .. } => {
+            Request::SaveAs(..) | Request::Notify { .. } => {
                 Answer::Agreed(self.decisions.pop_front().unwrap_or(false))
             }
+            Request::Share { .. } => Answer::Shared(match self.decisions.pop_front() {
+                Some(true) => Sharing::Shared,
+                _ => Sharing::Cancelled,
+            }),
             Request::ReadClipboard => Answer::Text(self.clipboard.clone()),
             Request::Foreign {
                 function,
@@ -337,6 +351,12 @@ impl Files {
         Ok(())
     }
 
+    /// Whether a file or a folder is there.
+    pub fn exists(&self, path: &str) -> bool {
+        let names = Self::path(path);
+        self.0.contains_key(&names) || self.is_folder(&names)
+    }
+
     /// Removes a file.
     pub fn remove(&mut self, path: &str) -> Result<(), FileFailure> {
         let names = Self::path(path);
@@ -424,7 +444,11 @@ mod tests {
         let path = Str::new("a.txt");
         let requests = vec![
             Request::ReadFile(path.clone()),
-            Request::WriteFile(path.clone(), vec![1, 2]),
+            Request::WriteFile {
+                path: path.clone(),
+                data: vec![1, 2],
+                overwrite: true,
+            },
             Request::ReadFile(path.clone()),
             Request::ListFolder(Str::new("")),
             Request::ChooseFiles {

@@ -105,14 +105,14 @@ export async function start(canvas, source) {
     },
     share: async (request, at, length) => {
       const [title, message, url] = words(at, length);
-      let done = true;
+      let how = navigator.share ? 0 : 1;
       try {
         if (navigator.share) await navigator.share({ ...(title && { title }), ...(message && { text: message }), ...(url && { url }) });
         else await navigator.clipboard.writeText([message, url].filter(Boolean).join("\n"));
       } catch {
-        done = false;
+        how = 2;
       }
-      wasm.mos_page_done(request, done);
+      wasm.mos_page_shared(request, how);
     },
     choose: (request, at, length, many) => {
       const input = document.createElement("input");

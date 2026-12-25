@@ -588,7 +588,7 @@ double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100;
 
 typedef struct waiting {
   mos_op *op;
-  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES } what;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES, SHARED, THERE } what;
   mos_str a, b;
   struct waiting *next;
 } waiting;
@@ -687,6 +687,16 @@ static void finish_one(waiting **p) {
       finish(p, &yes);
       break;
     }
+    case SHARED: {
+      uint8_t how = 0;
+      finish(p, &how);
+      break;
+    }
+    case THERE: {
+      mos_file_done r = {.tag = 1, .as.error.tag = 3};
+      finish(p, &r);
+      break;
+    }
     case HTTP: break;
   }
 }
@@ -744,10 +754,10 @@ void mos_http_send(mos_op *op, const mos_request *r) {
 }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
 void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
-void mos_files_write(mos_op *op, mos_str path, mos_str text) { dict(&files), later(op, FILE_WRITE, path, text); }
-void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data) {
+void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite) { dict(&files), later(op, overwrite || !mos_dict_get(files, path) ? FILE_WRITE : THERE, path, text); }
+void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwrite) {
   mos_str text = mos_str_from_bytes(data);
-  dict(&files), later(op, FILE_WRITE, path, text ? text : MOS_EMPTY);
+  mos_files_write(op, path, text ? text : MOS_EMPTY, overwrite);
   mos_str_drop_some(text);
 }
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
@@ -755,7 +765,7 @@ void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, N
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
-void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, YES, NULL, NULL); }
+void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 
 // Unicode: enough for the texts that tests use. The library has the whole tables.
 static mos_char cased(mos_char c, bool upper) {
