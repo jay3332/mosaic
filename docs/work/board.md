@@ -83,8 +83,8 @@ How to take over a branch:
 | **The seventh** | `attack-14-15-fixes-2` (it has the first in it), `attack-18-20-fixes` | State, services, tasks, tests and programs |
 | | `newcomer`, as the ninth would have done it, with [four other programs](small-machine.md) | One round for each state that goes to `main`. `run-everywhere` is with the third, which has begun it |
 | **The sixth** | Nothing of this: `library-4` and `pages-2` come first | |
-| **The cloud** | `nvidia-2`, `nvidia-products`, `nvidia-choice`, `nvidia-rounds`, `nvidia-lists`, `cuda-numbers` | **All joined at 19:00**, with Mesa as the judge. Kernels with Vulkan now have two cures for short branches, that of `mosaic_shader` and the barriers of `mosaic_spirv`. One is enough: which one costs less is measured when there is a card |
-| | `vulkan`, `vulkan-hlsl` | **Joined at 19:00**, behind the feature `vulkan`: kernels, painting and 3D without a window. The job *Vulkan* of `Whole` tests them with Mesa, the validation layer and `dxc`. Windows (step 4 of [`gpu.md`](../design/gpu.md#5-vulkan)) come next, here |
+| **The cloud** | `nvidia-2`, `nvidia-products`, `nvidia-choice`, `nvidia-rounds`, `nvidia-lists`, `cuda-numbers` | **All joined at 18:05**, with Mesa as the judge. Kernels with Vulkan now have two cures for short branches, that of `mosaic_shader` and the barriers of `mosaic_spirv`. One is enough: which one costs less is measured when there is a card |
+| | `vulkan`, `vulkan-hlsl` | **Joined at 18:05**, behind the feature `vulkan`: kernels, painting and 3D without a window. The job *Vulkan* of `Whole` tests them with Mesa, the validation layer and `dxc`. Windows (step 4 of [`gpu.md`](../design/gpu.md#5-vulkan)) come next, here |
 | | The steps of [`programs`](../design/gpu.md) | Kernels and scenes in finished programs |
 | **For a card of NVIDIA** | `cuda` beyond what is joined, `vulkan` on a real card, `race` with ten rounds on a display with a card, `real-gpu` on Linux | Waits for the eighth. `race` on macOS and Windows doesn't: the Mac and GitHub can do it when the branches above are in |
 
