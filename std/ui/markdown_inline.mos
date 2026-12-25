@@ -633,8 +633,9 @@ struct Scanner {
 
   mutating func www() {
     let is_start = at == 0 || !is_plain(chars[at - 1]) && !"/.@:-".contains("${chars[at - 1]}")
-    let end = address_end(at + 4)
-    if !is_start || end <= at + 4 || !text_of(at + 4, end).contains(".") {
+    // Looks only as far as it has to: there can be many of them in one word.
+    let end = if is_start { address_end(at + 4) } else { at }
+    if end <= at + 4 || !text_of(at + 4, end).contains(".") {
       at += 4
       return
     }

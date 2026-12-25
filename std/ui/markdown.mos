@@ -258,6 +258,7 @@ export func with_links(text: string, link: (string) -> string) -> string {
   let found = draft(lines, starts)
   var places = found.addresses
   for source in found.sources {
+    var source = source
     for (from, to) in address_places(source.text.slice(source.from), found.references) {
       places.push((source.place(source.from + from), source.place(source.from + to)))
     }
@@ -473,6 +474,14 @@ test "only addresses change" {
   expect with_links(text, link: to => to) == text
   expect with_links(text, link: to => "/$to")
     == "# [a](/b.md)\r\n> 🍚 ![c]( </d e.png> \"b.md\")\r\n> `[a](b.md)` [x][y] <https://b.md>\n\n|a|\n|-|\n|\\| [f](/b.md#g)|\n\n[y]: /b.md 'b.md'\n"
+}
+
+test "the time grows with the length alone" {
+  // Each of these takes minutes if every place in it makes somebody read the rest of the text once more.
+  let n = 5000
+  expect parse("/www.".repeated(n)).count == 1
+  expect with_links("[a](b)\n".repeated(n), link: _ => "c") == "[a](c)\n".repeated(n)
+  expect with_links("[a]: b\n".repeated(n), link: _ => "c") == "[a]: c\n".repeated(n)
 }
 
 test "a new address is read as what it is" {
