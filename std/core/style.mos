@@ -268,6 +268,8 @@ export struct IconData {
   stroke: float = 2.0
   /// Which parts a filled path has. An icon whose SVG says `fill-rule="evenodd"` loses its holes without it.
   fill_rule: FillRule = .nonzero
+  /// Painted as in a mirror where lines begin on the right, as in Arabic. For an arrow that means "back", not for one that means "left".
+  mirrors: bool = false
 }
 
 /// What is inside a path that goes around something more than once, as in SVG. (abi)
@@ -400,6 +402,10 @@ export enum Cursor {
   case resize_horizontal
   /// Arrows up and down, as over the line between two rows.
   case resize_vertical
+  /// Arrows to the bottom left and top right, as over these corners of something that can be made larger.
+  case resize_diagonal_up
+  /// Arrows to the top left and bottom right, as over these corners.
+  case resize_diagonal_down
   /// A crossed circle: this can't be used now.
   case not_allowed
   /// Nothing can be done until something is finished. Rarely right: a `Spinner` shows what is waited for.

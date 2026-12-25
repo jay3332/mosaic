@@ -530,7 +530,18 @@ impl<'a> Body<'_, 'a> {
         } else {
             inner
         };
-        let mut right = self.value(b, Some(first));
+        let mut right = match first == inner {
+            // One of the branches can have an optional, or a lambda can give one, which is only seen there.
+            true => self.first_right(
+                b.span,
+                &[
+                    &|this| this.value(b, Some(inner)),
+                    &|this| this.value(b, Some(left.ty)),
+                    &|this| this.value(b, Some(inner)),
+                ],
+            ),
+            false => self.value(b, Some(first)),
+        };
         if let Some(tested) = tested_first(b)
             && self.c.underlying(right.ty) == TypeTable::BOOL
             && !self.fits(right.ty, inner)

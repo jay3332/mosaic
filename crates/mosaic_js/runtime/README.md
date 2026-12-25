@@ -486,6 +486,7 @@ n0._motion = settle;                               // animate
 | `image.pixels` | `pixelsOf(bytes, width)`, an object and not an address. Only in a program that uses this, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image`. In CSS, `url()` gets `pictureAddress(picture)` |
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
+| `checked` of an entry of a list or a tree | `setChosen(n1, is)`, with `'true'`, `'false'`, `'mixed'` or `null`. It also says of the list that several can be chosen |
 
 ## 16. The first screen
 

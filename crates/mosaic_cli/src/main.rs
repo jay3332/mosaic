@@ -81,6 +81,10 @@ fn finish(result: Result<Exit, Failure>, output: &mut Output) -> Exit {
 
 /// What to say when this program has a mistake. Nobody who uses it can do something with a list of functions.
 fn broken(problem: &panic::PanicHookInfo) {
+    // Whoever runs tests catches this, and says it of the one test. The others go on.
+    if thread::current().name() == Some(mosaic_tools::test::THREADS) {
+        return;
+    }
     let what = problem.payload();
     let what = match (what.downcast_ref::<&str>(), what.downcast_ref::<String>()) {
         (Some(text), _) => *text,

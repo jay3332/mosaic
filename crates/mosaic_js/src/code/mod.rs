@@ -22,7 +22,7 @@ mod stmt;
 mod tasks;
 mod testing;
 mod types;
-mod view;
+pub(crate) mod view;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -328,7 +328,17 @@ impl<'p> Gen<'p> {
     ///
     /// # Errors
     /// When something can't be generated.
-    pub fn script(mut self) -> Result<Script, Vec<Missing>> {
+    pub fn script(self) -> Result<Script, Vec<Missing>> {
+        let is_release = self.options.is_release();
+        let mut script = self.linked()?;
+        if is_release {
+            crate::small::make_small(&mut script);
+        }
+        Ok(script)
+    }
+
+    /// The same, before it was made small.
+    pub(crate) fn linked(mut self) -> Result<Script, Vec<Missing>> {
         self.finish();
         if !self.missing.is_empty() {
             return Err(self.missing);
@@ -337,9 +347,6 @@ impl<'p> Gen<'p> {
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
         self.runtime.link(&mut self.script);
-        if self.options.is_release() {
-            crate::small::make_small(&mut self.script);
-        }
         Ok(self.script)
     }
 

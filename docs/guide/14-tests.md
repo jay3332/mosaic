@@ -37,7 +37,7 @@ test "stops at the last page" {
 mosaic test
 ```
 
-`mosaic test` is being written. Until it is there, `mosaic check` finds mistakes in the code of a test, but doesn't run it.
+`mosaic test "next page"` runs only the tests that have these words in their name, and `mosaic test --watch` runs them again after each change.
 
 - `render App()` makes the component, on a screen that nobody sees.
 - `view.find(.button, "Read")` looks for a button with this name, the way a person would. If there is none, or more than one, the test fails and lists what there is.

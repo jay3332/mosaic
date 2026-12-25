@@ -369,7 +369,8 @@ export extend<T> Set<T> {
 export extend<T> T? {
   /// The value, or `other` when there is none. The same as `??`.
   func or(other: T) -> T = self ?? other
-  /// Changes the value when there is one.
+  /// Changes the value when there is one. When `change` gives an optional too, the result is that one: `text.map(int.parse)` with a
+  /// `string?` is an `int?`, and `none` without a text and also when it is no number.
   func map<U>(change: (T) -> U) -> U? = if let x = self { change(x) } else { none }
   /// The value, or this error when there is none.
   func ok_or<E>(error: E) -> Result<T, E> = if let x = self { .ok(x) } else { .error(error) }

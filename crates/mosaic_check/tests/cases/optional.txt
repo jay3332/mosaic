@@ -408,3 +408,10 @@ func d(words: List<string>) -> string? = words.get(1).map(int.parse)
 >> type.mismatch 3:36 `int.parse`: `change` must be a `(int) -> U`, and this is a `(string) -> int?`
 >>   collections.mos `change`: declared here
 >> type.mismatch 4:42 `words.get(1).map(int.parse)`: this is an `int?`, and a `string?` is expected
+
+## a lambda that gives an optional on the right of `??`
+func main() {
+  let first: List<int?> = [none, 2]
+  let found = first.min_by(_ => 4) ?? ["a"].min_by(_ => 4).map(_ => [1].find_index(_ => false)) else { return }
+  print("${found ?? 0}")
+}

@@ -746,7 +746,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 | Size of an `Icon` (L 17) | Without a `size`, it is as high as a line of the text around it: 24px as today, 20px beside a label | An icon in a small button was much too large in nearly every program |
 | Links in a text (15, L 15) | A `Span` with an `href` has `color.text_accent` and a line below it, unless it says something else | |
 | Signs and numbers (L 2) | A text without any letter runs from left to right, wherever it stands: "+12%" and "-10°" stay as they are. `.start` always follows the direction of the layout. `text_direction` says it for a text by hand | HTML does the same with `dir="auto"` |
-| Icons that point sideways (L 2) | Icons called `arrow_…`, `chevron_…` and a short list of others are mirrored where the layout runs from right to left. `mirror: false` turns it off | |
+| Icons that point sideways (L 2) | `.arrow_back`, `.arrow_forward`, `.chevron_back` and `.chevron_forward` are mirrored where the layout runs from right to left. `.arrow_left` and all others stay as they are. `IconData` says it with `mirrors: true`, also for own icons | Only the program knows whether an arrow means "back" or "left". Its name says it now |
 | Lines (40, 43, 46) | A line can break before a point that begins a word. Spaces count for the natural width unless a line is broken after them. A `Span` whose line isn't higher than that of its `Text` doesn't make the line higher | As in browsers, where that is good |
 | A high `TextInput` (41) | Its line is in the middle | |
 | `null` for a number (10) | `json.decode` gives an error with its place when a `null` or a word stands where a `float` is asked for. `json.encode` still writes `null` for a number that isn't one | The mistake has to show where it is made |
@@ -835,7 +835,7 @@ A simulation of smoke, an editor for music, a drawing board and a program that w
 - `storage.problem` says `.full` or `.refused` until a write works again, and the runtime writes a line about it in every build. `clipboard.write_text` is `async` and says whether it worked (168).
 - `Set`: `minus`, `filter`, `any`, `all`, `map` (173). `List.find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back, `Cursor.resize_diagonal_up` and `_down`, `Stroke(dash_offset:)` (177).
 - `Random(seed: 1)`, a struct with the members of `random`, by the algorithm of chapter 19 (174).
-- `Url`: `parse`, its parts, `with`, and `text()` (177). `http` takes one wherever it takes a text. `Method.options`, `Request(redirects:)` and `Response.url` (176).
+- `Url`: `parse`, its parts, `with`, and `text()` (177). `http` takes texts, so it is `http.get(address.text())`: a function that takes both would need a rule of its own in the language. `Method.options`, `Request(redirects:)` and `Response.url` (176).
 - `SplitPane(keep: .first)`, `.second` or `.share`: what stays when the window changes (175). A `Menu` is as high as its entries if there is room, and `max_height` counts.
 - `canvas.clip` takes a `Path`, and both `clip` and `fill_path` take a `fill_rule` (172). A hole is a path with a second outline and `.even_odd`.
 - An optional's `map` with a function that gives an optional gives no optional of an optional: `words.get(1).map(parsed)` is an `int?` (15). There is no type `int??` that it could be.

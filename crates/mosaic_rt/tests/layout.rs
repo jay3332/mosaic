@@ -135,7 +135,8 @@ fn structs_are_the_same_in_c() {
         size,
         path,
         stroke,
-        fill_rule
+        fill_rule,
+        mirrors
     );
     same!(
         out,
@@ -216,7 +217,17 @@ fn structs_are_the_same_in_c() {
     );
     same!(out, abi::Handler, "mos_handler", event, call);
     same!(out, abi::PathCommand, "mos_path_command", tag, points);
-    same!(out, abi::Stroke, "mos_stroke", width, color, cap, dash);
+    same!(
+        out,
+        abi::Stroke,
+        "mos_stroke",
+        width,
+        color,
+        cap,
+        join,
+        dash,
+        dash_offset
+    );
     same!(
         out,
         abi::Request,

@@ -1,6 +1,7 @@
 // `draw`: a <canvas> that is painted again when something that `paint` reads has changed, or its size has. `c` is the 2D context.
-/** The std's `LineCap`, `TextAlign` */
+/** The std's `LineCap`, `LineJoin`, `TextAlign` */
 export const caps = ['butt', 'round', 'square'];
+export const joins = ['miter', 'round', 'bevel'];
 export const aligns = ['start', 'center', 'end', 'start'];
 
 export const canvases = { _listens: false };
@@ -129,8 +130,11 @@ export const pen = (c, s) => {
   c.lineWidth = s.$width;
   c.strokeStyle = colorOf(s.$color);
   c.lineCap = caps[s.$cap];
-  c.lineJoin = 'round';
+  c.lineJoin = joins[s.$join];
+  // As the other targets have it. Browsers begin with 10.
+  c.miterLimit = 4;
   c.setLineDash(s.$dash);
+  c.lineDashOffset = s.$dash_offset;
 };
 export const boxPath = (c, r, radius) => {
   c.beginPath();

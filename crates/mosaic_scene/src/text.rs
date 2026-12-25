@@ -190,6 +190,18 @@ impl Scene {
         }
     }
 
+    /// After the direction of the window has changed: icons that mean back and on point the other way.
+    pub(crate) fn icons_changed(&mut self) {
+        let nodes: Vec<u32> = self.nodes.alive().collect();
+        for ix in nodes {
+            if let Content::Icon(icon) = &self.nodes[ix].content
+                && icon.icon.mirrors
+            {
+                self.dirty(ix, dirty::CONTENT);
+            }
+        }
+    }
+
     pub(crate) fn update_text(&mut self, ix: u32) {
         let mut text = Str::default();
         let (mut overflow, mut max_lines) = (Overflow::Wrap, None);

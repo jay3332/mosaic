@@ -51,7 +51,7 @@ function look(properties) {
       const [a, b = a] = shape[`border-${y}-${x}-radius`].split(' ').map(px);
       return [a - px(shape[`border-${x}-width`]), b - px(shape[`border-${y}-width`])].map(v => Math.max(0, Math.round(v * 100) / 100)).join(' ');
     }).join();
-    const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name)).join(' ') + corners;
+    const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'object-position', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name)).join(' ') + corners;
     const r = view.getBoundingClientRect(), box = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
     const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(css.getPropertyValue(name)), css)); });
     const g = view.querySelector(':scope > .g');

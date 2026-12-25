@@ -240,8 +240,8 @@ fn rings() {
     let source = r#"
 component App {
   Column(id: "list", focusable: true, focus_ring: .clear) {
-    Link("inside", to: "/", id: "inside")
-    Column(focus_ring: #ff0000) { Link("red", to: "/", id: "red") }
+    Link("inside", href: "/", id: "inside")
+    Column(focus_ring: #ff0000) { Link("red", href: "/", id: "red") }
   }
 }
 "#;
@@ -333,4 +333,34 @@ component App {
             assert_eq!(items(page.session.scene()).len(), 2);
         });
     }
+}
+
+/// The call of a component that leaves doesn't run again, so its properties are the last ones that it got.
+#[test]
+fn properties_of_what_leaves() {
+    let source = r#"
+component Card {
+  property goes: px
+  Row(size: 100px, background: #ff0000, exit: Transition(opacity: 100%, offset_x: goes, motion: curve(100ms, 0.0, 0.0, 1.0, 1.0)))
+}
+component App {
+  state goes = 100px
+  state open = true
+  func close() {
+    goes = -140px
+    open = false
+  }
+  Column(pad_x: 150px) {
+    if open { Card(goes: goes) }
+    Button(on click => close()) { "Close" }
+  }
+}
+"#;
+    const RED: [u8; 3] = [255, 0, 0];
+    Page::each(source, false, |page| {
+        page.act("click button \"Close\"");
+        page.session.advance(90.0).expect("it goes on");
+        assert_eq!(page.pixel(330, 50), RED);
+        assert_ne!(page.pixel(70, 50), RED);
+    });
 }

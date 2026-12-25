@@ -498,3 +498,9 @@ func main() { print("a") }
 >>   1:8 `Pair`: the first one is here
 >> syntax.reserved 11:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
 >>   note: `struct`, `enum` and `type` declare types
+
+## values of a type that is there twice
+struct Pair { a: int }
+extend Pair { func same(other: Pair) -> bool = [self, other].count == 2 && self == other }
+struct Pair { a: int }
+func main() { print("${Pair(a: 1) == Pair(a: 1)}") }
