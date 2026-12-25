@@ -26,6 +26,8 @@ pub fn node(folder: &Path, script: &str, args: &[&str]) -> String {
         .current_dir(folder)
         // The world of the interpreter's tests has no other time zone.
         .env("TZ", "UTC")
+        // And no other fonts. What there is on the computer is something else everywhere.
+        .env("FONTCONFIG_FILE", browser_fonts())
         .arg(script)
         .args(args)
         .output()
@@ -38,6 +40,11 @@ pub fn node(folder: &Path, script: &str, args: &[&str]) -> String {
         String::from_utf8_lossy(&output.stderr)
     );
     text
+}
+
+/// What tells browsers on Linux which fonts there are.
+fn browser_fonts() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/fonts.conf")
 }
 
 /// The folder of the runtime.
