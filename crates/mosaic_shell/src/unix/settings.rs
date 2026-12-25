@@ -254,10 +254,8 @@ impl Settings {
 
     /// Reads KDE's files, the most important one first.
     pub(super) fn read_kde(&mut self, files: &[PathBuf], appearance: &mut Appearance) -> Changed {
-        let files: Vec<String> = files
-            .iter()
-            .filter_map(|f| std::fs::read_to_string(f).ok())
-            .collect();
+        let read = |f: &PathBuf| Some(String::from_utf8_lossy(&std::fs::read(f).ok()?).into());
+        let files: Vec<String> = files.iter().filter_map(read).collect();
         let find = |group, name| files.iter().find_map(|f| entry(f, group, name));
         self.change(appearance, |s| {
             // As KDE's portal decides it.
@@ -430,6 +428,11 @@ mod tests {
         std::fs::write(&own, own_colors).unwrap();
         assert!(settings.read_kde(&files, &mut look).appearance);
         assert!(!look.dark && !look.reduced_motion);
+        // Names in there may be older than UTF-8.
+        let old = b"[Colors:Window]\nBackgroundNormal=250,250,250\n[General]\nName=Gr\xfc\xdfe\n";
+        std::fs::write(&own, old).unwrap();
+        settings.read_kde(&files, &mut look);
+        assert!(!look.dark);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
