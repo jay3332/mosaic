@@ -14,6 +14,16 @@ export const start = (o, steps) => {
   if (o._path < 0) cancel(t);
   return t;
 };
+/** An async function value of the instance `o`. Its tasks belong to that one, whoever calls it without waiting: `startValue`. */
+export const owned = (o, f) => {
+  const all = o._values ||= new WeakMap;
+  let made = all.get(f);
+  // The same function has to give the same value.
+  if (!made) all.set(f, made = (...args) => f(...args)), made._of = o;
+  return made;
+};
+/** Calls a function value without waiting for it. One that belongs to no instance runs for `o`. */
+export const startValue = (o, f, ...args) => start(f._of || o, f(...args));
 /** The same without adding it to the owner's tasks: for the parts of a tuple, which belong to the task that waits for them, and are only cancelled with it. */
 export const begin = (o, steps) => {
   const t = task(o, steps);

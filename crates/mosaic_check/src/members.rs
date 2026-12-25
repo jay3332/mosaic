@@ -6,11 +6,12 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, FuncId, GenericParam, StructId, TraitId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::Ident;
 
+use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
 use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
 use crate::suggest::{Foreign, Use, foreign};
 use crate::syms::sym;
-use crate::text::similar;
+use crate::text::{list_of_names, similar};
 
 /// Where code stands, as far as types and members are concerned.
 #[derive(Clone, Debug)]
@@ -479,6 +480,9 @@ impl<'a> Checker<'a> {
                 )
             };
             diagnostic = Diagnostic::error("type.unknown_member", name.span, message);
+            if !values && ty == TypeTable::COLOR && is_color_name(name.name.as_str()) {
+                diagnostic = diagnostic.note(COLORS);
+            }
             if of_type {
                 let title = format!("use `{shown}.{}`", name.name);
                 diagnostic = diagnostic.fix(FixStatus::Likely, title, object, shown);
@@ -514,6 +518,22 @@ impl<'a> Checker<'a> {
                 return;
             }
             None => {}
+        }
+        if values && let Some(meant) = self.meant_elsewhere(&diagnostic, ty, name, object, env) {
+            self.report(meant);
+            return;
+        }
+        if !values
+            && name.name == "cases"
+            && let Ty::Enum(id, _) = self.kind(ty)
+        {
+            let cases = self.program.enums[*id].cases.iter();
+            let with = cases.filter(|case| !case.payload.is_empty());
+            let with = list_of_names(with.map(|case| case.name));
+            self.report(diagnostic.note(format!(
+                "only an enum whose cases all stand alone has `cases`, and {with} has something in it"
+            )));
+            return;
         }
         let names = self.member_names(ty, values, Written::Dotted, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();

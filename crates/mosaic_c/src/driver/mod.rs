@@ -44,6 +44,17 @@ pub struct Build<'a> {
     pub program: &'a Path,
 }
 
+/// A file in the cache with a name that all these texts are a part of.
+pub(crate) fn kept(cache: &Path, parts: &[String], suffix: &str) -> Result<PathBuf, Error> {
+    let key = Hash::new().all(parts.iter().map(String::as_bytes));
+    Ok(Cache::open(cache)?.path(key, suffix))
+}
+
+/// Changes when a file does.
+pub(crate) fn stamp(file: &Path) -> String {
+    cache::stamp(file)
+}
+
 /// What was done.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Built {
@@ -112,7 +123,11 @@ impl Build<'_> {
     pub fn run_with(&self, compiler: &Compiler) -> Result<Built, Error> {
         let cache = Cache::open(self.cache)?;
         let core = core::unpack(&cache)?;
-        let flags = compiler.flags(self.options, &core);
+        let mut flags = compiler.flags(self.options, &core);
+        if self.options.page {
+            // There is no system that would bring the headers of C.
+            flags.push(compiler.include(&core.join("web")));
+        }
         let mut core_flags = flags.clone();
         core_flags.extend(compiler.core_flags(self.options));
         let mut library_flags = flags.clone();
@@ -155,7 +170,7 @@ impl Build<'_> {
             self.compile(compiler, &cache, base, unit, &compiled)
         })?;
         let rust = rust::build(self, &cache)?;
-        let linked = self.link(compiler, &cache, &objects, &rust)?;
+        let linked = self.link(compiler, &cache, &core, &objects, &rust)?;
         cache.clean();
         Ok(Built {
             compiled: compiled.into_inner(),
@@ -247,10 +262,15 @@ impl Build<'_> {
         &self,
         compiler: &Compiler,
         cache: &Cache,
+        core: &Path,
         objects: &[Object],
         rust: &rust::Crate,
     ) -> Result<bool, Error> {
-        let mut args = compiler.link_flags(self.options);
+        let mut args = if self.options.page {
+            compiler.page_flags(self.options, &core.join("web/link.txt"))
+        } else {
+            compiler.link_flags(self.options)
+        };
         args.extend(
             self.folders
                 .iter()

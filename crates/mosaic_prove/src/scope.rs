@@ -4,11 +4,11 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use mosaic_ir::{BlockId, CellId, CompId, ContextId, Handler, ServiceId, TokenId};
+use mosaic_ir::{BlockId, CellId, CompId, ContextId, Handler, ServiceId};
 use mosaic_solver::Term;
 
 use crate::boxes::NodeId;
-use crate::exec::Computed;
+use crate::exec::{Computed, InForce};
 use crate::value::Value;
 
 /// An instance of a component.
@@ -68,8 +68,8 @@ pub struct Surroundings {
     pub contexts: HashMap<ContextId, Value>,
     /// Services that something around provides.
     pub services: HashMap<ServiceId, CompId>,
-    /// Tokens with other values than those of the theme.
-    pub tokens: HashMap<TokenId, Value>,
+    /// The theme in force, if it isn't that of the window.
+    pub(crate) theme: InForce,
 }
 
 /// An instance of a block, which knows the cells of the blocks around it.
@@ -85,6 +85,8 @@ pub struct ScopeData {
     pub block: BlockId,
     /// The block around it.
     pub parent: Option<Scope>,
+    /// The theme in force where the block is shown.
+    pub(crate) theme: InForce,
     /// Values that were given or already computed, with what went wrong while computing them.
     pub(crate) values: RefCell<HashMap<CellId, Computed>>,
 }
@@ -92,20 +94,23 @@ pub struct ScopeData {
 impl Scope {
     /// An instance of the root block.
     pub fn root(instance: Rc<Instance>, block: BlockId) -> Self {
+        let theme = instance.around.theme.clone();
         Self(Rc::new(ScopeData {
             instance,
             block,
             parent: None,
+            theme,
             values: RefCell::default(),
         }))
     }
 
-    /// An instance of a block inside this one.
-    pub fn inside(&self, block: BlockId) -> Self {
+    /// An instance of a block inside this one, shown where this theme is in force.
+    pub(crate) fn inside(&self, block: BlockId, theme: &InForce) -> Self {
         Self(Rc::new(ScopeData {
             instance: self.0.instance.clone(),
             block,
             parent: Some(self.clone()),
+            theme: theme.clone(),
             values: RefCell::default(),
         }))
     }

@@ -362,10 +362,7 @@ impl Parser<'_> {
             if !p.starts_operand() {
                 return None;
             }
-            let ctx = super::Ctx {
-                key: true,
-                ..p.ctx
-            };
+            let ctx = super::Ctx { key: true, ..p.ctx };
             let first = p.within(ctx, Self::expr);
             if p.at(T::Colon) {
                 p.bump();

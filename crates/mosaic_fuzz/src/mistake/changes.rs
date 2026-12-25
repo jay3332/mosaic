@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{CLOSE, File, Finder, Mistake, OPEN};
 use crate::ast::*;
 use crate::change::{closed_values, new_name};
-use crate::machine::bound_event;
 use crate::make::Case;
 use crate::print;
 use crate::rng::Rng;
@@ -125,7 +124,8 @@ impl Break {
         (!wrong.marks.is_empty()).then(|| Mistake {
             code: self.code(),
             is_warning: false,
-            is_free: false,
+            // Without `else` the type is `void`, which can be what is reported.
+            is_free: self == Self::Else,
             finder: Finder::Checker,
             right: vec![File::new("main.mos", &case.source())],
             wrong: vec![wrong],
@@ -484,7 +484,10 @@ impl Change for Breaker<'_> {
         let part = &old.parts[call.part];
         match self.how {
             Break::Property => {
-                let needed = |p: &Prop| part.props[p.prop].default.is_none();
+                // Without a `bind`, a handler is missing too.
+                let needed = |p: &Prop| {
+                    part.props[p.prop].default.is_none() && !matches!(p.value, PropValue::Bind(_))
+                };
                 let Some(at) = call.props.iter().rposition(needed) else {
                     return;
                 };
@@ -495,12 +498,22 @@ impl Change for Breaker<'_> {
                 call.props.remove(at);
             }
             Break::Handler => {
-                // `bind` hears the event that belongs to its property.
-                let bound: BTreeSet<usize> = (call.props.iter())
-                    .filter(|p| matches!(p.value, PropValue::Bind(..)))
-                    .filter_map(|p| bound_event(old, call.part, p.prop))
-                    .collect();
-                let is_needed = |h: &Handler| matches!(h.event, EventName::Own(i) if !part.events[i].is_optional && !bound.contains(&i));
+                // What `bind` needs is handled by it.
+                let is_bound = |event: Id| {
+                    let bound = call
+                        .props
+                        .iter()
+                        .filter(|p| matches!(p.value, PropValue::Bind(_)));
+                    bound.into_iter().any(|p| {
+                        let name = part.props[p.prop].name.map_or("", |id| old.name(id));
+                        let own = format!("{name}_change");
+                        [own.as_str(), "change"].contains(&old.name(event))
+                    })
+                };
+                let is_needed = |h: &Handler| {
+                    matches!(h.event, EventName::Own(i)
+                        if !part.events[i].is_optional && !is_bound(part.events[i].name))
+                };
                 let Some(at) = call.handlers.iter().position(is_needed) else {
                     return;
                 };

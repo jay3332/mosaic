@@ -49,6 +49,19 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
         self.out.push('\n');
     }
 
+    /// Leaves out the variable `f` when nothing uses it.
+    pub fn without_unused_frame(&mut self) {
+        let Some(at) = self.out.find("  mos_frame *f = ") else {
+            return;
+        };
+        let end = self.out[at..]
+            .find('\n')
+            .map_or(self.out.len(), |n| at + n + 1);
+        if !function::mentions(&self.out[end..], "f") {
+            self.out.replace_range(at..end, "");
+        }
+    }
+
     /// Runs `write`, and gives what it wrote instead of keeping it. It is `deeper` by so many levels.
     pub fn aside(&mut self, deeper: usize, write: impl FnOnce(&mut Self)) -> String {
         let out = std::mem::take(&mut self.out);
@@ -233,6 +246,43 @@ impl<'v, 'c, 'p> Text<'v, 'c, 'p> {
             && let Some((file, line)) = cx.line(span)
         {
             self.out.push_str(&format!("\u{1}{file} {line}\n"));
+        }
+    }
+}
+
+/// The opposite of a condition.
+pub(super) fn not(cond: &str) -> String {
+    let is_simple = !cond.contains(" && ") && !cond.contains(" || ") && !cond.contains(" ? ");
+    if is_simple && cond.matches(" == ").count() == 1 && !cond.starts_with('!') {
+        // Calls can have a comparison as an argument.
+        let (a, b) = cond.split_once(" == ").unwrap_or_default();
+        let is_closed = |s: &str| s.matches('(').count() == s.matches(')').count();
+        if is_closed(a) && is_closed(b) {
+            return format!("{a} != {b}");
+        }
+    }
+    if cond.contains(' ') {
+        format!("!({cond})")
+    } else {
+        format!("!{cond}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::not;
+
+    #[test]
+    fn opposites() {
+        for (cond, opposite) in [
+            ("a == b", "a != b"),
+            ("mos_str_eq(a, b)", "!(mos_str_eq(a, b))"),
+            ("mos_eq(a)", "!mos_eq(a)"),
+            ("f(a == b)", "!(f(a == b))"),
+            ("a == b && c == d", "!(a == b && c == d)"),
+            ("!a == b", "!(!a == b)"),
+        ] {
+            assert_eq!(not(cond), opposite);
         }
     }
 }
