@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use mosaic_base::Span;
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Attr, BlockId, CompId, CompUse, Component, Node, Program};
+use mosaic_ir::{Attr, BlockId, CompId, CompUse, Component, Node, Program, View};
 
 use crate::answer::ViewBox;
 use crate::prove::Prover;
@@ -13,6 +13,8 @@ use crate::scene::Names;
 /// The views that a component has code for.
 pub(crate) struct Places<'p> {
     comp: &'p Component,
+    /// From the name of the component to the end of its last view.
+    extent: Span,
     /// Where views and used components are written, by their name in paths.
     spans: HashMap<String, Span>,
 }
@@ -20,10 +22,31 @@ pub(crate) struct Places<'p> {
 struct Finder<'a> {
     names: &'a Names,
     prover: &'a Prover<'a>,
+    extent: Span,
     spans: HashMap<String, Span>,
 }
 
+impl Finder<'_> {
+    /// The component goes on at least until there.
+    fn reach(&mut self, span: Span) {
+        if span.file == self.extent.file && span.start >= self.extent.start {
+            self.extent.end = self.extent.end.max(span.end);
+        }
+    }
+}
+
 impl Visitor for Finder<'_> {
+    fn view(&mut self, block: BlockId, view: &View) {
+        match view {
+            View::Node(node) => self.reach(node.span),
+            View::Comp(usage) => self.reach(usage.span),
+            // This is also a text without a call: the words in `Button { "Save" }`.
+            View::Slot { span, .. } => self.reach(*span),
+            _ => {}
+        }
+        read::walk_view(self, block, view);
+    }
+
     fn node(&mut self, block: BlockId, node: &Node) {
         let name = self.names.of(node, node.kind.name());
         self.spans.insert(name, node.span);
@@ -54,23 +77,25 @@ fn parts_of(step: &str) -> (&str, &str, Option<&str>) {
 
 impl<'p> Places<'p> {
     pub(crate) fn new(prover: &Prover<'p>, comp: CompId) -> Self {
+        let comp = &prover.program.comps[comp];
         let mut finder = Finder {
             names: prover.names(),
             prover,
+            extent: comp.span,
             spans: HashMap::new(),
         };
-        let comp = &prover.program.comps[comp];
         finder.component(comp);
         Self {
             comp,
+            extent: finder.extent,
             spans: finder.spans,
         }
     }
 
-    /// Whether the code of a view is in the component, and not in another one that it uses. The place of a component itself is only its
-    /// name.
+    /// Whether the code of a view is in the component, and not in another one that it uses.
     pub(crate) fn is_own(&self, view: &ViewBox) -> bool {
-        self.spans.values().any(|own| *own == view.span)
+        let (own, at) = (self.extent, view.span);
+        own.file == at.file && own.start <= at.start && at.end <= own.end
     }
 
     /// Where the component has the code for a view: for a view of another component, where that is used.

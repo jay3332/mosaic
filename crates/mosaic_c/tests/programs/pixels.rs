@@ -1,5 +1,6 @@
 //! Drawings with `pixel`, which a finished program shows without the pixels that stop, and says nothing about.
 
+use crate::left_out::left_out;
 use crate::native::{Kind, Native};
 use crate::source::Case;
 use crate::{Close, compare, root};
@@ -25,10 +26,13 @@ fn try_one(name: &str, kind: Kind, stops: &[&str]) {
         panic!("{name}, {kind:?}: {why}");
     }
     // Where the file is depends on where the test runs.
-    let end = end.replace("../mosaic_js/tests/pixels/", "");
-    let mut said: Vec<&str> = end
+    let mut said: Vec<String> = end
         .lines()
         .filter(|line| line.contains("`pixel`"))
+        .map(|line| {
+            let (what, place) = line.rsplit_once(", at ").unwrap_or((line, ""));
+            format!("{what}, at {}", place.rsplit('/').next().unwrap_or(""))
+        })
         .collect();
     said.sort_unstable();
     assert_eq!(said, stops, "{end}");
@@ -54,7 +58,7 @@ fn pixels_that_stop() {
 #[test]
 fn with_a_graphics_processor() {
     if !Native::new(&root()).has_gpu() {
-        return eprintln!("skipped: MOSAIC_GPU_LIBRARY names no library");
+        return left_out("MOSAIC_GPU_LIBRARY names no library");
     }
     try_one("shapes", Kind::Gpu, &STOPS);
     try_one("behind", Kind::Gpu, &[]);

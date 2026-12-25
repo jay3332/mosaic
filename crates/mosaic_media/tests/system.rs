@@ -2,6 +2,10 @@
 
 #![cfg(feature = "system")]
 
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
+
+use left_out::left_out;
 use std::io;
 use std::sync::Arc;
 
@@ -27,7 +31,7 @@ fn open(input: impl Input + 'static) -> Option<Decoder> {
     match Decoder::open(input) {
         Ok(decoder) => Some(decoder),
         Err(Error::Unsupported) => {
-            println!("this system can't decode AAC");
+            left_out("this system can't decode AAC");
             None
         }
         Err(error) => panic!("{error}"),

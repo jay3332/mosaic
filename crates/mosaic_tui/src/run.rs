@@ -116,7 +116,7 @@ fn print(options: &Options, app: &mut impl App) -> io::Result<()> {
         number("COLUMNS").unwrap_or(80).max(options.least.0),
         number("LINES").unwrap_or(24).max(options.least.1),
     );
-    let mut shell = Shell::new(capabilities.clone(), Waker(None));
+    let mut shell = Shell::new(capabilities.clone(), Waker::new(None));
     shell.size = size;
     let mut screen = Screen::new(capabilities, false);
     screen.resize(size.0, size.1);
@@ -189,7 +189,7 @@ type Pasted = (RequestId, Option<String>);
 
 impl<A: App> Runner<A> {
     fn new(options: Options, app: A, capabilities: Capabilities, terminal: Terminal) -> Self {
-        let waker = Waker(Some(terminal.waker()));
+        let waker = Waker::new(Some(terminal.waker()));
         let mut parser = Parser::new();
         parser.swaps_erase = terminal.swaps_erase();
         Self {
@@ -344,6 +344,7 @@ impl<A: App> Runner<A> {
         for item in std::mem::take(&mut self.early) {
             self.take(item)?;
         }
+        self.shell.waker.has_heard_all();
         loop {
             self.do_wishes()?;
             if self.ended.is_some() {
@@ -475,6 +476,7 @@ impl<A: App> Runner<A> {
     fn read(&mut self) -> io::Result<bool> {
         self.input.clear();
         let is_there = self.terminal.read(&mut self.input)?;
+        self.shell.waker.has_read(&self.input);
         self.parser.feed(&self.input);
         self.read_at = now();
         Ok(is_there)
@@ -640,6 +642,7 @@ impl<A: App> Runner<A> {
                 self.take(item)?;
             }
         }
+        self.shell.waker.has_heard_all();
         self.tell_wheel();
         while let Ok((id, text)) = self.pasted.1.try_recv() {
             self.pasted(id, text);

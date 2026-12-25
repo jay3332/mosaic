@@ -279,9 +279,7 @@ impl Runtime {
         if !self.windows[window as usize].is_moving {
             return Ok(look(self.scene_of(window)));
         }
-        let is_stale = self.windows[window as usize].is_stale;
-        let result = self.with_host(window, |scene, host| scene.at_rest(host, look));
-        self.windows[window as usize].is_stale = is_stale;
+        let result = self.at_rest(window, |scene| look(scene));
         self.stopped.clone().map_or(Ok(result), Err)
     }
 
