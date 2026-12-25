@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 14:29 UTC
+Updated: 2026-12-25 14:36 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
@@ -116,7 +116,7 @@ All other findings are in the design, or in the plan below.
 | Run | What | Passed | Failed |
 | --- | --- | --- | --- |
 | 51797730847, arm64 | `mosaic_check`, `ir`, `interp`, `scene`, `space`, `layout`, `lsp`, `preview`, with `ab4539ea9` taken in | 1,435 | `golden` (seven cases, none of `space.txt`), `certain_fixes_are_what_was_meant` |
-| 51797727960, x64 | `mosaic_tools`, `cli`, `prove`, the same state. Left out: `everything_in_the_library_fits` and `examples_do_what_they_say`, which need more memory than such a machine has | 454 | In `tools` `what_is_offered_is_proved`, `problems_are_told_where_they_are_written`, `what_is_shown`, `closed_layers_are_not_on_the_screen`; in `cli` `gallery::choices`; in `prove` `problems_are_told_in_these_words` and the five of `checkout.rs` |
+| 51797727960, x64 | `mosaic_tools`, `cli`, `prove`, the same state. Left out: `everything_in_the_library_fits` and `examples_do_what_they_say`, which need more memory than GitHub's machines have | 454 | In `tools` `what_is_offered_is_proved`, `problems_are_told_where_they_are_written`, `what_is_shown`, `closed_layers_are_not_on_the_screen`; in `cli` `gallery::choices`; in `prove` `problems_are_told_in_these_words` and the five of `checkout.rs` |
 | 51795224347, Windows | `mosaic_space`, `scene`, `interp`, with `de9f80a08` taken in | 860 | `json` in `interp` |
 | 51795221725, x64 | `mosaic_c`, `rt`, `abi`, `fuzz`, the same state | 166 | `apps`, `blocks_of_the_library`, `blocks_of_the_model`, `programs_do_what_is_known_about_them` |
 | 51794209003, arm64 | `mosaic_shader`, with others, the same state | 127 | None in `shader` |
@@ -130,14 +130,14 @@ I compared each message with those of the shared branch at the same state (runs 
 - For the web, `hello`, `counter`, `todo`, `dashboard` and `sketch` of `examples/` are the same bytes as before, with `--optimize balanced` and `size`: 1,297 for hello world.
 - `mosaic check` and `mosaic tree` take as long as before: between 0.6 % less and 3.1 % more processor time in five comparisons of 25 runs each, in turns, on 12 threads (hello world: 51.7 and 52.1 ms to check, 59.0 and 60.3 ms to draw). The least times lie between 3.5 % less and 2.2 % more, so nothing can be told from noise. The memory is the same but for 0.6 MB.
 - The command itself has 36.55 MB instead of 36.08, because it can show scenes.
-- Native programs and terminals: not measured yet. The library of each state waits for a place to build.
+- Native programs and terminals: not measured yet.
 
 **The specification**: `spec/build.py --check` with Typst finds no reference that leads nowhere, and I looked at the two pages of chapter 21. `check_grammar.py` accepts all programs, `properties.py --check` and `diagnostics.py --check` find their files up to date, and `git apply --check docs/work/local/space-spec.patch` says that the rest still fits.
 
-**Not tried:** a window. None may be opened on this machine, so `mosaic run` of a scene was only tested up to there. Nor a scene in the playground of a real browser.
+**Not tried:** a window. `mosaic run` of a scene was only tested up to there. Nor a scene in the playground of a real browser.
 
 ### The design
-On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` is 0.1.0, built before.
+With programs in `~/mosaic-work/scratch/space/next/`. `mosaic` is 0.1.0, built before.
 
 - `python3 spec/check_grammar.py` accepts the six programs as they stand in the document, and `mosaic fmt` changes nothing in them.
 - `make.py` turns the library into one that the checker of today can read. It replaces the built-in components by boxes that lie where a camera would see them, `ScenePart` by `View`, and two things that only `language-3` has. For these, the programs get lines such as `has_drag: true`. Then `mosaic check` finds no problem in the six programs. In a file with everything that they don't use it finds two `style.literal` for the color of a `Light`, which is change 9 of the design.
@@ -146,7 +146,7 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 - The library's own tests pass: the distance of the camera against a search in five cases (and with `distance.py` in 1,000 random ones: never too near, and at most 0.001 % too far), the directions of a camera, that what was taken stays under the pointer, and that nothing jumps toward the horizon. Other tests drag a thing in a `Group` that is turned and 1.5 times as large, by 70px and -40px: it goes 70.002px and -40.004px. The hands are tested with a mouse, the arrows, `+` and Shift.
 - The patch for the specification: `python3 spec/build.py --check` with Typst 0.15.2 finds no reference that leads nowhere, `spec/check_grammar.py` accepts its program, and I looked at the pages of the new chapter.
 - Counted again: 1,728 atoms with a mesh for each length of a rod are 9,506 calls and 147 MB for a card that does nothing, and with one mesh 2 calls and 3.3 MB (`small ~/mosaic-work/target-space/release/space_user_facts calls 12` and `shared 12`). With `room`, the chair behind the table jumps by 0.92 m. With `walls`, walls that nobody sees darken the floor from 243 209 160 to 235 200 151.
-- The library in its final form needs two things of `language-3`. The grammar of that branch (`spec/check_grammar.py` of `e2944e32`) accepts it, and I read that its rules allow the three places with `camera_change != none` and the three defaults. **Its checker hasn't seen the library**: what I wanted to try it with still waited for a place to build. `l3.sh` does it as soon as `~/mosaic-work/scratch/space/runner` is built.
+- The library in its final form needs two things of `language-3`. The grammar of that branch (`spec/check_grammar.py` of `e2944e32`) accepts it, and I read that its rules allow the three places with `camera_change != none` and the three defaults. **Its checker hasn't seen the library.** `l3.sh` tries it, once `~/mosaic-work/scratch/space/runner` is built.
 
 **Not tried:** any picture of these programs; two fingers; a screen reader; a terminal; the size on the web; a real `.glb` with these names.
 
@@ -162,7 +162,7 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 - **`mosaic_c` and `mosaic_js`** refuse a scene now, before they are asked. To show one, they need: in `mosaic_c` a kind of value for lists of numbers (`src/views/nodes.rs:73`, `style.rs:43`), and in `mosaic_rt` the same (`src/convert.rs:270`). In `mosaic_js` a `<canvas>` for `SceneView` with the size 320 by 240 (`src/css/form.rs:56`, `css/layout.rs:621`, `css/web.rs:367, 449`, `css/finish.rs:458`, `code/view/element.rs:264, 414`), and no elements for things. Steps 8 and 9 of the design say the rest.
 - **Changed outside of the crates of this task**, each a line or two: `mosaic_c/src/testing.rs` says that its view is flat, and `src/types/layout.rs` knows the type; `mosaic_c/runtime/include/mosaic/abi.h` and `runtime/tests/names.h` are made again, with the new nodes, properties and the event of a scene; `mosaic_rt/src/events.rs` gives nothing with that event; `mosaic_shader/src/lower/mod.rs` knows the type, which never gets there; `mosaic_play/src/compile.rs` and `mosaic_preview/src/source.rs` refuse a scene, and so does `mosaic_tools/src/build/`.
 - **`architecture.md`**: a row after `mosaic_3d`: `mosaic_space`, "The things in a scene: keeps them, finds how much room they take, and gives pictures of them", may depend on abi and 3d. `mosaic_interp` may depend on it, and it belongs to the list of runtime crates.
-- **`.github/workflows`**, which the login of this machine can't change. `ci.yml:25`: `PARTS` gets `-p mosaic_space`, whose tests take a second. `try.yml:67` and `whole.yml:41`: `mosaic_play/show` and `mosaic_play/web` belong to the features there. Without them, all tests that show programs in the playground are left out without a word, and nothing on GitHub runs them.
+- **`.github/workflows`**, which can't be changed from here. `ci.yml:25`: `PARTS` gets `-p mosaic_space`, whose tests take a second. `try.yml:67` and `whole.yml:41`: `mosaic_play/show` and `mosaic_play/web` belong to the features there. Without them, all tests that show programs in the playground are left out without a word, and nothing on GitHub runs them.
 - **A mistake that the shared branch has too**: a name that only the handler of something unknown uses, such as `hit` in `Unknown(on click => hit())`, counts as unused, and `mosaic fix` takes its import out. `quietly` in `mosaic_check/src/body/call.rs` looks at values and at the block, and not at `ArgKind::On`.
 - **`local/space-3d`**, three wishes, none of them urgent: a function that gives the children of an object another order, instead of adding all things again; an offset of the projection for a picture that is larger than the part that the camera looks at; and `remove` for a list.
 - **`language-3`**, which is handed in: step 3 needs `event != none` (`275be1ba`) and defaults in the cases of enums (`6b70c37d`). Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
