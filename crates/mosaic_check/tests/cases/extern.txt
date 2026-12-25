@@ -469,12 +469,22 @@ extern rust "x" version "1" {
 func stop_soon() needs {} {
   let stop = watch(() => print("changed"))
   stop()
-  maybe("a")?.(3)
+  if let tell = maybe("a") { tell(3) }
 }
 
 func half() -> float = scale(0.0, 1.0)(0.5)
 >> extern.type 7:21 `() -> int`: nothing promises that this `() -> int` has no effects
 >>   note: calling a function value with a result never counts as an effect. If `counter` and what it gives do nothing else, write `pure func counter`. If not, make the function a handle, and declare another one that calls it
+>> extern.type 8:34 `Result<((float) -> float)?, string>`: nothing promises that this `(float) -> float` has no effects
+>>   note: calling a function value with a result never counts as an effect. If `fallible` and what it gives do nothing else, write `pure func fallible`. If not, make the function a handle, and declare another one that calls it
+>> extern.type 9:20 `async (string) -> int`: JavaScript can't give an `async (string) -> int` to a program
+>>   note: make the function a handle, and declare an `async func` that calls it
+>> extern.type 10:17 `List<() -> void>`: JavaScript can't give a `List<() -> void>` to a program, because of the `() -> void` in it
+>>   note: a function can only be an argument or a result, not a part of something
+>> extern.type 11:14 `() -> int`: JavaScript can't give a `() -> int` to a program
+>>   note: a function can only be an argument or a result, not a part of something
+>> extern.type 15:15 `() -> void`: Rust can't give a `() -> void` to a program
+>>   note: a function can only be given as an argument
 
 ## what a foreign function calls may ask foreign functions
 
@@ -496,18 +506,27 @@ extern js "x" version "1" {
 func doubled(row: Row) -> float needs {} = size(row) * 2.0
 
 func own(rows: List<Row>, of: (Row) -> float) -> float needs {} {
-  print(rows.count)
+  print("own")
   return of(rows[0])
 }
 
 func use() -> float needs { files_of_mine } {
   let all = rows()
   let right = sum_by(all, row => size(row)) + sum_by(all, row => doubled(row)) + sum_purely(all, row => size(row))
-  let stores = sum_by(all, row => stored("a"))
-  let changes = sum_by(all, row => float(files_of_mine.add()))
-  let later = ranked(all, row => size(row))
+  let stores = sum_by(all, _ => stored("a"))
+  let changes = sum_by(all, _ => float(files_of_mine.add()))
+  ranked(all, row => size(row))(all[0])
   return right + stores + changes + own(all, row => size(row))
 }
+>> effect.hidden 27:28 `_ => stored("a")`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: a lambda for foreign code can call foreign functions without `needs`, and do nothing else
+>>   note: it calls `stored`
+>> effect.hidden 28:29 `_ => float(files_of_mine.add())`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: a lambda for foreign code can call foreign functions without `needs`, and do nothing else
+>>   note: it calls `files_of_mine.add`
+>> effect.hidden 29:15 `row => size(row)`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: it calls `size`
 
 ## out
 

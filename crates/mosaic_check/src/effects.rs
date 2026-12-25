@@ -291,6 +291,11 @@ impl<'a> Checker<'a> {
                 Some(to) if self.is_foreign(to) && self.only_asks_foreign(passed.func, does) => {
                     continue;
                 }
+                Some(to) if self.is_foreign(to) => {
+                    diagnostic = diagnostic.note(
+                        "a lambda for foreign code can call foreign functions without `needs`, and do nothing else",
+                    );
+                }
                 Some(to) => {
                     diagnostic = diagnostic.note(format!(
                         "`{}` has effects itself, so nobody could tell when those of the lambda happen",
@@ -328,16 +333,17 @@ impl<'a> Checker<'a> {
                     return false;
                 };
                 let info = &self.funcs[called];
-                if self.is_foreign(called) {
-                    if info.needs.is_some() {
-                        return false;
+                match info.owner {
+                    Owner::Extern(_) if info.needs.is_none() => {}
+                    Owner::Module | Owner::Extend(_) | Owner::Component(_) | Owner::Made
+                        if !info.effects.is_empty() =>
+                    {
+                        if !seen.contains(&called) {
+                            seen.push(called);
+                        }
                     }
-                } else if !matches!(info.source, Source::Func(ast) if ast.body.is_some())
-                    && info.owner != Owner::Made
-                {
-                    return false;
-                } else if !seen.contains(&called) {
-                    seen.push(called);
+                    // Services change what is outside of the lambda, and nobody knows what stands behind a trait.
+                    _ => return false,
                 }
             }
         }
