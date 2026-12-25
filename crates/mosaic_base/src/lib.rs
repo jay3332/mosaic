@@ -9,6 +9,7 @@ pub mod json;
 pub mod render;
 pub mod source;
 pub mod symbol;
+pub mod threads;
 
 pub use decompose::decompose;
 pub use diagnostic::{Diagnostic, Edit, Fix, FixStatus, Label, Severity};

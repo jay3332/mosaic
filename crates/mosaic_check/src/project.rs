@@ -339,20 +339,23 @@ impl Project {
         // Whoever is done takes the largest file that is left.
         todo.sort_by_key(|(size, file)| (std::cmp::Reverse(*size), *file));
         let next = std::sync::atomic::AtomicUsize::new(0);
+        let some = || {
+            while let Some((_, file)) =
+                todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+            {
+                self.parsed(*file);
+            }
+        };
         std::thread::scope(|scope| {
             for _ in 0..threads {
-                std::thread::Builder::new()
-                    .stack_size(PARSER_STACK)
-                    .spawn_scoped(scope, || {
-                        while let Some((_, file)) =
-                            todo.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
-                        {
-                            self.parsed(*file);
-                        }
-                    })
-                    .expect("starting a thread");
+                let thread = std::thread::Builder::new().stack_size(PARSER_STACK);
+                if thread.spawn_scoped(scope, some).is_err() {
+                    // The system has no memory for more. The others do its work, or this thread.
+                    break;
+                }
             }
         });
+        some();
     }
 }
 

@@ -6,7 +6,7 @@ use std::sync::Mutex;
 use crate::maps::{HashMap, HashSet};
 
 use crate::known::Known;
-use crate::parallel::beside;
+use mosaic_base::threads::beside;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::effects::{self, Effects};
 use mosaic_ir::uses::Calls;

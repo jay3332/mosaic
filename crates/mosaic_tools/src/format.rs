@@ -1,14 +1,11 @@
 //! Formatting files, folders and texts.
 
 use std::fs;
-use std::panic;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::thread;
 
 use mosaic_base::json::Json;
 use mosaic_base::source::is_code_at;
+use mosaic_base::threads::{self, with_stack};
 use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, SourceMap, Span, obj};
 
 use crate::answer::{Answer, Exit, Failure};
@@ -165,45 +162,10 @@ fn format_file(place: &Path, check: bool) -> Outcome {
     }
 }
 
-/// Room for programs that are nested as deeply as the parser allows.
-const STACK: usize = 64 << 20;
-
 /// Does something with every file, on several threads if there are many. The results have the order of the files.
 fn for_each<T: Send>(files: &[PathBuf], f: impl Fn(&Path) -> T + Sync) -> Vec<T> {
-    let threads = thread::available_parallelism().map_or(1, |n| n.get());
-    let threads = threads.min(files.len().div_ceil(8)).clamp(1, 8);
-    let (next, results) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
-    let work = || {
-        while let Some((at, file)) = {
-            let at = next.fetch_add(1, Ordering::Relaxed);
-            files.get(at).map(|file| (at, file))
-        } {
-            let result = f(file);
-            results
-                .lock()
-                .unwrap_or_else(|broken| broken.into_inner())
-                .push((at, result));
-        }
-    };
-    thread::scope(|scope| {
-        let started: Vec<_> = (0..threads)
-            .map(|_| {
-                thread::Builder::new()
-                    .stack_size(STACK)
-                    .spawn_scoped(scope, work)
-                    .expect("starting a thread")
-            })
-            .collect();
-        for thread in started {
-            if let Err(problem) = thread.join() {
-                panic::resume_unwind(problem);
-            }
-        }
-    });
-    let results = results.into_inner();
-    let mut results = results.unwrap_or_else(|broken| broken.into_inner());
-    results.sort_by_key(|(at, _)| *at);
-    results.into_iter().map(|(_, result)| result).collect()
+    // The thread that asks for this can have little stack, and it does its part.
+    with_stack(|| threads::for_each(files.len(), 8, |at| f(&files[at])))
 }
 
 impl FormatReport {

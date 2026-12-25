@@ -2,6 +2,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use mosaic_base::threads::{self, with_stack};
 use mosaic_base::{FileId, Span, Symbol};
 use mosaic_ir::{Ty, TyId, TypeTable};
 
@@ -175,30 +176,12 @@ pub struct Parameter {
 /// assert_eq!(looked.here.choices[0].name, "size");
 /// ```
 pub fn look(project: &Project, look: &Look) -> Option<Looked> {
-    on_large_stack(|| look_on_this_thread(project, look))
-}
-
-/// Trees can be as deep as the parser allows, whatever thread this is called on.
-#[cfg(not(target_family = "wasm"))]
-pub(crate) fn on_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> T {
-    std::thread::scope(|scope| {
-        std::thread::Builder::new()
-            .stack_size(LOOK_STACK)
-            .spawn_scoped(scope, work)
-            .expect("starting a thread")
-            .join()
-            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-    })
-}
-
-/// WebAssembly has no threads. There the module says how large the one stack is.
-#[cfg(target_family = "wasm")]
-pub(crate) fn on_large_stack<T>(work: impl FnOnce() -> T) -> T {
-    work()
+    // Trees can be as deep as the parser allows, whatever thread this is called on.
+    with_stack(|| look_on_this_thread(project, look))
 }
 
 /// The stack that [`look_on_this_thread`] needs, in bytes.
-pub const LOOK_STACK: usize = 256 << 20;
+pub const LOOK_STACK: usize = threads::STACK;
 
 /// The same as [`look`] for callers whose thread has a stack of [`LOOK_STACK`] bytes. One that looks again and again is faster with
 /// this, because the allocator keeps its memory ready.

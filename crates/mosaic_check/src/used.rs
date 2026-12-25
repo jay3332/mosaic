@@ -1,5 +1,6 @@
 //! Checking only as much of the library as a program uses: see [`diagnose`].
 
+use mosaic_base::threads::with_stack;
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{CompId, FuncId, GlobalId};
 use mosaic_syntax::ast::ItemKind;
@@ -8,7 +9,7 @@ use crate::checker::{Checked, Checker, Mention};
 use crate::comps::Sort;
 use crate::decl::{ModuleId, Owner};
 use crate::hash::Set;
-use crate::look::{Look, on_large_stack};
+use crate::look::Look;
 use crate::project::Project;
 
 /// What checked code uses of the library.
@@ -63,7 +64,7 @@ pub fn diagnose(project: &Project) -> Checked {
 /// ```
 pub fn check_for(project: &Project, library: &[&str]) -> Checked {
     project.parse_all();
-    let looked = on_large_stack(|| {
+    let looked = with_stack(|| {
         let mut checker = Checker::new(project, Look::default());
         checker.used.is_on = true;
         checker.used.wanted = library.iter().map(|name| Symbol::new(name)).collect();
