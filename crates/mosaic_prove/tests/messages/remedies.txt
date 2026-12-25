@@ -8,7 +8,7 @@ warning[layout.overflow]: `Text` sticks out of its `Row` by 68px when `self.widt
   note: in this example, `first_name` is "Wolfeschlegelsteinhausen" and `last_name` is "Wolfeschlegelsteinhausen"
   note: the views in the `Row` are 186px wide each with 8px between them, and there is room for 320px
   note: a line can't break inside of "Wolfeschlegelsteinhausen" here; `min_width: 0px` on the `Text` allows it, and `overflow: .ellipsis` cuts the text
-  fix (proved): cut each of these texts with `overflow: .ellipsis`
+  fix (proved): continue on the next line: `Flow` instead of `Row`
   fix (proved): let the `Row` scroll sideways
 
 warning[layout.overflow]: `Box` sticks out of its `Column` by 104px when `self.width` is 320px
