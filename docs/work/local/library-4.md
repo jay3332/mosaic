@@ -1,7 +1,7 @@
 # The fourth part of the library
 
 Status: working
-Updated: 2026-12-25 11:59 UTC
+Updated: 2026-12-25 12:47 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -41,7 +41,13 @@ Somebody who hadn't written the part for the engine read it, and found ten mista
 
 ## Questions
 
-None.
+About what is read while compiling and the colors of charts. Each has an answer in the branch, and only a no needs something done:
+
+1. `asset.unreadable` (not UTF-8, too long, links in a circle) is a code of its own beside `asset.content` of `websites.md`, which is for contents that are wrong.
+2. `asset.names("")` and `asset.names(".")` are mistakes, so nobody can list a whole package.
+3. Colors of charts that are next to each other can be told apart with every accent. That the first four are all apart is only true for the standard accent: 266 of 360 accents miss it in light and 167 in dark. The documentation promises neighbors only.
+4. With a `vividness` of 1.3 the distance of neighbors falls from 8 to 7.9 in light and 6.1 in dark. Nothing promises more there.
+5. A link that leads out of the package makes the whole `asset.names` of its folder a mistake.
 
 ## For others
 
@@ -49,8 +55,13 @@ None.
 - For `phone`: `site/lib/icons.mjs` knows icons that have `mirrors: true`.
 - For the engineer of `mosaic_c`: `crates/mosaic_c/src/whole/library.rs` builds the library of the runtime one at a time now, in a commit of its own. The file for it had a name for each process, but tests build in several threads of one, so they took it away from each other. That is why two tests of `Native` have failed in every run of `Whole`. The other 14 have other reasons.
 - For the cloud: `whole.yml` runs the tests of `mosaic_scene` with the feature `accesskit` now, in a commit of its own. Without it, all of `crates/mosaic_scene/src/tests/kit.rs` was left out, and it could stop compiling without anybody seeing it.
+- Whoever calls `Project::add_asset` gives it the content of the file as well now.
+- For the site: pictures with charts have to be painted again once this is joined, because the colors are others. The sixth machine does it.
 
 ## Findings
+
+- `mosaic build` for the web leaves out the first screen of a page that calls `lines()` on a text ("it needs replacing in a text in another way"), or that has a `SearchField` (the regular expression `/[\ud800-\udfff]/`). These pages work, but show nothing before the script runs.
+- If `mosaic build` is stopped while it builds the runtime, its `cargo` goes on without it.
 
 - On the web, `offset_x`, gradients from `.start` and the `align` of an `Image` only change their side in programs that ask for `direction`, or have an icon that follows the line. If somebody puts another program into a page with `dir="rtl"`, its rows are mirrored and these aren't. I would write these rules whenever a program uses one of them; it costs some 60 letters. That is for the engineer of `mosaic_js` to decide.
 - On the web, an entry of a menu whose role is calculated (`role: if a { .menu_item } else { .button }`) and that can be checked stays a `menuitem`, for which ARIA has no `aria-checked`. In the scene it is right.
