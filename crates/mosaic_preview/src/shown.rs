@@ -291,15 +291,14 @@ impl Shown {
         }
     }
 
-    /// The window that the program wants, or one with this title if there is no program yet.
+    /// The window that the program wants. Without a title of its own, and before there is a program, it gets this one.
     pub fn window(&mut self, title: &str) -> WindowOptions {
-        match self.program.as_mut() {
-            Some(program) => program.window(),
-            None => WindowOptions {
-                title: title.to_owned(),
-                ..WindowOptions::default()
-            },
+        let program = self.program.as_mut();
+        let mut options = program.map(Preview::window).unwrap_or_default();
+        if options.title.is_empty() {
+            title.clone_into(&mut options.title);
         }
+        options
     }
 
     /// What the program wants from the window since the last call.

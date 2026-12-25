@@ -8,12 +8,12 @@ use super::play::{KINDS, Play};
 const COUNTER: &str = "app Counter {
   title = \"Counts\"
 
-  window {
-    Main()
+  window Main {
+    Counts()
   }
 }
 
-component Main {
+component Counts {
   state count = 0
   state name = \"\"
 
@@ -143,13 +143,11 @@ fn q_ends_what_has_no_use_for_it() {
     play.click("Add", 0);
     play.wait_for("It is 1");
     // It is a letter for a text field.
-    play.click("Name", 0);
-    play.press("Tab Tab Tab");
-    play.press("\"q\"");
-    play.press("Escape");
-    play.rest(200);
-    let is_over = |play: &mut Play| play.session.child.try_wait().unwrap().is_some();
-    assert!(!is_over(&mut play), "{}", play.screen().text());
+    let (x, y) = play.screen().find("Name").unwrap();
+    play.click_at((x + 2, y + 1));
+    play.press("\"quiet\"");
+    play.wait_for("quiet");
+    // It is one for the program again on a button.
     play.press("Shift+Tab \"q\"");
     let status = play.session.end();
     assert!(status.success());

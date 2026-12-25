@@ -1,6 +1,6 @@
 //! A program in a window.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -49,7 +49,7 @@ pub fn is_possible() -> bool {
             .any(is_set)
 }
 
-/// Shows a program in a window until somebody closes it. The outer failure is that of the display.
+/// Shows a program in a window until somebody closes it. The outer failure is that of a display which can't be reached.
 pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure> {
     let options = Options {
         id: "dev.mosaic.Run".to_owned(),
@@ -59,6 +59,7 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
     };
     let (news, orders, bell) = source::load(source, true);
     let failure = Rc::new(RefCell::new(None));
+    let has_begun = Rc::new(Cell::new(false));
     let window = Window {
         show,
         news,
@@ -69,13 +70,17 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         waiting: Vec::new(),
         renderer: Renderer::new(),
         is_first: true,
+        has_begun: has_begun.clone(),
         is_over: Arc::default(),
         failure: failure.clone(),
     };
-    mosaic_shell::run(options, window).map_err(|why| {
-        Failure::tool(format!("the window can't be shown: {why}"))
-            .hint("With `--target terminal`, the program runs in this terminal.")
-    })?;
+    if let Err(why) = mosaic_shell::run(options, window) {
+        return match has_begun.get() {
+            true => Ok(Err(Failure::tool(format!("the display is gone: {why}")))),
+            false => Err(Failure::tool(format!("the window can't be shown: {why}"))
+                .hint("With `--target terminal`, the program runs in this terminal.")),
+        };
+    }
     Ok(failure.take().map_or(Ok(Exit::Fine), Err))
 }
 
@@ -92,6 +97,8 @@ struct Window {
     renderer: Renderer,
     /// Nobody has seen anything yet.
     is_first: bool,
+    /// There is a display.
+    has_begun: Rc<Cell<bool>>,
     /// Somebody has pressed Ctrl+C in the terminal.
     is_over: Arc<AtomicBool>,
     /// Why there never was a window.
@@ -348,6 +355,7 @@ impl Window {
 
 impl App for Window {
     fn start(&mut self, cx: &mut Shell) {
+        self.has_begun.set(true);
         let waker = cx.waker();
         let _ = self.bell.set(Box::new(move || waker.wake()));
         let waker = cx.waker();

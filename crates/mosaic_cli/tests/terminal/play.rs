@@ -221,7 +221,8 @@ impl Play {
         assert!(status.success(), "{status:?}\n{text}");
         self.session.has_system_modes();
         let screen = self.screen();
-        assert!(!screen.is_on_other_page() && screen.title == "sh");
+        assert!(!screen.is_on_other_page(), "{text}");
+        assert_eq!(screen.title, "sh", "{text}");
         text
     }
 }

@@ -177,11 +177,13 @@ impl Preview {
     pub fn window(&mut self) -> WindowOptions {
         let app = self.session.program().app.as_ref();
         let title = app.map(|app| app.title.clone());
-        let mut options = WindowOptions::default();
+        let mut options = WindowOptions {
+            title: title.unwrap_or_default(),
+            ..WindowOptions::default()
+        };
         let Ok(info) = self.session.runtime().window_info(0) else {
             return options;
         };
-        options.title = title.unwrap_or_else(|| info.name.to_string());
         let mut least = mosaic_shell::Size::new(1.0, 1.0);
         for (name, value) in &info.args {
             match (name.as_str(), value) {
