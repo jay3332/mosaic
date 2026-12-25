@@ -1,7 +1,7 @@
 # The first steps of web sites made of files
 
-Status: working
-Updated: 2026-12-25 14:40 UTC
+Status: ready
+Updated: 2026-12-25 14:56 UTC
 Paths: `std/core/services.mos` for the router; `std/ui/{markdown*,code}.mos`; `page(…)` in `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `editors/`
 
 On [the sixth machine](machine-6.md). These are steps 3, 4 and 7 of [the design](../../design/websites.md#21-in-which-order). Steps 1 and 6 come on a branch of their own.
@@ -44,7 +44,7 @@ On [the sixth machine](machine-6.md). These are steps 3, 4 and 7 of [the design]
 | All tests on GitHub, as `Whole` runs them, before the last joins ([51777918204](https://github.com/jay3332/mosaic/actions/runs/51777918204)) | One new failure against the shared branch that this stood on ([51771277357](https://github.com/jay3332/mosaic/actions/runs/51771277357)): `questions_get_the_expected_answers` of the prover. The test looked for a function `typed` in the whole program, and the module `markdown` has one with that name. It looks only in its own file now |
 | The same with the shared branch of 11:50 ([51781585317](https://github.com/jay3332/mosaic/actions/runs/51781585317)), against its own run ([51777532051](https://github.com/jay3332/mosaic/actions/runs/51777532051)) | Three new failures. `no_compiler_warns`: a mistake of the generator for C that a function of the module `markdown` brought to light, see *For others*. `every_example_runs`: `ports/fluid`, which fails by chance on all branches. *Programs, guide and skills*: two files weren't formatted. The first and the last are corrected |
 | The same with the shared branch of 12:40 ([51790332876](https://github.com/jay3332/mosaic/actions/runs/51790332876)), against its own run ([51789000707](https://github.com/jay3332/mosaic/actions/runs/51789000707)) | Two new failures, both corrected. `certain_fixes_are_what_was_meant`: its list had an advice that no longer exists, because a member may now be called like a group of tokens. *Programs, guide and skills*: the site has a ground of indigo, on which the colors of code couldn't be read. `Base` moves them now until they can |
-| The same with the shared branch of 14:00 ([51797977919](https://github.com/jay3332/mosaic/actions/runs/51797977919)), against its own run ([51796421911](https://github.com/jay3332/mosaic/actions/runs/51796421911)) | Two new failures, both corrected. `library`: two new tests of `Code` were too strict or had no ground to be read on. `blocks_of_the_library`: a mistake of the native runtime that a test of the router brought to light, see *For others*. What else fails there fails on the shared branch with the same messages |
+| The same with the shared branch of 14:00 ([51797977919](https://github.com/jay3332/mosaic/actions/runs/51797977919)), against its own run ([51796421911](https://github.com/jay3332/mosaic/actions/runs/51796421911)) | Two new failures, both corrected. `library`: two new tests of `Code` were too strict or had no ground to be read on. `blocks_of_the_library`: a mistake of the native runtime that a test of the router brought to light, see *For others*. What else fails there fails on the shared branch with the same messages. After the corrections, `mosaic_c` and `mosaic_rt` ran again ([51800769277](https://github.com/jay3332/mosaic/actions/runs/51800769277)): only `blocks_of_the_model` fails, as on the shared branch |
 
 Each module had a second look by somebody who hadn't built it: 18 and 5 corrections, each with a test where one is possible.
 
