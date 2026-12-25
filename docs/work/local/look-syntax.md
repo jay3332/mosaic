@@ -110,7 +110,7 @@ About half of what the lexer needs more is the look for characters that nobody s
 
 @TESTS@
 
-**What was tried and held:**
+**What was tried and held** by the three readers, before the corrections:
 
 - Nesting: 90 ways, 672 mixes and 800,000 random forms. The parser needs at most 1.17 MB of stack, a copy of the tree 1.28 MB. The 4 MB of the playground are enough, and 512 kB aren't.
 - 1.8 million random texts with odd Unicode, 370,000 broken programs and 300,000 random byte sequences through lexer, parser, formatter and fixes: only the panics above.
@@ -121,6 +121,7 @@ About half of what the lexer needs more is the look for characters that nobody s
 
 **What nobody tried:**
 
+- The module of the playground, in Node or a browser, after the corrections: the readers had measured it before them.
 - Files just below 4 GB. Collisions of names in the hash tables of the module in WebAssembly, where the keys are fixed.
 - `mosaic_lsp` in a real editor, and with these sources; the checker with the deepest trees; the playground in a real browser.
 - `mosaic fix` and `mosaic fmt` as programs for all of this: the functions behind them were used.
@@ -130,7 +131,7 @@ About half of what the lexer needs more is the look for characters that nobody s
 ## Questions
 
 1. **Should characters that turn text or that nobody sees be errors?** rustc refuses the first in comments and strings, and warns about names. They are warnings here, because an error would change what chapter 2 allows. Proposal: an error for text that isn't turned back and for a lone carriage return in a comment, a warning for names. The sentence for chapter 2: "Text in a comment or string that turns the direction of what is shown must turn it back before it ends." Meanwhile they are warnings.
-2. **Should names be compared after normalizing (NFC)?** `é` and `e` with an accent are two names now, and look the same. Rust, Python and Swift compare them as one. The same goes for Cyrillic `а`, which rustc warns about. Meanwhile nothing is said.
+2. **Should names be compared after normalizing (NFC)?** `é` and `e` with an accent are two names now, and look the same. rustc and Python compare them as one, and gcc warns (all three tried). The same goes for Cyrillic `а`, which rustc warns about. Meanwhile nothing is said.
 3. **May `self.Card { }` take children?** The grammar says yes, the parser no. Proposal: the grammar says no, as a component is named by its path.
 4. **Is `99999999999999999999px` a number?** Proposal: no, as with whole numbers without a unit, and chapter 2 says so.
 5. **Should the stars of a block comment move with it?** See B13. Meanwhile they stay.
