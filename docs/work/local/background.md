@@ -1,6 +1,6 @@
 # Work in the background, steps 1 and 2 of `cores.md`
 Status: working
-Updated: 2026-12-25 05:45 UTC
+Updated: 2026-12-25 05:35 UTC
 Paths: `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_prove`, `mosaic_fuzz`, `std/core`, `editors/`, chapters 2, 6 and 15, `skills/mosaic/references`, `docs/guide`
 
 ## Done
