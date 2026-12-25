@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
             _ => return None,
         };
         let func = members.iter().find_map(|member| match member {
-            TypeMember::Func(func) if is_inside(at, func.span) => Some(func),
+            TypeMember::Func(func) if is_inside(at, func.span) => Some(&**func),
             _ => None,
         });
         let inner = func.map_or(&[][..], |func: &ast::Func| &func.generics);

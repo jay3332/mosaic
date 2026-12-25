@@ -220,11 +220,11 @@ impl Parser<'_> {
             span: self.span_from(ty.start),
             kind: StmtKind::Let {
                 mutable: false,
-                pattern: Pattern {
+                pattern: Box::new(Pattern {
                     span: ident.span,
                     kind: PatternKind::Name(ident.name),
-                },
-                ty: Some(written),
+                }),
+                ty: Some(Box::new(written)),
                 value,
                 or_else: None,
             },
@@ -553,10 +553,10 @@ impl Parser<'_> {
             span,
             kind: StmtKind::Let {
                 mutable: false,
-                pattern: Pattern {
+                pattern: Box::new(Pattern {
                     span: func.name.span,
                     kind: PatternKind::Name(func.name.name),
-                },
+                }),
                 ty: None,
                 value,
                 or_else: None,
@@ -583,10 +583,10 @@ impl Parser<'_> {
             span: self.span_from(span.start),
             kind: StmtKind::Let {
                 mutable: false,
-                pattern: Pattern {
+                pattern: Box::new(Pattern {
                     span,
                     kind: PatternKind::Any,
-                },
+                }),
                 ty: None,
                 value,
                 or_else: None,
@@ -636,11 +636,11 @@ impl Parser<'_> {
                 span: self.span_from(start),
                 kind: StmtKind::Let {
                     mutable: false,
-                    pattern: Pattern {
+                    pattern: Box::new(Pattern {
                         span: left.span,
                         kind: PatternKind::Name(name),
-                    },
-                    ty,
+                    }),
+                    ty: ty.map(Box::new),
                     value,
                     or_else: None,
                 },

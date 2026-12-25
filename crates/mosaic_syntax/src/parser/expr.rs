@@ -248,7 +248,7 @@ impl Parser<'_> {
                     if !self.wrap() {
                         continue;
                     }
-                    ExprKind::Is(Box::new(left), pattern)
+                    ExprKind::Is(Box::new(left), Box::new(pattern))
                 }
                 Op::Binary(BinaryOp::Coalesce)
                     if matches!(self.tok.kind, T::Return | T::Break | T::Continue) =>

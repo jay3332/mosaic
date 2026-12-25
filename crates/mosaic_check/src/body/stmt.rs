@@ -177,7 +177,7 @@ impl<'a> Body<'_, 'a> {
                 key,
                 body,
             } => {
-                self.for_(pattern, iter, key.as_ref(), body, span, out);
+                self.for_(pattern, iter, key.as_deref(), body, span, out);
                 false
             }
             ast::StmtKind::Defer(e) => {

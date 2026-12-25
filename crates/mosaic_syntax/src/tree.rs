@@ -696,6 +696,15 @@ impl From<&Block> for Tree {
     }
 }
 
+impl<'a, T> From<&'a Box<T>> for Tree
+where
+    &'a T: Into<Tree>,
+{
+    fn from(boxed: &'a Box<T>) -> Self {
+        (&**boxed).into()
+    }
+}
+
 impl From<&Stmt> for Tree {
     fn from(stmt: &Stmt) -> Self {
         match &stmt.kind {
