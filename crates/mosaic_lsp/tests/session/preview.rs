@@ -95,11 +95,11 @@ fn panels_hear_when_files_change_on_the_disk() {
     client.open(&main, MAIN);
     let start = position(MAIN, 0);
     let heard = |client: &Client| {
-        let method = |message: &&Json| message.get("method").and_then(Json::as_str);
+        let news = Json::from("mosaic/previewChanged");
         let all = client
             .said
             .iter()
-            .filter(|m| method(m) == Some("mosaic/previewChanged"));
+            .filter(|said| said.get("method") == Some(&news));
         all.count()
     };
     let changed = |client: &mut Client, path: &str, how: i32| {
@@ -356,7 +356,7 @@ fn processor() -> Duration {
         .flatten();
     let times = threads.filter_map(|thread| {
         let times = fs::read_to_string(thread.path().join("schedstat")).ok()?;
-        times.split(' ').next()?.parse().ok()
+        times.split(' ').next()?.parse::<u64>().ok()
     });
     Duration::from_nanos(times.sum())
 }
