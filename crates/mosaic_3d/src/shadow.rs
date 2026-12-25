@@ -172,8 +172,8 @@ impl Look<'_> {
                 t = next(t);
             }
         };
-        // What is between here and the light, on average.
-        let search = (wide * self.depth).clamp(1.0, limit);
+        // What is between here and the light, on average. The limit can be less than a texel.
+        let search = (wide * self.depth).min(limit).max(1.0);
         let (mut sum, mut count) = (0.0, 0.0);
         disc(n.div_ceil(2).max(8), search, &mut |behind| {
             if behind < -self.slack {
