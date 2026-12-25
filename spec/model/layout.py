@@ -325,7 +325,7 @@ def baseline(v):
     if v.kind == "Flow": first = v.lines[0]
     if v.kind == "Grid": first = [c for c in v.children if c.row == 0]
     c = v.children[0]
-    if v.kind in ("Row", "Flow", "Grid"):
+    if v.kind in ("Row", "Flow", "Grid") or (v.kind == "Scroll" and v.axis == "h"):
         c = next((c for c in first if upright(c, v) == "baseline"), c)
     b = c.box[1] + baseline(c)
     if v.kind == "Scroll": b = max(min(b, bottom), v.border_top)

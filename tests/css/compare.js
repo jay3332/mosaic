@@ -12,6 +12,7 @@ const TOLERANCE = 0.6;
 // Trees that have shown a mistake once. They are always compared too.
 const ONCE_WRONG = [
   5141258, 5152127, // an empty grid with `.fit` and limits, beside something with `.baseline`
+  5019964, 5027692, // the baseline of a scroll that scrolls sideways
 ];
 
 const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, browser: 'chromium', workspace: path.join(__dirname, '../..') };

@@ -840,6 +840,43 @@ fn a_custom_layout_places_its_children() {
     assert_eq!(arena.rect(2).width, 100.0);
 }
 
+/// What scrolls sideways is a row, also for the baseline that it has in another one.
+#[test]
+fn a_scroll_sideways_has_the_baseline_of_a_row() {
+    let first_line = |align_self| LayoutStyle {
+        align_self,
+        ..sized(px(10.0), px(50.0))
+    };
+    for kind in [Row, NodeKind::Scroll] {
+        let mut arena = Arena::default();
+        let baseline = LayoutStyle {
+            align: Some(Align::Baseline),
+            ..plain()
+        };
+        let row = arena.add(None, Row, baseline);
+        let style = LayoutStyle {
+            axis: Axis::Horizontal,
+            align: Some(Align::Start),
+            ..plain()
+        };
+        let inner = arena.add(Some(row), kind, style);
+        arena.add(Some(inner), Canvas, first_line(None));
+        let low = LayoutStyle {
+            height: px(20.0),
+            ..first_line(Some(Align::Baseline))
+        };
+        arena.add(Some(inner), Canvas, low);
+        let beside = arena.add(Some(row), Canvas, sized(px(10.0), px(30.0)));
+        arena.layout(0, Size::new(300.0, 300.0), false);
+        // The line is at the bottom of the second child, 10 above that of the view beside.
+        assert_eq!(
+            (arena.rect(inner).y, arena.rect(beside).y),
+            (10.0, 0.0),
+            "{kind:?}"
+        );
+    }
+}
+
 /// A hidden child and everything inside of it have the box (0, 0, 0, 0), whether they were shown before or not.
 #[test]
 fn nothing_inside_of_a_hidden_child_has_a_box() {

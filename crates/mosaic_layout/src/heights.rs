@@ -271,11 +271,12 @@ fn first_of_baseline<T: Tree>(tree: &T, id: T::Id, model: Model) -> Option<T::Id
     let first = children.clone().next().map(|child| child.id);
     match model {
         Model::Custom => return None,
-        Model::Row | Model::Flow | Model::Grid => {}
+        Model::Row | Model::ScrollX | Model::Flow | Model::Grid => {}
         _ => return first,
     }
     let align = align_of(model, tree.style(id));
-    let first_line = |cache: &NodeCache| model == Model::Row || cache.row.get() == 0;
+    let one_line = matches!(model, Model::Row | Model::ScrollX);
+    let first_line = |cache: &NodeCache| one_line || cache.row.get() == 0;
     children
         .find(|child| first_line(child.cache) && child.place_y(align) == Place::Baseline)
         .map(|child| child.id)
