@@ -290,9 +290,7 @@ impl State {
                 count: self.describe(*count),
                 item: item.clone(),
             },
-            Val::Parts(parts) => {
-                Loose::Parts(parts.iter().map(|p| self.loosen_all(p)).collect())
-            }
+            Val::Parts(parts) => Loose::Parts(parts.iter().map(|p| self.loosen_all(p)).collect()),
             Val::Cases(cases) => Loose::Cases(cases.clone()),
         }
     }
