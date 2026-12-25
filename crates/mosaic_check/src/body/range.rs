@@ -8,6 +8,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, BinaryOp as Op};
 
 use super::call::after;
+use super::flexible::needs_type;
 use super::infer::is_inert;
 use super::{Body, Part, Want};
 use crate::decl::Structural;
@@ -28,10 +29,10 @@ impl<'a> Body<'_, 'a> {
         {
             return self.in_range(x, start, end, *exclusive, span);
         }
-        // Items such as `.name` take on the type of what is looked for.
+        // Items such as `.name` take on the type of what is looked for, if that has one without them.
         let mut found = None;
         let mut want = None;
-        if self.is_flexible(s) && !self.is_flexible(x) {
+        if self.is_flexible(s) && !self.is_flexible(x) && (needs_type(s) || !needs_type(x)) {
             let value = self.value(x, None);
             want = Some(if self.c.has_error(value.ty) {
                 TypeTable::ERROR

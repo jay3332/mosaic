@@ -165,7 +165,7 @@ pub(super) fn put(
         scene.listen(node, event);
     }
     if made.watched {
-        scene.watch_size(node);
+        scene.watch_size(node, true, true);
     }
     if let Some(theme) = made.theme {
         scene.use_theme(node, Some(themes[theme].0));

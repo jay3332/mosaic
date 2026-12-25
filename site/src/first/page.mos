@@ -1,0 +1,47 @@
+//! The first page.
+
+import content.{Look, Words}
+import first.begin.{Begin}
+import first.hero.{Hero}
+import first.mistakes.{Mistakes}
+import first.parts.{CodeLine}
+import first.program.{TheProgram}
+import first.targets.{Fidelity, Targets}
+import first.themes.{Themes}
+import first.today.{State, Today}
+import frame.{Frame}
+import load.{load}
+import sizes.{sizes}
+
+/// The programs that it shows, and what the command says about them. The generator takes them from their files, so none of it can be out
+/// of date.
+struct Shown {
+  head: List<CodeLine> = []
+  body: List<CodeLine> = []
+  promise: List<CodeLine> = []
+  answer: List<Words> = []
+  dashboard: int = 0
+  orchard: List<CodeLine> = []
+  looks: List<Look> = []
+  pieces: List<State> = []
+}
+
+export component FirstPage {
+  consume http, sizes
+  async computed loaded = load<Shown>("data/first")
+  // While it is on its way, the tiles are there without their text.
+  computed shown = loaded.value ?? Shown()
+
+  Frame(path: "/") {
+    Column(role: .main, gap: sizes.joint) {
+      Hero()
+      TheProgram(head: shown.head, body: shown.body, promise: shown.promise)
+      Mistakes(answer: shown.answer)
+      Targets(lines: shown.dashboard)
+      Themes(program: shown.orchard, looks: shown.looks)
+      Fidelity()
+      if !shown.pieces.is_empty { Today(parts: shown.pieces) }
+      Begin()
+    }
+  }
+}

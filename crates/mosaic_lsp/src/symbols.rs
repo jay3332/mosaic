@@ -243,6 +243,12 @@ fn member(member: &Member) -> Option<Symbol> {
         MemberKind::Event { name, .. } => (name, kind::EVENT),
         MemberKind::State(it) => (&it.name, kind::VARIABLE),
         MemberKind::Computed { decl, .. } => (&decl.name, kind::PROPERTY),
+        MemberKind::Open {
+            is_computed, name, ..
+        } => match is_computed {
+            true => (name, kind::PROPERTY),
+            false => (name, kind::VARIABLE),
+        },
         MemberKind::Func(func) => (&func.name, kind::METHOD),
         _ => return None,
     };
@@ -379,6 +385,7 @@ fn components(members: &[Member], found: &mut dyn FnMut(Ident)) {
             MemberKind::Event { name, .. } => found(*name),
             MemberKind::State(it) => found(it.name),
             MemberKind::Computed { decl, .. } => found(decl.name),
+            MemberKind::Open { name, .. } => found(*name),
             MemberKind::Func(func) => found(func.name),
             _ => {}
         }

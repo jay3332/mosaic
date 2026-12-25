@@ -1,0 +1,17 @@
+//! paint 240 212 --steps 'click button:Add; hover menu_item:Photo'
+
+export component Preview {
+  state entries = ["The ferry was late"]
+  state newest_first = true
+  Row(gap: space.sm) {
+    MenuButton(label: "Add", icon: .plus) {
+      MenuItem("Note", icon: .pencil, on click => entries.push("Note"))
+      MenuItem("Photo", icon: .image, on click => entries.push("Photo"))
+      MenuItem("Route", icon: .map, on click => entries.push("Route"))
+    }
+    MenuButton(label: "More") {
+      MenuItem("Newest first", checked: newest_first, on click => newest_first = !newest_first)
+      MenuItem("Delete all", danger: true, on click => entries = [])
+    }
+  }
+}

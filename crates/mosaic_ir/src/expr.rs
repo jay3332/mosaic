@@ -123,6 +123,9 @@ pub enum ExprKind {
     Call(FuncId, Vec<TyId>, Vec<Expr>),
     /// Calls a function whose first parameter is changed in place ([`crate::Func::inout_self`]): a `mutating func`.
     /// The positions in the path are evaluated once, before the arguments; the value is read after them.
+    ///
+    /// Before `mono`, this can be a function that a trait declares. Then it stands for that of the implementation for the type of
+    /// the place, and the trait's type arguments come before the function's own, as in [`ExprKind::CallTrait`].
     CallMut(FuncId, Vec<TyId>, Box<Place>, Vec<Expr>),
     /// Calls a function value.
     CallValue(Box<Expr>, Vec<Expr>),

@@ -7,13 +7,13 @@ import home.{Shell}
 import places.{Section}
 
 test "app launches" {
-  let view = render Shell() at (390, 844)
+  let view = render Shell() at (390px, 844px)
   expect view.find(.tab, "Home").selected
   expect view.has(.heading, "Our picks")
 }
 
 test "app can navigate to all screens" {
-  let view = render Shell() at (390, 844)
+  let view = render Shell() at (390px, 844px)
   view.find(.tab, "Search").click()
   expect view.has(.heading, "Categories")
   view.find(.tab, "My cart").click()
@@ -23,7 +23,7 @@ test "app can navigate to all screens" {
 }
 
 test "app can navigate to detail page" {
-  let view = render Shell() at (390, 844)
+  let view = render Shell() at (390px, 844px)
   view.find_all(.button).find(b => b.label == "Chips")?.click()
   expect view.text.contains("Lorem ipsum")
   view.find(.button, "Back").click()
@@ -33,7 +33,7 @@ test "app can navigate to detail page" {
 
 test "a section keeps its place and its words" {
   let clock = TestClock()
-  let view = render Shell() with { clock } at (390, 844)
+  let view = render Shell() with { clock } at (390px, 844px)
   view.find(.tab, "Search").click()
   view.by_id("query").type("cheese")
   clock.advance(200ms)
@@ -49,7 +49,7 @@ test "a section keeps its place and its words" {
 
 test "a suggestion is searched, and an answer that comes late doesn't count" {
   let clock = TestClock()
-  let view = render Shell() with { clock } at (390, 844)
+  let view = render Shell() with { clock } at (390px, 844px)
   // The answer to the empty field, with all snacks, stays until the next one is there
   clock.advance(200ms)
   view.find(.tab, "Search").click()
@@ -68,7 +68,7 @@ test "a suggestion is searched, and an answer that comes late doesn't count" {
 
 test "messages wait for each other" {
   let clock = TestClock()
-  let view = render Shell() with { clock } at (390, 844)
+  let view = render Shell() with { clock } at (390px, 844px)
   view.find(.tab, "My cart").click()
   for _ in 0..<9 {
     view.find_all(.button).find(b => b.label == "Increase")?.click()
@@ -84,7 +84,7 @@ test "messages wait for each other" {
 
 test "every section fits a small window" {
   for section in Section.cases {
-    let view = render Shell() at (320, 568)
+    let view = render Shell() at (320px, 568px)
     view.find(.tab, section.title).click()
     for tab in view.find_all(.tab) { expect tab.bounds.x >= 0px && tab.bounds.right <= 320px }
   }

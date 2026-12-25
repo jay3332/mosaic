@@ -55,9 +55,15 @@ impl Picture {
     /// If the file can't be decoded, or has more than 2^26 pixels: 8192 by 8192.
     #[cfg(feature = "gltf")]
     pub fn decode(file: &[u8]) -> Result<Self, Error> {
+        Self::decode_up_to(file, u64::MAX)
+    }
+
+    /// The same if it has at most so many pixels.
+    #[cfg(feature = "gltf")]
+    pub(crate) fn decode_up_to(file: &[u8], most: u64) -> Result<Self, Error> {
         let options = mosaic_image::Options {
             raw: true,
-            max_pixels: 1 << 26,
+            max_pixels: most.min(1 << 26),
             ..mosaic_image::Options::default()
         };
         let raw = mosaic_image::decode(file, options).map_err(|e| match e {

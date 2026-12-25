@@ -51,6 +51,8 @@ pub struct Facts<'p> {
     calls: Calls<'p>,
     /// Readable names of all contexts and then all services.
     scope_names: Vec<Symbol>,
+    /// Some pictures are made from numbers, and so aren't just their addresses.
+    has_pixels: bool,
 }
 
 impl<'p> Facts<'p> {
@@ -73,6 +75,9 @@ impl<'p> Facts<'p> {
             proofs: options.is_release().then(|| Proofs::of(program)),
             calls: Calls::of(program),
             scope_names,
+            has_pixels: program.funcs.iter().any(
+                |f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == "image.pixels"),
+            ),
         }
     }
 

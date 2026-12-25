@@ -1,26 +1,12 @@
 //! Plays the user on a Wayland desktop: a virtual mouse, keyboard and input method, written directly in the protocol.
 
 use std::io::{Read as _, Write as _};
-use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// US with dead keys, as the desktop would load it.
-const KEYMAP: &str = r#"xkb_keymap {
-    xkb_keycodes { include "evdev+aliases(qwerty)" };
-    xkb_types { include "complete" };
-    xkb_compat { include "complete" };
-    xkb_symbols { include "pc+us(intl)+inet(evdev)" };
-};
-"#;
-
-/// An argument of a request.
-enum Arg<'a> {
-    Number(u32),
-    Text(&'a str),
-}
-use Arg::{Number, Text};
+use super::wayland_wire::Arg::{Number, Text};
+use super::wayland_wire::{Arg, fixed, message, send_keymap, take};
 
 pub struct User {
     stream: UnixStream,
@@ -35,10 +21,6 @@ pub struct User {
     pub done: u32,
     pub surrounding: Option<(String, u32, u32)>,
     pub active: bool,
-}
-
-fn fixed(v: f64) -> Arg<'static> {
-    Number((v * 256.0) as i32 as u32)
 }
 
 impl User {
@@ -71,7 +53,7 @@ impl User {
         user.send(pointers, 0, &[Number(seat), Number(user.pointer)]);
         user.keyboard = user.id();
         user.send(keyboards, 0, &[Number(seat), Number(user.keyboard)]);
-        user.send_keymap();
+        send_keymap(&user.stream, user.keyboard);
         if with_method {
             let methods = user.bind(registry, "zwp_input_method_manager_v2", 1);
             let method = user.id();
@@ -105,67 +87,10 @@ impl User {
         id
     }
 
-    fn message(object: u32, opcode: u16, args: &[Arg<'_>]) -> Vec<u8> {
-        let mut body = Vec::new();
-        for arg in args {
-            match arg {
-                Number(v) => body.extend(v.to_ne_bytes()),
-                Text(text) => {
-                    body.extend((text.len() as u32 + 1).to_ne_bytes());
-                    body.extend(text.as_bytes());
-                    body.push(0);
-                    body.resize(body.len().next_multiple_of(4), 0);
-                }
-            }
-        }
-        let mut out = Vec::new();
-        out.extend(object.to_ne_bytes());
-        out.extend(((body.len() as u32 + 8) << 16 | u32::from(opcode)).to_ne_bytes());
-        out.extend(body);
-        out
-    }
-
     fn send(&mut self, object: u32, opcode: u16, args: &[Arg<'_>]) {
         self.stream
-            .write_all(&Self::message(object, opcode, args))
+            .write_all(&message(object, opcode, args))
             .unwrap();
-    }
-
-    fn send_keymap(&mut self) {
-        use std::os::fd::FromRawFd as _;
-        // SAFETY: a new file in memory that belongs to nobody else.
-        let file = unsafe { OwnedFd::from_raw_fd(libc::memfd_create(c"keymap".as_ptr(), 0)) };
-        let mut file = std::fs::File::from(file);
-        file.write_all(KEYMAP.as_bytes()).unwrap();
-        file.write_all(&[0]).unwrap();
-        const XKB: u32 = 1;
-        let message = Self::message(
-            self.keyboard,
-            0,
-            &[Number(XKB), Number(KEYMAP.len() as u32 + 1)],
-        );
-        // SAFETY: all pointers are to local values that outlive the call, and the control buffer has room for one descriptor.
-        unsafe {
-            let mut iov = libc::iovec {
-                iov_base: message.as_ptr().cast_mut().cast(),
-                iov_len: message.len(),
-            };
-            let mut control = [0u64; 8];
-            let mut header: libc::msghdr = std::mem::zeroed();
-            header.msg_iov = &raw mut iov;
-            header.msg_iovlen = 1;
-            header.msg_control = control.as_mut_ptr().cast();
-            header.msg_controllen = libc::CMSG_SPACE(4) as _;
-            let c = libc::CMSG_FIRSTHDR(&raw const header);
-            (*c).cmsg_level = libc::SOL_SOCKET;
-            (*c).cmsg_type = libc::SCM_RIGHTS;
-            (*c).cmsg_len = libc::CMSG_LEN(4) as _;
-            libc::CMSG_DATA(c)
-                .cast::<i32>()
-                .write_unaligned(file.as_raw_fd());
-            let sent = libc::sendmsg(self.stream.as_raw_fd(), &raw const header, 0);
-            assert_eq!(sent, message.len() as isize);
-        }
     }
 
     /// Waits until the server has done everything so far.
@@ -182,17 +107,9 @@ impl User {
         assert!(n > 0, "the server has closed the connection");
         self.input.extend(&chunk[..n]);
         let mut found = false;
-        while self.input.len() >= 8 {
-            let word = |i: usize| u32::from_ne_bytes(self.input[i..i + 4].try_into().unwrap());
-            let (object, head) = (word(0), word(4));
-            let len = (head >> 16) as usize;
-            if self.input.len() < len {
-                break;
-            }
-            let message: Vec<u8> = self.input.drain(..len).collect();
-            let opcode = head & 0xffff;
+        while let Some((object, opcode, body)) = take(&mut self.input) {
             found |= object == callback;
-            self.event(object, opcode, &message[8..]);
+            self.event(object, opcode.into(), &body);
         }
         found
     }

@@ -4,6 +4,7 @@ import fakes.{FakeGitHub, Memory, credentials}
 import home.{Home}
 import pages.{Settings}
 import small.engine.{SmallSqlite}
+import sqlite.{sqlite}
 
 const gist = "e012594111ce51f91590c4737e41a046"
 

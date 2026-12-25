@@ -222,7 +222,7 @@ pub(super) fn again(
     new.set_rtl(scene.rtl);
     new.set_reduced_motion(scene.reduced_motion);
     new.set_system(scene.system);
-    new.set_backdrop(scene.backdrop);
+    new.backdrop = scene.backdrop;
     let own = new.define_style(made::window_style());
     new.add_layer(new.root(), own);
     let window = scene.window;

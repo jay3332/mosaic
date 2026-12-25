@@ -1,14 +1,20 @@
 //! TOML, with the places of keys and values, so that errors can point at them.
 //!
-//! This reads everything of TOML 1.0 except dates and times, which no file of Mosaic has.
+//! This reads everything of TOML 1.0 except dates and times, which no file of Mosaic has. Of TOML 1.1, it reads tables in
+//! braces over several lines, with comments, and with a comma after the last entry.
 
-use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use mosaic_base::{Diagnostic, Edit, FileId, FixStatus, Span};
 
 /// The code of all errors in `mosaic.toml` and `mosaic.lock`.
 pub const CODE: &str = "package.file";
 
-/// How deep arrays and inline tables can be nested.
-const MOST_NESTED: u32 = 64;
+/// How deep values can be nested in a line, by brackets and by the points in keys. The same holds for a header.
+const MOST_NESTED: usize = 64;
+/// From how many entries on a table remembers where each key is.
+const MANY: usize = 32;
 
 /// A value with its place.
 #[derive(Clone, PartialEq, Debug)]
@@ -41,8 +47,24 @@ pub enum Kind {
 pub struct Table {
     /// The entries.
     pub entries: Vec<Entry>,
-    /// Whether nothing can be added: it is an inline table, or its header was there.
-    closed: bool,
+    /// What has made it, which says what can be added.
+    by: By,
+    /// Where each key is among the entries, if there are many.
+    places: BTreeMap<String, usize>,
+}
+
+/// What has made a table.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+enum By {
+    /// The header of a table inside of it: `a` in `[a.b]`. It can still get a header or keys.
+    #[default]
+    Inner,
+    /// `[a]` or `[[a]]`: other headers can add tables to it.
+    Header,
+    /// The keys: `a` in `a.b = 1`. Others like this can add to it, and headers can add tables.
+    Keys,
+    /// `{ … }`, to which nothing can be added.
+    Braces,
 }
 
 /// A key with its value.
@@ -96,23 +118,84 @@ impl Value {
 impl Table {
     /// The value of a key.
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.entries
-            .iter()
-            .find(|entry| entry.key == key)
-            .map(|entry| &entry.value)
+        self.place(key).map(|at| &self.entries[at].value)
+    }
+
+    fn place(&self, key: &str) -> Option<usize> {
+        if self.places.is_empty() {
+            self.entries.iter().position(|entry| entry.key == key)
+        } else {
+            self.places.get(key).copied()
+        }
+    }
+
+    /// Adds an entry with a key that isn't there.
+    fn push(&mut self, entry: Entry) {
+        if !self.places.is_empty() {
+            self.places.insert(entry.key.clone(), self.entries.len());
+        }
+        self.entries.push(entry);
+        if self.entries.len() == MANY {
+            let keys = self.entries.iter().map(|entry| entry.key.clone());
+            self.places = keys.zip(0..).collect();
+        }
     }
 }
 
 /// Reads a file. After a mistake it goes on with the next line, so what could be read is always there.
 pub fn read(file: FileId, text: &str) -> (Table, Vec<Diagnostic>) {
+    let (table, _, errors) = read_all(file, text);
+    (table, errors)
+}
+
+/// A line such as `[a.b]` or `[[a]]`.
+pub(crate) struct Header {
+    /// Where the line starts.
+    pub start: usize,
+    /// The parts of the key.
+    pub path: Vec<String>,
+}
+
+/// The same with the headers.
+pub(crate) fn read_all(file: FileId, text: &str) -> (Table, Vec<Header>, Vec<Diagnostic>) {
     let mut reader = Reader {
         file,
         text,
         at: 0,
+        headers: Vec::new(),
         errors: Vec::new(),
+        end_of_open: None,
+        suspect: 0,
+        again: 0,
     };
     let table = reader.document();
-    (table, reader.errors)
+    if reader.errors.is_empty() {
+        reader.control_character();
+    }
+    let mut errors = reader.errors;
+    if !errors.is_empty()
+        && let Some(line) = merged(text)
+    {
+        let span = Span::new(file, line.start as u32, line.end as u32);
+        let message = "two versions of this file were merged, and somebody has to choose here";
+        let error = Diagnostic::error(CODE, span, message).note(
+            "Keep the lines that are right, from one side or from both, and remove the ones with `<<<<<<<`, `=======` and `>>>>>>>`.",
+        );
+        // The others only say what these lines aren't.
+        errors = vec![error];
+    }
+    (table, reader.headers, errors)
+}
+
+/// The first line that `git` has put into a file where two branches changed the same lines.
+fn merged(text: &str) -> Option<Range<usize>> {
+    let mut at = 0;
+    text.split_inclusive('\n').find_map(|line| {
+        let start = at;
+        at += line.len();
+        let is_mark = line.starts_with("<<<<<<< ");
+        is_mark.then(|| start..start + line.trim_end().len())
+    })
 }
 
 /// Text as a TOML string.
@@ -138,7 +221,14 @@ struct Reader<'a> {
     file: FileId,
     text: &'a str,
     at: usize,
+    headers: Vec<Header>,
     errors: Vec<Diagnostic>,
+    /// Where reading stopped for a table in braces that is never closed. Whatever it is in isn't closed either.
+    end_of_open: Option<usize>,
+    /// The last brace that was closed, but maybe by the bracket of another one, because its line ends without a comma.
+    suspect: usize,
+    /// How many bytes are read twice, since it is known only at the end that a brace isn't closed.
+    again: usize,
 }
 
 /// An error was reported, and the rest of the line can't be read.
@@ -155,18 +245,22 @@ impl Reader<'_> {
             self.at = 3;
         }
         let mut root = Table::default();
-        // Where entries go: the table of the last header.
-        let mut header: Path = Vec::new();
+        // Where entries go: the table of the last header, and nowhere if it couldn't be read.
+        let mut header: Option<Path> = Some(Vec::new());
         loop {
             self.skip_blank_lines();
             let Some(next) = self.peek() else {
                 return root;
             };
             let read = if next == '[' {
-                self.header(&mut root).map(|path| header = path)
+                header = None;
+                self.header(&mut root).map(|path| header = Some(path))
             } else {
-                self.entry().and_then(|(path, value)| {
-                    let table = self.open(&mut root, &header, true)?;
+                self.entry(0).and_then(|(path, value)| {
+                    let Some(header) = &header else {
+                        return Ok(());
+                    };
+                    let table = self.open(&mut root, header, By::Header)?;
                     self.insert(table, path, value)
                 })
             };
@@ -174,6 +268,7 @@ impl Reader<'_> {
                 Ok(()) => {}
                 Err(Lost) => self.skip_line(),
             }
+            (self.end_of_open, self.suspect) = (None, 0);
         }
     }
 
@@ -195,17 +290,20 @@ impl Reader<'_> {
             return self.expected(&format!("{bracket} at the end of the header"));
         }
         let span = self.span(start, self.at);
+        self.headers.push(Header {
+            start: self.text[..start].rfind('\n').map_or(0, |end| end + 1),
+            path: path.iter().map(|(key, _)| key.clone()).collect(),
+        });
         let Some(((last, last_span), outer)) = path.split_last() else {
             return Err(Lost);
         };
-        let table = self.open(root, outer, true)?;
-        let entry = table.entries.iter_mut().find(|entry| entry.key == *last);
-        let Some(entry) = entry else {
+        let outer = self.open(root, outer, By::Header)?;
+        let Some(place) = outer.place(last) else {
             let table = Value {
                 span,
                 kind: Kind::Table(Table {
-                    entries: Vec::new(),
-                    closed: !is_list,
+                    by: By::Header,
+                    ..Table::default()
                 }),
             };
             let value = if is_list {
@@ -216,27 +314,30 @@ impl Reader<'_> {
             } else {
                 table
             };
-            let outer = self.open(root, outer, true)?;
-            outer.entries.push(Entry {
+            outer.push(Entry {
                 key: last.clone(),
                 span: *last_span,
                 value,
             });
             return Ok(path);
         };
+        let entry = &mut outer.entries[place];
         let first = entry.span;
         match &mut entry.value.kind {
             // `[[package]]` again.
-            Kind::Array(items) if is_list && items.iter().all(|item| item.as_table().is_some()) => {
+            Kind::Array(items) if is_list && has_headers(items) => {
                 items.push(Value {
                     span,
-                    kind: Kind::Table(Table::default()),
+                    kind: Kind::Table(Table {
+                        by: By::Header,
+                        ..Table::default()
+                    }),
                 });
                 Ok(path)
             }
             // `[a]` after `[a.b]`.
-            Kind::Table(table) if !is_list && !table.closed => {
-                table.closed = true;
+            Kind::Table(table) if !is_list && table.by == By::Inner => {
+                table.by = By::Header;
                 entry.value.span = span;
                 Ok(path)
             }
@@ -245,7 +346,7 @@ impl Reader<'_> {
     }
 
     /// `key = value`
-    fn entry(&mut self) -> Read<(Path, Value)> {
+    fn entry(&mut self, depth: usize) -> Read<(Path, Value)> {
         let path = self.path()?;
         self.skip_spaces();
         if !self.eat('=') {
@@ -263,23 +364,22 @@ impl Reader<'_> {
             return self.expected("`=` after the key");
         }
         self.skip_spaces();
-        let value = self.value(0)?;
+        let value = self.value(depth + path.len())?;
         Ok((path, value))
     }
 
-    /// Finds the table at a path, and makes the tables on the way that aren't there. With `through_lists`, a list of
-    /// tables stands for the last of them.
+    /// Finds the table at a path for a header or for keys with dots, and makes the tables on the way that aren't there. In
+    /// a header, a list of tables stands for the last of them.
     fn open<'t>(
         &mut self,
         root: &'t mut Table,
         path: &[(String, Span)],
-        through_lists: bool,
+        by: By,
     ) -> Read<&'t mut Table> {
         let mut table = root;
         for (key, span) in path {
-            let place = table.entries.iter().position(|entry| entry.key == *key);
-            let place = place.unwrap_or_else(|| {
-                table.entries.push(Entry {
+            let place = table.place(key).unwrap_or_else(|| {
+                table.push(Entry {
                     key: key.clone(),
                     span: *span,
                     value: Value {
@@ -292,14 +392,25 @@ impl Reader<'_> {
             let entry = &mut table.entries[place];
             let first = entry.span;
             table = match &mut entry.value.kind {
-                Kind::Table(table) => table,
-                Kind::Array(items) if through_lists => match items.last_mut() {
-                    Some(Value {
-                        kind: Kind::Table(table),
-                        ..
-                    }) => table,
-                    _ => return self.twice(key, *span, first),
-                },
+                Kind::Table(table) => {
+                    let is_open = match by {
+                        By::Header => table.by != By::Braces,
+                        _ => matches!(table.by, By::Inner | By::Keys),
+                    };
+                    if !is_open {
+                        return self.twice(key, *span, first);
+                    }
+                    if by == By::Keys {
+                        table.by = By::Keys;
+                    }
+                    table
+                }
+                Kind::Array(items) if by == By::Header && has_headers(items) => {
+                    match items.last_mut().map(|item| &mut item.kind) {
+                        Some(Kind::Table(table)) => table,
+                        _ => return self.twice(key, *span, first),
+                    }
+                }
                 _ => return self.twice(key, *span, first),
             };
         }
@@ -310,12 +421,12 @@ impl Reader<'_> {
         let Some(((key, span), outer)) = path.split_last() else {
             return Err(Lost);
         };
-        let table = self.open(table, outer, false)?;
-        if let Some(entry) = table.entries.iter().find(|entry| entry.key == *key) {
-            let first = entry.span;
+        let table = self.open(table, outer, By::Keys)?;
+        if let Some(place) = table.place(key) {
+            let first = table.entries[place].span;
             return self.twice(key, *span, first);
         }
-        table.entries.push(Entry {
+        table.push(Entry {
             key: key.clone(),
             span: *span,
             value,
@@ -350,6 +461,10 @@ impl Reader<'_> {
                     self.text[start..self.at].to_owned()
                 }
             };
+            if path.len() == MOST_NESTED {
+                self.at = start;
+                return self.expected("a key with fewer parts");
+            }
             path.push((key, self.span(start, self.at)));
             self.skip_spaces();
             if !self.eat('.') {
@@ -358,7 +473,7 @@ impl Reader<'_> {
         }
     }
 
-    fn value(&mut self, depth: u32) -> Read<Value> {
+    fn value(&mut self, depth: usize) -> Read<Value> {
         let start = self.at;
         if depth > MOST_NESTED {
             return self.expected("a value that isn't nested this deep");
@@ -417,7 +532,7 @@ impl Reader<'_> {
         Err(Lost)
     }
 
-    fn array(&mut self, depth: u32) -> Read<Kind> {
+    fn array(&mut self, depth: usize) -> Read<Kind> {
         let start = self.at;
         self.at += 1;
         let mut items = Vec::new();
@@ -440,33 +555,102 @@ impl Reader<'_> {
         }
     }
 
-    fn inline_table(&mut self, depth: u32) -> Read<Kind> {
+    /// `{ a = 1, b = 2 }`, also over several lines.
+    ///
+    /// Only the first mistake in it is reported, because others often follow from that one.
+    fn inline_table(&mut self, depth: usize) -> Read<Kind> {
         let start = self.at;
+        let count = self.errors.len();
         self.at += 1;
         let mut table = Table::default();
-        self.skip_spaces();
-        if !self.eat('}') {
-            loop {
-                self.skip_spaces();
-                let path = self.path()?;
-                self.skip_spaces();
-                if !self.eat('=') {
-                    return self.expected("`=` after the key");
-                }
-                self.skip_spaces();
-                let value = self.value(depth + 1)?;
-                self.insert(&mut table, path, value)?;
-                self.skip_spaces();
-                if self.eat('}') {
-                    break;
-                }
-                if !self.eat(',') {
-                    if matches!(self.peek(), None | Some('\n' | '\r' | '#')) {
-                        return self.unclosed(start, "`}` in the same line");
-                    }
-                    return self.expected("`,` or `}`");
+        // After the last thing that could be read.
+        let mut end = self.at;
+        // Where a comma is missing.
+        let mut missing = Vec::new();
+        // The same for the end of the first line, where somebody may have wanted to close it instead.
+        let mut doubt = None;
+        let mut is_wrong = false;
+        let mut has_lines = self.skip_lines();
+        let is_closed = loop {
+            if self.eat('}') {
+                break true;
+            }
+            // No key starts like a header.
+            if self.peek().is_none() || self.peek() == Some('[') && self.is_first_in_line() {
+                break false;
+            }
+            match self.entry(depth) {
+                Ok((path, value)) => is_wrong |= self.insert(&mut table, path, value).is_err(),
+                Err(Lost) if self.end_of_open.is_some() => break false,
+                Err(Lost) if !has_lines => return Err(Lost),
+                Err(Lost) => {
+                    is_wrong = true;
+                    self.errors.truncate(count + 1);
+                    self.skip_line();
+                    end = self.at;
+                    self.skip_lines();
+                    continue;
                 }
             }
+            end = self.at;
+            let is_next_line = self.skip_lines();
+            let is_first_line = !has_lines;
+            has_lines |= is_next_line;
+            let is_key = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '"' | '\'');
+            if self.eat(',') {
+                end = self.at;
+                has_lines |= self.skip_lines();
+            } else if is_next_line && self.peek() != Some('}') || self.peek().is_some_and(is_key) {
+                missing.push(end);
+                if is_next_line && is_first_line {
+                    doubt = Some(end);
+                    // A file could be written so that all of it is read again for each of its lines.
+                    if self.again > self.text.len() {
+                        break false;
+                    }
+                }
+            } else if !matches!(self.peek(), None | Some('}')) {
+                is_wrong = true;
+                let lost = self.expected("`,` or `}`");
+                if !has_lines {
+                    return lost;
+                }
+                self.errors.truncate(count + 1);
+                self.skip_line();
+                end = self.at;
+                self.skip_lines();
+            }
+        };
+        if !is_closed {
+            // One in this has said it already.
+            let is_known = self.end_of_open.is_some();
+            let stop = *self.end_of_open.get_or_insert(end);
+            if let Some(end) = doubt {
+                // Then the next lines have nothing to do with this.
+                self.errors.truncate(count);
+                self.again += stop - end;
+                self.at = end;
+                return self.unclosed(start, "`}`");
+            }
+            if has_lines || !is_known {
+                self.at = stop;
+            }
+            if !is_wrong && !is_known {
+                self.errors.truncate(count);
+                return self.unclosed(start.max(self.suspect), "`}`");
+            }
+            return Err(Lost);
+        }
+        if is_wrong {
+            self.errors.truncate(count + 1);
+            return Err(Lost);
+        }
+        if let Some(&first) = missing.first() {
+            if doubt.is_some() {
+                self.suspect = start;
+            }
+            self.errors.truncate(count);
+            self.missing_commas(first, &missing);
         }
         close(&mut table);
         Ok(Kind::Table(table))
@@ -477,24 +661,29 @@ impl Reader<'_> {
         self.at += 1;
         let mut text = String::new();
         loop {
+            let rest = self.rest();
+            let plain = rest.split(['"', '\\', '\n', '\r']).next();
+            let plain = plain.unwrap_or_default();
+            text.push_str(plain);
+            self.at += plain.len();
             match self.next_char() {
                 Some('"') => return Ok(text),
                 Some('\\') => self.escape(&mut text, false)?,
-                Some('\n' | '\r') | None => return self.unclosed(start, "`\"`"),
-                Some(c) => text.push(c),
+                _ => return self.unclosed(start, "`\"`"),
             }
         }
     }
 
     fn literal_string(&mut self) -> Read<String> {
         let start = self.at;
-        let line = self.rest().lines().next().unwrap_or_default();
-        match line[1..].find('\'') {
-            Some(len) => {
+        // Not further than the line: with many of these in a long one, each would look at all of the rest.
+        let rest = &self.rest()[1..];
+        match rest.find(['\'', '\n']) {
+            Some(len) if rest[len..].starts_with('\'') => {
                 self.at += len + 2;
                 Ok(self.text[start + 1..self.at - 1].to_owned())
             }
-            None => self.unclosed(start, "`'`"),
+            _ => self.unclosed(start, "`'`"),
         }
     }
 
@@ -510,9 +699,11 @@ impl Reader<'_> {
             if self.rest().starts_with(quotes) {
                 self.at += 3;
                 // One or two more quotes belong to the text.
-                while text.len() < self.at && self.rest().starts_with(&quotes[..1]) {
-                    text.push_str(&quotes[..1]);
-                    self.at += 1;
+                for _ in 0..2 {
+                    if self.rest().starts_with(&quotes[..1]) {
+                        text.push_str(&quotes[..1]);
+                        self.at += 1;
+                    }
                 }
                 return Ok(text);
             }
@@ -537,12 +728,16 @@ impl Reader<'_> {
             Some('\\') => return push(text, '\\'),
             Some('u') => 4,
             Some('U') => 8,
-            Some(c) if long && c.is_whitespace() => {
-                // At the end of a line: the break and all white space after it are left out.
-                self.at = start + 1;
-                let blank = self.rest().trim_start();
-                self.at = self.text.len() - blank.len();
-                return Ok(());
+            Some(' ' | '\t' | '\r' | '\n') if long => {
+                // At the end of a line: the break and all that is blank after it are left out.
+                let rest = &self.text[start + 1..];
+                let text = rest.trim_start_matches([' ', '\t', '\r', '\n']);
+                let blank = &rest[..rest.len() - text.len()];
+                if blank.contains('\n') {
+                    self.at = start + 1 + blank.len();
+                    return Ok(());
+                }
+                0
             }
             _ => 0,
         };
@@ -609,6 +804,18 @@ impl Reader<'_> {
         }
     }
 
+    /// The same, and whether there was a line break.
+    fn skip_lines(&mut self) -> bool {
+        let start = self.at;
+        self.skip_blank_lines();
+        self.text[start..self.at].contains('\n')
+    }
+
+    fn is_first_in_line(&self) -> bool {
+        let before = self.text[..self.at].trim_end_matches([' ', '\t']);
+        before.is_empty() || before.ends_with('\n')
+    }
+
     /// To the end of this line, which isn't passed.
     fn skip_line(&mut self) {
         let len = self.rest().find('\n').unwrap_or(self.rest().len());
@@ -625,6 +832,23 @@ impl Reader<'_> {
 
     // Errors.
 
+    /// The first character that can't be in a file at all, in strings and comments either.
+    fn control_character(&mut self) {
+        let found = self.text.char_indices().find(|&(at, c)| match c {
+            '\t' | '\n' => false,
+            '\r' => !self.text[at + 1..].starts_with('\n'),
+            _ => c.is_ascii_control(),
+        });
+        if let Some((at, c)) = found {
+            let code = u32::from(c);
+            let span = self.span(at, at + 1);
+            let message = format!("the control character U+{code:04X} can't be in this file");
+            let error = Diagnostic::error(CODE, span, message)
+                .note(format!("In a string between `\"`, it is `\\u{code:04X}`."));
+            self.errors.push(error);
+        }
+    }
+
     fn span(&self, start: usize, end: usize) -> Span {
         Span::new(self.file, start as u32, end as u32)
     }
@@ -640,6 +864,22 @@ impl Reader<'_> {
         Err(Lost)
     }
 
+    /// All at once, for who isn't used to them.
+    fn missing_commas(&mut self, first: usize, places: &[usize]) {
+        let edits = places.iter().map(|&at| Edit {
+            span: self.span(at, at),
+            text: ",".to_owned(),
+        });
+        let title = if places.len() == 1 {
+            "add the comma"
+        } else {
+            "add the commas"
+        };
+        let error = Diagnostic::error(CODE, self.span(first, first), "expected `,` or `}`")
+            .fix_edits(FixStatus::Certain, title, edits.collect());
+        self.errors.push(error);
+    }
+
     fn unclosed<T>(&mut self, start: usize, closing: &str) -> Read<T> {
         let span = self.span(start, start + 1);
         let message = format!("this is never closed: {closing} is missing");
@@ -653,9 +893,15 @@ fn push(text: &mut String, c: char) -> Read<()> {
     Ok(())
 }
 
-/// Inline tables can't be added to.
+/// Whether these are tables such as `[[package]]`. A list in brackets has none, or tables in braces.
+fn has_headers(items: &[Value]) -> bool {
+    let last = items.last().and_then(Value::as_table);
+    last.is_some_and(|table| table.by == By::Header)
+}
+
+/// For a table in braces, and those in it that keys with dots have made.
 fn close(table: &mut Table) {
-    table.closed = true;
+    table.by = By::Braces;
     for entry in &mut table.entries {
         if let Kind::Table(table) = &mut entry.value.kind {
             close(table);
@@ -664,25 +910,16 @@ fn close(table: &mut Table) {
 }
 
 fn number(word: &str) -> Option<Kind> {
-    // `_` stands between digits.
-    let digits_around = |at: usize| {
-        let bytes = word.as_bytes();
-        at > 0
-            && bytes[at - 1].is_ascii_hexdigit()
-            && bytes.get(at + 1).is_some_and(u8::is_ascii_hexdigit)
-    };
-    if word.match_indices('_').any(|(at, _)| !digits_around(at)) {
-        return None;
-    }
-    let plain = word.replace('_', "");
     for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if let Some(digits) = plain.strip_prefix(prefix) {
+        if let Some(digits) = word.strip_prefix(prefix) {
+            let digits = without_marks(digits, radix)?;
             let digits = Some(digits).filter(|digits| !digits.starts_with(['+', '-']));
             return digits
-                .and_then(|digits| i64::from_str_radix(digits, radix).ok())
+                .and_then(|digits| i64::from_str_radix(&digits, radix).ok())
                 .map(Kind::Int);
         }
     }
+    let plain = without_marks(word, 10)?;
     let unsigned = plain.strip_prefix(['+', '-']).unwrap_or(&plain);
     match unsigned {
         "inf" if plain.starts_with('-') => return Some(Kind::Float(f64::NEG_INFINITY)),
@@ -709,4 +946,14 @@ fn number(word: &str) -> Option<Kind> {
         return None;
     }
     plain.parse().ok().map(Kind::Float)
+}
+
+/// Digits without `_`, which can only stand between two of them.
+fn without_marks(digits: &str, radix: u32) -> Option<String> {
+    let parts: Vec<&str> = digits.split('_').collect();
+    let is_digit = |c: char| c.is_digit(radix);
+    let is_right = parts
+        .windows(2)
+        .all(|pair| pair[0].ends_with(is_digit) && pair[1].starts_with(is_digit));
+    is_right.then(|| parts.concat())
 }

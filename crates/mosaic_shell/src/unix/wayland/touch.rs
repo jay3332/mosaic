@@ -2,6 +2,7 @@
 
 use super::Wayland;
 use super::ffi::{Incoming, Proxy};
+use super::frame::Part;
 use super::protocol::*;
 use crate::event::{Button, Buttons, Event, Pointer, PointerKind, PointerPhase};
 use crate::geometry::Point;
@@ -43,6 +44,7 @@ impl Wayland {
                 seat.touches.push(touch);
                 let time = event_time(e.uint(1));
                 if let Some((i, part)) = self.frame_part(surface, position) {
+                    self.frame_hover(i, part);
                     self.frame_button(i, part, true, position, time);
                 } else {
                     self.touched(surface, id, PointerPhase::Down, position, time);
@@ -57,6 +59,7 @@ impl Wayland {
                 let time = event_time(e.uint(1));
                 if let Some((i, part)) = self.frame_part(touch.surface, touch.position) {
                     self.frame_button(i, part, false, touch.position, time);
+                    self.frame_hover(i, None);
                 } else {
                     self.touched(
                         touch.surface,
@@ -73,7 +76,8 @@ impl Wayland {
                 };
                 touch.position = Point::new(e.fixed(2), e.fixed(3));
                 let (surface, id, position) = (touch.surface, touch.id, touch.position);
-                if let Some((i, _)) = self.frame_part(surface, position) {
+                if let Some((i, part)) = self.frame_part(surface, position) {
+                    self.frame_hover(i, part);
                     self.frame_dragged(i, position);
                 } else {
                     self.touched(
@@ -85,12 +89,28 @@ impl Wayland {
                     );
                 }
             }
-            wl_touch::ON_CANCEL => {
-                for t in std::mem::take(&mut seat.touches) {
-                    self.touched(t.surface, t.id, PointerPhase::Cancel, t.position, now());
-                }
-            }
+            wl_touch::ON_CANCEL => self.touches_lost(),
             _ => {}
+        }
+    }
+
+    /// The fingers are for somebody else, or the touch screen is gone.
+    pub(super) fn touches_lost(&mut self) {
+        let Some(seat) = &mut self.seat else { return };
+        for t in std::mem::take(&mut seat.touches) {
+            if let Some((i, _)) = self.frame_part(t.surface, t.position)
+                && let Some(frame) = &mut self.windows[i].frame
+            {
+                frame.let_go();
+            } else {
+                self.touched(t.surface, t.id, PointerPhase::Cancel, t.position, now());
+            }
+        }
+    }
+
+    fn frame_hover(&mut self, i: usize, part: Option<Part>) {
+        if let Some(frame) = &mut self.windows[i].frame {
+            frame.set_hover(part);
         }
     }
 
@@ -234,6 +254,8 @@ impl Wayland {
             self.common.event(w.id, Event::Pointer(pointer));
         } else if let Some((i, part)) = self.frame_part(surface, pointer.position) {
             let down = pointer.phase == PointerPhase::Down;
+            let part = part.filter(|_| pointer.phase != PointerPhase::Leave);
+            self.frame_hover(i, part);
             match pointer.button {
                 Some(Button::Primary) => {
                     self.frame_button(i, part, down, pointer.position, pointer.time)

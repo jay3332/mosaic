@@ -19,6 +19,9 @@ pub struct TextStyle {
     pub tracking: f32,
     /// Digits that are all equally wide, for numbers in columns and numbers that change.
     pub tabular: bool,
+    /// Letters and signs that the font draws as one, or differently next to each other. What a script can't do without,
+    /// such as the joined letters of Arabic, stays.
+    pub ligatures: bool,
     /// Number of the color to paint it with. Layout only hands it back.
     pub color: u16,
 }
@@ -33,6 +36,7 @@ impl Default for TextStyle {
             italic: false,
             tracking: 0.0,
             tabular: false,
+            ligatures: true,
             color: 0,
         }
     }

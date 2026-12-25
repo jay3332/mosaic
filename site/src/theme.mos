@@ -1,0 +1,129 @@
+//! The colors of the site, and what never changes its size. What a wider window makes larger is in `sizes.mos`.
+
+/// White tiles with thin joints, for everything that is read.
+export theme Site {
+  look {
+    hue = 275.0
+    roundness = 0.0
+    depth = 0.0
+    font = "Familjen Grotesk"
+    code_font = "Reddit Mono"
+    formula_font: string = "STIX Two Math"
+    /// Gray tiles between wide joints, as on the first page.
+    is_bold: bool = false
+    /// How strong the words of the language are in a program.
+    keyword_weight: int = 400
+  }
+
+  color {
+    // The joints between the tiles are lines, and the tiles are the surface.
+    line = if look.is_bold { either(#ffffff, #05060c) } else { either(#dfe2eb, #262a3e) }
+    surface = if look.is_bold { either(#edeff4, #161826) } else { either(#ffffff, #11131f) }
+    surface_raised = color.surface
+    /// Behind programs.
+    surface_sunken = either(#f6f7fa, #171a29)
+
+    text = either(#10112a, #f1f2fa)
+    /// Long texts, a little softer than titles.
+    text_body: Color = either(#2a2c48, #c9cce0)
+    text_muted = if look.is_bold { either(#50546f, #a0a4c0) } else { either(#5a5e79, #9ca0bc) }
+    text_accent = either(#4042c4, #a9abff)
+
+    // The words of a program
+    text_keyword: Color = color.text_accent
+    text_name: Color = either(#10112a, #ffffff)
+    text_string: Color = either(#1f7a3d, #74cb8d)
+    text_number: Color = either(#8a3f92, #cb97d3)
+    text_wrong: Color = either(#a8326f, #e79ac4)
+
+    accent = color.indigo
+    line_strong = color.text_muted
+    focus = color.text_accent
+    scrim = #05060c99
+
+    // The pieces have the same colors in the light and in the dark.
+    cyan: Color = #2bc0de
+    on_cyan: Color = #10112a
+    green: Color = #52b870
+    on_green: Color = #10112a
+    indigo: Color = #585ade
+    on_indigo: Color = #ffffff
+    violet: Color = #9a63c5
+    orchid: Color = #bb69c0
+  }
+
+  space {
+    /// Between two texts in a tile.
+    text: px = 14px
+  }
+
+  font {
+    label = letters(16px, 1.35, weight: 500)
+    small = letters(16px, 1.35)
+    caption = letters(15px, 1.5)
+  }
+
+  func either(light: Color, dark: Color) -> Color = if look.dark { dark } else { light }
+}
+
+/// The same after sunset.
+export theme SiteDark: Site {
+  look { dark = true }
+}
+
+/// The first page: the same floor, with wide joints between gray tiles.
+theme First: Site {
+  look { is_bold = true }
+}
+theme FirstDark: First {
+  look { dark = true }
+}
+
+/// Programs on the first page, which are dark in the light too.
+theme Ink: Site {
+  look { dark = true }
+  color {
+    surface = #14152e
+    text = #ffffff
+    text_body = #d9dbee
+    text_keyword = #5ccde6
+  }
+}
+/// Next to dark tiles, it has to be lighter than they are.
+theme InkDark: Ink {
+  color { surface = #1f2145 }
+}
+
+/// White on indigo, for what is promised.
+export theme Promise: Site {
+  look { dark = true  keyword_weight = 700 }
+  color {
+    surface = color.indigo
+    // What is chosen or below the pointer, with white words on it too.
+    surface_raised = #4b4dcf
+    text = #ffffff
+    text_body = #ffffff
+    text_muted = #ffffff
+    text_accent = #ffffff
+    text_string = #ffffff
+    text_number = #ffffff
+    text_wrong = #ffffff
+    text_danger = #ffffff
+    text_success = #ffffff
+    text_warning = #ffffff
+  }
+}
+
+/// The theme of a whole page.
+export func page_theme(is_first: bool, is_dark: bool) -> Theme = if is_first {
+  if is_dark { FirstDark } else { First }
+} else {
+  if is_dark { SiteDark } else { Site }
+}
+
+/// The theme of a program on the first page.
+export func ink(is_dark: bool) -> Theme = if is_dark { InkDark } else { Ink }
+
+/// Words in the font of the site. Its lines and the space between its letters follow from the size.
+export func letters(size: px, line: float, tracking: float = 0.0, weight: int = 400) -> Font =
+  Font(look.font, size: size, line: size * line, weight: weight, tracking: size * tracking)

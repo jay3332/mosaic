@@ -346,7 +346,7 @@ impl Gen {
     /// Variables that can be changed here.
     fn variables(&self) -> Vec<Local> {
         self.locals()
-            .filter(|l| l.is_var && self.lambdas == 0)
+            .filter(|l| l.is_var && self.lambdas == 0 && (self.effects || !l.is_member))
             .cloned()
             .collect()
     }

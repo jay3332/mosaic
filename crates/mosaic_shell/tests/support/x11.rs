@@ -77,17 +77,8 @@ impl Desktop {
     }
 
     pub fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
-        let mut command = Command::new(program);
-        command
-            .env("DISPLAY", &self.display)
-            .env("HOME", &self.folder.0)
-            .env("XDG_RUNTIME_DIR", &self.folder.0)
-            .env("LC_ALL", "C.UTF-8")
-            .env("GSETTINGS_BACKEND", "memory")
-            .env_remove("DBUS_SESSION_BUS_ADDRESS")
-            .env_remove("AT_SPI_BUS_ADDRESS")
-            .env_remove("XMODIFIERS")
-            .env_remove("WAYLAND_DISPLAY");
+        let mut command = isolated(program, &self.folder);
+        command.env("DISPLAY", &self.display);
         if let Some(bus) = &self.bus {
             command.env("DBUS_SESSION_BUS_ADDRESS", bus);
         }
