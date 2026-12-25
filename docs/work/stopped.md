@@ -7,7 +7,7 @@ Written on 25 December 2026, about 20:50 UTC, when Jay had all machines stop. It
 | | |
 | --- | --- |
 | `main` | `3e66c1853`, the last state that passed the tests which `main` waits for. The site and the playground come from it |
-| `claude/affectionate-sagan-mp30xe` | The shared branch, some 750 commits further. @COMPILED@ |
+| `claude/affectionate-sagan-mp30xe` | The shared branch, some 750 commits further. It compiles for all systems. Its tests: see the next section |
 | `local/*` | Branches of the other machines, each with a report in `docs/work/local/<name>.md` |
 | [`unfinished/`](unfinished) | What the cloud had not finished, as patches: [see below](#unfinished-work-of-the-cloud) |
 | `legacy` | The old project |
