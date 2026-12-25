@@ -127,6 +127,32 @@ component Editor {
 - A component that only does something needs a view that takes no place: `mount { … }` and `if false { Spacer() }`. A box of 0px counts for the `gap` around it.
 - An event that is sent while a component goes away, in the `defer` of a `mount` or on `disappear`, doesn't arrive. A function of a service does: `mount { defer desk.set_typing(false) }`.
 
+## Undo
+
+```mosaic
+component Shopping {
+  state items: History<List<string>> = History(["Bread"])
+  Column(gap: space.sm) {
+    for (i, item) in items.value.enumerated() key item {
+      Text(item)
+      IconButton(icon: .x, label: "Remove $item", on click {
+        items.step()                       // before the change: what is there now can come back
+        items.value.remove(i)
+      })
+    }
+    Row(gap: space.sm) {
+      Button(disabled: !items.can_undo, on click => items.undo()) { "Undo" }
+      Button(disabled: !items.can_redo, on click => items.redo()) { "Redo" }
+    }
+  }
+}
+```
+
+- One `step()` for all that a person sees as one change: before the first change of a drag, not for each movement. No `step()` for what isn't undone, such as a selection.
+- `History<EditedText>` is for a text that the program edits itself: `text.step(more, over)`, then `text.value.write(more, over)`. Then a word is one step, and so are letters that are deleted one behind the other.
+- What is in one history goes back together. What has to be saved compares: `items.value != saved`.
+- It keeps 200 steps. A `TextInput` has its own undo and needs nothing.
+
 ## Screens
 
 ```mosaic

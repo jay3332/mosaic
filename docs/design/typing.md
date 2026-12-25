@@ -2,7 +2,7 @@
 
 Typing into views of one's own, and shortcuts of the window. It answers [additions](additions.md) 17, "To be designed" 1 and 3, and there under "What is still missing" the numbers 9, 15 and 18, and of 22 `History<T>` and pasting files. The reports that asked for it are [`ports.md`](../work/local/ports.md) (21, 38), [`ports-2.md`](../work/local/ports-2.md), [`ports-3.md`](../work/local/ports-3.md) and the programs `kilo`, `sqlime`, `sheet`, `seven_guis`, `drawing_board` and `piano_roll`.
 
-**Everything here is designed, and nothing is built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
+**Everything here is designed, and only step 1 is built.** Until a step is built, [`language.md`](language.md) and the specification say what holds. Whoever builds one changes both in the same commit.
 
 "Checked" means: the code ran in today's `mosaic check`, with stand-ins for `Key` and `graphemes`, which it doesn't have for constants. "Tried" means: a page that does it by hand ran in Chromium without a window, with composing played through its debugging protocol. Safari, Firefox, a real phone, a real input method and a real screen reader weren't there.
 
