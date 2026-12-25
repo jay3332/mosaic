@@ -118,14 +118,17 @@ pub(super) fn weight(text: &str) -> usize {
             continue;
         }
         sum = sum.saturating_add(match b {
+            // However short it is, less isn't given out.
             b'"' => {
                 quoted = true;
-                0
+                32
             }
             // Lists have room for four items from the beginning, and twice as much as they need later.
             b'{' => 4 * size_of::<(String, Json)>(),
             b'[' => 4 * size_of::<Json>(),
             b',' => 2 * size_of::<Json>(),
+            // Where there are names, this comes on top of the commas.
+            b':' => 2 * size_of::<String>(),
             _ => 0,
         });
     }
@@ -531,5 +534,45 @@ mod tests {
         assert_eq!(unescape("a%20b%C3%A9%"), "a bé%");
         assert_eq!(unescape("%zz%é"), "%zz%é");
         assert_eq!(unescape("a%+5b"), "a%+5b");
+    }
+
+    /// The parts of a text take no more memory than was counted before they were made.
+    #[test]
+    fn a_text_is_counted() {
+        // Nothing that is given out takes less than 32 bytes.
+        fn text(s: &String) -> usize {
+            (s.capacity() + 8).max(32)
+        }
+        fn takes(j: &Json) -> usize {
+            match j {
+                Json::Str(s) => text(s),
+                Json::Arr(items) => {
+                    items.capacity() * size_of::<Json>() + items.iter().map(takes).sum::<usize>()
+                }
+                Json::Obj(fields) => {
+                    let inner = fields.iter().map(|(name, j)| text(name) + takes(j));
+                    fields.capacity() * size_of::<(String, Json)>() + inner.sum::<usize>()
+                }
+                _ => 0,
+            }
+        }
+        for one in [
+            "1",
+            "\"a\"",
+            "[]",
+            "{}",
+            "[1]",
+            r#"{"a":1}"#,
+            r#"{"a":"b"}"#,
+        ] {
+            for count in [1, 5, 9, 129] {
+                let items = vec![one; count].join(",");
+                let names: Vec<_> = (0..count).map(|i| format!("\"{i}\":{one}")).collect();
+                for whole in [format!("[{items}]"), format!("{{{}}}", names.join(","))] {
+                    let (is, counted) = (takes(&Json::parse(&whole).unwrap()), weight(&whole));
+                    assert!(is <= counted, "{count} times {one}: {is}, not {counted}");
+                }
+            }
+        }
     }
 }

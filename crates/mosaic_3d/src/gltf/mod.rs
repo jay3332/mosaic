@@ -431,6 +431,7 @@ impl Loader<'_> {
         let colors = match whole(lists, "COLOR_0")? {
             Some(i) if self.data.width(i) == 3 => {
                 let colors = self.data.numbers::<3>(i)?;
+                self.data.spend(colors.len(), 16)?;
                 colors.into_iter().map(|[r, g, b]| [r, g, b, 1.0]).collect()
             }
             Some(i) => self.data.numbers::<4>(i)?,
@@ -470,6 +471,8 @@ impl Loader<'_> {
             if joints.len() != shares.len() || set > 0 && joints.len() != out.len() {
                 return Err(Error::Damaged("lists of bones differ in length"));
             }
+            self.data
+                .spend(joints.len() - out.len(), size_of::<Bones>())?;
             out.resize(joints.len(), Bones::default());
             for ((out, joints), shares) in out.iter_mut().zip(joints).zip(shares) {
                 for (bone, share) in joints.into_iter().zip(shares) {
@@ -495,12 +498,13 @@ impl Loader<'_> {
             }
         }
         let back = self.optional::<16>(j, "inverseBindMatrices")?;
-        let mut back: Vec<Matrix> = back.iter().map(matrix).collect();
+        // There can be more of them than bones.
+        let back = back.iter().take(bones.len()).map(matrix);
+        let mut back: Vec<Matrix> = back.collect();
         if back.is_empty() {
             self.data.spend(bones.len(), size_of::<Matrix>())?;
             back.resize(bones.len(), Matrix::IDENTITY);
         }
-        back.truncate(bones.len());
         let root = match whole(j, "skeleton")? {
             Some(root) => places.get(root).copied(),
             None => self.around(&bones, nodes)?,
