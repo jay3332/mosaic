@@ -99,7 +99,7 @@ export component BookList {
 
 **A `watch` names what it waits for.** `watchEffect` and `$effect` run at the start, and again when anything changes that they have read. `watch query { … }` runs only after `query` has changed, like Vue's `watch`. If it still waits for something when the next change comes, that run is stopped, so there is nothing to clean up. Loading isn't for `watch` but for `async computed`.
 
-**There is no CSS.** What a view looks like stands in its parentheses. There are no classes, no selectors and no `:deep`. Only `color`, `font` and `text_align` go on to what is inside. There are no margins: space is `pad` inside of a view, and `gap` between the children of a container. What you want to use twice becomes a `template`:
+**There is no CSS.** What a view looks like stands in its parentheses. There are no classes, no selectors and no `:deep`. Little more than `color`, `font` and `text_align` goes on to what is inside. There are no margins: space is `pad` inside of a view, and `gap` between the children of a container. What you want to use twice becomes a `template`:
 
 ```mosaic
 template Tile for Column {
