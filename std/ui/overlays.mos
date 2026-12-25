@@ -396,7 +396,7 @@ export component MenuButton {
   property hide_label: bool = false
   /// Stands in it instead of the label, such as the picture of a person.
   property shows: View? = none
-  /// `use Small` and `use Large` set it.
+  /// From `control.small` to 64px. `use Small` and `use Large` set it.
   property height: px = control.height
   /// `use Small` and `use Large` set it.
   property icon_size: px = control.icon

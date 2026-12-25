@@ -13,9 +13,9 @@ export component Button {
   property icon_end: IconData? = none
   /// Words that need a second line make it higher. `use Small` and `use Large` set it.
   property height: px = control.height
-  /// `use Small` and `use Large` set it.
+  /// At most 64px. `use Small` and `use Large` set it.
   property icon_size: px = control.icon
-  /// At both sides of what is in it, and a little less beside an icon. `use Small` and `use Large` set it.
+  /// At both sides of what is in it, and a little less beside an icon. At most 64px. `use Small` and `use Large` set it.
   property room: px = space.lg
   /// Makes it a link to a route of the app such as `/settings`, to a web address, or to `mailto:ana@example.com` and `tel:+44…`. Then
   /// nobody has to handle `click`.

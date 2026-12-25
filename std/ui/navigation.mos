@@ -589,7 +589,7 @@ export component Page {
   /// Buttons beside the title.
   property actions: View? = none
   /// Of the page with the room at its sides, `space.xl` each: `960px` leaves 912px for what is in it. It stays in the middle. Forms and text
-  /// are easier to read in a narrower one, such as `720px`.
+  /// are easier to read in a narrower one, such as `720px`. It is never less than 320px, the width of a small phone.
   property max_width: px = 960px
   /// What stands on it, from top to bottom.
   property children: View
