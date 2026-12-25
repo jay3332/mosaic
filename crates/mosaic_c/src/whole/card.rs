@@ -133,6 +133,30 @@ mod tests {
         assert_eq!(of(&software), None);
     }
 
+    /// A finished library may have it, although the program has no use for it.
+    #[test]
+    fn programs_say_that_they_want_none() {
+        let mac = on("aarch64-apple-darwin", Optimize::Balanced);
+        for (content, has_window, card, says) in [
+            ("\"Hello\"", true, false, true),
+            ("\"Hello\"", false, false, false),
+            ("Box(backdrop_blur: 12px)", true, true, false),
+            ("Box(backdrop_blur: 12px)", false, false, false),
+        ] {
+            let text = format!("{APP}component App {{ {content} }}\n");
+            let project = Project::single("small.mos", text);
+            let program = check(&project).program;
+            let (sources, system) = (project.sources(), Some(Symbol::new("macos")));
+            let made =
+                crate::whole::translate_for(program, sources, &mac, None, system, has_window)
+                    .expect("C");
+            assert_eq!(made.card.is_some(), card, "{content}");
+            let mut files = made.files.iter();
+            let says_so = files.any(|file| file.text.contains(".renderer = 1"));
+            assert_eq!(says_so, says, "{content}");
+        }
+    }
+
     #[test]
     fn systems_that_never_have_it() {
         for (target, has_it) in [
