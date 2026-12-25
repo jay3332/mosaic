@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
-use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_base::source::without_ending;
+use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
 use mosaic_syntax::token::TokenKind;
@@ -169,10 +169,15 @@ impl<'a> Checker<'a> {
             let (path, other) = (&self.modules[id].path, &self.modules[other]);
             let message = if *path == other.path {
                 let other = &self.project.files[crate::project::FileIx(other.file.0)].path;
-                format!("`{}` and `{other}` are both the module `{path}`", entry.path)
+                format!(
+                    "`{}` and `{other}` are both the module `{path}`",
+                    entry.path
+                )
             } else {
                 let other = &other.path;
-                format!("the modules `{path}` and `{other}` have the same path on systems that don't tell upper from lower case")
+                format!(
+                    "the modules `{path}` and `{other}` have the same path on systems that don't tell upper from lower case"
+                )
             };
             self.report(Diagnostic::error("module.name", start, message));
         }

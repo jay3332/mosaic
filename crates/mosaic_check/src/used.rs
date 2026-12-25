@@ -109,7 +109,8 @@ impl Checker<'_> {
         let wanted = std::mem::take(&mut self.used.wanted);
         if !wanted.is_empty() {
             let comps = self.comps.iter_enumerated();
-            let named = comps.filter(|(_, c)| wanted.contains(&c.name) && self.modules[c.module].is_std);
+            let named =
+                comps.filter(|(_, c)| wanted.contains(&c.name) && self.modules[c.module].is_std);
             for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
                 self.uses_comp(id);
             }
@@ -148,7 +149,8 @@ impl Checker<'_> {
         for (id, comp) in self.program.comps.iter_enumerated() {
             if self.used.comps.contains(&id) || !self.is_known_right(self.comps[id].module) {
                 let services = comp.consumes.iter();
-                found.extend(services.filter_map(|service| self.program.services[*service].default));
+                found
+                    .extend(services.filter_map(|service| self.program.services[*service].default));
             }
         }
         found.into_iter().for_each(|comp| self.uses_comp(comp));
