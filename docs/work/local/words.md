@@ -1,6 +1,6 @@
 # `Words`: texts that people read, in their language
-Status: working
-Updated: 2026-12-25 05:50 UTC
+Status: ready
+Updated: 2026-12-25 06:24 UTC
 Paths: this report; in `crates/mosaic_check` a module of its own (`src/language`) and the lines that call it; `crates/mosaic_ir`, `crates/mosaic_locale`, `docs/design/languages.md`, and `Words` where the library shows something. Then `mosaic languages` in `crates/mosaic_cli/src/commands` and `crates/mosaic_tools/src/languages.rs`, and languages in `crates/mosaic_prove`
 
 On [the fourth machine](machine-4.md). Step 3 of [`languages.md`](../../design/languages.md), with proofs for all languages from step 6.
@@ -22,7 +22,7 @@ On [the fourth machine](machine-4.md). Step 3 of [`languages.md`](../../design/l
 - `mosaic_check`: `tests/cases/languages.txt` for the messages, `tests/words.rs` for what the program says in each language. `mosaic_interp`, `mosaic_js` and `mosaic_c` run one program with forms, genders, marks and exact numbers in several languages, and compare what is shown.
 - `mosaic_prove`: `tests/languages.rs`, eight programs, among them a button that is too narrow only in German, and a statement that `given locale.language == "en"` makes right.
 - `mosaic_tools` and `mosaic_cli`: the lists, the changes in files, and that everything else in a file stays as somebody wrote it.
-- Every test that fails with `words` (examples, golden files, lowered programs, themes, the editor server, HTTP of `mosaic mcp`) was run on the shared branch at `a517ea97` on the same machine, and fails there in the same way. None of them is about languages.
+- With `a517ea97` taken in, every test that fails with `words` (examples, golden files, lowered programs, themes, the editor server, the prover's trees, style sheets, HTTP of `mosaic mcp`) was run on the shared branch on the same machine as well, and fails there in the same way. With the newest state, `8d7abc7e`, only `mosaic_check`, `mosaic_cli`, `mosaic_locale` and the web part were run again: what is new there is about `Link(to:)` in the gallery for terminals, `Vec3` twice in `suggest`, and `zone_offset` in JavaScript, which `44e2d664` corrects.
 
 ## Questions
 

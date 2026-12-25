@@ -43,7 +43,7 @@ fn of_files() {
         .unwrap_or_default()
         .split_whitespace()
     {
-        let mut project = load(&folder.join(path)).project;
+        let mut project = load(folder.join(path)).project;
         let root = project.root().expect("there is a program");
         project.add_translations(root, "en", "languages/en.toml", "");
         let start = std::time::Instant::now();

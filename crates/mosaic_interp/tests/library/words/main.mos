@@ -125,3 +125,5 @@ test "in a window in German" {
   view.find(.button, "Bedingungen").click()
   expect view.text.contains("Du hast 2 Teile gelesen") && view.text.contains("rules und terms")
 }
+// One number with two places in a text has one form.
+export func twice(n: int) -> Words = "$n of $n files"
