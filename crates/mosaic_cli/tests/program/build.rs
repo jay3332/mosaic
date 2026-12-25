@@ -6,19 +6,18 @@ use mosaic_base::json::Json;
 
 use crate::common::{Folder, MANIFEST};
 
-const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  \"Hello\"\n}\n";
+const APP: &str = "app Small {\n  targets { web, terminal }\n  window Main { Hello() }\n}\ncomponent Hello {\n  state n = 0\n  Column {\n    \"Hello\"\n    Button(on click => n += 1) { \"More\" }\n    \"$n\"\n  }\n}\n";
 
 #[test]
 fn makes_a_page() {
     let folder = Folder::package(APP);
-    let ran = folder.run(&["build"]);
+    let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     let first = ran.out.lines().next().expect("a line");
-    assert!(first.starts_with("web dist/web, "), "{first}");
-    assert!(ran.out.contains("Left out `terminal`"), "{}", ran.out);
+    assert_eq!(first, "web dist/web");
     assert!(folder.read("dist/web/index.html").contains("app.js"));
     assert!(!folder.path().join("dist/web/app.js.map").exists());
-    let ran = folder.run(&["build", "--develop"]);
+    let ran = folder.run(&["build", "-t", "web", "--develop"]);
     assert_eq!(ran.code, Some(0), "{}", ran.err);
     assert!(folder.path().join("dist/web/app.js.map").exists());
 }
@@ -50,7 +49,7 @@ fn takes_files_along() {
         ("a b.svg", picture),
         ("ui/twice.js", "export const twice = text => text + text;\n"),
     ]);
-    let ran = folder.run(&["build"]);
+    let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     assert_eq!(folder.read("dist/web/assets/a b.svg"), picture);
     assert!(
@@ -63,12 +62,12 @@ fn takes_files_along() {
 #[test]
 fn leaves_the_last_one_when_something_is_wrong() {
     let folder = Folder::package(APP);
-    assert_eq!(folder.run(&["build"]).code, Some(0));
+    assert_eq!(folder.run(&["build", "-t", "web"]).code, Some(0));
     let before = folder.read("dist/web/app.js");
     folder.write("src/main.mos", APP.replace("\"Hello\"", "Text(1 + true)"));
-    let ran = folder.run(&["build"]);
+    let ran = folder.run(&["build", "-t", "web"]);
     assert_eq!(ran.code, Some(1));
-    assert!(ran.out.contains("src/main.mos:6"), "{}", ran.out);
+    assert!(ran.out.contains("src/main.mos:8"), "{}", ran.out);
     assert_eq!(folder.read("dist/web/app.js"), before);
     assert_eq!(
         fs::read_dir(folder.path().join("dist"))
@@ -113,4 +112,85 @@ fn says_what_is_in_the_way() {
         ran.out,
         ran.err
     );
+}
+
+/// Compiles the library with windows and text the first time, unless `MOSAIC_LIBRARY` or the cache has it.
+#[test]
+#[ignore = "takes some minutes the first time, and needs a C compiler"]
+fn makes_programs() {
+    let folder = Folder::new(&[
+        ("mosaic.toml", MANIFEST),
+        (
+            "src/main.mos",
+            &APP.replace("targets { web, terminal }", "title = \"Small Ö\"")
+                .replace("\"Hello\"", "Image(asset(\"dot.svg\"), label: \"Dot\")"),
+        ),
+        (
+            "dot.svg",
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/>",
+        ),
+    ]);
+    let ran = folder.run(&["build", "-t", "terminal"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let name = format!("small-o{}", std::env::consts::EXE_SUFFIX);
+    assert!(folder.path().join("dist/terminal").join(&name).is_file());
+    assert!(
+        folder
+            .read("dist/terminal/licenses.txt")
+            .contains("Mosaic (MIT)")
+    );
+    assert!(
+        folder
+            .read("dist/terminal/assets/dot.svg")
+            .starts_with("<svg")
+    );
+    let ran = folder.run(&["build", "-t", "terminal", "-o", "again", "--json"]);
+    let answer = Json::parse(&ran.out).expect("JSON");
+    assert!(answer.get("built").is_some(), "{}", ran.out);
+    let system = std::env::consts::OS;
+    let ran = folder.run(&["build", "-t", system]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let made = folder.path().join("dist").join(system);
+    let files: &[&str] = match system {
+        "macos" => &[
+            "Small Ö.app/Contents/MacOS/small-o",
+            "Small Ö.app/Contents/Resources/dot.svg",
+        ],
+        "windows" => &[],
+        _ => &["small-o", "assets/dot.svg", "licenses.txt"],
+    };
+    for file in files {
+        assert!(made.join(file).is_file(), "{file}");
+    }
+    let entries = fs::read_dir(&made).expect("the folder");
+    let mut names: Vec<String> = entries
+        .map(|e| {
+            e.expect("an entry")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    names.sort();
+    assert!(!names.iter().any(|name| name == ".program"), "{names:?}");
+    if system != "linux" {
+        assert_eq!(
+            names.len(),
+            if system == "macos" { 3 } else { 2 },
+            "{names:?}"
+        );
+    }
+}
+
+#[test]
+fn says_what_it_leaves_out() {
+    let folder = Folder::package(&APP.replace("terminal", "android"));
+    let ran = folder.run(&["build"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    let left = "Left out `android`, which can't be built here.";
+    assert!(ran.out.contains(left), "{}", ran.out);
+    folder.write("src/main.mos", APP.replace("web, terminal", "android, ios"));
+    let ran = folder.run(&["build"]);
+    let message = "programs can't be built for `android` and `ios` here";
+    assert!(ran.err.contains(message), "{}", ran.err);
 }

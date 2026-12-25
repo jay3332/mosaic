@@ -25,6 +25,7 @@ mod flexible;
 mod follow;
 mod func_value;
 mod gesture;
+mod heard;
 mod held;
 mod here;
 mod hidden;
@@ -50,6 +51,7 @@ mod position;
 mod private;
 mod proof;
 mod range;
+mod raw;
 mod simple;
 mod spec;
 mod stmt;
@@ -334,6 +336,8 @@ pub(crate) struct Body<'c, 'a> {
     growing: Option<LocalId>,
     /// The place that is assigned to, while it is looked at.
     assigning: Option<Span>,
+    /// Each `raw` in a branch that is the value of an argument of a view.
+    raws: Vec<Span>,
     /// The members behind each `?.` of the chains around the code whose objects were evaluated, inner ones last.
     chain: Vec<behind::Link>,
     /// How many lambdas around the code are checked a second time.
@@ -389,6 +393,7 @@ impl<'c, 'a> Body<'c, 'a> {
             needs_value: Span::default(),
             growing: None,
             assigning: None,
+            raws: Vec::new(),
             chain: Vec::new(),
             reruns: 0,
             flow,
