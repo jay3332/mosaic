@@ -5,6 +5,7 @@ use mosaic_abi::{Align, Extent, NodeKind};
 use crate::{
     Rect, Size, Tree, Widths,
     child::Child,
+    custom::Answer,
     flex::{self, Item},
     grid::{Spanning, Track},
     heights::{Line, column_item},
@@ -31,6 +32,11 @@ pub struct Layout<I> {
     window: Size,
     pub(crate) rtl: bool,
     pub(crate) too_deep: Option<I>,
+    /// The `layout`s that ran in this update, and where the sizes of their children begin in `asked`.
+    pub(crate) runs: Vec<(I, usize)>,
+    /// For each child of these, the size in `answers` that its program asked for last.
+    pub(crate) asked: Vec<u32>,
+    pub(crate) answers: Vec<Answer>,
 
     // Working memory of the passes.
     /// Nodes to visit, last one first, and whether what is inside was visited. Passes that run inside other passes use the end of it.
@@ -57,6 +63,9 @@ impl<I> Default for Layout<I> {
             window: Size::default(),
             rtl: false,
             too_deep: None,
+            runs: Vec::new(),
+            asked: Vec::new(),
+            answers: Vec::new(),
             order: Vec::new(),
             items: Vec::new(),
             lines: Vec::new(),
@@ -130,6 +139,9 @@ impl<I: Copy + Eq> Layout<I> {
     ) -> &[I] {
         self.moved.clear();
         self.too_deep = None;
+        self.runs.clear();
+        self.asked.clear();
+        self.answers.clear();
         let turned = self.rtl != rtl;
         self.rtl = rtl;
         let window = Size {

@@ -200,7 +200,8 @@ pub struct NodeCache {
     pub(crate) width: Cell<f32>,
     /// Height of its content at that width, padding and border included, before the node's own extents and limits.
     pub(crate) natural_height: Cell<f32>,
-    /// Distance from its top to its first baseline.
+    /// Distance from its top to its first baseline. That of a `layout` is its bottom edge, so there it holds the bits of a place in
+    /// [`Layout::runs`](crate::Layout).
     pub(crate) baseline: Cell<f32>,
     /// Height that what is inside it was placed for. That of `rect`, unless it takes up only a part of its room.
     /// While an update looks for its path, the distance from the root of nodes on it: one more field wouldn't fit in a cache line.

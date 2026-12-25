@@ -454,6 +454,7 @@ impl<I: Copy + Eq> Layout<I> {
                 most.least = most.least.max(widths.least);
             }
         }
+        self.forget_run(tree, id);
         let size = self.run_custom(tree, id, UNLIMITED, UNLIMITED);
         // Trying it out moved the children around.
         let cache = tree.cache(id);

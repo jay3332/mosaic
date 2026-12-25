@@ -123,3 +123,27 @@ fn a_width_that_depends_on_a_height_follows_it() {
     layout.update(&arena, &[row], window(500.0, 100.0), false);
     assert_eq!(arena.rect(turned).width, 40.0);
 }
+
+#[test]
+fn a_program_that_asks_twice_does_not_run_twice_as_often_in_each_other() {
+    let runs = |depth: usize| -> usize {
+        let mut arena = Arena::default();
+        let mut at = None;
+        for _ in 0..depth {
+            let around = program(&mut arena, at, Program::Asks);
+            at = Some(arena.add(Some(around), NodeKind::Column, LayoutStyle::default()));
+        }
+        arena.text(2 * depth as u32 - 1, &[100.0, 200.0, 300.0]);
+        arena.layout(0, window(400.0, 300.0), false);
+        arena
+            .nodes
+            .iter()
+            .map(|node| node.runs.borrow().len())
+            .sum()
+    };
+    // Anything that doubles is above a million.
+    let few = runs(12);
+    assert!(few < 1000, "{few}");
+    let many = runs(48);
+    assert!(many < 64 * few, "{few} {many}");
+}

@@ -11,6 +11,23 @@ use crate::{
 /// How many `layout`s may be inside each other. Each one runs program code on the stack.
 pub(crate) const DEEPEST: u8 = 64;
 
+/// How many of its last sizes are looked at to find one that a child had already.
+const REMEMBERED: usize = 64;
+
+/// The size of a child at a width that a program asked for.
+///
+/// Programs run several times in an update, and often ask for more than one width. Without this, each `layout` would run twice as often as the
+/// one around it, and those deep inside never finish.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Answer {
+    width: f32,
+    height: f32,
+    /// The one before it for the same child, or [`NONE`].
+    before: u32,
+}
+
+const NONE: u32 = u32::MAX;
+
 /// The children of a `layout`, for the program to measure and place.
 pub struct Children<'a, T: Tree> {
     layout: &'a mut Layout<T::Id>,
@@ -20,6 +37,8 @@ pub struct Children<'a, T: Tree> {
     outer: f32,
     lead_x: f32,
     lead_y: f32,
+    /// Where they begin in [`Layout::asked`].
+    asked: usize,
 }
 
 impl<T: Tree> Children<'_, T> {
@@ -43,6 +62,7 @@ impl<T: Tree> Children<'_, T> {
             outer: self.outer,
             lead_x: self.lead_x,
             lead_y: self.lead_y,
+            asked: self.asked,
         }
     }
 
@@ -58,20 +78,53 @@ impl<T: Tree> Children<'_, T> {
         let Some(&id) = self.ids.get(index) else {
             return Size::default();
         };
+        let width = self.limited(index, width);
+        let cache = self.tree.cache(id);
+        if cache.width.get() != width || !cache.has(Flags::WIDTHS.and(Flags::HEIGHT)) {
+            let mut at = self.layout.asked[self.asked + index];
+            for _ in 0..REMEMBERED {
+                let Some(&answer) = self.layout.answers.get(at as usize) else {
+                    break;
+                };
+                if answer.width == width {
+                    return Size::new(width, answer.height);
+                }
+                at = answer.before;
+            }
+        }
+        self.lay_out(index, id, width)
+    }
+
+    /// The width that a child has when the program asks for this one.
+    fn limited(&self, index: usize, width: Option<f32>) -> f32 {
         let width = width.unwrap_or_else(|| self.natural_width(index));
+        Child::known(self.tree, self.ids[index]).limit_width(length(width))
+    }
+
+    /// Gives a child this width, and everything inside it what follows from that.
+    fn lay_out(&mut self, index: usize, id: T::Id, width: f32) -> Size {
         let child = Child::known(self.tree, id);
         let cache = child.cache;
-        let width = child.limit_width(length(width));
-        if cache.width.get() != width || !cache.has(Flags::WIDTHS.and(Flags::HEIGHT)) {
-            if cache.width.replace(width) != width {
-                cache.clear(Flags::WIDTHS);
-            }
+        let changes = cache.width.replace(width) != width;
+        if changes {
+            cache.clear(Flags::WIDTHS);
+        }
+        let measures = changes || !cache.has(Flags::WIDTHS.and(Flags::HEIGHT));
+        if measures {
             self.layout.measure(self.tree, id);
         }
-        Size {
-            width,
-            height: child.own_height() * child.room(),
+        let height = child.own_height() * child.room();
+        if measures {
+            let answers = &mut self.layout.answers;
+            let last = &mut self.layout.asked[self.asked + index];
+            let before = std::mem::replace(last, answers.len() as u32);
+            answers.push(Answer {
+                width,
+                height,
+                before,
+            });
         }
+        Size { width, height }
     }
 
     /// Puts a child at a distance from the start and top of the content box, and returns its size. Without a width or height it takes its natural size.
@@ -83,10 +136,10 @@ impl<T: Tree> Children<'_, T> {
         width: Option<f32>,
         height: Option<f32>,
     ) -> Size {
-        let mut size = self.measure(index, width);
         let Some(&id) = self.ids.get(index) else {
-            return size;
+            return Size::default();
         };
+        let mut size = self.lay_out(index, id, self.limited(index, width));
         let child = Child::known(self.tree, id);
         let mut inner = child.own_height();
         if let Some(height) = height {
@@ -122,6 +175,26 @@ fn finite(v: f32) -> f32 {
 }
 
 impl<I: Copy + Eq> Layout<I> {
+    /// Where the sizes of the children of a `layout` begin in `asked`.
+    fn run_of<T: Tree<Id = I>>(&mut self, tree: &T, id: I, children: usize) -> usize {
+        let place = &tree.cache(id).baseline;
+        if let Some(&(of, asked)) = self.runs.get(place.get().to_bits() as usize)
+            && of == id
+        {
+            return asked;
+        }
+        let asked = self.asked.len();
+        self.asked.resize(asked + children, NONE);
+        place.set(f32::from_bits(self.runs.len() as u32));
+        self.runs.push((id, asked));
+        asked
+    }
+
+    /// Forgets the sizes of the children of a `layout`, because something inside changed.
+    pub(crate) fn forget_run<T: Tree<Id = I>>(&self, tree: &T, id: I) {
+        tree.cache(id).baseline.set(f32::from_bits(NONE));
+    }
+
     /// Runs the program's code for one node, which measures and places the children. Returns the size it asks for, without padding and border.
     pub(crate) fn run_custom<T: Tree<Id = I>>(
         &mut self,
@@ -146,6 +219,7 @@ impl<I: Copy + Eq> Layout<I> {
         let mut size = Size::default();
         self.trying += 1;
         if tree.cache(id).around.get() < DEEPEST {
+            let asked = self.run_of(tree, id, ids.len());
             let mut children = Children {
                 layout: self,
                 tree,
@@ -153,6 +227,7 @@ impl<I: Copy + Eq> Layout<I> {
                 outer: width + style.inset_x(),
                 lead_x: style.lead_x(),
                 lead_y: style.lead_y(),
+                asked,
             };
             size = tree.arrange(id, &mut children, Size { width, height });
         } else {
