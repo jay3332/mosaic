@@ -33,7 +33,6 @@ mod keys;
 
 use std::time::Instant;
 
-use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_interp::Look;
 use mosaic_live::Hello;
@@ -225,7 +224,7 @@ impl Show {
             "what" => self.what.as_str(),
             "target" => Target::Native.name(),
             "ms" => ms.round(),
-            "number" => number.map_or(Json::Null, Json::from),
+            "number" => number,
         };
         tell::event("shown", fields, |style| {
             let what = style.bold(&self.what);

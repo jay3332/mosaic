@@ -257,6 +257,7 @@ service todos {
   state left = 3
 }
 export component Board {
+  consume todos
   property title: string
   state filter: Filter = .mine
   state cards: List<Card> = [Card(title: \"a\", tags: []), Card(title: \"b\", tags: [\"x\"])]

@@ -126,7 +126,7 @@ const NAMES: &str = "export component App {
     Text(\"It is $count\")
     TextField(label: \"Name\", value: bind name)
     if name != \"\" { Text(\"Hello $name\") }
-    Row for i in 0..<count key i { Text(\"$i\") }
+    Row { for i in 0..<count key i { Text(\"$i\") } }
   }
 }
 ";
@@ -144,7 +144,7 @@ fn a_tool_sees_and_does_what_a_person_does() {
         "> click button \"Add\"\n  App.count: 1 -> 2\n",
         "App.name: \"\" -> \"Ada\"\n",
         "+ Text \"Hello Ada\"",
-        "can't be done: no button \"Remove\"",
+        "can't be done: there is no button \"Remove\"",
     ] {
         assert!(tried.contains(expected), "{expected} in {tried}");
     }
