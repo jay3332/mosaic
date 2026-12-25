@@ -120,10 +120,61 @@ pub struct Difference {
     pub detail: String,
 }
 
+/// Signs of Chinese and Japanese that are empty on the left, on the right, and on both sides, in the fonts that are used
+/// where neither is a language of the user.
+const SIGNS: [&str; 3] = ["「『（《〈【〔", "」』）》〉】〕、。，．", "・\u{3000}"];
+
+/// How much of a sign is left out, in em: the empty side, but no more than half, and nothing if less than 40% of the
+/// width is empty, if the ink is in the middle, or if the sign isn't as wide as an ideograph.
+fn empty(font: &objc2_core_text::CTFont, glyph: u32, opens: bool) -> f32 {
+    let mut shape = Shape::default();
+    reference::outline(font, glyph, &mut shape);
+    let size = reference::size(font);
+    let width = reference::natural_width(font, glyph);
+    let (left, right) = (shape.left as f32 / size, shape.right as f32 / size);
+    let (least, most) = (left.min(width - right), left.max(width - right));
+    let is_middle = most < width / 2.0 && least >= width / 4.0;
+    let empty = if opens { left } else { width - right }.min(width / 2.0);
+    if width >= 0.8 && empty >= 0.4 * width && !is_middle {
+        empty
+    } else {
+        0.0
+    }
+}
+
+/// Core Text sets each of these signs in full, and we leave out an empty half where two are next to each other. This
+/// does the same to its lines, and returns the new width.
+fn close_up(runs: &mut [reference::Run], chars: &[char], look: &Look, mut width: f32) -> f32 {
+    let is = |at: usize, kind: usize| chars.get(at).is_some_and(|c| SIGNS[kind].contains(*c));
+    let mut moved = 0.0;
+    for run in runs {
+        for glyph in &mut run.glyphs {
+            let at = glyph.at;
+            let opens = is(at, 0) && at > 0 && (0..3).any(|kind| is(at - 1, kind));
+            let closes = is(at, 1) && (1..3).any(|kind| is(at + 1, kind));
+            let half = if opens || closes {
+                empty(&run.font, glyph.id, opens) * look.size
+            } else {
+                0.0
+            };
+            glyph.x -= moved;
+            if opens {
+                glyph.x -= half;
+            }
+            moved += half;
+        }
+    }
+    width -= moved;
+    width
+}
+
 /// Compares a text on one line. Lengths may differ by `tolerance` em.
 pub fn line(fonts: &mut Fonts, text: &str, look: &Look, tolerance: f32) -> Option<Difference> {
-    let (runs, width) = reference::line(text, look);
+    let (mut runs, mut width) = reference::line(text, look);
     let chars: Vec<char> = text.chars().collect();
+    if ["ja", "zh"].iter().all(|l| !fonts.db.locale().contains(l)) {
+        width = close_up(&mut runs, &chars, look, width);
+    }
     let mut theirs: Vec<(usize, reference::Glyph)> = Vec::new();
     for (n, run) in runs.iter().enumerate() {
         // Characters that aren't shown have a glyph with this number, or an empty one.
