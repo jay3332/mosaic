@@ -147,6 +147,12 @@ pub fn translate(
     if program.app.is_none() {
         return Err(Error::NothingToShow);
     }
+    if let Some(func) = program.app.as_ref().and_then(|app| app.on_stop) {
+        return Err(Error::Problems(vec![Problem {
+            span: program.funcs[func].span,
+            text: "`on stop` doesn't work in native programs yet".into(),
+        }]));
+    }
     let program = ready(program, options)?;
     let roots = Roots::app_of(&program);
     let output = generate_program(&program, sources, options, roots);
@@ -182,7 +188,7 @@ fn translate_tests(
     Ok(output)
 }
 
-/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays.
+/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays, except for its last moment.
 pub fn app_of(program: &Program, comp: CompId) -> App {
     let shown = &program.comps[comp];
     let windows = vec![Window {
@@ -194,6 +200,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
     if let Some(app) = &program.app {
         return App {
             windows,
+            on_stop: None,
             ..app.clone()
         };
     }
