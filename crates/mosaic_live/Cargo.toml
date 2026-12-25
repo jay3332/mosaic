@@ -1,0 +1,15 @@
+[package]
+name = "mosaic_live"
+description = "What a running Mosaic program and a tool say to each other, how they find each other, and who may"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_abi.workspace = true
+mosaic_base.workspace = true
+
+[lints]
+workspace = true
