@@ -131,6 +131,15 @@ impl Server {
         *of_kind.map(|o| o.0).max().unwrap()
     }
 
+    /// The title bar of the window, whose first part it is.
+    pub fn title_bar(&self) -> u32 {
+        let state = self.state();
+        let state = state.as_ref().unwrap();
+        let is_first =
+            |r: &&Request| r.interface == "wl_subcompositor" && r.words[2] == state.window;
+        state.requests.iter().find(is_first).unwrap().words[1]
+    }
+
     /// The surface with the content of the window, and not one of its title bar.
     pub fn window(&self) -> u32 {
         self.state().as_ref().unwrap().window
@@ -258,6 +267,12 @@ fn serve(mut stream: UnixStream, shared: &Mutex<Option<State>>) {
 
 impl State {
     fn send(&mut self, object: u32, event: u16, args: &[Arg<'_>]) {
+        // The only objects that the server makes.
+        if self.objects.get(&object) == Some(&"wl_data_device")
+            && let (0, [Number(offer)]) = (event, args)
+        {
+            self.objects.insert(*offer, "wl_data_offer");
+        }
         // The program may have ended, which is what the test looks for then.
         let _ = self.stream.write_all(&message(object, event, args));
     }

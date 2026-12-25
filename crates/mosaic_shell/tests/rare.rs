@@ -9,18 +9,28 @@ use support::wayland_server::*;
 use support::*;
 
 const A: u32 = 30;
+const LEFT: u32 = 0x110;
+const RIGHT: u32 = 0x111;
 
 // Numbers of requests.
 /// `wl_seat.get_keyboard`
 const KEYBOARD: u16 = 1;
 /// `wl_pointer.set_cursor`
 const CURSOR: u16 = 0;
+/// `wl_data_offer.accept`
+const ACCEPT: u16 = 0;
 /// `wl_data_device.set_selection`
 const SELECTION: u16 = 1;
+/// `xdg_toplevel.show_window_menu`
+const MENU: u16 = 4;
 /// `xdg_toplevel.set_max_size`
 const MAX: u16 = 7;
 /// `xdg_toplevel.set_min_size`
 const MIN: u16 = 8;
+/// `xdg_toplevel.set_maximized`
+const MAXIMIZE: u16 = 9;
+/// `xdg_toplevel.set_minimized`
+const MINIMIZE: u16 = 13;
 /// `xdg_surface.set_window_geometry`
 const GEOMETRY: u16 = 3;
 
@@ -158,4 +168,99 @@ fn pointers_that_inherit_from_each_other_are_not_used() {
     // It takes this one when another has no pictures.
     write("default", "default");
     point("missing");
+}
+
+/// A busy server says late that a key is pressed, and just as late that it is released.
+#[test]
+fn a_key_that_comes_late_is_not_repeated() {
+    let _alone = alone();
+    let server = Server::start("rare-late");
+    let mut probe = server.probe(&[]);
+    let keyboard = server.keyboard_enters();
+    server.press(keyboard, A, true, 1000);
+    probe.wait_for(&["physical: KeyA", "pressed: true"]);
+    std::thread::sleep(Duration::from_millis(100));
+    server.press(keyboard, A, false, 900);
+    let line = probe.wait_for(&["physical: KeyA"]);
+    assert!(line.contains("pressed: false"), "{line}");
+}
+
+/// Without a word about the window they were in.
+#[test]
+fn devices_go_while_they_are_used() {
+    let _alone = alone();
+    let server = Server::start("rare-devices");
+    let mut probe = server.probe(&[]);
+    let seat = server.last("wl_seat");
+    let pointer = server.pointer_enters(server.window(), 50.0, 60.0);
+    let keyboard = server.keyboard_enters();
+    const SHIFT: u32 = 1;
+    let shift = [
+        server.serial(),
+        Number(SHIFT),
+        Number(0),
+        Number(0),
+        Number(0),
+    ];
+    server.send(keyboard, 4, &shift);
+    server.press(pointer, LEFT, true, 0);
+    server.press(keyboard, A, true, 0);
+    probe.wait_for(&["physical: KeyA", "pressed: true"]);
+    server.send(seat, 0, &[Number(0)]);
+    probe.wait_for(&["phase: Cancel"]);
+    probe.wait_for(&["phase: Leave"]);
+    probe.wait_for(&["Modifiers", "shift: false"]);
+    probe.wait_for(&["Focus(false)"]);
+    assert_eq!(probe.wait(&["KeyA"], Duration::from_millis(400)), None);
+}
+
+/// GNOME also takes an answer that comes when the pointer is in the next window for one of that.
+#[test]
+fn every_movement_of_a_drag_is_answered() {
+    let _alone = alone();
+    let mut server = Server::start("rare-drag");
+    let mut probe = server.probe(&[]);
+    let device = server.last("wl_data_device");
+    const OFFER: u32 = 0xff00_0000;
+    server.send(device, 0, &[Number(OFFER)]);
+    server.send(OFFER, 0, &[Text("text/plain")]);
+    let entered = server.serial();
+    let window = Number(server.window());
+    let args = [entered, window, fixed(10.0), fixed(20.0), Number(OFFER)];
+    server.send(device, 1, &args);
+    let Number(entered) = entered else { return };
+    for x in [10.0, 11.0, 12.0] {
+        probe.wait_for(&["Drop", &format!("x: {x:?}, y: 20.0")]);
+        assert_eq!(server.wait_for("wl_data_offer", ACCEPT).words[0], entered);
+        server.send(device, 3, &[Number(0), fixed(x + 1.0), fixed(20.0)]);
+    }
+}
+
+#[test]
+fn the_menu_of_a_window_opens_at_the_pointer() {
+    let _alone = alone();
+    let mut server = Server::start("rare-menu");
+    let _probe = server.probe(&[]);
+    let pointer = server.pointer_enters(server.title_bar(), 100.0, 20.0);
+    server.press(pointer, RIGHT, true, 0);
+    // Below the title bar is 0.
+    let words = server.wait_for("xdg_toplevel", MENU).words;
+    assert_eq!(words[2..], [100, -16i32 as u32]);
+}
+
+#[test]
+fn a_title_bar_has_only_buttons_that_work() {
+    let _alone = alone();
+    let mut server = Server::start("rare-buttons");
+    let _probe = server.probe(&[]);
+    let pointer = server.pointer_enters(server.title_bar(), 427.0, 20.0);
+    let click = |server: &Server| [true, false].map(|down| server.press(pointer, LEFT, down, 0));
+    click(&server);
+    server.wait_for("xdg_toplevel", MAXIMIZE);
+    // The server can only show the menu and minimize. The button is where the other one was.
+    server.send(server.last("xdg_toplevel"), 3, &[List(&[1, 4])]);
+    server.configure(480, 320, &[4]);
+    server.wait_for("xdg_surface", GEOMETRY);
+    click(&server);
+    server.wait_for("xdg_toplevel", MINIMIZE);
 }
