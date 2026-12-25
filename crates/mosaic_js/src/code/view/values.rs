@@ -267,7 +267,7 @@ impl<'p> Gen<'p> {
             ExprKind::ViewBlock(id) => {
                 let value = self.block_value_of(*id, e.ty);
                 if self.is_in_views() {
-                    self.views.made.insert(address(e), value.clone());
+                    self.has_made(address(e), value.clone());
                 }
                 value
             }
@@ -356,7 +356,7 @@ impl<'p> Gen<'p> {
                 })
             });
             self.show_view(var, maker);
-            self.views.made.insert(address(usage), var.into());
+            self.has_made(address(usage), var.into());
             return var.into();
         }
         // With the values that everything has now.

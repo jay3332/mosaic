@@ -38,12 +38,11 @@ test "running should be true" {
   let view =
     render LoginScreen() with { clock, session: FakeSession(wait: async () => await clock.sleep(1s)) }
   view.find(.button, "Login").click()
-  // The spinner is part of its name
-  expect view.has(.button, "Login Loading")
+  expect view.spoken.contains("Login, button, Loading")
   clock.advance(999ms)
-  expect view.has(.button, "Login Loading")
+  expect view.spoken.contains("Login, button, Loading")
   clock.advance(1ms)
-  expect view.has(.button, "Login")
+  expect view.spoken.contains("Login, button")
 }
 
 test "should only run once" {

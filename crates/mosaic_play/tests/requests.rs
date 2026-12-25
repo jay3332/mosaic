@@ -322,6 +322,28 @@ fn compiling() {
     );
 }
 
+/// In a release build every field has a short name, in the code as well as in the values. One that keeps its long name is read where nothing is.
+#[test]
+#[cfg(feature = "web")]
+fn names_of_fields_are_short() {
+    let mut play = Play::new();
+    let text = "component Item {\n  property open: bool\n  computed icon = if open { Icon.check } else { Icon.search }\n  Row { icon  Text(\"a\") }\n}\n\nexport component Main {\n  state items = [1, 2]\n  Column {\n    for item in items key item { Item(open: item > 1, enter: .slide_up) }\n    Button(\"b\", icon: .plus, on click => items.push(3))\n  }\n}\n";
+    let answer = about(&mut play, "compile", &[("main.mos", text)], Json::Null);
+    assert!(is_ok(&answer), "{answer}");
+    let js = string(&answer, "js");
+    let bytes = js.as_bytes();
+    let is_long = |at: &usize| {
+        matches!(bytes[*at], b'$' | b'_')
+            && matches!(bytes[at - 1], b'.' | b'{' | b',')
+            && bytes.get(at + 1).is_some_and(u8::is_ascii_lowercase)
+    };
+    let long: Vec<&str> = (1..js.len())
+        .filter(is_long)
+        .map(|at| js.get(at - 1..at + 20).unwrap_or_default())
+        .collect();
+    assert!(long.is_empty(), "{long:?}");
+}
+
 /// Without an app it is the last component that others can use, or the one that somebody asks for.
 #[test]
 #[cfg(feature = "web")]
