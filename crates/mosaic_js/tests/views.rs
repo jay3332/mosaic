@@ -359,6 +359,8 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         [900, 700],
         r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; click radio "Done"; click radio "All""#,
     ),
+    // Its messages stick to the end.
+    ("examples/chat.mos", [900, 700], ""),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
     (

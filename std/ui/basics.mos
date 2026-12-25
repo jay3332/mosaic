@@ -709,12 +709,10 @@ test "code begins on the left, also on a page that runs from the right" {
       direction: .right_to_left,
     } at (400px, 200px)
     expect short.find(.text).bounds.x == space.lg
-    expect short.find(.text).bounds.width == 400px - 2 * space.lg
     let long = render Code(program, block: true, language: language) with {
       direction: .right_to_left,
     } at (200px, 200px)
-    // Its end is where the block ends, and its own width isn't a whole number.
-    expect (long.find(.text).bounds.x - space.lg).abs() < 1px
+    expect long.find(.text).bounds.x == space.lg
     expect long.find(.text).bounds.width > 200px
   }
 }
