@@ -5,8 +5,8 @@ Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 `mosaic_shell` now runs in the real GNOME and KDE, with tests that start both without a display. For a merge you need to know:
 
-- **The shared branch already has the code up to `d4a8a027`.** Newer are this report, one test and the workflow.
-- **`.github/workflows/shell.yml` installs GNOME and KDE now** (`0b1e7b54`). GitHub's `ubuntu-latest` is Ubuntu 26.04 meanwhile, with GNOME 50.1, KWin 6.6.4 and sway 1.11. There a test failed on the shared branch, `devices_and_displays_come_and_go`: newer servers let go of a button themselves when the mouse is unplugged, so the program hears a release and not a cancel. The program was right, and the test takes both now.
+- **The shared branch already has the code up to `d4a8a027`.** Newer are this report and the workflow.
+- **`.github/workflows/shell.yml` installs GNOME and KDE now** (`0b1e7b54`). GitHub's `ubuntu-latest` is Ubuntu 26.04 meanwhile, with GNOME 50.1, KWin 6.6.4 and sway 1.11. The test that failed there, `devices_and_displays_come_and_go`, is corrected by `2190da76` of the shared branch, which is taken in here.
 - **Outside of the paths** are two changes: the README of the crate, and the documentation of `WindowState::maximized` in `src/event.rs`.
 - **`WindowState::maximized` is only true for a window that is maximized**, and no longer for one that is tiled, such as in a half of the screen.
 - **Programs for Linux are about 75 kB larger**: 891,760 bytes with everything, 713,536 without accessibility, 620,936 with Wayland alone, 549,896 with X11 alone.
