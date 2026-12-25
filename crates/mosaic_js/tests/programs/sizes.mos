@@ -177,3 +177,44 @@ test "the last of many conditions counts" {
   let view = render Switches(on: 3, inside: 1)
   print("both: ${view.by_id("switched").bounds.width}")
 }
+
+/// Fifteen conditions that have nothing to do with each other, and change different parts of one size.
+component Tangle {
+  property on: int
+
+  func has(part: int) -> bool = (on >> part) & 1 == 1
+
+  Column(width: 200px, height: 100px, id: "tangle") {
+    Column(
+      id: "tangled",
+      background: color.accent,
+      when has(0) { set width = 30px },
+      when has(1) { set height = .fill },
+      when has(2) { set width = .fill  set height = 12px },
+      when has(3) { set min_width = 50px },
+      when has(4) { set align_self = .end },
+      when has(5) { set height = 14px },
+      when has(6) { set width = 40% },
+      when has(7) { set fill = 1fr },
+      when has(8) { set width = 35px },
+      when has(9) { set align_self = .center },
+      when has(10) { set height = 50% },
+      when has(11) { set width = .fill },
+      when has(12) { set width = 45px },
+      when has(13) { set min_width = 20px  set height = .fill },
+      when has(14) { set height = 16px },
+    ) {
+      Box(width: 10px, height: 10px)
+    }
+  }
+}
+
+test "many conditions change one size" {
+  var seed = 7
+  for _ in 0..<60 {
+    seed = (seed * 1103 + 12345) % 32768
+    let view = render Tangle(on: seed)
+    let bounds = view.by_id("tangled").bounds
+    print("$seed: ${bounds.x}, ${bounds.width} x ${bounds.height}")
+  }
+}
