@@ -311,6 +311,44 @@ fn fonts_with_rules_that_never_end() {
     }
 }
 
+/// The same feature, lookup and part of a table again and again, which took minutes for one line.
+#[test]
+fn a_font_with_the_same_feature_many_times() {
+    for (table, feature, kind) in [(b"GPOS", b"kern", 2), (b"GSUB", b"tnum", 1)] {
+        let many = 10_000;
+        let again = |n: usize| (0..many).map(move |_| n);
+        let (features, lookups) = (28 + many * 2, 40 + many * 4);
+        let mut rules = numbers([1, 0, 10, features, lookups, 1]);
+        rules.extend(b"DFLT");
+        rules.extend(numbers([8, 4, 0, 0, 0xFFFF, many]));
+        rules.extend(numbers(again(0)));
+        assert_eq!(rules.len(), features);
+        rules.extend(numbers([1]));
+        rules.extend(feature);
+        rules.extend(numbers([8, 0, many].into_iter().chain(0..many)));
+        assert_eq!(rules.len(), lookups);
+        rules.extend(numbers([many].into_iter().chain(again(2 + many * 2))));
+        rules.extend(numbers([kind, 0, many]));
+        rules.extend(numbers(again(6 + many * 2)));
+        // For no glyph.
+        rules.extend(numbers([1, 6, 0, 1, 0]));
+        let font = altered(LATIN, &[(b"GPOS", None), (table, Some(rules))]);
+        let mut db = FontDb::new();
+        let family = db.register(font).unwrap();
+        let style = TextStyle {
+            family,
+            tabular: true,
+            ..TextStyle::default()
+        };
+        let text = "Hello 123 ".repeat(20);
+        quickly("features", || {
+            let mut p = Paragraph::plain(&text, style);
+            p.layout(&mut db, 500.0);
+            assert!(p.lines().len() > 1);
+        });
+    }
+}
+
 /// Lists of characters that go past the last one.
 #[test]
 fn a_font_with_impossible_characters() {

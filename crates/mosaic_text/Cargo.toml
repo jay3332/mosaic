@@ -91,7 +91,7 @@ required-features = ["shaping"]
 
 [[test]]
 name = "strange"
-required-features = ["shaping"]
+required-features = ["fonts"]
 
 [lints]
 workspace = true
