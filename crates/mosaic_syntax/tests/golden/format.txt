@@ -958,3 +958,31 @@ component A {
     """#)
 }
 const b = match c { case #"\d"# => d }
+
+=== private members
+struct A { private  a:int=1
+ /// Doc.
+  private   b :int
+private static func d(){}
+private computed c:int=3 }
+struct B { private a: int, private: int }
+service s { private  property a:int
+private state b:int;private async computed c=d()
+ /// Doc.
+ private func e() }
+---
+struct A {
+  private a: int = 1
+  /// Doc.
+  private b: int
+  private static func d() {}
+  private computed c: int = 3
+}
+struct B { private a: int, private: int }
+service s {
+  private property a: int
+  private state b: int
+  private async computed c = d()
+  /// Doc.
+  private func e()
+}

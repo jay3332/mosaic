@@ -246,6 +246,20 @@ struct Counter {
 }
 ```
 
+## private
+
+`private` keeps a member of a type or service to its file. If a private field has no default, only that file can make the struct. With one, it is `Codable` only if the file says `extend Token: Codable { }`.
+
+```mosaic
+struct Token {
+  id: int
+  private secret: string
+  static func new(id: int) -> Token = Token(id: id, secret: "s$id")
+  private func check() -> bool = secret != ""
+  func is_fine() -> bool = check()
+}
+```
+
 ## component
 
 A piece of interface with one view in it, which may be an `if` or a `match`. `property` is what comes in, `event` what goes out, `state` what it remembers. It takes all arguments that views take: `mosaic docs View`.

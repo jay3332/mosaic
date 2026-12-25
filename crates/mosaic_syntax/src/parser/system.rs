@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
 use super::expr::RANGE;
-use super::func::Modifiers;
+use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{
     App, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Ident, Kernel, StrLit,
@@ -79,7 +79,7 @@ impl Parser<'_> {
 
     fn extern_item(&mut self) -> Option<ExternItem> {
         let docs = self.docs();
-        self.member_words();
+        self.member_words(Hiding::Needless);
         let modifiers = self.modifiers(Modifiers::default());
         self.foreign_func_word();
         if self.at(T::Func) || modifiers.start.is_some() {

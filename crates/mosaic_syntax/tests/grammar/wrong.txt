@@ -333,3 +333,20 @@ const a = "${#"""b
 c"""#}"
 ---
 const a = r"\d"
+---
+struct A { static private func a() {} }
+---
+struct A { private
+a: int }
+---
+enum E { private case a }
+---
+trait T { private func a() }
+---
+component C { private state a = 1 }
+---
+service s { private watch a { } }
+---
+private func f() {}
+---
+struct A { private private a: int }

@@ -8,6 +8,7 @@ use mosaic_syntax::ast;
 
 use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target};
+use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Want};
 use crate::again::is_inside;
@@ -400,7 +401,10 @@ impl<'a> Body<'_, 'a> {
             diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
         }
         let part = part.unwrap_or(ty);
-        diagnostic = self.c.with_bound(diagnostic, part, "Codable", given.name);
+        diagnostic = match self.c.with_codable(diagnostic.clone(), part) {
+            Some(diagnostic) => diagnostic,
+            None => self.c.with_bound(diagnostic, part, "Codable", given.name),
+        };
         self.report(diagnostic);
     }
 
@@ -586,6 +590,9 @@ impl<'a> Body<'_, 'a> {
         given: Given<'a>,
         want: Want,
     ) -> Expr {
+        if self.c.hidden_fields(id, self.env.module).next().is_some() {
+            return self.make_elsewhere(id, known, given, want);
+        }
         let callee = Callee {
             sig: self.c.struct_sig(id),
             known,
@@ -683,6 +690,12 @@ impl<'a> Body<'_, 'a> {
         let Ty::Struct(_, args) = self.c.kind(ty).clone() else {
             return self.error(given.span);
         };
+        if self.names_private_field(id, given) {
+            return Expr::new(ExprKind::Error, ty, given.span);
+        }
+        let hidden = self.c.hidden_fields(id, self.env.module);
+        let hidden: Vec<usize> = hidden.map(|(i, _)| i).collect();
+        let declared = without(&declared, &hidden);
         for arg in given.args {
             if let ast::ArgKind::Value { name: None, .. } = &arg.kind {
                 self.quietly(given);
@@ -725,18 +738,19 @@ impl<'a> Body<'_, 'a> {
         let mut before = Vec::new();
         let value = self.name_value(value, &mut before);
         before.extend(called.before);
-        let mut fields = Vec::with_capacity(called.values.len());
-        for (i, new) in called.values.into_iter().enumerate() {
-            fields.push(if called.given[i] {
-                new
-            } else {
-                let ty = callee.sig.params[i].ty;
-                Expr::new(
-                    ExprKind::Field(Box::new(value.clone()), i as u32),
-                    ty,
-                    given.name,
-                )
-            });
+        let mut fields = Vec::with_capacity(called.values.len() + hidden.len());
+        let mut called = called.values.into_iter().zip(called.given);
+        for i in 0..self.c.program.structs[id].fields.len() {
+            let new = match hidden.contains(&i) {
+                true => None,
+                false => called.next().and_then(|(new, given)| given.then_some(new)),
+            };
+            fields.push(new.unwrap_or_else(|| {
+                let field = self.c.program.structs[id].fields[i].ty;
+                let field = self.c.subst(field, &args, None);
+                let value = Box::new(value.clone());
+                Expr::new(ExprKind::Field(value, i as u32), field, given.name)
+            }));
         }
         let expr = Expr::new(ExprKind::Struct(fields), ty, given.span);
         after(before, expr)

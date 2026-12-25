@@ -575,7 +575,7 @@ These types have the trait without an `extend`:
   [`Describable`], [use in an interpolation], [numbers, dimensions, `char`, `string`, `bool`],
 )
 
-`Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
+A struct with a private field is `Codable` only if its module says so (#sec("declarations-private")). Apart from that, `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
 A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A refinement type has every trait of its base, and may have its own `Describable`.

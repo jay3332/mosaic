@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::Parser;
-use super::func::Modifiers;
+use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use super::recover::is_closer;
 use crate::ast::{
@@ -145,7 +145,7 @@ impl Parser<'_> {
                 properties.push(p.property_as_param(docs.is_some(), &mut params));
                 return;
             }
-            p.member_words();
+            p.member_words(Hiding::Needless);
             if p.at(T::Spec) && p.nth(1) == T::LBrace {
                 specs.push(p.spec());
                 return;
@@ -363,8 +363,36 @@ impl Parser<'_> {
     }
 
     fn any_member(&mut self, owner: Owner, out: &mut Vec<Member>) {
-        let mut docs = self.docs();
-        self.member_words();
+        let docs = self.docs();
+        let mut hiding = self.member_words(match owner {
+            Owner::Service => Hiding::Open,
+            _ => Hiding::Needless,
+        });
+        let first = out.len();
+        if hiding == Hiding::Private && matches!(self.tok.kind, T::Consume | T::Watch | T::Mount) {
+            self.private_action();
+            hiding = Hiding::Open;
+        }
+        self.member_after_words(owner, hiding, docs, out);
+        if hiding != Hiding::Private {
+            return;
+        }
+        if out.len() == first {
+            self.expected("`property`, `state`, `computed` or `func`");
+        }
+        for member in &mut out[first..] {
+            member.is_private = true;
+            member.span.start = self.with_private(member.span.start);
+        }
+    }
+
+    fn member_after_words(
+        &mut self,
+        owner: Owner,
+        hiding: Hiding,
+        mut docs: Option<String>,
+        out: &mut Vec<Member>,
+    ) {
         if matches!(
             self.tok.kind,
             T::Ident | T::Var | T::Let | T::Const | T::Render
@@ -497,14 +525,20 @@ impl Parser<'_> {
             T::Func | T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
                 if self.at_func() =>
             {
-                let modifiers = self.modifiers(Modifiers::default());
+                let modifiers = self.modifiers(Modifiers {
+                    hiding,
+                    ..Modifiers::default()
+                });
+                let is_private = modifiers.hiding == Hiding::Private;
                 self.foreign_func_word();
                 let func = self.func(docs.clone(), modifiers);
                 if owner != Owner::Service {
                     self.need_body(&func);
                 }
                 let kind = MemberKind::Func(func);
-                out.push(self.finish_member(start, &mut docs, kind));
+                let mut member = self.finish_member(start, &mut docs, kind);
+                member.is_private = is_private;
+                out.push(member);
             }
             // In a component, a word alone is the name of a value.
             T::Property | T::Event | T::State | T::Computed | T::Consume
@@ -533,6 +567,7 @@ impl Parser<'_> {
                 if let Some(stmt) = self.one_stmt() {
                     out.push(Member {
                         docs,
+                        is_private: false,
                         span: stmt.span,
                         kind: MemberKind::View(stmt),
                     });
@@ -550,6 +585,7 @@ impl Parser<'_> {
     fn finish_member(&self, start: u32, docs: &mut Option<String>, kind: MemberKind) -> Member {
         Member {
             docs: docs.take(),
+            is_private: false,
             span: self.span_from(start),
             kind,
         }
@@ -764,6 +800,7 @@ impl Parser<'_> {
                 MemberKind::Property(param)
             };
             members.push(Member {
+                is_private: false,
                 docs: None,
                 span,
                 kind,

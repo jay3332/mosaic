@@ -353,7 +353,7 @@ impl Parser<'_> {
 
     /// `int x` as a struct field.
     #[cold]
-    pub(in super::super) fn misordered_field(&mut self) -> Field {
+    pub(in super::super) fn misordered_field(&mut self, is_private: bool) -> Field {
         let param = if self.nth(1).is_name() && self.nth(2) == T::Colon {
             // `var`-like words are gone, so the first one is a word such as `field` or `property`.
             let message = format!("a field is written `name: T`, without `{}`", self.word());
@@ -365,6 +365,7 @@ impl Parser<'_> {
         };
         Field {
             docs: None,
+            is_private,
             name: param.name,
             ty: param.ty.unwrap_or_else(|| self.missing_type()),
             default: param.default,

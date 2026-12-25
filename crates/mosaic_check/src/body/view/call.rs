@@ -12,6 +12,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, ArgMode};
 
 use super::super::infer::{Arg, Callee, Defaults, Given};
+use super::super::private::without;
 use super::super::{Body, Direct, Ret};
 use super::args::{EventOf, Use};
 use super::bind::Bound;
@@ -730,8 +731,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn service_arguments(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
+        let Some(hidden) = self.hidden_properties(sig, given) else {
+            return Vec::new();
+        };
+        let known = Rc::new(without(&sig.sig, &hidden));
         let callee = Callee {
-            sig: sig.sig.clone(),
+            sig: known.clone(),
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
@@ -739,9 +744,11 @@ impl<'a> Body<'_, 'a> {
         };
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
-        self.match_arguments(&sig.sig, &mut args, given, &mut failed);
+        self.match_arguments(&known, &mut args, given, &mut failed);
         let found = self.infer(&callee, args, given, None, failed);
-        let values = sig.cells.iter().copied().zip(found.values);
+        let cells = sig.cells.iter().copied().enumerate();
+        let cells = cells.filter(|(i, _)| !hidden.contains(i)).map(|(_, c)| c);
+        let values = cells.zip(found.values);
         values
             .filter_map(|(cell, value)| Some((cell, value?)))
             .collect()

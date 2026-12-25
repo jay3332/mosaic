@@ -97,7 +97,7 @@ impl<'a> Checker<'a> {
                 if self.broken.places.contains_key(&item.span.file) {
                     let end = extend.members.first().map_or(item.span.end, |m| match m {
                         ast::TypeMember::Func(func) => func.span.start,
-                        ast::TypeMember::Const(_, of) => of.name.span.start,
+                        ast::TypeMember::Const { decl: of, .. } => of.name.span.start,
                         ast::TypeMember::Computed { name, .. } => name.span.start,
                     });
                     self.broken

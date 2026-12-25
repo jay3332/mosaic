@@ -34,6 +34,8 @@ pub(super) enum Defaults {
     /// The number is that of the first parameter after `self`.
     Func(FuncId, u32),
     Struct(StructId),
+    /// The number counts only the fields that others than its module know.
+    Known(StructId),
 }
 
 /// The arguments of a call.
@@ -613,6 +615,12 @@ impl<'a> Body<'_, 'a> {
             Defaults::None => return Expr::new(ExprKind::Error, ty, span),
             Defaults::Func(func, first) => DefaultOf::Param(func, first + param),
             Defaults::Struct(id) => DefaultOf::Field(id, param),
+            Defaults::Known(id) => {
+                let fields = self.c.structs[id].ast.fields.iter().enumerate();
+                let mut known = fields.filter(|(_, field)| !field.is_private);
+                let (field, _) = known.nth(param as usize).expect("a field for each one");
+                DefaultOf::Field(id, field as u32)
+            }
         };
         self.use_default(of, type_args, ty, span)
     }

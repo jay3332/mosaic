@@ -380,8 +380,9 @@ impl<'a> Body<'_, 'a> {
             let of = self.c.comps[comp].name;
             let mut names: Vec<&str> = self.c.comps[comp]
                 .members
-                .keys()
-                .map(|n| n.as_str())
+                .iter()
+                .filter(|(_, m)| m.private_in.is_none_or(|m| m == self.env.module))
+                .map(|(n, _)| n.as_str())
                 .collect();
             names.sort_unstable();
             let mut diagnostic = Diagnostic::error(
@@ -400,6 +401,9 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return Target::Error;
         };
+        if self.is_private_elsewhere(&found, comp, name) {
+            return Target::Error;
+        }
         self.c.index.refer(name.span, found.def);
         let used = self.c.index.definitions[found.def].name;
         self.c.comps[comp].used.insert(used);

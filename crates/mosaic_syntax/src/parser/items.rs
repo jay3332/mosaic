@@ -109,6 +109,7 @@ impl Parser<'_> {
                 !next.newline_before && matches!(next.kind, T::Func | T::Type | T::Component)
             }
             T::Ident => name_follows && self.foreign_item_word(),
+            T::Private => next.kind.is_word() && !next.newline_before,
             _ => false,
         }
     }
@@ -121,7 +122,7 @@ impl Parser<'_> {
         let start = self.tok.span.start;
         let word = self.tok;
         let mut exported = self.eat(T::Export);
-        if self.at(T::Ident) {
+        if matches!(self.tok.kind, T::Ident | T::Private) {
             exported |= self.visibility(!exported);
         }
         let modifiers = self.modifiers(Modifiers::default());

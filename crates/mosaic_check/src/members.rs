@@ -164,6 +164,9 @@ impl<'a> Checker<'a> {
         if !self.is_visible(extend.seen, env.module) {
             return Err(Unfit::Hidden);
         }
+        if member.is_private && extend.module != env.module {
+            return Err(Unfit::Private);
+        }
         let mut args = vec![None; extend.generics.len()];
         let Some(ty) = ty else {
             return Ok(args);
@@ -425,6 +428,13 @@ impl<'a> Checker<'a> {
                 self.report(how);
                 return;
             }
+            Some(WhyUnfit::Private(id)) => {
+                let member = self.members[id];
+                let module = self.extends[member.of].module;
+                let diagnostic = self.private_member(name, &shown, member.span, module);
+                self.report(diagnostic);
+                return;
+            }
             Some(WhyUnfit::Other(reason)) => {
                 self.report(diagnostic.note(reason));
                 return;
@@ -563,6 +573,7 @@ impl<'a> Checker<'a> {
                                 "the module `{path}` adds it, only for itself; `export extend` shares it"
                             )));
                         }
+                        Err(Unfit::Private) => return Some(WhyUnfit::Private(id)),
                         Ok(_) => {}
                     }
                 }
@@ -623,13 +634,18 @@ impl<'a> Checker<'a> {
 enum WhyUnfit {
     /// This type argument lacks a trait.
     Lacks(TyId, TraitId),
+    /// It is private in another module.
+    Private(MemberId),
     /// Something that a note says.
     Other(String),
 }
 
 /// Why a member isn't for a type.
 enum Unfit {
+    /// Its block is for another module or package.
     Hidden,
+    /// The member itself is for another module.
+    Private,
     /// It is for other type arguments: `extend List<string>`.
     OtherArguments,
     /// This type argument lacks a trait.

@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
-use super::func::Modifiers;
+use super::func::{Hiding, Modifiers};
 use super::naming::Case;
 use crate::ast::{Case as EnumCase, Enum, Extend, Field, Ident, Struct, Trait, TypeMember};
 use crate::token::TokenKind as T;
@@ -34,23 +34,24 @@ impl Parser<'_> {
         self.conformance(name);
         self.members("a field, a function or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
+            let hiding = p.member_words(Hiding::Open);
+            let is_private = hiding == Hiding::Private;
             let labeled = match p.nth(1) {
                 T::Colon => true,
                 T::Question => p.nth(2) == T::Colon,
                 _ => false,
             };
             if p.tok.kind.is_word() && labeled {
-                fields.extend(p.field(docs));
+                fields.extend(p.field(docs, is_private));
                 p.eat(T::Comma);
             } else if matches!(p.tok.kind, T::Let | T::Var) && p.nth(1).is_word() {
                 p.drop_field_word();
-                fields.extend(p.field(docs));
+                fields.extend(p.field(docs, is_private));
                 p.eat(T::Comma);
-            } else if let Some(member) = p.type_member(docs) {
+            } else if let Some(member) = p.type_member(docs, hiding) {
                 members.push(member);
             } else if p.at_type_then_name() {
-                fields.push(p.misordered_field());
+                fields.push(p.misordered_field(is_private));
                 p.eat(T::Comma);
             }
         });
@@ -69,7 +70,7 @@ impl Parser<'_> {
     }
 
     /// `name: T = e`
-    fn field(&mut self, docs: Option<String>) -> Option<Field> {
+    fn field(&mut self, docs: Option<String>, is_private: bool) -> Option<Field> {
         let name = if self.tok.kind.is_name() {
             let name = self.ident();
             self.declare(name, Case::Snake, "field");
@@ -91,6 +92,7 @@ impl Parser<'_> {
             .then(|| self.beside(|p| p.expr_after("`=`")));
         Some(Field {
             docs,
+            is_private,
             name,
             ty,
             default,
@@ -98,8 +100,16 @@ impl Parser<'_> {
     }
 
     /// A constant, computed value or function in a type or `extend`.
-    pub(super) fn type_member(&mut self, docs: Option<String>) -> Option<TypeMember> {
-        let modifiers = self.modifiers(Modifiers::default());
+    pub(super) fn type_member(
+        &mut self,
+        docs: Option<String>,
+        hiding: Hiding,
+    ) -> Option<TypeMember> {
+        let modifiers = self.modifiers(Modifiers {
+            hiding,
+            ..Modifiers::default()
+        });
+        let is_private = modifiers.hiding == Hiding::Private;
         if self.at(T::Ident) {
             self.foreign_func_word();
         }
@@ -113,7 +123,11 @@ impl Parser<'_> {
                 if modifiers.start.is_some() {
                     self.odd_modifiers(false);
                 }
-                Some(TypeMember::Const(docs, self.constant()))
+                Some(TypeMember::Const {
+                    docs,
+                    is_private,
+                    decl: self.constant(),
+                })
             }
             T::Computed if self.nth(1).is_word() => {
                 if modifiers.start.is_some() {
@@ -145,6 +159,7 @@ impl Parser<'_> {
                 });
                 Some(TypeMember::Computed {
                     docs,
+                    is_private,
                     is_intrinsic: modifiers.is_intrinsic,
                     name,
                     ty,
@@ -152,7 +167,7 @@ impl Parser<'_> {
                 })
             }
             _ => {
-                if modifiers.start.is_some() {
+                if modifiers.start.is_some() || is_private {
                     self.expected("`func`");
                     self.skip_line();
                 }
@@ -203,8 +218,12 @@ impl Parser<'_> {
                 }
                 return;
             }
-            p.member_words();
-            if let Some(member) = p.type_member(docs.clone()) {
+            let hiding = p.member_words(Hiding::Open);
+            if hiding == Hiding::Private && p.at(T::Case) {
+                p.private_case();
+                return;
+            }
+            if let Some(member) = p.type_member(docs.clone(), hiding) {
                 members.push(member);
             } else if p.tok.kind.is_name() && !matches!(p.nth(1), T::Colon | T::Dot) {
                 p.missing_case_word(open);
@@ -269,8 +288,11 @@ impl Parser<'_> {
         let mut funcs = Vec::new();
         self.members("`func` or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
-            let modifiers = p.modifiers(Modifiers::default());
+            let hiding = p.member_words(Hiding::Impossible);
+            let modifiers = p.modifiers(Modifiers {
+                hiding,
+                ..Modifiers::default()
+            });
             if p.at(T::Ident) {
                 p.foreign_func_word();
             }
@@ -306,10 +328,14 @@ impl Parser<'_> {
         implements: Option<crate::ast::Type>,
     ) -> Extend {
         let mut members = Vec::new();
+        let hiding = match implements {
+            Some(_) => Hiding::Impossible,
+            None => Hiding::Open,
+        };
         self.members("`func`, `const`, `computed` or `}`", |p, _| {
             let docs = p.docs();
-            p.member_words();
-            members.extend(p.type_member(docs));
+            let hiding = p.member_words(hiding);
+            members.extend(p.type_member(docs, hiding));
         });
         Extend {
             generics,
