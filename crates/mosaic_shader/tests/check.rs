@@ -32,11 +32,11 @@ fn all_cases_can_be_translated() {
 fn products_of_data_stay_as_they_are() {
     for (body, hidden) in [
         ("a.wrapping_mul(b).wrapping_mul(b & 255) + int(c) * 3", 0),
-        ("(a >> 8) * int((c * c) >> 24)", 0),
+        ("(a >> 8) * (int(c) * b)", 0),
         ("(a + 1) * b", 1),
         ("(a ^ b).wrapping_mul(b.wrapping_sub(a))", 2),
     ] {
-        let source = format!("export func it(a: int, b: int, c: uint32) -> int = {body}\n");
+        let source = format!("export func it(a: int, b: int, c: uint8) -> int = {body}\n");
         let program = compile(&source);
         let text = |language| {
             let module = translate(&program, &[find(&program, "it")], language);
