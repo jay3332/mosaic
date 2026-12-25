@@ -1,12 +1,16 @@
 # `Scene3D` in the language
 Taken over by the Mac, 2026-12-25 17:57 UTC
 
-Status: working
-Updated: 2026-12-25 18:08 UTC
+Status: ready
+Updated: 2026-12-25 20:14 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
-Step 1 is built on this branch. **Step 2, the renderer, is on `local/space-3d`** and has a report of its own there, `space-3d.md`.
+**Step 1 is ready to be joined**: it has the shared branch of 19:20 UTC (`0b6718bac`) in it, compiles, and fails only tests that fail there alone too ([the tests after the merge](#after-the-merge)).
+
+**What is left** is [below](#to-go-on): step 2 is mostly built on `local/space-3d` and has to take in the shared branch, step 3 is the rest of the library with motion, and painting beside the program. Of `space-spec.patch`, the chapters have what step 1 needs. The file keeps the rest for the later steps, and still fits.
+
+**Step 2, the renderer, is on `local/space-3d`** and has a report of its own there, `space-3d.md`.
 
 ### Step 1, a thin way through everything
 Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built. [How it was tested](#step-1) says what passes and what is left.
@@ -105,7 +109,45 @@ All other findings are in the design, or in the plan below.
 
 ## How it was tested
 
+### After the merge
+On a Mac with ten cores, on which others built at the same time. The shared branch was taken in twice: `bcc4f8c24` of 18:00 UTC, and `0b6718bac` of 19:20 UTC, which is the state that is handed in.
+
+**The state that is handed in**, with the crates that touch scenes:
+
+| `cargo test` | Passed | Failed |
+| --- | --- | --- |
+| `mosaic_abi`, `ir`, `space`, `layout`, `scene`, `live`, `check`, `interp` with its feature `check`, `tools`, `lsp`, `preview`, `play` with `show` and `web` | 1,810 | `golden` in `check` (`habits, percentages as text`), `what_nobody_uses_may_be_impossible` in `check`, `library numbers` in `interp`, `compiling` in `play` |
+| `mosaic_prove` with `check`: `layout`, `agree`, `programs`, `messages` | 5 | `problems_are_told_in_these_words` |
+| `mosaic_rt` with `test-host`: the crate itself, `core`, `layout` | 44 | None |
+| `mosaic_cli`: `a_scene_in_a_terminal` | 1 | None |
+
+**All five fail on the shared branch alone too**, built at `0b6718bac` in a folder of its own, at the same lines with the same reasons: the certain fix for `"50%"` is only a likely one, `export.private_type` in `charts/charts.mos`, a line that ends too early in `numbers.mos:59`, an empty part `css`, and no function `IconButton`. No case of `space.txt` fails, and all seven tests of `mosaic_interp/tests/space.rs` pass.
+
+**With `bcc4f8c24`**, all crates that this branch changes. The shared branch alone was built beside it in a folder of its own, for what failed:
+
+| `cargo test` | Passed | Failed | On the shared branch alone |
+| --- | --- | --- | --- |
+| `mosaic_abi`, `ir`, `space`, `layout`, `scene`, `live`, `check`, `interp` with its feature `check` | 1,396 | `golden` in `check`, with six cases: `gestures, keys`, four of `habits` (percentages, borders, fonts, tokens), and `an implementation that does more than its service says` | Fails with the same text in all six |
+| `mosaic_tools`, `lsp`, `preview`, `play`, `shader`, `tui`, `fuzz`, `live` | 666 | None | |
+| `mosaic_cli`, `prove`, `js`, `c` | 423 | `gallery::marked_things` in `cli` | Fails at the same line: no thumb of a slider is found |
+| | | `rules_between_the_parts` in `js` | Fails with the same `type.optional` in `seams.mos:25` |
+| | | `problems_are_told_in_these_words` in `prove` | Fails with the same text |
+| `mosaic_play` with `show` and `web` | 31 | `compiling` | Didn't compile with `show` then. The part `css` is empty, as described under [For others](#for-others) |
+| `mosaic_rt` with `test-host`, without `fronts`, which opens windows | 53 | None | |
+
+`cargo fmt --check` is quiet for the whole workspace. Clippy (with `bcc4f8c24`) finds nothing in the lines of this branch, only one import that isn't used in `mosaic_c/tests/whole.rs:9`. `spec/check_grammar.py`, `properties.py --check` and `diagnostics.py --check` find nothing, and Typst makes the whole text without a warning.
+
+With the command `mosaic` of `bcc4f8c24`, the chart has no problems, its test passes, `mosaic tree` has a line for each bar, and I looked at `mosaic render --size 700x480 --dark both`. `mosaic build` refuses it with `program.unsupported` for the web, terminals and macOS.
+
+**Not repeated with `0b6718bac`**, only compiled: all of `mosaic_cli` but one test, the rest of `mosaic_prove`, `js`, `c`, `shader`, `tui`, `fuzz`, and clippy.
+
+**Not measured after the merge:** how large and how fast programs without a scene are. The numbers [below](#step-1) are from before. Since then `space/nothing.rs` stands in the place of all code for scenes in native programs and terminals, which should make them smaller, but nobody has compared it.
+
+**Not tried** after the merge: Linux, Windows, a window, `mosaic_shell`, and the playground in a browser.
+
 ### Step 1
+What follows is from before this merge, with older states of the shared branch.
+
 **The chart of boxes** is `crates/mosaic_interp/tests/space/chart.mos`: three cities with twelve bars each, in groups, and a button that turns the camera. It is the first program of the design as far as this step goes.
 
 - `cargo test -p mosaic_interp --features check --test space` runs its test twice, without and with the optimizer: the first run makes two pictures, and the second one finds the same pixels. Six more tests: a picture follows the state, what isn't said has its default, colors come from the theme, things come from slots and functions, the camera sees everything, and the tree has the things.
@@ -185,12 +227,14 @@ None is open. The board has answered all five:
 5. **A model has at most 256 MB and 5 million triangles while a program runs.** While a program is built, a model above them is an error that says how large it is. A picture that isn't there after 10 seconds is given up, and the log says so. Step 5 measures it: the renderer stops at 1 GB of memory, but not after some time, and 30,000 see-through triangles over each other, a file of less than 1 kB, took 25 seconds for 160 by 120 px.
 
 ## For others
+- **No new `MOS_INTERFACE`.** The new nodes, properties and the event stand at the end of their lists, after `direction`, so no number that a program has already means something else. Whoever adds a property on another branch makes `abi.h` and `names.h` again after joining.
+- **A place more in `mosaic_live`**: a view of a running program can be `"space"`, beside `"away"` and `"closed"` (`Spot::Space`), because `mosaic tree` has lines for things. `WORDS` is still 1, because no version with it is out. `live-2` changes the same files.
+- **`spec/diagnostics.py`** took `space.js` in `gpu.md` for a code, as soon as there were codes that begin with `space`. Names that end in `.js` are left out now, as those with `.md` and `.mos` were.
 - **`mosaic_c` and `mosaic_js`** refuse a scene now, before they are asked. Numbers never come to them as a token of a theme, always as a constant or in a slot (`given` in `mosaic_ir/src/style.rs`). To show one, they need: in `mosaic_c` a kind of value for lists of numbers (`by_pointer` in `src/views/nodes.rs`, `is_small` in `src/views/style.rs`), and in `mosaic_rt` the same (`src/convert.rs`). In `mosaic_js` a `<canvas>` for `SceneView` with the size 320 by 240, everywhere where `NodeKind::Canvas` has a case of its own (`src/css/form.rs`, `layout.rs`, `web.rs`, `finish.rs`, `src/code/view/element.rs`), and no elements for things. Steps 8 and 9 of the design say the rest.
 - **Changed outside of the crates of this task**, each a line or two: `mosaic_c/src/testing.rs` says that its view is flat, and `src/types/layout.rs` knows the type; `mosaic_c/runtime/include/mosaic/abi.h` and `runtime/tests/names.h` are made again, with the new nodes, properties and the event of a scene; `mosaic_rt/src/events.rs` gives nothing with that event; `mosaic_shader/src/lower/mod.rs` knows the type, which never gets there; `mosaic_play/src/compile.rs` and `mosaic_preview/src/source.rs` refuse a scene, and so does `mosaic_tools/src/build/`.
 - **`architecture.md`**: a row after `mosaic_3d`: `mosaic_space`, "The things in a scene: keeps them, finds how much room they take, and gives pictures of them", may depend on abi and 3d. `mosaic_interp` may depend on it, and it belongs to the list of runtime crates.
 - **`.github/workflows`**, which can't be changed from here. `ci.yml:25`: `PARTS` gets `-p mosaic_space`, whose tests take a second. `try.yml:67` and `whole.yml:41`: `mosaic_play/show` and `mosaic_play/web` belong to the features there, and then `compiling` in `mosaic_play/tests/requests.rs` has to be corrected, which fails with `web`, because the part `css` of `examples/counter.mos` is empty (seen with `ab4539ea9` taken in). Without them, all tests that show programs in the playground are left out without a word, and nothing on GitHub runs them.
-- **A field was missing in `mosaic_play/src/show.rs:229`** since `on stop` came to the shared branch, so that the playground didn't compile with its feature `show`, which the site is built with (`pages.yml:63`). The commit `ae35d64df` adds it, and nothing else.
-- **Clippy** stops at `mosaic_prove/src/states/plan.rs:175`, `tests/layout.rs:328` and `tests/agree.rs:137`, and at six places in `mosaic_c`. They were there before.
+- **Clippy** stops at `mosaic_prove/src/states/plan.rs:175`, `tests/layout.rs:328` and `tests/agree.rs:137`, and at six places in `mosaic_c`. They were there before, and the shared branch has corrected them since.
 - **A mistake that the shared branch has too**: a name that only the handler of something unknown uses, such as `hit` in `Unknown(on click => hit())`, counts as unused, and `mosaic fix` takes its import out. `quietly` in `mosaic_check/src/body/call.rs` looks at values and at the block, and not at `ArgKind::On`.
 - **`local/space-3d`**, step 2, and this branch change no common file but this report. Whoever joins the second of them writes `Mesh::disc(a, 0.0)` for `Mesh::disc(a)` in `mosaic_space/src/made.rs`, because a disc has a hole there. What this step wished for is there too: `set_before` for another order of things, `View::content` for padding that isn't equal, and a `remove` that takes the same time however many things there are. With them, `settle` in `mosaic_space/src/lib.rs` needn't add all things again, and `Larger` in `src/camera.rs` goes. That belongs to step 3.
 - **Colored glass in front of nothing is gray**, which is the renderer's: `Mesh(.sphere(1), material: .glass(#20a050))` in a scene on a white page is #a3a3a3 in the middle, in front of a white wall #a7d9ba, and with `visible: true` #36a25e. A picture has one opacity for all three colors, and `Cover::Glass` in `mosaic_3d/src/surface.rs` takes the largest of the three shares that go through. Two ways out: the smallest share as the opacity and the rest as color, where nothing is behind it, which is exact on white. Or the scene paints over its own `background` if that is one color, which is always exact.
