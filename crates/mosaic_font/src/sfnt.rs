@@ -64,7 +64,9 @@ impl<'a> Tables<'a> {
         // The sum of everything is a number that every font has.
         let mut records = out[12..].chunks_exact(16).take(tables.len());
         let head = records.find(|record| &record[..4] == b"head");
-        let head = head.and_then(|record| u32_at(record, 8)).map(|at| at as usize);
+        let head = head
+            .and_then(|record| u32_at(record, 8))
+            .map(|at| at as usize);
         if let Some(at) = head
             && out.get(at..at + 12).is_some()
         {
@@ -100,13 +102,21 @@ fn checksum(data: &[u8]) -> u32 {
 /// Writes a file with one or more fonts. Each has a kind, and the numbers of its tables. Those that several have are there once.
 pub(crate) fn write(fonts: &[(u32, Vec<usize>)], tables: &[(Tag, &[u8])]) -> Vec<u8> {
     let is_collection = fonts.len() > 1;
-    let heads = if is_collection { 12 + 4 * fonts.len() } else { 0 };
+    let heads = if is_collection {
+        12 + 4 * fonts.len()
+    } else {
+        0
+    };
     let lists: usize = fonts.iter().map(|(_, all)| 12 + 16 * all.len()).sum();
     let mut at = heads + lists;
     let mut places = Vec::new();
     for (tag, data) in tables {
         // The sum in `head` counts as zero.
-        let own = if tag == b"head" { u32_at(data, 8) } else { None };
+        let own = if tag == b"head" {
+            u32_at(data, 8)
+        } else {
+            None
+        };
         places.push((checksum(data).wrapping_sub(own.unwrap_or(0)), at));
         at += data.len().next_multiple_of(4);
     }
@@ -180,7 +190,12 @@ mod tests {
 
     #[test]
     fn what_is_no_font() {
-        for data in [&b""[..], b"wOF2", b"<!DOCTYPE html>", b"ttcf\0\x01\0\0\0\0\0\x05"] {
+        for data in [
+            &b""[..],
+            b"wOF2",
+            b"<!DOCTYPE html>",
+            b"ttcf\0\x01\0\0\0\0\0\x05",
+        ] {
             assert!(Tables::read(data, 0).is_none());
         }
     }

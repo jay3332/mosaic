@@ -3,7 +3,7 @@
 use std::ops::RangeInclusive;
 
 use read_fonts::collections::IntSet;
-use read_fonts::{FontRef, TableProvider as _};
+use read_fonts::model::Font;
 
 /// Characters that a program can show, or that a font has.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -17,11 +17,11 @@ impl Letters {
 
     /// Those that a font has. `None` if it is damaged. `font` is one of [`FontFile::plain`](crate::FontFile::plain).
     pub fn of_font(font: &[u8]) -> Option<Self> {
-        let font = FontRef::from_index(font, 0).ok()?;
-        let glyphs = font.maxp().ok()?.num_glyphs();
+        let font = Font::new(font.to_vec(), 0)?;
+        let glyphs = font.num_glyphs();
         let mut all = IntSet::empty();
-        for (c, glyph) in read_fonts::Charmap::new(&font).mappings() {
-            if (1..u32::from(glyphs)).contains(&glyph.to_u32()) && char::from_u32(c).is_some() {
+        for (c, glyph) in font.charmap().unicodes() {
+            if (1..glyphs).contains(&glyph.to_u32()) && char::from_u32(c).is_some() {
                 all.insert(c);
             }
         }

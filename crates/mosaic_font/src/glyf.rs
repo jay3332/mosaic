@@ -484,13 +484,19 @@ mod tests {
 
     #[test]
     fn steps_of_every_size() {
-        let sizes = [0, 1, 2, 64, 65, 255, 256, 768, 769, 1279, 1280, 4095, 4096, 32767];
+        let sizes = [
+            0, 1, 2, 64, 65, 255, 256, 768, 769, 1279, 1280, 4095, 4096, 32767,
+        ];
         let sizes = sizes.iter().flat_map(|n| [*n, -n]);
         let mut points = Vec::new();
         for dx in sizes.clone() {
             for dy in sizes.clone() {
                 let last = points.last().copied();
-                let last = last.unwrap_or(Point { x: 0, y: 0, is_on: true });
+                let last = last.unwrap_or(Point {
+                    x: 0,
+                    y: 0,
+                    is_on: true,
+                });
                 points.push(Point {
                     x: last.x.wrapping_add(dx),
                     y: last.y.wrapping_add(dy),

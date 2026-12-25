@@ -5,7 +5,7 @@ use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mosaic_text::FaceInfo;
+use mosaic_text::{FaceInfo, FontData};
 
 use crate::sfnt::{self, Tables};
 use crate::{MOST, Problem, Rights, Wrong, woff2};
@@ -205,7 +205,7 @@ pub fn read(package: &Path) -> (Vec<FontFile>, Vec<Problem>) {
                     rights: Rights::of(&data),
                     place: found.place,
                     name: found.name,
-                    data: Arc::new(data),
+                    data,
                     faces,
                     license,
                 });
@@ -237,7 +237,7 @@ pub fn families(place: &Path) -> Result<Vec<String>, Problem> {
     Ok(names)
 }
 
-fn read_file(place: &Path) -> Result<(Vec<u8>, Vec<FaceInfo>), Wrong> {
+fn read_file(place: &Path) -> Result<(Arc<Vec<u8>>, Vec<FaceInfo>), Wrong> {
     if OTHERS.contains(&ending(&place.to_string_lossy()).as_str()) {
         return Err(Wrong::Kind);
     }
@@ -249,22 +249,35 @@ fn read_file(place: &Path) -> Result<(Vec<u8>, Vec<FaceInfo>), Wrong> {
     let mut data = Vec::with_capacity(size as usize);
     // Somebody can write into it meanwhile.
     let limit = MOST as u64 + 1;
-    let read = io::Read::by_ref(&mut file).take(limit).read_to_end(&mut data);
+    let read = io::Read::by_ref(&mut file)
+        .take(limit)
+        .read_to_end(&mut data);
     read.map_err(Wrong::Unreadable)?;
     open(data)
 }
 
+/// The data and the fonts of a file that is read already, such as one that an editor has. `place` is only for messages.
+pub fn read_data(place: &Path, data: Vec<u8>) -> Result<(Arc<Vec<u8>>, Vec<FaceInfo>), Problem> {
+    open(data).map_err(|wrong| Problem::new(place, &wrong))
+}
+
 /// Reads a file with fonts of any kind that people put into the folder.
-pub(crate) fn open(data: Vec<u8>) -> Result<(Vec<u8>, Vec<FaceInfo>), Wrong> {
+fn open(data: Vec<u8>) -> Result<(Arc<Vec<u8>>, Vec<FaceInfo>), Wrong> {
     let data = if data.starts_with(woff2::START) {
         woff2::unpack(&data)?
     } else {
         data
     };
     if sfnt::starts(&data).is_none() {
-        return Err(if data.is_empty() { Wrong::Empty } else { Wrong::Kind });
+        return Err(if data.is_empty() {
+            Wrong::Empty
+        } else {
+            Wrong::Kind
+        });
     }
     // As a program does it, so that everything that is right here is right there.
-    let faces = mosaic_text::faces(&data).map_err(|_| Wrong::Damaged)?;
+    let data = Arc::new(data);
+    let faces = mosaic_text::faces(&FontData::from_shared(data.clone()));
+    let faces = faces.map_err(|_| Wrong::Damaged)?;
     Ok((data, faces))
 }

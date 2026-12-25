@@ -1,11 +1,13 @@
 //! Fonts with only some of their letters.
 
+use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use harfrust::unicode::{Decomposed, compose, decompose};
+use harfrust::unicode::{Decomposed, combining_class, compose, decompose};
 use read_fonts::collections::IntSet;
+use read_fonts::model::Font;
 use read_fonts::types::{GlyphId, NameId, Tag};
-use read_fonts::{Charmap, FontRef, TableProvider as _};
+use read_fonts::{FontRef, TableProvider as _};
 use skera::{Plan, SubsetFlags, subset_font};
 
 use crate::Letters;
@@ -65,7 +67,12 @@ fn cut(data: &[u8], letters: &Letters, hints: bool) -> Option<Vec<u8>> {
     let mut features = tags(&NEVER_ON);
     for (first, last) in [(b"ss", 20), (b"cv", 99)] {
         for number in 1..=last {
-            features.insert(Tag::new(&[first[0], first[1], b'0' + number / 10, b'0' + number % 10]));
+            features.insert(Tag::new(&[
+                first[0],
+                first[1],
+                b'0' + number / 10,
+                b'0' + number % 10,
+            ]));
         }
     }
     features.invert();
@@ -86,17 +93,18 @@ fn cut(data: &[u8], letters: &Letters, hints: bool) -> Option<Vec<u8>> {
 /// Whether both fonts have the same glyphs for some letters, as far as a look at each of them can tell. A letter that is missing would only be seen by
 /// whoever uses the program.
 fn has_same(old: &[u8], new: &[u8], letters: &Letters) -> bool {
-    let widths = |data| {
-        let font = FontRef::from_index(data, 0).ok()?;
-        let count = font.maxp().ok()?.num_glyphs();
-        let (map, widths) = (Charmap::new(&font), font.hmtx().ok()?);
+    let widths = |data: &[u8]| {
+        let font = Font::new(data.to_vec(), 0)?;
+        let (map, count) = (font.charmap(), font.num_glyphs());
+        let widths = FontRef::from_index(data, 0).ok()?.hmtx().ok()?;
         let of = |c: u32| {
-            let glyph = map.map(c).filter(|glyph| glyph.to_u32() < count.into())?;
-            Some((glyph != GlyphId::NOTDEF, widths.advance(glyph)))
+            let glyph = map.map_unicode(c)?;
+            let is_there = (1..count).contains(&glyph.to_u32());
+            Some((is_there, widths.advance(glyph)))
         };
         Some(letters.0.iter().map(of).collect::<Vec<_>>())
     };
-    let has_outlines = |data| {
+    let has_outlines = |data: &[u8]| {
         let tables = Tables::read(data, 0)?;
         let is_there = |tag| tables.get(tag).is_some();
         Some([b"glyf", b"CFF ", b"CFF2", b"GSUB", b"GPOS", b"gvar"].map(is_there))
@@ -108,12 +116,18 @@ fn has_same(old: &[u8], new: &[u8], letters: &Letters) -> bool {
     let (Some(first), Some(second)) = (has_outlines(old), has_outlines(new)) else {
         return false;
     };
-    before == after && first[..3] == second[..3] && Tables::read(new, 0).as_ref().and_then(sfnt::glyphs) > Some(0)
+    before == after
+        && first[..3] == second[..3]
+        && Tables::read(new, 0).as_ref().and_then(sfnt::glyphs) > Some(0)
 }
+
+/// The parts of Korean syllables.
+const JAMO: Range<u32> = 0x1100..0x1200;
 
 /// Letters that are asked for when others are missing, or measured.
 const ALWAYS: [char; 14] = [
-    ' ', '\u{A0}', '-', '\u{2010}', '\u{2011}', '…', '.', ',', '0', 'x', 'H', 'o', '\u{FFFD}', '\u{25CC}',
+    ' ', '\u{A0}', '-', '\u{2010}', '\u{2011}', '…', '.', ',', '0', 'x', 'H', 'o', '\u{FFFD}',
+    '\u{25CC}',
 ];
 
 /// Signs that turn a letter into a half of one. Shaping asks for them in every text of these scripts, which have 128 characters each.
@@ -158,9 +172,18 @@ fn with_relatives(letters: &Letters, known: &Letters, font: &[u8]) -> Letters {
         all.0.insert_range(0xFB50..=0xFDFF);
         all.0.insert_range(0xFE70..=0xFEFC);
     }
+    // A letter with an accent is one glyph. Only another accent on it makes a font look at its parts, and it has to if it doesn't have the letter.
+    let has_marks = all
+        .0
+        .iter()
+        .any(|c| combining_class(c) != 0 || JAMO.contains(&c));
+    let is_whole = |c: u32| !has_marks && known.0.contains(c) && !(0x590..0x1E00).contains(&c);
     // The parts of each, and the parts of the parts.
     let mut open: Vec<u32> = all.0.iter().collect();
     while let Some(c) = open.pop() {
+        if is_whole(c) {
+            continue;
+        }
         let (first, second) = match decompose(c) {
             Some(Decomposed::Singleton(one)) => (one, one),
             Some(Decomposed::Pair(first, second)) => (first, second),
@@ -174,15 +197,17 @@ fn with_relatives(letters: &Letters, known: &Letters, font: &[u8]) -> Letters {
     }
     // What the font has for two of them, and for three.
     for _ in 0..3 {
-        let is_whole = |c: &u32| match decompose(*c) {
+        let is_made = |c: &u32| match decompose(*c) {
             Some(Decomposed::Pair(first, second)) => {
-                all.0.contains(first) && all.0.contains(second) && compose(first, second) == Some(*c)
+                all.0.contains(first)
+                    && all.0.contains(second)
+                    && compose(first, second) == Some(*c)
             }
             Some(Decomposed::Singleton(one)) => all.0.contains(one),
             None => false,
         };
         let new = known.0.iter().filter(|c| !all.0.contains(*c));
-        let new: Vec<u32> = new.filter(is_whole).collect();
+        let new: Vec<u32> = new.filter(is_made).collect();
         if new.is_empty() {
             break;
         }

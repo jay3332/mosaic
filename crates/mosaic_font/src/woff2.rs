@@ -309,7 +309,9 @@ pub(crate) fn pack(font: &[u8]) -> Result<Vec<u8>, Wrong> {
     let mut tables = Tables::read(&plain, 0).ok_or(Wrong::Damaged)?;
     let outlines = streams_of(&tables);
     // The places come right after the outlines.
-    tables.list.sort_by_key(|(tag, _)| if tag == b"loca" { *b"glyf" } else { *tag });
+    tables
+        .list
+        .sort_by_key(|(tag, _)| if tag == b"loca" { *b"glyf" } else { *tag });
     let mut list = Vec::new();
     let mut all = Vec::new();
     for (tag, data) in &tables.list {

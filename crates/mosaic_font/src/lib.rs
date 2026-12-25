@@ -20,7 +20,7 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-pub use folder::{FOLDER, FontFile, License, families, files, read};
+pub use folder::{FOLDER, FontFile, License, families, files, read, read_data};
 pub use letters::Letters;
 pub use mosaic_text::FaceInfo;
 pub use smaller::{Keep, smaller};
@@ -56,17 +56,16 @@ impl Problem {
         let parts: Vec<_> = place.components().collect();
         let first = parts.iter().rposition(|part| part.as_os_str() == FOLDER);
         let parts = parts[first.unwrap_or(parts.len().saturating_sub(1))..].iter();
-        let parts: Vec<_> = parts.map(|part| part.as_os_str().to_string_lossy()).collect();
+        let parts: Vec<_> = parts
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect();
         let name = parts.join("/");
         let (what, hint) = match wrong {
             Wrong::Kind => (
                 "is no font that Mosaic can read".to_owned(),
                 "Fonts are files that end with `.ttf`, `.otf`, `.ttc` or `.woff2`. Whoever made the font has it as one of them.",
             ),
-            Wrong::Empty => (
-                "is empty".to_owned(),
-                "Copy the font again.",
-            ),
+            Wrong::Empty => ("is empty".to_owned(), "Copy the font again."),
             Wrong::Damaged => (
                 "is damaged".to_owned(),
                 "Load the font again from where it is from, or take it out of the folder.",

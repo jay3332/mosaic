@@ -15,5 +15,8 @@ harfrust = { version = "0.16.2", default-features = false, features = ["std"] }
 skera = "0.10"
 brotli = { version = "9.1", default-features = false, features = ["std"] }
 
+[dev-dependencies]
+mosaic_text.workspace = true
+
 [lints]
 workspace = true
