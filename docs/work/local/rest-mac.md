@@ -1,6 +1,6 @@
 # What else fails on the Mac
-Status: working
-Updated: 2026-12-25 00:03 UTC
+Status: ready
+Updated: 2026-12-25 00:23 UTC
 Paths: the report; `crates/mosaic_tui` where it is about macOS
 
 ## Done
@@ -11,13 +11,13 @@ Paths: the report; `crates/mosaic_tui` where it is about macOS
 
 - **-1 instead of 0 at `ends.rs` line 47.** The tests start the program as the first one of a session with a terminal of its own. When such a program ends, macOS takes the terminal away from everybody who has it open (`revoke`), so `tcgetattr` fails with `ENOTTY` at the end where the program was. Linux doesn't. The program had already put everything back by then, and what it wrote last arrives. The tests now ask at the other end, that of the emulator, which works on both systems. I checked that they still notice it: with `tcsetattr` taken out of `restore`, 9 of 13 fail.
 - **`unknown mode 1034`.** That is `/bin/bash` of macOS, version 3.2, which turns it on for its own line. No program of ours sends it. The emulator knows it now, and the test doesn't count it.
-- **`signals` hung now and then**, in 8 of 14 runs: whoever starts the tests in the background of a script passes on that Ctrl+C is ignored, and the crate leaves that alone on purpose, as for `nohup`. The tests now start programs with the usual handling. 12 of 12 runs in the background pass since then.
+- **`signals` hung now and then**, in 8 of 15 runs: whoever starts the tests in the background of a script passes on that Ctrl+C is ignored, and the crate leaves that alone on purpose, as for `nohup`. The tests now start programs with the usual handling. 12 of 12 runs in the background pass since then.
 - `rests` compared two empty texts on macOS, because it read `/proc`. It counts how often the threads of the program ran now, and there is no difference in two seconds: a program where nothing moves isn't woken.
 - `mouse_and_clipboard` would have written to **the clipboard of whoever runs the tests**, since `pbcopy` is found even without a `PATH`. It gets programs of its own in the place of `pbcopy` and `pbpaste`.
 
 ### `mosaic_tui`: what was wrong in programs
 
-These came up behind the ones above, or in tmux. Each has a test now. For 1, 2, 4 and 7 I saw it fail without the correction.
+These came up behind the ones above, or in tmux. Each has a test now. I took out 1 to 7 one by one and saw a test fail each time; 8 has tests of its own for each version, without that trial.
 
 1. **A crash that was sent left the program running with a terminal that was already put back** (`crash` in `sys/unix.rs`), on macOS. The code asked `si_code` whether somebody only sent the signal, but macOS says the same for both: `SIGSEGV` with code 2 and address 0. Real crashes did end.
 2. **Nobody learned that the stack was full.** After a real crash the handler of the standard library got a second signal, without the address by which it knows. The program ended with `SIGSEGV` and no word. It is called with the first one now and says "thread 'main' has overflowed its stack". By reading, Linux had the same mistake. What is lost: a report of macOS about a crash no longer names the address, only the place in the program.
@@ -69,7 +69,7 @@ I made both corrections here for a trial and took them out again. With them, all
 
 ## How it was tested
 
-On the Mac of `machine.md`, while several others built and tested there (load between 16 and 107).
+On the Mac of `machine.md`, while several others built and tested there (load between 16 and 128).
 
 - `cargo test -p mosaic_tui`: 73 of 73 pass. `ends::*` 20 times in the foreground and 12 times in the background. Clippy with `-D warnings` for macOS, Linux and Windows, and `cargo fmt --check`: clean.
 - **Not on Linux**: it was only checked with Clippy there. The new `crash` and `wait` need `cargo test -p mosaic_tui` in the container before they are merged.
@@ -89,7 +89,26 @@ What isn't tested: pictures (tmux has none here), a real mouse and keyboard, Voi
 
 ### All tests
 
-Not finished yet.
+Each crate by itself, `cargo test -p <crate> --no-fail-fast`, at most ten minutes each. All 28 with the shared branch as of the evening of 24 December. After I took in `50199bde`, 18 of them again; after `d8222c15`, `mosaic_tui`, `mosaic_shell`, `mosaic_gpu`, `mosaic_shader`, `mosaic_package`, `mosaic_js` and `mosaic_c` once more. The same ones fail each time, but for the last row.
+
+| Fails | Known from | About macOS? |
+| --- | --- | --- |
+| `mosaic_c`: `kernels_of_the_examples`, `only_what_changed_is_compiled_and_linked` | the board | Clang of LLVM, see above |
+| `mosaic_c`: `commands_are_asked_what_they_are` | **new** | Yes, only the test, see above |
+| `mosaic_js`: **its own tests don't compile** | **new** | No: `src/css/motion.rs`, lines 405 and 412, call `script` and `keyframes` without their new argument, so none of the tests inside of the crate run anywhere |
+| `mosaic_js`: `text` in `tests/library.rs` | **new** | Nothing in it is about macOS: `if !(Short.from(short) == "abcde")` gets `type.optional`, while the interpreter's test with `expect` and the same comparison passes (`crates/mosaic_interp/tests/library/text.mos`, line 65) |
+| `mosaic_prove`: `certain_steps_can_be_made`, `everything_that_programs_do_is_in_the_graph`, `problems_are_told_in_these_words` | the board, `mac-text.md` | The first and the last fail on Linux too, by `messages.md`. `everything_that_random_programs_do_is_in_the_graph`, the fourth of `mac-text.md`, passes now |
+| `mosaic_check`: `one_file_is_like_all_files` | `messages.md` | No. `golden`, `calls` and `values`, which failed there, pass now |
+| `mosaic_tools`: `every_template_is_right`; `mosaic_cli`: `new_packages_have_no_problems` | `messages.md` | No: `Router` isn't known in the template `site` |
+| `mosaic_lsp`: `views_know_their_arguments` | `messages.md` | No |
+| `mosaic_fuzz`: `both_forms_of_a_program_do_the_same`, `programs_do_what_is_known_about_them`, `the_parser_agrees_with_the_grammar` | `messages.md` | No, by the names; I didn't compare the reasons |
+| `mosaic_shell`: `pictures_are_the_right_way_up_and_waiting_costs_nothing`, **now and then** | `frames-144.md` | 4 of 6 runs failed, while others built (load around 100): 12 to 24 ms of work in 4 seconds where 5 are allowed, and up to 13 wake-ups where 8 are. Windows of other tests came in front of its own meanwhile, which is work. That this is the whole reason is a guess: it has to run alone on a quiet Mac |
+
+What failed in `mosaic_rt` by `mac-text.md` passes now, also with `--features test-host`.
+
+CI of this branch at `02f9cfd2` fails in *Editors* and in *Specification*, where this task changes nothing. The first fails in the shared branch at `d8222c15` too, the second passes there, and I have taken that in since. CI doesn't test `mosaic_tui`.
+
+**Not run**, since they change something for whoever uses the computer: in `mosaic_shell` `the_clipboard_goes_both_ways` and `keys_accents_and_repetition` (the clipboard), `the_appearance_changes` (the whole desktop) and `displays_with_many_pixels`. Pictures of the screen were turned off, so the tests that compare them skipped that part; those that type and click need a right that this program doesn't have. **So eight tests of `tests/macos.rs` count as passed here and have tested nothing**: `an_input_method_composes`, `covered_windows_draw_nothing`, `files_are_chosen_in_dialogs`, `mouse_buttons_and_wheels`, `screen_readers_see_and_act`, `the_program_ends_from_its_menu`, `the_user_moves_and_resizes_the_window` and `windows_change_their_state`. The tests that are marked as ignored didn't run either: they need a browser or the network, or measure time.
 
 ## For a person
 
@@ -113,5 +132,7 @@ None that block.
 ## For others
 
 - `mosaic_c`: the three points above.
+- `mosaic_js`: the two rows of the table. The first hides whatever else fails inside of the crate.
+- `mosaic_shell`: the last row of the table.
 - `mosaic_shell`, `tests/macos.rs`: `the_clipboard_goes_both_ways` and `keys_accents_and_repetition` write to the general clipboard of whoever runs the tests, and the first only brings text back, no pictures or files. `the_appearance_changes` turns the whole desktop dark or light for a second. These would better be asked for, as `displays_with_many_pixels` could be.
 - `README.md` of `mosaic_tui` has the new line for tmux on macOS and the one about Option.
