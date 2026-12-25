@@ -105,6 +105,8 @@ fn interfaces_do_the_same_as_pages() {
     };
     // Arrow keys do nothing for a slider in a page yet. `mosaic-fuzz run ui --parts interp,page` finds that.
     settings.allowed.scenes = false;
+    // Pages don't have work in the background yet, so the program leaves it out for them too.
+    settings.allowed.works = false;
     on_large_stack(move || {
         let mut parts = Parts::default();
         for is_dev in [false, true] {

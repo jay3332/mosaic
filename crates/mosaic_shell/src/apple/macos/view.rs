@@ -736,7 +736,7 @@ pub(super) fn text(board: &NSPasteboard) -> Option<String> {
 }
 
 /// The files on a pasteboard.
-fn files(board: &NSPasteboard) -> Vec<PathBuf> {
+pub(super) fn files(board: &NSPasteboard) -> Vec<PathBuf> {
     // SAFETY: the types fit the methods. The list has one item for each file, and each has the address as a string.
     unsafe {
         let items: Option<Retained<NSArray<NSObject>>> = msg_send_id![board, pasteboardItems];

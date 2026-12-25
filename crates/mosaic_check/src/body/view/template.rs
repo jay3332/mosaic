@@ -348,7 +348,7 @@ pub(crate) struct ThemeUseCode {
 }
 
 /// Where the name of a template is.
-fn place_of(path: &ast::Path) -> Span {
+pub(super) fn place_of(path: &ast::Path) -> Span {
     match &path.parts[..] {
         [first, .., last] => first.span.to(last.span),
         [one] => one.span,

@@ -4,6 +4,7 @@
 
 mod cursor;
 mod dialog;
+mod forms;
 mod keys;
 pub(super) mod link;
 mod menu;
@@ -24,16 +25,18 @@ use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
     NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSColor,
     NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeString,
-    NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace,
+    NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace, NSWorkspaceDidWakeNotification,
+    NSWorkspaceWillSleepNotification,
 };
 use objc2_foundation::{
     MainThreadMarker, NSArray, NSCopying, NSNotification, NSNotificationCenter, NSObject, NSPoint,
     NSString, NSURL, ns_string,
 };
 
-use super::language;
 use super::run_loop::{Timer, Wake};
+use super::{language, notes};
 use crate::app::App;
+use crate::clipboard::{Board, Content, Form, Offer, Order};
 use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
@@ -53,6 +56,7 @@ struct State {
     /// Draws where there are no display links.
     frames: Timer,
     quit: Cell<bool>,
+    session: Cell<Session>,
     next_window: Cell<u32>,
     windows: RefCell<Vec<Rc<Window>>>,
     /// Closed ones, which the system may still be using until it is done with the event.
@@ -60,8 +64,20 @@ struct State {
     /// What takes the system longer, during which it may want to call the program.
     later: RefCell<Vec<(Rc<Window>, Later)>>,
     appearance: RefCell<Appearance>,
+    /// The thread that has the clipboard, once the program has used it for more than text.
+    board: RefCell<Option<Board>>,
     /// Waits for the start.
     app: RefCell<Option<Box<dyn App>>>,
+}
+
+/// What the program hears of the user's session.
+#[derive(Clone, Copy, PartialEq)]
+enum Session {
+    /// It hasn't asked.
+    Unwatched,
+    Watched,
+    /// It has heard that this ends.
+    Ended,
 }
 
 /// Something to do when the program has returned.
@@ -148,6 +164,21 @@ declare_class!(
 
         #[method(applicationShouldTerminate:)]
         fn should_terminate(&self, _: &NSApplication) -> NSApplicationTerminateReply {
+            // The user leaves, and a program that has asked for it saves what matters now. No window can keep the user here then.
+            if let Some(state) = state()
+                && state.session.get() == Session::Watched
+                && is_logout()
+            {
+                state.session.set(Session::Ended);
+                reactor::post(Item::Notice(Notice::Ending));
+                if reactor::peek(|_, _| ()).is_none() {
+                    // It is busy, and hears of it when it is done.
+                    state.wake.post();
+                    return NSApplicationTerminateReply::NSTerminateLater;
+                }
+                reactor::end();
+                return NSApplicationTerminateReply::NSTerminateNow;
+            }
             // Closing the last window ends the program, if it agrees.
             let windows = state().map(|s| s.windows.borrow().clone()).unwrap_or_default();
             if windows.is_empty() {
@@ -186,6 +217,17 @@ declare_class!(
         #[method(mosaicSettings:)]
         fn settings_changed(&self, _: &NSNotification) {
             update_appearance();
+        }
+
+        // The computer sleeps when this returns, or after 30 seconds.
+        #[method(mosaicSleep:)]
+        fn sleeps(&self, _: &NSNotification) {
+            reactor::post(Item::Notice(Notice::Sleep));
+        }
+
+        #[method(mosaicWake:)]
+        fn wakes(&self, _: &NSNotification) {
+            reactor::post(Item::Notice(Notice::Wake));
         }
     }
 );
@@ -324,22 +366,44 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
         timer: Timer::new(),
         frames: Timer::with(turn_for_timer),
         quit: Cell::new(false),
+        session: Cell::new(Session::Unwatched),
         next_window: Cell::new(0),
         windows: RefCell::new(Vec::new()),
         closed: RefCell::new(Vec::new()),
         later: RefCell::new(Vec::new()),
         appearance: RefCell::new(read_appearance(mtm)),
+        board: RefCell::new(None),
         app: RefCell::new(Some(app)),
     });
     STATE.set(Some(state.clone()));
     // SAFETY: on the main thread, and only once at a time. It returns after `end_loop`.
     unsafe { ns.run() };
     reactor::end();
+    notes::finish();
+    drop(state.board.take());
     let windows = state.windows.take();
     windows.iter().for_each(|w| w.close());
     state.timer.set(None);
     STATE.set(None);
     Ok(())
+}
+
+pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
+    order(Order::Offer(offers));
+}
+
+pub(crate) fn clipboard_forms(_: &mut dyn Backend, request: RequestId) {
+    order(Order::Forms(request));
+}
+
+pub(crate) fn read_clipboard_as(_: &mut dyn Backend, request: RequestId, form: Form) {
+    order(Order::Read(request, form));
+}
+
+fn order(order: Order) {
+    if let Some(state) = state() {
+        forms::order(&state, order);
+    }
 }
 
 extern "C-unwind" fn turn(_: *mut std::ffi::c_void) {
@@ -357,6 +421,13 @@ impl State {
     fn turn(&self) {
         self.wake.collect();
         reactor::drain();
+        if self.session.get() == Session::Ended {
+            // It has heard of the end now, which the system waits for.
+            reactor::end();
+            drop(self.board.take());
+            // SAFETY: a method with this type. It doesn't return.
+            unsafe { msg_send![&application(self.mtm), replyToApplicationShouldTerminate: true] }
+        }
         for (window, action) in self.later.take() {
             match action {
                 Later::Move => window.start_move(),
@@ -391,6 +462,27 @@ impl State {
         self.frames.set(next);
     }
 
+    /// Only from now on, the system waits for this program before it sleeps.
+    fn watch_session(&self) {
+        if self.session.get() != Session::Unwatched {
+            return;
+        }
+        self.session.set(Session::Watched);
+        // SAFETY: the methods exist and take a notification, and the delegate lives as long as the program.
+        unsafe {
+            let app = application(self.mtm);
+            let delegate: Option<Retained<NSObject>> = msg_send_id![&app, delegate];
+            let Some(delegate) = delegate else { return };
+            let center = NSWorkspace::sharedWorkspace().notificationCenter();
+            for (name, method) in [
+                (NSWorkspaceWillSleepNotification, sel!(mosaicSleep:)),
+                (NSWorkspaceDidWakeNotification, sel!(mosaicWake:)),
+            ] {
+                center.addObserver_selector_name_object(&delegate, method, Some(name), None);
+            }
+        }
+    }
+
     fn is_done(&self) -> bool {
         let started = self.app.borrow().is_none();
         self.quit.get()
@@ -423,6 +515,17 @@ impl State {
 
     fn window(&self, id: WindowId) -> Option<Rc<Window>> {
         self.windows.borrow().iter().find(|w| w.id == id).cloned()
+    }
+}
+
+/// The name of the program for people.
+pub(super) fn name() -> String {
+    state().map(|s| s.options.name.clone()).unwrap_or_default()
+}
+
+pub(crate) fn watch_session(_: &mut dyn Backend) {
+    if let Some(state) = state() {
+        state.watch_session();
     }
 }
 
@@ -571,6 +674,10 @@ impl Backend for Native {
     }
 
     fn read_clipboard(&mut self, request: RequestId) {
+        let board = self.0.board.borrow().clone();
+        if let Some(order) = board {
+            return order(Order::Text(request));
+        }
         // SAFETY: a plain query.
         let board = unsafe { NSPasteboard::generalPasteboard() };
         let text = view::text(&board);
@@ -578,6 +685,10 @@ impl Backend for Native {
     }
 
     fn write_clipboard(&mut self, text: &str) {
+        let board = self.0.board.borrow().clone();
+        if let Some(order) = board {
+            return order(Order::Offer(vec![Content::Text(text.into()).into()]));
+        }
         // SAFETY: a constant of the system, and text.
         unsafe {
             let board = NSPasteboard::generalPasteboard();

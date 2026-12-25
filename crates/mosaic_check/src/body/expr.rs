@@ -5,6 +5,7 @@ use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
 use mosaic_syntax::lexer::whole_bytes;
 
+use super::assigned::Assigned;
 use super::control::last_value;
 use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::ops::is_test;
@@ -706,7 +707,17 @@ impl<'a> Body<'_, 'a> {
             }
         };
         let domain = self.without_refinement(domain);
-        self.scoped(|b| {
+        if self.flow.is_on() {
+            // They run once for each item, like the body of a loop, so what they assign is unknown from their start on.
+            let mut assigned = Assigned::default();
+            if let Some(filter) = &q.filter {
+                assigned.expr(filter, &self.c.mutating);
+            }
+            assigned.expr(&q.body, &self.c.mutating);
+            self.forget_assigned(&assigned);
+        }
+        let effects = self.frame().effects.len();
+        let whole = self.scoped(|b| {
             let names = q
                 .names
                 .iter()
@@ -732,7 +743,12 @@ impl<'a> Body<'_, 'a> {
                 TypeTable::BOOL,
                 span,
             )
-        })
+        });
+        let effects = self.frame().effects[effects..].to_vec();
+        if !effects.is_empty() {
+            self.c.quantified.push(effects);
+        }
+        whole
     }
 
     /// A type of the library by its name.

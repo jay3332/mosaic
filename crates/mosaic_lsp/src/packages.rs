@@ -241,6 +241,12 @@ impl Packages {
         self.list.iter_mut()
     }
 
+    /// A number that is another one after something has changed in one of them, or one was closed.
+    pub fn changes(&self) -> u64 {
+        let changes = self.list.iter().map(|package| package.changes).sum::<u64>();
+        changes + ((self.list.len() as u64) << 32)
+    }
+
     /// The package with a number.
     pub fn numbered(&mut self, number: u64) -> Option<&mut Package> {
         self.list.iter_mut().find(|p| p.number == number)

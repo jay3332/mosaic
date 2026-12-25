@@ -15,11 +15,13 @@ If there is no command `mosaic`, ask whether you may install it: `curl -fsSL htt
 2. **Look it up.** `mosaic docs Button` shows an API, `mosaic docs draw` a word of the language with an example, `mosaic docs pick a date` searches, and `mosaic icons delete` finds icons by meaning.
 3. **Check after each edit**: `mosaic check`. `mosaic fix` makes the fixes that are certain, `mosaic explain <code>` says more about a message, and `mosaic fmt` formats.
 4. **See it**: `mosaic tree src/main.mos --size 390x844,1280x800 --dark both` prints each view with its words, place and size, and lists problems: what is cut off, can't be read, has no name or can't be reached with the keyboard. `src/main.mos:Ask --props '{"name": "Ana"}'` shows one component, and `--after 'click button "Delete"'` does something first, for what comes later, such as an open dialog.
-   `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good.
+   `mosaic render` takes the same options and makes a picture, `-o out.png`: look at it before you say that something looks good. With `--test "adds a row"`, both show what this test has on the screen at its end, or where it fails: the way to see a state that takes several steps.
    `mosaic try src/main.mos 'type "New item" "Milk"; press enter'` uses the program, and says what each action changed.
+   `mosaic why src/main.mos:12 width` says why a view looks as it does, before you guess: what decides a property, what is hidden by that, and how the layout came to a size. `mosaic why App '#save' background --after 'hover #save'` does it for a view with an `id`.
    All of this starts anew each time. A program that runs keeps what is done in it: `mosaic run` shows it to a person, and `mosaic run --hidden` to nobody but you. `mosaic apps` says its number, and `mosaic tree 1`, `mosaic try 1 '…'`, `mosaic render 1 -o out.png` and `mosaic state 1` look at it and use it, also while a person does. It goes on with your edits.
-5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. Say what you didn't try, such as a real browser.
-6. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
+5. **Run the tests**: `mosaic test`, or `mosaic test "adds a row"` for those with this in their name. `mosaic prove` tries the promises, each `spec`, in all sizes, texts and themes. `mosaic states src/main.mos:Checkout` lists all states that a component can be in, and out of which nothing leads. Say what you didn't try, such as a real browser.
+6. **Look at what else has changed**: `mosaic diff` runs your version and the last commit next to each other, and says what looks or works differently. First comes what you didn't touch: those are the accidents. `mosaic diff main --component Card` is about one component since another commit.
+7. **Never weaken a `spec` or a `test` to make something pass.** Fix the code. If the test is wrong, say so and leave it for a person.
 
 The server `mosaic mcp` has most of this as tools.
 

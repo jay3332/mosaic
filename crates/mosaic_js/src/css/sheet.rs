@@ -24,9 +24,10 @@ impl Part {
     /// Whether it always applies to the outermost element.
     pub fn is_plain(&self) -> bool {
         let is_plain = |s: &Selector| {
-            [&s.media, &s.container, &s.before, &s.after, &s.steps]
-                .iter()
-                .all(|text| text.is_empty())
+            s.containers.is_empty()
+                && [&s.media, &s.before, &s.after, &s.steps]
+                    .iter()
+                    .all(|text| text.is_empty())
         };
         // With a class that is switched on it is a condition.
         self.selectors.len() == 1 && is_plain(&self.selectors[0])
@@ -41,17 +42,24 @@ impl Part {
         )
     }
 
+    /// The texts of selectors, and of queries around them.
+    fn selector_texts(&self) -> impl Iterator<Item = &str> {
+        let selectors = self.selectors.iter().flat_map(|s| {
+            let queries = s.containers.iter();
+            queries.chain([&s.before, &s.class, &s.after])
+        });
+        selectors.map(String::as_str)
+    }
+
     fn texts(&self) -> impl Iterator<Item = &str> {
-        let selectors = self.selectors.iter();
-        let selectors = selectors.flat_map(|s| [&s.container, &s.before, &s.class, &s.after]);
-        selectors
-            .chain(self.values.iter().map(|(_, value)| value))
-            .map(String::as_str)
+        let values = self.values.iter().map(|(_, value)| value.as_str());
+        self.selector_texts().chain(values)
     }
 
     fn map(&mut self, f: &dyn Fn(&str) -> String) {
         for s in &mut self.selectors {
-            for text in [&mut s.container, &mut s.before, &mut s.class, &mut s.after] {
+            let queries = s.containers.iter_mut();
+            for text in queries.chain([&mut s.before, &mut s.class, &mut s.after]) {
                 *text = f(text);
             }
         }
@@ -357,9 +365,9 @@ impl Entries {
         for id in 0..self.all.len() {
             let mut uses: HashMap<SetBy, Vec<(usize, usize)>> = HashMap::new();
             for (p, part) in self.all[id].parts.iter().enumerate() {
-                let selectors = part.texts().take(part.selectors.len() * 4);
                 debug_assert!(
-                    !selectors
+                    !part
+                        .selector_texts()
                         .flat_map(|t| symbols.in_text(t))
                         .any(|s| matches!(s, Symbol::Value(..)))
                 );

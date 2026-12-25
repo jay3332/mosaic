@@ -96,7 +96,7 @@ Declarations need nothing between them, because each begins with a word that can
 `{` starts either a block that belongs to `if`, `for` and the like, or the children of a component.
 Two rules tell them apart without knowing what any name means.
 
-+ Children follow only a component, that is, a path whose last name starts with an upper-case letter, with or without type arguments and arguments. The `{` is on the same line.
++ Children follow only a component, that is, a path whose last name starts with an upper-case letter, with or without type arguments and arguments. The `{` is on the same line. A path that begins with `self` names no component: `self.Card` is a view that somebody gave, and has its children already.
 + In a #term[head], `{` never starts children. A head is what stands between `if`, `while`, `match`, `watch`, `when`, the `in` of `for` and of a quantifier, or the `=` of `provide`, and the `{` that opens the body. The guard of a match arm is one too.
 
 Inside `( )`, `[ ]`, `{ }` or `${ }`, a place is no longer in the surrounding head.
@@ -111,7 +111,7 @@ component Example {
 ```
 ]
 
-#error-rule("syntax.children")[A `{` follows a call or a path whose last name starts with a lower-case letter, where a statement could end.]
+#error-rule("syntax.children")[A `{` follows a call or a path whose last name starts with a lower-case letter, or which begins with `self`, where a statement could end.]
 #error-rule("syntax.brace_line")[A line starts with `{` after a component without children.]
 
 ```mosaic-error
@@ -470,7 +470,7 @@ Suffix      = ("." | "?.") <same-line> (word | index)
             | <same-line> "[" Expr "]"
             | <same-line> "?"
 
-WithChildren = (lower-name "." <same-line>)* upper-name CallTypes? (<same-line> Args)?
+WithChildren = !"self" (lower-name "." <same-line>)* upper-name CallTypes? (<same-line> Args)?
                  <same-line> <children> Block
 CallTypes   = <after-name> "<" Type ("," Type)* ">"
 
@@ -490,7 +490,7 @@ At          = <same-line> "at" "(" Expr "," Expr ")"
 ```
 
 `(e)` is `e`, and `(a, b)` is a tuple. There is no tuple with one part and none without parts.
-`self` is an ordinary #nt("name") in the grammar; #sec("declarations-lookup") gives it its meaning.
+`self` is an ordinary #nt("name") in the grammar, except at the start of #nt("WithChildren"). #Sec("declarations-lookup") gives it its meaning.
 
 *Generic calls.* `f<A, B>(x)` has type arguments only if `<` touches the name before it, everything up to `>` is a list of types, and `(` follows on the same line, or for a component also `{`.
 Otherwise `<` compares.

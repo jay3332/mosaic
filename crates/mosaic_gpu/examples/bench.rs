@@ -536,7 +536,7 @@ fn once(how: &str, screen: Screen) -> Result<(), String> {
         // What another thread does, and then what the thread that paints does.
         let start = Instant::now();
         let prepared = (how == "prepared").then(|| {
-            let work = || Prepared::new(true, &AtomicBool::new(false));
+            let work = || Prepared::new(None, true, &AtomicBool::new(false));
             std::thread::scope(|s| s.spawn(work).join())
         });
         steps.push(since(start));

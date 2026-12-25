@@ -74,6 +74,52 @@ test "inside of a part of the screen" {
   expect view.text.contains("deleted: 1") && !view.has(.dialog)
 }
 
+/// `SidebarLayout` and `Page` watch widths of their own around what they are given.
+component Settings {
+  SidebarLayout(title: "Settings", navigation: Text("Fonts")) {
+    Page(title: "Fonts") {
+      Box(id: "rule", width: 40px, height: 1px, when self.width < 900px { set width = 20px })
+      Box(id: "code", width: if self.width < 900px { 20px } else { 40px }, height: 1px)
+    }
+  }
+}
+
+test "a rule about the width of the component in which it is written" {
+  let view = render Settings() at (1400px, 700px)
+  for (width, wanted) in [(1400px, 40px), (1000px, 40px), (850px, 20px), (500px, 20px), (920px, 40px)] {
+    view.resize(width, 700px)
+    expect view.by_id("rule").bounds.width == wanted
+    expect view.by_id("code").bounds.width == wanted
+  }
+}
+
+/// Gives a view to a narrower one of itself, so that the nearest width is that of the same component, but not of the same instance.
+component Nested {
+  property is_outer: bool
+  property children: View
+  Box(width: .fill) {
+    if is_outer {
+      Box(width: 300px) {
+        Nested(is_outer: false) {
+          Box(id: "nested rule", width: 40px, height: 1px, when self.width < 500px { set width = 20px })
+          Box(id: "nested code", width: if self.width < 500px { 20px } else { 40px }, height: 1px)
+        }
+      }
+    } else {
+      children
+    }
+  }
+}
+
+test "a rule in a view that a component gives to another one of its kind" {
+  let view = render Nested(is_outer: true) { Text("nothing") } at (600px, 400px)
+  expect view.by_id("nested code").bounds.width == 40px
+  expect view.by_id("nested rule").bounds.width == 40px
+  view.resize(450px, 400px)
+  expect view.by_id("nested code").bounds.width == 20px
+  expect view.by_id("nested rule").bounds.width == 20px
+}
+
 component Picture {
   Canvased(width: 60px, height: 40px)
 }

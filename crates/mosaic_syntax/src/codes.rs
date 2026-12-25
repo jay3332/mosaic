@@ -48,7 +48,8 @@ pub const CODES: &[(&str, &str)] = &[
     ),
     (
         "syntax.character",
-        "The character has no meaning in Mosaic outside of strings and comments.",
+        "The character has no meaning in Mosaic outside of strings and comments, or makes the program look like another \
+         one.",
     ),
     (
         "syntax.children",

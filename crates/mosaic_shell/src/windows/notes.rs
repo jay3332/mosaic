@@ -1,0 +1,565 @@
+//! Notifications: the toasts of the Windows Runtime, for programs that aren't packages.
+//!
+//! A thread does everything with them, from the first one on: the system takes long for some of it. What the user does with them arrives on threads of the
+//! system.
+
+use std::cell::RefCell;
+use std::ffi::c_void;
+use std::fmt::Write as _;
+use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
+
+use windows_sys::Win32::Foundation::{E_NOINTERFACE, E_POINTER, S_OK};
+use windows_sys::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+use windows_sys::core::{GUID, HRESULT, IUnknown_Vtbl};
+
+use super::com::{
+    Com, IToastActivatedEventArgs, IToastDismissedEventArgs, IToastNotification,
+    IToastNotification2, IToastNotificationFactory, IToastNotificationHistory,
+    IToastNotificationManagerStatics, IToastNotificationManagerStatics2, IToastNotifier,
+    IXmlDocumentIO, Runtime, is_same,
+};
+use super::{Delivery, Wake, state, wide};
+use crate::event::{Notice, NotificationEvent, RequestId};
+use crate::options::{Notification, Options};
+
+const MANAGER: &str = "Windows.UI.Notifications.ToastNotificationManager";
+const TOAST: &str = "Windows.UI.Notifications.ToastNotification";
+const DOCUMENT: &str = "Windows.Data.Xml.Dom.XmlDocument";
+
+/// A click on the notification itself.
+const CLICK: &str = "default";
+/// The user has put it away. Otherwise its time is over, and it waits in the list of all notifications.
+const USER_CANCELED: i32 = 0;
+
+/// How long the end of the program waits until the last ones are shown.
+const LAST: Duration = Duration::from_millis(1000);
+
+/// What the thread is told.
+enum Order {
+    /// With a number for this content, because what an older one still has to say doesn't count.
+    Show(RequestId, u32, Notification),
+    Withdraw(RequestId),
+}
+
+/// What the threads share.
+struct Shared {
+    wake: Arc<Wake>,
+    /// The notifications that are open, or on their way, with the numbers of their contents.
+    open: Mutex<Vec<(RequestId, u32)>>,
+}
+
+impl Shared {
+    fn open(&self) -> MutexGuard<'_, Vec<(RequestId, u32)>> {
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is_open(&self, it: (RequestId, u32)) -> bool {
+        self.open().contains(&it)
+    }
+
+    fn tell(&self, request: RequestId, event: NotificationEvent) {
+        let notice = Notice::Notification(request, event);
+        self.wake.deliver(Delivery::Notice(notice));
+    }
+
+    /// Tells the last word about it, unless that was said or another content has taken its place.
+    fn end(&self, it: (RequestId, u32), event: NotificationEvent) {
+        let mut open = self.open();
+        if let Some(i) = open.iter().position(|&o| o == it) {
+            open.swap_remove(i);
+            drop(open);
+            self.tell(it.0, event);
+        }
+    }
+}
+
+thread_local! {
+    static NOTES: RefCell<Option<Notes>> = const { RefCell::new(None) };
+}
+
+pub(super) fn show(request: RequestId, notification: Notification) {
+    let Some(state) = state() else { return };
+    state.finish.set(Some(finish));
+    NOTES.with_borrow_mut(|notes| {
+        notes
+            .get_or_insert_with(|| Notes::new(&state.options, state.wake.clone()))
+            .show(request, notification);
+    });
+}
+
+pub(super) fn withdraw(request: RequestId) {
+    NOTES.with_borrow_mut(|notes| {
+        if let Some(notes) = notes {
+            notes.withdraw(request);
+        }
+    });
+}
+
+/// The program has ended.
+fn finish() {
+    drop(NOTES.take());
+}
+
+/// The thread, as the program sees it.
+struct Notes {
+    orders: Option<Sender<Order>>,
+    /// Closed when the thread ends.
+    ended: Receiver<()>,
+    shared: Arc<Shared>,
+    contents: u32,
+}
+
+impl Notes {
+    fn new(options: &Options, wake: Arc<Wake>) -> Self {
+        let shared = Arc::new(Shared {
+            wake,
+            open: Mutex::default(),
+        });
+        let (orders, receiver) = channel();
+        let (at_end, ended) = channel();
+        let (id, name, common) = (options.id.clone(), options.name.clone(), shared.clone());
+        std::thread::spawn(move || {
+            work(&id, &name, &common, &receiver);
+            drop(at_end);
+        });
+        Self {
+            orders: Some(orders),
+            ended,
+            shared,
+            contents: 0,
+        }
+    }
+
+    fn order(&self, order: Order) {
+        if let Some(orders) = &self.orders {
+            let _ = orders.send(order);
+        }
+    }
+
+    fn show(&mut self, request: RequestId, notification: Notification) {
+        self.contents += 1;
+        let mut open = self.shared.open();
+        open.retain(|o| o.0 != request);
+        open.push((request, self.contents));
+        drop(open);
+        self.order(Order::Show(request, self.contents, notification));
+    }
+
+    fn withdraw(&self, request: RequestId) {
+        let mut open = self.shared.open();
+        let count = open.len();
+        open.retain(|o| o.0 != request);
+        let was_open = open.len() < count;
+        drop(open);
+        if was_open {
+            self.order(Order::Withdraw(request));
+        }
+    }
+}
+
+impl Drop for Notes {
+    fn drop(&mut self) {
+        self.orders = None;
+        // The answer is always that there is nobody any more, or that it takes too long.
+        let _ = self.ended.recv_timeout(LAST);
+    }
+}
+
+/// What the thread does.
+fn work(id: &str, name: &str, shared: &Arc<Shared>, orders: &Receiver<Order>) {
+    // SAFETY: no pointers but an empty one. The objects of this thread are gone before it ends, and with it this.
+    unsafe { CoInitializeEx(std::ptr::null(), COINIT_MULTITHREADED as u32) };
+    let service = Service::new(id, name);
+    // Kept, because the system says nothing about a notification whose object is gone.
+    let mut toasts: Vec<(RequestId, Com<IToastNotification>)> = Vec::new();
+    for order in orders {
+        toasts.retain(|t| shared.open().iter().any(|o| o.0 == t.0));
+        match order {
+            Order::Show(request, content, notification) => {
+                let it = (request, content);
+                // The next content or the end may have overtaken it.
+                if !shared.is_open(it) {
+                    continue;
+                }
+                match service
+                    .as_ref()
+                    .and_then(|s| s.show(shared, it, &notification))
+                {
+                    Some(toast) => {
+                        toasts.retain(|t| t.0 != request);
+                        toasts.push((request, toast));
+                        shared.tell(request, NotificationEvent::Shown);
+                    }
+                    None => shared.end(it, NotificationEvent::Refused),
+                }
+            }
+            Order::Withdraw(request) => {
+                if let Some(service) = &service {
+                    service.withdraw(request);
+                }
+            }
+        }
+    }
+}
+
+struct Service {
+    runtime: Runtime,
+    manager: Com<IToastNotificationManagerStatics>,
+    notifier: Com<IToastNotifier>,
+    /// How the system knows the program. None for one that is a package.
+    id: Option<String>,
+    /// Tells the numbers of this run from those of others, whose notifications may still be there.
+    run: String,
+}
+
+impl Service {
+    fn new(id: &str, name: &str) -> Option<Self> {
+        let runtime = Runtime::load()?;
+        let manager = runtime.factory::<IToastNotificationManagerStatics>(MANAGER)?;
+        let mut object = null_mut();
+        // SAFETY: a success gives an object with these methods.
+        let packaged = unsafe {
+            let result = (manager.CreateToastNotifier)(manager.this(), &raw mut object);
+            Com::<IToastNotifier>::from(result, object)
+        };
+        let start = SystemTime::UNIX_EPOCH.elapsed().unwrap_or_default();
+        let run = format!("{:x}", start.as_millis());
+        if let Some(notifier) = packaged {
+            return Some(Self {
+                runtime,
+                manager,
+                notifier,
+                id: None,
+                run,
+            });
+        }
+        let id = own_id(id)?;
+        introduce(&id, if name.is_empty() { &id } else { name });
+        let mut object = null_mut();
+        // SAFETY: as before.
+        let notifier = unsafe {
+            let id = runtime.text(&id)?;
+            let result = (manager.CreateToastNotifierWithId)(manager.this(), id.0, &raw mut object);
+            Com::<IToastNotifier>::from(result, object)?
+        };
+        Some(Self {
+            runtime,
+            manager,
+            notifier,
+            id: Some(id),
+            run,
+        })
+    }
+
+    fn show(
+        &self,
+        shared: &Arc<Shared>,
+        it: (RequestId, u32),
+        new: &Notification,
+    ) -> Option<Com<IToastNotification>> {
+        let runtime = &self.runtime;
+        // SAFETY: each method gets what it wants, and what it gives back is checked. Handlers are given back here, and live as long as the system
+        // has them.
+        unsafe {
+            // Fails for a program that the system sees for the first time.
+            let mut setting = 0;
+            if (self.notifier.Setting)(self.notifier.this(), &raw mut setting) >= 0 && setting != 0
+            {
+                return None;
+            }
+            let document = runtime.create(DOCUMENT)?;
+            let content = document.query::<IXmlDocumentIO>()?;
+            if (content.LoadXml)(content.this(), runtime.text(&xml(new))?.0) < 0 {
+                return None;
+            }
+            // As this interface, because methods want exactly the one that they name.
+            let document = document.query::<super::com::IXmlDocument>()?;
+            let factory = runtime.factory::<IToastNotificationFactory>(TOAST)?;
+            let mut object = null_mut();
+            let result =
+                (factory.CreateToastNotification)(factory.this(), document.this(), &raw mut object);
+            let toast = Com::<IToastNotification>::from(result, object)?;
+            let more = toast.query::<IToastNotification2>()?;
+            (more.SetTag)(more.this(), runtime.text(&it.0.0.to_string())?.0);
+            (more.SetGroup)(more.this(), runtime.text(&self.run)?.0);
+            let handlers = [
+                (toast.Activated, What::Activated),
+                (toast.Dismissed, What::Dismissed),
+                (toast.Failed, What::Failed),
+            ];
+            for (add, what) in handlers {
+                let handler = Handler::create(what, it, runtime.clone(), shared.clone());
+                add(toast.this(), handler, &mut 0);
+                release(handler);
+            }
+            ((self.notifier.Show)(self.notifier.this(), toast.this()) >= 0).then_some(toast)
+        }
+    }
+
+    /// Takes one away, from the screen and from the list.
+    fn withdraw(&self, request: RequestId) -> Option<()> {
+        let runtime = &self.runtime;
+        // SAFETY: as in `show`.
+        unsafe {
+            let more = self.manager.query::<IToastNotificationManagerStatics2>()?;
+            let mut object = null_mut();
+            let result = (more.History)(more.this(), &raw mut object);
+            let history = Com::<IToastNotificationHistory>::from(result, object)?;
+            let (tag, group) = (
+                runtime.text(&request.0.to_string())?,
+                runtime.text(&self.run)?,
+            );
+            match &self.id {
+                Some(id) => {
+                    let id = runtime.text(id)?;
+                    (history.RemoveGroupedTagWithId)(history.this(), tag.0, group.0, id.0)
+                }
+                None => (history.RemoveGroupedTag)(history.this(), tag.0, group.0),
+            };
+        }
+        Some(())
+    }
+}
+
+/// How the system knows the program: its id, or the name of its file.
+fn own_id(id: &str) -> Option<String> {
+    if !id.is_empty() {
+        return Some(id.to_owned());
+    }
+    let file = std::env::current_exe().ok()?;
+    Some(file.file_stem()?.to_string_lossy().replace(' ', "."))
+}
+
+/// Tells the system the name of the program, without which it shows nothing from it. Other programs of this kind write it there, too.
+fn introduce(id: &str, name: &str) {
+    let key = wide(&format!(r"Software\Classes\AppUserModelId\{id}"));
+    let (value, name) = (wide("DisplayName"), wide(name));
+    // SAFETY: strings that end with zero, and the number of their bytes.
+    unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            REG_SZ,
+            name.as_ptr().cast(),
+            size_of_val(&*name) as u32,
+        )
+    };
+}
+
+/// What the system shows, in its language for it.
+fn xml(new: &Notification) -> String {
+    let mut out = format!(r#"<toast launch="{CLICK}"><visual><binding template="ToastGeneric">"#);
+    for text in [&new.title, &new.text] {
+        let _ = write!(out, "<text>{}</text>", escaped(text));
+    }
+    out += "</binding></visual>";
+    if !new.actions.is_empty() {
+        out += "<actions>";
+        // It refuses all when there are more.
+        for (i, label) in new.actions.iter().enumerate().take(5) {
+            let label = escaped(label);
+            let _ = write!(out, r#"<action content="{label}" arguments="{i}"/>"#);
+        }
+        out += "</actions>";
+    }
+    out + "</toast>"
+}
+
+fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out += "&amp;",
+            '<' => out += "&lt;",
+            '>' => out += "&gt;",
+            '"' => out += "&quot;",
+            '\n' | '\t' => out.push(c),
+            // These have no place in XML, not even in this way.
+            '\0'..=' ' | '\u{fffe}' | '\u{ffff}' => out.push(' '),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// What a handler is for.
+#[derive(Clone, Copy)]
+enum What {
+    Activated,
+    Dismissed,
+    Failed,
+}
+
+const UNKNOWN: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
+/// Says that an object may be called on any thread.
+const AGILE: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
+
+impl What {
+    /// `TypedEventHandler<ToastNotification, …>`, whose ids are made from those of its parts.
+    fn id(self) -> GUID {
+        GUID::from_u128(match self {
+            Self::Activated => 0xab54de2d_97d9_5528_b6ad_105afe156530,
+            Self::Dismissed => 0x61c2402f_0ed0_5a18_ab69_59f4aa99a368,
+            Self::Failed => 0x95e3e803_c969_5e3a_9753_ea2ad22a9a33,
+        })
+    }
+}
+
+/// Our object that the system calls when something happens to a notification, on any thread.
+#[repr(C)]
+struct Handler {
+    methods: &'static Methods,
+    references: AtomicU32,
+    what: What,
+    it: (RequestId, u32),
+    runtime: Runtime,
+    shared: Arc<Shared>,
+}
+
+#[repr(C)]
+struct Methods {
+    base: IUnknown_Vtbl,
+    invoke: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> HRESULT,
+}
+
+static METHODS: Methods = Methods {
+    base: IUnknown_Vtbl {
+        QueryInterface: query,
+        AddRef: add_reference,
+        Release: release,
+    },
+    invoke,
+};
+
+impl Handler {
+    /// With one reference, which the caller has to give back.
+    fn create(
+        what: What,
+        it: (RequestId, u32),
+        runtime: Runtime,
+        shared: Arc<Shared>,
+    ) -> *mut c_void {
+        Box::into_raw(Box::new(Self {
+            methods: &METHODS,
+            references: AtomicU32::new(1),
+            what,
+            it,
+            runtime,
+            shared,
+        }))
+        .cast()
+    }
+}
+
+/// # Safety
+/// `this` must come from `Handler::create`, and not be freed yet. All methods below are only called with such objects.
+unsafe fn this<'a>(this: *mut c_void) -> &'a Handler {
+    // SAFETY: promised by the caller.
+    unsafe { &*this.cast::<Handler>() }
+}
+
+unsafe extern "system" fn query(
+    object: *mut c_void,
+    id: *const GUID,
+    result: *mut *mut c_void,
+) -> HRESULT {
+    if result.is_null() {
+        return E_POINTER;
+    }
+    // SAFETY: the caller gives valid pointers.
+    unsafe {
+        let own = this(object).what.id();
+        if ![&UNKNOWN, &AGILE, &own]
+            .iter()
+            .any(|own| is_same(&*id, own))
+        {
+            *result = null_mut();
+            return E_NOINTERFACE;
+        }
+        add_reference(object);
+        *result = object;
+    }
+    S_OK
+}
+
+unsafe extern "system" fn add_reference(object: *mut c_void) -> u32 {
+    // SAFETY: a valid object.
+    unsafe { this(object) }
+        .references
+        .fetch_add(1, Ordering::Relaxed)
+        + 1
+}
+
+unsafe extern "system" fn release(object: *mut c_void) -> u32 {
+    // SAFETY: a valid object. It was made by `Box`, and this is the last reference when there are none left.
+    unsafe {
+        let left = this(object).references.fetch_sub(1, Ordering::AcqRel) - 1;
+        if left == 0 {
+            drop(Box::from_raw(object.cast::<Handler>()));
+        }
+        left
+    }
+}
+
+unsafe extern "system" fn invoke(
+    object: *mut c_void,
+    _toast: *mut c_void,
+    more: *mut c_void,
+) -> HRESULT {
+    // SAFETY: a valid object, and what the event brings along lives until the end of this call.
+    unsafe {
+        let handler = this(object);
+        let event = match handler.what {
+            What::Activated => {
+                let words = Com::<IToastActivatedEventArgs>::ask(more).and_then(|more| {
+                    let mut text = null_mut();
+                    let result = (more.Arguments)(more.this(), &raw mut text);
+                    (result >= 0).then(|| handler.runtime.take(text))
+                });
+                match words.as_deref().map(str::parse) {
+                    Some(Ok(place)) => NotificationEvent::Action(place),
+                    _ => NotificationEvent::Clicked,
+                }
+            }
+            What::Dismissed => {
+                let mut reason = USER_CANCELED;
+                if let Some(more) = Com::<IToastDismissedEventArgs>::ask(more) {
+                    (more.Reason)(more.this(), &raw mut reason);
+                }
+                if reason != USER_CANCELED {
+                    return S_OK;
+                }
+                NotificationEvent::Closed
+            }
+            What::Failed => NotificationEvent::Refused,
+        };
+        handler.shared.end(handler.it, event);
+    }
+    S_OK
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_has_no_meaning() {
+        let new = Notification {
+            title: "<b>\"1\" & 2</b>".into(),
+            text: "a\u{1}b\nc".into(),
+            actions: vec!["Yes \"&\"".into()],
+        };
+        assert_eq!(
+            xml(&new),
+            "<toast launch=\"default\"><visual><binding template=\"ToastGeneric\">\
+             <text>&lt;b&gt;&quot;1&quot; &amp; 2&lt;/b&gt;</text><text>a b\nc</text></binding></visual>\
+             <actions><action content=\"Yes &quot;&amp;&quot;\" arguments=\"0\"/></actions></toast>"
+        );
+    }
+}

@@ -505,8 +505,9 @@ impl Job {
             // costs more than another try later.
             let rest = flight.pace.start.guess() + left as f64 * cost.card.guess();
             let is_slow = last > step && rest > flight.here;
-            // Somebody looks so rarely at a card without a clock that pieces can't get longer, and the processor does more in the same time.
-            let is_stuck = !is_first
+            // Somebody looks so rarely at a card without a clock that pieces can't get longer, and the processor does more in the same time. That needs two
+            // measurements: something else may have made the first piece long, or it takes as long as many more items do.
+            let is_stuck = flight.pace.limit.known > 0.0
                 && silent.0 > 0
                 && most <= last
                 && cost.processor(most, all.threads) < longest.min(PIECE);

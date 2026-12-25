@@ -14,7 +14,7 @@ use crate::protocol::{Problem, Reply, uri};
 use crate::question::Question;
 use crate::server::Server;
 use crate::{
-    actions, colors, completion, definition, folding, formatting, highlight, hints, hover,
+    actions, colors, completion, definition, folding, formatting, highlight, hints, hover, preview,
     references, rename, selection, signature, symbols, tokens,
 };
 
@@ -60,6 +60,13 @@ pub fn reply<W: Write>(
             "workspace/symbol" => symbols::of_workspace(server, params, stop),
             "workspace/textDocumentContent" => content(params),
             "completionItem/resolve" => Ok(server.offered.resolve(params)),
+            "mosaic/preview" => {
+                let target = target(server, params)?;
+                let mut previews = std::mem::take(&mut server.previews);
+                let reply = preview::reply(&question(server, target, params, stop), &mut previews);
+                server.previews = previews;
+                reply
+            }
             _ => Err(unknown(method)),
         };
     };

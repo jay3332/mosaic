@@ -86,3 +86,29 @@ test "a service changes what is in its optional" {
   click("close all")
   expect view.text.contains("shared: none")
 }
+
+component Lines {
+  state draft: Draft? = Draft(lines: ["a"])
+  state empty: Draft? = Draft()
+  state closed: Draft? = Draft(lines: ["a"])
+  state ends = 0
+  func above() -> int { draft?.lines.insert("b", at: 0); return 0 }
+  func filled() -> int { empty?.lines.push("c"); return 0 }
+  func close() -> int { closed = none; return 0 }
+  func end() -> string { ends += 1; return "!" }
+  Column {
+    Text("${draft?.show() ?? "none"} ${empty?.show() ?? "none"} ${closed?.show() ?? "none"} $ends")
+    Button(on click {
+      draft?.lines[above()] += end()
+      empty?.lines[filled()] += "?"
+      closed?.lines[close()] += end()
+    }) { "change" }
+  }
+}
+
+test "an index changes what is in the same state" {
+  let view = render Lines()
+  view.find(.button, "change").click()
+  // Without a value behind the index, the right side isn't evaluated.
+  expect view.text.contains(" b!,a -  c? - none 1")
+}

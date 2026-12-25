@@ -35,6 +35,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt $PARTS -p mosaic_shell --check
       - run: cargo clippy $PARTS -p mosaic_shell --all-targets -- -D warnings
+      # What the playground takes along has other parts than anywhere else, and only `Site` builds it.
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check -p mosaic_play --target wasm32-unknown-unknown --features show,web
 
   test:
     name: Test on ${{ matrix.os }}

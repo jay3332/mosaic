@@ -227,6 +227,65 @@ func a(n: int) -> Small {
 >>   note: `Small.from(x)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
 >>   fix (likely): use at most 9: 6:12 `x` -> `min(x, 9)`
 
+## what a quantifier changes
+type Pos = int where self > 0
+func in_body() -> Pos {
+  var k = 5
+  let all = forall x in [1] { if x > 0 { k = 0; true } else { true } }
+  if all { return k }
+  return 1
+}
+func in_condition(start: int) -> Pos {
+  var k = start
+  if k > 0 {
+    let all = exists x in [1] where if x > 0 { k = 0; true } else { true } { x > 0 }
+    if all { return k }
+  }
+  return 1
+}
+func inside() -> bool {
+  var k = 5
+  return forall x in [1, 2] { if x > 1 { needs_one(k) } else { k = 0; true } }
+}
+func needs_one(p: Pos) -> bool = p > 1
+func nothing() -> Pos {
+  var k = 5
+  let all = forall x in [1] { x < k }
+  return if all { k } else { k + 1 }
+}
+>> refine.unproved 5:19 `k`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: `Pos.from(k)` gives a `Pos?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): use at least 1: 5:19 `k` -> `max(k, 1)`
+>> refine.unproved 12:21 `k`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: `Pos.from(k)` gives a `Pos?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): use at least 1: 12:21 `k` -> `max(k, 1)`
+>> refine.unproved 18:52 `k`: nothing here shows that this is a `Pos`, which is only for `self > 0`
+>>   note: for example, 0 doesn't fit
+>>   note: `Pos.from(k)` gives a `Pos?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): use at least 1: 18:52 `k` -> `max(k, 1)`
+
+## what `?` returns for a type with a condition
+type Present = int? where self != none
+type Fine = Result<int, string> where self is .ok
+type NotThree = int? where self == none || self != 3
+enum Wrong { case read(string) }
+type Read = Result<int, Wrong> where self is .ok
+func g(n: int) -> Result<int, string> = if n > 0 { .ok(n) } else { .error("no") }
+func present(a: int?) -> Present { return Present.from(a?) ?? panic("never") }
+func fine(n: int) -> Fine { return Fine.from(.ok(g(n)?)) ?? panic("never") }
+func read(n: int) -> Read { return Read.from(.ok(g(n)?)) ?? panic("never") }
+func not_three(a: int?) -> NotThree { return NotThree.from(a? + 1) ?? panic("never") }
+func in_lambda(all: List<int?>) -> int {
+  let f: (int?) -> Present = a => Present.from(a? + 1) ?? panic("never")
+  return all.filter(a => (f(a) ?? 0) == 2).count
+}
+>> refine.unproved 7:57 `?`: `?` returns `none`, and this function gives a `Present`, which is only for `self != none`
+>> refine.unproved 8:54 `?`: `?` returns the error, and this function gives a `Fine`, which is only for `self is .ok`
+>> refine.unproved 9:54 `?`: `?` returns the error, and this function gives a `Read`, which is only for `self is .ok`
+>> refine.unproved 12:49 `?`: `?` returns `none`, and this lambda gives a `Present`, which is only for `self != none`
+
 ## asking for it
 type Even = int where self % 2 == 0
 func a(n: int) -> Even = Even.from(n) ?? 0

@@ -228,7 +228,7 @@ const a = xs // the list
 const a = 1
 func f() {
       /*
-       * Kept as it is.
+         Kept as it is.
        */
       a()
 }
@@ -238,9 +238,58 @@ func f() {
 const a = 1
 func f() {
   /*
-       * Kept as it is.
+         Kept as it is.
        */
   a()
+}
+
+=== of several lines with a star each
+/*
+* The stars move
+	  * with the first,
+*/
+/* and
+      * so
+  * do these */
+const a = b( /*
+*   here */ 1)
+func f() {
+      /**
+       * Moved
+       *   with the code.
+       */
+      a()
+      /* But not
+       * these,
+         because one line has none. */
+      /* Nor these,
+
+       * as a line is empty. */
+}
+---
+/*
+ * The stars move
+ * with the first,
+ */
+/* and
+ * so
+ * do these */
+const a = b(
+  /*
+   *   here */ 1,
+)
+func f() {
+  /**
+   * Moved
+   *   with the code.
+   */
+  a()
+  /* But not
+       * these,
+         because one line has none. */
+  /* Nor these,
+
+       * as a line is empty. */
 }
 
 === before a comma and a bracket

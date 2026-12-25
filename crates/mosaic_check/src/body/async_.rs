@@ -365,7 +365,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn key_waits(
         &self,
         word: Span,
-        operand: &ast::Expr,
+        operand: Span,
         name: &str,
         is_statement: bool,
     ) -> Diagnostic {
@@ -381,7 +381,7 @@ impl<'a> Body<'_, 'a> {
                 "write what has to wait in an `async` function, call it here, and `return true`",
             );
         }
-        let shown = self.c.text(operand.span);
+        let shown = self.c.text(operand);
         let title = if shown.contains('\n') {
             format!("remove `{name}`, the call goes on by itself")
         } else {
@@ -392,7 +392,7 @@ impl<'a> Body<'_, 'a> {
         } else {
             FixStatus::Likely
         };
-        let before = Span::new(word.file, word.start, operand.span.start);
+        let before = Span::new(word.file, word.start, operand.start);
         diagnostic.fix(status, title, before, "")
     }
 
@@ -466,7 +466,7 @@ impl<'a> Body<'_, 'a> {
         // Whoever waits has effects, which would only repeat this.
         self.needs_wrong = true;
         if self.frame().handler.is_some() {
-            let diagnostic = self.key_waits(word, operand, name, is_statement);
+            let diagnostic = self.key_waits(word, operand.span, name, is_statement);
             return Some(Refusal::Final(diagnostic));
         }
         // A `mutating func` has no effects at all.

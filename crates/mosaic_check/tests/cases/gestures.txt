@@ -255,9 +255,16 @@ gesture Keys() {
     on hover { return true }
   }
 }
->> function.missing_return 4:8 `key`: this never says whether it has used the key, so the key also goes to the views around
->>   note: write `return true` where the key is used, and `return false` where it isn't
+gesture Silent() {
+  event done()
+  when idle {
+    on key(k) { if k.named == .enter { done() } }
+  }
+}
 >> statement.return 8:23 `true`: this is a `bool`, and a handler has no result
+>> function.missing_return 14:8 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
+>>   fix (likely): say that the key is used where something is done: 14:46 `` -> `; return true`
 
 ## claim outside of a gesture
 component Pad {
@@ -289,6 +296,38 @@ component Pad {
 >>   fix (certain): call it in a lambda: 4:53 `claim` -> `() => claim()`
 >> gesture.claim 9:44 `claim`: `claim` takes a press for a gesture, and this isn't in one
 >>   note: a `gesture` has handlers that can, and `use` attaches it to a view
+
+## claim that nobody calls
+gesture Hold(items: List<int>) {
+  when idle {
+    on pointer_down { claim; go held }
+    on pointer_move { for i in items { if i > 3 { claim } } }
+    on pointer_up { let f = () => claim; f() }
+    on pointer_cancel { defer claim; act(() => claim) }
+  }
+  when held {
+    on pointer_down => claim
+    on pointer_up { let f = (claim); f() }
+  }
+}
+func act(f: () -> void) needs { } { f() }
+component Pad {
+  Box(label: "Pad", use Hold([]))
+}
+>> gesture.claim 3:23 `claim`: `claim` can only be called, and isn't a value
+>>   fix (certain): call it: 3:28 `` -> `()`
+>> gesture.claim 4:51 `claim`: `claim` can only be called, and isn't a value
+>>   fix (certain): call it: 4:56 `` -> `()`
+>> gesture.claim 5:35 `claim`: `claim` can only be called, and isn't a value
+>>   fix (certain): call it: 5:40 `` -> `()`
+>> gesture.claim 6:31 `claim`: `claim` can only be called, and isn't a value
+>>   fix (certain): call it: 6:36 `` -> `()`
+>> gesture.claim 6:48 `claim`: `claim` can only be called, and isn't a value
+>>   fix (certain): call it: 6:53 `` -> `()`
+>> gesture.claim 9:24 `claim`: `claim` can only be called, and isn't a value
+>>   fix (certain): call it: 9:29 `` -> `()`
+>> gesture.claim 10:30 `claim`: `claim` can only be called, and isn't a value
+>>   fix (certain): call it in a lambda: 10:30 `claim` -> `() => claim()`
 
 ## claim and events in pure code
 gesture Hold() {
