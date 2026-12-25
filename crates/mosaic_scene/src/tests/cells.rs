@@ -11,7 +11,7 @@ use crate::Input;
 use crate::test_util::Random;
 use crate::{
     CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLines, CellsPicture, CellsText,
-    CellsTint, Key, NamedKey, NodeId, Paint, Point, Value,
+    CellsTint, Checks, Key, NamedKey, NodeId, Paint, Point, ProblemKind, Value,
 };
 
 const RED: u32 = 0xff00_00ff;
@@ -438,6 +438,39 @@ fn the_focus_comes_last() {
     let notes = everything(&mut world);
     assert_eq!(notes.focus, [cells(0, 0, 10, 1)]);
     assert_eq!(notes.order.last().map(String::as_str), Some("focus"));
+}
+
+/// A line is all that a button in a terminal needs, and the focus is shown in it, also where a scroll cuts off what is
+/// around it.
+#[test]
+fn a_button_in_one_line_is_large_enough() {
+    let button = |name: &str| {
+        view(NodeKind::Row)
+            .size(16.0, 16.0)
+            .fill(0xdddd_ddff)
+            .p(PropId::Focusable, Value::Bool(true))
+            .p(PropId::FocusRing, Value::Color(RED))
+            .on(EventId::Click)
+            .on(EventId::Key)
+            .with([text(name)])
+    };
+    let buttons = || view(NodeKind::Scroll).with([row().with([button("A"), button("B")])]);
+    let mut world = terminal(20, 6);
+    world.add(buttons());
+    world.frame();
+    let found = world.scene.problems(Checks::default());
+    assert!(found.is_empty(), "{found:?}");
+    // In a window, both are too small, and their rings are cut off.
+    let mut world = World::new(160.0, 96.0);
+    world.add(buttons());
+    world.frame();
+    let found = world.scene.problems(Checks::default());
+    for kind in [ProblemKind::Small, ProblemKind::FocusRing] {
+        assert!(
+            found.iter().any(|problem| problem.kind == kind),
+            "{found:?}"
+        );
+    }
 }
 
 #[test]

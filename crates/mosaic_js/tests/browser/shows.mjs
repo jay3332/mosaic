@@ -42,6 +42,12 @@ const session = async (browser, address, [width, height]) => {
     const { x, y, width, height } = from.getBoundingClientRect();
     return [x, y, width, height].map(v => Math.round(v * 10) / 10);
   }`);
+  /** A number for the view that a piece of text belongs to. */
+  const textOf = id => ask(id, `function () {
+    let from = this.nodeType === 3 ? this.parentElement : this;
+    while (getComputedStyle(from).display === 'inline') from = from.parentElement;
+    return from.numberOfText ??= window.numberOfTexts = (window.numberOfTexts ?? 0) + 1;
+  }`);
   /** Chromium tells these to assistive technology, but not here. */
   const attributes = async id => await ask(id, 'function () { return { current: this.ariaCurrent, text: this.ariaValueText } }') || {};
   /** All items, in the order of the tree: `{ id, role, name, value, states }`. What is described only by its value has that as its description. */
@@ -114,10 +120,17 @@ const session = async (browser, address, [width, height]) => {
   const look = async () => {
     await rest();
     const all = [];
+    let before;
     for (const { id, role, name, value, states } of await items()) {
-      const about = await attributes(id);
+      const about = await attributes(id), box = await boxOf(id), text = role === 'text' ? await textOf(id) : 0;
       if (about.current && about.current !== 'false') states.selected = 'true';
-      all.push([role, name, about.text || value, states, await boxOf(id)]);
+      if (text && text === before) {
+        // Parts of one text, such as the colors of a program.
+        const last = all.at(-1), [x, y, width, height] = last[4], left = Math.min(x, box[0]), top = Math.min(y, box[1]);
+        last[1] += name;
+        last[4] = [left, top, Math.max(x + width, box[0] + box[2]) - left, Math.max(y + height, box[1] + box[3]) - top];
+      } else all.push([role, name, about.text || value, states, box]);
+      before = text;
     }
     return all;
   };

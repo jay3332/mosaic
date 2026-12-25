@@ -127,6 +127,8 @@ pub struct Node {
     pub apart: Option<f32>,
     /// See [`Tree::one_line`].
     pub one_line: Option<f32>,
+    /// The direction in it, if it isn't that of its parent. See [`Tree::is_rtl`].
+    pub rtl: Option<bool>,
     /// The limits of each run of the program.
     pub runs: RefCell<Vec<Size>>,
 }
@@ -134,6 +136,8 @@ pub struct Node {
 #[derive(Clone, Debug, Default)]
 pub struct Arena {
     pub nodes: Vec<Node>,
+    /// Some node has `rtl`. Without it nobody has to look for one, which takes long in deep trees.
+    pub turns: bool,
 }
 
 impl Arena {
@@ -240,6 +244,16 @@ impl Tree for Arena {
     }
     fn apart(&self, id: u32) -> Option<f32> {
         self.nodes[id as usize].apart
+    }
+    fn is_rtl(&self, id: u32, window: bool) -> bool {
+        let mut at = self.turns.then_some(id);
+        while let Some(node) = at.map(|id| &self.nodes[id as usize]) {
+            if let Some(rtl) = node.rtl {
+                return rtl;
+            }
+            at = node.parent;
+        }
+        window
     }
     fn one_line(&self, id: u32) -> Option<f32> {
         self.nodes[id as usize].one_line

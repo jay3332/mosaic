@@ -120,6 +120,10 @@ export intrinsic component View {
   /// Where the lines of a text stand within its width, here and in everything inside. A `Text` that is only as wide
   /// as its words doesn't move by it: that is `align` of the parent.
   property text_align: TextAlign = .start
+  /// Which way it and everything inside runs, for what is the same in every language: `.left_to_right` for code or the
+  /// buttons of a player. `start`, `end` and `offset_x` go by it, here and inside, but where the view itself stands
+  /// goes by what is around it. Unless it is set, it is that of the view around, and of the language at the outside.
+  property direction: TextDirection? = none
   // Motion
   /// How changes of its own size, place and look move, such as `motion.quick`. `.instant`, the default, is at once.
   /// It isn't for what is inside, and a size that changes because the content did changes at once.

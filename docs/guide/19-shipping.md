@@ -39,6 +39,8 @@ component Home {
 | `mosaic build --target terminal` | One file that runs in a terminal, with nothing else needed |
 | `mosaic build` | All targets of the `app` that can be built on this computer |
 
+An installed `mosaic` makes pages, and programs for the system that it runs on, for which it needs a C compiler. For other systems and phones, Rust builds a part of it first: install it with `cargo install --git https://github.com/jay3332/mosaic mosaic_cli`.
+
 If something is missing on your computer for a system, you read what it is and how to get it. `mosaic doctor` says it for all of them at once.
 
 ## The same everywhere?
