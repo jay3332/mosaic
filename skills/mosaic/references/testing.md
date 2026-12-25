@@ -44,6 +44,30 @@ service FakeHttp for http {
 }
 ```
 
+Another service that a test often stands in for is `router`: to begin somewhere else than at the start, and to look at where a press has led.
+
+```mosaic
+service At for router {
+  property places: List<string>
+  state history: List<string> = places
+}
+
+component Snack {
+  consume router
+  Page(title: router.path, back: () => router.back()) { "Mango" }
+}
+
+test "goes back to the list" {
+  let router = At(places: ["/snacks", "/snacks/28"])
+  let view = render Snack() with { router }
+  view.find(.button, "Back").click()
+  expect router.history == ["/snacks"]
+}
+
+/// What several tests do. `E` stands for the events of whatever is tested.
+func leave<E>(view: TestView<E>) { view.find(.button, "Back").click() }
+```
+
 Test what a component shows for each state (loading, failed, empty, many), what it sends, and what the keyboard does. `mosaic diff` watches colors and positions.
 
 ### What goes wrong in tests that render
@@ -55,7 +79,10 @@ Test what a component shows for each state (loading, failed, empty, many), what 
 | `view.type("…")` changes nothing | A click has moved the focus to a button. Click the field first |
 | A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }` |
 | `view.text.contains("…")` is false, though the words are on the screen | They are painted by a `draw` (give it `role: .text` and a `label`), or have no-break spaces (`==` shows them) |
+| A stand-in that sleeps for `0s` never answers | That ends with `clock.advance(0s)`, too. Write `if delay > 0s { await clock.sleep(delay) }` in it |
 | `.button, "Save"` isn't there while it is busy | It is called "Save Loading" then |
+| `find(.combo_box, "City")` finds no `Combobox` | It is a `.text_field`, because people type into it. A `Select` is a `.combo_box` |
+| `find(.button, "1:00 – 2:00 PM")` finds nothing | Times and ranges have thin spaces. Make the name in the test with the same function, such as `first.text_to(last)` |
 | `render List<Trip>()` doesn't know its types | Write a small component around it: `component Trips { List<Trip>() }` |
 
 A test that expects that nothing has changed passes for wrong reasons, too. Let it also expect a sign that something was tried, such as the message of the error.

@@ -102,6 +102,8 @@ Each file in `screens/` is a program with a test. They have no look of their own
 | [dashboard.mos](screens/dashboard.mos) | A sidebar, the one number that matters with its chart, a table that is a list on phones |
 | [workspace.mos](screens/workspace.mos) | A tool: a sidebar, a list to choose from, details beside it, a field that sends with Enter |
 | [settings.mos](screens/settings.mos) | Groups of rows with switches and choices, a question before something is deleted |
+| [article.mos](screens/article.mos) | A page to read: a theme with a serif, lines of the right length, a picture, contents that lead to the parts |
+| [checkout.mos](screens/checkout.mos) | A form with the order beside it, which stays in sight, and above it on phones |
 
 ## Read when needed
 

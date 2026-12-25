@@ -184,7 +184,7 @@ component Home {
     }
     Part(max_width: 760px) {
       Heading("Questions", level: 2, font: font.title)
-      Column {
+      RowGroup {
         for (question, answer) in answers key question {
           Disclosure(question) { Text(answer, color: color.text_muted) }
         }
