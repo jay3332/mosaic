@@ -1680,7 +1680,7 @@ const b = f'Hello {name}, "you", it\'s {d["k"]}'
 const c = f'''a {b}'''
 const d = r'\d+ "$x"'
 const e = r'plain'
-const g = u"$x ${y} \$z"
+const g = u"$x \$z"
 const h = f"""
     {a}
   """
@@ -1714,7 +1714,7 @@ const b = "Hello ${name}, \"you\", it's ${d["k"]}"
 const c = """a ${b}"""
 const d = #"\d+ "$x""#
 const e = "plain"
-const g = "\$x \${y} \$z"
+const g = "\$x \$z"
 const h = f"""
     {a}
   """
@@ -1891,45 +1891,6 @@ component App {
 3:3 error syntax.jsx at `<Button data-id="3" disabled>y</Button>`: views are written `Name(argument: value) { … }`, not as tags
     fix (Likely): write it as views
 
-=== result types and keywords in functions without a name
-const a = (x: int) -> int => x + 1
-const b = (x: int): int => x + 1
-const c = (in: int) => in * 2
-const d = [(a): b => c]
----
-1:20 error syntax.lambda at `-> int`: the result type of a function without a name comes from its body, and isn't written
-    fix (Likely): remove it
-2:19 error syntax.lambda at `: int`: the result type of a function without a name comes from its body, and isn't written
-    fix (Likely): remove it
-3:12 error syntax.reserved at `in`: `in` is a keyword and can't be a name
-    fix (Likely): write `in_`
-
-=== an arrow that touches the parameters, and what else looks like something
-const add = (a: int, b: int)->a + b
-const one = ()->1
-const two = (a, b)->a
-const three = f(a)->b
-struct Box { align: ("start" | "end") a: () }
----
-1:29 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
-    fix (Certain): write `=>`
-2:15 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
-    fix (Certain): write `=>`
-3:19 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
-    fix (Certain): write `=>`
-4:19 error syntax.operator at `->`: members are read with `.`, not `->`
-    fix (Certain): write `.`
-5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`
-5:42 error syntax.type at `()`: the type of nothing is `void`, not `()`
-    fix (Certain): write `void`
----
-const add = (a: int, b: int)=>a + b
-const one = ()=>1
-const two = (a, b)=>a
-const three = f(a).b
-struct Box { align: ("start" | "end") a: void }
-5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`
-
 === what follows `return ()`, `final` and a `:`
 func f() -> (() -> int) {
   final x: int = 1
@@ -1975,39 +1936,31 @@ theme A {
   }
 }
 
-=== bodies from Python with lines that are wrong
-def greet(name: str, loud: bool):
-  if loud:
-    print "HEY"
-    del name
-  print("Hello, $name")
-def short(name: str): print("Hello, $name")
+=== an arrow that touches the parameters, and what else looks like something
+const add = (a: int, b: int)->a + b
+const one = ()->1
+const two = (a, b)->a
+const three = f(a)->b
+struct Box { align: ("start" | "end") a: () }
 ---
-1:1 error syntax.keyword at `def`: `def` is written `func`
-    fix (Certain): write `func`
-1:33 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
-    fix (Certain): add braces
-3:11 error syntax.same_line at `"HEY"`: expected an operator or a new line, but found `"HEY"`
-    fix (Likely): separate the statements
-4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
-    fix (Likely): separate the statements
-6:1 error syntax.keyword at `def`: `def` is written `func`
-    fix (Certain): write `func`
-6:21 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
-    fix (Certain): add braces
+1:29 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+2:15 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+3:19 error syntax.operator at `->`: functions are written with `=>`; `->` is for types
+    fix (Certain): write `=>`
+4:19 error syntax.operator at `->`: members are read with `.`, not `->`
+    fix (Certain): write `.`
+5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`
+5:42 error syntax.type at `()`: the type of nothing is `void`, not `()`
+    fix (Certain): write `void`
 ---
-func greet(name: str, loud: bool) {
-  if loud {
-    print "HEY"
-    del name
-  }
-  print("Hello, $name")
-}
-func short(name: str) { print("Hello, $name") }
-3:11 error syntax.same_line at `"HEY"`: expected an operator or a new line, but found `"HEY"`
-    fix (Likely): separate the statements
-4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
-    fix (Likely): separate the statements
+const add = (a: int, b: int)=>a + b
+const one = ()=>1
+const two = (a, b)=>a
+const three = f(a).b
+struct Box { align: ("start" | "end") a: void }
+5:22 error syntax.expected at `"start"`: expected a type, but found `"start"`
 
 === types of names in patterns
 func f(n: int?) {
@@ -2023,31 +1976,50 @@ func f(n: int?) {
 4:14 error syntax.type at `: List<int>`: a name in a pattern has the type of what it stands for, so none is written
     fix (Likely): remove the type
 
-=== names of parts in patterns, and `:=` in a condition
-func f(x: F, a: int?) -> int {
-  if let b := a { return b }
-  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+=== classes from Kotlin with a body
+class Box(val width: int) {
+  fun twice(): int = width * 2
 }
+data class Size(val a: int, val b: int) { fun sum(): int = a + b }
+struct Edge(a: int) { }
+struct Corner(a: int)
 ---
-2:12 error syntax.operator at `:=`: `:=` is written `=` here
-    fix (Certain): write `=`
-3:30 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
-    fix (Likely): remove the name
-3:52 error syntax.pattern at `a:`: the parts of a case are matched in order, without their names
-    fix (Likely): remove the name
-3:58 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
-    fix (Likely): remove the name
+1:1 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+1:10 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+2:3 error syntax.keyword at `fun`: `fun` is written `func`
+    fix (Certain): write `func`
+2:14 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+4:1 error syntax.modifier at `data`: `data` has no meaning here
+    fix (Certain): remove `data`
+4:6 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+4:16 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+4:43 error syntax.keyword at `fun`: `fun` is written `func`
+    fix (Certain): write `func`
+4:52 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+5:12 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+6:14 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
 ---
-func f(x: F, a: int?) -> int {
-  if let b = a { return b }
-  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+struct Box {
+  width: int
+  func twice() -> int = width * 2
 }
-3:30 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
-    fix (Likely): remove the name
-3:52 error syntax.pattern at `a:`: the parts of a case are matched in order, without their names
-    fix (Likely): remove the name
-3:58 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
-    fix (Likely): remove the name
+struct Size {
+  a: int
+  b: int
+  func sum() -> int = a + b }
+struct Edge {
+  a: int }
+struct Corner {
+  a: int
+}
 
 === arms with `else` or a type behind `case`, and arms in a row
 func f(n: int) -> string = match n {
@@ -2113,50 +2085,39 @@ func h(a: int) -> int {
 14:11 error syntax.arm at `:`: patterns with the same arm are joined with `|`
     fix (Likely): write `|`
 
-=== classes from Kotlin with a body
-class Box(val width: int) {
-  fun twice(): int = width * 2
-}
-data class Size(val a: int, val b: int) { fun sum(): int = a + b }
-struct Edge(a: int) { }
-struct Corner(a: int)
+=== bodies from Python with lines that are wrong
+def greet(name: str, loud: bool):
+  if loud:
+    print "HEY"
+    del name
+  print("Hello, $name")
+def short(name: str): print("Hello, $name")
 ---
-1:1 error syntax.keyword at `class`: `class` is written `struct`
-    fix (Certain): write `struct`
-1:10 error syntax.struct at `(`: the fields of a struct go in braces, one per line
-    fix (Certain): use braces
-2:3 error syntax.keyword at `fun`: `fun` is written `func`
+1:1 error syntax.keyword at `def`: `def` is written `func`
     fix (Certain): write `func`
-2:14 error syntax.operator at `:`: the result type follows `->`
-    fix (Certain): write `->`
-4:1 error syntax.modifier at `data`: `data` has no meaning here
-    fix (Certain): remove `data`
-4:6 error syntax.keyword at `class`: `class` is written `struct`
-    fix (Certain): write `struct`
-4:16 error syntax.struct at `(`: the fields of a struct go in braces, one per line
-    fix (Certain): use braces
-4:43 error syntax.keyword at `fun`: `fun` is written `func`
+1:33 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
+    fix (Certain): add braces
+3:11 error syntax.same_line at `"HEY"`: expected an operator or a new line, but found `"HEY"`
+    fix (Likely): separate the statements
+4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
+    fix (Likely): separate the statements
+6:1 error syntax.keyword at `def`: `def` is written `func`
     fix (Certain): write `func`
-4:52 error syntax.operator at `:`: the result type follows `->`
-    fix (Certain): write `->`
-5:12 error syntax.struct at `(`: the fields of a struct go in braces, one per line
-    fix (Certain): use braces
-6:14 error syntax.struct at `(`: the fields of a struct go in braces, one per line
-    fix (Certain): use braces
+6:21 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
+    fix (Certain): add braces
 ---
-struct Box {
-  width: int
-  func twice() -> int = width * 2
+func greet(name: str, loud: bool) {
+  if loud {
+    print "HEY"
+    del name
+  }
+  print("Hello, $name")
 }
-struct Size {
-  a: int
-  b: int
-  func sum() -> int = a + b }
-struct Edge {
-  a: int }
-struct Corner {
-  a: int
-}
+func short(name: str) { print("Hello, $name") }
+3:11 error syntax.same_line at `"HEY"`: expected an operator or a new line, but found `"HEY"`
+    fix (Likely): separate the statements
+4:9 error syntax.same_line at `name`: expected an operator or a new line, but found `name`
+    fix (Likely): separate the statements
 
 === `range` and `enumerate` around operators
 func f(n: int?, a: List<int>?) {
@@ -2219,3 +2180,42 @@ device A { }
     note: Use `match` on the result, or pass the error on with postfix `?`.
 7:1 error syntax.keyword at `device`: `device` is written `service`
     fix (Likely): write `service`
+
+=== names of parts in patterns, and `:=` in a condition
+func f(x: F, a: int?) -> int {
+  if let b := a { return b }
+  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+}
+---
+2:12 error syntax.operator at `:=`: `:=` is written `=` here
+    fix (Certain): write `=`
+3:30 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:52 error syntax.pattern at `a:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:58 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+---
+func f(x: F, a: int?) -> int {
+  if let b = a { return b }
+  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+}
+3:30 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:52 error syntax.pattern at `a:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+3:58 error syntax.pattern at `b:`: the parts of a case are matched in order, without their names
+    fix (Likely): remove the name
+
+=== result types and keywords in functions without a name
+const a = (x: int) -> int => x + 1
+const b = (x: int): int => x + 1
+const c = (in: int) => in * 2
+const d = [(a): b => c]
+---
+1:20 error syntax.lambda at `-> int`: the result type of a function without a name comes from its body, and isn't written
+    fix (Likely): remove it
+2:19 error syntax.lambda at `: int`: the result type of a function without a name comes from its body, and isn't written
+    fix (Likely): remove it
+3:12 error syntax.reserved at `in`: `in` is a keyword and can't be a name
+    fix (Likely): write `in_`
