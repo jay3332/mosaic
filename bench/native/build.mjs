@@ -82,7 +82,7 @@ function cargo(toolkit, { features = [], env } = {}) {
   };
 }
 
-/** Until there is `mosaic build`, a small program calls the same functions. What somebody has put into apps/mosaic/<program>/ goes first. */
+/** Until there is `mosaic build`, an example of `mosaic_c` does the same. What somebody has put into apps/mosaic/<program>/ goes first. */
 function mosaic(title, optimize) {
   const own = program => join(apps, 'mosaic', program);
   return {
@@ -93,10 +93,9 @@ function mosaic(title, optimize) {
     build(program, to) {
       if (existsSync(own(program))) return cpSync(own(program), to, { recursive: true, verbatimSymlinks: true });
       const at = join(work, 'mosaic'), out = join(at, optimize, program);
-      const env = { CARGO_TARGET_DIR: join(at, 'target') };
-      run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', own('make/Cargo.toml')], { env });
       mkdirSync(dirname(out), { recursive: true });
-      run(join(at, 'target/release/mosaic-bench-make'), [own(`${program}.mos`), out, join(at, 'cache'), '--optimize', optimize], { env });
+      run('cargo', ['run', '--release', '--locked', ...parallel(), '--manifest-path', join(here, '../../crates/mosaic_c/Cargo.toml'), '--example', 'build', '--',
+        own(`${program}.mos`), out, '--optimize', optimize, '--cache', join(at, 'cache')], { env: { CARGO_TARGET_DIR: join(at, 'target') } });
       deliver(out, program, to);
     },
   };

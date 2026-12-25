@@ -110,10 +110,10 @@ Numbers alone would be unfair in both directions, so keep this in mind.
 - **Qt** is a package on Linux, used by some desktops and not by others, so its programs are small there too. For macOS it is put into the program (`macdeployqt`), as for Windows.
 - **Tauri** uses the web view of the system. macOS always has it. On Linux it is a big package that few have without a reason. Its processes are counted as part of the program.
 - **Electron** and **Flutter** bring everything along: the engine, a language runtime, and for Electron a whole browser with codecs and translations. Flutter only takes GTK from the system for its window. They look the same everywhere, and don't break when the system changes.
-- **Slint**, **egui** and **Iced** are inside the executable file, with their renderer, and use nothing but fonts, the display and the graphics card.
+- **Mosaic**, **Slint**, **egui** and **Iced** are inside the executable file, with their renderer, and use nothing but fonts, the display and the graphics card. Mosaic's programs paint with the processor, as those of Slint do with `software` and `skia-software`. So these can be compared without a card too.
 - **Accessibility** is part of every toolkit here but Iced: it has nothing that describes its windows to screen readers. Some only start it once a screen reader is there.
 - **Text**: all can show every script that has a font. How well they do it, and how well they work with input methods, isn't compared here.
-- **Lists**: GTK, Qt, AppKit, SwiftUI, Flutter, Slint and egui come with lists that only make what can be seen. In a browser and in Iced, the program has to do it.
+- **Lists**: GTK, Qt, AppKit, SwiftUI, Flutter, Mosaic, Slint and egui come with lists that only make what can be seen. In a browser and in Iced, the program has to do it.
 - **Waiting**: egui paints the whole window whenever something happens, and nothing in between. Others repaint what has changed.
 
 ## Files

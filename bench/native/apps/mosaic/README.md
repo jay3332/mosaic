@@ -1,9 +1,9 @@
 # Programs made by Mosaic
 
-`counter.mos`, `todo.mos` and `rows.mos` are the three programs. There is no `mosaic build` yet, so [`make`](make/src/main.rs) does the same with the functions that it will call: it checks the source, translates it to C with [`mosaic_c`](../../../../crates/mosaic_c), builds the library of [`mosaic_rt`](../../../../crates/mosaic_rt), and links both. `run.mjs` builds it and calls it. That needs Rust, Python and a C compiler, best `clang` with `ld.lld`: without them, the levels `speed` and `size` can't optimize across the program and its library.
+`counter.mos`, `todo.mos` and `rows.mos` are the three programs. There is no `mosaic build` yet, so `run.mjs` calls [an example of `mosaic_c`](../../../../crates/mosaic_c/examples/build.rs) that does the same: it checks the source, translates it to C, builds the library of [`mosaic_rt`](../../../../crates/mosaic_rt), and links both. That needs Rust, Python and a C compiler, best `clang` with `ld.lld`: without them, the levels `speed` and `size` can't optimize across the program and its library.
 
 ```sh
-cargo run --release --manifest-path make/Cargo.toml -- counter.mos counter cache --optimize size
+cargo run --release -p mosaic_c --example build -- bench/native/apps/mosaic/counter.mos counter --optimize size
 ```
 
 | Name | Level |
