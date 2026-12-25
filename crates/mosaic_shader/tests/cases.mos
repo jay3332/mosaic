@@ -436,6 +436,13 @@ export func guard_that_stops(a: int) -> int = match a & 3 {
   case n if panic("not this one") => n
   case _ => 2
 }
+// What GLSL, WebGL and the helpers keep for themselves.
+struct Names { gl: int, webgl: int, native: int, native_int: int }
+export func reserved_names(gl: int, webgl: int, native: int) -> int {
+  let native_sum = gl.wrapping_add(webgl)
+  let names = Names(gl: native_sum, webgl: gl, native: webgl, native_int: native)
+  return names.gl ^ names.webgl ^ (names.native & names.native_int)
+}
 func opposite(side: Side) -> Side = match side { case left => .right
   case right => .left
   case none_at_all => .none_at_all }
