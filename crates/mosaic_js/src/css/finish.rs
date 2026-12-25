@@ -41,6 +41,8 @@ const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
 /// The same for one with other elements in it, which are empty too. If it is the element of a gradient, there can be letters beside it, and no line may end
 /// between them and this character.
 const EMPTY_PARTS: &str = ".es:not(:has(>:not(:empty)))::before{content:\"\\2060\"}";
+/// A part without letters doesn't make a line higher, whatever its font is.
+const EMPTY_PART: &str = ".ep:empty{line-height:0!important}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
@@ -205,9 +207,15 @@ impl Page<'_, '_, '_> {
         }
     }
 
-    /// The class of a text that can be without letters, for the element that holds them. Most texts are never empty, and need none.
+    /// The class of a text that can be without letters, or of such a part of one, for the element that holds them. Most texts are never empty, and need none.
     fn empty(&self, id: ViewId) -> Option<&'static str> {
         let view = &self.css.views[id];
+        if view.kind == NodeKind::Span {
+            let mut values = self.web.blocks[id.index()].iter().flat_map(|b| &b.values);
+            let is_higher = self.settings[&id].is_lower != Some(true)
+                && values.any(|(prop, _)| *prop == PropId::Font);
+            return (is_higher && !view.own.has_letters).then_some("ep");
+        }
         if view.kind != NodeKind::Text || view.base.is_some() || view.own.has_letters {
             return None;
         }
@@ -559,6 +567,7 @@ impl Page<'_, '_, '_> {
         };
         more(EMPTY, is_there("e"));
         more(EMPTY_PARTS, is_there("es"));
+        more(EMPTY_PART, is_there("ep"));
         more(
             GRADIENT,
             self.settings.values().any(|setting| setting.has_helper),

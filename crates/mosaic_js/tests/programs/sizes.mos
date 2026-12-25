@@ -21,6 +21,14 @@ component Lines {
     Text(id: "many") {
       for word in words { Span(word) }
     }
+    Text(id: "large_part") {
+      "a"
+      Span(name, font: font.body.with(size: 30px, line: 41px))
+    }
+    Text(id: "large_parts") {
+      Span(name)
+      Span(name, when words == [] { set font = font.body.with(size: 30px, line: 41px) })
+    }
     TextInput(value: name, id: "field", label: "Field", on change(more) => print(more))
     TextInput(value: name, id: "area", label: "Area", multiline: true, on change(more) => print(more))
     Row(gap: 8px, align: .baseline, id: "row") {
@@ -48,7 +56,7 @@ component Asking {
   }
 }
 
-const lines = ["plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "field", "area"]
+const lines = ["plain", "large", "most", "short", "some", "cut", "padded", "centered", "low", "parts", "many", "large_part", "large_parts", "field", "area"]
 /// Where these are depends on the font, too.
 const on_one_line = ["row", "before", "beside", "beside_short", "two", "first", "second"]
 
