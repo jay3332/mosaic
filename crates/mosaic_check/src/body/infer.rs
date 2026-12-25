@@ -227,6 +227,13 @@ impl<'a> Body<'_, 'a> {
         }
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        let mut declared = sig.params.iter().map(|p| p.ty).chain(want);
+        if self.quiet_implied || declared.any(|ty| self.c.has_error(ty)) {
+            // What doesn't exist there could have said what is unknown.
+            for slot in &mut known {
+                slot.get_or_insert(TypeTable::ERROR);
+            }
+        }
         let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);

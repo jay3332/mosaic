@@ -2,7 +2,6 @@
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
-use mosaic_locale::Locale;
 
 use super::Steps;
 use crate::answer::Failure;
@@ -35,7 +34,7 @@ pub struct Surroundings {
     pub theme: Option<String>,
     /// The language of the person, as a tag such as `de-AT`.
     pub language: String,
-    /// Whether text goes from right to left. Without it, the language decides.
+    /// Whether the layout runs from right to left. Without it, the language of the program decides that is shown.
     pub rtl: Option<bool>,
     /// How much larger the person wants text.
     pub text_scale: f32,
@@ -167,7 +166,7 @@ impl Setting {
     pub const RTL: Self = setting(
         "rtl",
         None,
-        "From right to left, as it is with the language `ar` too",
+        "From right to left, also in a program that has no such language",
     );
     /// The size of text.
     pub const TEXT_SCALE: Self = setting(
@@ -303,12 +302,6 @@ impl Surroundings {
         multiply(&mut all, &afters, |one, after| one.after.clone_from(after));
         multiply(&mut all, &sizes, |one, size| one.size = *size);
         Ok(all)
-    }
-
-    /// Whether text goes from right to left.
-    pub fn is_rtl(&self) -> bool {
-        self.rtl
-            .unwrap_or_else(|| Locale::new("", &self.language).is_right_to_left())
     }
 
     /// The properties of each that aren't the same for all of these, for a label: `count: 3, name: "Ana"`.
@@ -659,10 +652,10 @@ mod tests {
     }
 
     #[test]
-    fn languages_have_a_direction() {
-        assert!(read("locale", "ar").unwrap().is_rtl());
-        assert!(!read("locale", "de_AT").unwrap().is_rtl());
-        assert!(read("rtl", "").unwrap().is_rtl());
+    fn languages_and_directions() {
+        // A program has one if it has the language.
+        assert_eq!(read("locale", "ar").unwrap().rtl, None);
+        assert_eq!(read("rtl", "").unwrap().rtl, Some(true));
         assert!(read("locale", "german").is_err());
     }
 

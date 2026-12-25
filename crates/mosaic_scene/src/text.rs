@@ -2,14 +2,14 @@
 
 use std::cell::{Cell, RefCell};
 
-use mosaic_abi::{NodeKind, Overflow, PropId, TextAlign};
+use mosaic_abi::{NodeKind, Overflow, PropId, TextAlign, TextDirection, TextWrap};
 use mosaic_layout::{Lines, Widths};
 use mosaic_paint::{Affine, Color, FillRule, IRect, Painter, PlacedGlyph};
 use mosaic_text::{Align, Direction, FontDb, GlyphRun, Paragraph, ParagraphStyle, Span, TextStyle};
 
 use crate::cells::{self, CellStyles};
 use crate::glyphs::{Drawn, Glyphs, Letter};
-use crate::look::{Inherited, case, whole, yes};
+use crate::look::{Inherited, case, finite, whole, yes};
 use crate::node::{Content, Flags, dirty};
 use crate::place::{Place, overlap, round, thickness, to_px};
 use crate::sheet::Group;
@@ -21,6 +21,9 @@ pub(crate) struct TextNode {
     /// 0 is any number.
     pub max_lines: u32,
     pub overflow: Overflow,
+    pub wrap: TextWrap,
+    /// Nothing if its letters decide.
+    pub direction: Option<TextDirection>,
     pub underline: bool,
     pub strikethrough: bool,
     /// The part that is selected, in characters. Empty most of the time.
@@ -32,6 +35,10 @@ pub(crate) struct TextNode {
 #[derive(Default, PartialEq)]
 pub(crate) struct SpanNode {
     pub text: Str,
+    /// Stays on one line.
+    pub kept: bool,
+    /// How far it stands above the others, in px.
+    pub raise: f32,
     pub underline: bool,
     pub strikethrough: bool,
 }
@@ -42,6 +49,8 @@ impl Default for TextNode {
             text: Str::default(),
             max_lines: 0,
             overflow: Overflow::Wrap,
+            wrap: TextWrap::Auto,
+            direction: None,
             underline: false,
             strikethrough: false,
             selected: (0, 0),
@@ -193,6 +202,7 @@ impl Scene {
     pub(crate) fn update_text(&mut self, ix: u32) {
         let mut text = Str::default();
         let (mut overflow, mut max_lines) = (Overflow::Wrap, None);
+        let (mut wrap, mut text_direction) = (TextWrap::Auto, None);
         let (mut underline, mut strikethrough) = (false, false);
         self.each_value(ix, Group::Content, |prop, value| match prop {
             PropId::Text => text = string(value),
@@ -200,6 +210,8 @@ impl Scene {
             PropId::MaxLines => {
                 max_lines = (*value != Value::Unset).then(|| whole(value).max(0) as u32);
             }
+            PropId::Wrap => wrap = case(value, TextWrap::from_u8, TextWrap::Auto),
+            PropId::TextDirection => text_direction = direction(value),
             PropId::Underline => underline = yes(value),
             PropId::Strikethrough => strikethrough = yes(value),
             _ => {}
@@ -216,10 +228,12 @@ impl Scene {
         let lines = (old.underline, old.strikethrough) != (underline, strikethrough);
         let reshape =
             is_new || old.text != text || (old.overflow, old.max_lines) != (overflow, max_lines);
+        let reshape = reshape || (old.wrap, old.direction) != (wrap, text_direction);
         (old.underline, old.strikethrough) = (underline, strikethrough);
         old.text = text;
         old.overflow = overflow;
         old.max_lines = max_lines;
+        (old.wrap, old.direction) = (wrap, text_direction);
         if reshape {
             self.stale_text(ix);
         } else if lines {
@@ -231,6 +245,10 @@ impl Scene {
         let mut new = SpanNode::default();
         self.each_value(ix, Group::Content, |prop, value| match prop {
             PropId::Text => new.text = string(value),
+            PropId::Wrap => {
+                new.kept = case(value, TextWrap::from_u8, TextWrap::Auto) == TextWrap::Off
+            }
+            PropId::Raise => new.raise = finite(value),
             PropId::Underline => new.underline = yes(value),
             PropId::Strikethrough => new.strikethrough = yes(value),
             _ => {}
@@ -238,7 +256,9 @@ impl Scene {
         let node = &mut self.nodes[ix];
         let reshape = match &node.content {
             Content::Span(old) if **old == new => return,
-            Content::Span(old) => old.text != new.text,
+            Content::Span(old) => {
+                old.text != new.text || (old.kept, old.raise) != (new.kept, new.raise)
+            }
             _ => true,
         };
         node.content = Content::Span(Box::new(new));
@@ -281,13 +301,23 @@ impl Scene {
         let mut content = std::mem::take(&mut self.nodes[ix].content);
         if let Content::Text(text) = &mut content {
             let node = &self.nodes[ix];
-            let style = paragraph_style(&node.inherited, text.overflow, text.max_lines, self.rtl);
+            let own = Shape {
+                overflow: text.overflow,
+                max_lines: text.max_lines,
+                wrap: text.wrap,
+                direction: text.direction,
+            };
+            let style = paragraph_style(&node.inherited, own, self.rtl);
             let span = |child: &u32| {
                 let child = &self.nodes[*child];
                 match &child.content {
                     Content::Span(span) => Some(Span {
                         text: &span.text,
-                        style: child.inherited.text,
+                        style: TextStyle {
+                            kept: span.kept,
+                            raise: span.raise,
+                            ..child.inherited.text
+                        },
                     }),
                     _ => None,
                 }
@@ -319,13 +349,25 @@ pub(crate) fn string(value: &Value) -> Str {
     }
 }
 
-/// How a paragraph is laid out, from what its node inherits.
-pub(crate) fn paragraph_style(
-    inherited: &Inherited,
-    overflow: Overflow,
-    max_lines: u32,
-    rtl: bool,
-) -> ParagraphStyle {
+/// The value of `text_direction`. Nothing if the letters decide.
+pub(crate) fn direction(value: &Value) -> Option<TextDirection> {
+    match value {
+        Value::Enum(case) => TextDirection::from_u8(*case),
+        _ => None,
+    }
+}
+
+/// What a node itself says about its lines.
+#[derive(Clone, Copy)]
+pub(crate) struct Shape {
+    pub overflow: Overflow,
+    pub max_lines: u32,
+    pub wrap: TextWrap,
+    pub direction: Option<TextDirection>,
+}
+
+/// How a paragraph is laid out, from what its node says and inherits, where the layout runs from right to left or not.
+pub(crate) fn paragraph_style(inherited: &Inherited, own: Shape, rtl: bool) -> ParagraphStyle {
     ParagraphStyle {
         text: inherited.text,
         align: match inherited.align {
@@ -334,17 +376,23 @@ pub(crate) fn paragraph_style(
             TextAlign::End => Align::End,
             TextAlign::Justify => Align::Justify,
         },
-        overflow: match overflow {
+        overflow: match own.overflow {
             Overflow::Wrap => mosaic_text::Overflow::Wrap,
             Overflow::Ellipsis => mosaic_text::Overflow::Ellipsis,
             Overflow::Clip => mosaic_text::Overflow::Clip,
         },
-        max_lines,
-        direction: if rtl {
-            Direction::AutoElseRight
-        } else {
-            Direction::Auto
+        max_lines: own.max_lines,
+        wrap: match own.wrap {
+            TextWrap::Auto => mosaic_text::Wrap::Auto,
+            TextWrap::Balance => mosaic_text::Wrap::Balance,
+            TextWrap::Off => mosaic_text::Wrap::Off,
         },
+        direction: match own.direction {
+            None => Direction::Auto,
+            Some(TextDirection::LeftToRight) => Direction::LeftToRight,
+            Some(TextDirection::RightToLeft) => Direction::RightToLeft,
+        },
+        rtl,
         editable: false,
     }
 }

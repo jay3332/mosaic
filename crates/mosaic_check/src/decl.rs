@@ -455,7 +455,7 @@ pub(crate) enum Needed {
 }
 
 /// How something is called: a function, the construction of a struct, or a case.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Sig {
     /// For messages: `slice`.
     pub name: Symbol,

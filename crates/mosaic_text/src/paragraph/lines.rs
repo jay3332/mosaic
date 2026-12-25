@@ -10,7 +10,7 @@ use crate::{
     font::{FontDb, FontId},
     geometry::Size,
     shape::Glyph,
-    style::{Align, Overflow},
+    style::{Align, MOST_BALANCED, Overflow, Wrap},
     unicode::Script,
 };
 use std::ops::Range;
@@ -32,7 +32,7 @@ pub struct Line {
     /// Extra space at every place where justified text can stretch.
     pub(super) stretch: f32,
     pub(super) x: f32,
-    /// Without spaces at the end, which hang past the edge.
+    /// Without spaces at the end that hang past the edge.
     pub(super) width: f32,
     pub(super) top: f32,
     pub(super) baseline: f32,
@@ -49,7 +49,8 @@ impl Line {
     pub fn x(&self) -> f32 {
         self.x
     }
-    /// Width of the text, without the spaces at its end.
+    /// Width of the text. Spaces at its end only count where the text has a line break or ends, and as far as there is
+    /// room for them.
     pub fn width(&self) -> f32 {
         self.width
     }
@@ -123,6 +124,30 @@ struct Cut {
     end: u32,
     ink: u32,
     width: f32,
+}
+
+/// How a paragraph is broken into lines.
+#[derive(Clone, Copy)]
+struct Rules {
+    /// Most lines that are shown.
+    limit: usize,
+    wrap: bool,
+    ellipsis: bool,
+}
+
+/// How large the lines are that a paragraph has so far.
+#[derive(Clone, Copy, Default)]
+struct Extent {
+    top: f32,
+    widest: f32,
+}
+
+/// What a paragraph had before one of its blocks was broken into lines.
+struct Mark {
+    lines: usize,
+    fragments: usize,
+    extra: usize,
+    extent: Extent,
 }
 
 /// How far a block is broken into lines.
@@ -220,26 +245,23 @@ impl Paragraph {
         (at, range.end)
     }
 
-    /// Width of a whole block on one line.
+    /// Width of a whole block on one line, with the spaces at its end.
     pub(super) fn unbroken_width(&self, block: usize) -> f32 {
         let shaped = self.shaped(block);
         if let Some(whole) = shaped.whole {
-            return whole.natural;
+            return whole.natural + whole.space;
         }
         let mut at = 0.0;
-        let mut width = 0.0;
         let mut start = 0;
         for s in &shaped.segments {
-            if s.tabs {
-                width = self.advance(block, start..s.ink, at, f32::INFINITY).0;
-                at = self.advance(block, s.ink..s.end, width, f32::INFINITY).0;
+            at = if s.tabs {
+                self.advance(block, start..s.end, at, f32::INFINITY).0
             } else {
-                width = at + s.width;
-                at = width + s.space;
-            }
+                at + s.width + s.space
+            };
             start = s.end;
         }
-        width
+        at
     }
 
     /// Width of the widest segment, if it is wider than `least`.
@@ -347,76 +369,171 @@ impl Paragraph {
             // Selected line breaks are shown with it.
             self.need_tab(db);
         }
-        let limit = match self.style.max_lines {
-            0 => usize::MAX,
-            n => n as usize,
+        let rules = Rules {
+            limit: match self.style.max_lines {
+                0 => usize::MAX,
+                n => n as usize,
+            },
+            wrap: wraps(&self.style),
+            ellipsis: self.style.overflow == Overflow::Ellipsis,
         };
-        let wrap = wraps(&self.style);
-        let ellipsis = self.style.overflow == Overflow::Ellipsis;
-        let mut top = 0.0;
-        let mut widest = 0f32;
-        let mut block = 0;
-        'blocks: while block < self.blocks.len() {
+        let mut extent = Extent::default();
+        for block in 0..self.blocks.len() {
             self.shape(db, block);
-            let len = self.blocks[block].len();
-            let mut from = 0;
-            let mut progress = Progress::default();
-            loop {
-                let first_fragment = self.fragments.len();
-                let last_line = self.lines.len() + 1 == limit;
-                let more = block + 1 < self.blocks.len();
-                let kept = if from > 0 || last_line && ellipsis && more {
-                    None
-                } else {
-                    self.keep_whole(block, max)
-                };
-                let cut = if let Some(cut) = kept {
-                    cut
-                } else if last_line && ellipsis {
-                    self.cut_last(db, block, from, &mut progress, wrap, max, more)
-                } else if wrap {
-                    self.cut_line(db, block, from, &mut progress, max)
-                } else {
-                    let ink = self.blocks[block].trim(from, len);
-                    let width = self.place(db, block, from, ink, len, Tail::None);
-                    Cut {
-                        end: len,
-                        ink,
-                        width,
-                    }
-                };
-                let line = self.finish_line(block, from, &cut, first_fragment, top);
-                top += line.height;
-                widest = widest.max(line.width);
-                self.whole &= line.hard;
-                self.lines.push(line);
-                from = cut.end;
-                if last_line {
-                    self.truncated = from < len || more;
-                    // More width wouldn't show more when the text goes on in another hard line.
-                    self.whole &= from >= len;
-                    break 'blocks;
-                }
-                if from >= len {
-                    break;
-                }
+            let mark = Mark {
+                lines: self.lines.len(),
+                fragments: self.fragments.len(),
+                extra: self.extra.len(),
+                extent,
+            };
+            let mut goes_on = self.break_block(db, block, max, rules, &mut extent);
+            if self.style.wrap == Wrap::Balance
+                && rules.wrap
+                && (2..=MOST_BALANCED).contains(&(self.lines.len() - mark.lines))
+                && !self.truncated
+            {
+                (goes_on, extent) = self.balance(db, block, max, rules, &mark);
             }
-            block += 1;
+            if !goes_on {
+                break;
+            }
         }
         self.size = Size {
-            width: widest,
-            height: top,
+            width: extent.widest,
+            height: extent.top,
         };
+    }
+
+    /// Breaks a hard line. Returns false if nothing after it is shown.
+    fn break_block(
+        &mut self,
+        db: &mut FontDb,
+        block: usize,
+        max: f32,
+        rules: Rules,
+        extent: &mut Extent,
+    ) -> bool {
+        let Rules {
+            limit,
+            wrap,
+            ellipsis,
+        } = rules;
+        let len = self.blocks[block].len();
+        let mut from = 0;
+        let mut progress = Progress::default();
+        loop {
+            let first_fragment = self.fragments.len();
+            let last_line = self.lines.len() + 1 == limit;
+            let more = block + 1 < self.blocks.len();
+            let kept = if from > 0 || last_line && ellipsis && more {
+                None
+            } else {
+                self.keep_whole(block, max)
+            };
+            let mut cut = if let Some(cut) = kept {
+                cut
+            } else if ellipsis && (last_line || !wrap) {
+                let more = more && last_line;
+                self.cut_last(db, block, from, &mut progress, wrap, max, more)
+            } else if wrap {
+                self.cut_line(db, block, from, &mut progress, max)
+            } else {
+                let ink = self.blocks[block].trim(from, len);
+                let width = self.place(db, block, from, ink, len, Tail::None);
+                Cut {
+                    end: len,
+                    ink,
+                    width,
+                }
+            };
+            if cut.end >= len && cut.ink < cut.end {
+                self.show_spaces(block, first_fragment, &mut cut, max);
+            }
+            let line = self.finish_line(block, from, &cut, first_fragment, extent.top);
+            extent.top += line.height;
+            extent.widest = extent.widest.max(line.width);
+            self.whole &= line.hard;
+            self.lines.push(line);
+            from = cut.end;
+            if last_line || !wrap {
+                self.truncated |= from < len || last_line && more;
+                // More width wouldn't show more when the text goes on in another hard line.
+                self.whole &= from >= len;
+                return !last_line;
+            }
+            if from >= len {
+                return true;
+            }
+        }
+    }
+
+    /// Breaks a block that has several lines since `mark` again, so that they are as equally long as possible: at the
+    /// least whole number of px that gives as many lines and has room for the longest word.
+    fn balance(
+        &mut self,
+        db: &mut FontDb,
+        block: usize,
+        max: f32,
+        rules: Rules,
+        mark: &Mark,
+    ) -> (bool, Extent) {
+        let made = self.lines.len();
+        let widest = self.lines[mark.lines..]
+            .iter()
+            .fold(0f32, |w, l| w.max(l.width));
+        let mut narrow = self.widest_segment(db, block, 0.0).ceil() as u32;
+        let mut enough = widest.ceil() as u32;
+        let mut again = |this: &mut Self, max: f32| {
+            this.lines.truncate(mark.lines);
+            this.undo(mark.fragments, mark.extra);
+            this.truncated = false;
+            let mut extent = mark.extent;
+            let goes_on = this.break_block(db, block, max, rules, &mut extent);
+            (goes_on, extent)
+        };
+        while narrow < enough {
+            let middle = narrow + (enough - narrow) / 2;
+            again(self, middle as f32);
+            if self.lines.len() == made && !self.truncated {
+                enough = middle;
+            } else {
+                narrow = middle + 1;
+            }
+        }
+        again(self, max.min(enough as f32))
+    }
+
+    /// Lets the spaces at the end of a hard line count for its width, as far as there is room for them.
+    fn show_spaces(&mut self, block: usize, first: usize, cut: &mut Cut, max: f32) {
+        let fragments = &self.fragments[first..];
+        let full: f32 = fragments.iter().map(|f| f.width).sum();
+        let mut width = full;
+        if full > max + TOLERANCE {
+            width = max.max(cut.width);
+            // With more room, more of them would count.
+            self.whole = false;
+        }
+        if self.shaped(block).base == 1 {
+            // They are on the left.
+            for f in &mut self.fragments[first..] {
+                f.x += width - cut.width;
+            }
+        }
+        cut.width = width;
     }
 
     /// Finds the height and the baseline of a line whose fragments are in place.
     fn finish_line(&self, block: usize, start: u32, cut: &Cut, first: usize, top: f32) -> Line {
         let b = &self.blocks[block];
         let (mut above, mut below) = (self.looks[0].above, self.looks[0].below);
+        let usual = self.looks[0].text.line;
         for f in &self.fragments[first..] {
             let look = &self.looks[f.style as usize];
-            above = above.max(look.above);
-            below = below.max(look.below);
+            // Another font has its baseline elsewhere. That alone doesn't make lines uneven.
+            if look.text.line > usual {
+                above = above.max(look.above);
+                below = below.max(look.below);
+            }
         }
         Line {
             block: block as u32,
@@ -578,7 +695,7 @@ impl Paragraph {
             over = self.advance(block, from..to, 0.0, limit - reserved).1;
         }
         let b = &self.blocks[block];
-        let least = if ellipsis { from } else { b.next_cluster(from) };
+        let least = if ellipsis { from } else { b.next_cut(from) };
         let mut shown = over;
         if over < to {
             // A part of it may fit, if it is a ligature.
@@ -595,6 +712,9 @@ impl Paragraph {
                 // It may fit with half its width.
                 shown = next;
             }
+        }
+        if !ellipsis {
+            shown = self.blocks[block].cut_before(shown);
         }
         loop {
             let end = shown.max(least);
@@ -613,7 +733,11 @@ impl Paragraph {
                 return Cut { end, ink, width };
             }
             self.undo(fragments, extra);
-            shown = self.blocks[block].prev_cluster(shown);
+            let b = &self.blocks[block];
+            shown = b.prev_cluster(shown);
+            if !ellipsis {
+                shown = b.cut_before(shown);
+            }
         }
     }
 
@@ -933,13 +1057,15 @@ impl Paragraph {
                 self.lines[n] = line;
             }
             let line = &mut self.lines[n];
-            // Text that is too wide keeps to the side where reading starts.
             let free = room - line.width;
-            let start = if line.rtl { free } else { 0.0 };
+            let start = if self.style.rtl { free } else { 0.0 };
             line.x = match self.style.align {
-                Align::Center if free > 0.0 => free / 2.0,
-                Align::End if free > 0.0 => free - start,
-                _ => start,
+                // Text that is too wide shows where reading starts.
+                _ if free <= 0.0 && line.rtl => free,
+                _ if free <= 0.0 => 0.0,
+                Align::Center => free / 2.0,
+                Align::End => free - start,
+                Align::Start | Align::Justify => start,
             };
         }
     }

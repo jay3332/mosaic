@@ -1,5 +1,6 @@
-//! Functions that a package gives. They cross to JavaScript as arguments, but the checker refuses them as results. So each kind of them is a
-//! handle, with a function that calls it:
+//! Functions that a package gives. Those without a result, and those that somebody promises to be `pure`, are values like others. Calling
+//! another function value with a result never counts as an effect in Mosaic, and nobody promises that these have none. So each kind of them
+//! is a handle, with a function that calls it:
 //!
 //! ```mosaic-part
 //! type FloatToString = "Function"
@@ -11,12 +12,19 @@ use crate::model::{Effect, Func, Handle, Item, ItemKind, Library, Param, Pass, T
 use crate::names::{self, Names};
 
 /// The function that a result is, also one that can be missing or that can fail.
-pub(super) fn given(result: &Type) -> Option<&Type> {
+fn given(result: &Type) -> Option<&Type> {
     match result {
         Type::Func(..) => Some(result),
         Type::Optional(of) | Type::Result(of) => given(of),
         _ => None,
     }
+}
+
+/// The function that a result is, if it has a result itself and nobody promises that it has no effects.
+pub(crate) fn unsure<'a>(result: &'a Type, effect: &Effect) -> Option<&'a Type> {
+    given(result).filter(|ty| {
+        matches!(ty, Type::Func(_, gives) if **gives != Type::Void) && *effect != Effect::Pure
+    })
 }
 
 /// The same result with something else in place of the function.
@@ -28,10 +36,12 @@ fn with(result: &Type, held: Type) -> Type {
     }
 }
 
-/// Changes all functions whose result is a function.
+/// Changes all functions whose result is such a function.
 pub(super) fn hold(library: &mut Library, names: &mut Names) {
     let gives = |item: &Item| match &item.kind {
-        ItemKind::Func(it) => given(&it.result).map(|ty| (ty.clone(), it.name.clone())),
+        ItemKind::Func(it) => {
+            unsure(&it.result, &it.effect).map(|ty| (ty.clone(), it.name.clone()))
+        }
         _ => None,
     };
     // Each kind, the first function that gives it, and whether there are more.
@@ -56,7 +66,7 @@ pub(super) fn hold(library: &mut Library, names: &mut Names) {
                 let ItemKind::Func(func) = &mut group.items[at - 1].kind else {
                     continue;
                 };
-                if given(&func.result) == Some(&ty) {
+                if unsure(&func.result, &func.effect) == Some(&ty) {
                     func.result = with(&func.result, Type::Named(handle.clone()));
                     // Next to the first one that gives it.
                     if let Some(call) = call.take() {
