@@ -203,10 +203,11 @@ impl Parser<'_> {
         if self.at(T::Colon) && self.same_line() && !self.at_python_body() {
             self.colon_result();
         }
+        let arrow = self.tok.span;
         let ret = if self.eat(T::Arrow) {
             let ty = self.beside(|p| p.ty_after("`->`"));
             if let Some(needs) = needs_span {
-                self.needs_before_result(needs);
+                self.needs_before_result(needs, arrow);
             }
             Some(ty)
         } else {

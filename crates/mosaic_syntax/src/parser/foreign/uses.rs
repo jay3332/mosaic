@@ -43,9 +43,7 @@ impl Parser<'_> {
         let known = self.diagnostics.len();
         let value = self.expr();
         // The same mistake.
-        let others = self.diagnostics.split_off(known);
-        let is_other = |d: &Diagnostic| d.code != "syntax.ternary";
-        self.diagnostics.extend(others.into_iter().filter(is_other));
+        self.drop_since(known, |d| d.code == "syntax.ternary");
         let span = self.span_from(start);
         let mut diagnostic = Diagnostic::error(
             "syntax.expected",
