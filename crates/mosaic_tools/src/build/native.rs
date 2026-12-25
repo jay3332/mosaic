@@ -14,8 +14,9 @@ use mosaic_check::package::Loader;
 use mosaic_ir::FuncBody;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 
-use super::about::{about, assets};
+use super::about::about;
 use super::folder::Folder;
+use super::fonts::native_files;
 use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
@@ -36,7 +37,8 @@ pub fn build(
         return Err(Failure::tool("the program has no `app`"));
     };
     let in_terminal = target == "terminal";
-    let files = assets(workspace, checked);
+    let cache = Loader::default().cache.join("build");
+    let (files, notes) = native_files(workspace, checked, in_terminal, &cache)?;
     let kinds: &[Kind] = match target {
         // Whoever looks for mistakes gives nothing away.
         "macos" if options.develop => &[Kind::MacApp],
@@ -66,7 +68,6 @@ pub fn build(
     }
     let mut folder = Folder::new(place)?;
     let optimize = options.optimize.as_deref().map_or(app.optimize, level);
-    let cache = Loader::default().cache.join("build");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let name = format!("{}{}", about.command, goals[0].program_suffix());
     // Packages take the programs from there.
@@ -126,7 +127,10 @@ pub fn build(
         programs.push(program);
     }
     let program = &programs[0];
-    let mut content = Content::default();
+    let mut content = Content {
+        notes,
+        ..Content::default()
+    };
     if let Some(list) = list {
         // Paths in it don't have to be text.
         let text = fs::read(&list).unwrap_or_default();
@@ -138,6 +142,7 @@ pub fn build(
             content.notes.push(note.to_owned());
         }
         content.notes.extend(card.map(|card| why(card, workspace)));
+        content.parts = parts::with_files(content.parts, &files);
     }
     if let Some(work) = work {
         let programs = programs
@@ -164,7 +169,7 @@ pub fn build(
         for_linux(
             workspace,
             about,
-            assets(workspace, checked),
+            files,
             program,
             options,
             &mut folder,

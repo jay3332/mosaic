@@ -1,5 +1,6 @@
 //! A running program that is replaced when it is saved, without anything of the window around it.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -19,6 +20,7 @@ use mosaic_tools::live::{self, Journal, Origin, Trace, Watched};
 use mosaic_tools::report::count;
 use mosaic_tools::run::system::{Desk, Wish};
 use mosaic_tools::run::watchdog::Watchdog;
+use mosaic_tools::stage::OwnFonts;
 
 use crate::source::{self, Loaded};
 use crate::trouble::Trouble;
@@ -62,6 +64,8 @@ pub struct Preview {
     resize: Option<Input>,
     /// The next frame has nothing in common with the last one.
     is_new: bool,
+    /// The fonts of the package, for each window that is made.
+    fonts: Rc<RefCell<OwnFonts>>,
     /// Why the program has stopped, until somebody has asked, and whether it was told.
     stop: Option<Trouble>,
     is_told: bool,
@@ -87,6 +91,13 @@ pub struct Preview {
 impl Preview {
     /// Starts a program at the time `now`.
     pub fn start(loaded: Loaded, around: Around, now: f64) -> Result<Self, Wrong> {
+        let fonts = Rc::new(RefCell::new(OwnFonts::among(&loaded.assets)));
+        let (usual, own) = (around.fonts.clone(), fonts.clone());
+        let all = Rc::new(move || {
+            let mut fonts = usual();
+            own.borrow().add_to(&mut fonts);
+            fonts
+        });
         let desk = Desk::new(loaded.assets);
         let system = around
             .place
@@ -107,7 +118,7 @@ impl Preview {
         let sources = loaded.sources.clone();
         let options = Options {
             places: Some(Rc::new(move |span| sources.locate(span))),
-            fonts: around.fonts.clone(),
+            fonts: all,
             cancel: around
                 .dog
                 .as_ref()
@@ -123,6 +134,7 @@ impl Preview {
         let mut preview = Self {
             session,
             desk,
+            fonts,
             sources: loaded.sources,
             missing: loaded.missing,
             around,
@@ -183,8 +195,14 @@ impl Preview {
             // The changed program is laid out for this size from the start.
             self.session.resize(*size);
         }
+        let fonts = OwnFonts::among(&loaded.assets);
         self.desk.go_on(loaded.assets);
+        let has_other_fonts = self.fonts.replace(fonts.clone()) != fonts;
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
+        let usual = has_other_fonts.then(|| (self.around.fonts)());
+        if let Some(fonts) = usual.filter(|fonts| fonts.as_cells().is_none()) {
+            self.set_fonts(fonts);
+        }
         if let (Some(loaded), Some(_)) = (again, self.session.stopped()) {
             return self.start_anew(loaded, now);
         }
@@ -588,7 +606,8 @@ impl Preview {
     }
 
     /// The terminal measures letters in another way than before.
-    pub fn set_fonts(&mut self, fonts: FontDb) {
+    pub fn set_fonts(&mut self, mut fonts: FontDb) {
+        self.fonts.borrow().add_to(&mut fonts);
         let scene = self.session.scene();
         *scene.fonts() = fonts;
         scene.fonts_changed();

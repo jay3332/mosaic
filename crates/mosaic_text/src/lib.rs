@@ -31,8 +31,8 @@ pub mod unicode;
 
 pub use font::{
     BitmapPixels, ColorSink, ColorStop, Composite, Decoration, Extend, Family, Fill, Font,
-    FontData, FontDb, FontError, FontId, FontMetrics, Generic, GlyphBitmap, GlyphFormat, Loader,
-    OutlineSink, Transform,
+    FontData, FontDb, FontError, FontFace, FontId, FontMetrics, Generic, GlyphBitmap, GlyphFormat,
+    Loader, OutlineSink, Transform,
 };
 pub use geometry::{Rect, Size};
 pub use paragraph::{Affinity, Cursor, GlyphRun, Glyphs, Line, Paragraph, PlacedGlyph};

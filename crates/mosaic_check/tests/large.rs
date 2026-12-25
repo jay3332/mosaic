@@ -204,7 +204,7 @@ fn components_with_two_ways_to_the_next() {
     let labeled = chain("Button(on click => print(\"a\")) { \"a\" }");
     soon("components that show a button", &labeled);
     let stated = chain("state n = 0; Button(\"$n\", on click => n += 1)");
-    let page = "component Page { property all: List<int>; Column { for x in all { C0() } } }";
+    let page = "component Page { property all: List<int>; Column { for x in all key x { C0() } } }";
     let stated = stated.replace("component Page { Row { C0(width: 100px); C0() } }", page);
     soon("components with a state in a loop", &stated);
 }

@@ -8,6 +8,7 @@
 
 mod about;
 mod folder;
+mod fonts;
 mod library;
 mod native;
 mod parts;
