@@ -482,8 +482,11 @@ impl<'a> Library<'a> {
         }
         let named = self.named(question);
         let mut known = self.known_elsewhere(question);
-        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`.
-        if !known.is_empty() && !named.iter().any(|topic| *topic == topic.whole()) {
+        // `Toggle` is a component elsewhere, and only looks like the function `Set.toggle`. Nothing here is called
+        // `@Environment`, though there is an `Environment`.
+        let is_ours =
+            !question.starts_with('@') && named.iter().any(|topic| *topic == topic.whole());
+        if !known.is_empty() && !is_ours {
             // `justify-content` is the `justify` of several containers.
             if known.len() == 1 || known.iter().all(|topic| self.is_built_in(*topic)) {
                 return Ok(Docs::found(self, question, known, named));

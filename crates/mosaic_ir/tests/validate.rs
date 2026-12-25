@@ -450,18 +450,24 @@ fn things_in_space() {
     wrong("isn't of the kind Flat", &|p, bar, _| {
         p.comps[bar].shows = ViewKind::Flat;
     });
-    wrong("a `SceneView` with children of another kind", &|p, _, chart| {
-        let View::Node(scene) = &mut p.comps[chart].blocks[ROOT].views[0] else {
-            panic!()
-        };
-        scene.children = vec![View::Node(Box::new(column(vec![])))];
-    });
-    wrong("a `Column` with children of another kind", &|p, _, chart| {
-        let View::Node(scene) = &mut p.comps[chart].blocks[ROOT].views[0] else {
-            panic!()
-        };
-        scene.kind = NodeKind::Column;
-    });
+    wrong(
+        "a `SceneView` with children of another kind",
+        &|p, _, chart| {
+            let View::Node(scene) = &mut p.comps[chart].blocks[ROOT].views[0] else {
+                panic!()
+            };
+            scene.children = vec![View::Node(Box::new(column(vec![])))];
+        },
+    );
+    wrong(
+        "a `Column` with children of another kind",
+        &|p, _, chart| {
+            let View::Node(scene) = &mut p.comps[chart].blocks[ROOT].views[0] else {
+                panic!()
+            };
+            scene.kind = NodeKind::Column;
+        },
+    );
     wrong("stand side by side", &|p, _, chart| {
         let flat = View::Node(Box::new(column(vec![])));
         p.comps[chart].blocks[BlockId(1)].views.push(flat);
