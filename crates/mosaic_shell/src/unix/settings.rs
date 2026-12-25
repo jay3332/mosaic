@@ -298,8 +298,9 @@ fn action(name: &str) -> TitleAction {
     }
 }
 
+/// Reading any number with a point would make a program for Wayland alone 17 kB larger.
 fn is_zero(number: &str) -> bool {
-    number.trim().parse() == Ok(0.0)
+    number.contains('0') && number.trim().bytes().all(|b| b"0.".contains(&b))
 }
 
 /// The value of `name` in `[group]`.
@@ -463,5 +464,9 @@ mod tests {
         assert!(!set(INTERFACE, "enable-animations", Value::Bool(true)));
         assert!(set(KDE, "AnimationDurationFactor", Value::Text("0")));
         assert!(!set(KDE, "AnimationDurationFactor", Value::Text("0.5")));
+        assert!(set(KDE, "AnimationDurationFactor", Value::Text(" 0.00")));
+        for other in ["", ".", "1.0", "-1", "nonsense"] {
+            assert!(!set(KDE, "AnimationDurationFactor", Value::Text(other)));
+        }
     }
 }
