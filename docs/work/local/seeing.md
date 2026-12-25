@@ -1,78 +1,106 @@
 # Seeing: `render`, `tree`, `try`, `run`
-Status: working
-Updated: 2026-12-25 03:45 UTC
-Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
+Status: joined
+Updated: 2026-12-25 11:54 UTC
+Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, the crate `crates/mosaic_preview`, commands in `crates/mosaic_cli/src/commands/`, and what stands under *For others*
 
 ## Done
-- **The stage** (`mosaic_tools::stage`): a component or an app that runs without a window. `open` finds what is meant by `file.mos`, `file.mos:Component`, `Component`, an address or nothing. `Surroundings` are what is around it, and define the options for all commands at once. `Stage` runs it, and goes on after an edit with its state. Its module documentation has an example that is compiled.
-- It is the same every time, nothing reaches the network, files or C, code without an end is stopped with its place, and values that nobody gave are made up. The answer says each of these.
-- A program with errors isn't run and shows what `check` shows, the file that is asked for first. Errors in files that aren't needed don't prevent it: they are left out, and named.
-- **`mosaic tree`**, with `--source`, `--json`, several sizes, `--dark both` and the other options of tools.md, help and completion.
-- Of what the library makes, a tree has only what people can read or use. Lists of more than 30 rows from one place in the source have 20 and a line that says how many more there are; `--json` has all.
-- **Only as much of the library is checked as the program uses.** This was taken over from `local/playground` (`77b1fea` to `8146680`, only `mosaic_check` and `mosaic_tools`), and extended by functions that a tool names and by what services do by themselves. It was joined with themes, templates and apps in the checker, and also looks at the backgrounds of the library if the program has a theme of its own.
-- `mosaic_scene` gives a dump as lines with fields, and `mosaic_interp::tools::Session` has `lines`, `token` and `window`.
-
-Not begun by this half: `render`, `try`, `run`.
+- **`mosaic run [what]`** shows a package, a file, an address or a component in a window. It uses the terminal with `--target terminal`, without a display, when the display can't be reached, and for programs that are only for terminals. What is saved shows at once, and state stays. What is wrong lies over the program, with its place, its lines and a button for fixes that are certain, and so does a stop. Code without an end is stopped after 10 seconds, or with Ctrl+C after one.
+- **`mosaic tree [what]`** writes what is on the screen as text, with what people will have trouble with. Of what the library makes, it has only what can be read or used, and long lists are shortened.
+- **`mosaic render [what]`** makes one picture, or a sheet with a label for each of several sizes, themes, languages, sizes of text, properties and states, in light and dark. Terminals with pictures (Kitty, iTerm2, Sixel) show it at once.
+- **`mosaic try [what] '<actions>'`** uses a program and says after each action what changed: states by the part that differs, events, what went out, the screen by view, the focus, new problems. If an action can't be done, it says why, and what there is instead.
+- **The stage** (`mosaic_tools::stage`) is under the last three, and for others to build on: a component or an app that runs without a window, the same every time. Nothing reaches the network, files or C, values that nobody gave are made up, and the answer says so. Its module documentation has an example.
+- Only as much of the library is checked as a program uses, which makes all of them fast.
+- `tools.md` has `--touch`, `--reduced-motion`, `--time` and `--source`, as the board said. The README, the guide and the skill `mosaic` say what the commands do now.
 
 ### What it costs
-Release build with symbols, 25 Dec, 03:27. Others compiled at the same time (load 19 on 4 cores), so the time of the processor and the instructions (`valgrind --tool=callgrind`) say more than the clock. Best of 60 runs, from the start of the process:
+Release builds of 25 Dec, 03:27 to 07:03, not measured again since. Others compiled at the same time (load 19 to 34 on 4 cores), so the time of the processor says more than the clock. The best of many runs, from the start of the process:
 
 | Command | Clock | Processor | Instructions |
 |---|---|---|---|
-| `tree examples/counter.mos` | 28.5 ms | 28.0 ms | 121 million |
-| `tree examples/invite_row.mos` | 38.3 ms | 30.2 ms | |
-| `tree examples/mail:LetterRow` | 82.0 ms | 45.4 ms | |
-| `tree examples/mail` | 77.9 ms | 50.2 ms | 198 million |
-| `tree examples/apps/sheet` | 89.7 ms | 76.9 ms | |
-| `check examples/mail`, to compare | 35.0 ms | 34.1 ms | |
-| `--version` | 1.6 ms | 1.3 ms | |
+| `tree examples/counter.mos` | 28.5 ms | 28 ms | 121 million |
+| `tree examples/mail` | 78 ms | 50 ms | 198 million |
+| `tree examples/apps/sheet` | 90 ms | 77 ms | |
+| `render examples/invite_row.mos` | 118 ms | 43 ms | 189 million |
+| `render examples/mail` | 153 ms | 82 ms | 402 million |
+| `render examples/mail`, three sizes, light and dark | 334 ms | 167 ms | 1067 million |
+| `run examples/counter.mos`, first picture in Xvfb | 131 ms | 30 ms | |
+| `run examples/apps/board`, the same | 359 ms | 120 ms | |
 
-Each further size takes 2 ms of the processor for `counter.mos` and 7 ms for `mail`, because nothing is checked again.
+- The goals are 50 ms for `tree` and 100 ms for `render` of a small component. `tree` reaches its goal. `render` reaches it in time of the processor, and nobody has seen it on the clock, because the machine was never quiet.
+- For `counter.mos`, half of the instructions are for parsing the library, and for `mail` a third. Most of its text are the drawings of icons, so not to parse these would be the next step.
 
-Where the instructions go, in percent:
+## To go on
+Everything is pushed, and nothing is half done.
 
-| Part | `counter.mos` | `mail` |
-|---|---|---|
-| Parsing the library | 53 | 32 |
-| Checking | 30 | 36 |
-| Preparing, with `mono` and `opt` | 6 | 9 |
-| Starting, first turn, layout | 6 | 11 |
-| Looking for problems, with a picture for contrast | 2 | 8 |
-| The tree itself | 0.1 | 0.3 |
+| Command | Where |
+|---|---|
+| all | `crates/mosaic_tools/src/stage/`: `subject.rs` finds what is meant, `surroundings.rs` has the options, `script.rs` checks and prepares, `tree.rs` and `notes.rs` say what is seen. `crates/mosaic_cli/src/commands/seeing.rs` is `tree` |
+| `render` | `stage/render/`, `commands/render.rs`, `mosaic_tui/src/inline.rs` for pictures in terminals |
+| `try` | `stage/trying/`, `commands/trying.rs`, `mosaic_interp/src/value/differs.rs` |
+| `run` | `crates/mosaic_preview`, whose `README.md` has a table of its files, and `mosaic_tools::run` for files, network, storage and the watchdog |
 
-- The goal of 50 ms is reached for a small component without a cache between runs, so there is none: nothing can be out of date, and several at once can't disturb each other. `LetterRow` reaches it in time of the processor, but was not seen to on the clock of this busy machine.
-- `mail` has a theme of its own. The backgrounds of the library are looked at in it. Before this and the last merge, `mail` took 157 million instructions; how much each of the two adds wasn't measured.
-- Parsing the library on two threads was left, by an estimate and not by a measurement: it would save about 6 ms, and names would get other numbers in each run, although `Symbol` is ordered by number.
-- The next step would be not to parse the drawings of all icons: `std/icons/lucide.mos` was 630 of 821 kB when this was counted.
+What comes next, in the order of what helps most:
+1. **`mosaic run --target web`** is in `local/build-4`, and has to be joined with `run` here: see question 1. The guide says until then that it comes next.
+2. **The tools `render`, `tree` and `try` of `mosaic mcp`** can use `Subject::find`, `Surroundings::read`, `Shots::sheet`, `Steps::read` and `Attempt`.
+3. Previews and values from the samples of tests, as soon as the language has them. Until then `--props` takes their place.
+4. In `run`: more than the first window of an app, C functions, painting with a graphics card, `--json` in terminals. The command says so where it matters.
+
+Tried, and didn't work: `kill -INT` for a command that a script has started in the background does nothing, because shells have such commands ignore the signal, and the command respects that.
 
 ## How it was tested
-- `mosaic_tools`: 126 tests and 7 examples in the documentation pass, among them those of the stage. Each exported component of `std` without type parameters is shown without a stop.
-- `mosaic_cli`: 51 tests pass. 7 of them run `tree` in temporary folders, one on all 35 examples: each has a tree, or as many errors as `check` reports. 9 of the ports have errors on the shared branch.
-- By hand: every example, 16 components of `std/ui`, loops without an end, a list of 20,000 rows, a view that is a million px high.
-- `mosaic_check`: `golden`, `examples` and `lowered` fail. The shared branch at `2a2d88f` fails in `golden` with the same output and in `lowered` at the same place, which was tried there. `examples` was not run there; what it reports are errors in the ports.
-- `mosaic_scene`: 457 tests pass. `mosaic_interp`: all pass but `a_shader_is_painted_without_a_graphics_card` in `sessions`, which stops with "no type Layer". It does the same on the shared branch at `2a2d88f`.
-- Clippy and the format of `mosaic_tools`, `mosaic_cli`, `mosaic_scene`, `mosaic_interp` and `mosaic_check`.
-- `cargo check -p mosaic_tools --target wasm32-unknown-unknown` passes. Nothing was run in WebAssembly, and the size of the playground with the stage in it wasn't measured.
+On Linux in a container with 4 cores, which others used at the same time. **Not tested: macOS and Windows.** For these, `mosaic_tui` was only compiled (`cargo check --target`).
 
-Not tested: macOS and Windows. Not made: values from a test's `sample`; they come from types and names.
+**With the shared branch at `6cefacd0`**, `cargo test --no-fail-fast` of the four crates in one go, 11:31 to 11:54 UTC. `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` are clean.
+
+| | Passed | Failed | Left out |
+|---|---|---|---|
+| `mosaic_tools` | 194, and 10 examples in the documentation | **1** | |
+| `mosaic_cli`, the command itself | 4 | 1, corrected | |
+| `mosaic_cli`, `program` | 95 | 2, corrected | `build::makes_programs`, which needs minutes |
+| `mosaic_cli`, `terminal`, in a pseudo terminal | 32 | 0 | `stage::stage`, which needs a script |
+| `mosaic_preview` | 15 | 0 | |
+| `mosaic_tui` | 32, 114 and 2 | 0 | |
+
+- **Still red**: `docs::tests::an_example_is_of_the_thing_itself`. Asked for `Font.size`, `mosaic docs` shows `ink.font.size * 0.36` out of `examples/ports/piano_roll`, and the test wants a `Font(…)`. Its code, the library and the examples are those of the shared branch.
+- The three that are corrected were red there, too: `mosaic build` and `mosaic test` exist, and a list of the command still said that they don't; a missing unit is only a likely fix since this morning, so the test asks with `--all`. They ran again alone: 3 passed.
+
+`mosaic_check`, `mosaic_interp` and `mosaic_scene` were not run.
+
+**By hand, as three people** (25 Dec, 10:00 to 11:00, development build):
+- *Somebody who begins*: README and chapter 1 of the guide in Xvfb and in tmux: `mosaic new`, `run`, clicks, other words, several mistakes, a stop, a loop, an empty and a missing file, and corrections. All four templates with `check`, `test`, `tree`, `render`, `try` and `run`. The pictures were looked at.
+- *An agent*: a card and a page written from the skill, then `check`, `tree` in two sizes, `render` as a sheet, `try` with three actions.
+- *Somebody with nonsense*: no files, no package, binary files, no rights, a full disk (a small `tmpfs`), pipes that close, a closed standard output, sizes from 0 to 100,000, loops without an end, recursion, a list that grows without an end, 100,000 views, `/dev/zero`, wrong actions, Ctrl+C at ten moments from the start on, `--json` with mistakes. Each had an answer in plain words and the number that `tools.md` gives.
+
+What this found, and what is corrected, with a test for each:
+- With `mosaic run` open, a program without `app` in place of the template, as in chapter 1, gave "hello has no `app`". What nobody has named is looked for again after each change.
+- A file whose only component has a mistake was told to have "no component to show". Now the mistake is shown.
+- Ctrl+C in a terminal did nothing for ten seconds while a program was in a loop.
+- `mosaic try --from /dev/zero` read until the memory was full.
+- `mosaic check --watch` could call a program right while an editor was writing it.
+- The place of a long mistake stood twice in the window.
+- After the last merge, `mosaic run` showed no mistakes and no stops over a program any more: its own sheet, `problems.mos`, exported a component with a type that isn't exported, and was left out in silence. The test `what_shows_mistakes_has_none` says so now at once.
+
+Earlier today: sway at a scale of 1.5, Sixel in xterm, dark and light. Kitty and iTerm2 only by the bytes that they get, in tests.
 
 ## Questions
-1. **Should `--touch`, `--reduced-motion`, `--time` and `--source` be in tools.md?** They are there meanwhile, and named in the help.
-2. **Is a stop of the program a problem of the program (1)?** It is meanwhile. What the scene finds, such as poor contrast, doesn't change the number that `tree` ends with.
+1. **`mosaic run --target web`** comes with `local/build-4`, in `mosaic_tools/src/run/page` and `commands/run.rs`. `seeing` has rewritten the same `run.rs` and moved the terminal into `mosaic_preview`. Shall `build-4` fit its page to that when it takes the shared branch in? Meanwhile the command here says what it can't do yet.
+2. **May these go into `tools.md`?** They are built and in the help. For `try`: the actions `focus` and `back`, `--from`, `--go-on`, `--tree`, `--render end` or `each`, `--out`. For `render`: `--after` (for `tree` too), several `--theme`, `--locale`, `--text-scale` and `--props`, `--out` with a folder or `-`, the folder `.mosaic`, pictures in terminals, at most 1568 pixels, columns, and leaving out what is empty. For all: `--size 390` without a height. Meanwhile they stay as they are.
 
 ## For others
-- **`mosaic_check`**: `stale_lambdas` stops the checker with an index out of bounds (`kept.rs:94`): functions are made after `effects` has filled `does`. The test `lowered` shows it.
-- **Lazy columns** (`mosaic_scene` or the interpreter): with something before the `for`, everything is made and the count is 0. With only the `for`, 8 of 500 are made. `examples/apps/sheet` and `seven_guis` have this, and pay for all their cells:
-  ```
-  export component A {
-    Scroll(height: 100px) {
-      Column(lazy: true) {
-        Text("head")
-        for i in 0..<500 key i { Text("$i", height: 20px) }
-      }
-    }
-  }
-  ```
-- **`mosaic_ir`**: `split_dark` in `opt` needs an `app`. Without one, values of the light theme are written into the program, and `dark` changes no colors. The stage gives each program an app for this.
-- **`playground`**: the joined `used.rs` is here. The merge is the same work there: `checker.rs`, `comps/members.rs`, `look.rs`, `templates.rs`, `themes/shades.rs`.
-- **tools.md**, to propose: `--touch`, `--reduced-motion`, `--time`, `--source`; `--size 390` without a height; whole px in trees; the lines "made up", "waits for" and "left out"; long lists shortened as text.
+Changed outside of the paths, each in a commit of its own:
+- **`mosaic_tui`**: `Waker::is_interrupted` tells another thread that Ctrl+C was pressed while the program is busy. On Windows it is always false, so a loop there is stopped only after ten seconds. `Screen` takes several scenes, and `inline.rs` writes pictures.
+- **`mosaic_paint`**: `png::encode` is new inside. It takes between a fourth and a seventh of the time, with files of the same size within 1 %.
+- **`mosaic_tools/src/bind.rs`**: one line, for `clippy`.
+- **`mosaic_tools`**: `run/{terminal,sheet,source}.rs` are gone. What they did is in `crates/mosaic_preview/src/{terminal,shown,source}.rs`, for windows and terminals in one way.
+- **`README.md`, `docs/guide/README.md`, `skills/mosaic/SKILL.md`**: a few sentences about what works. Chapter 1 of the guide still promises `mosaic run --target web`.
+- **`architecture.md`** could have the line: `mosaic_preview` | `mosaic run`: a program in a window or a terminal, which goes on while it is edited | tools, shell, tui |
+
+Found elsewhere:
+- **`mosaic_check`**: `stale_lambdas` stops the checker with an index out of bounds (`kept.rs`): functions are made after `effects` has filled `does`. The test `lowered` showed it. It was not looked at again after the last merges.
+- **Lazy columns** (`mosaic_scene` or the interpreter): with something before the `for`, everything is made: `Column(lazy: true) { Text("head") for i in 0..<500 key i { … } }` in a `Scroll`. `examples/apps/sheet` pays for all its cells.
+- **`mosaic_ir`**: `split_dark` in `opt` needs an `app`. Without one, `dark` changes no colors. The stage gives each program an app for this.
+- **`mosaic_interp`**: `Session::resize` gives all windows of an app one size.
+- **`mosaic_scene`**, `edit/change.rs`: line breaks in text that is pasted into a field of one line go away, so "milk⏎bread" becomes "milkbread". Chromium puts a space there.
+- **`mosaic_package`**: a file without rights gives "this file can't be read: Permission denied (os error 13)". `mosaic_tools::files::describe` has words for that.
+- **`mosaic new`** on a full disk leaves a folder that is half made.
+- **Three examples have no `app`** and need values: `checkout`, `invite_row`, `kernels`. `run` shows the first two with values that are made up; `checkout` also needs `--with payments=Bank`, which the message says.

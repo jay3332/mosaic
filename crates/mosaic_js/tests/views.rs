@@ -479,6 +479,22 @@ fn first_screens() {
     assert_eq!(found, wanted, "{folder}");
 }
 
+/// The runtime finds out what pressed, and tells of a full storage, only in programs that ask.
+#[test]
+fn a_page_has_only_what_it_asks_for() {
+    for (path, asks) in [
+        ("examples/todo.mos", false),
+        ("crates/mosaic_js/tests/programs/asks.mos", true),
+    ] {
+        let app = build(path, &Entry::App, true);
+        let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
+        assert!(script.contains("localStorage"), "{path}");
+        for part in ["e._kind = ", "setContext(keeping"] {
+            assert_eq!(script.contains(part), asks, "{path}: {part}");
+        }
+    }
+}
+
 /// The files in a folder, given from the folder of the project.
 fn files_in(folder: &str) -> Vec<String> {
     let files = std::fs::read_dir(repository().join(folder)).expect("a folder");
@@ -486,6 +502,21 @@ fn files_in(folder: &str) -> Vec<String> {
     files
         .map(|file| format!("{folder}/{}", name(file).to_string_lossy()))
         .collect()
+}
+
+/// The same function gives views in several places.
+#[test]
+fn views_from_a_function_start() {
+    if !common::has_browser() {
+        return;
+    }
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser");
+    let path = "crates/mosaic_js/tests/programs/again.mos";
+    for is_dev in [true, false] {
+        let app = build(path, &Entry::App, is_dev);
+        let page = app.folder.to_str().expect("a path that is text");
+        common::node(&folder, "run.mjs", &["open", page]);
+    }
 }
 
 /// Every example starts without a message in the console, in the builds that people get.

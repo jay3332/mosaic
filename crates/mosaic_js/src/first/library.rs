@@ -313,9 +313,11 @@ impl<'a> Browser<'a> {
                 let i = number(0, 0.0)?;
                 let i = if i < 0.0 { i + count as f64 } else { i };
                 let is_there = i >= 0.0 && i < count as f64;
-                is_there
-                    .then(|| list.borrow()[i as usize].clone())
-                    .unwrap_or(V::Undefined)
+                if is_there {
+                    list.borrow()[i as usize].clone()
+                } else {
+                    V::Undefined
+                }
             }
             "forEach" => {
                 each(&mut |_, _, _| None)?;
@@ -745,9 +747,11 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
     let y = args.get(1).copied().unwrap_or(f64::NAN);
     let all = |start: f64, f: fn(f64, f64) -> f64| {
         let any_nan = args.iter().any(|x| x.is_nan());
-        (!any_nan)
-            .then(|| args.iter().copied().fold(start, f))
-            .unwrap_or(f64::NAN)
+        if any_nan {
+            f64::NAN
+        } else {
+            args.iter().copied().fold(start, f)
+        }
     };
     Some(match name {
         "abs" => x.abs(),

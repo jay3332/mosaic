@@ -97,7 +97,7 @@ export const keepNow = () => {
   if (keeping._problem === before) return;
   if (keeping._problem) console.warn('storage.refused: the browser keeps nothing for this page, so values last as long as the page');
   // This can be in the middle of a turn that reads something.
-  queueMicrotask(() => turn(() => setContext(keeping, keeping._problem)));
+  queueMicrotask(() => turn(() => setContext(keeping, keeping._problem)));   //?PROBLEM
 };
 
 /** Waits until another page of the site has changed a value. */

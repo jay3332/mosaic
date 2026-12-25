@@ -220,6 +220,7 @@ fn action(action: &Action) -> Json {
         Action::Scroll(target, by) => list(["scroll".into(), self::target(target), point(*by)]),
         Action::Wait(ms) => list(["wait".into(), num(*ms)]),
         Action::Resize(size) => list(["resize".into(), self::size(*size)]),
+        Action::Back => list(["back".into()]),
         Action::Set(name, value) => list(["set".into(), name.as_str().into(), given(value)]),
     }
 }
@@ -243,6 +244,7 @@ fn read_action(json: &Json) -> Option<Action> {
         ("scroll", [target, by]) => Action::Scroll(read_target(target)?, read_point(by)?),
         ("wait", [ms]) => Action::Wait(read_num(ms)?),
         ("resize", [size]) => Action::Resize(read_size(size)?),
+        ("back", []) => Action::Back,
         ("set", [name, value]) => Action::Set(string(name)?, read_given(value)?),
         _ => return None,
     })

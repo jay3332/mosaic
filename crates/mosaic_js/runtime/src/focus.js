@@ -68,7 +68,7 @@ export const autofocus = el => { now._auto ||= () => { if (el.isConnected) giveF
 export const onKeyDown = e => {
   // An input method is still at work.
   if (e.isComposing || e.keyCode === 229) return;
-  noteKey(e);
+  noteKey(e);                                                                                                       //?KIND
   let at = document.activeElement;
   if (!at || at === document.body) {
     // Without a focus it is for the layer in front, or the root of the program.

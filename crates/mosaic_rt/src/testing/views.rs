@@ -276,7 +276,13 @@ pub(crate) extern "C" fn mos_test_resize(view: u32, width: f64, height: f64, at:
 #[unsafe(no_mangle)]
 pub(crate) unsafe extern "C" fn mos_test_find(view: u32, case: u32, label: TextRef, at: At) -> u32 {
     // SAFETY: the caller promises it.
-    find(window_of(view), None, role(case), unsafe { borrow(label) }, at)
+    find(
+        window_of(view),
+        None,
+        role(case),
+        unsafe { borrow(label) },
+        at,
+    )
 }
 
 /// The one view with a role and a label, in the whole window or inside of one view.
