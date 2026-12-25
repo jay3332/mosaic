@@ -420,7 +420,7 @@ bool mos_read_f64(const char *text, uint32_t bytes, double *out) {
   uint64_t m = 0;
   int used = 0;
   int64_t exponent = 0;
-  bool more = false;
+  bool more = false, any = false;
   for (int part = 0; part < 2; part++) {
     const char *start = text;
     for (; text < end && *text >= '0' && *text <= '9'; text++) {
@@ -433,10 +433,11 @@ bool mos_read_f64(const char *text, uint32_t bytes, double *out) {
         exponent += 1 - part;
       }
     }
-    if (text == start) return false;
+    any |= text != start;
     if (part == 1 || text == end || *text != '.') break;
     text++;
   }
+  if (!any) return false;
   const char *last = text;
   int64_t power = 0;
   if (text < end && (*text == 'e' || *text == 'E')) {

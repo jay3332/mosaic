@@ -150,7 +150,7 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`wrapping_add` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
   [`saturating_add` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
-  [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits, an optional `.` with digits after it, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
+  [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits with an optional `.` before, between or after them, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
 )
 
 `x.fixed(d)` takes the exact value of $x$, rounds it to $d$ decimals with halves away from zero, and writes it with `.` and without an exponent. The result has no `-` if all its digits are 0. NaN and the infinities give the same text as in an interpolation (#sec("expressions-interpolation")).

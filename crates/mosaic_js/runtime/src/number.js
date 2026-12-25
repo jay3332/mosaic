@@ -89,4 +89,4 @@ export const parseInteger = (text, least, greatest) => {
   return text >= least && text <= greatest ? text : undefined;
 };
 export const parseInt32 = text => /^[+-]?\d+$/.test(text) ? intFrom(+text) : undefined;
-export const parseFloat64 = text => /^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(text) ? +text : undefined;
+export const parseFloat64 = text => /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text) ? +text : undefined;

@@ -183,8 +183,8 @@ pub fn parse_int(text: &str, least: i64, greatest: i64) -> Option<i64> {
     (least..=greatest).contains(&value).then_some(value)
 }
 
-/// `float.parse`: an optional sign, digits, optionally a point with more digits, and optionally an exponent: `-12.5e-3`. There must be
-/// digits on both sides of a point. Gives the nearest `float`, which is an infinity for something like `1e999`. `None` (`none`) for other text.
+/// `float.parse`: an optional sign, digits, optionally a point with more digits, and optionally an exponent: `-12.5e-3`. On one side of
+/// the point, digits may be missing, as people type `5.` on the way to `5.5`. Gives the nearest `float`, which is an infinity for something like `1e999`. `None` (`none`) for other text.
 pub fn parse_float(text: &str) -> Option<f64> {
     fn digits(text: &str) -> Option<&str> {
         let end = text
@@ -194,9 +194,13 @@ pub fn parse_float(text: &str) -> Option<f64> {
         (end > 0).then(|| &text[end..])
     }
     let unsigned = |text: &'_ str| text.strip_prefix(['+', '-']).unwrap_or(text).len();
-    let mut rest = digits(&text[text.len() - unsigned(text)..])?;
-    if let Some(fraction) = rest.strip_prefix('.') {
-        rest = digits(fraction)?;
+    let number = &text[text.len() - unsigned(text)..];
+    let whole = digits(number);
+    let mut rest = whole.unwrap_or(number);
+    match rest.strip_prefix('.') {
+        Some(fraction) if whole.is_some() => rest = digits(fraction).unwrap_or(fraction),
+        Some(fraction) => rest = digits(fraction)?,
+        None => _ = whole?,
     }
     if let Some(exponent) = rest.strip_prefix(['e', 'E']) {
         rest = digits(&exponent[exponent.len() - unsigned(exponent)..])?;
@@ -373,8 +377,11 @@ mod tests {
         assert_eq!(parse_float("7"), Some(7.0));
         assert_eq!(parse_float("1E+2"), Some(100.0));
         assert_eq!(parse_float("1e999"), Some(f64::INFINITY));
+        assert_eq!(parse_float("5."), Some(5.0));
+        assert_eq!(parse_float("-.5"), Some(-0.5));
+        assert_eq!(parse_float("5.e2"), Some(500.0));
         for bad in [
-            "", ".5", "1.", "+", "e5", "1e", "1e+", "inf", "NaN", "infinity", "1.5.2", " 1",
+            "", ".", "-.", ".e5", "+", "e5", "1e", "1e+", "inf", "NaN", "infinity", "1.5.2", " 1",
         ] {
             assert_eq!(parse_float(bad), None, "{bad:?}");
         }

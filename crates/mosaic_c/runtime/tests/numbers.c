@@ -167,7 +167,8 @@ int main(void) {
   reads("2.4703282292062327e-324", 0), reads("2.4703282292062328e-324", 5e-324), reads("1.7976931348623159e308", INFINITY);
   reads("0.000000000000000000000000000000000000000000000000000000000000000000000000000001e78", 1), reads("1.7976931348623158e308", 1.7976931348623157e308);
   reads("2.2250738585072011e-308", 2.225073858507201e-308), reads("0e99999999999", 0), reads("1e-99999999999", 0), reads("1e99999999999", INFINITY);
-  refuses(""), refuses("-"), refuses("."), refuses(".5"), refuses("5."), refuses("1e"), refuses("1e+"), refuses(" 1"), refuses("1 "), refuses("0x1"), refuses("nan"), refuses("1.e3"), refuses("--1");
+  reads("5.", 5), reads(".5", 0.5), reads("-.5", -0.5), reads("5.e2", 500), reads("+.0", 0), reads("0.", 0);
+  refuses(""), refuses("-"), refuses("."), refuses("-."), refuses(".e1"), refuses("1e"), refuses("1e+"), refuses(" 1"), refuses("1 "), refuses("0x1"), refuses("nan"), refuses("--1");
 
   fixed(0.5, 0, "1"), fixed(1.5, 0, "2"), fixed(2.5, 0, "3"), fixed(-2.5, 0, "-3"), fixed(-0.4, 0, "0"), fixed(1.005, 2, "1.00"), fixed(0.125, 2, "0.13");
   fixed(1234.5678, 2, "1234.57"), fixed(0, 3, "0.000"), fixed(-0.0001, 2, "0.00"), fixed(9.995, 2, "9.99"), fixed(0.05, 1, "0.1"), fixed(9.96, 1, "10.0");
