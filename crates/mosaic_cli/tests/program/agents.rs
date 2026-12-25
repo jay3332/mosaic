@@ -190,10 +190,10 @@ fn finds_the_project_of_an_agent() {
         ("other.mos", WRONG),
     ]);
     let whole = |path: &str| folder.path().join(path).display().to_string();
-    let check = |path: &str| {
+    let check = |id: usize, path: &str| {
         let arguments = obj! { "path" => path };
         obj! {
-            "jsonrpc" => "2.0", "id" => 1, "method" => "tools/call",
+            "jsonrpc" => "2.0", "id" => id, "method" => "tools/call",
             "params" => obj! { "name" => "check", "arguments" => arguments },
         }
     };
@@ -215,8 +215,8 @@ fn finds_the_project_of_an_agent() {
         let begin =
             obj! { "jsonrpc" => "2.0", "id" => 0, "method" => "initialize", "params" => obj! {} };
         writeln!(input, "{begin}").expect("the server reads");
-        for path in paths {
-            writeln!(input, "{}", check(path)).expect("the server reads");
+        for (i, path) in paths.iter().enumerate() {
+            writeln!(input, "{}", check(i + 1, path)).expect("the server reads");
         }
         drop(input);
         let output = server.wait_with_output().expect("the server ends");

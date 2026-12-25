@@ -168,7 +168,7 @@ mod tests {
             fs::create_dir_all(folder.join("src")).unwrap();
             fs::write(
                 folder.join("mosaic.toml"),
-                "[package]\nname = \"small\"\nversion = \"0.1.0\"\n",
+                "name = \"small\"\nversion = \"0.1.0\"\n",
             )
             .unwrap();
             fs::write(folder.join("src/wrong.mos"), WRONG).unwrap();
