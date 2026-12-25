@@ -756,6 +756,7 @@ dependencies = [
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_syntax",
+ "mosaic_text",
  "terminal_size",
  "unicode-width",
 ]

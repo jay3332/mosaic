@@ -7,6 +7,7 @@ mod depend;
 mod edit;
 mod find;
 mod lsp;
+mod render;
 mod seeing;
 mod shells;
 mod usage;

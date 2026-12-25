@@ -7,6 +7,7 @@ mod check;
 mod dependencies;
 mod lsp;
 mod package;
+mod render;
 mod seeing;
 
 use crate::arguments::{Argument, Command, Opt, Value};
@@ -25,6 +26,13 @@ const TREE: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
     letter: None,
     about: "Also says where each view is in the source",
     value: None,
+}]);
+
+const RENDER: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
+    name: "out",
+    letter: Some('o'),
+    about: "A PNG file, or a folder for one file for each picture, or `-` for standard output",
+    value: Some(Value::Path),
 }]);
 
 /// All commands, in the order in which somebody meets them.
@@ -131,6 +139,17 @@ pub const COMMANDS: &[Command] = &[
         options: &TREE,
         example: "mosaic tree src/cards.mos:InviteRow --size 390,1280x800 --dark",
         run: seeing::tree,
+    },
+    Command {
+        name: "render",
+        about: "Makes a picture of a component or the app",
+        details: "Several sizes, or light and dark, come into one picture with labels. It is at most 1568 pixels wide and high, which \
+                  is what coding agents see well, unless `--scale` says how large it is. Without `--out`, it goes into the folder \
+                  `.mosaic` of the package, which Git leaves alone. Everything else is as in `mosaic tree`.",
+        arguments: &[seeing::WHAT],
+        options: &RENDER,
+        example: "mosaic render src/cards.mos:InviteRow --size 390,1280x800 --dark both",
+        run: render::render,
     },
     Command {
         name: "add",

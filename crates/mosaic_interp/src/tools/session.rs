@@ -330,6 +330,15 @@ impl Session {
         self.resize_now(size);
     }
 
+    /// Changes how many device pixels there are for each px. A [recording](Self::recording) keeps the number of the start.
+    pub fn rescale(&mut self, scale: f32) {
+        if self.setup.scale != scale {
+            self.setup.scale = scale;
+            self.fit();
+            let _ = self.runtime.settle_now();
+        }
+    }
+
     pub(super) fn resize_now(&mut self, size: Size) {
         self.setup.size = size;
         self.fit();
