@@ -402,11 +402,20 @@ dey: 2026-12-25
 ---
 ![A pot](../rice.jpg)
 // file: posts/2027/c.txt
+>> warning asset.missing 5:54 `"posts/$year"`: `posts/2027` has no file that ends with `.md`
+>>   note: so this list is empty
+>> asset.missing 5:54 `"posts/$year"`: the package has no folder `posts/2028`
+>>   note: there is `posts/2025`
 >> asset.constant 8:53 `year`: this path is only known when the program runs: `year` is a property
 >>   note: files are read when the program is built; give the component the list of texts itself, with `markdown.files(…)` where it is used
 >> asset.type 10:64 `files("posts/$year")`: what a file is read as has to be known here, and `T` depends on who calls this
 >> asset.content a.md:2:6 `today`: `day` has to be a day such as 2026-12-25
 >>   5:33 `markdown.files<Post>("posts/$year")`: read as a `Post` here
+>> warning asset.content b.md:3:1 `dey`: `Post` has no field `dey`, so nobody reads this
+>>   5:33 `markdown.files<Post>("posts/$year")`: read as a `Post` here
+>> warning asset.missing b.md:5:10 `../rice.jpg`: the package has no file `posts/rice.jpg`
+>>   5:33 `markdown.files<Post>("posts/$year")`: this text is read here
+>>   note: the path is seen from this file; one that begins with `/` is an address of the web, and stays as it is
 
 ## values whose path is computed
 // file: main.mos
@@ -443,7 +452,14 @@ component App {
 { "name": 12 }
 // file: beans.json
 { "nam": "Beans" }
+>> asset.missing 3:52 `"$name.json"`: the package has no file `peas.json`
+>>   note: there is `beans.json`
+>> asset.missing 3:52 `"$name.json"`: the package has no file `corn.txt.json`
+>>   note: the path starts at the folder of `mosaic.toml`
 >> asset.constant 6:28 `name`: this path is only known when the program runs: `name` is state
 >>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.value(name)))`
+>> asset.content beans.json:1:3 `"nam"`: `Dish` has no field `nam`, and `name` is missing
+>>   3:34 `asset.value<Dish>("$name.json")`: read as a `Dish` here
+>>   fix (likely): write `name`: beans.json:1:3 `"nam"` -> `"name"`
 >> asset.content rice.json:1:11 `12`: `name` has to be a text, and this is a number
 >>   3:34 `asset.value<Dish>("$name.json")`: read as a `Dish` here
