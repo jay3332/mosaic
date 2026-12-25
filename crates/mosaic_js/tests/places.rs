@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::path::PathBuf;
+
 use mosaic_check::Project;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
@@ -26,12 +28,28 @@ app Places {
 }
 "#;
 
-#[test]
-fn a_page_and_its_history() {
-    if !common::has_browser() {
-        return;
-    }
-    let project = Project::single("places.mos", APP.to_owned());
+/// Nothing in it asks for the router: only links and routes use it.
+const ROUTES: &str = r#"
+component Home { Text("next", role: .link, href: "/books/4") }
+
+component Book {
+  property id: string
+  Column {
+    Text("book $id")
+    Text("home", role: .link, href: "/")
+  }
+}
+
+app Routes {
+  title = "Routes"
+  route "/" => Home()
+  route "/books/:id" => Book(id: route.id)
+}
+"#;
+
+/// Makes the page of an app, and gives the folder in which it is.
+fn page(source: &str, name: &str, base_path: &str, is_dev: bool) -> PathBuf {
+    let project = Project::single("places.mos", source.to_owned());
     let mut checked = mosaic_check::check(&project);
     let shown: String = (checked.diagnostics.iter())
         .filter(|found| found.is_error())
@@ -40,31 +58,54 @@ fn a_page_and_its_history() {
     assert!(checked.is_ok(), "{shown}");
     mosaic_check::start(&project, &mut checked).expect("an app");
     let program = mono_with(checked.program, &MonoOptions::app()).expect("a program that ends");
+    let passes = OptOptions {
+        level: if is_dev {
+            OptLevel::Dev
+        } else {
+            OptLevel::Release
+        },
+        ..Default::default()
+    };
+    let usual = if is_dev {
+        Options::dev
+    } else {
+        Options::release
+    };
+    let options = Options {
+        base_path: base_path.to_owned(),
+        ..usual(Entry::App)
+    };
+    let output = generate(&opt(program, &passes), None, &options)
+        .unwrap_or_else(|missing| panic!("{missing:?}"));
+    let folder = common::folder(&format!("{name}_{is_dev}"));
+    for file in &output.files {
+        std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
+    }
+    folder
+}
+
+#[test]
+fn a_page_and_its_history() {
+    if !common::has_browser() {
+        return;
+    }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/places.js");
     for (base_path, is_dev) in [("/", true), ("/shop/", false)] {
-        let passes = OptOptions {
-            level: if is_dev {
-                OptLevel::Dev
-            } else {
-                OptLevel::Release
-            },
-            ..Default::default()
-        };
-        let usual = if is_dev {
-            Options::dev
-        } else {
-            Options::release
-        };
-        let options = Options {
-            base_path: base_path.to_owned(),
-            ..usual(Entry::App)
-        };
-        let output = generate(&opt(program.clone(), &passes), None, &options)
-            .unwrap_or_else(|missing| panic!("{missing:?}"));
-        let folder = common::folder(&format!("places_{is_dev}"));
-        for file in &output.files {
-            std::fs::write(folder.join(&file.path), &file.text).expect("a file for a test");
-        }
-        common::node(&folder, script, &[base_path]);
+        common::node(
+            &page(APP, "places", base_path, is_dev),
+            script,
+            &[base_path],
+        );
+    }
+}
+
+#[test]
+fn links_find_a_router_that_nothing_else_uses() {
+    if !common::has_browser() {
+        return;
+    }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/places/routes.js");
+    for is_dev in [true, false] {
+        common::node(&page(ROUTES, "routes", "/", is_dev), script, &[]);
     }
 }

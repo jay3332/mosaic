@@ -1,7 +1,7 @@
 # The fourth part of the library
 
 Status: working
-Updated: 2026-12-25 10:42 UTC
+Updated: 2026-12-25 12:47 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -15,28 +15,39 @@ On [the sixth machine](machine-6.md). What is decided for each part stands in [t
 - **Icons that mean "back" and "on" follow the line** (question 1 of [`library-3`](library-3.md#questions)): `.arrow_back`, `.arrow_forward`, `.chevron_back` and `.chevron_forward`. `IconData` has `mirrors: true` for that, also for own icons. The library no longer asks for the direction to choose an arrow, and eleven files of the examples use the new names where they mean "back". The documentation of `.arrow_left` and the other three says that they always point to their side, and `mosaic icons back` finds `.arrow_back` first.
 - **Lists say that several entries can be chosen** (question 3): a `.list_box`, a `.tree` or a `.table` where an entry says that it isn't `checked`, or two are. My rule in the report was too simple: the list of a `Combobox` marks its one chosen entry with `checked`, too, and leaves the others unset. On the web a `.table` doesn't say it, because ARIA doesn't allow it there.
 
-`MOS_INTERFACE` is 12 on this branch, because `moments-2` takes 11.
+The four large parts are joined too. What each one decides, and why, is in [the parts](library-2-parts.md).
+
+- **`Grid`**: `rows: [.hug, 1fr, .hug]`, `columns: .fill(min: 200px)` for a few cards that take the whole line, `most: 3` for `.fit` and `.fill`, `column_span: .all`, and `align` means the same in a `Grid` as in a `Row`: `.start` begins at the same height and leaves the cards as wide as their column. Chapter 11, its model, the layout, the prover and the style sheets say the same.
+- **Values**: `floor`, `ceil` and `rounded(to:)` for `px`, `deg` and `Duration`; `minus`, `filter`, `map`, `any` and `all` for sets; `find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back; `Random(seed: 7)`; and `text.map(int.parse)` is an `int?`, not an optional of one.
+- **Addresses and HTTP**: `Url.parse`, `url.encode`, `http.get(url, query: ["name": name])`, `Method.options`, `redirects: false` and the address that has answered.
+- **Services**: `font.body.measure(text, width: 200px)` says how large a text is, the same in every runtime as a `Text` lays it out. `storage.problem`, `await clipboard.write_text(…)` and `await notifications.ask()` say whether it worked. A click has `.keyboard` or `.assistive` as its pointer when it isn't a press.
+- **Tests**: `TestClock.skip(1h)` and `view.restart()`.
+- **Files and icons**: `asset.text(path)` and `asset.names(folder)`, `std.icons.all` for pickers, and colors of charts that people with any of the common kinds of color blindness can tell apart, with a test that says so.
+
+`MOS_INTERFACE` is 13 on this branch.
 
 ## To go on
 
-The four large parts come next, one after the other. Each is built, and brought up to the newest shared branch now.
-
-| Branch | What |
-| --- | --- |
-| `local/library-2-grid` | `rows`, `.fill`, `most`, `column_span: .all`, what `align` means in a `Grid` |
-| `local/library-2-core` | Rounding, sets, `Random(seed:)`, `Url`, HTTP, base64, formats of dates |
-| `local/library-2-platform` | `font.body.measure(…)`, `storage.problem`, `clipboard.write_text`, `notifications.ask()`, `PointerKind`, tests |
-| `local/library-2-asset` | `asset.text`, `asset.names`, all icons, the colors of charts |
+- The last corrections from a second look at each of the four parts.
+- **Narrow windows**, as the board asks: `fits.patch` by its meaning, until `everything_in_the_library_fits` passes.
 
 ## How it was tested
 
-The part for the engine, with the shared branch of 10:25 taken in: eleven of the twelve jobs of `Whole` ran ([51771029502](https://github.com/jay3332/mosaic/actions/runs/51771029502)). Compared with the shared branch itself ([51768051227](https://github.com/jay3332/mosaic/actions/runs/51768051227)), nothing new fails, and two tests of `Native`, `blocks_of_the_examples` and `library`, pass again. 24 others fail in both. The prover was stopped before it had finished, so that others get the machines. The four large parts aren't in it yet.
+The four large parts, joined, haven't been through all tests yet. In a real browser, with the compiler of this branch: `.arrow_back` and `.chevron_forward` turn from right to left while `.arrow_left` stays, also in an `IconButton` and a `Button`; a grid with `.fill(min: 120px, most: 3)` has three columns and a view across the whole line; and the entries of a menu that can be checked are `menuitemcheckbox` with the right `aria-checked`.
+
+The part for the engine, with the shared branch of 10:25 taken in: eleven of the twelve jobs of `Whole` ran ([51771029502](https://github.com/jay3332/mosaic/actions/runs/51771029502)). Compared with the shared branch itself ([51768051227](https://github.com/jay3332/mosaic/actions/runs/51768051227)), nothing new fails, and two tests of `Native`, `blocks_of_the_examples` and `library`, pass again. 24 others fail in both. The prover was stopped before it had finished, so that others get the machines.
 
 Somebody who hadn't written the part for the engine read it, and found ten mistakes. Eight are corrected, with tests for the four that mattered: icons that follow the line never turned in a real page, because the rules for right to left were only written for programs with a context `direction`, which only tests have; an icon that differs from the one before only in following the line kept the old answer; a list went on saying that several can be chosen when that was over; and it counted checkboxes and the entries of inner lists. The other two are under *Findings*.
 
 ## Questions
 
-None.
+About what is read while compiling and the colors of charts. Each has an answer in the branch, and only a no needs something done:
+
+1. `asset.unreadable` (not UTF-8, too long, links in a circle) is a code of its own beside `asset.content` of `websites.md`, which is for contents that are wrong.
+2. `asset.names("")` and `asset.names(".")` are mistakes, so nobody can list a whole package.
+3. Colors of charts that are next to each other can be told apart with every accent. That the first four are all apart is only true for the standard accent: 266 of 360 accents miss it in light and 167 in dark. The documentation promises neighbors only.
+4. With a `vividness` of 1.3 the distance of neighbors falls from 8 to 7.9 in light and 6.1 in dark. Nothing promises more there.
+5. A link that leads out of the package makes the whole `asset.names` of its folder a mistake.
 
 ## For others
 
@@ -44,9 +55,15 @@ None.
 - For `phone`: `site/lib/icons.mjs` knows icons that have `mirrors: true`.
 - For the engineer of `mosaic_c`: `crates/mosaic_c/src/whole/library.rs` builds the library of the runtime one at a time now, in a commit of its own. The file for it had a name for each process, but tests build in several threads of one, so they took it away from each other. That is why two tests of `Native` have failed in every run of `Whole`. The other 14 have other reasons.
 - For the cloud: `whole.yml` runs the tests of `mosaic_scene` with the feature `accesskit` now, in a commit of its own. Without it, all of `crates/mosaic_scene/src/tests/kit.rs` was left out, and it could stop compiling without anybody seeing it.
+- Whoever calls `Project::add_asset` gives it the content of the file as well now.
+- For the site: pictures with charts have to be painted again once this is joined, because the colors are others. The sixth machine does it.
 
 ## Findings
+
+- `mosaic build` for the web leaves out the first screen of a page that calls `lines()` on a text ("it needs replacing in a text in another way"), or that has a `SearchField` (the regular expression `/[\ud800-\udfff]/`). These pages work, but show nothing before the script runs.
+- If `mosaic build` is stopped while it builds the runtime, its `cargo` goes on without it.
 
 - On the web, `offset_x`, gradients from `.start` and the `align` of an `Image` only change their side in programs that ask for `direction`, or have an icon that follows the line. If somebody puts another program into a page with `dir="rtl"`, its rows are mirrored and these aren't. I would write these rules whenever a program uses one of them; it costs some 60 letters. That is for the engineer of `mosaic_js` to decide.
 - On the web, an entry of a menu whose role is calculated (`role: if a { .menu_item } else { .button }`) and that can be checked stays a `menuitem`, for which ARIA has no `aria-checked`. In the scene it is right.
 - "⌘+" is written as "+⌘" from right to left. Texts that always run from left to right would need a way to say so.
+- `every_example_runs` of the job `Command` fails by chance because of `ports/fluid`: in at least 7 of the last 22 runs of `Whole`, on branches of four tasks, and its own code didn't change. Its first frame puts up to 25 drops of color on a fine grid, and with four programs at once on a busy computer that takes about as long as the 10 seconds that `mosaic_tools/src/run/terminal.rs` gives a program without the optimizations of a release. The interpreter isn't slower on this branch: the 56 tests of `fluid` take the same time as before. Building only `mosaic_interp` with `opt-level = 2` for tests would help all programs there; that is for the owner of `Cargo.toml` to decide.
