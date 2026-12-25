@@ -7,7 +7,7 @@ use std::rc::Rc;
 use mosaic_base::Symbol;
 
 use super::dom::Dom;
-use super::value::{Kind, Obj, Slot, Steps, V};
+use super::value::{Kind, Obj, Slot, Steps, V, forget};
 use crate::js::tree::{Binary, Binding, Call, ForOf, FuncKind, Prop, StmtKind, Try, Unary};
 use crate::js::{Expr, Func, Script, Stmt, Var};
 
@@ -87,6 +87,14 @@ impl<'a> Scope<'a> {
         }
         false
     }
+
+    /// Gives away what the variables have here and around it.
+    pub fn forget(&self, to: &mut Vec<V<'a>>) {
+        for scope in self.around() {
+            to.extend(scope.vars.take().into_iter().map(|(_, value)| value));
+            to.extend(scope.this.clone());
+        }
+    }
 }
 
 /// How many calls may be inside of each other, and how many expressions there may be in all.
@@ -115,6 +123,16 @@ pub(super) struct Browser<'a> {
     pub assumed: RefCell<Vec<String>>,
     depth: Cell<u32>,
     steps: Cell<u64>,
+}
+
+impl Drop for Browser<'_> {
+    /// There is one for each route and one more to look at its page, and each of them has a list of all routes.
+    fn drop(&mut self) {
+        let mut all: Vec<V> = self.known.take().into_values().collect();
+        all.extend(self.nodes.take().into_values());
+        all.extend(self.globals.take().into_values());
+        forget(all);
+    }
 }
 
 pub(super) fn asks<'a, T>(what: impl Into<String>) -> Result<'a, T> {

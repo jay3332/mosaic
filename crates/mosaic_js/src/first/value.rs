@@ -212,6 +212,39 @@ impl<'a> Table<'a> {
     }
 }
 
+/// Takes everything apart that these values lead to. Views, their functions and what those see know each other, so that none of them would ever go away
+/// by itself.
+pub(super) fn forget(mut left: Vec<V>) {
+    while let Some(value) = left.pop() {
+        let V::Obj(o) = value else {
+            continue;
+        };
+        let props = o.props.take();
+        left.extend(props.list.into_iter().map(|(_, slot)| match slot {
+            Slot::Value(value) | Slot::Getter(value) => value,
+        }));
+        left.extend(props.proto.map(V::Obj));
+        match &o.kind {
+            Kind::List(items) => left.append(&mut items.borrow_mut()),
+            Kind::Map(table) | Kind::Set(table) => {
+                let entries = table.take().entries.into_iter().flatten();
+                left.extend(entries.flat_map(|(key, value)| [key, value]));
+            }
+            Kind::Func(_, scope) => scope.forget(&mut left),
+            Kind::Steps(steps) => {
+                if let Some(steps) = steps.take() {
+                    steps.scope.forget(&mut left);
+                    left.push(steps.this);
+                    left.extend(steps.args);
+                }
+            }
+            Kind::Method(of, _) => left.push(of.clone()),
+            Kind::Either(light, dark) => left.extend([light.clone(), dark.clone()]),
+            _ => {}
+        }
+    }
+}
+
 impl<'a> V<'a> {
     pub fn str(text: impl AsRef<str>) -> Self {
         Self::Str(text.as_ref().into())
