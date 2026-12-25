@@ -166,9 +166,12 @@ fn text() {
     gives("\"ABC\"", |b| {
         intrinsic(b, "string.upper", vec![string("aBc")], T::STR)
     });
+    gives("\"STRASSE ÉŸ ЖЁ\"", |b| {
+        intrinsic(b, "string.upper", vec![string("straße éÿ жё")], T::STR)
+    });
     // Depends on the version of Unicode, so every backend does it the same way while running.
     assert!(
-        left(|b| intrinsic(b, "string.upper", vec![string("ß")], T::STR)).contains("string.upper")
+        left(|b| intrinsic(b, "string.upper", vec![string("ა")], T::STR)).contains("string.upper")
     );
     gives("\"1.0 and 0.1\"", |_| {
         let show = |f| convert(Conversion::ToString, float(f), T::STR);

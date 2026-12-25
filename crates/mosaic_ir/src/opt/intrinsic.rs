@@ -1,7 +1,7 @@
 //! Pure intrinsics on known values.
 //!
-//! What gives different results on different backends, such as the case of letters outside of ASCII (which depends on the version of
-//! Unicode), is left to the program.
+//! What gives different results on different backends, such as the case of letters outside of Latin and Cyrillic (which depends on the version
+//! of Unicode), is left to the program.
 
 use std::sync::Arc;
 
@@ -15,6 +15,12 @@ pub(super) const LONGEST: usize = 10_000_000;
 
 fn i32_of(value: i128) -> Result<i32> {
     i32::try_from(value).map_err(|_| Stop::Unknown)
+}
+
+/// Whether every version of Unicode that is in use says the same about the case of this character, and whether it is a letter: Latin with the
+/// accents of most languages in Europe, and Cyrillic.
+fn is_settled(c: char) -> bool {
+    matches!(c, '\0'..='\u{17f}' | '\u{400}'..='\u{45f}')
 }
 
 /// Clamps a position to `0..=count`.
@@ -143,7 +149,7 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             Ok(Value::option(value.map(Char)))
         }
         ("char.is_space", [Char(a)]) => Ok(Value::Bool(c::is_space(*a))),
-        ("char.is_letter", [Char(a)]) if a.is_ascii() => Ok(Value::Bool(c::is_letter(*a))),
+        ("char.is_letter", [Char(a)]) if is_settled(*a) => Ok(Value::Bool(c::is_letter(*a))),
 
         ("string.count", [Str(s)]) => int(c::count(s)),
         ("string.chars", [Str(s)]) => {
@@ -163,8 +169,8 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             let found = c::index_of(s, part, i32_of(*from)?);
             Ok(Value::option(found.map(|i| Int(i as i128))))
         }
-        ("string.upper", [Str(s)]) if s.is_ascii() => Ok(Value::text(c::upper(s))),
-        ("string.lower", [Str(s)]) if s.is_ascii() => Ok(Value::text(c::lower(s))),
+        ("string.upper", [Str(s)]) if s.chars().all(is_settled) => Ok(Value::text(c::upper(s))),
+        ("string.lower", [Str(s)]) if s.chars().all(is_settled) => Ok(Value::text(c::lower(s))),
         ("string.replace", [Str(s), Str(part), Str(with)]) => {
             // Never more pieces than characters, each at most as long as `with`.
             if s.len().saturating_mul(with.len().max(1)) > LONGEST * 16 {
