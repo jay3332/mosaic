@@ -100,25 +100,18 @@ ${foot(page, href)}
 
   const gallery = group => group.pages.some(p => p.shot);
 
-  /** What is looked for most, before the groups of a section with hundreds of pages. */
-  const FIRST = { 'reference/': ['Button', 'Text', 'Row', 'Column', 'Box', 'Page', 'Card', 'List', 'TextField', 'Checkbox', 'Select', 'Dialog', 'Image', 'Icon', 'Color', 'string', 'Date'] };
-
   /** Lists of pages with a few words about each. The first page of a section has all of them, and the one of the tutorials its own. Where
       there are very many, the groups open when somebody presses them. */
   const lists = (groups, href, path) => {
     const many = groups.length > 6;
-    const first = many && FIRST[path]?.map(title => {
-      const found = groups.flatMap(g => g.pages).find(p => p.title === title);
-      if (!found) throw new Error(`${path} has no page ${title}, which is said to be looked for most`);
-      return `<a class="go quiet" href="${href(found.path)}">${name(found)}</a>`;
-    });
+    const first = many ? looked_for(path, groups).map(p => `<a class="go quiet" href="${href(p.path)}">${name(p)}</a>`) : [];
     const row = g => p => `<li><a href="${href(p.path)}">${p.shot ? picture(join(root, 'site/files'), `shots/${p.shot}-card`, '', href, 2) : gallery(g) ? `<code class=peek aria-hidden=true>${highlight(p.peek, 'mosaic')}</code>` : ''}<b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`;
     const group = g => {
       const head = g.title ? `<h2 id="${attribute(anchor(g.title))}">${escape(g.title)}</h2>` : '';
       const list = `<ul class="pages${gallery(g) ? ' gallery' : ''}">\n${g.pages.map(row(g)).join('\n')}\n</ul>`;
       return many ? `<details class=group><summary>${head}<span>${g.pages.length}</span></summary>${list}</details>` : `<section class="t group">${head}${list}</section>`;
     };
-    return `${first ? `<section class="t topic"><div class=c><h2>Looked for most</h2><p class=chips>${first.join('')}</p></div></section>\n` : ''}${many ? '<section class="t groups">\n' : ''}${groups.map(group).join('\n')}${many ? '\n</section>' : ''}`;
+    return `${first.length ? `<section class="t topic"><div class=c><h2>Looked for most</h2><p class=chips>${first.join('')}</p></div></section>\n` : ''}${many ? '<section class="t groups">\n' : ''}${groups.map(group).join('\n')}${many ? '\n</section>' : ''}`;
   };
   const anchor = title => title.toLowerCase().replace(/[^a-z]+/g, '-');
 
@@ -174,3 +167,13 @@ ${groups.join('\n\n')}
   };
   return page;
 }
+
+/** What is looked for most, before the groups of a section with hundreds of pages. */
+const FIRST = { 'reference/': ['Button', 'Text', 'Row', 'Column', 'Box', 'Page', 'Card', 'List', 'TextField', 'Checkbox', 'Select', 'Dialog', 'Image', 'Icon', 'Color', 'string', 'Date'] };
+
+/** These pages of a section, for which `groups` are all. */
+export const looked_for = (path, groups) => (FIRST[path] ?? []).map(title => {
+  const found = groups.flatMap(g => g.pages).find(p => p.title === title);
+  if (!found) throw new Error(`${path} has no page ${title}, which is said to be looked for most`);
+  return found;
+});

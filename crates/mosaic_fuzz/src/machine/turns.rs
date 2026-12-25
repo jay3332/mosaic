@@ -271,6 +271,7 @@ impl<'p> Eval<'p> {
     /// Frames until none is needed. Only `mount` and `appear` make a difference here.
     pub(super) fn idle(&mut self) -> Result<(), Exit> {
         for _ in 0..FRAMES {
+            self.arrive()?;
             if self.screen.fresh.is_empty() {
                 return Ok(());
             }

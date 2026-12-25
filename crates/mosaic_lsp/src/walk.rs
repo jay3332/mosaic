@@ -561,7 +561,9 @@ fn member<'a>(member: &'a Member, v: Visitor<'_, 'a>) {
             idents(needs, v);
             v(Node::Block(body));
         }
-        MemberKind::Semantics(args) => args.iter().for_each(|arg| v(Node::Arg(arg))),
+        MemberKind::Semantics(args) | MemberKind::Page(args) => {
+            args.iter().for_each(|arg| v(Node::Arg(arg)))
+        }
         MemberKind::Func(func) => v(Node::Func(func)),
         MemberKind::Spec(it) => spec(it, v),
         MemberKind::View(stmt) => v(Node::Stmt(stmt)),

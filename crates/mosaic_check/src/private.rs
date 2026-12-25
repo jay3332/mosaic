@@ -8,8 +8,8 @@ use crate::checker::Checker;
 use crate::comps::services::member_name;
 use crate::comps::{Sort, Written};
 use crate::decl::{ExtendId, ModuleId, Structural};
-use crate::shared::added;
 use crate::members::Env;
+use crate::shared::added;
 
 impl<'a> Checker<'a> {
     /// Says that a member that is used belongs to another module.
