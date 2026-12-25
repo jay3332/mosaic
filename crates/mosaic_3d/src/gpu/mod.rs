@@ -563,7 +563,10 @@ impl GpuPainter {
             0.0,
         ];
         for (g, offset) in groups.into_iter().zip(copies.1) {
-            let mut own = [None, None, None, Some(sheet), shadows];
+            // Every name that the shader has gets a texture, also if it doesn't look at it. One of an earlier call could be
+            // painted on now, and browsers don't draw then.
+            let mut own = [Some(sheet); 5];
+            own[4] = shadows.or(own[4]);
             for (i, laid) in textures(g.first.material).into_iter().enumerate() {
                 if let Some(laid) = laid {
                     own[i] = self.textures.get(&laid.texture.id()).map(|t| t.it);
