@@ -757,6 +757,8 @@ version = "0.1.0"
 dependencies = [
  "mosaic_abi",
  "mosaic_base",
+ "mosaic_bundle",
+ "mosaic_c",
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
@@ -764,6 +766,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_package",
  "mosaic_paint",
+ "mosaic_rt",
  "mosaic_scene",
  "mosaic_syntax",
  "mosaic_text",

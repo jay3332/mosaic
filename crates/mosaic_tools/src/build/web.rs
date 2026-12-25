@@ -10,13 +10,10 @@ use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_js::Entry;
 
 use super::folder::Folder;
-use super::{Options, level};
+use super::{Files, Options, level};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
 use crate::workspace::Workspace;
-
-/// The files with their sizes, or what is wrong with the program.
-type Files = Result<Vec<(String, u64)>, Vec<Diagnostic>>;
 
 /// Builds a program that was checked and has an `app`.
 pub fn build(
