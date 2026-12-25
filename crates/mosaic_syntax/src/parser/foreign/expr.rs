@@ -16,6 +16,8 @@ pub(in super::super) enum ClosureNames {
     Named(usize),
     /// `{ $0 … }`
     Numbered,
+    /// `{ it … }`, from Kotlin, or without any parameter.
+    Implied { it: bool },
 }
 
 /// `e ?? return x`, which `let` can still make something of.
@@ -633,6 +635,36 @@ impl Parser<'_> {
         numbered.then_some(ClosureNames::Numbered)
     }
 
+    /// At `{` after `a.b`, which can't be a component: whether what follows reads `it`.
+    pub(in super::super) fn implied_closure(&self) -> ClosureNames {
+        let mut before = [T::LBrace; 2];
+        let mut depth = 0u32;
+        // Where another closure begins, which has an `it` of its own.
+        let mut inner = None;
+        let mut it = false;
+        for token in self.tokens[self.pos + 1..].iter().take(256) {
+            match token.kind {
+                T::LBrace => {
+                    if before == [T::Dot, T::Ident] {
+                        inner.get_or_insert(depth);
+                    }
+                    depth += 1;
+                }
+                T::RBrace if depth == 0 => break,
+                T::RBrace => {
+                    depth -= 1;
+                    inner.take_if(|start| *start == depth);
+                }
+                T::Ident if before[1] != T::Dot && inner.is_none() => {
+                    it |= self.slice(token.span) == "it";
+                }
+                _ => {}
+            }
+            before = [before[1], token.kind];
+        }
+        ClosureNames::Implied { it }
+    }
+
     /// Reports the closure of the brace at `open`, which ends here. `one_line` is where its body starts if that is one
     /// expression on the line of the brace, `sign` the end of its `in` or `->`.
     #[cold]
@@ -679,8 +711,13 @@ impl Parser<'_> {
                     self.edit(close.start, close.end, "})"),
                 ]
             };
-            diagnostic =
-                diagnostic.fix_edits(FixStatus::Certain, "put it in the parentheses", edits);
+            // Without a parameter it can also be children of something that should have another name.
+            let status = if params.is_empty() {
+                FixStatus::Likely
+            } else {
+                FixStatus::Certain
+            };
+            diagnostic = diagnostic.fix_edits(status, "put it in the parentheses", edits);
         }
         self.report(diagnostic);
     }
@@ -694,21 +731,37 @@ impl Parser<'_> {
             self.too_deep();
             return callee;
         }
-        let ClosureNames::Named(count) = names else {
-            self.report(closure_mistake(brace).note("Name its parameter: `$0` is not available."));
-            self.skip_one();
-            return callee;
+        let mut params = Vec::new();
+        let count = match names {
+            ClosureNames::Named(count) => count,
+            ClosureNames::Numbered => {
+                let note = "Name its parameter: `$0` is not available.";
+                self.report(closure_mistake(brace).note(note));
+                self.skip_one();
+                return callee;
+            }
+            ClosureNames::Implied { it } => {
+                if it {
+                    params.push(plain_param(Ident {
+                        name: "it".into(),
+                        span: brace.at_end(),
+                    }));
+                }
+                0
+            }
         };
         self.bump();
-        let mut params = Vec::new();
         while self.pos < open + count {
             if let Some(name) = self.binding_name() {
                 params.push(plain_param(name));
             }
             self.eat(T::Comma);
         }
-        let sign = self.tok.span;
-        self.bump();
+        let mut sign = brace;
+        if count > 0 {
+            sign = self.tok.span;
+            self.bump();
+        }
         let first = self.pos;
         let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
         let body_start = self.tok.span.start;

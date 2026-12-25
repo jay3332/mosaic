@@ -507,3 +507,55 @@ struct B {
 7:7 error syntax.type at `b:`: parts of a tuple or function type have no names, so `b:` can't be here
     fix (Likely): remove the name
 7:14 error syntax.unexpected at `=`: `=` doesn't belong here
+
+=== closures after a member, without a name for the parameter
+func f(xs: List<int>) {
+  let a = xs.map { it * 2 }
+  xs.forEach(1) {
+    g(it)
+    h()
+  }
+  Text("a").onTap { save() }
+  a.b { a.b { g(it) } }
+  a.b { x.it }
+  ui.column { }
+  row { }
+}
+---
+2:18 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+3:17 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+7:19 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+8:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+8:13 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+9:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+10:13 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `column`
+    fix (Likely): write `Column`
+11:7 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `row`
+    fix (Certain): write `Row`
+---
+func f(xs: List<int>) {
+  let a = xs.map(it => it * 2)
+  xs.forEach(1, it => {
+    g(it)
+    h()
+  })
+  Text("a").onTap { save() }
+  a.b { a.b(it => g(it)) }
+  a.b { x.it }
+  ui.column { }
+  Row { }
+}
+7:19 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+8:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+9:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Likely): put it in the parentheses
+10:13 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `column`
+    fix (Likely): write `Column`

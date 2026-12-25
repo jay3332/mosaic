@@ -327,9 +327,22 @@ impl Parser<'_> {
             format!("only names in UpperCamelCase take children, so `{{` can't follow `{text}`"),
         );
         let upper = to_upper(text);
-        if VIEWS.contains(&upper.as_str()) {
+        let called = match &callee.kind {
+            ExprKind::Call(call) => &call.callee.kind,
+            kind => kind,
+        };
+        let is_member = matches!(called, ExprKind::Member { .. });
+        let is_view = VIEWS.contains(&upper.as_str());
+        if is_member && !is_view {
+            return self.trailing_closure(callee, self.implied_closure());
+        }
+        if is_view {
             diagnostic = diagnostic.fix(
-                FixStatus::Certain,
+                if is_member {
+                    FixStatus::Likely
+                } else {
+                    FixStatus::Certain
+                },
                 format!("write `{upper}`"),
                 name,
                 upper.clone(),
