@@ -19,11 +19,11 @@ SQLite itself is called through its interface for C, in [`src/library.mos`](src/
 | `*.html` | 239 | 7,884 |
 | **Original together** | **1,941** | **48,230** |
 | Screens, playground, gists, script of a database | 1,118 | 31,878 |
-| `src/editor/`: an editor for code | 468 | 13,429 |
+| `src/editor/`: an editor for code | 471 | 13,471 |
 | `src/library.mos`, `src/bytes.mos`: calling SQLite | 242 | 8,022 |
 | `src/small/`: the small engine | 1,233 | 39,961 |
-| **Mosaic together** | **3,061** | **93,290** |
-| Tests in Mosaic, with their stand-ins | 802 | |
+| **Mosaic together** | **3,064** | **93,332** |
+| Tests in Mosaic, with their stand-ins | 818 | |
 | `test/*.js` | 313 | |
 
 Counted the same way on both sides: no blank lines and no comments, and characters without indentation.
@@ -108,19 +108,19 @@ Only the first of the four parts has a counterpart in the original. The browser 
 - The keys are those of a text field: arrows, words with Control, Home and End, Page Up and Down, Shift to select, undo and redo, copy, cut and paste. A press of the mouse places the cursor, two select a word, three a line.
 - Tab writes two spaces, as in the original. After Escape, the next Tab goes to the next control, so that nobody is caught in the text. Shift+Tab goes to the one before, and writes spaces in the original.
 - It grows up to 24 rows, and then the text moves inside of it. In the original, it grows without an end and the page follows the cursor. A program can't move a `Scroll` in Mosaic.
-- It has no menu for the right mouse button, no handles for fingers to change a selection, and it doesn't show a word that is being composed in its place in the line. Long texts for screen readers come from `value_text` of a text field that is always empty. This hasn't been tried with a screen reader.
+- It has no menu for the right mouse button, no handles for fingers to change a selection, and it doesn't show a word that is being composed in its place in the line. The text field in it is always empty, so screen readers get the text from the drawing, as its `label`. This hasn't been tried with a screen reader.
 
 **The small engine** knows `create table`, `drop table`, `insert … values`, `update`, `delete`, transactions, and `select` from one table with `where`, `group by`, `order by`, `limit` and `offset`, 23 functions, and `pragma table_info`. It follows SQLite in the details: types that come from the declaration of a column, how values are compared, whole numbers that become fractions, texts of errors. It has no joins, no subqueries, no `having`, no `distinct` and no indexes. For these it answers "… is more than the small engine knows". Of the rules for columns it follows `not null` and `primary key`. It reads the others, such as `unique` and `default`, and doesn't follow them. It can't read files of SQLite.
 
 **What to know when using it**
 
-After a button that was pressed has gone away, nothing has the focus, for example after a press on the name of a table. By the specification, keys then go to the outermost view, and the shortcuts work. The engine that painted the pictures loses them. A press into the text helps.
+After a button that was pressed has gone away, nothing has the focus, for example after a press on the name of a table. The shortcuts still work, because keys then go to the outermost view. To write, press into the text.
 
 ## How it was tested
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-83 tests are there. **63 ran**, and all of them passed: the editor's text and rows, addresses, gists, the queries and the script of a database, and the small engine. The other 20, in `screen_tests.mos`, **have not run**, because Mosaic can't run tests that render yet. The first 13 of them have the names of the original's own tests.
+85 tests run, and all of them pass. 63 are about the editor's text and rows, addresses, gists, the queries and the script of a database, and the small engine. The other 22, in `screen_tests.mos`, use the screens as a person does, with the small engine and a stand-in for GitHub: running all and a part, opening, saving, renaming, errors, shortcuts, the menu on a phone and the settings. The first 13 of them have the names of the original's own tests.
 
 *The library in C has not run from Mosaic.* `mosaic check` doesn't look into `extern` blocks, nor at the calls of what they declare. So two things were done instead, and neither is in this folder:
 

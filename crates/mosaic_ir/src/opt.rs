@@ -7,7 +7,8 @@
 //!   their calls, and takes out what isn't used: locals, functions, cells, properties and views.
 //!
 //! What stays the same: every value down to the bits of a `float`, whether, where and in which order something stops the program, has
-//! an effect or prints, and what the tests of a program see. Pure code may be evaluated less often, and pure code whose result is never used not
+//! an effect or prints, and what the tests of a program see. What waits for the size of its instance, what an instance is told about it, and
+//! when an `async computed` runs again also stay, because [`text`] has written them down before. Pure code may be evaluated less often, and pure code whose result is never used not
 //! at all when it can't stop the program. Properties and cells that nothing reads are taken out with what computes them, since a cell is
 //! only computed when it is read.
 //!
@@ -26,7 +27,6 @@ mod simplify;
 mod tail;
 mod value;
 mod views;
-mod waits;
 
 use std::cell::Cell;
 
@@ -101,7 +101,6 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
     }
     // For programs that don't come from `mono`.
     text::record(&mut program);
-    waits::mark(&mut program);
     // Evaluating constants all over a program can't take longer than this.
     let left = Cell::new(options.steps.saturating_mul(200));
     if options.level == OptLevel::Dev {
@@ -132,7 +131,6 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
             before = after;
         }
     }
-    waits::settle(&mut program);
     if options.level == OptLevel::Release {
         effects::compute(&mut program);
     }

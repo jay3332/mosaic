@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Gives every example in the skills to `mosaic check`: the fenced blocks marked `mosaic`.
+"""Gives every example in the skills to `mosaic check`: the fenced blocks marked `mosaic`, and the programs, `.mos`.
 
     python3 skills/check.py                  all skills
-    python3 skills/check.py a.md …           only these files
+    python3 skills/check.py a.md b.mos …     only these files
     python3 skills/check.py --mosaic PATH    with this command, instead of building the one of the repository
 
 A block is a whole program, or, when it has what only stands in a component, the inside of one. Warnings count like errors,
@@ -41,6 +41,9 @@ class Block:
 
 def blocks(path):
     """The examples of a file. The fence may be indented, as in a list."""
+    if path.suffix == ".mos":
+        yield Block(path, 1, path.read_text(encoding="utf-8").splitlines())
+        return
     fence, block = None, None
     for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         found = re.match(r"( *)(```+)\s*(\S*)\s*$", line)
@@ -107,7 +110,7 @@ def main():
     parser.add_argument("files", nargs="*", type=Path, help="only these, instead of all skills")
     parser.add_argument("--mosaic", metavar="PATH", help="the command to check with")
     arguments = parser.parse_args()
-    files = [path.resolve() for path in arguments.files] or sorted(SKILLS.rglob("*.md"))
+    files = [path.resolve() for path in arguments.files] or sorted([*SKILLS.rglob("*.md"), *SKILLS.rglob("*.mos")])
     mosaic = shutil.which(arguments.mosaic or built()) or sys.exit("check.py: there is no such command")
 
     examples = [block for path in files for block in blocks(path)]

@@ -1,0 +1,284 @@
+//! Choosing a color: five that are one click away, and all others in a window beside them.
+
+import editor.color_keys.{color_for, color_keys, shade_of, swatch_of, used_colors}
+import elements.colors.{Swatch, color_label, color_text, ink, palette}
+import elements.element.{is_transparent}
+import ui.desk.{desk}
+
+/// Small squares, as behind things that can be seen through.
+draw Checks(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let side = size.width / 4
+    for row in 0..<4 {
+      for column in 0..<4 {
+        if (row + column) % 2 == 0 {
+          canvas.fill_rect(Rect(x: side * column, y: side * row, width: side, height: side), tint)
+        }
+      }
+    }
+  }
+}
+
+/// A field of one color. In the dark, it shows what the color becomes on the board.
+export component ColorField {
+  property value: string
+  property size_of: px = 24px
+  property is_chosen: bool = false
+  property key_name: string = ""
+  event choose()
+  computed shown: Color = ink(value, look.dark)
+  Box(
+    role: .radio,
+    label: color_label(value),
+    checked: is_chosen,
+    size: size_of,
+    radius: radius.sm,
+    cursor: .pointer,
+    animate: motion.quick,
+    background: if is_transparent(value) { color.surface } else { shown },
+    border: color.text.faded(14%),
+    shadow: if is_chosen {
+      Shadow([
+        ShadowLayer(0px, 0px, 0px, 2px, color: color.surface_raised),
+        ShadowLayer(0px, 0px, 0px, 3.5px, color: color.accent),
+      ])
+    } else {
+      .off
+    },
+    clip: false,
+    align: .center,
+    when hovered { set scale = 1.08 },
+    on click => choose(),
+  ) {
+    if is_transparent(value) {
+      Checks(size: size_of - 2px, tint: color.text.faded(13%), radius: radius.sm)
+    }
+    if key_name != "" {
+      Text(
+        key_name,
+        font: font.caption.with(size: 10px, line: 10px),
+        hidden: true,
+        color: if is_transparent(value) { color.text_muted } else { shown.readable().faded(90%) },
+      )
+    }
+  }
+}
+
+/// The window with all colors.
+export component Palette {
+  consume desk
+  property title: string
+  property value: string?
+  property of_background: bool
+  event change(value: string)
+  state typed = ""
+  state is_wrong = false
+
+  computed used: List<string> = used_colors(desk.board, of_background)
+  computed known: (Swatch, int)? = swatch_of(value ?? "")
+  /// Another color keeps the shade.
+  computed shade: int = if let (swatch, shade) = known {
+    if swatch.shades.count > 1 { shade } else { usual }
+  } else {
+    usual
+  }
+  computed usual: int = if of_background { 1 } else { 4 }
+
+  mount {
+    typed = shown_text(value)
+    // A field that goes away with the focus doesn't say so.
+    defer { desk.set_typing(false) }
+  }
+  watch value {
+    // While "ff8" grows to "ff88aa", the field keeps what was typed.
+    if color_text(typed) == value { return }
+    typed = shown_text(value)
+    is_wrong = false
+  }
+
+  func shown_text(value: string?) -> string = (value ?? "").trim_prefix("#")
+
+  func type(text: string) {
+    typed = text
+    if text.trim() == "" { return }
+    if let color = color_text(text) {
+      is_wrong = false
+      if color != value { change(color) }
+    } else {
+      is_wrong = true
+    }
+  }
+
+  func hear(k: Key) -> bool {
+    if desk.is_typing || k.command || k.modifiers.alt || k.named != .character { return false }
+    let color = color_for(k.text.lower(), k.modifiers.shift, value, shade, used) else { return false }
+    change(color)
+    return true
+  }
+
+  Column(
+    gap: space.md,
+    width: 216px,
+    role: .group,
+    label: title,
+    focusable: true,
+    autofocus: true,
+    focus_ring: .clear,
+    on key(k) => hear(k),
+  ) {
+    if !used.is_empty {
+      Colors(name: "Most used custom colors", columns: 5) {
+        for (i, one) in used.enumerated() {
+          ColorField(
+            value: one,
+            size_of: 34px,
+            is_chosen: one == value,
+            key_name: "${i + 1}",
+            on choose => change(one),
+          )
+        }
+      }
+    }
+    Colors(name: "Colors", columns: 5) {
+      for (i, swatch) in palette.enumerated() {
+        ColorField(
+          value: shade_of(swatch, shade),
+          size_of: 34px,
+          is_chosen: known?.0.label == swatch.label,
+          key_name: color_keys[i],
+          on choose => change(shade_of(swatch, shade)),
+        )
+      }
+    }
+    Colors(name: "Shades", columns: 5) {
+      if let (swatch, _) = known {
+        if swatch.shades.count > 1 {
+          for (i, one) in swatch.shades.enumerated() {
+            ColorField(
+              value: one,
+              size_of: 34px,
+              is_chosen: one == value,
+              key_name: "⇧${i + 1}",
+              on choose => change(one),
+            )
+          }
+        } else {
+          NoShades()
+        }
+      } else {
+        NoShades()
+      }
+    }
+    Box(on focus => desk.set_typing(true), on blur => desk.set_typing(false)) {
+      TextField(
+        label: "Hex code",
+        value: typed,
+        error: if is_wrong { "Not a valid color" } else { "" },
+        on change(text) => type(text),
+      )
+    }
+  }
+}
+
+component NoShades {
+  Text(
+    "No shades available for this color",
+    font: font.caption,
+    color: color.text_muted,
+    column_span: 5,
+    height: 34px,
+  )
+}
+
+component Colors {
+  property name: string
+  property columns: int
+  property children: View
+  Column(gap: space.xs) {
+    Text(name, font: font.label)
+    Grid(columns: columns, gap: raw 10px, role: .radio_group, label: name) { children }
+  }
+}
+
+/// Five colors, and a button for the others.
+export component ColorRow {
+  property title: string
+  property picks: List<string>
+  property value: string?
+  property is_open: bool
+  property of_background: bool
+  property anchor: Anchor = .after
+  event change(value: string)
+  event open(is_open: bool)
+
+  Row(gap: raw 6px, height: 28px) {
+    Row(gap: raw 6px, role: .radio_group, label: title) {
+      for pick in picks {
+        ColorField(value: pick, is_chosen: pick == value, on choose => change(pick))
+      }
+    }
+    Divider(axis: .vertical, height: 20px, align_self: .center)
+    PickerButton(
+      title: title,
+      value: value,
+      is_open: is_open,
+      of_background: of_background,
+      anchor: anchor,
+      on change(next) => change(next),
+      on open(next) => open(next),
+    )
+  }
+}
+
+/// Shows the color of now, and opens the window with all colors.
+export component PickerButton {
+  property title: string
+  property value: string?
+  property is_open: bool
+  property of_background: bool
+  property anchor: Anchor = .after
+  property size_of: px = 28px
+  event change(value: string)
+  event open(is_open: bool)
+  computed shown: string = value ?? "transparent"
+
+  Box(
+    role: .button,
+    label: "$title: ${if let known = value { color_label(known) } else { "several" }}",
+    expanded: is_open,
+    size: size_of,
+    radius: radius.sm,
+    cursor: .pointer,
+    align: .center,
+    background: if is_transparent(shown) { color.surface } else { ink(shown, look.dark) },
+    border: if is_open { color.accent } else { color.text.faded(20%) },
+    on click => open(!is_open),
+  ) {
+    if value == none {
+      Icon(.minus, size: control.icon, color: color.text_muted)
+    } else if is_transparent(shown) {
+      Checks(size: size_of - 2px, tint: color.text.faded(13%))
+    }
+    if is_open {
+      Layer(
+        anchor: anchor,
+        gap: raw if anchor == .after { 36px } else { 8px },
+        enter: .grow,
+        exit: .fade,
+        on dismiss => open(false),
+      ) {
+        Column(
+          pad: space.lg,
+          background: color.surface_raised,
+          border: color.line,
+          radius: radius.lg,
+          shadow: shadow.lg,
+          role: .dialog,
+          label: "Color picker",
+        ) {
+          Palette(title: title, value: value, of_background: of_background, on change(next) => change(next))
+        }
+      }
+    }
+  }
+}

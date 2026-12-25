@@ -352,7 +352,7 @@ export service shown { state secret: Secret?; func f() }
 >>   note: other values go into a text with an interpolation: `"…${count}"`
 >>   fix (likely): use an interpolation: 7:30 `count + "a"` -> `"${count}a"`
 >> type.mismatch 7:60 `3`: this is an `int`, and a `string` is expected
->>   fix (certain): write it as a text: 7:60 `3` -> `"3"`
+>>   fix (likely): write it as a text: 7:60 `3` -> `"3"`
 >> assign.target 8:16 `count`: this is a computed value, so nothing can be assigned to it
 >> export.private_type 10:38 `Secret`: this is exported, but the type `Secret` in it isn't, so others couldn't name it
 >>   1:8 `Secret`: `Secret` is declared here

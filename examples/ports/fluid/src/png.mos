@@ -1,0 +1,93 @@
+//! Pictures as files that aren't packed, since numbers can't be shown or saved as they are.
+
+/// `rows` has red, green and blue of each pixel, and alpha when `has_alpha` is set. Each row begins with a byte that is 0.
+export func png(width: int, height: int, rows: Bytes, has_alpha: bool) -> Bytes {
+  var file: Bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+  // Eight bits for each number, and then the kind: 2 without alpha and 6 with it.
+  let kind: Bytes = [8, if has_alpha { 6 } else { 2 }, 0, 0, 0]
+  file.append(chunk("IHDR", big_endian(width).concat(big_endian(height)).concat(kind)))
+  file.append(chunk("IDAT", stored(rows)))
+  file.append(chunk("IEND", []))
+  return file
+}
+
+/// The form of zlib for `bytes`, in blocks that say only how long they are.
+func stored(bytes: Bytes) -> Bytes {
+  var all: Bytes = [0x78, 0x01]
+  let longest = 65535
+  var at = 0
+  while at < bytes.count {
+    let block = bytes.slice(at, at + longest)
+    at += block.count
+    all.push(if at == bytes.count { 1 } else { 0 })
+    all.append(little_endian(block.count))
+    all.append(little_endian(longest - block.count))
+    all.append(block)
+  }
+  all.append(big_endian(adler32(bytes)))
+  return all
+}
+
+func chunk(name: string, data: Bytes) -> Bytes {
+  let named = name.to_bytes().concat(data)
+  return big_endian(data.count).concat(named).concat(big_endian(crc32(named)))
+}
+
+func byte(of: int, from_bit: int) -> uint8 = uint8.clamped((of >> from_bit) & 0xff)
+
+func big_endian(n: int) -> Bytes = [byte(n, 24), byte(n, 16), byte(n, 8), byte(n, 0)]
+
+/// The lower 16 bits.
+func little_endian(n: int) -> Bytes = [byte(n, 0), byte(n, 8)]
+
+/// How each value of a byte changes a checksum.
+const crc_table: List<int> = (0..255).map(n => {
+  var c = n
+  // The number is 0xedb88320, which an `int` can only have with its sign. A `uint32` has room for it, but can't be an index in `crc32`, and
+  // the way there through `int64` took twice as long in the interpreter.
+  for _ in 0..<8 {
+    c = if c & 1 == 1 { halved(c) ^ -306674912 } else { halved(c) }
+  }
+  return c
+})
+
+/// Moved down by one bit, with a zero at the top.
+func halved(n: int) -> int = (n >> 1) & 0x7fffffff
+
+export func crc32(bytes: Bytes) -> int {
+  var crc = -1
+  for b in bytes {
+    crc = crc_table[(crc ^ int(b)) & 0xff] ^ ((crc >> 8) & 0xffffff)
+  }
+  return crc ^ -1
+}
+
+func adler32(bytes: Bytes) -> int {
+  var a = 1
+  var b = 0
+  for byte in bytes {
+    a = (a + int(byte)) % 65521
+    b = (b + a) % 65521
+  }
+  return (b << 16) | a
+}
+
+test "a file of one pixel above another is what another program makes" {
+  let head: Bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+  let size: Bytes = [0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 2, 8, 6, 0, 0, 0, 153, 129, 182, 39]
+  let data: Bytes = [
+    0, 0, 0, 21, 73, 68, 65, 84, 120, 1, 1, 10, 0, 245, 255, 0, 255, 0, 0, 128, 0, 1, 2, 3, 4, 12, 21, 1, 138,
+    202, 48, 89, 54,
+  ]
+  let end: Bytes = [0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]
+  let rows: Bytes = [0, 255, 0, 0, 128, 0, 1, 2, 3, 4]
+  expect png(1, 2, rows, has_alpha: true) == head.concat(size).concat(data).concat(end)
+}
+
+test "long data is cut into blocks of at most 65535 bytes" {
+  let long = stored(List.filled(65536, 7))
+  // Two bytes at the start, five for each block, and four at the end.
+  expect long.count == 65536 + 2 + 2 * 5 + 4
+  expect long.slice(2, 7) == [0, 255, 255, 0, 0]
+  expect long.slice(65542, 65548) == [1, 1, 0, 254, 255, 7]
+}

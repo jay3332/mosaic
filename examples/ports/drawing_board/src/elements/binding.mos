@@ -1,0 +1,230 @@
+//! Arrows that stay at their shapes.
+
+import elements.board.{Board, reach_of}
+import elements.element.{Binding, Element, Meeting, normalized, size_of}
+import elements.marks.{line_ops}
+import elements.targets.{gap}
+import vec.{Segment, Vec}
+
+/// A line with other points. Points that didn't change stay where they are on the board, also if it is turned.
+export func with_points(element: Element, places: List<Vec>) -> Element {
+  let (points, shift) = normalized(places)
+  let size = size_of(points)
+  let next = element.with(points: points, width: size.x, height: size.y)
+  if element.angle == 0.0 {
+    return next.with(x: element.x + shift.x, y: element.y + shift.y)
+  }
+  let old = reach_of(line_ops(element)).center
+  let moved = shift.turned(old.minus(reach_of(line_ops(next)).center), element.angle)
+  return next.with(x: element.x + moved.x, y: element.y + moved.y)
+}
+
+/// The points with some of them at other places. The ends of a polygon move together.
+export func with_moved(element: Element, moves: Map<int, Vec>) -> List<Vec> {
+  let last = element.points.count - 1
+  var all = moves
+  if element.is_polygon {
+    if let first = moves[0] {
+      all[last] = first
+    } else {
+      if let end = moves[last] { all[0] = end }
+    }
+  }
+  return element.points.enumerated().map(p => all[p.0] ?? p.1)
+}
+
+export extend Element {
+  func binding(at_start: bool) -> Binding? = if at_start { start } else { end }
+  func with_binding(at_start: bool, binding: Binding?) -> Element =
+    if at_start { self.with(start: binding) } else { self.with(end: binding) }
+  func is_bound_to(id: string) -> bool = start?.to == id || end?.to == id
+}
+
+export extend Board {
+  /// Where the end of a bound arrow is now. It counts from the corner of the arrow. An arrow that ends beside its
+  /// shape goes on to the place it points at, and stops at the outline.
+  func bound_end(arrow: Element, at_start: bool, is_dragged: bool = false) -> Vec? {
+    let count = arrow.points.count
+    let binding = arrow.binding(at_start) else { return none }
+    let target = get(binding.to) else { return none }
+    let focus = focus_of(binding) else { return none }
+    if count < 2 || arrow.points[count - 1] == .zero { return none }
+    if binding.meeting == .inside { return in_element(arrow, focus) }
+
+    let other = arrow.binding(!at_start)
+    let other_target = get(other?.to)
+    let other_focus = if let known = other { focus_of(known) } else { none }
+    let next = on_board(arrow, arrow.points[if at_start { 1 } else { count - 2 }])
+    let from = if count == 2 { other_focus ?? next } else { next }
+    let line = Segment(focus, from)
+    let outline = crossings(target, line, grown: gap(target)).min_by(p => p.distance_squared(from))
+    let has_head = (if at_start { arrow.start_head } else { arrow.end_head }) != none
+    let has_none = arrow.start_head == none && arrow.end_head == none
+    let resolved = if has_head || has_none { focus } else { outline ?? focus }
+
+    let shape = other_target else {
+      let is_short = next.distance(outline ?? focus) <= 10.0
+      return in_element(arrow, if is_short { focus } else { outline ?? focus })
+    }
+    // Shapes that lie on each other have no room for an arrow between them.
+    if let place = outline {
+      let is_small = shape.width * shape.height < target.width * target.height * 2.0
+      if !is_dragged && is_small && hits(shape, place, reach: gap(shape), fills: true) {
+        return in_element(arrow, resolved)
+      }
+    }
+    let end = crossings(shape, line, grown: gap(shape)).min_by(p => p.distance_squared(focus))
+    let is_short = (end ?? other_focus ?? next).distance(outline ?? focus) <= 10.0
+    return in_element(arrow, if is_short { resolved } else { outline ?? focus })
+  }
+
+  /// Binds an end of an arrow, and tells the shape.
+  mutating func bind(id: string, at_start: bool, target: string, focus: Vec, meeting: Meeting) {
+    let shape = get(target) else { return }
+    let share = share_of(shape, focus)
+    put_binding(id, at_start, Binding(to: target, place: share, meeting: meeting))
+  }
+
+  mutating func unbind(id: string, at_start: bool) { put_binding(id, at_start, none) }
+
+  mutating func put_binding(id: string, at_start: bool, binding: Binding?) {
+    let arrow = get(id) else { return }
+    let old = arrow.binding(at_start)?.to
+    change(id, a => a.with_binding(at_start, binding))
+    if let gone = old {
+      if get(id)?.is_bound_to(gone) != true {
+        change(gone, e => e.with(arrows: e.arrows.filter(a => a != id)))
+      }
+    }
+    if let new = binding {
+      change(new.to, e => if e.arrows.contains(id) { e } else { e.with(arrows: e.arrows.concat([id])) })
+    }
+  }
+
+  /// Moves the arrows of a shape after it has changed, except for those that were changed with it.
+  mutating func follow(id: string, except: Set<string> = []) {
+    let shape = get(id) else { return }
+    if !shape.is_target { return }
+    for arrow in shape.arrows {
+      if !except.contains(arrow) { settle(arrow, by_shape: true) }
+    }
+  }
+
+  /// Puts the ends of an arrow where its shapes are.
+  mutating func settle(id: string, by_shape: bool = false) {
+    let arrow = get(id) else { return }
+    if arrow.kind != .arrow || arrow.is_elbow || arrow.points.count < 2 { return }
+    var points = arrow.points
+    let last = points.count - 1
+    let start = bound_end(arrow, at_start: true)
+    // An arrow from a shape to itself moves as a whole.
+    if let place = start {
+      if by_shape && arrow.start?.to == arrow.end?.to {
+        points = points.enumerated().map(p => if p.0 == last { p.1 } else { p.1.plus(place) })
+      }
+      points[0] = place
+    }
+    if let place = bound_end(arrow, at_start: false) { points[last] = place }
+    change(id, a => with_points(a, points))
+    refit(id)
+  }
+
+  /// Forgets what isn't there any more: bindings of arrows, arrows of shapes, and texts.
+  mutating func forget(gone: Set<string>) {
+    let is_gone = (id: string?) => if let known = id { gone.contains(known) } else { false }
+    for e in all {
+      let is_touched =
+        is_gone(e.start?.to)
+        || is_gone(e.end?.to)
+        || is_gone(e.label)
+        || is_gone(e.words.container)
+        || e.arrows.any(a => gone.contains(a))
+      if !is_touched { continue }
+      change(
+        e.id,
+        e => e.with(
+          start: if is_gone(e.start?.to) { none } else { e.start },
+          end: if is_gone(e.end?.to) { none } else { e.end },
+          label: if is_gone(e.label) { none } else { e.label },
+          arrows: e.arrows.filter(a => !gone.contains(a)),
+          words: if is_gone(e.words.container) { e.words.with(container: none) } else { e.words },
+        ),
+      )
+    }
+  }
+
+  /// Takes elements away, with their texts.
+  mutating func remove(ids: Set<string>) {
+    let gone = with_labels(ids)
+    for id in gone.to_list() { elements.remove(id) }
+    forget(gone)
+  }
+}
+
+const left = Element(id: "left", kind: .rectangle, x: 0.0, y: 0.0, width: 100.0, height: 100.0)
+const right = left.with(id: "right", x: 300.0)
+const arrow = Element(
+  id: "arrow",
+  kind: .arrow,
+  x: 107.0,
+  y: 50.0,
+  width: 186.0,
+  points: [.zero, Vec(186.0, 0.0)],
+  end_head: .arrow,
+)
+
+func joined() -> Board {
+  var board = Board.of([left, right, arrow])
+  board.bind("arrow", at_start: true, target: "left", focus: Vec(50.0, 50.0), meeting: .orbit)
+  board.bind("arrow", at_start: false, target: "right", focus: Vec(350.0, 50.0), meeting: .orbit)
+  return board
+}
+
+func ends(board: Board) -> List<Vec> {
+  let it = board.get("arrow") ?? arrow
+  return [board.on_board(it, it.points[0]), board.on_board(it, it.points[it.points.count - 1])]
+}
+
+test "shapes know their arrows" {
+  var board = joined()
+  expect board.get("left")?.arrows == ["arrow"]
+  board.unbind("arrow", at_start: true)
+  expect board.get("left")?.arrows == []
+  expect board.get("right")?.arrows == ["arrow"]
+}
+
+test "an arrow follows its shape, and stays a gap away" {
+  var board = joined()
+  board.change("right", e => e.with(x: 400.0))
+  board.follow("right")
+  expect ends(board)[0].distance(Vec(106.0, 50.0)) < 0.1
+  expect ends(board)[1].distance(Vec(394.0, 50.0)) < 0.1
+  board.change("right", e => e.with(x: 0.0, y: 300.0))
+  board.follow("right")
+  expect ends(board)[0].distance(Vec(50.0, 106.0)) < 0.1
+  expect ends(board)[1].distance(Vec(50.0, 294.0)) < 0.1
+}
+
+test "an arrow inside of a shape moves with it" {
+  var board = joined()
+  board.bind("arrow", at_start: false, target: "right", focus: Vec(320.0, 20.0), meeting: .inside)
+  board.change("right", e => e.with(x: 310.0, y: 10.0))
+  board.follow("right")
+  expect ends(board)[1].distance(Vec(330.0, 30.0)) < 0.1
+}
+
+test "points of a turned line stay where they are" {
+  let turned = arrow.with(points: [.zero, Vec(50.0, 80.0), Vec(186.0, 0.0)], angle: 1.0)
+  let board = Board.of([turned])
+  let more = with_points(turned, [Vec(-40.0, -10.0), Vec(50.0, 80.0), Vec(186.0, 0.0)])
+  expect board.on_board(turned, turned.points[1]).distance(board.on_board(more, more.points[1])) < 0.001
+  expect board.on_board(turned, turned.points[2]).distance(board.on_board(more, more.points[2])) < 0.001
+}
+
+test "a shape that is deleted lets go of its arrows" {
+  var board = joined()
+  board.remove(["right"])
+  expect board.get("arrow")?.end == none && board.get("arrow")?.start != none
+  board.remove(["arrow"])
+  expect board.get("left")?.arrows == []
+}

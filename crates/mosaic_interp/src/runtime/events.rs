@@ -327,6 +327,7 @@ impl Runtime {
 
     /// The events that a rendered component has sent.
     pub(crate) fn events(&mut self, window: u32) -> Result<Value, Trap> {
+        self.follow_test()?;
         let heard = self.windows[window as usize].heard.as_ref();
         Ok(Value::List(
             heard

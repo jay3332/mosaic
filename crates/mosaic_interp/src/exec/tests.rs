@@ -2,6 +2,7 @@
 
 #[path = "../../../mosaic_ir/tests/common/mod.rs"]
 mod common;
+mod items;
 
 use std::rc::Rc;
 

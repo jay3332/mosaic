@@ -1,0 +1,192 @@
+//! What people do between two frames, until the smoke takes it up: fingers that move, and splats that were asked for.
+
+import fluid.{Splat}
+import light.{Light, smoke_color}
+import settings.{Settings}
+
+/// Random numbers. The same `seed` gives the same ones, so that a test knows what comes.
+export struct Dice {
+  seed: int
+
+  /// From 0 up to but not including 1.
+  mutating func roll() -> float {
+    seed = wrapping_add(wrapping_mul(seed, 1664525), 1013904223)
+    // The lower bits repeat too soon.
+    return float((seed >> 8) & 0xffffff) / 16777216.0
+  }
+
+  mutating func generate_color() -> Light = smoke_color(roll())
+
+  /// Bright ones, anywhere, each pushed in a direction of its own.
+  mutating func multiple_splats(amount: int) -> List<Splat> {
+    var splats: List<Splat> = []
+    for _ in 0..<amount {
+      let color = generate_color().multiplied(10.0)
+      splats.push(Splat(
+        roll(),
+        y: roll(),
+        dx: 1000.0 * (roll() - 0.5),
+        dy: 1000.0 * (roll() - 0.5),
+        color: color,
+      ))
+    }
+    return splats
+  }
+}
+
+/// A mouse whose button is down, a finger or a pen.
+export struct Finger {
+  id: int
+  /// From 0 to 1, and from the bottom to the top.
+  x: float
+  y: float
+  /// How far the last movement went. The same way on the screen is the same number, also in windows that aren't square.
+  dx: float = 0.0
+  dy: float = 0.0
+  moved: bool = false
+  down: bool = true
+  color: Light
+}
+
+export struct Inputs {
+  dice: Dice
+  fingers: List<Finger> = []
+  /// How many splats each request wants. The last one comes first.
+  splat_stack: List<int> = []
+  color_update_timer: float = 0.0
+
+  mutating func press(id: int, x: float, y: float) {
+    fingers.remove_where(it => it.id == id)
+    fingers.push(Finger(id, x: x, y: y, color: dice.generate_color()))
+  }
+
+  /// A mouse also moves when no button is down. Then nothing happens.
+  mutating func move(id: int, x: float, y: float, aspect: float) {
+    if let i = fingers.find_index(it => it.id == id && it.down) {
+      let dx = (x - fingers[i].x) * min(aspect, 1.0)
+      let dy = (y - fingers[i].y) / max(aspect, 1.0)
+      fingers[i] = fingers[i].with(x: x, y: y, dx: dx, dy: dy, moved: dx != 0.0 || dy != 0.0)
+    }
+  }
+
+  /// It stays until the next frame, which may still have to take up its last movement.
+  mutating func release(id: int) {
+    if let i = fingers.find_index(it => it.id == id) { fingers[i].down = false }
+  }
+
+  /// 5 to 24 of them.
+  mutating func ask_for_splats() { splat_stack.push((dice.roll() * 20.0).floor() + 5) }
+
+  mutating func update_colors(dt: float, settings: Settings) {
+    if !settings.colorful { return }
+    color_update_timer += dt * settings.color_update_speed
+    if color_update_timer < 1.0 { return }
+    color_update_timer %= 1.0
+    for i in fingers.indices { fingers[i].color = dice.generate_color() }
+  }
+
+  /// What the next frame puts into the smoke. It answers one request, and the others wait for the frames after it.
+  mutating func take_splats(settings: Settings) -> List<Splat> {
+    var splats = dice.multiple_splats(splat_stack.pop() ?? 0)
+    for it in fingers {
+      if it.moved {
+        let force = settings.splat_force
+        splats.push(Splat(it.x, y: it.y, dx: it.dx * force, dy: it.dy * force, color: it.color))
+      }
+    }
+    fingers = fingers.filter(it => it.down).map(it => it.with(moved: false))
+    return splats
+  }
+}
+
+const plain: Settings = Settings()
+
+test "the same seed throws the same numbers" {
+  var dice = Dice(0)
+  expect [dice.roll(), dice.roll(), dice.roll()]
+    == [0.23606795072555542, 0.2785668969154358, 0.8195337057113647]
+}
+
+test "random splats are bright, anywhere, and pushed by up to 500 to each side" {
+  var dice = Dice(7)
+  let splats = dice.multiple_splats(200)
+  expect splats.count == 200
+  for it in splats {
+    expect it.color.peak == 1.5
+    expect it.x >= 0.0 && it.x < 1.0 && it.y >= 0.0 && it.y < 1.0
+    expect it.dx.abs() <= 500.0 && it.dy.abs() <= 500.0
+  }
+}
+
+test "requests are 5 to 24 splats, and one is answered in each frame, the last one first" {
+  var inputs = Inputs(Dice(3))
+  for _ in 0..<100 { inputs.ask_for_splats() }
+  expect inputs.splat_stack.min() == 5 && inputs.splat_stack.max() == 24
+  inputs.splat_stack = [5, 6, 7]
+  expect inputs.take_splats(plain).count == 7
+  expect inputs.take_splats(plain).count == 6
+  expect inputs.take_splats(plain).count == 5
+  expect inputs.take_splats(plain).is_empty
+}
+
+test "a finger pushes as far as it moved, once" {
+  var inputs = Inputs(Dice(0))
+  inputs.press(1, 0.25, 0.5)
+  expect inputs.take_splats(plain).is_empty
+  inputs.move(1, 0.5, 0.75, aspect: 1.0)
+  let color = inputs.fingers[0].color
+  expect inputs.take_splats(plain) == [Splat(0.5, y: 0.75, dx: 1500.0, dy: 1500.0, color: color)]
+  expect inputs.take_splats(plain).is_empty
+  inputs.move(1, 0.5, 0.75, aspect: 1.0)
+  expect inputs.take_splats(plain).is_empty
+}
+
+test "the same way on the screen pushes as much in windows of all shapes" {
+  var inputs = Inputs(Dice(0))
+  inputs.press(1, 0.0, 0.0)
+  inputs.move(1, 0.5, 0.5, aspect: 2.0)
+  expect inputs.fingers[0].dx == 0.5 && inputs.fingers[0].dy == 0.25
+  inputs.press(1, 0.0, 0.0)
+  inputs.move(1, 0.5, 0.5, aspect: 0.5)
+  expect inputs.fingers[0].dx == 0.25 && inputs.fingers[0].dy == 0.5
+}
+
+test "a mouse without a button down does nothing, and the last movement before it goes up counts" {
+  var inputs = Inputs(Dice(0))
+  inputs.move(0, 0.5, 0.5, aspect: 1.0)
+  expect inputs.fingers.is_empty
+  inputs.press(0, 0.0, 0.0)
+  inputs.move(0, 0.5, 0.5, aspect: 1.0)
+  inputs.release(0)
+  inputs.move(0, 0.9, 0.9, aspect: 1.0)
+  expect inputs.take_splats(plain).map(it => it.x) == [0.5]
+  expect inputs.fingers.is_empty
+}
+
+test "each finger has its own place and color" {
+  var inputs = Inputs(Dice(0))
+  inputs.press(1, 0.0, 0.0)
+  inputs.press(2, 1.0, 1.0)
+  inputs.move(1, 0.25, 0.0, aspect: 1.0)
+  inputs.move(2, 1.0, 0.5, aspect: 1.0)
+  let splats = inputs.take_splats(plain)
+  expect splats.map(it => (it.dx, it.dy)) == [(1500.0, 0.0), (0.0, -3000.0)]
+  expect splats[0].color != splats[1].color
+  inputs.release(1)
+  let _ = inputs.take_splats(plain)
+  expect inputs.fingers.map(it => it.id) == [2]
+}
+
+test "ten times in a second, a finger gets a new color, unless that is switched off" {
+  var inputs = Inputs(Dice(0))
+  inputs.press(1, 0.0, 0.0)
+  let first = inputs.fingers[0].color
+  for _ in 0..<5 { inputs.update_colors(0.016, plain) }
+  expect inputs.fingers[0].color == first
+  inputs.update_colors(0.03, plain)
+  expect inputs.fingers[0].color != first
+  expect (inputs.color_update_timer - 0.1).abs() < 0.000000001
+  let second = inputs.fingers[0].color
+  inputs.update_colors(9.0, plain.with(colorful: false))
+  expect inputs.fingers[0].color == second
+}

@@ -33,7 +33,7 @@ impl<'a> Walker<'a> {
             | ExprKind::Call(_)
             | ExprKind::Try(_) => return self.postfix(expr, indent),
             ExprKind::List(items) => {
-                let style = if items.len() < 4 || !items.iter().all(is_short_literal) {
+                let style = if !are_mostly_short(items) {
                     ListStyle::Lines
                 } else if self.is_table(items) {
                     ListStyle::Table
@@ -479,7 +479,16 @@ impl<'a> Walker<'a> {
         } else {
             // `=> { … }` means the same as `{ … }`.
             if self.next() == T::FatArrow {
-                self.skip(T::FatArrow);
+                let between = self.next_start()..self.start_of(1);
+                let mut comments = self.comments[self.comment..].iter();
+                let next = comments.find(|c| c.span.start >= between.start);
+                if next.is_some_and(|c| c.span.start < between.end) {
+                    // It is about the body, and there it stands best after the `=>`.
+                    self.tok(T::FatArrow);
+                    self.space();
+                } else {
+                    self.skip(T::FatArrow);
+                }
             }
             let at = self.block(body);
             Some(Hug { at, block: false })
@@ -715,6 +724,12 @@ fn is_row_of_data(args: &[Arg]) -> bool {
 
 fn is_literal(expr: &Expr) -> bool {
     matches!(expr.kind, ExprKind::Str(_)) || is_short_literal(expr)
+}
+
+/// Whether the items of a list share lines: a few literals that are longer don't give each of the others its own line.
+fn are_mostly_short(items: &[Expr]) -> bool {
+    let short = items.iter().filter(|item| is_short_literal(item)).count();
+    items.len() >= 4 && short * 2 > items.len() && items.iter().all(is_literal)
 }
 
 /// True for values of which many go on one line.

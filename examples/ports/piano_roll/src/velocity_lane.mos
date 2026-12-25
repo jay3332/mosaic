@@ -1,0 +1,163 @@
+//! How hard the notes are played: a bar for each one. It belongs to the notes, so what is chosen in the roll is also
+//! chosen here.
+
+import desk.{desk}
+import editor.{editor}
+import lane_paint.{VelocityBar, VelocityBars}
+import lane_space.{velocity_at}
+import lanes.{LanePoint}
+import roll_paint.{BeatGrid}
+import stage.{Playhead}
+import track.{Note}
+import track_colors.{chosen_tint, track_tint}
+
+const bar_width: px = 5px
+
+enum Held {
+  case nothing
+  /// One bar goes where the pointer is.
+  case setting(int)
+  /// All chosen bars go up and down with one of them.
+  case shifting(notes: List<Note>, grabbed: int, start: int)
+  case painting(last: LanePoint, has_begun: bool)
+  case scrolling(from: Point)
+}
+
+export component VelocityLane {
+  consume desk
+  consume editor
+
+  state held: Held = .nothing
+  state room = Size(800px, 200px)
+  state over: Point = Point(0px, 0px)
+
+  computed bars: List<VelocityBar> = editor.track
+    .notes_between(desk.time.from - 5.0 / desk.time.scale, desk.time.to)
+    .map(
+      n => VelocityBar(
+        id: n.id,
+        x: 1px * desk.time.x_of(float(n.tick)).round(),
+        height: room.height * (float(n.velocity) / 127.0),
+        is_chosen: editor.picked.contains(n.id),
+      ),
+    )
+  computed tint: Color = track_tint(editor.track, color.accent)
+
+  func velocity(p: Pointer) -> int = velocity_at(p.position.y, room.height)
+  func tick(p: Pointer) -> float = desk.time.tick_at(p.position.x / 1px)
+
+  func begin(p: Pointer) {
+    desk.use_pane(.notes)
+    match p.button {
+      case secondary {}
+      case middle => held = .scrolling(from: p.position)
+      case _ => press(p)
+    }
+  }
+
+  func press(p: Pointer) {
+    // A chord is many bars at one place: a chosen one goes first.
+    let near = bars.filter(b => p.position.x >= b.x && p.position.x < b.x + bar_width)
+    let bar = near.filter(b => b.is_chosen).last ?? near.last
+    if let bar = bar {
+      editor.begin()
+      let is_many = bar.is_chosen && editor.picked.to_list().count > 1
+      let notes = editor.track.notes.filter(n => editor.picked.contains(n.id))
+      held = if is_many {
+        .shifting(notes: notes, grabbed: bar.id, start: velocity(p))
+      } else {
+        .setting(bar.id)
+      }
+      move(p)
+    } else {
+      held = .painting(last: LanePoint(tick: tick(p), value: float(velocity(p))), has_begun: false)
+    }
+  }
+
+  func move(p: Pointer) {
+    let value = velocity(p)
+    match held {
+      case nothing {}
+      case setting(id) {
+        put([editor.track.note(id)].compact_map(n => n?.with(velocity: value)))
+        desk.remember_velocity(value)
+      }
+      case shifting(notes, grabbed, start) {
+        let changed = shifted(notes, value - start)
+        put(changed)
+        desk.remember_velocity(changed.find(n => n.id == grabbed)?.velocity ?? value)
+      }
+      case painting(last, has_begun) {
+        let to = LanePoint(tick: tick(p), value: float(value))
+        if !has_begun { editor.begin() }
+        let ids = editor.picked
+        editor.edit_track(track => {
+          var changed = track
+          changed.draw_velocity(ids, last, to)
+          return changed
+        })
+        held = .painting(last: to, has_begun: true)
+      }
+      case scrolling(from) {
+        desk.set_follows(false)
+        desk.scroll_by((from.x - p.position.x) / 1px, 0.0)
+        held = .scrolling(from: p.position)
+      }
+    }
+  }
+
+  func put(notes: List<Note>) {
+    editor.edit_track(track => {
+      var changed = track
+      changed.update_notes(notes)
+      return changed
+    })
+  }
+
+  Box(
+    width: .fill,
+    height: .fill,
+    clip: true,
+    background: color.lane,
+    on pointer_down(p) => begin(p),
+    on pointer_move(p) {
+      over = p.position
+      move(p)
+    },
+    on pointer_up => held = .nothing,
+    on pointer_cancel => held = .nothing,
+    on wheel(w) => desk.wheel_time(w, over),
+    on resize(size) => room = size,
+  ) {
+    BeatGrid(
+      beats: desk.beats,
+      line: color.grid,
+      line_strong: color.grid_strong,
+      levels: [room.height / 4, room.height / 2, room.height * 0.75],
+      width: .fill,
+      height: .fill,
+    )
+    VelocityBars(
+      bars: bars,
+      ink: tint,
+      chosen: chosen_tint(tint, look.dark),
+      edge: if look.dark { tint.lighter(0.12) } else { tint.darker(0.12) },
+      width: .fill,
+      height: .fill,
+    )
+    Playhead()
+  }
+}
+
+/// Notes with other velocities. They are worked out from the start of a drag, so going back brings the differences
+/// between them back.
+export func shifted(notes: List<Note>, by: int) -> List<Note> =
+  notes.map(n => n.with(velocity: (n.velocity + by).clamp(1, 127)))
+
+test "applyVelocityDelta" {
+  let notes =
+    [100, 120, 5].enumerated().map(p => Note(id: p.0, tick: 0, duration: 1, number: 60, velocity: p.1))
+  expect shifted(notes, 10).map(n => n.velocity) == [110, 127, 15]
+  expect shifted(notes, -10).map(n => n.velocity) == [90, 110, 1]
+  expect shifted(notes, 0) == notes
+}

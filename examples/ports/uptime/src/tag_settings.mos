@@ -1,0 +1,128 @@
+//! All tags, with the monitors that have them.
+
+import config.{config}
+import inputs.{ColorField}
+import pieces.{Confirm, FormDialog, TagChip}
+import tags.{Label, Tag}
+import texts
+import wording.{plural}
+import words
+
+/// The tag that is being changed, or a new one with the number 0.
+export component TagSettings {
+  consume config, toasts
+  state editing: Tag? = none
+  state deleting: Tag? = none
+
+  func count(id: int) -> int = config.monitors.count_where(m => m.tags.any(u => u.tag == id))
+
+  Column(gap: space.lg) {
+    Row {
+      Button(icon: .plus, on click => editing = Tag(0, name: "", color: #2563eb)) { texts.add_tag }
+    }
+    if config.tags.is_empty {
+      EmptyState(title: texts.no_tags, text: texts.no_tags_text, icon: .tag)
+    } else {
+      RowList(
+        items: config.tags,
+        key: t => "${t.id}",
+        row: t => TagRow(t, count: count(t.id), on edit => editing = t, on delete => deleting = t),
+      )
+    }
+    if let tag = editing { TagDialog(tag, on close => editing = none) }
+    if let tag = deleting {
+      Confirm(
+        title: tag.name,
+        text: texts.ask_delete_tag,
+        action: texts.delete,
+        on answer {
+          config.delete_tag(tag.id)
+          toasts.show(texts.deleted_done, tone: .success)
+        },
+        on close => deleting = none,
+      )
+    }
+  }
+}
+
+component TagRow {
+  property tag: Tag
+  property count: int
+  event edit()
+  event delete()
+  Row(width: .fill, pad_x: space.lg, pad_y: space.md, gap: space.sm) {
+    Row(fill: true, min_width: 0px) { TagChip(Label(tag.id, name: tag.name, color: tag.color)) }
+    Text(plural(count, "monitor"), font: font.small, color: color.text_muted, overflow: .clip)
+    IconButton(icon: .square_pen, label: "${texts.edit} ${tag.name}", on click => edit())
+    IconButton(icon: .trash, label: "${texts.delete} ${tag.name}", on click => delete())
+  }
+}
+
+component TagDialog {
+  property tag: Tag
+  event close()
+  consume config, toasts
+  state name = tag.name
+  state tint: Color = tag.color
+  state monitors: List<int> = config.monitors.filter(m => m.tags.any(u => u.tag == tag.id)).map(m => m.id)
+  state was_tried = false
+
+  computed error: string = if name.trim() == "" {
+    if was_tried { words.please_fill } else { "" }
+  } else if config.tags.any(t => t.id != tag.id && t.name == name.trim()) {
+    words.tag_exists
+  } else {
+    ""
+  }
+  computed others = config.monitors.map(m => m.id).filter(id => !monitors.contains(id))
+
+  func finish() {
+    was_tried = true
+    if error != "" { return }
+    let id = if tag.id == 0 { config.add_tag(name.trim(), tint) } else { tag.id }
+    config.save_tag(Tag(id, name: name.trim(), color: tint), on: monitors)
+    toasts.show(texts.saved, tone: .success)
+    close()
+  }
+
+  FormDialog(
+    title: if tag.id == 0 { texts.add_tag } else { texts.edit_tag },
+    actions: Button(use Primary, on click => finish()) { texts.save },
+    on close => close(),
+  ) {
+    TextField(label: texts.tag_name, value: bind name, error: error, autofocus: true, on submit => finish())
+    ColorField(label: texts.tag_color, value: tint, on change(new) => tint = new)
+    Column(gap: space.sm) {
+      Text(texts.tag_monitors, font: font.label, color: color.text)
+      if monitors.is_empty { Text(texts.no_tag_monitors) }
+      Column {
+        for id in monitors key id {
+          Row(gap: space.sm, min_height: control.height) {
+            Text(
+              config.tree.path_name(id),
+              fill: true,
+              min_width: 0px,
+              overflow: .ellipsis,
+              color: color.text,
+            )
+            IconButton(
+              icon: .x,
+              label: "${texts.remove} ${config.tree.path_name(id)}",
+              on click => monitors = monitors.filter(m => m != id),
+            )
+          }
+        }
+      }
+      if !others.is_empty {
+        Combobox(
+          label: texts.add_a_monitor,
+          options: others,
+          name: id => config.tree.path_name(id),
+          value: none,
+          placeholder: texts.search,
+          on change(id) => monitors.push(id),
+        )
+      }
+    }
+  }
+}

@@ -120,6 +120,16 @@ impl<'p> Compiler<'p> {
             | ExprKind::CallService(..)
             | ExprKind::Await(_) => return self.call(e, want, false),
             ExprKind::Spawn(task) => return self.get(task),
+            ExprKind::Field(a, i) => {
+                if let Some(n) = self.lifted_field(a, *i) {
+                    return Register::N(n);
+                }
+            }
+            ExprKind::Const(c) if want.is_none() => {
+                if let Some(n) = self.pinned(c) {
+                    return Register::N(n);
+                }
+            }
             _ => {}
         }
         let d = self.result(e, want);
@@ -195,11 +205,7 @@ impl<'p> Compiler<'p> {
             }
             ExprKind::Field(a, i) => {
                 let s = self.value_of(a);
-                match d {
-                    Register::None => {}
-                    Register::N(d) => self.emit(Op::FieldN { d, s, i: *i }),
-                    Register::V(d) => self.emit(Op::Field { d, s, i: *i }),
-                }
+                self.read_field(d, s, *i, s >= mark.values);
             }
             ExprKind::None => {
                 let d = self.value(d);
@@ -519,13 +525,12 @@ impl<'p> Compiler<'p> {
                 });
             }
             _ => {
-                self.emit(match op {
-                    B::Add => Op::AddF { d, a, b },
-                    B::Sub => Op::SubF { d, a, b },
-                    B::Mul => Op::MulF { d, a, b },
-                    B::Div => Op::DivF { d, a, b },
-                    _ => Op::RemF { d, a, b },
-                });
+                match op {
+                    B::Add | B::Sub => self.sum(op == B::Sub, d, a, b),
+                    B::Mul => self.emit(Op::MulF { d, a, b }),
+                    B::Div => self.emit(Op::DivF { d, a, b }),
+                    _ => self.emit(Op::RemF { d, a, b }),
+                }
                 if *self.program.types.get(underlying(self.program, ty)) == Ty::Float32 {
                     self.emit(Op::Narrow { d, s: d });
                 }

@@ -20,7 +20,7 @@ The scenes besides the final one are listings in the text of the book. No pictur
 | Mosaic, boxes in boxes | `aabb.mos`, `bvh.mos` | 111 |
 | Mosaic, the window | `main`, `workshop`, `finder`, `settings`, `studio`, `moving` | 410 |
 | Mosaic, a picture for the screen | `png.mos` | 64 |
-| Mosaic, tests | at the end of the same files | 772 |
+| Mosaic, tests | at the end of the same files | 809 |
 
 Counted the same way on both sides: no blank lines, and no lines that are only a comment. The original has no tests and no window. `scenes.mos` has four scenes that aren't in `main.cc`.
 
@@ -73,7 +73,7 @@ Counted the same way on both sides: no blank lines, and no lines that are only a
 
 ## Kernels
 
-**The program has no `kernel`.** Today, `mosaic check` doesn't look at what is in one, and a program that calls one stops. As they are planned, this is what they can do for a ray tracer.
+**The program has no `kernel`.** Today, only the `reference` of one runs, so it makes nothing faster. As they are planned, this is what they can do for a ray tracer.
 
 *The step from light to bytes* fits: it is the same for each number, and no number depends on another.
 
@@ -95,7 +95,7 @@ kernel byte_of(light: float32) -> uint8 {
 }
 ```
 
-This has never run as a kernel. `mosaic check` finds no problems in the two bodies when they are ordinary functions. Written again in C, they agree for all 2³² values of a `float32`. For 102 of these values, `to_byte` with its 64 bits gives another byte, because a root with 32 bits is rounded up to the next step.
+`mosaic check` finds no problems in it. Its `reference` has run and gives the bytes of `to_byte` for 5,101 amounts of light, and its `impl` has never run. Written again in C, they agree for all 2³² values of a `float32`. For 102 of these values, `to_byte` with its 64 bits gives another byte, because a root with 32 bits is rounded up to the next step.
 
 *The rays* don't fit. A kernel works on lanes of `bool`, `uint8`, `int16`, `int` and `float32`. The original counts with 64 bits. Its ground is a ball with a radius of 1000, for which 32 bits are few. A lane can hold one number, and a hit has seven, a yes or no, and a material. And how often a loop runs can't depend on a ray, but each ray bounces as often as it does.
 
@@ -103,13 +103,13 @@ This has never run as a kernel. `mosaic check` finds no problems in the two bodi
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-88 tests ran, and all of them passed. They cover the rules, the boxes, the files for pictures, the camera's movements and `Studio`. The numbers in them come from the code of the original: a model of it was written in C by reading it. The original itself was neither built nor run. The model isn't in this folder.
+There are 96 tests, and all of them pass. 88 only call functions. They cover the rules, the boxes, the files for pictures, the camera's movements and `Studio`. The numbers in them come from the code of the original: a model of it was written in C by reading it. The original itself was neither built nor run. The model isn't in this folder.
 
 - `main.cc` with a picture of 4 × 2 and one of 32 × 18 pixels, 10 samples each: the file is the same, byte for byte.
 - All five scenes with 40 × 22 pixels and two rounds: the same. Outside of the tests also with 80 × 45 pixels and three rounds.
 - 780 random rays in 13 heaps of up to 12 balls: the tree finds exactly what the list finds. The final scene was compared as a picture. The one difference has a test of its own: a ray that runs along the side of a box, and only touches it, misses what is in it. By its code, the original does the same.
 
-5 tests **have not run**: those that render `Workshop`, because Mosaic can't run such tests yet. Their types were checked as ordinary functions. One line couldn't be checked that way, the one that looks into the files of a test.
+8 tests render the window: the picture that gets better until it is stopped, more samples after the last one, saving, the keys, the pointer, and another scene.
 
 The window was painted and used with a small program around Mosaic's own engine, because `mosaic run` and `mosaic render` aren't there yet. This was done in 1280 × 800 and 390 × 844, light and dark, and in sizes from 360 × 480 to 1920 × 1080, also changing while a picture was made. It covered all scenes, dragging, the wheel, clicking, the keys, stopping and going on, more samples after the last one, another size, saving with files that only a test sees, and the message when there is nothing to save yet. It hasn't run as an app on a real system.
 

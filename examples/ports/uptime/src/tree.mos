@@ -1,0 +1,238 @@
+//! Groups in groups: who is in whom, what the list shows of it, and in which order.
+
+import monitor.{Monitor, TagUse}
+import status.{Status}
+
+/// All monitors, with what follows from who is in whom.
+export struct Tree {
+  monitors: List<Monitor>
+
+  func get(id: int?) -> Monitor? = if let known = id { monitors.find(m => m.id == known) } else { none }
+
+  func children(id: int?) -> List<Monitor> = monitors.filter(m => m.parent == id)
+
+  /// The groups around a monitor, the innermost first.
+  func above(id: int) -> List<int> {
+    var found: List<int> = []
+    var next = get(id)?.parent
+    // A circle can't be made here, but kept data can come from elsewhere
+    while let group = next, !found.contains(group) {
+      found.push(group)
+      next = get(group)?.parent
+    }
+    return found
+  }
+
+  /// Everything inside of a group, at any depth.
+  func below(id: int) -> List<int> = children(id).flat_map(m => [m.id].concat(below(m.id)))
+
+  /// A group that is paused pauses everything in it.
+  func is_paused_above(id: int) -> bool = above(id).any(g => !(get(g)?.is_active ?? true))
+  func is_running(id: int) -> bool = (get(id)?.is_active ?? false) && !is_paused_above(id)
+
+  /// The names on the way to a monitor: `Home / Kitchen / Oven`.
+  func path_name(id: int) -> string =
+    above(id).reversed().concat([id]).compact_map(i => get(i)?.name).join(" / ")
+
+  /// All of them, to choose from.
+  func by_path() -> List<int> = monitors.map(m => m.id).sorted(id => path_name(id).lower())
+
+  /// Whether a monitor may be put into a group: never into itself, or into something that is in it.
+  func can_move(id: int, into: int?) -> bool {
+    let group = into else { return true }
+    return get(group)?.kind == .group && group != id && !above(group).contains(id)
+  }
+
+  /// The groups that a monitor may be in, those that run first.
+  func groups_for(id: int) -> List<Monitor> = monitors
+    .filter(m => can_move(id, into: m.id))
+    .sorted(m => (if m.is_active { 0 } else { 1 }, path_name(m.id).lower()))
+
+  func in_order(some: List<Monitor>) -> List<Monitor> =
+    some.sorted(m => (if is_running(m.id) { 0 } else { 1 }, m.name.lower()))
+}
+
+/// What somebody looks for in the list. An empty part lets everything through.
+export struct Filter {
+  words: string = ""
+  statuses: List<Status> = []
+  /// Running or paused.
+  running: List<bool> = []
+  /// One of these tags is enough.
+  tags: List<int> = []
+
+  computed is_empty: bool = words == "" && statuses.is_empty && running.is_empty && tags.is_empty
+}
+
+/// One line of the list.
+export struct Line {
+  id: int
+  depth: int = 0
+  /// None for those with nothing in them.
+  is_open: bool? = none
+}
+
+/// The lines of the list from top to bottom. While somebody looks for something, all groups with a hit are open but those in `shut`.
+/// `status_of` gives the last status, and `tag_name` the name of a tag.
+export func lines(
+  tree: Tree,
+  filter: Filter,
+  open: List<int>,
+  shut: List<int>,
+  status_of: (int) -> Status?,
+  tag_name: (int) -> string,
+) -> List<Line> {
+  let words = filter.words.lower()
+  let fits = (m: Monitor) => {
+    let is_running = tree.is_running(m.id)
+    let status = if is_running { status_of(m.id) } else { none }
+    let has_words =
+      words == ""
+      || m.name.lower().contains(words)
+      || m.tags.any(t => tag_name(t.tag).lower().contains(words) || t.value.lower().contains(words))
+    return has_words
+      && (filter.statuses.is_empty || filter.statuses.any(s => s == status))
+      && (filter.running.is_empty || filter.running.contains(is_running))
+      && (filter.tags.is_empty || m.tags.any(t => filter.tags.contains(t.tag)))
+  }
+  let fitting = tree.monitors.filter(fits).map(m => m.id)
+  // A group stays when anything in it fits
+  let around = if filter.is_empty { [] } else { fitting.flat_map(id => tree.above(id)) }
+  let unfolded = if filter.is_empty { open } else { around.filter(g => !shut.contains(g)) }
+  return lines_of(tree, none, depth: 0, shown: fitting.concat(around), open: unfolded)
+}
+
+func lines_of(tree: Tree, parent: int?, depth: int, shown: List<int>, open: List<int>) -> List<Line> {
+  let some = tree.in_order(tree.children(parent).filter(m => shown.contains(m.id)))
+  return some.flat_map(m => {
+    // Nor can a group be opened when nothing in it is shown
+    if !tree.children(m.id).any(c => shown.contains(c.id)) { return [Line(m.id, depth: depth)] }
+    let is_open = open.contains(m.id)
+    let inner = if is_open {
+      lines_of(tree, m.id, depth: depth + 1, shown: shown, open: open)
+    } else {
+      []
+    }
+    return [Line(m.id, depth: depth, is_open: is_open)].concat(inner)
+  })
+}
+
+/// How many monitors are in each state. Paused ones count only as that, and those without a beat only as unknown.
+export struct Tally {
+  up: int = 0
+  down: int = 0
+  pending: int = 0
+  maintenance: int = 0
+  unknown: int = 0
+  paused: int = 0
+
+  /// Those that said something. The original leaves new ones out here, too.
+  computed running: int = up + down + pending + maintenance
+
+  func of(status: Status) -> int = match status {
+    case up => up
+    case down => down
+    case pending => pending
+    case maintenance => maintenance
+  }
+}
+
+export func count_states(tree: Tree, status_of: (int) -> Status?) -> Tally {
+  var all = Tally()
+  for m in tree.monitors {
+    if !tree.is_running(m.id) {
+      all.paused += 1
+    } else {
+      match status_of(m.id) {
+        case none { all.unknown += 1 }
+        case up { all.up += 1 }
+        case down { all.down += 1 }
+        case pending { all.pending += 1 }
+        case maintenance { all.maintenance += 1 }
+      }
+    }
+  }
+  return all
+}
+
+/// Home has Kitchen and Lamp, and Kitchen has Oven and Fridge. Attic is empty, and Web stands alone.
+const house: Tree = Tree([
+  Monitor(1, name: "Home", kind: .group),
+  Monitor(2, name: "Kitchen", kind: .group, parent: 1),
+  Monitor(3, name: "Oven", parent: 2, tags: [TagUse(1, value: "hot")]),
+  Monitor(4, name: "Fridge", parent: 2),
+  Monitor(5, name: "lamp", parent: 1),
+  Monitor(6, name: "Attic", kind: .group),
+  Monitor(7, name: "Web", tags: [TagUse(2)]),
+])
+
+func paused(id: int) -> Tree =
+  Tree(house.monitors.map(m => if m.id == id { m.with(is_active: false) } else { m }))
+
+/// The list as one text, with a dot for each step in.
+func shown(tree: Tree, filter: Filter = Filter(), open: List<int> = [], shut: List<int> = []) -> string {
+  let status_of = (id: int) => if id == 4 { run<Status?>(() => .down) } else if id == 5 { none } else { .up }
+  let tag_name = (tag: int) => if tag == 1 { "Room" } else { "Public" }
+  let all = lines(tree, filter, open, shut, status_of, tag_name)
+  return all.map(l => "${".".repeated(l.depth)}${tree.get(l.id)?.name ?? ""}").join(" ")
+}
+
+test "who is in whom" {
+  expect house.above(3) == [2, 1]
+  expect house.below(1) == [2, 3, 4, 5]
+  expect house.path_name(3) == "Home / Kitchen / Oven"
+  let circle = Tree([Monitor(1, kind: .group, parent: 2), Monitor(2, kind: .group, parent: 1)])
+  expect circle.above(1) == [2, 1]
+}
+
+test "a group can't be put into itself" {
+  expect !house.can_move(1, into: 1)
+  expect !house.can_move(1, into: 2)
+  expect house.can_move(2, into: 6)
+  expect house.can_move(2, into: none)
+  // Only groups can hold something
+  expect !house.can_move(4, into: 7)
+  expect house.groups_for(2).map(m => m.id) == [6, 1]
+  expect house.groups_for(3).map(m => m.id) == [6, 1, 2]
+}
+
+test "groups open one by one" {
+  expect shown(house) == "Attic Home Web"
+  expect shown(house, open: [1]) == "Attic Home .Kitchen .lamp Web"
+  expect shown(house, open: [1, 2]) == "Attic Home .Kitchen ..Fridge ..Oven .lamp Web"
+  // An inner one that is open stays hidden while the outer one is closed
+  expect shown(house, open: [2]) == "Attic Home Web"
+}
+
+test "what is paused comes last" {
+  expect shown(paused(6)) == "Home Web Attic"
+  expect shown(paused(2), open: [1, 2]) == "Attic Home .lamp .Kitchen ..Fridge ..Oven Web"
+  expect paused(1).is_paused_above(3)
+  expect !paused(1).is_running(3)
+  expect !paused(1).is_paused_above(1)
+}
+
+test "a group stays in the list when something in it fits" {
+  expect shown(house, filter: Filter("OVEN")) == "Home .Kitchen ..Oven"
+  expect shown(house, filter: Filter("room")) == "Home .Kitchen ..Oven"
+  expect shown(house, filter: Filter("hot")) == "Home .Kitchen ..Oven"
+  expect shown(house, filter: Filter("nothing")) == ""
+  expect shown(house, filter: Filter(statuses: [.down]), open: [1, 2]) == "Home .Kitchen ..Fridge"
+  expect shown(house, filter: Filter(tags: [2])) == "Web"
+  expect shown(house, filter: Filter("web", tags: [1])) == ""
+  // Until somebody closes it
+  expect shown(house, filter: Filter("oven"), open: [1, 2], shut: [2]) == "Home .Kitchen"
+  // A group that fits alone has nothing to open
+  expect lines(house, Filter("kitchen"), [2], [], _ => .up, _ => "")
+    == [Line(1, is_open: true), Line(2, depth: 1)]
+  // What is paused has no status
+  expect shown(paused(4), filter: Filter(statuses: [.down])) == ""
+  expect shown(paused(4), filter: Filter(running: [false]), open: [1, 2]) == "Home .Kitchen ..Fridge"
+}
+
+test "every monitor is counted once" {
+  let status_of = (id: int) => [1: Status.up, 2: .down, 3: .pending, 4: .maintenance, 5: .up][id]
+  let all = count_states(paused(5), status_of)
+  expect all == Tally(up: 1, down: 1, pending: 1, maintenance: 1, unknown: 2, paused: 1)
+  expect all.running == 4
+}

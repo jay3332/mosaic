@@ -82,7 +82,8 @@ fn attempt(choices: &mut Choices, level: OptLevel) -> Result<Done, String> {
     tried.unwrap_or_else(|panic| Err(what(&*panic)))
 }
 
-fn prepared(program: Program, level: OptLevel) -> Program {
+fn prepared(mut program: Program, level: OptLevel) -> Program {
+    mosaic_ir::text::record(&mut program);
     let check = |program: &Program, when: &str| {
         let errors = validate(program, Stage::Mono);
         assert!(errors.is_empty(), "{when}: {errors:#?}");

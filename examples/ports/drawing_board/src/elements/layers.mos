@@ -1,0 +1,92 @@
+//! Which element lies above which.
+
+import elements.board.{Board}
+import elements.element.{Element}
+import elements.hits.{outer_group}
+import elements.selection.{Selection}
+
+export extend Board {
+  /// The same elements in another order.
+  func ordered(elements: List<Element>) -> Board = Board.of(elements, letters: letters)
+
+  /// Brings the selection to the front, or sends it to the back. Inside of an open group, it stays in the group.
+  func to_end(selection: Selection, is_up: bool) -> Board {
+    let ids = with_labels(selection.ids)
+    let order = all
+    let is_open = (e: Element) => selection.open == none || e.groups.contains(selection.open ?? "")
+    let first = order.find_index(is_open) else { return self }
+    let last = order.count - 1 - (order.reversed().find_index(is_open) ?? 0)
+    let (part, moving) = (order.slice(first, last + 1), order.filter(e => ids.contains(e.id)))
+    if moving.is_empty || moving.any(e => !is_open(e)) { return self }
+    let rest = part.filter(e => !ids.contains(e.id))
+    let next = if is_up { rest.concat(moving) } else { moving.concat(rest) }
+    return ordered(order.take(first).concat(next).concat(order.drop(last + 1)))
+  }
+
+  /// Moves the selection above or below the next element, or the next group. What is selected in several places
+  /// moves in each of them.
+  func by_one(selection: Selection, is_up: bool) -> Board {
+    let ids = with_labels(selection.ids)
+    var order = if is_up { all } else { all.reversed() }
+    var end = order.count
+    while end > 0 {
+      if !ids.contains(order[end - 1].id) {
+        end -= 1
+        continue
+      }
+      var start = end - 1
+      while start > 0 && ids.contains(order[start - 1].id) { start -= 1 }
+      if let target = next_place(order, end - 1, selection.open) {
+        order = order
+          .take(start)
+          .concat(order.slice(end, target + 1))
+          .concat(order.slice(start, end))
+          .concat(order.drop(target + 1))
+      }
+      end = start
+    }
+    return ordered(if is_up { order } else { order.reversed() })
+  }
+
+  /// The place behind which something goes that is at `at` now.
+  func next_place(order: List<Element>, at: int, open: string?) -> int? {
+    let is_open = (e: Element) => open == none || e.groups.contains(open ?? "")
+    let found = (at + 1..<order.count).find(i => is_open(order[i])) else { return none }
+    let next = order[found]
+    let place = (test: (Element) -> bool) =>
+      order.count - 1 - (order.reversed().find_index(test) ?? order.count - 1 - found)
+    if let group = outer_group(next, open) {
+      if open == none || next.groups != order[at].groups { return place(e => e.groups.contains(group)) }
+    }
+    // A shape and its text aren't torn apart.
+    let partner = next.words.container ?? next.label ?? next.id
+    return max(found, place(e => e.id == partner))
+  }
+}
+
+func boxes(names: string) -> Board = Board.of(names.split("").map(n => {
+  let groups = if "GH".contains(n) { ["g"] } else { [] }
+  return Element(id: n, kind: .rectangle, x: 0.0, y: 0.0, width: 1.0, height: 1.0, groups: groups)
+}))
+func names(board: Board) -> string = board.all.map(e => e.id).join("")
+
+test "send to back, and bring to front" {
+  expect names(boxes("ABCD").to_end(.of(["C"]), is_up: false)) == "CABD"
+  expect names(boxes("ABCD").to_end(.of(["A", "C"]), is_up: true)) == "BDAC"
+  let inside = Selection.of(["H"]).with(open: "g")
+  expect names(boxes("AGHB").to_end(inside, is_up: false)) == "AHGB"
+}
+
+test "send backward, and bring forward" {
+  expect names(boxes("ABCD").by_one(.of(["B"]), is_up: true)) == "ACBD"
+  expect names(boxes("ABCD").by_one(.of(["B"]), is_up: false)) == "BACD"
+  expect names(boxes("ABCD").by_one(.of(["D"]), is_up: true)) == "ABCD"
+  expect names(boxes("ABCDE").by_one(.of(["A", "B", "D"]), is_up: true)) == "CABED"
+}
+
+test "moving over a group" {
+  expect names(boxes("AGHB").by_one(.of(["A"]), is_up: true)) == "GHAB"
+  expect names(boxes("AGHB").by_one(.of(["B"]), is_up: false)) == "ABGH"
+  let inside = Selection.of(["G"]).with(open: "g")
+  expect names(boxes("AGHB").by_one(inside, is_up: true)) == "AHGB"
+}

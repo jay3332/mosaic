@@ -1,0 +1,180 @@
+//! Plays the song: the `player` with a clock, what is muted, and single notes that one hears while editing.
+
+import desk.{desk}
+import editor.{editor}
+import measures.{next_measure, previous_measure}
+import midi.{ChannelMessage, all_sounds_off}
+import mute.{Mute}
+import output.{output}
+import player.{Player, Sent, pace}
+import routing.{Routing}
+import schedule.{Loop}
+import song_score.{SongScore}
+
+/// The note that is heard while a key is held.
+export struct Preview {
+  number: int
+  channel: int
+  /// Tells one from the next, so that a late end doesn't end the wrong one.
+  id: int
+}
+
+export service playback {
+  consume editor
+  consume desk
+  consume output
+  consume clock
+
+  state player: Player = Player()
+  state routing: Routing = Routing()
+  state score: SongScore = SongScore()
+  /// The tick that is heard now. The position of the player is a little ahead of it.
+  state heard: float = 0.0
+  state preview: Preview? = none
+  state previews: int = 0
+
+  computed is_playing: bool = player.is_playing
+  computed loop: Loop? = player.loop
+  computed mute: Mute = routing.mute
+  computed has_metronome: bool = routing.has_metronome
+  /// Where things are pasted and written.
+  computed position: int = player.position
+
+  watch is_playing {
+    while is_playing {
+      await clock.sleep(1ms * pace)
+      step()
+    }
+  }
+
+  watch is_playing {
+    while is_playing {
+      await clock.frame()
+      heard = player.timeline.tick_at(clock.now().ms)
+      desk.follow(heard)
+    }
+    heard = float(player.position)
+  }
+
+  // A song that is opened starts at its beginning, and nothing is muted.
+  watch editor.opened {
+    let _ = routing.set_mute(Mute(), clock.now().ms)
+    output.send(player.reset().map(m => Sent(message: m, delay: 0.0)))
+    player.loop = none
+    heard = 0.0
+  }
+
+  func step() {
+    score.take(editor.song)
+    let now = clock.now().ms
+    output.send(routing.pass(player.step(score, now), now))
+  }
+
+  func play() {
+    player.bpm = editor.song.bpm_at(player.position)
+    player.play()
+  }
+
+  /// Stops at the tick that is heard, not at the end of what was given out.
+  func pause() {
+    player.stop_at(player.timeline.tick_at(clock.now().ms), editor.song.end)
+  }
+
+  func play_or_pause() {
+    if is_playing { pause() } else { play() }
+  }
+
+  func stop() {
+    player.stop()
+    seek(0)
+  }
+
+  func seek(tick: int) {
+    player.seek(tick, editor.song.end)
+    if !is_playing { heard = float(player.position) }
+    desk.show_tick(float(player.position))
+  }
+
+  func rewind() {
+    seek(previous_measure(editor.song.measures, position, editor.song.timebase))
+  }
+  func fast_forward() {
+    seek(next_measure(editor.song.measures, position, editor.song.timebase))
+  }
+  func set_loop_begin(tick: int) { player.set_loop_begin(tick) }
+  func set_loop_end(tick: int) { player.set_loop_end(tick) }
+  func toggle_loop() { player.toggle_loop() }
+  func toggle_metronome() { routing.has_metronome = !routing.has_metronome }
+
+  /// Changes the tempo at the position, and at once what is played.
+  func set_bpm(bpm: float) {
+    editor.begin()
+    editor.edit_conductor(track => {
+      var changed = track
+      changed.set_bpm(bpm, position)
+      return changed
+    })
+    player.bpm = bpm
+  }
+
+  // Tracks that aren't heard
+
+  func set_mute(to: Mute) { output.send(routing.set_mute(to, clock.now().ms)) }
+
+  func toggle_mute(track: int) {
+    let was_heard = mute.plays(track)
+    var changed = mute
+    changed.toggle_mute(track)
+    set_mute(changed)
+    if was_heard { player.silence([channel_of(track)]) }
+  }
+
+  func toggle_solo(track: int) {
+    var changed = mute
+    changed.toggle_solo(track)
+    set_mute(changed)
+    let channel = channel_of(track)
+    player.silence(if changed.solo.contains(track) { (0..<16).filter(c => c != channel) } else { [channel] })
+  }
+
+  func forget_track(track: int) {
+    var changed = mute
+    changed.remove(track)
+    set_mute(changed)
+  }
+
+  func channel_of(track: int) -> int = editor.song.track(track)?.channel ?? 0
+
+  // Single notes
+
+  /// Plays a key on the channel of the track until `end_preview`, or for some time.
+  func start_preview(number: int, time: Duration? = none, on_channel: int? = none) {
+    end_preview()
+    let channel = on_channel ?? editor.track.channel else { return }
+    previews += 1
+    preview = Preview(number: number, channel: channel, id: previews)
+    send(channel, .note_on(number: number, velocity: 100))
+    if let time = time { end_later(previews, time) }
+  }
+
+  async func end_later(id: int, time: Duration) {
+    await clock.sleep(time)
+    if preview?.id == id { end_preview() }
+  }
+
+  func end_preview() {
+    if let note = preview {
+      send(note.channel, .note_off(number: note.number, velocity: 0))
+      preview = none
+    }
+  }
+
+  /// Sends a message for a channel right now, such as a new volume.
+  func send(channel: int, message: ChannelMessage) {
+    output.send([Sent(message: .channel(channel, message), delay: 0.0)])
+  }
+
+  func silence_channel(channel: int) {
+    send(channel, .controller(number: all_sounds_off, value: 0))
+  }
+}
