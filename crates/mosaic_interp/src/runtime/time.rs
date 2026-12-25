@@ -1,7 +1,7 @@
 //! Clocks and timers.
 
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use super::Runtime;
 use crate::Value;
@@ -17,16 +17,24 @@ pub(crate) struct TestTime {
     pub now: Option<f64>,
 }
 
-/// A task that waits for a time.
+/// Something that waits for a time.
 pub(super) struct Timer {
     pub due: f64,
     /// Those that are due at the same time go on in this order.
     pub number: u64,
     /// The `TestClock` that has to come to this time, or the clock of the platform.
     pub clock: Option<Rc<Scope>>,
-    pub task: Rc<Task>,
-    /// What it gets.
-    pub gives: Value,
+    pub wakes: Wakes,
+}
+
+/// What happens when the time has come.
+pub(super) enum Wakes {
+    /// A task goes on, and gets this.
+    Task(Rc<Task>, Value),
+    /// The work in the background with the number of the timer arrives.
+    Work,
+    /// The run of the `async computed` at this place of an instance has been out of date for too long.
+    Load(Weak<Scope>, usize),
 }
 
 /// Everything that waits for a time, in order.
@@ -118,9 +126,23 @@ impl Runtime {
             if self.stopped.is_some() {
                 return;
             }
-            if let Some(timer) = self.timers.take(number) {
-                timer.task.pending.take();
-                self.go_on("a timer", &timer.task, timer.gives);
+            match self.timers.take(number).map(|timer| timer.wakes) {
+                Some(Wakes::Task(task, gives)) => {
+                    task.pending.take();
+                    self.go_on("a timer", &task, gives);
+                }
+                Some(Wakes::Work) => {
+                    self.go_on_with(number, None);
+                }
+                Some(Wakes::Load(scope, at)) => {
+                    if let Some(scope) = scope.upgrade() {
+                        self.turn("a timer", |rt| {
+                            rt.load_is_late(&scope, at);
+                            Ok(())
+                        });
+                    }
+                }
+                None => {}
             }
         }
     }
@@ -138,8 +160,7 @@ mod tests {
                 due,
                 number,
                 clock: None,
-                task: Task::new(None),
-                gives: Value::Void,
+                wakes: Wakes::Task(Task::new(None), Value::Void),
             });
         }
         assert_eq!(timers.first(None), Some(-1.0));

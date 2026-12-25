@@ -845,6 +845,11 @@ pub(crate) enum Op {
         d: V,
         cell: CellId,
     },
+    /// The value of a computed cell if it is up to date, and `none` otherwise.
+    Known {
+        d: V,
+        cell: CellId,
+    },
     /// Gives a name to something in a block that is about to be shown. Nothing depends on it yet.
     Bind {
         hops: u8,
@@ -940,6 +945,14 @@ pub(crate) enum Op {
         at: V,
         n: u16,
         hops: u8,
+    },
+    /// Starts a work in the background, with what it captures. Gives its task.
+    Background {
+        d: V,
+        func: FuncId,
+        at: V,
+        n: u16,
+        awaited: bool,
     },
     /// With a hint what the place around is: the number of blocks to go out.
     Block {

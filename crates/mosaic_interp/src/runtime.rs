@@ -26,6 +26,7 @@ mod trace;
 mod turns;
 mod update;
 mod windows;
+mod works;
 
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -33,6 +34,7 @@ use std::fmt;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
@@ -155,6 +157,18 @@ pub struct Runtime {
     known: VecDeque<(u64, Rc<Task>, Value)>,
     frame_waiters: Vec<Rc<Task>>,
     operations: BTreeMap<u64, Rc<Task>>,
+
+    // Works in the background
+    /// Those that haven't arrived, by the numbers that timers and operations have too: in the order in which they were started.
+    works: BTreeMap<u64, works::Work>,
+    /// The calls of the one that has begun. While it runs, this is the stack of everything else.
+    work_stack: Stack,
+    /// When the one that runs has to make room for something else, if it has to.
+    pub(crate) work_until: Option<Instant>,
+    /// What the one that runs has printed.
+    printed: Option<Vec<String>>,
+    /// The time at which they last had their part of a picture.
+    sliced_at: f64,
 
     // Frames
     /// Which window's scene is outside, while it calls.
@@ -346,6 +360,11 @@ impl Runtime {
             known: VecDeque::new(),
             frame_waiters: Vec::new(),
             operations: BTreeMap::new(),
+            works: BTreeMap::new(),
+            work_stack: Stack::default(),
+            work_until: None,
+            printed: None,
+            sliced_at: f64::NEG_INFINITY,
             lent: None,
             spare: None,
             frame_rounds: 0,

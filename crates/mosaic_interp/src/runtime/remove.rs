@@ -5,7 +5,7 @@ use std::rc::Rc;
 use mosaic_abi::EventId;
 
 use super::Runtime;
-use crate::instance::Scope;
+use crate::instance::{Outdated, Scope};
 use crate::task::{Body, Task};
 use crate::views::{Item, NodeView, Shown, add_scopes_in, nodes_of};
 use crate::{Trap, Value};
@@ -95,7 +95,11 @@ impl Runtime {
             }
             // What ran for these belongs to the instance, which would keep itself.
             inst.watches.take();
-            inst.loads.take();
+            for load in inst.loads.take() {
+                if let Outdated::Since(number) = load.outdated {
+                    self.timers.remove(number);
+                }
+            }
         } else {
             scope.leave();
         }

@@ -1,14 +1,17 @@
 //! Functions that are part of how programs run: the clock, routes, `claim`, `print`, `panic`, and reading by position and key.
 
+use std::rc::Rc;
+
 use super::Intrinsic::{Later, Now};
 use super::{Table, Wait};
-use crate::{Code, Cx, Trap, Value};
+use crate::{Closure, Code, Cx, Trap, Value};
 
 pub(super) const TABLE: &Table = &[
     ("claim", Now(claim)),
     ("clock.frame", Later(|_, _| Ok(Wait::Frame))),
     ("clock.now", Now(now)),
     ("clock.sleep", Later(sleep)),
+    ("func.once", Now(once)),
     ("list.at", Now(list_at)),
     ("map.get", Now(map_get)),
     ("panic", Now(panic)),
@@ -70,11 +73,17 @@ fn map_get(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     Ok(Value::option(args[0].as_map().get(&args[1]).cloned()))
 }
 
+/// What a work in the background gets in place of a computed value.
+fn once(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let func = Closure::once(args[0].take());
+    Ok(Value::Func(Rc::new(func)))
+}
+
 fn panic(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     Err(Trap::new(Code::Panic, args[0].as_str().as_str()))
 }
 
 fn print(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
-    cx.platform().print(args[0].as_str());
+    cx.runtime.print(args[0].as_str());
     Ok(Value::Void)
 }
