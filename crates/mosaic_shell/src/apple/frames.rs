@@ -113,6 +113,7 @@ impl Frames {
         self.stopped.set(on);
         if on {
             self.pause(true);
+            self.rest();
         } else {
             self.schedule();
         }
@@ -124,6 +125,12 @@ impl Frames {
         if let Some(link) = self.link.take() {
             link.end();
         }
+    }
+
+    /// Gives back the memory of what isn't shown. False if some of it is still in use.
+    fn rest(&self) -> bool {
+        let screen = self.screen.try_borrow();
+        screen.is_ok_and(|s| s.as_ref().is_none_or(Screen::rest))
     }
 
     fn pause(&self, on: bool) {
@@ -169,8 +176,7 @@ impl Frames {
         let wanted = self.wanted.get() && !self.stopped.get();
         if !wanted {
             let idle = self.idle.get() + 1;
-            let rests = self.screen.borrow().as_ref().is_none_or(Screen::rest);
-            let stops = rests || idle >= PATIENCE || self.stopped.get();
+            let stops = self.rest() || idle >= PATIENCE || self.stopped.get();
             self.idle.set(if stops { 0 } else { idle });
             if stops {
                 self.pause(true);
