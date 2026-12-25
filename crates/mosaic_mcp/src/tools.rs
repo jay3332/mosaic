@@ -17,6 +17,9 @@ use crate::skills;
 /// How many problems `check` shows. Those that come later often go away with the first ones.
 const LIMIT: usize = 20;
 
+/// The longest text that a tool takes, in bytes. Looking for something takes longer the more words there are.
+const LONGEST: usize = 1000;
+
 /// What a model reads before anything else, if its client shows it.
 pub const INSTRUCTIONS: &str = "Mosaic (.mos files) is a language for user interfaces that is newer than what you \
 know. Before you write it, read skill://mosaic/SKILL.md, as a skill, as a resource or with `docs`. Look things up with \
@@ -84,9 +87,9 @@ pub const TOOLS: &[Tool] = &[
                 (`pick a date`). `tokens` lists colors, spaces and fonts.",
         parameters: &[Parameter {
             name: "words",
-            about: "",
+            about: "Default: an overview of all names",
             kind: Kind::Text,
-            needed: true,
+            needed: false,
         }],
         only_reads: true,
         run: docs,
@@ -233,6 +236,10 @@ impl Tool {
                     Kind::Flag => "`true` or `false`",
                 };
                 return Err(Failure::usage(format!("`{name}` has to be {kind}")));
+            }
+            if value.as_str().is_some_and(|text| text.len() > LONGEST) {
+                let message = format!("`{name}` can have {LONGEST} letters at most");
+                return Err(Failure::usage(message));
             }
             known.push((parameter.name, value.clone()));
         }

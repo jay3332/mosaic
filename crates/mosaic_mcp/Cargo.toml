@@ -14,3 +14,7 @@ mosaic_tools.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "server"
+path = "tests/server/main.rs"
