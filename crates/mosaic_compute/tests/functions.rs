@@ -15,7 +15,10 @@ fn functions_do_the_same_as_in_the_interpreter() {
         let mut judge = Judge::new(name, strict);
         compare(&mut compute, &mut judge, &program, &cases);
         let (runs, stops) = (judge.runs, judge.stops);
-        assert!(runs > 20_000 && stops > 100, "{runs} {stops}");
+        let is_all = ["MOSAIC_ONLY", "MOSAIC_SOURCE"]
+            .iter()
+            .all(|name| std::env::var_os(name).is_none());
+        assert!(!is_all || runs > 20_000 && stops > 100, "{runs} {stops}");
         judge.finish();
     }
 }

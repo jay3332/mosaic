@@ -6,12 +6,18 @@ use super::Lower;
 use super::body::{Body, Val};
 use crate::shape::{Kind, Shape};
 
+/// `!a`. The driver of NVIDIA for OpenGL (580.159.04) turns `!(a < b)` into `a >= b`, although neither is true for NaN, and computes `!(a != b)`
+/// with 16 bits, so that 1000.1 is equal to 1000.2. It leaves this alone.
+pub(super) fn not(a: &str) -> String {
+    format!("({a} == false)")
+}
+
 impl Body<'_, '_> {
     /// `a == b`
     pub fn equal(&mut self, a: &Val, b: &Val) -> String {
         if a.shape == Shape::Float && a.text == b.text && a.known.is_none() {
             // Compilers may think that a number is always itself.
-            return format!("(!mo_is_nan({}))", a.text);
+            return not(&format!("mo_is_nan({})", a.text));
         }
         if [a, b].iter().any(|v| self.cx.shapes.has_reference(v.shape)) {
             self.unsupported(
@@ -37,11 +43,12 @@ impl Body<'_, '_> {
                 } else {
                     (y, x)
                 };
-                if matches!(op, BinaryOp::Lt | BinaryOp::Gt) {
-                    format!("(!{x} && {y})")
+                let sign = if matches!(op, BinaryOp::Lt | BinaryOp::Gt) {
+                    "&&"
                 } else {
-                    format!("(!{x} || {y})")
-                }
+                    "||"
+                };
+                format!("({} {sign} {y})", not(x))
             }
             Shape::Made(_) => {
                 // 0, 1, 2, or 3 if there is no order.
@@ -72,13 +79,14 @@ impl Lower<'_> {
                 Kind::Struct(_, shapes) => {
                     for (field, shape) in fields.iter().zip(shapes) {
                         let same = self.equal(shape, &format!("a.{field}"), &format!("b.{field}"));
-                        text += &format!("if (!{same}) {{ return false; }}\n");
+                        text += &format!("if {} {{ return false; }}\n", not(&same));
                     }
                 }
                 Kind::List(item, count) => {
                     let same = self.equal(item, "a.at[i]", "b.at[i]");
                     text += &format!(
-                        "for (int i = 0; i < {count}; i++) {{\nif (!{same}) {{ return false; }}\n}}\n"
+                        "for (int i = 0; i < {count}; i++) {{\nif {} {{ return false; }}\n}}\n",
+                        not(&same)
                     );
                 }
             }
