@@ -656,10 +656,12 @@ impl Machine<'_> {
             // What is inside are pieces of the text.
             NodeKind::Text => return,
             NodeKind::SceneView => {
-                // Things have no boxes, but their components may do something by themselves.
+                // Things have no boxes, but their components may do something by themselves. This is the only view of a component of
+                // the library, and people know the call of that.
+                let made = self.scene.instances.last().and_then(|c| c.made.as_ref());
                 self.scene.hidden.push(Issue {
                     when: at.there.clone(),
-                    span: node.span,
+                    span: made.map_or(node.span, |(usage, ..)| usage.span),
                     kind: IssueKind::Outside("things in space".into()),
                 });
                 return;
