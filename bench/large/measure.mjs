@@ -43,7 +43,7 @@ const programs = {
 
 const previews = [
   { name: 'mosaic', title: 'Mosaic', at: 'mosaic', command: [programs.mosaic, 'run', '.'] },
-  // Without a setting the viewer takes femtovg, which paints with OpenGL. That is software here, so its software renderer is tried too.
+  // Without a setting the viewer takes Skia, which paints with OpenGL. That is software here, so its software renderer is tried too.
   { name: 'slint', title: 'Slint', at: 'slint', command: [programs.viewer, '--auto-reload', '.'] },
   { name: 'slint-software', title: 'Slint, software renderer', at: 'slint', command: [programs.viewer, '--auto-reload', '.'], env: { SLINT_BACKEND: 'winit-software' } },
 ]

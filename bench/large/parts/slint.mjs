@@ -837,7 +837,8 @@ const project = `{
     "main": "ui/app-window.slint"
 }`
 
-// `release` is what Cargo has by itself, as in the template of Slint. `small` has the settings of bench/native.
+// `release` is that of Slint's template, with the same features. `small` with `least` has as little as Slint can do with, for size alone:
+// it is the way of bench/native that gives the smallest program.
 const cargo = code`
   [package]
   name = "ledger"
@@ -845,16 +846,23 @@ const cargo = code`
   edition = "2024"
   publish = false
 
+  [features]
+  default = ["slint/default"]
+  least = ["slint/std", "slint/compat-1-2", "slint/renderer-software", "slint/backend-winit-x11"]
+
   [dependencies]
-  slint = "=1.19.1"
+  slint = { version = "=1.19.1", default-features = false }
 
   [build-dependencies]
   slint-build = "=1.19.1"
 
+  [profile.release]
+  codegen-units = 1
+  lto = true
+
   [profile.small]
   inherits = "release"
-  lto = true
-  codegen-units = 1
+  opt-level = "z"
   panic = "abort"
   strip = true
 

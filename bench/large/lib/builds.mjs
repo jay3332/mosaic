@@ -1,7 +1,7 @@
 // What people wait for between a change and a program: Cargo with Slint's compiler in the build script, and `mosaic build`,
 // which writes C and calls a C compiler.
 
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { change, take_back } from './changes.mjs'
@@ -10,9 +10,10 @@ import { idle, shown } from './screen.mjs'
 
 /** Runs a command to its end, and gives its time in ms and the most memory that it had itself, in MB. */
 export async function run(command, options = {}) {
-  const env = { ...process.env, ...options.env }
+  const env = { ...process.env }
   // Settings of whoever runs this. People build with those that Cargo has by itself.
   for (const name of Object.keys(env)) if (/^CARGO_(PROFILE_|INCREMENTAL|ENCODED_)|^RUSTFLAGS$/.test(name)) delete env[name]
+  Object.assign(env, options.env)
   const began = now()
   const child = spawn(command[0], command.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], ...options, env })
   let said = ''
@@ -45,22 +46,27 @@ const look = (program, picture) => shown([program], {}, async (screen, child, be
   return screen.last
 })
 
+/** What Rust calls this computer. */
+const host = () => /^host: (.*)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))[1]
+
 /**
- * Slint's way with Rust. Its `live` is what its guide recommends while one writes: the program has the interpreter in it. `release` is
- * the profile for people who get the program.
+ * Slint's way with Rust. Its `live` is what its guide recommends while one writes: the program has the interpreter in it. `small` is as
+ * small as it gets, also without tables for unwinding, which Mosaic's library doesn't have either.
  */
-function cargo(base, { live = false, release = 'release' } = {}) {
-  const target = join(base, 'build', live ? 'slint-live' : 'slint')
-  const options = { cwd: join(base, 'slint'), env: { CARGO_TARGET_DIR: target, ...(live && { SLINT_LIVE_PREVIEW: '1' }) } }
-  const features = live ? ['--features', 'slint/live-preview'] : []
-  const profile = (isRelease) => ['--profile', isRelease ? release : 'dev']
+function cargo(base, { live = false, small = false } = {}) {
+  const target = join(base, 'build', live ? 'slint-live' : small ? 'slint-small' : 'slint')
+  const options = { cwd: join(base, 'slint'), env: { CARGO_TARGET_DIR: target, ...(live && { SLINT_LIVE_PREVIEW: '1' }), ...(small && { RUSTFLAGS: '-Cforce-unwind-tables=no' }) } }
+  const features = live ? ['--features', 'slint/live-preview'] : small ? ['--no-default-features', '--features', 'least'] : []
+  const release = small ? 'small' : 'release'
+  // Flags for the compiler only stay away from build scripts if the system is named.
+  const profile = (isRelease) => ['--profile', isRelease ? release : 'dev', ...(small ? ['--target', host()] : [])]
   return {
     live,
     prepare: () => run(['cargo', 'fetch'], options),
     make: (isRelease) => run(['cargo', 'build', ...profile(isRelease), ...features], options),
     clean: (isRelease) => run(['cargo', 'clean', '-p', 'ledger', ...profile(isRelease)], options),
     empty: () => rmSync(target, { recursive: true, force: true }),
-    program: (isRelease) => join(target, isRelease ? release : 'debug', 'ledger'),
+    program: (isRelease) => join(target, small ? host() : '', isRelease ? release : 'debug', 'ledger'),
   }
 }
 
@@ -72,7 +78,8 @@ function native(base, mosaic) {
   const options = { env: { MOSAIC_CACHE: cache, CARGO_TARGET_DIR: libraries } }
   return {
     prepare() {},
-    make: (isRelease) => run([mosaic, 'build', join(base, 'mosaic'), '--target', 'linux', '--out', folder(isRelease), ...(isRelease ? [] : ['--develop'])], options),
+    // Nobody makes a package of Slint's program either, for which something would be downloaded.
+    make: (isRelease) => run([mosaic, 'build', join(base, 'mosaic'), '--target', 'linux', '--offline', '--out', folder(isRelease), ...(isRelease ? [] : ['--develop'])], options),
     clean() {
       const kept = join(cache, 'build')
       for (const name of readdirSync(kept)) if (!name.endsWith('.library.a')) rmSync(join(kept, name), { recursive: true })
@@ -87,7 +94,7 @@ export function builds(base, plan, programs, pictures) {
   const mosaic = { name: 'mosaic', title: 'Mosaic', at: 'mosaic', way: native(base, programs.mosaic) }
   const slint = { name: 'slint', title: 'Slint', at: 'slint', way: cargo(base) }
   const live = { name: 'slint-live', title: 'Slint with its live preview', at: 'slint', way: cargo(base, { live: true }) }
-  const small = { name: 'slint-small', title: 'Slint with the settings of the small programs', at: 'slint', way: cargo(base, { release: 'small' }) }
+  const small = { name: 'slint-small', title: 'Slint, as small as it gets', at: 'slint', way: cargo(base, { small: true }) }
 
   /**
    * For development: from nothing but the libraries, and after a change of one line in two files. The turn that isn't counted looks

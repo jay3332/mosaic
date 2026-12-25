@@ -74,11 +74,15 @@ function deliver(executable, program, to) {
 
 // ---- Languages
 
-function cargo(toolkit, { features = [], env } = {}) {
+/** What Rust calls this computer. Only if it is named, flags for the compiler stay away from build scripts and macros. */
+const host = () => /^host: (.*)$/m.exec(ask('rustc', '-vV'))[1];
+
+function cargo(toolkit, { features = [], env, flags } = {}) {
   return (program, to) => {
-    const folder = join(work, toolkit), chosen = features.length ? ['--no-default-features', '--features', features.join()] : [];
-    run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', join(apps, toolkit, 'Cargo.toml'), '--target-dir', folder, '--bin', program, ...chosen], { cwd: join(apps, toolkit), env });
-    deliver(join(folder, 'release', program), program, to);
+    const folder = join(work, toolkit), chosen = features.length ? ['--no-default-features', '--features', features.join()] : [], target = flags ? host() : '';
+    run('cargo', ['build', '--release', '--locked', ...parallel(), '--manifest-path', join(apps, toolkit, 'Cargo.toml'), '--target-dir', folder, '--bin', program, ...chosen, ...flags ? ['--target', target] : []],
+      { cwd: join(apps, toolkit), env: { ...env, ...flags ? { RUSTFLAGS: flags } : {} } });
+    deliver(join(folder, target, 'release', program), program, to);
   };
 }
 
@@ -94,9 +98,9 @@ function mosaic(title, optimize) {
       if (existsSync(own(program))) return cpSync(own(program), to, { recursive: true, verbatimSymlinks: true });
       const at = join(work, 'mosaic'), out = join(at, optimize, program);
       run('cargo', ['run', '--release', '--locked', ...parallel(), '--manifest-path', join(here, '../../crates/mosaic_cli/Cargo.toml'), '--',
-        'build', own(`${program}.mos`), '--target', mac ? 'macos' : 'linux', '--optimize', optimize, '--out', out], { env: { CARGO_TARGET_DIR: join(at, 'target'), MOSAIC_CACHE: join(at, 'cache') } });
-      // Beside it are the licenses, or the image for macOS. The programs of the other toolkits are without theirs too.
-      const made = readdirSync(out).find(name => mac ? name.endsWith('.app') : name !== 'licenses.txt' && !name.startsWith('.'));
+        'build', own(`${program}.mos`), '--target', mac ? 'macos' : 'linux', '--optimize', optimize, '--offline', '--out', out], { env: { CARGO_TARGET_DIR: join(at, 'target'), MOSAIC_CACHE: join(at, 'cache') } });
+      // Beside it are the licenses, and packages of the same program. The programs of the other toolkits are without theirs too.
+      const made = readdirSync(out).find(name => mac ? name.endsWith('.app') : !/^\.|\.(txt|AppImage|deb)$/.test(name));
       cpSync(join(out, made), join(to, mac ? made : program), { recursive: true, verbatimSymlinks: true });
     },
   };
@@ -299,9 +303,11 @@ for (const renderer of ['femtovg', 'skia', 'skia-software', 'software']) {
     for (const system of ['desktop', 'x11', 'least']) {
       for (const level of ['', 's', 'z']) {
         const ways = [renderer, style === 'fluent' ? '' : style, system === 'desktop' ? '' : system, level].filter(Boolean);
-        const title = `Slint, ${ways.join(', ')}`.replace('x11', 'only X11').replace('least', 'only X11, without accessibility').replace(/, ([sz])$/, ', opt-level "$1"');
+        const title = `Slint, ${ways.join(', ')}`.replace('x11', 'only X11').replace('least', 'only X11, without accessibility and tables for unwinding').replace(/, ([sz])$/, ', opt-level "$1"');
         const env = { SLINT_STYLE: style, ...level ? { CARGO_PROFILE_RELEASE_OPT_LEVEL: level } : {} };
-        toolkits[['slint', ...ways].join('-')] = { ...toolkits.slint, title, build: cargo('slint', { features: [renderer, system], env }), isVariant: true };
+        // Mosaic's library has no tables for unwinding either (crates/mosaic_rt/tools/build.py). Systems other than Linux need them for other things.
+        const flags = system === 'least' && process.platform === 'linux' ? '-Cforce-unwind-tables=no' : undefined;
+        toolkits[['slint', ...ways].join('-')] = { ...toolkits.slint, title, build: cargo('slint', { features: [renderer, system], env, flags }), isVariant: true };
       }
     }
   }
