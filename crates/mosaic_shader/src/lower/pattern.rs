@@ -162,6 +162,9 @@ impl<'a> Body<'a, '_> {
     pub fn bind(&mut self, pattern: &Pattern, value: &Val) {
         self.introduce(pattern, value.shape, false);
         self.assign_names(pattern, &value.text, value.shape);
+        if let Pattern::Bind(PatternVar::Local(local)) = pattern {
+            self.data[*local] = value.is_data;
+        }
     }
 
     pub fn is(&mut self, value: &'a Expr, pattern: &'a Pattern) -> Val {

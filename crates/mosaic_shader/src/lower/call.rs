@@ -106,12 +106,16 @@ impl<'a> Body<'a, '_> {
         let Shape::Int(ty) = a.shape else {
             return Val::error();
         };
-        let args = [a.clone(), b.clone()];
-        let of = |text: String| Val::of(text, a.shape, &[a, b]);
-        let symbol = match name.rsplit('_').next() {
-            Some("add") => "+",
-            Some("sub") => "-",
-            _ => "*",
+        let is_product = name.ends_with("_mul");
+        let (symbol, args) = match name.rsplit('_').next() {
+            Some("add") => ("+", [a.clone(), b.clone()]),
+            Some("sub") => ("-", [a.clone(), b.clone()]),
+            _ => ("*", self.factors(a, b)),
+        };
+        let [a, b] = &args;
+        let of = |text: String| Val {
+            is_data: is_product && a.is_data && b.is_data,
+            ..Val::of(text, a.shape, &[a, b])
         };
         match (ty, name.starts_with("wrapping")) {
             (IntTy::I32, _) => of(call_text(&format!("mo_{name}"), &args)),
@@ -167,7 +171,10 @@ impl<'a> Body<'a, '_> {
                     "color.blue" => 8,
                     _ => 0,
                 };
-                Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+                Val {
+                    is_data: color.is_data,
+                    ..Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+                }
             }
             ("layer.at", [_, at]) => {
                 let fields: Vec<_> = (0..2)

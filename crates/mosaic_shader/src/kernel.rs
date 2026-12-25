@@ -429,17 +429,24 @@ fn web(module: &Module, params: &[Param]) -> String {
             )
         })
         .collect();
-    // See `branches.rs`.
-    let keep = if module.text.contains("mo_keep();") {
-        format!(
-            "fn mo_keep() {{ if ({} != 0u) {{ mo_o[0] = 0u; }} }}\n",
-            number(Language::Wgsl, 2)
-        )
-    } else {
-        String::new()
-    };
+    // What `Module.text` asks for. The third number is always 0.
+    let zero = number(Language::Wgsl, 2);
+    let given: String = [
+        (
+            "mo_zero()",
+            format!("fn mo_zero() -> u32 {{ return {zero}; }}\n"),
+        ),
+        (
+            "mo_keep()",
+            format!("fn mo_keep() {{ if ({zero} != 0u) {{ mo_o[0] = 0u; }} }}\n"),
+        ),
+    ]
+    .into_iter()
+    .filter(|(call, _)| module.text.contains(call))
+    .map(|(_, text)| text)
+    .collect();
     format!(
-        "{}{keep}@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, {}>;\n@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;\n@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;\n{lists}@compute @workgroup_size({GROUP}) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {{\n  let mo_id = mo_g.x;\n{}}}\n",
+        "{}{given}@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, {}>;\n@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;\n@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;\n{lists}@compute @workgroup_size({GROUP}) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {{\n  let mo_id = mo_g.x;\n{}}}\n",
         module.text,
         groups(params),
         buffers(

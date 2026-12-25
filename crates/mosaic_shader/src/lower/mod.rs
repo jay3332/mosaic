@@ -32,6 +32,9 @@ pub(super) enum What {
     Global(GlobalId),
 }
 
+/// What a translated function depends on: the shapes of its arguments, and whether these are data as it was read.
+type Key = (What, Vec<Shape>, bool);
+
 /// What is known about the loops of a function, or of one round of a loop.
 #[derive(Clone, Copy, Default, Debug)]
 pub(super) struct Loops {
@@ -81,7 +84,7 @@ pub(crate) struct Lower<'a> {
     pub(crate) problems: Vec<Diagnostic>,
     reported: HashSet<(Span, String)>,
     /// Nothing while it is being made, or if it can't be.
-    made: HashMap<(What, Vec<Shape>), Option<Rc<Instance>>>,
+    made: HashMap<Key, Option<Rc<Instance>>>,
     /// Functions around the one being translated, and where each calls the next one.
     pub(super) active: Vec<(What, Span)>,
     functions: String,
@@ -96,6 +99,8 @@ pub(crate) struct Lower<'a> {
     pub(crate) has_buffers: bool,
     /// Whether helpers can be CUDA's own, and more functions those of the card.
     pub(crate) has_own: bool,
+    /// Whether a compiler reads it that loses products: see `Body::factors`.
+    pub(crate) hides_factors: bool,
 }
 
 impl<'a> Lower<'a> {
@@ -104,6 +109,7 @@ impl<'a> Lower<'a> {
             has_sight,
             has_buffers: false,
             has_own: false,
+            hides_factors: false,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),
@@ -312,7 +318,9 @@ impl<'a> Lower<'a> {
             );
             return None;
         }
-        let key = (what, params);
+        // Only what is called from outside gets its arguments as they were read.
+        let gets_data = self.hides_factors && self.active.is_empty();
+        let key = (what, params, gets_data);
         if let Some(made) = self.made.get(&key) {
             return made.clone();
         }
@@ -321,7 +329,8 @@ impl<'a> Lower<'a> {
         let params = key.1.clone();
         let number = self.made.len();
         self.made.insert(key.clone(), None);
-        let made = Body::new(self, origin.locals, origin.owner).function(origin, params, number);
+        let body = Body::new(self, origin.locals, origin.owner);
+        let made = body.function(origin, params, number, gets_data);
         self.active.pop();
         let made = made.map(|(instance, text)| {
             self.functions += &text;

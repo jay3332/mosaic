@@ -20,12 +20,38 @@ fn all_cases_can_be_translated() {
         // The same every time.
         let again = translate(&program, &funcs, language).expect("it was a moment ago");
         assert_eq!(module.text, again.text);
-        // Only WGSL gets to NVIDIA's compiler for Vulkan, and a branch that stays one costs time.
-        let is_kept = module.text.contains("mo_keep();");
-        assert_eq!(is_kept, matches!(language, Language::Wgsl));
+        // Only WGSL gets to NVIDIA's compiler for Vulkan, and what helps there costs time.
+        for help in ["mo_keep();", "mo_zero()"] {
+            let has_it = module.text.contains(help);
+            assert_eq!(has_it, matches!(language, Language::Wgsl), "{help}");
+        }
         if let Ok(to) = std::env::var("MOSAIC_WRITE") {
             std::fs::write(format!("{to}/all.{}", language.name()), &module.text).unwrap();
         }
+    }
+}
+
+/// Only what may be a sum is hidden from the compiler that loses products, because it costs time.
+#[test]
+fn products_of_data_stay_as_they_are() {
+    for (body, hidden) in [
+        ("a.wrapping_mul(b).wrapping_mul(b & 255) + int(c) * 3", 0),
+        ("(a >> 8) * (int(c) * b)", 0),
+        ("(a + 1) * b", 1),
+        ("(a ^ b).wrapping_mul(b.wrapping_sub(a))", 2),
+    ] {
+        let source = format!("export func it(a: int, b: int, c: uint8) -> int = {body}\n");
+        let program = compile(&source);
+        let text = |language| {
+            let module = translate(&program, &[find(&program, "it")], language);
+            module.expect("a card can do it").text
+        };
+        assert_eq!(
+            text(Language::Wgsl).matches("mo_zero()").count(),
+            hidden,
+            "{body}"
+        );
+        assert!(!text(Language::Metal).contains("mo_zero()"));
     }
 }
 

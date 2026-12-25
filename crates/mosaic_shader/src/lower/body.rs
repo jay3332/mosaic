@@ -23,6 +23,8 @@ pub(super) struct Val {
     /// Reads something that can still change.
     pub varies: bool,
     pub known: Option<Known>,
+    /// Data as it was read, a constant, or a product of these: no compiler can see a sum in it. See [`Body::factors`].
+    pub is_data: bool,
 }
 
 impl Val {
@@ -32,6 +34,7 @@ impl Val {
             shape,
             varies: false,
             known: None,
+            is_data: false,
         }
     }
 
@@ -77,6 +80,8 @@ pub(super) struct Body<'a, 'l> {
     pub owner: Option<CompId>,
     /// Shapes of the locals that have been introduced.
     pub shapes: IndexVec<LocalId, Option<Shape>>,
+    /// Whether what they get first is data as it was read.
+    pub data: IndexVec<LocalId, bool>,
     /// Declarations at the start.
     pub top: String,
     /// The statements being written.
@@ -107,6 +112,7 @@ impl<'a, 'l> Body<'a, 'l> {
             locals,
             owner,
             shapes: locals.iter().map(|_| None).collect(),
+            data: locals.iter().map(|_| false).collect(),
             top: String::new(),
             out: String::new(),
             dead: false,
@@ -135,12 +141,13 @@ impl<'a, 'l> Body<'a, 'l> {
         false
     }
 
-    /// Translates everything, and gives the text of the function.
+    /// Translates everything, and gives the text of the function. `gets_data` says that its arguments are data as it was read.
     pub fn function(
         mut self,
         origin: Origin<'a>,
         params: Vec<Shape>,
         number: usize,
+        gets_data: bool,
     ) -> Option<(Instance, String)> {
         let problems = self.cx.problems.len();
         self.this = origin.changes_self.then(|| params[0]);
@@ -149,6 +156,7 @@ impl<'a, 'l> Body<'a, 'l> {
         for (i, shape) in params.iter().enumerate() {
             let local = LocalId(i as u32);
             self.shapes[local] = Some(*shape);
+            self.data[local] = gets_data && !(origin.changes_self && i == 0);
             if matches!(shape, Shape::Void | Shape::Never) {
                 continue;
             }
@@ -298,7 +306,10 @@ impl<'a, 'l> Body<'a, 'l> {
             shape => {
                 let name = self.temp();
                 self.declare(&name, shape, &value.text);
-                Val::new(name, shape)
+                Val {
+                    is_data: value.is_data,
+                    ..Val::new(name, shape)
+                }
             }
         }
     }

@@ -135,9 +135,11 @@ pub(crate) struct Site {
 pub struct Module {
     /// Types, the variable or type `run`, helpers and functions, each after everything that it uses. Entry points go after it.
     ///
-    /// In WGSL, functions may call `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their branches right. Who writes the shader around
-    /// them has to give that too. It writes something to a buffer if a number is not 0 that always is, which compilers must not know:
-    /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`.
+    /// In WGSL, functions may call `mo_zero()` and `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their products and branches right. Who
+    /// writes the shader around them has to give these too. The first one is a number that is always 0, which compilers must not know, and the
+    /// second one writes something to a buffer if it isn't: `fn mo_zero() -> u32 { return uniforms.zero; }` and
+    /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`. Whole numbers among the arguments have to be as they were read from a
+    /// buffer, or the number of the item, and not something that the shader adds constants to.
     pub text: String,
     /// The functions that were asked for, in that order.
     pub functions: Vec<Function>,
@@ -316,6 +318,7 @@ fn translate_for(
     lower.has_buffers = has_buffers;
     // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
     lower.has_own = language == Language::Cuda && sight.is_none();
+    lower.hides_factors = language.can_mix_up();
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);

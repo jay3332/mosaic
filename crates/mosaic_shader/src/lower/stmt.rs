@@ -78,6 +78,7 @@ impl<'a> Body<'a, '_> {
     /// `let local = value`
     fn set(&mut self, local: LocalId, value: &Val) {
         self.shapes[local] = Some(value.shape);
+        self.data[local] = value.is_data;
         if value.is_there() && value.shape != Shape::Void {
             let name = self.name(local);
             self.declare(&name, value.shape, &value.text);
@@ -176,7 +177,11 @@ impl<'a> Body<'a, '_> {
         let header = format!("int {k} = 0; {k} < {count}; {k}++");
         let last = format!("{k} = {};", count.saturating_sub(1));
         self.repeat(&header, Some(count), &last, |s| {
-            s.bind(pattern, &Val::new(format!("{}.at[{k}]", list.text), item));
+            let item = Val {
+                is_data: list.is_data,
+                ..Val::new(format!("{}.at[{k}]", list.text), item)
+            };
+            s.bind(pattern, &item);
             s.expr(body);
         });
     }
