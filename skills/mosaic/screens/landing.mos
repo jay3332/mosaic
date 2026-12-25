@@ -89,7 +89,7 @@ component Today {
 component Home {
   computed wide = self.width >= 800px
 
-  Scroll(width: .fill, height: .fill) {
+  Scroll(width: .fill, height: 100%) {
     Bar(title: "Furrow", lead: Icon(.sprout, size: 20px, color: color.accent), max_width: page_width) {
       if wide {
         Button(use Quiet, href: "/prices") { "Prices" }

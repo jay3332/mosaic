@@ -32,6 +32,9 @@ pub(super) struct Window {
     pub next: Option<f64>,
     /// Something has happened since the last frame.
     pub is_stale: bool,
+    /// Motion takes time in this window of a test: `motion: true`. Then `next` leaves out what moves, which gets its
+    /// frames while a test lets time pass.
+    pub is_moving: bool,
 }
 
 /// What a program can know about a window and the system.
@@ -55,8 +58,8 @@ pub struct Look {
     pub dark: bool,
     /// Less motion is preferred.
     pub reduced_motion: bool,
-    /// Text goes from right to left.
-    pub rtl: bool,
+    /// Whether the layout runs from right to left. `None` leaves that to the language of the program that is shown.
+    pub rtl: Option<bool>,
 }
 
 /// Facts about a window of the app, for whoever makes the real one.
@@ -123,15 +126,16 @@ impl Runtime {
     /// Makes an empty window.
     pub(super) fn new_window(&mut self, size: Size, look: Look, theme: Option<Theme>) -> u32 {
         let mut scene = Scene::new((self.fonts)());
+        let rtl = self.is_right_to_left(look);
         scene.set_reduced_motion(look.reduced_motion);
-        scene.set_rtl(look.rtl);
+        scene.set_rtl(rtl);
         scene.set_still(self.usual.is_still);
         let around = Around {
             width: size.width.into(),
             height: size.height.into(),
             dark: look.dark,
             reduced_motion: look.reduced_motion,
-            rtl: look.rtl,
+            rtl,
             theme: theme.or(self.usual.theme),
             changed: self.now.now(),
         };
@@ -146,6 +150,7 @@ impl Runtime {
             of_app: None,
             next: None,
             is_stale: true,
+            is_moving: false,
         });
         self.windows.len() as u32 - 1
     }
@@ -259,7 +264,10 @@ impl Runtime {
 
     /// The person prefers something else now, for all windows.
     pub fn set_look(&mut self, look: Look) {
-        if self.look == look {
+        let rtl = self.is_right_to_left(look);
+        // The language of the system can be another one now.
+        let is_same = |window: &Window| window.around.rtl == rtl;
+        if self.look == look && self.windows.iter().all(is_same) {
             return;
         }
         self.look = look;
@@ -267,10 +275,10 @@ impl Runtime {
             for window in 0..rt.windows.len() as u32 {
                 let around = &mut rt.windows[window as usize].around;
                 let was_dark = std::mem::replace(&mut around.dark, look.dark);
-                (around.reduced_motion, around.rtl) = (look.reduced_motion, look.rtl);
+                (around.reduced_motion, around.rtl) = (look.reduced_motion, rtl);
                 let scene = rt.scene_of(window);
                 scene.set_reduced_motion(look.reduced_motion);
-                scene.set_rtl(look.rtl);
+                scene.set_rtl(rtl);
                 if was_dark != look.dark {
                     rt.show_theme(window)?;
                     let top = rt.windows[window as usize].top.clone();

@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 7;
+pub const INTERFACE: u32 = 15;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -286,10 +286,19 @@ pub struct Shadow {
 /// `mos_motion`
 #[repr(C)]
 pub struct Motion {
-    /// `instant`, `curve`, `spring`, or [`NO_CASE`].
+    /// `instant`, `curve` or `spring`.
     pub tag: u8,
     /// `curve`: duration, x1, y1, x2, y2, delay. `spring`: stiffness, damping, mass, delay.
     pub parts: [f64; 6],
+}
+
+/// `mos_opt_motion`
+#[repr(C)]
+pub struct OptMotion {
+    /// Only means something if there is one.
+    pub value: Motion,
+    /// Whether there is one.
+    pub has: bool,
 }
 
 /// `mos_transition`
@@ -302,7 +311,7 @@ pub struct Transition {
     pub scale: f64,
     pub rotate: f64,
     pub collapse: bool,
-    pub motion: Motion,
+    pub motion: OptMotion,
     pub delay: f64,
     pub repeats: u8,
     pub with_parent: bool,
@@ -341,6 +350,8 @@ pub struct Icon {
     pub stroke: f64,
     /// `FillRule`: 1 is `even_odd`.
     pub fill_rule: u8,
+    /// Shown the other way round where the layout runs from right to left.
+    pub mirrored: bool,
 }
 
 /// `mos_image`: a picture, which the program only counts.
@@ -442,8 +453,8 @@ pub struct Prop {
     pub from: u8,
     /// Kind of an extent.
     pub tag: u8,
-    /// Always 0.
-    pub unused: u8,
+    /// 0
+    pub more: u8,
     /// A `float`, an `int32_t` or a `uint32_t`.
     pub bits: u32,
 }
@@ -510,14 +521,78 @@ pub struct Handler {
     pub call: unsafe extern "C" fn(cx: *mut c_void, data: *const c_void) -> bool,
 }
 
+/// `mos_range`
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct Items {
+    /// The first one.
+    pub from: u32,
+    /// The one after the last one.
+    pub to: u32,
+}
+
 /// `items` of `mos_node_lazy`
-pub type ItemsFn = unsafe extern "C" fn(cx: *mut c_void, from: u32, to: u32);
+pub type ItemsFn = unsafe extern "C" fn(cx: *mut c_void, ranges: *const Items, count: u32);
 /// `paint` of `mos_node_draw`
 pub type DrawFn =
     unsafe extern "C" fn(cx: *mut c_void, canvas: *mut crate::canvas::Canvas, size: Size);
 /// `arrange` of `mos_node_arrange`
 pub type ArrangeFn =
     unsafe extern "C" fn(cx: *mut c_void, children: *mut List<u32>, limits: Size) -> Size;
+
+/// `mos_sight`: what a function for pixels sees. It only goes through the program.
+#[repr(C)]
+pub struct Sight {
+    _private: [u8; 0],
+}
+
+/// `mos_shader_stop`: somewhere that a function for pixels can stop.
+#[repr(C)]
+pub struct ShaderStop {
+    /// Name of the source file, or null.
+    pub file: *const c_char,
+    /// What `panic` was given, or null.
+    pub message: *const c_char,
+    /// The line there.
+    pub line: u32,
+}
+
+/// `color` of `mos_shader`
+pub type ColorFn = unsafe extern "C" fn(
+    numbers: *const f32,
+    sight: *const Sight,
+    at: Point,
+    size: Size,
+    stop: *mut u32,
+) -> u32;
+
+/// `mos_shader`
+#[repr(C)]
+pub struct Shader {
+    /// GLSL for vertices, or null.
+    pub vertex: TextRef,
+    /// GLSL for pixels, or null.
+    pub fragment: TextRef,
+    /// Metal, or null.
+    pub metal: TextRef,
+    /// The same function for processors.
+    pub color: ColorFn,
+    /// Where it can stop. Null in a finished program.
+    pub stops: *const ShaderStop,
+    /// A number that no other shader has.
+    pub key: u64,
+    /// How many `stops` there are.
+    pub stop_count: u32,
+    /// How many numbers the function reads.
+    pub numbers: u32,
+    /// How many pictures it reads.
+    pub pictures: u32,
+    /// Whether it sees what is behind it.
+    pub is_effect: bool,
+}
+
+// SAFETY: it is a constant of the program, and so is everything that it points to.
+unsafe impl Sync for Shader {}
 
 /// `mos_path_command`
 #[repr(C)]
@@ -722,8 +797,9 @@ pub struct App {
     pub color_token: u16,
     pub font_token: u16,
     pub focus_token: u16,
-    pub push: Option<unsafe extern "C" fn(TextRef)>,
+    pub push: Option<unsafe extern "C" fn(window: *mut Frame, path: TextRef)>,
     pub travelled: Option<unsafe extern "C" fn()>,
+    pub right_to_left: Option<unsafe extern "C" fn() -> bool>,
 }
 
 /// `mos_surroundings`

@@ -32,7 +32,7 @@ wayland = ["mosaic_shell?/wayland"]
 # For screen readers.
 accessibility = ["mosaic_shell?/accessibility", "mosaic_scene?/accesskit"]
 # Painting with the graphics processor.
-gpu = ["mosaic_shell?/gpu"]
+gpu = ["mosaic_shell?/gpu", "dep:mosaic_gpu"]
 # Running in a terminal.
 terminal = ["runtime", "dep:mosaic_tui"]
 # Arabic, Hindi and others, ligatures, and text from right to left.
@@ -47,9 +47,13 @@ webp = ["mosaic_image?/webp"]
 gif = ["mosaic_image?/gif"]
 svg = ["mosaic_image?/svg"]
 # Inter and JetBrains Mono inside of the program, so that it looks the same everywhere: about 1.6 MB.
-bundled-fonts = []
+bundled-fonts = ["mosaic_scene?/fonts"]
 # Running without a display: MOSAIC_PICTURE writes the first frame as a picture, and MOSAIC_SCRIPT plays a user.
 headless = ["runtime", "mosaic_scene?/fonts"]
+# The program is a library that others call: `mosaic build --lib`. Only for those that were translated for it.
+embed = ["runtime"]
+# Running the `test` blocks of a program: only for programs that were translated for it.
+test = ["headless", "bundled-fonts", "mosaic_image?/png"]
 # Only for the tests of this crate: crates/mosaic_c/runtime/tests/fake_scene.h with the real scene behind it.
 test-host = ["headless"]
 
@@ -64,6 +68,8 @@ mosaic_text = { path = "../mosaic_text", default-features = false, optional = tr
 mosaic_scene = { path = "../mosaic_scene", default-features = false, optional = true }
 mosaic_shell = { path = "../mosaic_shell", default-features = false, optional = true }
 mosaic_tui = { path = "../mosaic_tui", optional = true }
+# Only for what runs shaders of programs.
+mosaic_gpu = { path = "../mosaic_gpu", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -72,6 +78,7 @@ libc = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Networking_WinHttp",
+    "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_Memory",
     "Win32_System_Threading",

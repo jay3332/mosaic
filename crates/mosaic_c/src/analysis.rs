@@ -31,10 +31,12 @@ pub struct Analysis {
     pub values: HashMap<FuncId, TyId>,
     /// Is called by its name somewhere.
     pub called: IndexVec<FuncId, bool>,
-    /// What each function needs, each constant, and the values for the fields of each struct.
+    /// What each function needs, each constant, and the values for the fields of each struct and the
+    /// parts of each enum.
     by_func: Vec<Asks>,
     by_global: Vec<Asks>,
     by_struct: Vec<Asks>,
+    by_enum: Vec<Asks>,
 }
 
 /// What a piece of code needs.
@@ -230,6 +232,13 @@ impl Analysis {
                 std::mem::take(&mut rest.sites)
             })
             .collect();
+        let enums: Vec<Sites> = (program.enums.iter())
+            .map(|e| {
+                let codes = e.cases.iter().flat_map(|c| c.defaults.iter().flatten());
+                codes.for_each(|code| rest.expr(&code.expr));
+                std::mem::take(&mut rest.sites)
+            })
+            .collect();
         program
             .contexts
             .iter()
@@ -239,6 +248,7 @@ impl Analysis {
         others.values.append(&mut rest.sites.values);
         for sites in (funcs.iter().chain(globals.iter()))
             .chain(&structs)
+            .chain(&enums)
             .chain([&others])
         {
             values.extend(sites.values.iter().copied());
@@ -289,6 +299,7 @@ impl Analysis {
             by_func,
             by_global: globals.raw.into_iter().map(asks).collect(),
             by_struct: structs.into_iter().map(asks).collect(),
+            by_enum: enums.into_iter().map(asks).collect(),
         }
     }
 
@@ -320,6 +331,7 @@ impl Analysis {
                         None
                     }
                     Ty::Struct(id, _) => Some(&self.by_struct[id.index()]),
+                    Ty::Enum(id, _) => Some(&self.by_enum[id.index()]),
                     _ => None,
                 }
             } else {

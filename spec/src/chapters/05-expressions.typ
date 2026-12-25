@@ -15,8 +15,8 @@ Constants are evaluated while compiling, also those that nothing uses, with two 
 - A constant that needs a foreign function is evaluated at its first use while the program runs, and only once.
 - An implementation may give up on an evaluation after 10 million calls and rounds of loops. The constant is then evaluated at its first use too.
 
-#error-rule("const.stops")[A constant expression that is evaluated while compiling stops, for example by an overflow or by `panic`.]
-#error-rule("const.not_pure")[A constant expression has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
+#error-rule("const.stops")[A constant expression, or a call of a `const` function (#sec("expressions-const-calls")), that is evaluated while compiling stops, for example by an overflow or by `panic`.]
+#error-rule("const.not_pure")[A constant expression or the body of a `const` function has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
 #error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
 
 ```mosaic-part
@@ -27,6 +27,28 @@ const b: int = a - 1
 ```
 
 #limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
+
+=== Calls that are computed while compiling <expressions-const-calls>
+
+A function with the modifier `const` asks for its calls to be constant expressions wherever they can. This holds for a call that names it directly, outside of a constant, if
+
+- every argument, also the value in front of the dot, is made only of literals, constants, operators, lambdas and calls without effects, and none of them needs something from around the call: a variable, a parameter, a property, a state, a context, a service, a token, or `await`, `?` or `return`;
+- no type in it depends on a type parameter of the code around it.
+
+Such a call is evaluated while compiling and only once, as if a constant with it stood in its place. If it stops, that is an error where the call stands, also in code that would never run. A call that isn't like this runs when the program gets there, and so does one that takes more work than a constant may, or whose value is too large to be written into the program.
+The value is the same in all cases.
+
+A `const` function must have a body that a constant expression could use: without effects, `needs`, `print` and tokens. It is a function of a module, a theme or a type, and neither `async` nor `mutating`.
+
+```mosaic-part
+const func share(of: int) -> int = 100 / of
+
+func a() -> int = share(3)         // 33 is in the program
+func b() -> int = share(0)         // error const.stops: divides by zero
+func c(n: int) -> int = share(n)   // runs, and stops for 0
+```
+
+#choice[How large a value may be to be written into the program.]
 
 == Order of evaluation <expressions-order>
 
@@ -184,7 +206,7 @@ In words: a call has the result type of the function if every argument fits its 
 
 *Evaluation.* First the value before the `.`, or the function value that is called. Then the arguments, in the order in which they are written, whatever the order of the parameters. Then the defaults that are needed, in the order of the parameters. Then the body.
 
-*Defaults.* The default of a parameter or a field is evaluated anew for each call that needs it. It is an expression of the module where it is written, and sees only names of that module: no other parameters, no fields and no `self`. It must be pure.
+*Defaults.* The default of a parameter or a field is evaluated anew for each call that needs it. It is an expression of the module where it is written, and sees only names of that module: no other parameters, no fields and no `self`. It must be pure. Like the body of a function it can use tokens, which then have the values that they have for the caller.
 
 #error-rule("call.default")[A default uses a parameter, a field or `self`.]
 
@@ -489,7 +511,7 @@ If `e` is an optional, its value is opened first, as in a `match`: `if let track
 
 In words: the names from the pattern, $Delta$, are known in the first block only. The judgment for patterns is in #sec("expressions-patterns").
 
-#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test, or `&&` stands behind the value instead of the comma that joins conditions.]
+#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test. The same goes for a condition that follows `let p = e` after `&&`: it is a part of `e`, and a comma is meant.]
 
 *The value of an `if`.* With `else`, an `if` has the value of the block that runs (#sec("statements-blocks")).
 
@@ -630,7 +652,7 @@ A string with interpolations is evaluated from left to right. Each `$name` and `
   [structs and enums with `Describable`], [what `describe()` gives],
 )
 
-*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
+*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$, and of two that are as near, the one whose last digit is even. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
 
 #table(
   columns: (auto, 1fr, auto),

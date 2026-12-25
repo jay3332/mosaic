@@ -7,7 +7,9 @@ use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{BinaryOp, Code, Dim, Expr, ExprKind, Program};
 
 use super::place::Places;
-use crate::answer::{Fact, Input, Part, Reason, Refutation, Shown, Side, Verdict, ViewBox, Why};
+use crate::answer::{
+    Fact, Input, Part, ROOM, Reason, Refutation, Shown, Side, Verdict, ViewBox, Why,
+};
 use crate::exec::locale::Speech;
 use crate::scene::MORE_LINES;
 
@@ -322,7 +324,7 @@ impl Words<'_, '_> {
             if texts.contains(&input.path) {
                 continue;
             }
-            let is_size = ["self.width", "window.width", "window.height"];
+            let is_size = ["self.width", ROOM, "window.width", "window.height"];
             if is_size.contains(&input.path.as_str()) && !is_about_sizes {
                 continue;
             }
@@ -334,6 +336,9 @@ impl Words<'_, '_> {
     fn said(&self, input: &Input) -> Said {
         let path = input.path.as_str();
         let short = |short: String| Said { short, long: None };
+        if path == ROOM {
+            return short(format!("{ROOM} is {}", shown(&input.value)));
+        }
         if let Some(text) = path.strip_prefix("width of ") {
             return short(format!("{text} is {} wide", shown(&input.value)));
         }
@@ -589,7 +594,8 @@ impl Words<'_, '_> {
             Why::Outside(what) => format!("the prover doesn't follow {what}"),
             Why::TooHard => "it takes too long to decide".into(),
             Why::MaybeUnreachable(inputs) => {
-                let inputs = inputs.iter().filter(|input| input.path != "self.width");
+                let is_width = |path: &str| path == "self.width" || path == ROOM;
+                let inputs = inputs.iter().filter(|input| !is_width(&input.path));
                 let inputs: Vec<_> = inputs
                     .take(MOST_INPUTS)
                     .map(|input| self.said(input).short)

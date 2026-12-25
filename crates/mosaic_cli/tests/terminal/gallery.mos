@@ -75,7 +75,7 @@ component Basics {
       ", not at ten."
     }
     Flow(gap: space.sm) {
-      Link("The timetable", to: "https://example.com/times")
+      Link("The timetable", href: "https://example.com/times")
       "says so, and"
       Code("mosaic run")
       "shows it. Press"
@@ -137,7 +137,7 @@ component Notes {
   Column(gap: space.lg) {
     Callout(text: "The next train leaves at nine.", title: "Good to know")
     Callout(text: "Saved to this computer.", tone: .success)
-    Callout(text: "The disk is nearly full.", tone: .warning) { Link("Free some room", to: "/room") }
+    Callout(text: "The disk is nearly full.", tone: .warning) { Link("Free some room", href: "/room") }
     Callout(text: "Nothing special.", tone: .neutral)
     ErrorNote(message: "The server didn't answer.", on retry => tries += 1)
     Text("Tried $tries times")
@@ -332,7 +332,7 @@ component Layers {
   Column(gap: space.lg) {
     Row(gap: space.md) {
       MenuButton(label: "More", icon: .ellipsis) {
-        MenuItem(text: "Rename", icon: .pencil, keys: "F2", on click => said = "rename")
+        MenuItem(text: "Rename", icon: .pencil, keys: Shortcut.key(.f2), on click => said = "rename")
         MenuItem(text: "By name", checked: true, on click => said = "by name")
         MenuItem(text: "Not now", disabled: true, on click => said = "not now")
         MenuLine()
@@ -357,7 +357,7 @@ component Layers {
       ) { "Toast" }
       Button(on click => said = "hint") {
         "Hint"
-        Tooltip("Saves to this device", keys: "Ctrl+S")
+        Tooltip("Saves to this device", keys: Shortcut("s"))
       }
     }
     Text("Said: $said")
@@ -380,7 +380,13 @@ component Layers {
     if is_searching {
       CommandPalette(
         commands: [
-          Command(title: "New trip", group: "Trips", icon: .plus, keys: "Ctrl+N", run: () => said = "new"),
+          Command(
+            title: "New trip",
+            group: "Trips",
+            icon: .plus,
+            keys: Shortcut("n"),
+            run: () => said = "new",
+          ),
           Command(title: "Open a trip", group: "Trips", icon: .folder, run: () => said = "open"),
           Command(title: "Settings", group: "App", icon: .settings, run: () => said = "settings"),
         ],

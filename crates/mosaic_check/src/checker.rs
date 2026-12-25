@@ -34,7 +34,7 @@ use crate::themes::Themes;
 use crate::tokens::Tokens;
 
 /// What checking a [`Project`] gives.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Checked {
     /// The program, still with type parameters. Without errors among the diagnostics it is valid, and ready for
     /// [`mosaic_ir::mono`].
@@ -137,6 +137,8 @@ pub(crate) struct Checker<'a> {
     pub externs: IndexVec<ExternId, ExternInfo<'a>>,
     /// Copies of components for templates that depend on their size.
     pub sized: crate::body::AllSized,
+    /// What tells components whether their optional events are handled.
+    pub heard: crate::heard::Heard,
     pub kernels: Kernels<'a>,
     /// Functions with parameters for components and views, with what each of their first locals takes.
     pub takes_views: Map<FuncId, Vec<Takes>>,
@@ -180,6 +182,8 @@ pub(crate) struct Checker<'a> {
     pub event_enums: Map<OtherId, EnumId>,
     /// Contexts that stand for settings of the window of a test: `dark`, `theme` and others.
     pub settings: Map<Symbol, ContextId>,
+    /// The test that is being checked has given itself a `TestClock`.
+    pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
     pub struct_sigs: Map<StructId, Rc<Sig>>,
@@ -218,10 +222,10 @@ pub(crate) struct Checker<'a> {
     pub pending_proofs: Vec<crate::consts::PendingProof>,
     /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
     pub unclear_with: Set<Span>,
-    /// Unknown names that were reported, so that one missing import is one error.
-    pub reported: Set<(ModuleId, Symbol)>,
-    /// Type parameters that nothing declares, each with the item in which it was reported.
-    pub undeclared: Set<(Span, Symbol)>,
+    /// Unknown names that an import makes known, and where each was reported, so that one missing import is one error.
+    pub reported: Map<(ModuleId, Symbol), Span>,
+    /// Type parameters that nothing declares, each with the item that should, and where it was reported.
+    pub undeclared: Map<(Span, Symbol), Span>,
     /// Facts at each place are only followed when there is a refinement type to prove something for.
     pub follow_facts: bool,
     /// Values as proofs see them.
@@ -236,6 +240,14 @@ pub(crate) struct Checker<'a> {
     pub broken: Broken,
     /// What the program uses of the library, where that decides what is checked.
     pub used: crate::used::Used,
+    /// Members of extensions of types that don't exist. They are missing where they were meant to be.
+    pub homeless: Set<Symbol>,
+    /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
+    pub without_trait: Vec<(TyId, usize)>,
+    /// Names of type parameters with a bound that doesn't exist, in the modules where they are.
+    pub unbound: Set<(ModuleId, Symbol)>,
+    /// Names of a `let` or `var` with a written type, the types and the values.
+    pub typed_lets: Vec<(Span, Span, &'a ast::Expr)>,
     flags: Vec<Flags>,
 }
 
@@ -280,6 +292,7 @@ impl<'a> Checker<'a> {
             templates: Templates::default(),
             externs: IndexVec::new(),
             sized: Default::default(),
+            heard: Default::default(),
             kernels: Kernels::default(),
             takes_views: Map::default(),
             allows_views: false,
@@ -306,6 +319,7 @@ impl<'a> Checker<'a> {
             service_defs: Map::default(),
             event_enums: Map::default(),
             settings: Map::default(),
+            test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
             struct_sigs: Map::default(),
@@ -328,8 +342,8 @@ impl<'a> Checker<'a> {
             does: Vec::new(),
             pending_proofs: Vec::new(),
             unclear_with: Set::default(),
-            reported: Set::default(),
-            undeclared: Set::default(),
+            reported: Map::default(),
+            undeclared: Map::default(),
             follow_facts: false,
             terms: crate::refine::Terms::new(),
             refinements: Map::default(),
@@ -337,6 +351,10 @@ impl<'a> Checker<'a> {
             partial: Set::default(),
             broken: Broken::default(),
             used: crate::used::Used::default(),
+            homeless: Set::default(),
+            without_trait: Vec::new(),
+            unbound: Set::default(),
+            typed_lets: Vec::new(),
             flags: Vec::new(),
         }
     }
@@ -367,7 +385,9 @@ impl<'a> Checker<'a> {
             self.kernels_in_themselves();
             self.effects();
             self.endless_copies();
+            self.type_circles();
             self.constants();
+            self.tell_handled();
             self.finish_sized();
             self.finish_apps();
             self.what_targets_have();
@@ -379,14 +399,16 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.check_themes();
             self.idle_watches();
-            self.type_circles();
+            self.unheard_events();
             self.component_rules();
             self.primitives();
             self.shaders();
             self.languages();
+            self.compute_calls();
         }
         self.check_literals();
         self.index.finish();
+        self.leave_out_uses_of_misfits();
         if self.look.files.is_none() {
             self.unused_declarations();
         }
@@ -526,6 +548,19 @@ impl<'a> Checker<'a> {
                 _ => None,
             }
         })
+    }
+
+    /// Which unknowns of a call occur in a type.
+    pub fn unknowns(&mut self, ty: TyId) -> Vec<usize> {
+        let mut seen = Vec::new();
+        self.replace(ty, &mut |c, ty| {
+            if let Ty::Infer(i) = c.kind(ty) {
+                seen.push(*i as usize);
+            }
+            let is_done = !c.is_open(ty) || matches!(c.kind(ty), Ty::Infer(_));
+            is_done.then_some(ty)
+        });
+        seen
     }
 
     /// Makes a type anew from its parts, where `f` doesn't say what a part becomes.

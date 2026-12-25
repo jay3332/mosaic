@@ -249,6 +249,30 @@ test('links: a button in one is clicked alone, and a handler can change where it
   a._click = () => { a.href = '#elsewhere' }, a.click(), same(await hash(), '#elsewhere');
   a._click = () => { a.setAttribute('href', '/in') }, a._go = place => went.push(place), a.click(), same([went, await hash()], [['/in'], '']);
 });
+test('a link with controls in it is no <a>, and is followed all the same', async () => {
+  listen();
+  let a, b, went = [];
+  page(`<div><div id=a role=link tabindex=0 href="/in"><button id=b>b</button> text</div></div>`, (o, find) => { a = find('#a'), b = find('#b'), b._click = say('b'), a._go = place => went.push(place) });
+  b.click(), same([taken(), went], [['b'], []]), a.click(), same(went, ['/in']);
+  a.focus(), await input('keydown', 'Enter'), await input('keyup', 'Enter'), same(went, ['/in', '/in']);
+  const opened = [], usual = globalThis.open;
+  globalThis.open = (...all) => opened.push(all);
+  a.click(), a.setAttribute('href', 'https://a.b/'), a.click(), a.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }));
+  globalThis.open = usual;
+  same([opened, went.length], [[['https://a.b/', '_self', ''], ['https://a.b/', '_blank', 'noopener']], 3]);
+});
+test('a button whose content changes while it is pressed is clicked', async () => {
+  listen();
+  for (const [down, up] of [[1, 0], [0, 1], [1, 1], [0, 0]]) {
+    let a;
+    page('<div><button id=a style="width:80px;height:40px"><b style="display:block;height:40px">x</b></button></div>', (o, find) => {
+      const swap = () => { a.innerHTML = '<i style="display:block;height:40px">y</i>' };
+      a = find('#a'), a._click = say('a'), a._down = down && swap, a._up = up && swap;
+    });
+    const { x, y } = a.getBoundingClientRect();
+    await input('click', x + 20, y + 20), same(taken(), ['a']);
+  }
+});
 test('Enter and Space that repeat click once', async () => {
   listen();
   let a, b, l;
@@ -302,6 +326,11 @@ test('key: from the inside out until one uses it', async () => {
   b.focus(), await input('press', 'x'), await input('press', 'y'), await input('press', 'Escape'), await input('press', 'Enter');
   same(taken(), ['b x', 'b y', 'a y', 'b 4', 'a 4', 'b 1', 'a 1', 'click']);
   b.blur(), await input('press', 'q'), same(taken(), ['a q']);
+});
+test('Key.base: the key without Shift and Alt, in Latin letters', () => {
+  const keys = [['s', 'KeyS'], ['S', 'KeyS', 1], ['a', 'KeyQ'], ['\u0441', 'KeyC'], ['\u0421', 'KeyC', 1], ['>', 'Period', 1], ['\u00df', 'KeyS', 0, 1], ['\u00f6', 'Semicolon'], [' ', 'Space'], ['Enter', 'Enter'], ['F1', 'F1']];
+  same(keys.map(([key, code, shiftKey, altKey]) => { const k = m.keyData(new KeyboardEvent('keydown', { key, code, shiftKey: !!shiftKey, altKey: !!altKey })); return [k.$text, k.$base] }),
+    [['s', 's'], ['S', 's'], ['a', 'a'], ['\u0441', 'c'], ['\u0421', 'c'], ['>', '.'], ['\u00df', 's'], ['\u00f6', '\u00f6'], [' ', ' '], ['', ''], ['', '']]);
 });
 test('Space and Enter press what is no button', async () => {
   listen();
@@ -387,6 +416,7 @@ test('increment and decrement by arrows', async () => {
   let a;
   page(`<div id=a role=slider tabindex=0 ${size}></div>`, (o, find) => { a = find('#a'), a._more = say('+'), a._less = say('-') });
   a.focus(), await input('press', 'ArrowUp'), await input('press', 'ArrowRight'), await input('press', 'ArrowDown'), await input('press', 'ArrowLeft'), same(taken(), ['+', '+', '-', '-']);
+  document.dir = 'rtl', await input('press', 'ArrowUp'), await input('press', 'ArrowRight'), await input('press', 'ArrowDown'), await input('press', 'ArrowLeft'), same(taken(), ['+', '-', '-', '+']), document.dir = '';
 });
 test('drop', async () => {
   listen();

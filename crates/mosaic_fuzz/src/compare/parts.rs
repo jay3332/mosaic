@@ -13,7 +13,7 @@ use super::check::{Accepted, Checker};
 #[cfg(feature = "interp")]
 use super::interp::Interpreter;
 #[cfg(feature = "interp")]
-use super::levels::{Level, may_differ};
+use super::levels::Level;
 use super::{Backend, Ending, Finding, Job, Outcome};
 use crate::make::Case;
 #[cfg(feature = "interp")]
@@ -119,11 +119,24 @@ impl Parts {
     ///
     /// What a backend does is compared with what this crate knows about the program, or else with
     /// what the interpreter does.
+    ///
+    /// The programs are checked together, which is much faster, and what `extend` gives to types of the library is known in all of
+    /// them then. So what is wrong is looked at again alone.
     pub fn compare(&mut self, cases: &[Case]) -> Vec<Vec<Finding>> {
-        self.look(cases)
-            .into_iter()
-            .map(|seen| seen.found)
-            .collect()
+        let mut all = self.together(cases);
+        if cases.len() > 1 {
+            for (case, found) in cases.iter().zip(&mut all) {
+                if !found.is_empty() {
+                    *found = self.together(std::slice::from_ref(case)).remove(0);
+                }
+            }
+        }
+        all
+    }
+
+    fn together(&mut self, cases: &[Case]) -> Vec<Vec<Finding>> {
+        let seen = self.look(cases).into_iter();
+        seen.map(|seen| seen.found).collect()
     }
 
     fn look(&mut self, cases: &[Case]) -> Vec<Seen> {
@@ -142,7 +155,9 @@ impl Parts {
         (seen.right, seen.found)
     }
 
-    fn look_at(&mut self, jobs: &[Job], mut right: Vec<Option<Outcome>>) -> Vec<Seen> {
+    fn look_at(&mut self, jobs: &[Job], right: Vec<Option<Outcome>>) -> Vec<Seen> {
+        #[cfg(feature = "interp")]
+        let mut right = right;
         let mut found: Vec<Vec<Finding>> = vec![Vec::new(); jobs.len()];
         #[cfg(feature = "syntax")]
         if self.has("syntax") {
@@ -215,11 +230,6 @@ impl Parts {
         right: &mut Option<Outcome>,
         found: &mut Vec<Finding>,
     ) {
-        let levels = || {
-            Level::ALL
-                .into_iter()
-                .filter(|l| *l == Level::Dev || !may_differ(&job.source))
-        };
         let has_level = |level: &Level| self.has("opt") || self.has(level.name());
         let has_window = |level: &Level| self.has("window") || self.has(level.window());
         // The name of a backend alone doesn't ask for anything here.
@@ -237,7 +247,7 @@ impl Parts {
         } else if let Ending::Broken(why) = &plain.end {
             found.push(super::broken("interp", why));
         }
-        for level in levels().filter(has_level) {
+        for level in Level::ALL.into_iter().filter(has_level) {
             let fast = accepted.levels.get(level);
             let same = fast.and_then(|fast| super::compare(&plain, level.name(), &run(&fast)));
             found.extend(same.err());
@@ -251,7 +261,7 @@ impl Parts {
             if !job.script.iter().any(|a| matches!(a, Action::Raw(_))) {
                 found.extend(super::compare(&plain, "window", &shown).err());
             }
-            for level in levels().filter(has_window) {
+            for level in Level::ALL.into_iter().filter(has_window) {
                 let fast = accepted.levels.get(level);
                 let same =
                     fast.and_then(|fast| super::compare(&shown, level.window(), &show(&fast)));
@@ -286,7 +296,7 @@ impl Parts {
                 .map(|(i, case)| with_own_traits(case, i))
                 .collect();
             let has = |found: &[Finding]| found.iter().any(|f| f.kind == kind);
-            match catch_unwind(AssertUnwindSafe(|| self.compare(&named))) {
+            match catch_unwind(AssertUnwindSafe(|| self.together(&named))) {
                 Ok(found) => found.iter().map(|found| has(found)).collect(),
                 Err(_) => (cases.iter())
                     .map(|case| {

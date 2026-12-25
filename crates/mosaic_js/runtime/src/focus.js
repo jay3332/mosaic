@@ -1,6 +1,6 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
-import { chain, nearest, outOf, reached, tell, isHere, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
+import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
 import { frontLayer, dismissTop, isBehind, placing, tabAround } from './layer.js';
 
 /** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
@@ -41,24 +41,28 @@ export const giveFocus = el => focusables([el]).some(el => {
   el.focus();
   return document.activeElement === el && (focusing._asked = el);
 });
-/** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`. */
+/** The component `o` uses another one, which has `n` as its root. */
+export const rootOf = (n, o) => { (n._of ||= []).push(o) };
+/** `focus.to(id)` in the component `o`, once the turn has updated the views. The nodes with an `id` that it makes have `o` as `_by`, and roots of components that it uses have it in `_of`. */
 export const focusTo = (o, id) => {
   now._focus = () => {
-    const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => el._by === o && isHere(el));
+    const el = Array.from(document.querySelectorAll('#' + CSS.escape(id))).find(el => (el._by === o || el._of?.includes(o)) && isHere(el));
     if (el) giveFocus(el);
+    return el;
   };
 };
 /** The same where the generator can see which node it is. */
-export const focusOn = el => { now._focus = () => giveFocus(el) };
+export const focusOn = el => { now._focus = () => (giveFocus(el), true) };
 /** `focus.clear()` */
 export const clearFocus = () => {
   now._focus = () => {
     focusing._asked = null;
     document.activeElement.blur();
+    return true;
   };
 };
 /** For a new view with `autofocus`. The first one wins, and `focus.to` wins over it. */
-export const autofocus = el => { now._focus ||= () => { if (el.isConnected) giveFocus(el) } };
+export const autofocus = el => { now._auto ||= () => { if (el.isConnected) giveFocus(el) } };
 
 /** `keydown`. Views get the key from the inside out until one uses it, then it does what it usually does. */
 export const onKeyDown = e => {
@@ -87,14 +91,15 @@ export const defaultKey = (e, nodes) => {
     if (name === 'a' && key === 1) return e.repeat;             //?LINK
     if (name === 'button') return e.repeat;
     if (el._click && !/^(input|textarea)$/.test(name)
-      || name === 'a'                                           //?LINK
+      || isLink(el)                                             //?LINK
     ) return e.repeat || el.click(), true;
   }
   if (key === 4) return dismissTop();                                                                               //?LAYER
   if (key === 2) prepareTab();                                                                                      //?GROUP
   if (key === 2 && tabAround(e.shiftKey)) return true;                                                              //?LAYER
   if (moveInGroup(el, key)) return true;                                                                            //?GROUP
-  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 ? el._more : el._less), true;   //?STEPS
+  // More is up, and where the line goes on.
+  if ((el._more || el._less) && key > 6 && key < 11) return turn(key === 7 || key === 10 - isMirrored() ? el._more : el._less), true;   //?STEPS
   return false;
 };
 

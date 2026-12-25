@@ -1,0 +1,12 @@
+// Chapter 5, T-Or-Maybe: in `a ?? b`, both are a `char??`, and so is the result. The checker expected a `char?` on the right, and
+// then the lambda of `map` had to give a `char`.
+
+func same<T>(x: T) -> T = x
+
+func main() {
+  let c = same<List<char?>>([none, 'a']).last ?? same<char???>(none).map(_ => same<char?>('b'))
+  print("${c == none}")
+}
+
+// prints "false"
+// ends

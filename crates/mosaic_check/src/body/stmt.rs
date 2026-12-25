@@ -1,6 +1,6 @@
 //! Statements.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{Const, Expr, ExprKind, Iter, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
@@ -8,7 +8,6 @@ use super::assigned::Assigned;
 use super::control::to_type;
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, Ret, VarKind};
-use crate::effects::EffectKind;
 use crate::refine::Facts;
 
 impl<'a> Body<'_, 'a> {
@@ -117,6 +116,9 @@ impl<'a> Body<'_, 'a> {
                 or_else,
             } => {
                 let kind = if *mutable { VarKind::Var } else { VarKind::Let };
+                if let Some(ty) = ty {
+                    self.c.typed_lets.push((pattern.span, ty.span, value));
+                }
                 let ty = ty.as_ref().map(|t| {
                     let written = self.written(t);
                     if matches!(written, TypeTable::VOID | TypeTable::NEVER) {
@@ -211,28 +213,50 @@ impl<'a> Body<'_, 'a> {
     // Let
 
     /// The value of a `let`, which can be a task that was spawned.
-    fn bound_value(&mut self, value: &'a ast::Expr, ty: Option<TyId>) -> Expr {
-        if let Some(ty) = ty {
-            return self.check(value, ty);
+    fn bound_value(
+        &mut self,
+        pattern: &ast::Pattern,
+        value: &'a ast::Expr,
+        ty: Option<TyId>,
+    ) -> Expr {
+        let outer = std::mem::replace(&mut self.task_ok, false);
+        let found = self.expr(value, ty);
+        self.task_ok = outer;
+        let must_wait = matches!(self.c.kind(found.ty), Ty::Task(_))
+            && self.frame().must_wait
+            && !self.frame().in_defer
+            && !self.is_hidden_call(value);
+        let found = match (self.c.kind(found.ty), &found.kind) {
+            (Ty::Task(_), ExprKind::Spawn(_)) if ty.is_none() => found,
+            (Ty::Task(_), ExprKind::Spawn(_) | ExprKind::Local(_)) => self.as_value(found, value),
+            (Ty::Task(result), _) if must_wait => {
+                let result = *result;
+                let is_task = match &pattern.kind {
+                    // The name of a task has no type that can be written.
+                    _ if ty.is_some() => Some(false),
+                    // What is awaited later is the task, and what is used otherwise is its result.
+                    PatternKind::Name(name) => self.is_awaited_later(*name, found.span),
+                    PatternKind::Any => None,
+                    _ => Some(false),
+                };
+                self.forgotten(found.span, Some(result), is_task)
+            }
+            _ => self.as_value(found, value),
+        };
+        match ty {
+            Some(ty) => self.convert(found, ty, value.span),
+            None => found,
         }
-        let mut inner = value;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        if let ast::ExprKind::Spawn(_) = &inner.kind {
-            return self.expr(value, None);
-        }
-        self.value(value, None)
     }
 
     /// The value in `let _ = …`, which nobody looks at. `let _ = store.save()` starts a task that nobody waits for.
-    fn unnamed_value(&mut self, value: &'a ast::Expr) -> Expr {
+    fn unnamed_value(&mut self, pattern: &ast::Pattern, value: &'a ast::Expr) -> Expr {
         let mut inner = value;
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;
         }
         if !matches!(inner.kind, ast::ExprKind::Call(_)) {
-            return self.bound_value(value, None);
+            return self.bound_value(pattern, value, None);
         }
         let outer = std::mem::replace(&mut self.task_ok, true);
         let found = self.expr(inner, None);
@@ -252,8 +276,8 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> (Stmt, bool) {
         let value = match pattern.kind {
-            PatternKind::Any if ty.is_none() => self.unnamed_value(value),
-            _ => self.bound_value(value, ty),
+            PatternKind::Any if ty.is_none() => self.unnamed_value(pattern, value),
+            _ => self.bound_value(pattern, value, ty),
         };
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };
@@ -286,16 +310,16 @@ impl<'a> Body<'_, 'a> {
             self.pattern(pattern, TypeTable::ERROR, false, Role::Bind(kind));
             return (stmt(StmtKind::Expr(value)), false);
         }
-        let Lowered { ir, pat } = self.pattern(pattern, found, false, Role::Bind(kind));
+        let lowered = self.pattern(pattern, found, false, Role::Bind(kind));
         if found == TypeTable::NEVER {
             return (stmt(StmtKind::Expr(value)), true);
         }
         if matches!(pattern.kind, PatternKind::Any | PatternKind::Error) {
             return (stmt(StmtKind::Expr(value)), false);
         }
-        self.must_always_match(pattern, &pat, found, true);
-        self.matched(&value, &ir, false);
-        (stmt(StmtKind::LetPattern(ir, value, None)), false)
+        self.must_always_match(pattern, &lowered, found, true);
+        self.matched(&value, &lowered.ir, false);
+        (stmt(StmtKind::LetPattern(lowered.ir, value, None)), false)
     }
 
     /// `let p = e else { … }`
@@ -326,7 +350,7 @@ impl<'a> Body<'_, 'a> {
             self.else_continues(block, &otherwise, found, value_span);
         }
         let errors = self.c.diagnostics.len();
-        let Lowered { ir, pat } = self.pattern(pattern, found, true, Role::Bind(kind));
+        let Lowered { ir, pat, .. } = self.pattern(pattern, found, true, Role::Bind(kind));
         if found == TypeTable::NEVER {
             let kind = StmtKind::Expr(value);
             return (Stmt { kind, span }, true);
@@ -506,39 +530,6 @@ impl<'a> Body<'_, 'a> {
             self.report(lost);
         }
         started
-    }
-
-    /// Starts a task by calling an async function, if nothing around it waits.
-    fn start(&mut self, call: Expr) -> Expr {
-        let span = call.span;
-        let frame = self.frame();
-        if frame.must_wait && !frame.in_defer {
-            let text = self.c.text(span);
-            let name = text.split(['(', '<']).next().unwrap_or(text);
-            let mut diagnostic = Diagnostic::error(
-                "async.forgotten",
-                span,
-                format!("`{name}` is `async`, and nothing says whether to wait for it"),
-            );
-            // Both are effects, which the function may have to say.
-            let func = self.func.filter(|func| self.c.must_be_pure(*func));
-            let needs = func.and_then(|func| self.c.needs_edit(func, &[]));
-            for (word, title) in [
-                ("await ", "wait until it has ended"),
-                ("spawn ", "let it run on its own"),
-            ] {
-                let mut edits = vec![Edit {
-                    span: span.at_start(),
-                    text: word.into(),
-                }];
-                edits.extend(needs.clone());
-                diagnostic = diagnostic.fix_edits(FixStatus::Likely, title, edits);
-            }
-            self.report(diagnostic);
-            return self.error(span);
-        }
-        self.effect(EffectKind::Start, span);
-        call
     }
 
     /// Something that was evaluated for what it does, with the type `void` or `never`.
@@ -789,8 +780,8 @@ impl<'a> Body<'_, 'a> {
         }
         let before = self.flow.fork();
         let (pattern, body) = self.scoped(|b| {
-            let Lowered { ir, pat } = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
-            b.must_always_match(pattern, &pat, item, false);
+            let lowered = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
+            b.must_always_match(pattern, &lowered, item, false);
             b.name_item(pattern, iter_ast);
             if let Some(key) = key {
                 b.report(
@@ -809,12 +800,12 @@ impl<'a> Body<'_, 'a> {
                 b.run(key);
             }
             if let Some(iter) = &iter {
-                b.going_through(iter, &ir);
+                b.going_through(iter, &lowered.ir);
             }
             b.frame().loops.push(false);
             let body = b.steps(body);
             b.frame().loops.pop();
-            (ir, body)
+            (lowered.ir, body)
         });
         self.flow.back(before);
         let Some(iter) = iter else {

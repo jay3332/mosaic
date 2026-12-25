@@ -1,10 +1,10 @@
 # The guide
 
-Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and `mosaic run` shows it.
+Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and try it.
 
-> **What exists today.** Mosaic is being built in the open, and this guide describes how it will be when it is done. Today, `mosaic new`, `check`, `fix`, `fmt`, `add`, `remove`, `update`, `outline`, `docs`, `icons`, `explain` and `doctor` work. `run`, `render`, `test`, `prove`, `build`, `diff`, `why` and `bench` are being written. `mosaic help` lists those that your version has.
+> **What exists today.** `mosaic help` lists what works. You can check and format your programs, test them with `mosaic test`, and run them with `mosaic run` in a window or in a terminal, where every change of a file shows at once. `mosaic render` makes a picture, `mosaic tree` writes the same as text, `mosaic try` uses a program and says what changed, and `mosaic build` makes pages, apps for the system that you are on, and programs for terminals, which are being tested. `mosaic prove` tries what a `spec` promises in all sizes, texts and themes. `mosaic run --target web` comes next, and then `diff`, `why`, `bench`, `approve` and `check --strict`.
 >
-> Every program here is checked with `mosaic check` and `mosaic fmt`. The pictures come as soon as `mosaic render` exists; until then, you read what they show.
+> In place of pictures, many chapters show a screen as text, as `mosaic tree` writes it.
 
 **Do you come from somewhere else?** Read the first two chapters, then [from React](from-react.md), [from SwiftUI](from-swiftui.md), [from Flutter and Jetpack Compose](from-flutter-and-compose.md), or [from Vue and Svelte](from-vue-and-svelte.md).
 
@@ -13,9 +13,9 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 1. [Your first program](01-first-program.md): get the tool, show something, change it
 2. [Views](02-views.md): text, pictures, buttons, rows and columns
 3. [State](03-state.md): what changes, and what follows from it
-4. [Values](04-values.md): numbers, texts, lists, structs, enums and functions
+4. [Values and functions](04-values.md): numbers, texts, lists, structs and enums
 5. [Components](05-components.md): pieces of your own, with properties, events and slots
-6. [Lists](06-lists.md): show many things, move them, search in them
+6. [Lists and choices](06-lists.md): show many things, move them, choose one
 
 ## Make it good
 
@@ -23,7 +23,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 8. [Look](08-look.md): colors, fonts, styles and themes, in the light and in the dark
 9. [Input](09-input.md): fields, forms, keys, fingers and focus
 10. [Shared state](10-shared-state.md): services, storage and contexts
-11. [Things that take time](11-async.md): waiting, loading, failing
+11. [Time and network](11-async.md): waiting, loading, failing
 12. [Screens](12-screens.md): routes, dialogs, menus and windows
 13. [Motion](13-motion.md): what moves, appears and goes away
 
@@ -45,7 +45,7 @@ Learn Mosaic from the first line to a finished app. The chapters build on each o
 - `mosaic docs` explains every component, every function and every word of the language, with examples.
 - [The language](../design/language.md) has every rule. The [specification](../../spec) says the same exactly.
 - [`examples/`](../../examples) are larger programs to read.
-- [`skills/`](../../skills) teaches Mosaic to programs that write code.
+- [`skills/`](../../skills) teaches Mosaic to programs that write code. `mosaic skills --install .` puts it into your project, and `mosaic mcp` gives them documentation and checks.
 
 ---
 

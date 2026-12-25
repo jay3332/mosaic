@@ -1,10 +1,10 @@
 import marked.{ parse, MarkedOptions }
 
-func run_parse() -> string = parse("*a* **b**").trim()
+func run_parse() -> string needs { } = parse("*a* **b**").trim()
 
-func run_with_options() -> string = parse("a\nb", MarkedOptions(breaks: true)).trim()
+func run_with_options() -> string needs { } = parse("a\nb", MarkedOptions(breaks: true)).trim()
 
-func run_with_function() -> string = parse("*a*", walk_tokens: token => print("a token")).trim()
+func run_with_function() -> string needs { } = parse("*a*", walk_tokens: token => print("a token")).trim()
 
 // a token
 // a token

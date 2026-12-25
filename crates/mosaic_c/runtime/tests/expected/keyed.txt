@@ -2,5 +2,5 @@ different keys               9692f8fcb0fc6f1d
 repeated keys                0f3e86c3f16a9fc5
 the same hash                15e7874b7923fd46
 without keys                 a2224391d024f577
-lazy without keys            ba7f07eebe77d671
-lazy                         04f5c0056607eb2e
+lazy without keys            e5e56574b54703a8
+lazy                         5678e9dd70068b65

@@ -1,0 +1,454 @@
+//! `mosaic test`: runs the `test` blocks of a package, and says what a failed one has seen.
+//!
+//! The interpreter runs them, as chapter 19 of the specification says. Here is what is around that: which tests are meant, and what
+//! people and programs get to read.
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashMap;
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use mosaic_base::diagnostic::closest;
+use mosaic_base::json::Json;
+use mosaic_base::{Diagnostic, FileId, SourceMap, Span, obj};
+use mosaic_interp::tools::{Outcome, TestOptions, TestResult, run_tests};
+use mosaic_interp::{Code, Warning};
+use mosaic_ir::Program;
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptOptions, opt};
+use mosaic_syntax::ast::ItemKind;
+
+use crate::answer::{Answer, Exit, Failure};
+use crate::report::{self, View, count};
+use crate::stage::Refusal;
+use crate::style::{Style, printable};
+use crate::workspace::Workspace;
+
+/// Steps after which a test counts as endless. That is some seconds, and doesn't depend on the machine.
+const STEPS: u64 = 500_000_000;
+/// The same in time, for what isn't counted in steps.
+const TIME: Duration = Duration::from_secs(60);
+/// What every test has in place of `clock` and `random`, whether the program names them or not.
+const GIVEN: [&str; 2] = ["TestClock", "TestRandom"];
+/// As many lines of a window as a text shows.
+const LINES: usize = 40;
+/// As many characters of a value as a text shows.
+const VALUE: usize = 300;
+/// As many names as a message lists.
+const LISTED: usize = 8;
+
+/// The name of the threads that tests run in. If the interpreter breaks in one of them, only that test has failed.
+pub const THREADS: &str = "tests";
+
+/// What came of the tests of a package.
+#[derive(Clone, Debug)]
+pub struct Tested {
+    /// What was tested, such as `mail, 5 files`.
+    pub subject: String,
+    /// What has failed or is worth a word, in the order of the source.
+    pub results: Vec<TestResult>,
+    /// How many tests were as they should be.
+    pub passed: usize,
+    /// How many weren't.
+    pub failed: usize,
+    /// How many didn't run, because something else was asked for.
+    pub left_out: usize,
+    /// How long all of them took.
+    pub time: Duration,
+    /// The files, for saying where something is.
+    sources: SourceMap,
+    /// Where each test begins and ends. What is known of one that ran is the place of its name.
+    blocks: Vec<Span>,
+}
+
+/// Runs the tests of a package: those in the file or folder `place`, or all without one, whose name has `filter` in it.
+///
+/// ```
+/// use mosaic_tools::{Answer, Style, Workspace};
+///
+/// let mut workspace = Workspace::in_memory("app");
+/// workspace.set_modules(&[("sums.mos", "test \"adds\" {\n  expect 1 + 1 == 2\n}\n")]);
+/// let tested = mosaic_tools::test::run(&workspace, None, None)?;
+/// assert_eq!((tested.passed, tested.failed), (1, 0));
+/// # Ok::<_, mosaic_tools::stage::Refusal>(())
+/// ```
+pub fn run(
+    workspace: &Workspace,
+    place: Option<&Path>,
+    filter: Option<&str>,
+) -> Result<Tested, Refusal> {
+    let files = workspace.files_in(place);
+    let program = program(workspace, &files)?;
+    let own: Vec<&str> = program
+        .tests
+        .iter()
+        .filter(|test| files.contains(&test.span.file))
+        .map(|test| test.name.as_str())
+        .collect();
+    if let Some(filter) = filter
+        && !own.is_empty()
+        && !own.iter().any(|name| name.contains(filter))
+    {
+        return Err(no_such_test(workspace, &own, filter).into());
+    }
+    let subject = format!("{}, {}", workspace.name(), count(files.len(), "file"));
+    let mut tested = Tested {
+        subject,
+        results: Vec::new(),
+        passed: 0,
+        failed: 0,
+        left_out: 0,
+        time: Duration::ZERO,
+        sources: workspace.sources().clone(),
+        blocks: blocks(workspace, &files),
+    };
+    // Without a file, the interpreter would take all there are, also those of other packages.
+    if own.is_empty() {
+        return Ok(tested);
+    }
+    let folders = files.iter().filter_map(|file| {
+        let folder = workspace.place(*file)?.parent()?;
+        Some((*file, folder.to_owned()))
+    });
+    let folders: HashMap<FileId, PathBuf> = folders.collect();
+    let options = TestOptions {
+        filter: filter.map(str::to_owned),
+        files,
+        time_limit: TIME,
+        step_limit: Some(STEPS),
+        folders,
+        ..TestOptions::default()
+    };
+    let report = run_tests(&program, workspace.sources(), &options, &mut |_| {});
+    tested.failed = report.failed();
+    tested.passed = report.results.len() - tested.failed;
+    tested.left_out = own.len() - report.results.len();
+    tested.time = report.time;
+    tested.results = report.results;
+    tested.results.retain(|result| {
+        !matches!(result.outcome, Outcome::Passed)
+            || !result.warnings.is_empty()
+            || !result.new_pictures.is_empty()
+    });
+    Ok(tested)
+}
+
+/// All `test` blocks of some files.
+fn blocks(workspace: &Workspace, files: &[FileId]) -> Vec<Span> {
+    let items = files
+        .iter()
+        .flat_map(|file| &workspace.project().parsed(*file).module.items);
+    let tests = items.filter(|item| matches!(item.kind, ItemKind::Test(_)));
+    tests.map(|item| item.span).collect()
+}
+
+/// The program with its tests, or that it has errors.
+fn program(workspace: &Workspace, files: &[FileId]) -> Result<Program, Refusal> {
+    let errors = || {
+        let first = match files {
+            [file] => Some(*file),
+            _ => None,
+        };
+        Refusal::Errors(View {
+            first,
+            ..View::default()
+        })
+    };
+    let mut of_package = workspace.loaded().diagnostics.iter();
+    if of_package.any(Diagnostic::is_error) {
+        return Err(errors());
+    }
+    let checked = mosaic_check::check_for(workspace.project(), &GIVEN);
+    if checked.diagnostics.iter().any(Diagnostic::is_error) {
+        return Err(errors());
+    }
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = mono_with(checked.program, &options)
+        .map_err(|wrong| Failure::tool(wrong.message.clone()))?;
+    Ok(opt(program, &OptOptions::default()))
+}
+
+fn no_such_test(workspace: &Workspace, all: &[&str], filter: &str) -> Failure {
+    let name = workspace.name();
+    let failure = Failure::usage(format!("no test of {name} has `{filter}` in its name"));
+    if let Some(close) = closest(filter, all.iter().copied()) {
+        return failure.hint(format!("Is it `{close}`?"));
+    }
+    let named: Vec<String> = all
+        .iter()
+        .take(LISTED)
+        .map(|name| format!("`{name}`"))
+        .collect();
+    let more = match all.len().saturating_sub(LISTED) {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    failure.hint(format!("There are {}{more}.", named.join(", ")))
+}
+
+impl Tested {
+    /// `3 tests passed`, `1 test failed, 2 passed`
+    fn summary(&self) -> String {
+        match (self.failed, self.passed) {
+            (0, 0) => "no tests".to_owned(),
+            (0, passed) => format!("{} passed", count(passed, "test")),
+            (failed, passed) => format!("{} failed, {passed} passed", count(failed, "test")),
+        }
+    }
+
+    /// Why a test has failed, in the form of a problem that `mosaic check` finds.
+    fn problem(&self, result: &TestResult) -> Option<Diagnostic> {
+        let Outcome::Failed(failure) = &result.outcome else {
+            return None;
+        };
+        let trap = &failure.trap;
+        let message = match (trap.code(), trap.sides()) {
+            (Code::TestExpect, _) | (_, Some(_)) => "this isn't true".to_owned(),
+            (Code::Interrupted, _) if result.time < TIME => {
+                "this doesn't end, or needs far too long".to_owned()
+            }
+            _ => trap.message().to_owned(),
+        };
+        let span = trap.span().filter(|span| *span != Span::default());
+        let span = span.unwrap_or(result.span);
+        let mut found = Diagnostic::error(trap.code().name(), span, message);
+        let has = |block: &Span, inner: Span| {
+            block.file == inner.file && block.start <= inner.start && inner.end <= block.end
+        };
+        let mut blocks = self.blocks.iter();
+        if !blocks.any(|block| has(block, result.span) && has(block, span)) {
+            found = found.label(result.span, "the test");
+        }
+        Some(found)
+    }
+
+    fn failure_text(&self, result: &TestResult, style: Style) -> String {
+        let (Outcome::Failed(failure), Some(problem)) = (&result.outcome, self.problem(result))
+        else {
+            return String::new();
+        };
+        let mut out = format!(
+            "{} {}\n",
+            style.error("failed:"),
+            style.bold(&printable(&result.name))
+        );
+        out += &report::text(&self.sources, &problem, style);
+        if let Some([left, right]) = failure.trap.sides() {
+            let (left, right) = apart(left, right);
+            let _ = writeln!(out, "  left:  {}", printable(&left));
+            let _ = writeln!(out, "  right: {}", printable(&right));
+        }
+        if let Some(turn) = failure.trap.turn() {
+            let _ = writeln!(out, "  it ran because of {}", printable(turn));
+        }
+        for picture in &failure.pictures {
+            let place = crate::files::shown(picture);
+            let _ = writeln!(out, "  the new picture: {}", printable(&place));
+        }
+        if !result.printed.is_empty() {
+            let _ = writeln!(out, "  printed:");
+            lines(&mut out, &result.printed.join("\n"));
+        }
+        for screen in &failure.screens {
+            let _ = writeln!(out, "  on the screen:");
+            lines(&mut out, screen);
+        }
+        out
+    }
+
+    fn failure_json(&self, result: &TestResult) -> Option<Json> {
+        let (Outcome::Failed(failure), Some(problem)) = (&result.outcome, self.problem(result))
+        else {
+            return None;
+        };
+        let mut fields = vec![
+            ("test".to_owned(), result.name.as_str().into()),
+            (
+                "test_at".to_owned(),
+                self.sources.locate(result.span).into(),
+            ),
+        ];
+        if let Json::Obj(more) = report::json(&self.sources, &problem) {
+            fields.extend(more);
+        }
+        if let Some([left, right]) = failure.trap.sides() {
+            fields.push(("left".into(), left.as_str().into()));
+            fields.push(("right".into(), right.as_str().into()));
+        }
+        if let Some(turn) = failure.trap.turn() {
+            fields.push(("after".into(), turn.into()));
+        }
+        let mut list = |name: &str, all: Vec<String>| {
+            if !all.is_empty() {
+                fields.push((name.into(), all.into()));
+            }
+        };
+        list("pictures", places(&failure.pictures));
+        list("printed", result.printed.clone());
+        list("screens", failure.screens.clone());
+        Some(Json::Obj(fields))
+    }
+
+    /// What is probably a mistake, each once with the first test that has seen it.
+    fn warnings(&self) -> Vec<(&TestResult, &Warning)> {
+        let mut all: Vec<(&TestResult, &Warning)> = Vec::new();
+        for result in &self.results {
+            for warning in &result.warnings {
+                if !all.iter().any(|(_, known)| *known == warning) {
+                    all.push((result, warning));
+                }
+            }
+        }
+        all
+    }
+
+    fn new_pictures(&self) -> Vec<String> {
+        let all = self.results.iter();
+        all.flat_map(|result| places(&result.new_pictures))
+            .collect()
+    }
+}
+
+impl Answer for Tested {
+    fn text(&self, style: Style) -> String {
+        let mut out = String::new();
+        for result in &self.results {
+            let text = self.failure_text(result, style);
+            if !text.is_empty() {
+                out += &text;
+                out.push('\n');
+            }
+        }
+        for (result, warning) in self.warnings() {
+            let place = match warning.span == Span::default() {
+                true => String::new(),
+                false => format!("{}: ", self.sources.locate(warning.span)),
+            };
+            let _ = writeln!(
+                out,
+                "{} {}{} (in {:?})",
+                style.warning("warning:"),
+                printable(&place),
+                printable(&warning.message),
+                result.name
+            );
+        }
+        for picture in self.new_pictures() {
+            let _ = writeln!(
+                out,
+                "new picture, right from now on: {}",
+                printable(&picture)
+            );
+        }
+        let summary = self.summary();
+        let summary = match (self.failed, self.passed) {
+            (0, 0) => style.warning(&summary),
+            (0, _) => style.good(&summary),
+            _ => style.error(&summary),
+        };
+        let _ = write!(out, "{summary} in {}", self.subject);
+        if self.left_out > 0 {
+            let _ = write!(out, ", {} left out", self.left_out);
+        }
+        if self.passed + self.failed > 0 {
+            let _ = write!(out, ", {:.2} s", self.time.as_secs_f64());
+        }
+        out.push('\n');
+        out
+    }
+
+    fn json(&self) -> Json {
+        let failures = self.results.iter();
+        let failures = failures.filter_map(|result| self.failure_json(result));
+        let mut answer = obj! {
+            "ok" => self.failed == 0,
+            "passed" => self.passed,
+            "failed" => self.failed,
+            "left_out" => self.left_out,
+            "ms" => self.time.as_millis() as u64,
+            "failures" => Json::Arr(failures.collect()),
+        };
+        let Json::Obj(fields) = &mut answer else {
+            return answer;
+        };
+        let warnings: Vec<Json> = self
+            .warnings()
+            .into_iter()
+            .map(|(result, warning)| {
+                let mut found = obj! {
+                    "test" => result.name.as_str(),
+                    "message" => warning.message.as_str(),
+                };
+                if warning.span != Span::default()
+                    && let Json::Obj(fields) = &mut found
+                {
+                    let place = self.sources.locate(warning.span);
+                    fields.push(("at".into(), place.into()));
+                }
+                found
+            })
+            .collect();
+        if !warnings.is_empty() {
+            fields.push(("warnings".into(), Json::Arr(warnings)));
+        }
+        let pictures = self.new_pictures();
+        if !pictures.is_empty() {
+            fields.push(("new_pictures".into(), pictures.into()));
+        }
+        answer
+    }
+
+    fn exit(&self) -> Exit {
+        match self.failed {
+            0 => Exit::Fine,
+            _ => Exit::Problem,
+        }
+    }
+}
+
+fn places(all: &[PathBuf]) -> Vec<String> {
+    all.iter().map(|place| crate::files::shown(place)).collect()
+}
+
+/// Lines of something below a heading, as many as somebody reads.
+fn lines(out: &mut String, text: &str) {
+    let all = text.lines().count();
+    for line in text.lines().take(LINES) {
+        let _ = writeln!(out, "    {}", printable(line));
+    }
+    if all > LINES {
+        let _ = writeln!(out, "    … {}", count(all - LINES, "more line"));
+    }
+}
+
+/// Both sides of a comparison. Of long ones only the part around the first difference.
+fn apart(left: &str, right: &str) -> (String, String) {
+    let is_long = |text: &str| text.chars().count() > VALUE;
+    if !is_long(left) && !is_long(right) {
+        return (left.to_owned(), right.to_owned());
+    }
+    let same = left
+        .chars()
+        .zip(right.chars())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let from = same.saturating_sub(VALUE / 4);
+    let part = |text: &str| {
+        let mut out = String::new();
+        if from > 0 {
+            out.push('…');
+        }
+        out.extend(text.chars().skip(from).take(VALUE));
+        if text.chars().count() > from + VALUE {
+            out.push('…');
+        }
+        out
+    };
+    (part(left), part(right))
+}

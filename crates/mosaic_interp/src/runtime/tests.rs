@@ -3,9 +3,9 @@
 use std::rc::Rc;
 
 use mosaic_ir::{CompId, FuncId, ServiceId};
-use mosaic_scene::Size;
+use mosaic_scene::{Scene, Size};
 
-use super::time::TestTime;
+use super::time::{TEST_FRAME, TestTime};
 use super::windows::Look;
 use super::{Runtime, turns::ROUNDS};
 use crate::code::Render;
@@ -16,6 +16,9 @@ use crate::{Code, Trap, Value};
 /// How many frames in a row a test may need, and how often things may go on at one time of its clock.
 const FRAMES: u32 = ROUNDS;
 const MOMENTS: u32 = 10_000;
+
+/// How long `settle` waits, in ms.
+const SETTLES: f64 = 10_000.0;
 
 /// The size of what a test renders, without `at`.
 const USUAL: Size = Size::new(1280.0, 800.0);
@@ -54,6 +57,8 @@ impl Runtime {
         let done = self
             .provide_around(test)
             .and_then(|()| self.run_body(test.func))
+            // What its last lines have changed is followed as well.
+            .and_then(|()| self.leave_test())
             .map_err(|trap| trap.at(test.span));
         if let Err(trap) = done {
             self.stop(trap);
@@ -79,11 +84,13 @@ impl Runtime {
             entries.push(Entry::Service(*service, provided));
         }
         let (mut look, mut theme) = (self.look, self.usual.theme);
+        let mut is_still = self.usual.is_still;
         for (context, code) in &test.contexts {
             let value = self.run_expr(None, &code.locals, &code.expr)?;
-            entries.push(self.context_entry(*context, value, &mut look, &mut theme));
+            entries.push(self.context_entry(*context, value, &mut look, &mut theme, &mut is_still));
         }
         (self.look, self.usual.theme) = (look, theme);
+        self.usual.is_still = is_still;
         if !entries.is_empty() {
             self.root = Level::outermost(Some(self.root.clone()), entries);
         }
@@ -97,12 +104,14 @@ impl Runtime {
         value: Value,
         look: &mut Look,
         theme: &mut Option<Theme>,
+        is_still: &mut bool,
     ) -> Entry {
         match (self.program.contexts[context].name.as_str(), &value) {
             ("dark", Value::Bool(dark)) => look.dark = *dark,
             ("reduced_motion", Value::Bool(reduced)) => look.reduced_motion = *reduced,
-            ("direction", Value::Enum(direction, _)) => look.rtl = *direction == 1,
+            ("direction", Value::Enum(direction, _)) => look.rtl = Some(*direction == 1),
             ("theme", Value::Theme(given)) => *theme = Some(*given),
+            ("motion", Value::Bool(motion)) => *is_still = !motion,
             _ => {}
         }
         let cell = ContextCell {
@@ -168,7 +177,7 @@ impl Runtime {
                 answers += 1;
                 frames = 0;
                 if answers > MOMENTS {
-                    return self.endless(
+                    return self.stop_endless(
                         "the program starts one operation after the other, without an end",
                     );
                 }
@@ -183,7 +192,8 @@ impl Runtime {
             }
             frames += 1;
             if frames > FRAMES {
-                return self.endless("the program needs one frame after the other, without an end");
+                return self
+                    .stop_endless("the program needs one frame after the other, without an end");
             }
             if open.is_empty() {
                 // Services can have a `mount` too.
@@ -191,16 +201,19 @@ impl Runtime {
             }
             for window in open {
                 let time = self.window_time(window);
-                let frame = self.make_frame(window, time);
+                let mut next = self.make_frame(window, time).next;
                 self.last_frame = time;
+                if self.windows[window as usize].is_moving {
+                    next = self.with_host(window, |scene, host| scene.next_besides_motion(&*host));
+                }
                 let window = &mut self.windows[window as usize];
-                (window.next, window.is_stale) = (frame.next, false);
+                (window.next, window.is_stale) = (next, false);
             }
         }
     }
 
-    fn endless<T>(&mut self, message: &str) -> Result<T, Trap> {
-        let trap = Trap::new(Code::TurnEndless, message);
+    fn stop_endless<T>(&mut self, message: &str) -> Result<T, Trap> {
+        let trap = self.endless(message);
         self.stop(trap.clone());
         Err(trap)
     }
@@ -243,6 +256,71 @@ impl Runtime {
         self.test_clock(provided.instance.get())
     }
 
+    /// The same, made now if nobody needed it yet. Nothing if the window has a clock that a test can't move.
+    fn clock_of(&mut self, window: u32) -> Result<Option<Rc<Scope>>, Trap> {
+        let top = self.windows[window as usize].top.clone();
+        let (Some(service), Some(top)) = (self.clock_service, top) else {
+            return Ok(None);
+        };
+        let clock = self.service_for(Some(&top), service)?;
+        Ok(self.test_clock(Some(&clock)))
+    }
+
+    /// Looks at the window of a test with everything where it is without motion.
+    pub(crate) fn look_at_rest<R>(
+        &mut self,
+        window: u32,
+        look: impl FnOnce(&Scene) -> R,
+    ) -> Result<R, Trap> {
+        self.scene(window)?;
+        if !self.windows[window as usize].is_moving {
+            return Ok(look(self.scene_of(window)));
+        }
+        let is_stale = self.windows[window as usize].is_stale;
+        let result = self.with_host(window, |scene, host| scene.at_rest(host, look));
+        self.windows[window as usize].is_stale = is_stale;
+        self.stopped.clone().map_or(Ok(result), Err)
+    }
+
+    /// Lets time pass for a window of a test, in ms.
+    pub(crate) fn pass_in(&mut self, window: u32, by: f64) -> Result<(), Trap> {
+        self.leave_test()?;
+        match self.clock_of(window)? {
+            Some(clock) => self.advance(&clock, by),
+            None => Err(Trap::new(
+                Code::TestWaits,
+                "no time can pass: the clock of this view isn't a `TestClock`",
+            )),
+        }
+    }
+
+    /// Lets time pass until nothing moves in a window of a test but what repeats forever.
+    pub(crate) fn settle_window(&mut self, window: u32) -> Result<(), Trap> {
+        self.leave_test()?;
+        self.run_until_idle()?;
+        let mut left = SETTLES;
+        while self.scene_of(window).is_moving() {
+            if left <= 0.0 {
+                let scene = self.scene_of(window);
+                let views: Vec<_> = scene.moving_views().collect();
+                let mut names: Vec<_> = (views.iter())
+                    .map(|view| crate::testing::name(scene, *view))
+                    .collect();
+                names.sort_unstable();
+                names.dedup();
+                let message = format!(
+                    "after {}s, something still moves: {}",
+                    SETTLES / 1000.0,
+                    names.join(", ")
+                );
+                return Err(Trap::new(Code::TestWaits, message));
+            }
+            self.pass_in(window, TEST_FRAME)?;
+            left -= TEST_FRAME;
+        }
+        Ok(())
+    }
+
     /// `render C(…) with { … } at (w, h)`: `values` has what the plan lists, in this order.
     pub(crate) fn render(
         &mut self,
@@ -265,8 +343,9 @@ impl Runtime {
             entries.push(Entry::Service(*service, provided));
         }
         let (mut look, mut theme) = (self.look, None);
+        let mut is_still = self.usual.is_still;
         for (context, value) in plan.contexts.iter().zip(values.by_ref()) {
-            entries.push(self.context_entry(*context, value, &mut look, &mut theme));
+            entries.push(self.context_entry(*context, value, &mut look, &mut theme, &mut is_still));
         }
         let size = match (values.next(), values.next()) {
             (Some(width), Some(height)) => {
@@ -281,6 +360,8 @@ impl Runtime {
             Level::outermost(Some(around), entries)
         };
         let window = self.new_window(size, look, theme);
+        self.scene_of(window).set_still(is_still);
+        self.windows[window as usize].is_moving = !is_still;
         let resize = mosaic_scene::Input::Resize {
             size,
             scale: 1.0,
@@ -288,6 +369,10 @@ impl Runtime {
         };
         self.with_host(window, |scene, host| scene.input(resize, host));
         self.start_rendered(window, plan.comp, &props, level);
+        if !is_still && self.stopped.is_none() {
+            // Its time has to be known from the first frame on.
+            self.clock_of(window)?;
+        }
         self.run_until_idle()?;
         Ok(Value::Handle(Rc::new(Handle::TestView(window))))
     }
@@ -307,23 +392,56 @@ impl Runtime {
     /// Lets time pass on a `TestClock`, and runs everything that was waiting for it, in order.
     pub(crate) fn advance(&mut self, clock: &Rc<Scope>, by: f64) -> Result<(), Trap> {
         self.run_until_idle()?;
-        let target = self.time_of(Some(clock)) + if by.is_nan() { 0.0 } else { by.max(0.0) };
+        let start = self.time_of(Some(clock));
+        let target = start + if by.is_nan() { 0.0 } else { by.max(0.0) };
         let mut moments = 0;
         loop {
             let now = self.time_of(Some(clock));
-            let Some(next) = self.next_moment(clock).filter(|next| *next <= target) else {
+            let moving = self.moving_by(clock, |scene| scene.is_moving());
+            let picture = (!moving.is_empty()).then(|| {
+                let at = start + (((now - start) / TEST_FRAME).floor() + 1.0) * TEST_FRAME;
+                if at > now { at } else { at + TEST_FRAME }
+            });
+            let next = self.next_moment(clock).into_iter().chain(picture);
+            let Some(next) = next.reduce(f64::min).filter(|next| *next <= target) else {
                 break;
             };
+            if picture == Some(next) {
+                self.need_frames(&moving);
+            }
             moments = if next <= now { moments + 1 } else { 0 };
             if moments > MOMENTS {
-                return self.endless("things that wait for no time come again and again");
+                return self.stop_endless("things that wait for no time come again and again");
             }
             self.set_time(clock, next.max(now));
             self.fire_timers(Some(clock));
             self.run_until_idle()?;
         }
         self.set_time(clock, target);
+        // What repeats has no frames on the way: where it is follows from the time alone.
+        let moving = self.moving_by(clock, |_| true);
+        self.need_frames(&moving);
         self.run_until_idle()
+    }
+
+    /// The windows that go by a clock, have motion that takes time, and are what `is_wanted` says.
+    fn moving_by(&self, clock: &Rc<Scope>, is_wanted: impl Fn(&Scene) -> bool) -> Vec<u32> {
+        let moving = self.windows().filter(|window| {
+            let state = &self.windows[*window as usize];
+            state.is_moving && is_wanted(&state.scene)
+        });
+        moving
+            .filter(|window| {
+                let own = self.window_clock(*window);
+                own.is_some_and(|own| Rc::ptr_eq(&own, clock))
+            })
+            .collect()
+    }
+
+    fn need_frames(&mut self, windows: &[u32]) {
+        for window in windows {
+            self.windows[*window as usize].is_stale = true;
+        }
     }
 
     fn set_time(&self, clock: &Rc<Scope>, time: f64) {

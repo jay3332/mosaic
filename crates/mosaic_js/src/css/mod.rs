@@ -29,7 +29,8 @@
 //! # Limits
 //!
 //! - What the runtime plays (`enter`, `exit`, and `animate` for a new place among siblings) is that without conditions around it.
-//! - The distance of `enter` and `exit` is exact if the view's own `scale` and `rotate` are the same in all states.
+//! - The distance of `enter` and `exit` is exact if the view's own `scale` and `rotate` are the same in all states, and it isn't an icon that is
+//!   turned and mirrored.
 //! - If themes have different `motion.enter` or `motion.exit`, transitions without a motion of their own have that of the first theme.
 //! - Where themes set with `theme:` are in each other, tokens are always those of the nearest one. But a rule for `dark`, or for a token whose *kind* of value
 //!   differs between themes, asks only whether such a theme is anywhere around.
@@ -71,10 +72,12 @@ use mosaic_ir::style::{Slot, Style};
 use mosaic_ir::{CompId, Expr, Program, ThemeId};
 
 pub use form::Form;
+pub use motion::may_go_with_parent;
 pub use page::{Static, page};
 pub use slot::{Format, Part, Reading, Test, each_result};
 pub use value::Longer;
 pub use view::{Meaning, ViewId};
+pub use web::Count;
 pub use when::What;
 
 pub(crate) use motion::motion_script;
@@ -137,7 +140,7 @@ impl<'p> Css<'p> {
         let themes = Themes::new(program, &options.themes, options.sets_dark);
         Self {
             program,
-            read: Reader::new(themes, options.address.clone()),
+            read: Reader::new(themes, options.address.clone(), options.can_mirror),
             options,
             views: IndexVec::new(),
             children: HashMap::new(),
@@ -188,16 +191,12 @@ impl<'p> Css<'p> {
         })
     }
 
-    /// Says that `child` can be directly in `parent`, and `always` that it is there exactly once whenever the other one is. The children of a root are those of
-    /// all that calls make of it.
-    pub fn put(&mut self, parent: ViewId, child: ViewId, always: bool) {
+    /// Says that `child` can be directly in `parent`, and how often. The children of a root are those of all that calls make of it.
+    pub fn put(&mut self, parent: ViewId, child: ViewId, count: Count) {
         let children = self.children.entry(self.views[parent].node).or_default();
         match children.iter_mut().find(|c| c.view == child) {
-            Some(old) => old.always = false,
-            None => children.push(Child {
-                view: child,
-                always,
-            }),
+            Some(old) => old.count = Count::Many,
+            None => children.push(Child { view: child, count }),
         }
     }
 

@@ -367,20 +367,31 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             ("=", _) => 0,
             (_, Entity::Module(_)) => 4,
             ("default", _) => 3,
-            // `export { chunk, chunk as inPieces }`
-            (name, Entity::Symbol(symbol))
-                if name != symbol.name
-                    && (exports.iter()).any(|it| {
-                        it.name == symbol.name && it.entity == Entity::Symbol(symbol)
-                    }) =>
-            {
-                2
+            // `export { chunk, chunk as inPieces }`: its own name, unless the code surely has only the other one.
+            (name, Entity::Symbol(symbol)) => {
+                let others = exports
+                    .iter()
+                    .filter(|other| other.name != it.name && other.entity == it.entity)
+                    .map(|other| &*other.name)
+                    .filter(|other| !matches!(*other, "default" | "="));
+                let mut others = others.peekable();
+                if others.peek().is_none() {
+                    return 1;
+                }
+                let is_sure = |name: &str| code::is_sure(&about.code, name);
+                if name == symbol.name {
+                    1 + u8::from(!is_sure(name) && others.any(is_sure))
+                } else {
+                    let own = others.find(|other| *other == symbol.name);
+                    1 + u8::from(own.is_some_and(|own| is_sure(own) || !is_sure(name)))
+                }
             }
             _ => 1,
         };
         let mut sorted: Vec<&Export<'a>> = exports.iter().filter(|it| !it.is_type).collect();
         sorted.sort_by_key(|it| rank(it));
         self.done.insert(Entity::Module(scope));
+        let in_default = self.default_access();
         for it in sorted {
             self.types.refuel();
             match &*it.name {
@@ -401,7 +412,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     let is_seen = found == code::Found::Itself;
                     let root = match found {
                         code::Found::Itself => root,
-                        code::Found::InDefault => "module.default",
+                        // With `export =`, all of it is the default export already.
+                        code::Found::InDefault if root == "module" => &in_default,
+                        code::Found::InDefault => root,
                         code::Found::Nowhere => {
                             let is_value = match it.entity {
                                 Entity::Symbol(symbol) => self.types.is_value(symbol),
@@ -3163,7 +3176,10 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 }
             }
         }
-        let helpers = self.helpers(&used, &called, &mut names);
+        let helpers = self.helpers(&used, &called, wanted, &mut names);
+        let known: Vec<String> = (self.all.iter().cloned())
+            .chain(helpers.iter().map(|it| it.kind.name().to_owned()))
+            .collect();
         let consts: Vec<Item> = consts
             .into_iter()
             .map(|(name, ty, docs)| {
@@ -3234,12 +3250,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 items,
             })
             .collect();
+        super::held::hold(&mut library, &mut names);
         library.left_out = self
             .left_out
             .into_iter()
             .filter(|it| it.reason != UNMADE || !it.name.is_empty())
             .collect();
-        let mut problems = wanted.unknown(self.all.iter().map(String::as_str));
+        let mut problems = wanted.unknown(known.iter().map(String::as_str));
         if self.types.world.is_full.get() {
             problems.push(Problem::new(format!(
                 "`{}` has more files than this tool reads",
@@ -3265,6 +3282,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         &self,
         used: &[usize],
         called: &HashMap<usize, String>,
+        wanted: &crate::Wanted,
         names: &mut Names,
     ) -> Vec<Item> {
         let mut ways: BTreeMap<&'static str, (bool, bool)> = BTreeMap::new();
@@ -3308,9 +3326,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     foreign: Some(code.into()),
                     params: params.collect(),
                     result,
-                    effect: Effect::Acts {
-                        needs: Vec::new(),
-                        is_async,
+                    effect: if wanted.is_pure(name) && !is_async {
+                        Effect::Pure
+                    } else {
+                        Effect::Acts {
+                            needs: Vec::new(),
+                            is_async,
+                        }
                     },
                 };
                 out.push(ItemKind::Func(func).item());

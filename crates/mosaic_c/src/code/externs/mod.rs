@@ -4,7 +4,7 @@
 //! by [`rust`]. [`later`] is for async functions of all three, and [`callback`] for function
 //! values that a library can call.
 
-mod c;
+pub(crate) mod c;
 mod callback;
 mod later;
 mod packed;

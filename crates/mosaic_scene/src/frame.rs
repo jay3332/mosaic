@@ -39,6 +39,24 @@ impl Scene {
         if host.wake_at().is_some_and(|at| at <= now) {
             host.settle(self, now);
         }
+        self.settle(host);
+        motion::after_layout(self);
+        self.arrange(host);
+        self.draw_canvases(host);
+        edit::finish(self);
+        input::update_bars(self);
+        let (moves, damage) = self.present();
+        self.in_frame = false;
+        Frame {
+            moves,
+            damage,
+            next: self.next_frame(host),
+        }
+    }
+
+    /// Lays out what has changed, and lets the program and the focus react to it, until nothing changes anymore.
+    fn settle(&mut self, host: &mut dyn Host) {
+        let now = self.now;
         let mut scrolls_told = false;
         let mut looks = 0;
         let mut endless = false;
@@ -81,22 +99,30 @@ impl Scene {
         if looks == MOST_LOOKS {
             input::keep_states(self);
         }
-        motion::after_layout(self);
-        self.arrange(host);
-        self.draw_canvases(host);
-        edit::finish(self);
-        input::update_bars(self);
-        let (moves, damage) = self.present();
-        self.in_frame = false;
-        Frame {
-            moves,
-            damage,
-            next: self.next_frame(host),
+    }
+
+    /// Does what a frame does before it paints, for a key that comes before the next frame but after a turn that moves the
+    /// focus. `time` is that of the key, if it is known: what begins to move now begins then.
+    pub(crate) fn settle_early(&mut self, time: Option<f64>, host: &mut dyn Host) {
+        if let Some(time) = time.filter(|time| time.is_finite()) {
+            self.now = self.now.max(time);
         }
+        self.in_frame = true;
+        self.deliver(host);
+        self.settle(host);
+        self.in_frame = false;
     }
 
     /// When something will be different without anything happening.
     fn next_frame(&self, host: &dyn Host) -> Option<f64> {
+        [motion::next(self), self.next_besides_motion(host)]
+            .into_iter()
+            .flatten()
+            .reduce(f64::min)
+    }
+
+    /// The same as [`Frame::next`], but not because something moves. For tests, whose time only passes when they say so.
+    pub fn next_besides_motion(&self, host: &dyn Host) -> Option<f64> {
         let waiting = !self.is_settled()
             || !self.raised.is_empty()
             || !self.resized.is_empty()
@@ -105,7 +131,6 @@ impl Scene {
         [
             waiting.then_some(self.now),
             host.wake_at(),
-            motion::next(self),
             input::next(self),
             edit::next(self),
         ]

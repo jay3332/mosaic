@@ -1,6 +1,6 @@
 # 8 Look
 
-You have used `color.accent` and `space.lg` since the first chapter. These names are **tokens**, and a **theme** gives them their values. The theme that comes with Mosaic is made with care: every text is readable, light and dark. In this chapter you make your own out of it.
+You have used `color.accent` and `space.lg` since the first chapters. These names are **tokens**, and a **theme** gives them their values. The theme that comes with Mosaic is made with care: every text is readable, light and dark. In this chapter you make your own out of it.
 
 ## Tokens
 
@@ -9,6 +9,7 @@ You have used `color.accent` and `space.lg` since the first chapter. These names
 | `color` | `surface`, `surface_raised`, `surface_sunken` for grounds; `text`, `text_muted`, `text_accent`, `text_danger`, `text_success`, `text_warning` for texts; `line`; `fill` for quiet marks and tracks; `accent`, `danger`, `success`, `warning`, each with `on_…` and `…_soft` |
 | `space` | `xxs`, `xs`, `sm`, `md`, `lg`, `xl`, `xxl`, `group`, `section`: from 2 to 96 pixels |
 | `font` | `caption`, `small`, `body`, `label`, `lead`, `subheading`, `heading`, `title`, `display`, `code` |
+| `control` | `small`, `height`, `large`: how high buttons and fields are |
 | `radius`, `shadow` | `sm`, `md`, `lg` and some more |
 | `motion` | `quick`, `settle`, `enter`, `exit`, `page` |
 
@@ -53,13 +54,15 @@ component Home {
 
 ![A page on a warm, light ground with a title in a font with serifs, a card with a bar, and a dark red button](library-theme.png)
 
-- `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out.
+- `hue` is the direction of the colors on a circle: 25 is red, 80 yellow, 150 green, 260 blue. `accent_hue` is the same for buttons, links and whatever else should stand out. If you know the color, write `color { accent = #0a5f7a }`, and the others follow it.
 - `tint` says how much color there is in grounds and grays, `vividness` how strong the accent is.
 - `roundness`, `density` and `depth` change corners, space and shadows. 1 is normal.
 
-`app` describes the program as a whole: its title, its windows, its theme. We didn't need it so far, because a program without it shows the component `App`.
+`app` describes the program as a whole: its title, its windows, its theme. We didn't need it so far, because a program without it shows the component `App`. `Page` is a column from the library for all of a screen, with a title.
 
-**Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. Give a theme of its own with `dark_theme = …` if you want to decide more.
+**Dark comes for free.** Whoever has set their computer to dark gets the dark form of your theme. It is calculated from the same settings. If you want to decide more, make a theme that begins with yours, `theme Night: Library { look { dark = true  hue = 260.0 } }`, and give it to the app with `dark_theme = Night`. Without `dark = true` it would be a light one. The argument `theme: Night` at a view gives it to this part of the screen alone.
+
+**A terminal has a theme of its own.** Programs also run [in a terminal](19-shipping.md#in-a-terminal), where a line is as high as 16 pixels and a button is one line. So `theme` changes nothing there. Make one from the library's `TerminalTheme`, `theme InTerminal: TerminalTheme { look { hue = 80.0 } }`, and write `terminal_theme = InTerminal` into the app. A terminal with a dark background takes `terminal_dark_theme`, if you give one.
 
 You can also set single tokens, and add new ones:
 
@@ -94,7 +97,7 @@ component Home {
 
 `oklch(lightness, strength, hue)` describes a color the way that people see it: two colors with the same lightness look equally light. `#8a3b2e` works too. If a pair of colors, like `cover` and `on_cover`, is too similar to read, `mosaic check` says so and proposes the nearest color that isn't.
 
-If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`.
+If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`. In an `if`, it can stand in the branch that needs it: `if gold { raw #ffd700 } else { color.surface }`.
 
 ## Under the pointer
 
@@ -107,7 +110,7 @@ component Cover {
   event click()
 
   Box(
-    width: 120px,
+    width: 96px,
     aspect: 0.7,
     align: .center,
     radius: radius.md,
@@ -138,7 +141,7 @@ export component App {
 
 `hovered`, `pressed`, `focused`, `disabled`, `selected` and `checked` are there for every view. You can ask for the width with `self.width < 480px`, for a dark theme with `dark`, and combine all of them with `&&` (and), `||` (or) and `!` (not). When two rules change the same thing, the later one wins.
 
-If your component has a property or a state with one of these names, `when` means that one. With `property selected: bool`, the same as `chosen` here, that is what you want. But don't call a state `hovered`: then nobody asks for the pointer any more.
+If your component has a property or a state with one of these names, `when` means that one. For `property selected: bool` that is what you want. But don't call a state `hovered`: then nobody asks for the pointer any more, and `mosaic check` warns you.
 
 `animate: motion.quick` lets the changes happen softly instead of at once.
 
@@ -175,7 +178,7 @@ export component App {
 
 ![Two rows of small round buttons, the second one with a red and a blue one](pills.png)
 
-`use Primary` on a button is just that: a template from the library. Others are `Quiet`, `Danger`, `Small` and `Large`, and you can use several at once.
+`use Primary` on a button is just that: a template from the library. Others are `Quiet`, `Danger`, `Small` and `Large`, and you can use several at once: `Button(use Danger, use Small, …)`. If two set the same thing, the later one wins.
 
 What you write at a view itself wins over its templates, and templates win over what the component does by itself. A template can also be the rule for a whole theme: `use Pill for Button` in a theme makes all buttons round.
 

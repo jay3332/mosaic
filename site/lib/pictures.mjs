@@ -23,6 +23,12 @@ export function picture(folder, name, text, address, scale = 2) {
   }).join('');
 }
 
+/** `<img>` for a picture that is the same in light and dark. */
+export function same(folder, name, text, address, scale = 2) {
+  const [width, height] = size(readFileSync(join(folder, `${name}.webp`)), name);
+  return `<img src="${address(`${name}.webp`)}" width=${Math.round(width / scale)} height=${Math.round(height / scale)} loading=lazy alt="${escape(text)}">`;
+}
+
 /** What a component or a small program looks like. Some have a second picture for pages with more room. */
 export function preview(folder, name, text, address) {
   const one = (part, size) => `<div${size}>${picture(folder, `previews/${name}${part}`, text, address)}</div>`;

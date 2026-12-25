@@ -4,7 +4,8 @@ use mosaic_base::Symbol;
 use mosaic_syntax::ast::ItemKind;
 use mosaic_syntax::token::TokenKind;
 
-use super::place::{Fixed, Inside, Next, Place, Probe};
+use super::next::Next;
+use super::place::{Fixed, Inside, Place, Probe};
 
 /// A word that can stand in a place.
 pub struct Word {
@@ -274,6 +275,48 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("optimize", "Optimize"),
 ];
 
+/// What a setting of an app does, or an argument of one of its windows.
+pub fn about_setting(name: &str, is_window: bool) -> Option<&'static str> {
+    let about = match (name, is_window) {
+        ("title", true) => "What the window is called. Without it, this is the `title` of the app.",
+        ("width", true) => "How wide the window is when it opens.",
+        ("height", true) => "How high the window is when it opens.",
+        ("min_width", true) => "People can't make the window narrower than this.",
+        ("min_height", true) => "People can't make the window lower than this.",
+        (_, true) => return None,
+        ("id", _) => {
+            "The name that no other app in the world has, such as `com.example.notes`. Systems know the app by it."
+        }
+        ("title", _) => "What people call the app.",
+        ("version", _) => "The version that people see.",
+        ("icon", _) => "The path of the picture for the app.",
+        ("theme", _) => "How the app looks. It is also for the dark if there is no `dark_theme`.",
+        ("dark_theme", _) => "How the app looks where people want it dark.",
+        ("terminal_theme", _) => "How the app looks in a terminal.",
+        ("terminal_dark_theme", _) => {
+            "How the app looks in a terminal with a dark background. Without it, this is `terminal_theme`."
+        }
+        ("fidelity", _) => {
+            "How alike the app has to be everywhere: `.native` follows each platform, `.balanced` has the same theme and \
+             layout, and `.exact` has the same pixels."
+        }
+        ("optimize", _) => {
+            "What a build for people is best at: `.balanced`, `.speed`, `.size` or `.memory`."
+        }
+        _ => return None,
+    };
+    Some(about)
+}
+
+/// The type of a setting of an app, or of an argument of one of its windows.
+pub fn type_of_setting(name: &str, is_window: bool) -> Option<&'static str> {
+    let list = match is_window {
+        true => fixed(Fixed::WindowArgument),
+        false => SETTINGS,
+    };
+    list.iter().find(|(n, _)| *n == name).map(|(_, ty)| *ty)
+}
+
 /// Names that only mean something in one place, with their type or what they are.
 pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
     match of {
@@ -324,6 +367,12 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
             ("ios", ""),
             ("android", ""),
         ],
+        Fixed::Budget => &[
+            ("self.update_time", "How long an update takes at most"),
+            ("self.memory", "How much memory it takes"),
+        ],
+        Fixed::Profile => &[(".mid_android", "A phone that many people have")],
+        Fixed::Speedup => &[("self.speedup", "How much faster it is than the reference")],
         Fixed::Proof => &[
             ("exhaustive", "Tries every input"),
             ("solver", "Proves it for every input"),
@@ -336,6 +385,7 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
 pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const ELSE: &Word = &word("else", "else {\n  $0\n}", "");
     const ELSE_VALUE: &Word = &word("else", "else { $0 }", "The other value");
+    const ELSE_ARM: &Word = &word("else", "else => $0", "What happens for all others");
     const EXPECT: &Word = &word("expect", "expect $0", "What has to be true now");
     const GIVEN: &Word = &word("given", "given $0", "Which inputs are meant");
     const ASSERT: &Word = &word("assert", "assert $0", "What has to be proved");
@@ -352,6 +402,9 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const FOR: &Word = &word("for", "for $0", "What it stands for");
     const VERIFY: &Word = &word("verify", "verify $0", "How the fast versions are proved");
     const KEEP: &Word = &word("keep", "keep if $0", "When a fast version is worth it");
+    const KEEP_IF: &Word = &word("if", "if $0", "");
+    const WHERE: &Word = &word("where", "where $0", "Which of them are meant");
+    const IS: &Word = &word("is", "is $0", "Whether it is one of its cases");
     const WITH: &Word = &word(
         "with",
         "with { $0 }",
@@ -407,6 +460,13 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
             with.into_iter().chain(at.then_some(AT)).collect()
         }
         Place::Next(Next::Budget) => vec![ON],
+        Place::Next(Next::Keep) => vec![KEEP_IF],
+        Place::Next(Next::Where) => vec![WHERE],
+        Place::Next(Next::Is) => vec![IS],
+        Place::Next(Next::Arm { is_named }) => {
+            let is = is_named.then_some(IS);
+            [CASE, ELSE_ARM].into_iter().chain(is).collect()
+        }
         // `if a { 1 }` in the middle of a line gives a value.
         Place::Next(Next::If { is_value: true }) => vec![ELSE_VALUE],
         Place::Next(Next::If { is_value: false }) => vec![ELSE],

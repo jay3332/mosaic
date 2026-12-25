@@ -208,6 +208,16 @@ pub extern "C" fn mos_node_watch_size(node: Number, cx: Cx, width: bool, height:
     });
 }
 
+/// `focus.to` of this instance finds the node by its `id`.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_node_named(node: Number, instance: Cx) {
+    with(|rt| {
+        if let Some(more) = rt.nodes.more(node) {
+            more.named.push(instance);
+        }
+    });
+}
+
 /// `claim()` in a gesture whose handlers were added with `gesture`.
 #[unsafe(no_mangle)]
 pub extern "C" fn mos_node_claim(node: Number, gesture: Cx) {
@@ -273,11 +283,16 @@ pub extern "C" fn mos_node_splice(node: Number, at: u32, taken: u32, put: u32) {
 }
 
 /// The views in a lazy `Column` are now those of these items.
+///
+/// # Safety
+/// There are `count` numbers at `items`.
 #[unsafe(no_mangle)]
-pub extern "C" fn mos_node_exist(node: Number, from: u32, to: u32) {
+pub unsafe extern "C" fn mos_node_exist(node: Number, items: *const u32, count: u32) {
+    // SAFETY: the caller promises it.
+    let items = unsafe { abi::slice(items, count as usize) };
     with(|rt| {
         if let Some((scene, id)) = rt.at(node) {
-            scene.name_items(id, from..to);
+            scene.name_items(id, items.iter().copied());
         }
     });
 }
@@ -469,9 +484,7 @@ lent_values! {
     /// A shadow.
     mos_set_shadow(abi::Shadow) = |shadow| Value::Shadow(unsafe { convert::shadow(shadow) });
     /// How changes move.
-    mos_set_motion(abi::Motion) = |motion| {
-        convert::motion(motion).map_or(Value::Unset, |motion| Value::Motion(motion.into()))
-    };
+    mos_set_motion(abi::Motion) = |motion| Value::Motion(convert::motion(motion).into());
     /// The columns of a grid.
     mos_set_tracks(abi::Tracks) = |tracks| Value::Tracks(unsafe { convert::tracks(tracks) }.into());
     /// An icon.
@@ -491,7 +504,7 @@ pub unsafe extern "C" fn mos_set_transition(
     // SAFETY: the caller promises it.
     let value = unsafe { &*value };
     let made = convert::transition(value, mosaic_scene::Motion::default);
-    if convert::motion(&value.motion).is_some() {
+    if value.motion.has {
         set(node, slot, Value::Transition(made.into()));
     } else {
         set_themed(node, slot, |prop| {

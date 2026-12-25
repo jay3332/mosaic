@@ -1,0 +1,520 @@
+# Numbers are `float`, but for what is counted.
+export declare function scale(value: number, by?: number): number;
+export declare function indexOf(text: string, count: number): number;
+export declare function big(value: bigint): bigint;
+=>
+  func scale(value: float, by: float? = none) -> float
+  func indexOf(text: string, count: int) -> int
+  // Check: Do 64 bits hold every number? The package has `bigint`, which has no limit. A larger one from it
+  // stops the program.
+  func big(value: int64) -> int64
+
+# Texts out of a list.
+export type Align = "left" | "right" | "center";
+export declare function align(to: Align, or: "a" | "b"): Align;
+export declare function open(kind: "file" | (string & {})): void;
+export declare function set(to: "x-large" | "2d"): void;
+=>
+  /// `or` is `a` or `b`.
+  func align(to: XAlign, or: string) -> XAlign
+  /// `kind` can be `file`, or something else.
+  func open(kind: string)
+  /// `to` is `x-large` or `2d`.
+  func set(to: string)
+
+# What can be missing.
+export declare function find(id?: string | null): string | null | undefined;
+=>
+  func find(id: string? = none) -> string? = "(id) => module.find(id ?? null)"
+
+# Lists, maps, sets, tuples and bytes.
+export declare function all(names: string[], sizes: ReadonlyArray<number>): Array<[string, number]>;
+export declare function maps(a: Map<string, number>, b: Set<string>): Record<string, number>;
+export declare function bytes(data: Uint8Array | ArrayBuffer): Uint8Array;
+=>
+  func all(names: List<string>, sizes: List<float>) -> List<(string, float)>
+  func maps(a: Map<string, float>, b: Set<string>) -> Map<string, float> =
+    "(a, b) => new Map(Object.entries(module.maps(a, b)))"
+  func bytes(data: Bytes) -> Bytes
+
+# Options are a struct with nothing that has to be there.
+export interface Options { /** In pixels. */ size?: number; name: string; /** @deprecated */ old?: string }
+export declare function start(options?: Options): void;
+export declare function stop(options: { force?: boolean }): void;
+=>
+  struct Options {
+    /// In pixels.
+    size: float? = none
+    name: string
+  struct StopOptions {
+    force: bool? = none
+  func start(options: Options? = none)
+  func stop(options: StopOptions)
+// - is deprecated: `Options.old`
+
+# Functions in options are parameters.
+export interface Options { size?: number; onResize?: (width: number) => void }
+export declare function start(options?: Options): void;
+=>
+  struct Options {
+    size: float? = none
+  func start(options: Options? = none, on_resize: ((float) -> void)? = none) =
+    "(options, on_resize) => module.start({ ...options, ...(on_resize && { onResize: on_resize }) })"
+
+# Promises.
+export declare function load(url: string): Promise<string>;
+export declare function save(url: string): Promise<void>;
+=>
+  async func load(url: string) -> Result<string, string>
+  async func save(url: string) -> Result<void, string>
+
+# Mistakes, where the documentation says so.
+/**
+ * Reads it.
+ * @throws {SyntaxError} if it can't
+ */
+export declare function parse(text: string): number;
+export declare class Reader {
+  constructor();
+  /** @throws An error. */
+  next(): string;
+  /** @throws */
+  rest(): Promise<string[]>;
+}
+=>
+  type Reader = "Reader"
+  /// Reads it.
+  func parse(text: string) -> Result<float, string>
+  // `Reader`
+  func new_reader() -> Reader = "() => new module.Reader()"
+  func reader_next(reader: Reader) -> Result<string, string> = "(reader) => reader.next()"
+  async func reader_rest(reader: Reader) -> Result<List<string>, string> = "(reader) => reader.rest()"
+
+# Classes.
+export declare class Counter {
+  constructor(start?: number);
+  static from(text: string): Counter;
+  static readonly max: number;
+  /** How far it is. */
+  value: number;
+  readonly name: string;
+  add(by: number): this;
+  addTo(other: Counter): void;
+  private hidden(): void;
+  protected inner: number;
+  _own: number;
+  destroy(): void;
+}
+=>
+  type Counter = "Counter"
+  // `Counter`
+  func new_counter(start: float? = none) -> Counter = "(start) => new module.Counter(start)"
+  func counter_from(text: string) -> Counter = "(text) => module.Counter.from(text)"
+  func counter_max() -> float = "() => module.Counter.max"
+  /// How far it is.
+  func counter_value(counter: Counter) -> float = "(counter) => counter.value"
+  func counter_set_value(counter: Counter, value: float) = "(counter, value) => { counter.value = value }"
+  func counter_name(counter: Counter) -> string = "(counter) => counter.name"
+  func counter_add(counter: Counter, by: float) -> Counter = "(counter, by) => counter.add(by)"
+  func counter_add_to(counter: Counter, other: Counter) = "(counter, other) => counter.addTo(other)"
+  func counter_destroy(counter: Counter) = "(counter) => counter.destroy()"
+
+# An interface that the package makes is held too.
+export interface Store { get(key: string): string | undefined; set(key: string, value: string): void }
+export declare function createStore(name?: string): Store;
+=>
+  type Store = "Store"
+  func createStore(name: string? = none) -> Store
+  // `Store`
+  func store_get(store: Store, key: string) -> string? = "(store, key) => store.get(key)"
+  func store_set(store: Store, key: string, value: string) = "(store, key, value) => store.set(key, value)"
+
+# A class that nothing makes isn't there.
+export interface Store { get(key: string): string | undefined }
+export declare function read(store: Store): void;
+=>
+// - needs something that nothing here gives: `read`
+
+# Events with their names.
+export interface Events { open: () => void; message: (text: string, size: number) => void }
+export declare class Socket {
+  constructor(url: string);
+  on<K extends keyof Events>(name: K, listener: Events[K]): this;
+  once<K extends keyof Events>(name: K, listener: Events[K]): this;
+  off<K extends keyof Events>(name: K, listener: Events[K]): this;
+}
+=>
+  type Socket = "Socket"
+  // `Socket`
+  func new_socket(url: string) -> Socket = "(url) => new module.Socket(url)"
+  func socket_on_open(socket: Socket, listener: () -> void) -> Socket =
+    "(socket, listener) => socket.on('open', listener)"
+  func socket_on_message(socket: Socket, listener: (string, float) -> void) -> Socket =
+    "(socket, listener) => socket.on('message', listener)"
+// - hears an event once or first, for which there is a function without that: `Socket.once`
+// - takes a listener away by its function, which is another one for JavaScript each time: `Socket.off`
+
+# Forms of a function.
+export declare function parse(text: string): number;
+export declare function parse(text: string, strict: boolean): number;
+export declare function get(id: string): string;
+export declare function get(id: number): string;
+export declare function dim(): number;
+export declare function dim(value: number): void;
+=>
+  func parse(text: string, strict: bool? = none) -> float
+  func get(id: string) -> string
+  func dim() -> float
+
+# Generic functions.
+export declare function identity<T>(value: T): T;
+export declare function sortBy<T>(list: T[], key: (item: T) => string): T[];
+export declare function sum<T extends number | string>(list: T[]): number;
+export declare function pick<T, K extends keyof T>(value: T, keys: K[]): Pick<T, K>;
+=>
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+  func identity(value: JsValue) -> JsValue?
+  func sortBy(list: List<JsValue>, key: (JsValue) -> string) -> List<JsValue>
+  func sum(list: List<string>) -> float
+  func pick(value: JsValue, keys: List<string>) -> JsValue?
+
+# Functions that are given.
+export declare function each(list: string[], callback: (item: string, index: number) => void): void;
+export declare function filter(list: string[], keep: (item: string) => boolean): string[];
+export declare function memoize(load: (key: string) => string): (key: string) => string;
+=>
+  func each(list: List<string>, callback: (string, int) -> void)
+  func filter(list: List<string>, keep: (string) -> bool) -> List<string>
+// - keeps a function that gives a result, which can only be called during the call it is given to: `memoize`
+
+# What rest parameters take.
+export declare function join(first: string, ...more: string[]): string;
+=>
+  func join(first: string, more: List<string>) -> string = "(first, more) => module.join(first, ...more)"
+
+# Types that TypeScript computes.
+type Wide<T> = { [K in keyof T]?: T[K] };
+type Inner<T> = T extends Promise<infer U> ? U : never;
+type Names = { [K in "a" | "b" as `on${Capitalize<K>}`]: number };
+interface Size { width: number; height: number }
+export declare function resize(to: Wide<Size>): Inner<Promise<string>>;
+export declare function names(all: Names): keyof Size;
+export declare function omit(size: Omit<Size, "height">): Required<Partial<Size>>["width"];
+=>
+  struct XSize {
+    width: float? = none
+    height: float? = none
+  struct XNames {
+    onA: float
+    onB: float
+  struct OmitSize {
+    width: float
+  func resize(to: XSize) -> string
+  func names(all: XNames) -> string
+  func omit(size: OmitSize) -> float
+
+# Constants.
+export declare const version: string;
+export declare const limits: { most: number; least: number };
+export declare const easings: { linear(t: number): number; quad: (t: number) => number };
+export declare enum Level { Low, High = 5 }
+export declare enum Color { Red = "red", Blue = "blue" }
+export declare function use(level: Level, color: Color): void;
+=>
+  struct XLimits {
+    most: float
+    least: float
+  struct XLevel {
+    Low: int
+    High: int
+  const version: string
+  const limits: XLimits
+  const Level: XLevel
+  func easings_linear(t: float) -> float = "(t) => module.easings.linear(t)"
+  func easings_quad(t: float) -> float = "(t) => module.easings.quad(t)"
+  /// `level` is one of `Level`.
+  func use(level: int, color: XColor)
+
+# Default exports and namespaces.
+declare function greet(name: string): string;
+declare namespace greet { function loudly(name: string): string; const words: number }
+export default greet;
+=>
+  func x(name: string) -> string = "module.default"
+  func loudly(name: string) -> string = "(name) => module.default.loudly(name)"
+  func words() -> float = "() => module.default.words"
+
+# Names of Mosaic.
+export declare function match(type: string, let_: number, func: string): void;
+export declare const struct: number;
+export interface A { type: string; "data-id": string; if: boolean }
+export declare function read(): A;
+=>
+  struct A {
+    type: string
+  func match_(type: string, let_: float, func_: string) = "module.match"
+  func struct_() -> float = "() => module.struct"
+  func read() -> A
+// - has a name that can't be written in Mosaic: `A.data-id`, `A.if`
+
+# Dates, addresses and expressions of the browser.
+export declare function day(date: Date): Date;
+export declare function link(to: URL): URL;
+export declare function test(pattern: RegExp): boolean;
+export declare function show(at: HTMLElement): HTMLCanvasElement;
+export declare function last(): Error;
+=>
+  /// JavaScript's `Date`: a moment, in milliseconds since 1970.
+  type JsDate = "Date"
+  /// An element of the page.
+  type JsElement = "Element"
+  func js_date(ms: float) -> JsDate = "(ms) => new Date(ms)"
+  func js_date_ms(date: JsDate) -> float = "(date) => date.getTime()"
+  func js_element(id: string) -> JsElement? = "(id) => document.getElementById(id)"
+  func day(date: JsDate) -> JsDate
+  func link(to: string) -> string = "(to) => module.link(new URL(to)).href"
+  /// `pattern` is a regular expression.
+  func test(pattern: string) -> bool = "(pattern) => module.test(new RegExp(pattern))"
+  func show(at: JsElement) -> JsElement
+  func last() -> string = "() => module.last().message"
+
+# Anything, as JSON.
+export declare function put(value: any): any;
+export declare function tree(json: Json): void;
+export type Json = null | string | number | Json[] | { [key: string]: Json };
+=>
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+  func put(value: JsValue) -> JsValue?
+  /// `json` is the package's `Json`, as JSON.
+  func tree(json: JsValue)
+
+# One of several.
+export declare function size(value: string | number): void;
+export declare function at(place: string | { x: number; y: number }): void;
+export declare function source(from: { type: "a"; a: number } | { type: "b"; b: string }): void;
+=>
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func size(value: string)
+  func at(place: string)
+  func source(from: JsValue)
+
+# What isn't for others.
+/** @internal */
+export declare function hidden(): void;
+/** @deprecated Use `now`. */
+export declare function old(): void;
+export declare function now(): void;
+export declare function _own(): void;
+=>
+  func now()
+// - is for the package itself, as its documentation says: `hidden`
+// - is deprecated: `old`
+
+# Another name.
+export declare function chunk(list: string[], size: number): string[][];
+export { chunk as inPieces };
+=>
+  func chunk(list: List<string>, size: float) -> List<List<string>>
+// - is another name for something that is here: `inPieces`
+
+# An interface with the same name, from somewhere else.
+declare namespace original { interface Editor { focus(): void } }
+export interface Editor extends original.Editor, Additions {}
+export interface Additions {}
+export declare function edit(): Editor;
+export declare function close(editor: original.Editor): void;
+=>
+  type Editor = "Editor"
+  func edit() -> Editor
+  func close(editor: Editor)
+  // `Editor`
+  func editor_focus(editor: Editor) = "(editor) => editor.focus()"
+
+# A constructor that is a value.
+declare namespace Big { interface Make { new (value: string): Big; readonly Big: Make; digits: number } interface Big { plus(value: string): Big } }
+declare const Big: Big.Make;
+export = Big;
+=>
+  type Big = "Big"
+  func new_big(value: string) -> Big = "(value) => new module.default(value)"
+  func digits() -> float = "() => module.default.digits"
+  // `Big`
+  func big_plus(big: Big, value: string) -> Big = "(big, value) => big.plus(value)"
+
+# A function that knows itself.
+type Step = (step: Step) => Step;
+export declare function run(step: Step): void;
+export declare function after(): void;
+=>
+  func after()
+// - takes or gives functions inside of something else: `run`
+
+# What a class can do beside that.
+export declare abstract class Shape { abstract area(): number; get size(): number; set size(value: number | string); clone(): this }
+export declare class Circle extends Shape { constructor(radius: number); area(): number; radius: number }
+export declare class Broken extends Error { constructor(why: string); readonly code: number }
+export declare function check(): Broken | null;
+export declare function use(shape: Shape): void;
+=>
+  /// What extends it is one too: `Circle`.
+  type Shape = "Shape"
+  type Broken = "Broken"
+  func check() -> Broken?
+  func use(shape: Shape)
+  // `Circle`
+  func new_circle(radius: float) -> Shape = "(radius) => new module.Circle(radius)"
+  func circle_radius(circle: Shape) -> float = "(circle) => circle.radius"
+  func circle_set_radius(circle: Shape, radius: float) = "(circle, radius) => { circle.radius = radius }"
+  // `Broken`
+  func new_broken(why: string) -> Broken = "(why) => new module.Broken(why)"
+  func broken_message(broken: Broken) -> string = "(broken) => broken.message"
+  func broken_code(broken: Broken) -> float = "(broken) => broken.code"
+  // `Shape`
+  func shape_area(shape: Shape) -> float = "(shape) => shape.area()"
+  func shape_size(shape: Shape) -> float = "(shape) => shape.size"
+  func shape_set_size(shape: Shape, size: float) = "(shape, size) => { shape.size = size }"
+  func shape_clone(shape: Shape) -> Shape = "(shape) => shape.clone()"
+
+# What a function finds out about its value.
+export declare function isCircle(value: unknown): value is string;
+export declare function assertText(value: unknown): asserts value is string;
+export declare const key: unique symbol;
+=>
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func isCircle(value: JsValue) -> bool
+  func assertText(value: JsValue) -> Result<void, string>
+// - takes or gives a value that Mosaic has no type for: `key`
+
+# What is like a list.
+export declare function a(all: Iterable<string>): IterableIterator<string>;
+export declare function b(all: ArrayLike<number>): Float32Array;
+export interface Names extends ReadonlyArray<string> {}
+export declare function c(all: Names): Names;
+=>
+  func a(all: List<string>) -> List<string> = "(all) => Array.from(module.a(all))"
+  func b(all: List<float>) -> List<float> = "(all) => Array.from(module.b(all))"
+  func c(all: List<string>) -> List<string>
+
+# Methods that may not be there.
+export interface Player { play(): void; pause?(): boolean; readonly length: number; onend?: () => void }
+export declare function player(): Player;
+=>
+  type Player = "Player"
+  func player() -> Player
+  // `Player`
+  func player_play(player: Player) = "(player) => player.play()"
+  func player_pause(player: Player) -> bool? = "(player) => player.pause?.()"
+  func player_length(player: Player) -> float = "(player) => player.length"
+  func player_onend(player: Player) -> (() -> void)? = "(player) => player.onend"
+
+# Functions that a function gives.
+export declare function debounce(run: () => void, wait?: number): () => void;
+export declare function scale(): { (value: number): number; domain(): number[]; domain(to: number[]): void };
+=>
+  type ScaleFunction = "Function"
+  func debounce(run: () -> void, wait: float? = none) -> () -> void
+  func scale() -> ScaleFunction
+  func scale_function_call(it: ScaleFunction, value: float) -> float = "(it, value) => it(value)"
+
+# What is given back changed.
+export interface Vector { x: number; y: number }
+export declare function add(out: Vector, a: Vector, b: Vector): Vector;
+export declare function move(a: Vector, by: Partial<Vector>): Vector;
+=>
+  struct Vector {
+    x: float
+    y: float
+  struct MoveBy {
+    x: float? = none
+    y: float? = none
+  func add(out: Vector, a: Vector, b: Vector) -> Vector
+  func move(a: Vector, by: MoveBy) -> Vector
+
+# Settings that go both ways.
+export interface Settings { depth: number; format?: "a" | "b"; replace?: (text: string) => string; extra?: Record<string, unknown> }
+export declare let settings: Settings;
+export declare function configure(settings: Partial<Settings>): void;
+export declare function current(): Settings;
+=>
+  type Settings = "Settings"
+  struct XSettings {
+    depth: float? = none
+    /// `format` is `a` or `b`.
+    format: string? = none
+    extra: Map<string, JsValue>? = none
+  /// Any value of JavaScript but `null`. `js_value` and `js_json` make one of JSON, and JSON of one.
+  type JsValue = "any"
+  type SettingsReplaceFunction = "Function"
+  func js_value(json: string) -> JsValue = "(json) => JSON.parse(json)"
+  func js_json(value: JsValue) -> string? = "(value) => JSON.stringify(value)"
+  const settings: Settings
+  func configure(settings: XSettings? = none) =
+    "(settings) => module.configure({ ...settings, ...(settings?.extra && { extra: Object.fromEntries(settings?.extra) }) })"
+  func current() -> Settings
+  // `Settings`
+  func settings_depth(settings: Settings) -> float = "(settings) => settings.depth"
+  func settings_format(settings: Settings) -> string? = "(settings) => settings.format"
+  func settings_replace(settings: Settings) -> SettingsReplaceFunction? = "(settings) => settings.replace"
+  func settings_replace_function_call(it: SettingsReplaceFunction, value: string) -> string =
+    "(it, value) => it(value)"
+  func settings_extra(settings: Settings) -> Map<string, JsValue>? =
+    "(settings) => settings.extra && new Map(Object.entries(settings.extra))"
+// - keeps a function that gives a result, which can only be called during the call it is given to:
+//   `configure(replace)`
+// - takes or gives functions inside of something else: `Settings.replace`
+
+# Something that is only made by one function.
+export interface Source { type: string; reload(): void }
+export interface Picture extends Source { url: string }
+export declare class Page { constructor(); add(source: Picture): this; get<T extends Source>(id: string): T | undefined }
+export declare function picture(url: string): Picture;
+=>
+  type Page = "Page"
+  /// What extends it is one too: `Picture`.
+  type Source = "Source"
+  func picture(url: string) -> Source
+  // `Page`
+  func new_page() -> Page = "() => new module.Page()"
+  func page_add(page: Page, source: Source) -> Page = "(page, source) => page.add(source)"
+  func page_get(page: Page, id: string) -> Source? = "(page, id) => page.get(id)"
+  // `Picture`
+  func picture_url(picture: Source) -> string = "(picture) => picture.url"
+  // `Source`
+  func source_type(source: Source) -> string = "(source) => source.type"
+  func source_reload(source: Source) = "(source) => source.reload()"
+
+# Numbers with a list of values.
+export declare function heading(level: 1 | 2 | 3): void;
+export declare function either(value: boolean | "auto"): void;
+export declare function on(value: true): void;
+=>
+  /// `level` is 1, 2 or 3.
+  func heading(level: int)
+  func either(value: bool)
+  func on() = "() => module.on(true)"
+
+# Types of other packages, which aren't installed.
+import { Element } from "nobody";
+export declare function render(element: Element): void;
+export declare function text(): string;
+=>
+  func text() -> string
+// - has a type that isn't found, such as one of a package that isn't installed: `render`
+
+# A result with nothing that can be said.
+export interface Say { (issue: string): string }
+export declare function words(): { say: Say };
+export declare function text(): string;
+=>
+  func text() -> string
+// - takes or gives functions inside of something else: `words`

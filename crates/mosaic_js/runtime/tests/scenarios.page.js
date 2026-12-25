@@ -245,7 +245,7 @@ scenarios.a_root_that_is_replaced = () => [up => {
   const measured = (b, wide) => {
     const n = b._n = box();
     if (wide) n.style.width = wide + 'px';
-    return watchSize(b, n, size, 1, 1), n;
+    return watchSize(b, n, size, 1), n;
   };
   const root = (wide, name) => b => put(measured(b, wide), Page(b, name), null);
   o._n = document.createComment('');
@@ -261,7 +261,7 @@ scenarios.a_height_that_nobody_uses = () => [up => column(up, (o, n) => {
     const o = child(up), n = o._n = box();
     let known, width = innerWidth;
     n.style.width = '100%';
-    watchSize(o, n, w => { known = 1, width = w, mark(o, 1), remember(w0) }, 1, 1);
+    watchSize(o, n, w => { known = 1, width = w, mark(o, 1), remember(w0) }, 1);
     put(n, children(o), null);
     const w0 = watch(o, () => known ? width : unknown, () => print(`panel is ${Math.round(width)} wide`));
     return o;
@@ -270,7 +270,7 @@ scenarios.a_height_that_nobody_uses = () => [up => column(up, (o, n) => {
     const o = child(up), n = o._n = box();
     let known, height = innerHeight;
     n.style.width = '100%';
-    watchSize(o, n, (_, h) => { known = 1, height = h, mark(o, 1), remember(w0) }, 1, 2);
+    watchSize(o, n, (_, h) => { known = 1, height = h, mark(o, 1), remember(w0) }, 2);
     const w0 = watch(o, () => known ? height : unknown, () => { print(`low is ${Math.round(height)} high`), emit(o, told) });
     o._p = v => changed(o, high === (high = v) ? 0 : 1);
     (o._u = () => { n.style.height = high + 'px' })();

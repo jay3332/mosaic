@@ -10,6 +10,8 @@
 //! | `comings` | `enter` and `exit`, repeats, and layers that open and close |
 //! | `places` | Views that change their place among their siblings, and `shared` |
 //! | `scrolls` | Scrolls that go on after a finger let go, bounce, or go somewhere |
+//! | `moments` | What tests see of a motion that isn't over |
+//! | `rest` | Where everything would be if nothing moved, also for tests |
 //!
 //! What moves is in [`Moving`], which few nodes have, and all of those are in one list. Every position is computed from
 //! the time since the start and not from the last frame, so how often frames come makes no difference. A motion ends at
@@ -23,7 +25,9 @@ mod comings;
 mod curve;
 mod flight;
 mod mix;
+mod moments;
 mod places;
+mod rest;
 mod scrolls;
 mod values;
 
@@ -31,6 +35,8 @@ use mosaic_abi::PropId;
 
 use crate::node::{Extra, Flags, Nodes};
 use crate::{Motion, NodeId, Point, Scene, Value};
+
+pub use moments::Shown;
 
 pub(crate) use comings::{layer_stays_open, leave, start_enters, start_exits};
 pub(crate) use scrolls::{aim, fling, glide, hold, push};

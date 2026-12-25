@@ -73,7 +73,7 @@ app Greeter {
     ),
     error(
         "app.setting",
-        "The app has no such setting",
+        "The app has no such setting, or it takes another value",
         "The settings are `id`, `title`, `version`, `icon`, `theme`, `dark_theme`, `terminal_theme`, `terminal_dark_theme`, `fidelity` and `optimize`. Each is given once, with a constant value.",
         r#"
 component Hello { Text("Hello") }
@@ -227,6 +227,21 @@ component Foot {
 "##,
     ),
     error(
+        "shortcut.text",
+        "This is no text of a shortcut",
+        "A `Shortcut` has one small letter, digit or sign, and says everything else beside it: `shift: true`, `alt: true`. Without that it is Command and the letter on Apple's systems, and Control and the letter elsewhere. `Shortcut.types(\"n\")` is a letter alone, and `Shortcut.key(.f5)` a key that has a name.",
+        r#"
+component Bar {
+  Keys(shortcut: Shortcut("Ctrl+Shift+Z"))
+}
+"#,
+        r#"
+component Bar {
+  Keys(shortcut: Shortcut("z", shift: true))
+}
+"#,
+    ),
+    error(
         "route.none",
         "There is nothing to show in the `Router`",
         "`Router()` shows the view of the current route, and the app has none. Add routes, or put the view where the `Router` stands.",
@@ -316,6 +331,29 @@ test "adds" { expect 2 + 2 == 4 }
         r#"
 test "adds small numbers" { expect 1 + 1 == 2 }
 test "adds larger numbers" { expect 2 + 2 == 4 }
+"#,
+    ),
+    error(
+        "test.motion",
+        "Motion without a clock that the test can move",
+        "In a test, whatever moves is at its end at once. With `motion: true` it takes its time, and that only passes when the test says so: with `clock.advance`, `settle`, or `drag` with `over`.",
+        r#"
+component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
+
+test "comes in" {
+  let view = render Hello() with { motion: true }
+  expect view.text == "Hello"
+}
+"#,
+        r#"
+component Hello { Text("Hello", enter: Transition(opacity: 0%)) }
+
+test "comes in" {
+  let clock = TestClock()
+  let view = render Hello() with { clock, motion: true }
+  clock.advance(100ms)
+  expect view.text == "Hello"
+}
 "#,
     ),
     error(
