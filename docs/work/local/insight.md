@@ -1,10 +1,10 @@
 # What changed, and why: `diff`, `why`, `explore`, `states` and `bench`
 
-Status: working
+Status: ready
 Updated: 2026-12-25 18:50 UTC
 Paths: new folders `crates/mosaic_tools/src/{diff,why,explore,bench}`, new commands in `crates/mosaic_cli/src/commands`, new tools in `crates/mosaic_mcp`, `docs/design/tools.md` where it describes these commands. `states` needed no folder: it is `crates/mosaic_tools/src/states.rs`
 
-On [the third machine](machine-3.md). From `next-3`, part 2.
+On [the third machine](machine-3.md), which is switched off. From `next-3`, part 2. `why`, `diff` and `states` are ready; `explore` and `bench` are for a second branch of the seventh machine, and *To go on* says how.
 
 ## Done
 
