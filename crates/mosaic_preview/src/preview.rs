@@ -104,7 +104,9 @@ impl Preview {
             still: false,
             ..Setup::default()
         };
+        let sources = loaded.sources.clone();
         let options = Options {
+            places: Some(Rc::new(move |span| sources.locate(span))),
             fonts: around.fonts.clone(),
             cancel: around
                 .dog
@@ -485,6 +487,7 @@ impl Preview {
             dark,
             reduced_motion,
             rtl,
+            can_hover: _,
         } = self.around.look;
         let language = self.around.place.language.clone();
         let mut all = vec![("locale".to_owned(), language)];

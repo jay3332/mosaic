@@ -507,7 +507,8 @@ impl Runtime {
                 CellKind::Context(_)
                 | CellKind::Environment(_)
                 | CellKind::SelfWidth
-                | CellKind::SelfHeight => {
+                | CellKind::SelfHeight
+                | CellKind::SelfIs(_) => {
                     if self.cell_since(scope, id, seen) {
                         found.push(cell.name.to_string());
                     }
@@ -535,6 +536,9 @@ impl Runtime {
                     found.push("theme".to_owned())
                 }
                 Dep::Size if self.any_since(scope, &[*dep], seen) => found.push("size".to_owned()),
+                Dep::State if self.any_since(scope, &[*dep], seen) => {
+                    found.push("interaction".to_owned());
+                }
                 _ => {}
             }
         }
