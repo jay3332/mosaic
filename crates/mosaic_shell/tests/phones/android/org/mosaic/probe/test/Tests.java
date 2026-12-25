@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 public final class Tests extends Instrumentation {
     private static final String[] TESTS = {
         "pictures", "waiting", "animation", "fingers", "pen", "mouse", "keys", "keyboard", "turning", "sizes", "appearance", "textSize", "background",
-        "goingBack", "killed", "addresses", "accessibility", "exploring", "dialogs",
+        "goingBack", "killed", "addresses", "accessibility", "exploring", "dialogs", "notifications",
     };
     private static final String PROBE = "org.mosaic.probe";
     private static final String ACTIVITY = PROBE + "/dev.mosaic.MosaicActivity";
@@ -947,5 +947,64 @@ public final class Tests extends Instrumentation {
         });
         waitFor("Focus(true)");
         shows("after the dialogs");
+    }
+
+    /** Tells the probe to do something. */
+    private void tell(String line) {
+        shell("am start -W -n " + ACTIVITY + " -a android.intent.action.VIEW -d mosaic:tell/" + line);
+    }
+
+    private void openShade(String name) {
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS);
+        SystemClock.sleep(1500);
+        picture(name);
+    }
+
+    private void notifications() throws Exception {
+        shell("pm clear " + PROBE);
+        probe("");
+        tell("notify+Hello%7C%3Cb%3Ebold%3C/b%3E");
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Only now.
+            until("the system asks", () -> anywhere("Allow") != null);
+            picture("question");
+            tell("notify+Early%7C");
+            tell("withdraw+2");
+            tapOn("Allow");
+        }
+        waitFor("notice Notification(RequestId(1), Shown)");
+        openShade("shade");
+        check(anywhere("<b>bold</b>") != null, "the text is as it was given");
+        check(anywhere("Early") == null, "one that was withdrawn is there");
+        tapOn("Hello");
+        waitFor("notice Notification(RequestId(1), Clicked)");
+        waitFor("Focus(true)");
+        // API 24 has had no second one.
+        String number = Build.VERSION.SDK_INT >= 33 ? "3" : "2";
+        tell("notify+Buttons%7Ctext%7CYes%7CNo");
+        waitFor("notice Notification(RequestId(" + number + "), Shown)");
+        tell("renotify+" + number + "+Others%7Ctext%7CLeft%7CRight");
+        waitFor("notice Notification(RequestId(" + number + "), Shown)");
+        openShade("buttons");
+        check(anywhere("Buttons") == null, "the one that was replaced is there");
+        tapOn("Right");
+        waitFor("notice Notification(RequestId(" + number + "), Action(1))");
+        waitFor("Focus(true)");
+        // The same number, again.
+        tell("renotify+" + number + "+Back%7Ctext");
+        waitFor("notice Notification(RequestId(" + number + "), Shown)");
+        openShade("back");
+        check(anywhere("Others") == null, "the one with the button is there");
+        Rect place = place(anywhere("Back"));
+        shell("input swipe " + place.left + " " + place.centerY() + " " + (screen().x - 10) + " " + place.centerY() + " 150");
+        waitFor("notice Notification(RequestId(" + number + "), Closed)");
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        tell("renotify+" + number + "+Gone%7Ctext");
+        waitFor("notice Notification(RequestId(" + number + "), Shown)");
+        tell("withdraw+" + number);
+        openShade("withdrawn");
+        check(anywhere("Gone") == null, "the one that was withdrawn is there");
+        check(find(500, "notice Notification") == null, "nothing more comes for it");
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
     }
 }

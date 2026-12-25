@@ -47,6 +47,7 @@ cp "${CARGO_TARGET_DIR:-target}/phone/$arch-linux-android/debug/libprobe.so" "$w
 cat > "$work/probe/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.mosaic.probe" android:versionCode="1" android:versionName="1.0">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <application android:label="Probe" android:debuggable="true" android:hasCode="true" android:extractNativeLibs="true">
     <activity android:name="dev.mosaic.MosaicActivity" android:exported="true" android:launchMode="singleTask"
       android:theme="@android:style/Theme.DeviceDefault.NoActionBar"

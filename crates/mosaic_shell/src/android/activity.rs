@@ -7,6 +7,7 @@ use jni::strings::JNIStr;
 use jni::{Env, JavaVM, jni_sig, jni_str};
 
 use super::log;
+use crate::options::Notification;
 
 pub(super) struct Activity(Global<JObject<'static>>);
 
@@ -172,6 +173,38 @@ impl Activity {
         opened.unwrap_or(false)
     }
 
+    /// What happens to it comes as calls. False if there will be none.
+    pub(super) fn show_notification(&self, number: i32, new: &Notification) -> bool {
+        self.with(|env, this| {
+            let title = env.new_string(&new.title)?;
+            let text = env.new_string(&new.text)?;
+            let actions = strings(env, &new.actions)?;
+            let signature =
+                jni_sig!((number: jint, title: JString, text: JString, actions: [JString]) -> void);
+            let arguments = [
+                number.into(),
+                (&title).into(),
+                (&text).into(),
+                (&actions).into(),
+            ];
+            env.call_method(this, jni_str!("showNotification"), signature, &arguments)
+                .map(drop)
+        })
+        .is_some()
+    }
+
+    pub(super) fn withdraw_notification(&self, number: i32) {
+        self.with(|env, this| {
+            env.call_method(
+                this,
+                jni_str!("withdrawNotification"),
+                jni_sig!((number: jint) -> void),
+                &[number.into()],
+            )
+            .map(drop)
+        });
+    }
+
     /// Shows a dialog for files. The answer comes as a call. False if there will be none.
     pub(super) fn choose(
         &self,
@@ -182,13 +215,7 @@ impl Activity {
         name: &str,
     ) -> bool {
         let chosen = self.with(|env, this| {
-            let none = JString::null();
-            let list = JObjectArray::<JString>::new(env, extensions.len(), &none)?;
-            for (i, extension) in extensions.iter().enumerate() {
-                let extension = env.new_string(extension)?;
-                list.set_element(env, i, &extension)?;
-                env.delete_local_ref(extension);
-            }
+            let list = strings(env, extensions)?;
             let name = env.new_string(name)?;
             let signature = jni_sig!(
                 (request: jint, save: jboolean, many: jboolean, extensions: [JString], name: JString) -> jboolean
@@ -210,4 +237,18 @@ impl Activity {
             events.raise(env, &host)
         });
     }
+}
+
+fn strings<'local>(
+    env: &mut Env<'local>,
+    from: &[String],
+) -> Result<JObjectArray<'local, JString<'local>>> {
+    let none = JString::null();
+    let list = JObjectArray::<JString>::new(env, from.len(), &none)?;
+    for (i, string) in from.iter().enumerate() {
+        let string = env.new_string(string)?;
+        list.set_element(env, i, &string)?;
+        env.delete_local_ref(string);
+    }
+    Ok(list)
 }

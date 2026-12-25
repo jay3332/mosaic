@@ -26,10 +26,10 @@ use surface::{Picture, Surface};
 use window::Window;
 
 use crate::app::App;
-use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
+use crate::event::{Appearance, Event, Notice, NotificationEvent, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, DialogKind, Edge, Options, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, DialogKind, Edge, Notification, Options, TextInput, WindowId, WindowOptions,
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
@@ -349,6 +349,21 @@ impl Backend for Native {
         if !shown {
             reactor::queue(Item::Notice(Notice::Dialog(request, Vec::new())));
         }
+    }
+
+    fn show_notification(&mut self, request: RequestId, notification: Notification) {
+        let shown = self
+            .0
+            .activity
+            .show_notification(request.0 as i32, &notification);
+        if !shown {
+            let notice = Notice::Notification(request, NotificationEvent::Refused);
+            reactor::queue(Item::Notice(notice));
+        }
+    }
+
+    fn withdraw_notification(&mut self, request: RequestId) {
+        self.0.activity.withdraw_notification(request.0 as i32);
     }
 
     fn appearance(&self) -> Appearance {

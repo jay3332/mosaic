@@ -375,6 +375,51 @@ final class Tests: XCTestCase {
         until("it knows the address") { field.value as? String == "mosaic:again" }
     }
 
+    /// Tells the probe to do something.
+    private func tell(_ line: String) {
+        let line = line.replacingOccurrences(of: " ", with: "+").replacingOccurrences(of: "|", with: "%7C")
+            .replacingOccurrences(of: "<", with: "%3C").replacingOccurrences(of: ">", with: "%3E")
+        app.open(URL(string: "mosaic:tell/" + line)!)
+    }
+
+    func testNotifications() {
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let banner = system.descendants(matching: .any).matching(identifier: "NotificationShortLookView").firstMatch
+        start()
+        let allow = system.buttons["Allow"]
+        XCTAssertFalse(allow.exists, "it asks before the first one")
+        tell("notify Hello|<b>bold</b> text")
+        if allow.waitForExistence(timeout: 20) {
+            picture("question")
+            allow.tap()
+        }
+        waitFor("notice Notification(RequestId(1), Shown)")
+        XCTAssert(banner.waitForExistence(timeout: 20))
+        picture("banner")
+        XCTAssert(banner.label.contains("<b>bold</b> text"), banner.label)
+        banner.tap()
+        waitFor("notice Notification(RequestId(1), Clicked)")
+        // With buttons, which are under it.
+        tell("notify Buttons|text|Yes|No")
+        waitFor("notice Notification(RequestId(2), Shown)")
+        XCTAssert(banner.waitForExistence(timeout: 20))
+        banner.press(forDuration: 1.5)
+        let no = system.buttons["No"]
+        XCTAssert(no.waitForExistence(timeout: 20))
+        picture("buttons")
+        no.tap()
+        waitFor("notice Notification(RequestId(2), Action(1))")
+        tell("notify Third|text")
+        waitFor("notice Notification(RequestId(3), Shown)")
+        XCTAssert(banner.waitForExistence(timeout: 20))
+        tell("renotify 3 Fourth|text")
+        waitFor("notice Notification(RequestId(3), Shown)")
+        until("the other one is there") { banner.exists && banner.label.contains("Fourth") }
+        tell("withdraw 3")
+        until("it is gone") { !banner.exists }
+        XCTAssertNil(find(["notice Notification"], 1))
+    }
+
     func testAccessibility() {
         start()
         let button = app.buttons["Press me"]
