@@ -255,7 +255,10 @@ impl Play {
         let text = self.screen().text();
         assert!(status.success(), "{status:?}\n{text}");
         let after = text.strip_prefix(PROMPT);
-        let after = after.unwrap_or_else(|| panic!("what was there before is gone:\n{text}"));
+        // A smaller terminal cuts it off.
+        let is_there = after.is_some() || self.screen().is_changing;
+        assert!(is_there, "what was there before is gone:\n{text}");
+        let after = after.unwrap_or_default();
         self.session.has_system_modes();
         let screen = self.screen();
         assert!(!screen.is_on_other_page() && screen.title == "sh");

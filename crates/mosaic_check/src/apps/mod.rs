@@ -6,6 +6,7 @@
 
 mod app;
 mod constants;
+mod exports;
 mod explore;
 mod reach;
 mod router;
@@ -24,6 +25,7 @@ use crate::hash::Map;
 use crate::index::DefinitionId;
 
 pub(crate) use router::ROUTER;
+pub use exports::{Exports, exports};
 pub use start::start;
 
 /// What is known of the app while it is checked.

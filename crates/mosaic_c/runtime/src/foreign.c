@@ -78,17 +78,21 @@ static mos_str mos_foreign_utf8(const uint8_t *from, size_t bytes) {
 }
 mos_str mos_foreign_string(const char *text) { return mos_foreign_utf8((const uint8_t *)text, strlen(text)); }
 
-void mos_stop_result(const char *function, const char *value, const char *type, mos_at at) {
-  const char *parts[] = {"the foreign function `", function, "` gave ", value, ", which isn't a `", type, "`"};
+bool mos_foreign_is_text(const char *text) { return text && mos_utf8_valid(text, strlen(text)); }
+
+void mos_stop_parts(const char *code, const char *const *parts, size_t count, mos_at at) {
   char message[512];
   size_t bytes = 0;
-  for (size_t i = 0; i < sizeof parts / sizeof *parts; i++) {
+  for (size_t i = 0; i < count; i++) {
     size_t more = strlen(parts[i]), room = sizeof message - bytes;
     if (more > room) more = room;
     memcpy(message + bytes, parts[i], more);
     bytes += more;
   }
-  mos_stop("extern.result", message, bytes, at);
+  mos_stop(code, message, bytes, at);
+}
+void mos_stop_result(const char *function, const char *value, const char *type, mos_at at) {
+  mos_stop_parts("extern.result", (const char *const[]){"the foreign function `", function, "` gave ", value, ", which isn't a `", type, "`"}, 7, at);
 }
 
 // Rust and JavaScript -------------------------------------------------------------------------------------------------

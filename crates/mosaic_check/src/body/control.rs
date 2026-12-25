@@ -1,6 +1,6 @@
 //! `if`, `match` and blocks, as statements and where their value is used.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Arm, BlockId, Code, Conversion, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable,
 };
@@ -45,12 +45,21 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         let binding = self.binding.take();
         let mut all: Option<Expr> = None;
+        let mut parts = Vec::with_capacity(condition.parts.len());
         for part in &condition.parts {
-            let part = match part {
-                ast::ConditionPart::Expr(e) => self.condition_for(e, body, binding),
+            match part {
+                ast::ConditionPart::Expr(e) => parts.push((None, e)),
                 ast::ConditionPart::Let(pattern, value) => {
-                    self.let_condition(pattern, value, binding)
+                    let mut values = self.joined_after_let(pattern, value).into_iter();
+                    parts.push((Some(pattern), values.next().unwrap_or(value)));
+                    parts.extend(values.map(|value| (None, value)));
                 }
+            }
+        }
+        for (pattern, value) in parts {
+            let part = match pattern {
+                None => self.condition_for(value, body, binding),
+                Some(pattern) => self.let_condition(pattern, value, binding),
             };
             self.assume(&part, true);
             all = Some(match all {
@@ -64,6 +73,57 @@ impl<'a> Body<'_, 'a> {
         }
         // The parser reports a condition without parts.
         all.unwrap_or_else(|| Expr::new(ExprKind::Error, TypeTable::BOOL, Span::default()))
+    }
+
+    /// The parts of `a && b` in `if let x = a && b`, after a report: `if let x = a, b` is meant, as in other languages.
+    fn joined_after_let(
+        &mut self,
+        pattern: &'a ast::Pattern,
+        value: &'a ast::Expr,
+    ) -> Vec<&'a ast::Expr> {
+        let mut first = value;
+        let mut others = Vec::new();
+        while let ast::ExprKind::Binary(ast::BinaryOp::And, a, b) = &first.kind {
+            others.push(&**b);
+            first = a;
+        }
+        if others.is_empty() {
+            return Vec::new();
+        }
+        let start = self.begin();
+        let ty = self.value(first, None).ty;
+        self.start_again(start, first.span);
+        if self.c.has_error(ty) || self.c.underlying(ty) == TypeTable::BOOL {
+            return Vec::new();
+        }
+        let mut values = vec![first];
+        values.extend(others.into_iter().rev());
+        let mut edits = Vec::new();
+        for pair in values.windows(2) {
+            let between = Span::new(value.span.file, pair[0].span.end, pair[1].span.start);
+            let text = self.c.text(between);
+            if let Some(at) = text.find("&&") {
+                let start = between.start + text[..at].trim_end().len() as u32;
+                let end = between.start + at as u32 + 2;
+                edits.push(Edit {
+                    span: Span::new(between.file, start, end),
+                    text: ",".into(),
+                });
+            }
+        }
+        let shown = self.c.text(pattern.span);
+        let at = edits.first().map_or(value.span, |edit| {
+            Span::new(edit.span.file, edit.span.end - 2, edit.span.end)
+        });
+        self.report(
+            Diagnostic::error(
+                "match.always",
+                at,
+                format!("another condition after `let {shown} = …` follows a comma, because `&&` belongs to the value"),
+            )
+            .fix_edits(FixStatus::Certain, "write a comma", edits),
+        );
+        values
     }
 
     /// `let p = e` in a condition

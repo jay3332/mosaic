@@ -436,7 +436,7 @@ typedef struct mos_app {
   const char *const *files;     // names of source files, by the number in a mos_at
   const void *const *constants; // what MOS_LARGE refers to
   const mos_theme *themes;
-  const mos_window *windows;    // the first one opens at the start
+  const mos_window *windows;    // all open at the start where a program can have several, otherwise the first one
   uint16_t constant_count, theme_count, token_count, window_count;
   uint8_t light_theme, dark_theme;
   uint8_t terminal_theme, terminal_dark_theme; // for terminals with a light and with a dark background

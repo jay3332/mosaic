@@ -63,10 +63,13 @@ pub struct Refutation {
     pub parts: Vec<Part>,
 }
 
+/// The path of an [`Input`] that is the width for a component whose root doesn't take it, but has one of its own.
+pub const ROOM: &str = "the width it gets";
+
 /// A value that goes into a run.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Input {
-    /// `person.name`, `items[3].price`, `self.width`, `Button#1.hovered`, or `width of "…"`.
+    /// `person.name`, `items[3].price`, `self.width`, [`ROOM`], `Button#1.hovered`, or `width of "…"`.
     pub path: String,
     /// Its value.
     pub value: Shown,

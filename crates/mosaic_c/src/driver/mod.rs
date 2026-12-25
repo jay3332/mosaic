@@ -7,6 +7,7 @@ mod core;
 mod error;
 mod flags;
 mod hash;
+mod library;
 mod links;
 mod rust;
 
@@ -19,7 +20,7 @@ pub use compiler::{Compiler, Kind};
 pub use error::Error;
 pub use links::{Link, Links};
 
-use crate::context::Options;
+use crate::context::{Linked, Options};
 use crate::file::File;
 use crate::{Library, Output};
 use cache::Cache;
@@ -308,9 +309,12 @@ impl Build<'_> {
         );
         args.extend(self.link.iter().cloned());
         args.extend(rust.needs.iter().cloned());
+        let names = self.output.header.as_ref().map(|header| header.symbols.concat());
         let mut key = Hash::new()
             .and(compiler.identity().as_bytes())
-            .all(args.iter().map(String::as_bytes));
+            .all(args.iter().map(String::as_bytes))
+            .and(names.unwrap_or_default().as_bytes())
+            .and(format!("{:?}", self.options.library).as_bytes());
         key = key.all(
             objects
                 .iter()
@@ -329,12 +333,18 @@ impl Build<'_> {
         let is_there = kept.exists();
         if !is_there {
             let made = cache.temporary("program");
-            let mut command = compiler.command();
-            command
-                .args(objects.iter().map(|o| &o.path))
-                .args(compiler.link_to(&made))
-                .args(&args);
-            let done = output(&mut command)?;
+            let done = match self.options.library {
+                Some(Linked::Static) => self.archive(compiler, cache, objects, rust, &made)?,
+                Some(Linked::Shared) => {
+                    let files = cache.temporary("exports");
+                    std::fs::create_dir_all(&files).map_err(|e| Error::file(&files, &e))?;
+                    self.share(compiler, &files, &mut args)?;
+                    let done = output(&mut link_command(compiler, objects, &made, &args));
+                    _ = std::fs::remove_dir_all(&files);
+                    done?
+                }
+                None => output(&mut link_command(compiler, objects, &made, &args))?,
+            };
             if !done.is_fine {
                 _ = std::fs::remove_file(&made);
                 return Err(Error::Link { message: done.text });
@@ -350,6 +360,15 @@ impl Build<'_> {
         std::fs::copy(&kept, self.program).map_err(|e| Error::file(self.program, &e))?;
         Ok(!is_there)
     }
+}
+
+fn link_command(compiler: &Compiler, objects: &[Object], made: &Path, args: &[String]) -> Command {
+    let mut command = compiler.command();
+    command
+        .args(objects.iter().map(|o| &o.path))
+        .args(compiler.link_to(made))
+        .args(args);
+    command
 }
 
 /// What a command said.

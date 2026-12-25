@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 
 use mosaic_base::Symbol;
+use mosaic_base::json::Json;
 
 use super::run::{Browser, Result, asks, type_error};
 use super::value::{Kind, Slot, Table, V, fixed, int32, number_text};
@@ -26,7 +27,7 @@ impl<'a> Browser<'a> {
                     let entries = table.borrow().entries();
                     Ok(entries.into_iter().map(|(item, _)| item).collect())
                 }
-                _ => asks("an object as a list"),
+                _ => asks(of.secret().unwrap_or("an object as a list")),
             },
             _ => type_error("this is no list"),
         }
@@ -57,6 +58,10 @@ impl<'a> Browser<'a> {
         if let Some(own) = self.own(of, name)? {
             return Ok(own);
         }
+        if let Some(Kind::Either(light, dark)) = of.kind() {
+            return Ok(V::either(self.get(light, name)?, self.get(dark, name)?));
+        }
+        self.see(of)?;
         let text = name.as_str();
         let method = || Ok(V::object(Kind::Method(of.clone(), name)));
         match of {
@@ -93,6 +98,9 @@ impl<'a> Browser<'a> {
     }
 
     pub fn get_at(&self, of: &V<'a>, key: &V<'a>) -> Result<'a> {
+        if let Some(Kind::Either(light, dark)) = key.kind() {
+            return Ok(V::either(self.get_at(of, light)?, self.get_at(of, dark)?));
+        }
         if let V::Num(x) = key
             && *x >= 0.0
             && x.fract() == 0.0
@@ -178,6 +186,7 @@ impl<'a> Browser<'a> {
     /// A method of something that isn't our own property.
     pub fn method(&self, of: &V<'a>, name: Symbol, args: Vec<V<'a>>) -> Result<'a> {
         let text = name.as_str();
+        self.see(of)?;
         match of {
             V::Undefined | V::Null => type_error(&format!("nothing has no `{text}`")),
             V::Str(own) => self.text_method(own, text, &args),
@@ -223,7 +232,9 @@ impl<'a> Browser<'a> {
         let first = args.first().cloned().unwrap_or(V::Undefined);
         let number = |i: usize, or: f64| match args.get(i) {
             None | Some(V::Undefined) => Ok(or),
-            Some(v) => self.number(v).map(|x| if x.is_nan() { 0.0 } else { x.trunc() }),
+            Some(v) => self
+                .number(v)
+                .map(|x| if x.is_nan() { 0.0 } else { x.trunc() }),
         };
         // Calls the first argument for each item, until `f` gives something.
         let each = |f: &mut dyn FnMut(usize, &V<'a>, V<'a>) -> Option<V<'a>>| {
@@ -232,8 +243,10 @@ impl<'a> Browser<'a> {
                 let Some(item) = list.borrow().get(i).cloned() else {
                     return Ok(None);
                 };
-                let result =
-                    self.call(&first, vec![item.clone(), V::int(i), of.clone()])?;
+                let result = self.call(&first, vec![item.clone(), V::int(i), of.clone()])?;
+                if !matches!(name, "forEach" | "map" | "flatMap") {
+                    self.is_true(&result)?;
+                }
                 if let Some(found) = f(i, &item, result) {
                     return Ok(Some(found));
                 }
@@ -303,7 +316,7 @@ impl<'a> Browser<'a> {
             "filter" => {
                 let mut out = Vec::new();
                 each(&mut |_, item, is| {
-                    if is.is_true() {
+                    if is.truth() == Some(true) {
                         out.push(item.clone());
                     }
                     None
@@ -311,23 +324,24 @@ impl<'a> Browser<'a> {
                 V::list(out)
             }
             "some" => {
-                let found = each(&mut |_, _, is| is.is_true().then_some(V::Bool(true)))?;
+                let found =
+                    each(&mut |_, _, is| (is.truth() == Some(true)).then_some(V::Bool(true)))?;
                 found.unwrap_or(V::Bool(false))
             }
             "every" => {
-                let found = each(&mut |_, _, is| (!is.is_true()).then_some(V::Bool(false)))?;
+                let found =
+                    each(&mut |_, _, is| (is.truth() == Some(false)).then_some(V::Bool(false)))?;
                 found.unwrap_or(V::Bool(true))
             }
-            "find" => each(&mut |_, item, is| is.is_true().then(|| item.clone()))?
+            "find" => each(&mut |_, item, is| (is.truth() == Some(true)).then(|| item.clone()))?
                 .unwrap_or(V::Undefined),
-            "findIndex" => {
-                each(&mut |i, _, is| is.is_true().then(|| V::int(i)))?.unwrap_or(V::Num(-1.0))
-            }
+            "findIndex" => each(&mut |i, _, is| (is.truth() == Some(true)).then(|| V::int(i)))?
+                .unwrap_or(V::Num(-1.0)),
             "findLast" | "findLastIndex" => {
                 for i in (0..count).rev() {
                     let item = list.borrow()[i].clone();
                     let args = vec![item.clone(), V::int(i), of.clone()];
-                    if self.call(&first, args)?.is_true() {
+                    if self.is_true(&self.call(&first, args)?)? {
                         return Ok(if name == "findLast" { item } else { V::int(i) });
                     }
                 }
@@ -339,9 +353,11 @@ impl<'a> Browser<'a> {
             }
             "indexOf" | "includes" | "lastIndexOf" => {
                 let list = list.borrow();
-                let is = |item: &V<'a>| {
-                    item.is(&first) || name == "includes" && item.is_same(&first)
-                };
+                for item in list.iter().chain([&first]) {
+                    self.see(item)?;
+                }
+                let is =
+                    |item: &V<'a>| item.is(&first) || name == "includes" && item.is_same(&first);
                 let found = if name == "lastIndexOf" {
                     list.iter().rposition(is)
                 } else {
@@ -423,7 +439,11 @@ impl<'a> Browser<'a> {
             "entries" => {
                 let list = list.borrow();
                 let pairs = list.iter().enumerate();
-                V::list(pairs.map(|(i, v)| V::list(vec![V::int(i), v.clone()])).collect())
+                V::list(
+                    pairs
+                        .map(|(i, v)| V::list(vec![V::int(i), v.clone()]))
+                        .collect(),
+                )
             }
             _ => return asks(format!("`{name}` of a list")),
         })
@@ -447,7 +467,11 @@ impl<'a> Browser<'a> {
                 let order = self.call(by, vec![a.clone(), b.clone()])?;
                 self.number(&order)? > 0.0
             };
-            out.extend(if takes_right { right.next() } else { left.next() });
+            out.extend(if takes_right {
+                right.next()
+            } else {
+                left.next()
+            });
         }
         out.extend(left);
         out.extend(right);
@@ -464,6 +488,7 @@ impl<'a> Browser<'a> {
     ) -> Result<'a> {
         let mut args = args.into_iter();
         let key = args.next().unwrap_or(V::Undefined);
+        self.see(&key)?;
         let nothing = V::Undefined;
         Ok(match name {
             "get" => table.borrow().get(&key).cloned().unwrap_or(nothing),
@@ -506,7 +531,9 @@ impl<'a> Browser<'a> {
         };
         let number = |i: usize, or: f64| match args.get(i) {
             None | Some(V::Undefined) => Ok(or),
-            Some(v) => self.number(v).map(|x| if x.is_nan() { 0.0 } else { x.trunc() }),
+            Some(v) => self
+                .number(v)
+                .map(|x| if x.is_nan() { 0.0 } else { x.trunc() }),
         };
         let units = || own.encode_utf16().collect::<Vec<u16>>();
         let regex = |i: usize| match args.get(i).and_then(V::kind) {
@@ -676,6 +703,9 @@ impl<'a> Browser<'a> {
                 }
                 first
             }
+            ("Object", "is") if args.iter().any(|v| v.secret().is_some()) => {
+                return asks("something about the visitor");
+            }
             ("Object", "is") => V::Bool(first.is_same(args.get(1).unwrap_or(&V::Undefined))),
             ("Object", "hasOwn") => {
                 let name = self.key(args.get(1).unwrap_or(&V::Undefined))?;
@@ -727,11 +757,7 @@ impl<'a> Browser<'a> {
                 V::str(out)
             }
             ("JSON", "stringify") => match (&first, args.len()) {
-                (V::Str(text), 1) => {
-                    let mut out = String::new();
-                    mosaic_base::json::write_str(&mut out, text);
-                    V::str(out)
-                }
+                (V::Str(text), 1) => V::str(Json::Str(text.to_string()).to_string()),
                 _ => return asks("JSON"),
             },
             _ => return asks(format!("`{of}.{name}`")),
@@ -748,7 +774,10 @@ impl<'a> Browser<'a> {
                 None => "".into(),
             }),
             "Number" => V::Num(number(0.0)?),
-            "Boolean" => V::Bool(first.is_some_and(V::is_true)),
+            "Boolean" => V::Bool(match first {
+                Some(v) => self.is_true(v)?,
+                None => false,
+            }),
             "Array" => match first {
                 Some(V::Num(count)) if args.len() == 1 && *count < 1e6 => {
                     V::list(vec![V::Undefined; *count as usize])
@@ -757,6 +786,21 @@ impl<'a> Browser<'a> {
             },
             "isNaN" => V::Bool(number(f64::NAN)?.is_nan()),
             "isFinite" => V::Bool(number(f64::NAN)?.is_finite()),
+            "parseInt" => {
+                let text = first.map(|v| self.text(v)).transpose()?.unwrap_or_default();
+                let text = text.trim_start();
+                let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+                let count = digits.bytes().take_while(u8::is_ascii_digit).count();
+                let end = text.len() - digits.len() + count;
+                if args.len() > 1 || digits.starts_with("0x") {
+                    return asks("a number in another base");
+                }
+                V::Num(if count == 0 {
+                    f64::NAN
+                } else {
+                    text[..end].parse().unwrap_or(f64::NAN)
+                })
+            }
             "parseFloat" => {
                 let text = first.map(|v| self.text(v)).transpose()?.unwrap_or_default();
                 let text = text.trim_start();
@@ -780,7 +824,9 @@ fn math(name: &str, args: &[f64]) -> Option<f64> {
     let y = args.get(1).copied().unwrap_or(f64::NAN);
     let all = |start: f64, f: fn(f64, f64) -> f64| {
         let any_nan = args.iter().any(|x| x.is_nan());
-        (!any_nan).then(|| args.iter().copied().fold(start, f)).unwrap_or(f64::NAN)
+        (!any_nan)
+            .then(|| args.iter().copied().fold(start, f))
+            .unwrap_or(f64::NAN)
     };
     Some(match name {
         "abs" => x.abs(),
@@ -833,7 +879,9 @@ fn test<'a>(regex: &str, text: &str) -> Result<'a, bool> {
                 return Ok(false);
             };
             let schemes = ["http", "https", "mailto", "tel", "sms"];
-            let is_known = schemes.iter().any(|known| scheme.eq_ignore_ascii_case(known));
+            let is_known = schemes
+                .iter()
+                .any(|known| scheme.eq_ignore_ascii_case(known));
             Ok(is_known && !has_control && !rest.is_empty() && !rest.starts_with(' '))
         }
         _ => asks(format!("the regular expression `{regex}`")),

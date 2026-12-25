@@ -386,6 +386,45 @@ enum B { case more(B)  case done }
 >>   note: an optional or a list can be empty, which ends it
 >>   fix (likely): make this part optional: 1:21 `` -> `?`
 
+## types that need themselves through type parameters
+struct A { s: Same<Same<A>> }
+struct Same<T> { x: T }
+struct Pair<X, Y> { x: Either<Y, X> }
+enum Either<X, Y> { case a(X)  case b(Y) }
+struct Both { p: Pair<Both, Both> }
+struct One { p: Pair<One, int> }
+struct Listed { p: Pair<List<Listed>, Listed?> }
+>> type.infinite 1:8 `A`: every `A` would contain another one, through `Same<Same<A>>` and `Same<A>`
+>>   1:15 `Same<Same<A>>`: this part
+>>   note: an optional or a list can be empty, which ends it
+>>   fix (likely): make this part optional: 1:28 `` -> `?`
+>> type.infinite 5:8 `Both`: every `Both` would contain another one, through `Pair<Both, Both>` and `Either<Both, Both>`
+>>   5:18 `Pair<Both, Both>`: this part
+>>   note: an optional or a list can be empty, which ends it
+>>   fix (likely): make this part optional: 5:34 `` -> `?`
+
+## types that need themselves with larger ones
+struct Nest<T> { value: T, more: Nest<Nest<T?>> }
+struct Two<T> { more: Two<(T, T)> }
+struct Many<T> { more: List<Many<(T, T)>> }
+enum Tree<T> { case leaf(T)  case node(Tree<(T, T)>) }
+struct Out<T> { a: In<T?> }
+struct In<T> { a: Out<T?> }
+func same(a: Many<int>, b: Many<int>) -> bool = a == b
+func shown(a: Tree<int>) -> string = "$a"
+>> generic.infinite 1:8 `Nest`: `Nest` needs itself with ever larger types: with `Nest<T?>` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> generic.infinite 2:8 `Two`: `Two` needs itself with ever larger types: with `(T, T)` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> generic.infinite 3:8 `Many`: `Many` needs itself with ever larger types: with `(T, T)` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> generic.infinite 4:6 `Tree`: `Tree` needs itself with ever larger types: with `(T, T)` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> generic.infinite 5:8 `Out`: `Out` needs itself with ever larger types: with `T?` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> type.not_describable 8:40 `a`: a `Tree<int>` has no text
+>>   note: `extend Tree<int>: Describable { … }` gives it
+
 ## json value
 func f(text: string) -> int {
   let value: Result<List<int>, JsonError> = json.decode(text)

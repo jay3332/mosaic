@@ -43,6 +43,10 @@ pub struct Options {
     pub page: bool,
     /// A program that runs its tests: what [`crate::testing::prepare`] gave is among the roots.
     pub tests: bool,
+    /// What is made when it isn't a program.
+    pub library: Option<Linked>,
+    /// Names that nothing in the C gets.
+    pub reserved: Vec<String>,
     /// Makes `T_show` for the results of the exported functions, for the tests of this crate.
     pub show_results: bool,
 }
@@ -60,6 +64,8 @@ impl Options {
             without: Vec::new(),
             page: false,
             tests: false,
+            library: None,
+            reserved: Vec::new(),
             show_results: false,
         }
     }
@@ -70,6 +76,15 @@ impl Options {
             ..Self::release(target, Optimize::Balanced)
         }
     }
+}
+
+/// How other programs get a library.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Linked {
+    /// It becomes a part of the program: `libmusic.a`.
+    Static,
+    /// The system loads it when the program starts: `libmusic.so`.
+    Shared,
 }
 
 /// How a function takes one of its parameters.
@@ -246,6 +261,7 @@ impl<'p> Cx<'p> {
                 let calls = beside(scope, || Calls::of(program));
                 let effects = beside(scope, || (effects::analyze(program), Services::of(program, options.tests)));
                 let mut names = Names::default();
+                options.reserved.iter().for_each(|name| names.reserve(name));
                 let layouts = Layouts::new(program, &mut names);
                 let funcs = func_names(program, &mut names);
                 let globals = program

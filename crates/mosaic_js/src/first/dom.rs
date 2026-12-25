@@ -52,10 +52,6 @@ impl Dom {
         self.add(what, is_written)
     }
 
-    pub fn count(&self) -> usize {
-        self.nodes.len()
-    }
-
     fn node(&self, id: Id) -> &Node {
         &self.nodes[id.0 as usize]
     }
@@ -134,7 +130,8 @@ impl Dom {
             return;
         }
         self.remove(id);
-        let place = before.and_then(|before| self.children(parent).iter().position(|c| *c == before));
+        let place =
+            before.and_then(|before| self.children(parent).iter().position(|c| *c == before));
         let place = place.unwrap_or(self.children(parent).len());
         self.node_mut(parent).children.insert(place, id);
         self.node_mut(id).parent = Some(parent);
@@ -226,9 +223,14 @@ impl Dom {
         let What::Element { style, .. } = self.what_mut(id) else {
             return;
         };
-        style.retain(|(own, _)| own != name);
-        if !value.is_empty() {
-            style.push((name.to_owned(), value.to_owned()));
+        let place = style.iter().position(|(own, _)| own == name);
+        match place {
+            Some(i) if value.is_empty() => {
+                style.remove(i);
+            }
+            Some(i) => value.clone_into(&mut style[i].1),
+            None if value.is_empty() => {}
+            None => style.push((name.to_owned(), value.to_owned())),
         }
     }
 

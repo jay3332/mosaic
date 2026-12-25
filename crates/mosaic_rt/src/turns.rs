@@ -3,13 +3,16 @@
 use mosaic_abi::Address;
 #[cfg(any(feature = "desktop", target_family = "wasm"))]
 use mosaic_scene::{DropItem, Str};
-use mosaic_scene::{Frame, Input, Scene, Size, System};
+use mosaic_scene::{Frame, Input, Scene, Size};
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
+use mosaic_scene::System;
 
 use crate::abi::{self, Surroundings};
 use crate::core::{
-    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_closed, mos_window_open,
-    take, turn,
+    give_new, mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at, mos_window_closed, take, turn,
 };
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
+use crate::core::mos_window_open;
 use crate::host::Program;
 use crate::ops::{self, Answer, Arrival};
 use crate::runtime::{Window, at_work, with};
@@ -29,6 +32,7 @@ pub(crate) fn pass_time(now: f64) {
 }
 
 /// The keys and habits of the system.
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
 const SYSTEM: System = if cfg!(target_vendor = "apple") {
     System::Apple
 } else if cfg!(windows) {
@@ -59,11 +63,13 @@ pub(crate) struct Appearance {
 }
 
 /// Opens the first window of the app, whose content has this size.
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
 pub(crate) fn open(scene: Scene, size: Input, appearance: Appearance) {
     open_all([(0, scene, size)], appearance);
 }
 
 /// Opens windows of the app in one turn, each with its number there and the size of its content. Gives their places in the list of windows.
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
 pub(crate) fn open_all(
     windows: impl IntoIterator<Item = (u16, Scene, Input)>,
     appearance: Appearance,
@@ -74,6 +80,7 @@ pub(crate) fn open_all(
     places
 }
 
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
 fn open_one(number: u16, mut scene: Scene, size: Input, appearance: Appearance) -> usize {
     let Input::Resize { size: content, .. } = size else {
         unreachable!("a window opens with a size")
@@ -117,8 +124,17 @@ fn make_window(
 ) -> usize {
     let window = with(|rt| {
         let root = scene.root();
-        rt.windows.push(Window::new(scene, around));
-        let place = rt.windows.len() - 1;
+        let new = Window::new(scene, around);
+        let place = match rt.windows.iter().position(Window::is_free) {
+            Some(place) => {
+                rt.windows[place] = new;
+                place
+            }
+            None => {
+                rt.windows.push(new);
+                rt.windows.len() - 1
+            }
+        };
         rt.windows[place].root = rt.nodes.add(place as u16, root, 0);
         rt.show_around(place);
         place
@@ -142,7 +158,7 @@ pub(crate) fn close(window: usize) {
 }
 
 /// Ends a turn, and does what it has left for the library.
-fn settle() {
+pub(crate) fn settle() {
     // SAFETY: the function of the program that began the turn has returned.
     unsafe { mos_settle() };
     crate::host::turn_is_over();
@@ -398,7 +414,8 @@ pub(crate) fn end() {
     });
 }
 
-/// The windows of the app. The first one opens at the start.
+/// The windows of the app.
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
 pub(crate) fn app_windows(app: &'static abi::App) -> &'static [abi::Window] {
     // SAFETY: the program has as many as it says.
     unsafe { abi::slice(app.windows, usize::from(app.window_count)) }
@@ -410,6 +427,12 @@ pub(crate) struct Turns(u32);
 impl Turns {
     pub fn new() -> Self {
         Self(turn())
+    }
+
+    /// The same, without forgetting them.
+    #[cfg(feature = "embed")]
+    pub fn are_passed(&self) -> bool {
+        turn() != self.0
     }
 
     pub fn have_passed(&mut self) -> bool {

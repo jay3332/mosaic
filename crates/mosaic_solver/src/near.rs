@@ -138,6 +138,7 @@ impl Solver {
             }
         }
         chosen.sort_unstable();
+        let count = chosen.len() as u64;
         let mut engine = Engine::default();
         for fact in chosen {
             engine.assert(&self.vars, Fact(fact), &self.facts[fact as usize]);
@@ -145,7 +146,7 @@ impl Solver {
         let opposite = !goal;
         engine.assert(&self.vars, Fact(self.facts.len() as u32), &opposite);
         let status = engine.solve(&self.vars, engine.work() + steps);
-        self.steps_taken += engine.work();
+        self.steps_taken += engine.work() + count;
         let Status::Unsat(step) = status else {
             return None;
         };

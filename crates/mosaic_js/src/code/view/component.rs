@@ -369,6 +369,8 @@ impl<'p> Gen<'p> {
         let nodes = parts.iter().filter(|part| part.is_node()).count();
         let template = self.template(text, nodes > 1);
         let made = js::Expr::call(template.into(), Vec::new(), Span::default());
+        let node_at =
+            (self.options.prerender).then(|| self.runtime.var(&mut self.script.vars, "nodeAt"));
         let mut out = Vec::new();
         if let [part] = &*parts {
             self.settle_nodes(None, &same);
@@ -384,7 +386,13 @@ impl<'p> Gen<'p> {
             if node.is_named() || html::needed(inside) > 0 {
                 let var = node.var(&mut self.script.vars);
                 let mut found = vec![(var, set)];
-                html::find(inside, &var.into(), &mut found, &mut self.script.vars);
+                html::find(
+                    inside,
+                    &var.into(),
+                    &mut found,
+                    &mut self.script.vars,
+                    node_at,
+                );
                 out.extend(html::declaration(found));
             } else {
                 out.push(Stmt::expr(set));
@@ -404,7 +412,13 @@ impl<'p> Gen<'p> {
         let fragment = self.var("f");
         self.settle_nodes(Some(fragment), &same);
         let mut found = vec![(fragment, made)];
-        html::find(&parts, &fragment.into(), &mut found, &mut self.script.vars);
+        html::find(
+            &parts,
+            &fragment.into(),
+            &mut found,
+            &mut self.script.vars,
+            node_at,
+        );
         out.extend(html::declaration(found));
         for (name, var) in ends {
             let set = js::Expr::assign(Self::member(owner, name), var.into());

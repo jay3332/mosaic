@@ -15,11 +15,13 @@
 //! errors and fixes in `mosaic_syntax`.
 
 mod looks;
+mod testing;
 mod types;
 mod values;
 mod views;
 
 pub use looks::{font_weight, look_group, look_token, look_value};
+pub(crate) use testing::TIME;
 pub(crate) use values::OWN_THEME;
 pub(crate) use views::SHOWN;
 
@@ -41,6 +43,8 @@ pub enum Use {
     Value,
     /// A name after a `.`: `items.length`, `text.toUpperCase()`.
     Member,
+    /// A name after a `.` behind something that only a test has: `view.getByText("Save")`, `button.tap()`.
+    Tested,
 }
 
 /// What a name from elsewhere is called in Mosaic.
@@ -93,6 +97,7 @@ pub fn foreign(name: &str, used: Use) -> Option<&'static Foreign> {
         Use::Event => &[views::EVENTS],
         Use::Value => &[values::VALUES, views::COMPONENTS],
         Use::Member => &[values::MEMBERS],
+        Use::Tested => &[testing::MEMBERS, values::MEMBERS],
     };
     let mut entries = tables.iter().copied().flatten();
     entries.find(|entry| same_words(entry.name, name))

@@ -51,6 +51,10 @@ pub(super) enum Kind<'a> {
     Task,
     Error,
     Regex(Symbol),
+    /// A value that depends on whether the device is light or dark: both of them.
+    Either(V<'a>, V<'a>),
+    /// Something else about the visitor. It can be kept, but not looked at.
+    Secret(&'static str),
 }
 
 /// Properties, in the order in which they were set.
@@ -67,6 +71,9 @@ pub(super) enum Slot<'a> {
     Value(V<'a>),
     Getter(V<'a>),
 }
+
+/// What an [`Kind::Either`] depends on.
+const DARK: &str = "whether the device is dark";
 
 /// From how many on properties are looked up in a table.
 const MANY: usize = 12;
@@ -216,13 +223,38 @@ impl<'a> V<'a> {
         matches!(self, Self::Undefined | Self::Null)
     }
 
-    pub fn is_true(&self) -> bool {
-        match self {
+    /// Whether it counts as true, if that is known.
+    pub fn truth(&self) -> Option<bool> {
+        Some(match self {
             Self::Undefined | Self::Null => false,
             Self::Bool(b) => *b,
             Self::Num(x) => *x != 0.0 && !x.is_nan(),
             Self::Str(text) => !text.is_empty(),
-            Self::Obj(_) => true,
+            Self::Obj(o) => match &o.kind {
+                Kind::Either(light, dark) => {
+                    return light.truth().filter(|is| dark.truth() == Some(*is));
+                }
+                Kind::Secret(_) => return None,
+                _ => true,
+            },
+        })
+    }
+
+    /// What isn't known about a value.
+    pub fn secret(&self) -> Option<&'static str> {
+        match self.kind()? {
+            Kind::Either(..) => Some(DARK),
+            Kind::Secret(what) => Some(what),
+            _ => None,
+        }
+    }
+
+    /// A value for a light and one for a dark device, or the only one if they are the same.
+    pub fn either(light: Self, dark: Self) -> Self {
+        if light.is_same(&dark) {
+            light
+        } else {
+            Self::object(Kind::Either(light, dark))
         }
     }
 

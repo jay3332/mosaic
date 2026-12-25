@@ -125,6 +125,27 @@ impl<'a> Body<'_, 'a> {
             let word = Span::new(span.file, span.start, span.start + "expect".len() as u32);
             self.outside_test("expect", word);
         }
+        // `expect(view.text, "3")`, as other tools compare.
+        if let ast::ExprKind::Tuple(parts) = &e.kind
+            && let [a, b] = &parts[..]
+        {
+            let reported = self.c.diagnostics.len();
+            self.value(a, None);
+            self.value(b, None);
+            if self.c.diagnostics.len() == reported {
+                let (a, b) = (self.c.text(a.span), self.c.text(b.span));
+                let is_apart = e.span.start > span.start + "expect".len() as u32;
+                let new = format!("{}{a} == {b}", if is_apart { "" } else { " " });
+                let diagnostic = Diagnostic::error(
+                    "type.mismatch",
+                    e.span,
+                    "`expect` takes one condition, and these are two values",
+                );
+                let title = "compare them";
+                self.report(diagnostic.fix(FixStatus::Likely, title, e.span, new));
+            }
+            return;
+        }
         let value = self.condition(e);
         self.assume(&value, true);
         out.push(Stmt {

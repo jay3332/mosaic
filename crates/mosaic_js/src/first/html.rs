@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use super::dom::{Dom, Id, What};
-use crate::code::html::{attribute, escaped, is_void};
+use crate::code::view::html::{attribute, escaped, is_void};
 
 /// Reads HTML into the end of `into`. It has to be as [`write`] and the templates of the program are: every element is closed, except for those without
 /// contents.
@@ -77,18 +77,20 @@ fn unescaped(text: &str) -> String {
 /// A mark for the first node of each template: which one it is, and how many nodes further the last one is.
 pub(super) type Marks = HashMap<Id, (usize, usize)>;
 
-/// Writes what is in a node. What the program doesn't make from HTML is left out, since it makes that anew. `None` if the page would be read as something
-/// else.
-pub(super) fn write(dom: &Dom, inside: Id, marks: &Marks, out: &mut String) -> Option<()> {
+/// Writes what is in a node. `None` if it would be read as something else. With marks, what the program doesn't make from HTML is left out, since it makes
+/// that anew.
+pub(super) fn write(dom: &Dom, inside: Id, marks: Option<&Marks>, out: &mut String) -> Option<()> {
     let mut was_text = false;
     for id in dom.children(inside) {
-        if !dom.is_written(*id) {
+        if marks.is_some() && !dom.is_written(*id) {
             continue;
         }
-        let mark = marks.get(id).map(|(number, more)| match more {
-            0 => number.to_string(),
-            _ => format!("{number}+{more}"),
-        });
+        let mark = marks
+            .and_then(|marks| marks.get(id))
+            .map(|(number, more)| match more {
+                0 => number.to_string(),
+                _ => format!("{number}+{more}"),
+            });
         let is_text = matches!(dom.what(*id), What::Text(_));
         // Two texts side by side are read as one.
         if is_text && (was_text || mark.is_some()) {
@@ -99,8 +101,10 @@ pub(super) fn write(dom: &Dom, inside: Id, marks: &Marks, out: &mut String) -> O
             // Without any characters there is no node.
             What::Text(text) if text.is_empty() => out.push(' '),
             What::Text(text) => out.push_str(&escaped(text, false)),
-            What::Comment(_) => {
-                let mark = mark.map_or(String::new(), |mark| format!("_{mark}"));
+            What::Comment(text) => {
+                // One that was read has its mark already.
+                let old = if text.starts_with('_') { text } else { "" };
+                let mark = mark.map_or(old.to_owned(), |mark| format!("_{mark}"));
                 let _ = write!(out, "<!--{mark}-->");
             }
             What::Fragment => return None,
@@ -144,7 +148,7 @@ mod tests {
         let html = "<div class=\"a b\" style=\"color:red;background:url(&quot;a;b&quot;)\"><p>a &amp; b&lt;c</p><!----><input value=\"&quot;\"><br><svg viewBox=\"0 0 1 1\"><path d=M0></path></svg></div> ";
         read(&mut dom, page, html).expect("HTML");
         let mut out = String::new();
-        write(&dom, page, &Marks::default(), &mut out).expect("nothing that is read in another way");
+        write(&dom, page, None, &mut out).expect("nothing that is read in another way");
         assert_eq!(out, html);
 
         let div = dom.children(page)[0];
@@ -157,12 +161,12 @@ mod tests {
         dom.insert(div, own, None);
         let marks = Marks::from([(div, (0, 0)), (dom.children(div)[1], (1, 2))]);
         out.clear();
-        write(&dom, page, &marks, &mut out).expect("HTML");
+        write(&dom, page, Some(&marks), &mut out).expect("HTML");
         assert!(out.starts_with("<div _=0 class=b style=\"background:url(&quot;a;b&quot;)\"><p></p><!--_1+2--><input"), "{out}");
 
         assert!(read(&mut dom, page, "<div><p></div>").is_none());
         let more = dom.add(What::Text("x".to_owned()), true);
         dom.insert(page, more, None);
-        assert!(write(&dom, page, &marks, &mut out).is_none());
+        assert!(write(&dom, page, Some(&marks), &mut out).is_none());
     }
 }

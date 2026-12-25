@@ -17,6 +17,7 @@ mod effects;
 mod expansion;
 mod exports;
 mod externs;
+mod finite;
 mod finish;
 mod functions;
 mod hash;
@@ -50,7 +51,7 @@ mod tokens;
 mod traits;
 mod types;
 
-pub use apps::start;
+pub use apps::{Exports, exports, start};
 pub use assets::Asset;
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};

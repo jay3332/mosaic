@@ -6,6 +6,7 @@ use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompUse, Component, HandlerEv
 
 use super::plan::{Yield, yield_of};
 use crate::context::Cx;
+use crate::exports::Exports;
 use crate::maps::HashSet;
 
 /// What the uses of components need of them.
@@ -33,7 +34,7 @@ pub(crate) fn needs_dress(cx: &Cx, usage: &CompUse) -> bool {
 }
 
 /// Looks at the uses of all components.
-pub(crate) fn facts(cx: &Cx) -> Facts {
+pub(crate) fn facts(cx: &Cx, exports: Option<&Exports>) -> Facts {
     use mosaic_ir::visit::{Visitor, read};
     struct Find<'c, 'p>(&'c Cx<'p>, Facts);
     impl Find<'_, '_> {
@@ -73,6 +74,10 @@ pub(crate) fn facts(cx: &Cx) -> Facts {
         if let Some(comp) = service.default {
             find.look(comp, std::iter::empty());
         }
+    }
+    // Other programs give what they want.
+    for comp in exports.into_iter().flat_map(|exports| &exports.comps) {
+        find.look(*comp, std::iter::empty());
     }
     let mut facts = find.1;
     facts.sees_theme = program.comps.iter_enumerated().any(|(id, comp)| {

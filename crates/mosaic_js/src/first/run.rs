@@ -21,6 +21,14 @@ pub(super) enum Stop<'a> {
 
 pub(super) type Result<'a, T = V<'a>> = std::result::Result<T, Stop<'a>>;
 
+/// What an assignment changes.
+enum Place<'a> {
+    Var(Var),
+    Property(V<'a>, V<'a>),
+    /// `[a, b]`, `{ a: b }`
+    Parts(&'a Expr),
+}
+
 /// Where a list of statements goes on.
 enum Flow<'a> {
     Next,
@@ -83,7 +91,7 @@ const LONGEST: u64 = 30_000_000;
 
 /// A browser that has loaded the script.
 pub(super) struct Browser<'a> {
-    script: &'a Script,
+    pub script: &'a Script,
     /// The items by variable, and their values if they were needed.
     items: HashMap<Var, &'a Expr>,
     known: RefCell<HashMap<Var, V<'a>>>,
@@ -95,6 +103,8 @@ pub(super) struct Browser<'a> {
     pub root: super::dom::Id,
     /// The path that the page is for.
     pub place: String,
+    /// The copies of templates in the order in which they were made: their first and last nodes.
+    pub made: RefCell<Vec<(super::dom::Id, super::dom::Id)>>,
     /// Whether something was asked for that calls back later.
     pub waits: Cell<bool>,
     depth: Cell<u32>,
@@ -105,13 +115,17 @@ pub(super) fn asks<'a, T>(what: impl Into<String>) -> Result<'a, T> {
     Err(Stop::Asks(what.into()))
 }
 
-pub(super) fn type_error<'a, T>(what: &str) -> Result<'a, T> {
+pub(super) fn error<'a>(what: &str) -> V<'a> {
     let error = V::object(Kind::Error);
     if let V::Obj(o) = &error {
         let message = Slot::Value(V::str(what));
         o.props.borrow_mut().set(Symbol::new("message"), message);
     }
-    Err(Stop::Throws(error))
+    error
+}
+
+pub(super) fn type_error<'a, T>(what: &str) -> Result<'a, T> {
+    Err(Stop::Throws(error(what)))
 }
 
 impl<'a> Browser<'a> {
@@ -132,6 +146,7 @@ impl<'a> Browser<'a> {
             body,
             root,
             place: place.to_owned(),
+            made: RefCell::default(),
             waits: Cell::new(false),
             depth: Cell::new(0),
             steps: Cell::new(0),
@@ -143,8 +158,11 @@ impl<'a> Browser<'a> {
         if let Some(value) = self.known.borrow().get(&var) {
             return Ok(value.clone());
         }
+        let name = self.script.vars.name(var);
+        if name.as_str() == "lookAround" && self.runtime("lookAround") == Some(var) {
+            return Ok(V::object(Kind::Global(name)));
+        }
         let Some(value) = self.items.get(&var) else {
-            let name = self.script.vars.name(var);
             return if self.script.imports.iter().any(|(own, _)| *own == var) {
                 asks("a package")
             } else {
@@ -156,12 +174,17 @@ impl<'a> Browser<'a> {
         Ok(value)
     }
 
-    /// The value of something that the runtime has under this name.
-    pub fn named(&self, name: &str) -> Result<'a> {
+    /// What the runtime has under this name, if the script needs it.
+    pub fn runtime(&self, name: &str) -> Option<Var> {
         let items = &self.script.items[..self.script.of_runtime];
         let found = (items.iter()).find(|item| self.script.vars.name(item.var).as_str() == name);
-        match found {
-            Some(item) => self.item(item.var),
+        found.map(|item| item.var)
+    }
+
+    /// Its value.
+    pub fn named(&self, name: &str) -> Result<'a> {
+        match self.runtime(name) {
+            Some(var) => self.item(var),
             None => asks(format!("`{name}`")),
         }
     }
@@ -319,7 +342,7 @@ impl<'a> Browser<'a> {
             }
             StmtKind::Throw(e) => return Err(Stop::Throws(self.expr(e, scope)?)),
             StmtKind::If(test, then, or_else) => {
-                let is_true = self.expr(test, scope)?.is_true();
+                let is_true = self.is_true(&self.expr(test, scope)?)?;
                 return self.block(if is_true { then } else { or_else }, scope);
             }
             StmtKind::Block(stmts) => return self.block(stmts, scope),
@@ -349,7 +372,7 @@ impl<'a> Browser<'a> {
         };
         match &stmt.kind {
             StmtKind::While(test, body) => {
-                while self.expr(test, scope)?.is_true() {
+                while self.is_true(&self.expr(test, scope)?)? {
                     if let Some(flow) = ends(self.block(body, scope)?) {
                         return Ok(flow);
                     }
@@ -359,7 +382,7 @@ impl<'a> Browser<'a> {
                 if let Some(flow) = ends(self.block(body, scope)?) {
                     return Ok(flow);
                 }
-                if !self.expr(test, scope)?.is_true() {
+                if !self.is_true(&self.expr(test, scope)?)? {
                     break;
                 }
             },
@@ -370,7 +393,7 @@ impl<'a> Browser<'a> {
                 }
                 loop {
                     if let Some(test) = &of.test
-                        && !self.expr(test, &round)?.is_true()
+                        && !self.is_true(&self.expr(test, &round)?)?
                     {
                         break;
                     }
@@ -378,8 +401,9 @@ impl<'a> Browser<'a> {
                         return Ok(flow);
                     }
                     // Functions keep the variables of the round in which they were made.
+                    let vars = round.vars.borrow().clone();
                     round = Rc::new(Scope {
-                        vars: RefCell::new(round.vars.borrow().clone()),
+                        vars: RefCell::new(vars),
                         this: None,
                         up: Some(scope.clone()),
                     });
@@ -431,7 +455,10 @@ impl<'a> Browser<'a> {
         }
         let items = if of.keys {
             let names = self.keys(&items)?;
-            names.into_iter().map(|name| V::str(name.as_str())).collect()
+            names
+                .into_iter()
+                .map(|name| V::str(name.as_str()))
+                .collect()
         } else {
             self.items(&items)?
         };
@@ -516,20 +543,17 @@ impl<'a> Browser<'a> {
             Expr::Func(func) => V::object(Kind::Func(func, scope.clone())),
             Expr::Unary(op, of) => self.unary(*op, of, scope)?,
             Expr::Update { up, prefix, of } => {
-                let mut new = V::Undefined;
-                let mut old = 0.0;
-                self.change(of, scope, true, |g, was| {
-                    old = g.number(&was)?;
-                    new = V::Num(if *up { old + 1.0 } else { old - 1.0 });
-                    Ok(Some(new.clone()))
-                })?;
-                if *prefix { new } else { V::Num(old) }
+                let place = self.place(of, scope)?;
+                let old = self.number(&self.read(&place, scope)?)?;
+                let new = if *up { old + 1.0 } else { old - 1.0 };
+                self.write(&place, V::Num(new), scope)?;
+                V::Num(if *prefix { new } else { old })
             }
             Expr::Binary(op, sides) => {
                 let left = self.expr(&sides.0, scope)?;
                 let is_done = match op {
-                    Binary::And => !left.is_true(),
-                    Binary::Or => left.is_true(),
+                    Binary::And => !self.is_true(&left)?,
+                    Binary::Or => self.is_true(&left)?,
                     Binary::Else => !left.is_nothing(),
                     _ => {
                         let right = self.expr(&sides.1, scope)?;
@@ -544,7 +568,7 @@ impl<'a> Browser<'a> {
             }
             Expr::Assign(op, sides) => self.assign(*op, &sides.0, &sides.1, scope)?,
             Expr::Cond(parts) => {
-                let is_true = self.expr(&parts.0, scope)?.is_true();
+                let is_true = self.is_true(&self.expr(&parts.0, scope)?)?;
                 self.expr(if is_true { &parts.1 } else { &parts.2 }, scope)?
             }
             Expr::Call(call) => self.call_expr(call, scope)?.unwrap_or(V::Undefined),
@@ -555,9 +579,9 @@ impl<'a> Browser<'a> {
                 let args = self.exprs(&call.args, scope)?;
                 self.make(*name, args)?
             }
-            Expr::Member(..) | Expr::Index(..) => {
-                self.chained(e, scope)?.map_or(V::Undefined, |(_, value)| value)
-            }
+            Expr::Member(..) | Expr::Index(..) => self
+                .chained(e, scope)?
+                .map_or(V::Undefined, |(_, value)| value),
             Expr::Seq(list) => {
                 let mut last = V::Undefined;
                 for e in list {
@@ -614,11 +638,7 @@ impl<'a> Browser<'a> {
     }
 
     /// The object of a member and its value. Nothing if the chain ends at a `?.` before.
-    fn chained(
-        &self,
-        e: &'a Expr,
-        scope: &Rc<Scope<'a>>,
-    ) -> Result<'a, Option<(V<'a>, V<'a>)>> {
+    fn chained(&self, e: &'a Expr, scope: &Rc<Scope<'a>>) -> Result<'a, Option<(V<'a>, V<'a>)>> {
         let (of, optional) = match e {
             Expr::Member(of, _, optional) => (&**of, *optional),
             Expr::Index(sides, optional) => (&sides.0, *optional),
@@ -701,8 +721,18 @@ impl<'a> Browser<'a> {
             return Ok(V::Bool(true));
         }
         let v = self.expr(of, scope)?;
+        self.unary_of(op, &v)
+    }
+
+    fn unary_of(&self, op: Unary, v: &V<'a>) -> Result<'a> {
+        if let Some(Kind::Either(light, dark)) = v.kind() {
+            return Ok(V::either(
+                self.unary_of(op, light)?,
+                self.unary_of(op, dark)?,
+            ));
+        }
         Ok(match op {
-            Unary::Not => V::Bool(!v.is_true()),
+            Unary::Not => V::Bool(!self.is_true(&v)?),
             Unary::Neg => V::Num(-self.number(&v)?),
             Unary::Plus => V::Num(self.number(&v)?),
             Unary::BitNot => V::Num(f64::from(!int32(self.number(&v)?))),
@@ -718,99 +748,95 @@ impl<'a> Browser<'a> {
         value: &'a Expr,
         scope: &Rc<Scope<'a>>,
     ) -> Result<'a> {
-        let mut result = V::Undefined;
-        self.change(to, scope, op.is_some(), |g, old| {
-            let new = match op {
-                None => g.expr(value, scope)?,
-                Some(Binary::And) if !old.is_true() => {
-                    result = old;
-                    return Ok(None);
+        let place = self.place(to, scope)?;
+        let new = match op {
+            None => self.expr(value, scope)?,
+            Some(op) => {
+                let old = self.read(&place, scope)?;
+                match op {
+                    Binary::And if !self.is_true(&old)? => return Ok(old),
+                    Binary::Or if self.is_true(&old)? => return Ok(old),
+                    Binary::Else if !old.is_nothing() => return Ok(old),
+                    Binary::And | Binary::Or | Binary::Else => self.expr(value, scope)?,
+                    _ => {
+                        let value = self.expr(value, scope)?;
+                        self.binary(op, &old, &value)?
+                    }
                 }
-                Some(Binary::Or) if old.is_true() => {
-                    result = old;
-                    return Ok(None);
-                }
-                Some(Binary::Else) if !old.is_nothing() => {
-                    result = old;
-                    return Ok(None);
-                }
-                Some(Binary::And | Binary::Or | Binary::Else) => g.expr(value, scope)?,
-                Some(op) => {
-                    let value = g.expr(value, scope)?;
-                    g.binary(op, &old, &value)?
-                }
-            };
-            result = new.clone();
-            Ok(Some(new))
-        })?;
-        Ok(result)
+            }
+        };
+        self.write(&place, new.clone(), scope)?;
+        Ok(new)
     }
 
-    /// Sets a place to what `new` gives for its old value, which it gets only if it needs it. The parts of the place are looked at once, and before that.
-    fn change(
-        &self,
-        to: &'a Expr,
-        scope: &Rc<Scope<'a>>,
-        needs_old: bool,
-        new: impl FnOnce(&Self, V<'a>) -> Result<'a, Option<V<'a>>>,
-    ) -> Result<'a, ()> {
-        match to {
-            Expr::Var(var) => {
-                let old = match scope.get(*var) {
-                    Some(old) => old,
-                    None => self.item(*var)?,
-                };
-                if let Some(new) = new(self, old)?
-                    && !scope.set(*var, new.clone())
-                {
-                    self.known.borrow_mut().insert(*var, new);
+    /// Finds what an assignment changes. The parts of a place are looked at once, and before the new value.
+    fn place(&self, to: &'a Expr, scope: &Rc<Scope<'a>>) -> Result<'a, Place<'a>> {
+        Ok(match to {
+            Expr::Var(var) => Place::Var(*var),
+            Expr::Member(of, name, _) => {
+                Place::Property(self.expr(of, scope)?, V::str(name.text.as_str()))
+            }
+            Expr::Index(sides, _) => {
+                Place::Property(self.expr(&sides.0, scope)?, self.expr(&sides.1, scope)?)
+            }
+            _ => Place::Parts(to),
+        })
+    }
+
+    fn read(&self, place: &Place<'a>, scope: &Rc<Scope<'a>>) -> Result<'a> {
+        match place {
+            Place::Var(var) => scope.get(*var).map_or_else(|| self.item(*var), Ok),
+            Place::Property(of, key) => self.get_at(of, key),
+            Place::Parts(_) => asks("an assignment to something else"),
+        }
+    }
+
+    fn write(&self, place: &Place<'a>, value: V<'a>, scope: &Rc<Scope<'a>>) -> Result<'a, ()> {
+        match place {
+            Place::Var(var) => {
+                if !scope.set(*var, value.clone()) {
+                    self.known.borrow_mut().insert(*var, value);
                 }
             }
-            Expr::Member(..) | Expr::Index(..) => {
-                let (of, key) = match to {
-                    Expr::Member(of, name, _) => {
-                        (self.expr(of, scope)?, V::str(name.text.as_str()))
-                    }
-                    Expr::Index(sides, _) => {
-                        (self.expr(&sides.0, scope)?, self.expr(&sides.1, scope)?)
-                    }
-                    _ => unreachable!("those are the members"),
-                };
-                let old = if needs_old {
-                    self.get_at(&of, &key)?
-                } else {
-                    V::Undefined
-                };
-                if let Some(new) = new(self, old)? {
-                    self.set_at(&of, &key, new)?;
-                }
-            }
-            Expr::Array(places) => {
-                let value = new(self, V::Undefined)?.unwrap_or(V::Undefined);
+            Place::Property(of, key) => self.set_at(of, key, value)?,
+            Place::Parts(Expr::Array(places)) => {
                 let mut items = self.items(&value)?.into_iter();
-                for place in places {
+                for to in places {
                     let item = items.next().unwrap_or(V::Undefined);
-                    if !matches!(place, Expr::Hole) {
-                        self.change(place, scope, false, |_, _| Ok(Some(item)))?;
+                    if !matches!(to, Expr::Hole) {
+                        self.write(&self.place(to, scope)?, item, scope)?;
                     }
                 }
             }
-            Expr::Object(parts) => {
-                let value = new(self, V::Undefined)?.unwrap_or(V::Undefined);
+            Place::Parts(Expr::Object(parts)) => {
                 for part in parts {
-                    let Prop::Named(name, place) = part else {
+                    let Prop::Named(name, to) = part else {
                         return asks("an assignment to parts of an object");
                     };
                     let item = self.get(&value, name.text)?;
-                    self.change(place, scope, false, |_, _| Ok(Some(item)))?;
+                    self.write(&self.place(to, scope)?, item, scope)?;
                 }
             }
-            _ => return asks("an assignment to something else"),
+            Place::Parts(_) => return asks("an assignment to something else"),
         }
         Ok(())
     }
 
     fn binary(&self, op: Binary, a: &V<'a>, b: &V<'a>) -> Result<'a> {
+        if let Some(Kind::Either(light, dark)) = a.kind() {
+            return Ok(V::either(
+                self.binary(op, light, b)?,
+                self.binary(op, dark, b)?,
+            ));
+        }
+        if let Some(Kind::Either(light, dark)) = b.kind() {
+            return Ok(V::either(
+                self.binary(op, a, light)?,
+                self.binary(op, a, dark)?,
+            ));
+        }
+        self.see(a)?;
+        self.see(b)?;
         let numbers = || Ok((self.number(a)?, self.number(b)?));
         let whole = |f: fn(i32, i32) -> i32| {
             let (a, b) = numbers()?;
@@ -877,10 +903,22 @@ impl<'a> Browser<'a> {
 
     // Conversions
 
+    /// Fails for a value that isn't known.
+    pub fn see(&self, v: &V<'a>) -> Result<'a, ()> {
+        v.secret().map_or(Ok(()), asks)
+    }
+
+    pub fn is_true(&self, v: &V<'a>) -> Result<'a, bool> {
+        match v.truth() {
+            Some(is_true) => Ok(is_true),
+            None => asks(v.secret().unwrap_or_default()),
+        }
+    }
+
     pub fn number(&self, v: &V<'a>) -> Result<'a, f64> {
         match v.number() {
             Some(x) => Ok(x),
-            None => asks("an object as a number"),
+            None => asks(v.secret().unwrap_or("an object as a number")),
         }
     }
 
@@ -894,7 +932,7 @@ impl<'a> Browser<'a> {
             V::Obj(o) => match &o.kind {
                 Kind::List(_) => self.join(v, ",")?.into(),
                 Kind::Regex(text) => text.as_str().into(),
-                _ => return asks("an object as text"),
+                _ => return asks(v.secret().unwrap_or("an object as text")),
             },
         })
     }

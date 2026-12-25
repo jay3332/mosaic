@@ -308,7 +308,7 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     (
         "examples/counter.mos",
         [900, 700],
-        r#"click button "+"; click button "+""#,
+        r#"click button "More"; click button "More"; click button "Less""#,
     ),
     (
         "examples/todo.mos",
@@ -377,7 +377,11 @@ fn platform_views() {
         return;
     }
     for is_dev in [true, false] {
-        let app = build("crates/mosaic_js/tests/programs/platform.mos", &Entry::App, is_dev);
+        let app = build(
+            "crates/mosaic_js/tests/programs/platform.mos",
+            &Entry::App,
+            is_dev,
+        );
         let class = include_str!("programs/meter.mjs");
         std::fs::write(app.folder.join("meter.mjs"), class).expect("a file");
         let folder = app.folder.to_str().expect("a path that is text");

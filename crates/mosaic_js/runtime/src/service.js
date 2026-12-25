@@ -162,7 +162,7 @@ export const print = message => console.log(message);
 export const language = () => navigator.language;
 export const platform = () => 'web';
 /** `zone_offset`, in ms, for a moment in ms since 1970. */
-export const utcOffset = ms => 0 - new Date(ms).getTimezoneOffset() * 60000;
+export const utcOffset = ms => 0 - (new Date(ms).getTimezoneOffset() || 0) * 60000;   // moments that no calendar has are NaN
 /**
  * Calls `travelled` in a turn when this place has other clocks, as after a journey. Browsers don't tell, so this looks when somebody comes back to the page.
  * How far the clocks are from UTC in winter and in summer tells time zones apart.

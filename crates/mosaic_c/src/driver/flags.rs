@@ -5,7 +5,7 @@ use std::path::Path;
 use mosaic_ir::Optimize;
 
 use super::compiler::{Compiler, Kind};
-use crate::context::Options;
+use crate::context::{Linked, Options};
 use crate::target::{Arch, System};
 
 fn texts(all: &[&str]) -> Vec<String> {
@@ -29,6 +29,8 @@ impl Compiler {
         !options.develop
             && !options.sanitize
             && matches!(options.optimize, Optimize::Speed | Optimize::Size)
+            // Its objects are for the linkers of other people.
+            && options.library != Some(Linked::Static)
             && self.can_link_whole()
     }
 
@@ -96,7 +98,8 @@ impl Compiler {
                 flags.push("-flto".into());
             }
             if matches!(self.target.system, System::Linux { .. } | System::Android) {
-                flags.push("-fPIE".into());
+                let code = if options.library.is_some() { "-fPIC" } else { "-fPIE" };
+                flags.push(code.into());
             }
         }
         let define = if self.is_msvc() { "/D" } else { "-D" };
@@ -108,6 +111,9 @@ impl Compiler {
         }
         if options.tests {
             flags.push(format!("{define}MOS_TESTS"));
+        }
+        if options.library.is_some() {
+            flags.push(format!("{define}MOS_LIBRARY"));
         }
         flags
     }
@@ -278,7 +284,8 @@ impl Compiler {
                 {
                     flags.push("-Wl,--icf=all".into());
                 }
-                if matches!(self.target.system, System::Linux { .. } | System::Android) {
+                let is_program = options.library.is_none();
+                if is_program && matches!(self.target.system, System::Linux { .. } | System::Android) {
                     flags.push("-pie".into());
                 }
                 if self.target.system == (System::Windows { gnu: true }) {

@@ -13,6 +13,7 @@ const ALL: &[(&str, &[Foreign])] = &[
     ("events", views::EVENTS),
     ("values", values::VALUES),
     ("members", values::MEMBERS),
+    ("tested", testing::MEMBERS),
 ];
 
 /// The names that the library declares, by the word in front of them. Fields are under `:`.

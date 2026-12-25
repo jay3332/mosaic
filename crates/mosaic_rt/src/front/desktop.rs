@@ -1,5 +1,8 @@
 //! Running in a window of the desktop, or as the program of a phone, with `mosaic_shell`.
 
+#[cfg(feature = "embed")]
+mod library;
+
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
@@ -30,6 +33,9 @@ struct View {
     window: WindowId,
     /// Which one of the app it is.
     number: u16,
+    /// The instance that it shows, when the program is a library.
+    #[cfg(feature = "embed")]
+    item: Option<*mut crate::embed::Item>,
     /// Its place in the list of the runtime, once its content is there.
     place: Option<usize>,
     /// The last frame is in the memory of the window, and not on a surface of the graphics processor.
@@ -49,6 +55,9 @@ struct Program {
     views: Vec<View>,
     /// The content is there.
     is_open: bool,
+    /// Each window has an instance that others have made, and the program goes on when all are closed.
+    #[cfg(feature = "embed")]
+    is_library: bool,
     turns: Turns,
     renderer: Renderer,
     title: Title,
@@ -138,9 +147,43 @@ impl Program {
         }
     }
 
+    /// Opens a window, which has no content yet.
+    fn open_window(
+        &mut self,
+        cx: &mut Shell,
+        options: WindowOptions,
+        number: u16,
+    ) -> Result<&mut View, String> {
+        #[cfg(feature = "accessibility")]
+        let name = Named {
+            title: options.title.clone(),
+            root: None,
+        };
+        #[cfg(feature = "gpu")]
+        let opened = self.graphics.open_window(cx, options);
+        #[cfg(not(feature = "gpu"))]
+        let opened = cx.open_window(options);
+        let view = View {
+            window: opened.map_err(|error| error.to_string())?,
+            number,
+            #[cfg(feature = "embed")]
+            item: None,
+            place: None,
+            was_painted: false,
+            next: None,
+            field: String::new(),
+            #[cfg(feature = "accessibility")]
+            name,
+        };
+        self.views.push(view);
+        Ok(self.views.last_mut().expect("it was pushed"))
+    }
+
     /// Does what the program and its scene want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
         loop {
+            #[cfg(feature = "embed")]
+            self.follow(cx);
             for wish in services::wishes() {
                 self.fulfill(cx, wish);
             }
@@ -327,6 +370,15 @@ impl Program {
         let Some(at) = self.views.iter().position(|view| view.window == window) else {
             return;
         };
+        #[cfg(feature = "embed")]
+        if self.is_library {
+            self.views.remove(at);
+            self.gone(cx, window);
+            if self.views.is_empty() {
+                cx.quit();
+            }
+            return;
+        }
         if at > 0 {
             let view = self.views.remove(at);
             if let Some(place) = view.place {
@@ -421,36 +473,22 @@ impl App for Program {
     fn start(&mut self, cx: &mut Shell) {
         let waker = cx.waker();
         ops::set_waker(move || waker.wake());
+        #[cfg(feature = "embed")]
+        if self.is_library {
+            return self.start_library(cx);
+        }
         for (number, window) in (0..).zip(turns::app_windows(self.app)) {
             if number > 0 && cfg!(any(target_os = "android", target_os = "ios")) {
                 break; // there is only one
             }
             let options = window_options(self.app, window);
-            #[cfg(feature = "accessibility")]
-            let name = Named {
-                title: options.title.clone(),
-                root: None,
-            };
-            #[cfg(feature = "gpu")]
-            let opened = self.graphics.open_window(cx, options);
-            #[cfg(not(feature = "gpu"))]
-            let opened = cx.open_window(options);
-            match opened {
-                Ok(window) => self.views.push(View {
-                    window,
-                    number,
-                    place: None,
-                    was_painted: false,
-                    next: None,
-                    field: String::new(),
-                    #[cfg(feature = "accessibility")]
-                    name,
-                }),
+            match self.open_window(cx, options, number) {
+                Ok(_) => {}
                 Err(error) if number == 0 => {
-                    *self.failed.borrow_mut() = Some(error.to_string());
+                    *self.failed.borrow_mut() = Some(error);
                     return cx.quit();
                 }
-                Err(error) => crate::stop::warn("platform.window", &error.to_string()),
+                Err(error) => crate::stop::warn("platform.window", &error),
             }
         }
         super::begin(self.app, cx.appearance().language);
@@ -462,6 +500,8 @@ impl App for Program {
             return;
         }
         turns::pass_time(cx.now());
+        #[cfg(feature = "embed")]
+        self.before(cx, window, &event);
         if let Event::Resized(metrics) = &event
             && !self.is_open
         {
@@ -554,6 +594,8 @@ impl App for Program {
             turns::pass_time(cx.now());
             self.open(cx, window, &cx.metrics(window));
         }
+        #[cfg(feature = "embed")]
+        self.follow(cx);
         turns::arrivals();
         let Some(place) = self.view(window).and_then(|view| view.place) else {
             return Damage::NONE;
@@ -656,7 +698,6 @@ impl Program {
 
 /// The title of the window, which the scene doesn't know: assistive programs read it as the name of the outermost element.
 #[cfg(feature = "accessibility")]
-#[derive(Default)]
 struct Named {
     title: String,
     root: Option<mosaic_shell::accesskit::NodeId>,
@@ -696,6 +737,19 @@ fn choice(app: &abi::App) -> mosaic_shell::gpu::Choice {
 
 /// Runs the program in a window. If that isn't possible, it hasn't started.
 pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
+    run_with(app, |_| {})
+}
+
+/// Shows the instances of a library that have a window.
+#[cfg(feature = "embed")]
+pub(super) fn run_library(app: &'static abi::App) -> Result<(), String> {
+    run_with(app, |program| {
+        program.is_library = true;
+        program.is_open = true;
+    })
+}
+
+fn run_with(app: &'static abi::App, change: impl FnOnce(&mut Program)) -> Result<(), String> {
     // SAFETY: the program has C strings there.
     let (id, name) = unsafe { (c_text(app.id), c_text(app.name)) };
     let options = Options {
@@ -704,10 +758,12 @@ pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
         ..Options::default()
     };
     let failed = std::rc::Rc::default();
-    let program = Program {
+    let mut program = Program {
         app,
         views: Vec::new(),
         is_open: false,
+        #[cfg(feature = "embed")]
+        is_library: false,
         turns: Turns::new(),
         renderer: Renderer::new(),
         title: Title::default(),
@@ -717,6 +773,7 @@ pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),
     };
+    change(&mut program);
     let result = mosaic_shell::run(options, program);
     match failed.take() {
         Some(why) => Err(why),

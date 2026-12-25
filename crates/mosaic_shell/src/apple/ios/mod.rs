@@ -408,7 +408,7 @@ impl State {
                 dark: traits.userInterfaceStyle() == UIUserInterfaceStyle::Dark,
                 reduced_motion: UIAccessibilityIsReduceMotionEnabled().as_bool(),
                 high_contrast: UIAccessibilityDarkerSystemColorsEnabled().as_bool(),
-                language: language(),
+                language: language().unwrap_or_else(|| "en".into()),
             }
         }
     }

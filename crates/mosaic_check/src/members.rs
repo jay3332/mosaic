@@ -453,7 +453,9 @@ impl<'a> Checker<'a> {
         }
         let names = self.member_names(ty, values, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        if let Some(foreign) = foreign(name.name.as_str(), Use::Member)
+        let is_tested = shown.starts_with("TestView<") || matches!(shown.as_str(), "Found" | "TestClock");
+        let used = if is_tested { Use::Tested } else { Use::Member };
+        if let Some(foreign) = foreign(name.name.as_str(), used)
             && has_what_is_written(foreign, &names)
         {
             if !foreign.hint.is_empty() {
@@ -484,6 +486,10 @@ impl<'a> Checker<'a> {
                     format!(
                         "nothing is known about `{p}`, except what a bound says: `{p}: Comparable`"
                     )
+                }
+                _ if shown == "View" => {
+                    "a view is only shown; in a `test`, `render` makes one that can be looked at"
+                        .to_owned()
                 }
                 _ => format!(
                     "`{shown}` has no members{}",

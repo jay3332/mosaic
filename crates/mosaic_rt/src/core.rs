@@ -15,6 +15,7 @@ unsafe extern "C" {
     pub(crate) fn mos_alloc(size: usize) -> *mut c_void;
     pub(crate) fn mos_free(block: *mut c_void, size: usize);
     pub(crate) fn mos_start(app: *const App);
+    #[cfg(any(feature = "desktop", feature = "headless", feature = "terminal", target_family = "wasm"))]
     pub(crate) fn mos_window_open(
         window: u32,
         root: u32,
