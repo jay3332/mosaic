@@ -4,7 +4,7 @@ name: Whole
 # after each push what is new.
 on:
   push:
-    branches: ["claude/**", local/join]
+    branches: [local/pages-2-whole]
     paths-ignore: [docs/work/**, docs/design/**]
   workflow_dispatch:
 
