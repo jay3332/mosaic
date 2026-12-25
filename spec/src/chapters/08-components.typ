@@ -163,6 +163,7 @@ Events can be called from handlers, functions, `watch`, `mount` and tasks, but n
 The name of an event without a call is a function value, as in `run: retry`. Calling that function calls the event.
 
 #error-rule("event.unhandled")[A call of a component has no handler for an event that isn't optional.]
+#error-rule("event.unheard", severity: "warning")[An event is called directly in a `defer` that stands directly in the block of a `mount`, or in the handler of `disappear` for a view that is there as long as the component: a view that isn't in an `if`, `match`, `for` or in the children of another component. By then the component is removed (#sec("execution-life")).]
 #error-rule("event.unknown")[A handler names an event that neither the component nor a view has.]
 #error-rule("event.duplicate")[Two handlers for the same event are in one call.]
 #error-rule("event.parameters")[A handler has more parameters than the event.]

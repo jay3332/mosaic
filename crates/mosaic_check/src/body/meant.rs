@@ -95,42 +95,50 @@ impl<'a> Body<'_, 'a> {
         true
     }
 
-    /// `ms.to_int()` for the call `int.from(ms)` around a whole number at `span`, and the place of the call.
+    /// Adds `ms.to_int()` to the message about `int.from(ms)`, where `ms` at `span` is a whole number.
     pub(super) fn from_whole(
         &mut self,
+        diagnostic: Diagnostic,
         base: TyId,
         span: Span,
-    ) -> Option<(Span, String, FixStatus)> {
+    ) -> Result<Diagnostic, Diagnostic> {
         let &Ty::Int(from) = self.c.kind(base) else {
-            return None;
+            return Err(diagnostic);
         };
         let text = &self.c.project.sources.file(span.file).text;
         let (before, after) = (&text[..span.start as usize], &text[span.end as usize..]);
-        let head = before.strip_suffix(".from(")?;
+        let Some(head) = before
+            .strip_suffix(".from(")
+            .filter(|_| after.starts_with(')'))
+        else {
+            return Err(diagnostic);
+        };
         let is_name = |c: char| c.is_alphanumeric() || c == '_';
-        let (name, to) = [("int64", IntTy::I64), ("int", IntTy::I32)]
-            .into_iter()
-            .find(|(name, _)| {
-                let rest = head.strip_suffix(name);
-                rest.is_some_and(|rest| !rest.ends_with(is_name))
-            })?;
-        if !after.starts_with(')') {
-            return None;
+        let mut names = [("int64", IntTy::I64), ("int", IntTy::I32)].into_iter();
+        let Some((name, to)) = names.find(|(name, _)| {
+            let rest = head.strip_suffix(name);
+            rest.is_some_and(|rest| !rest.ends_with(is_name))
+        }) else {
+            return Err(diagnostic);
+        };
+        let diagnostic = diagnostic.note("`from` takes a number with a fraction");
+        let value = self.shorten(span);
+        if from == to {
+            return Ok(diagnostic.note(format!("`{value}` is an `{name}` already")));
         }
-        let start = head.len() - name.len();
-        let call = Span::new(span.file, start as u32, span.end + 1);
-        // Those that always fit give no `none`, so what is around the call may change, too.
-        if from == to || (from, to) != (IntTy::U64, IntTy::I64) && to == IntTy::I64 {
-            let value = self.c.text(span);
-            let new = match from == to {
-                true => value.to_owned(),
-                false => format!("{name}({value})"),
-            };
-            return Some((call, new, FixStatus::Likely));
+        if to == IntTy::I64 && from != IntTy::U64 {
+            let from = from.name();
+            return Ok(diagnostic.note(format!(
+                "each `{from}` fits, so `{name}({value})` is always a number"
+            )));
         }
         let to = self.c.ty(Ty::Int(to));
-        let new = self.fallible(base, to, span)?;
-        Some((call, new, FixStatus::Certain))
+        let Some(new) = self.fallible(base, to, span) else {
+            return Ok(diagnostic);
+        };
+        let start = head.len() - name.len();
+        let call = Span::new(span.file, start as u32, span.end + 1);
+        Ok(diagnostic.fix(FixStatus::Certain, format!("use `{new}`"), call, new))
     }
 
     /// `[a, b, c].min()` for `min(a, b, c)`.
@@ -211,7 +219,8 @@ impl<'a> Body<'_, 'a> {
             let Ty::List(wanted) = *self.c.kind(self.c.underlying(ty)) else {
                 continue;
             };
-            if !matches!(self.c.kind(wanted), Ty::Int(_) | Ty::Float32) {
+            let is_number = matches!(self.c.kind(wanted), Ty::Int(_) | Ty::Float32);
+            if !is_number || wanted == TypeTable::INT {
                 continue;
             }
             let is_one = |d: &Diagnostic| d.span == value.span;
@@ -403,30 +412,26 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Which icons show or mean something, as `mosaic icons` says.
-    pub(super) fn icons_for(&self, name: &str) -> String {
+    pub(super) fn icons_for(&self, name: &str) -> Option<String> {
         let command = name.replace('_', " ");
         let icons = self.icons();
-        let wanted: Vec<&str> = name.split('_').collect();
         // Those that are described by it earlier fit better, and `file` fits better than `file_minus`.
         let mut found: Vec<(usize, &str)> = icons
             .iter()
             .filter_map(|(icon, words)| {
                 let mut words = words.split([',', ';']).map(str::trim);
-                let at = words.position(|word| word == command || wanted == [word])?;
+                let at = words.position(|word| word == command)?;
                 Some((at + 4 * icon.split('_').count(), *icon))
             })
             .collect();
         found.sort_unstable();
-        match found.is_empty() {
-            true => format!("`mosaic icons {command}` looks for icons by what they show or mean"),
-            false => {
-                let shown = found.iter().take(4).map(|(_, icon)| format!(".{icon}"));
-                format!(
-                    "for this there is {}; `mosaic icons {command}` shows more",
-                    list_of_names(shown).replace(" and ", " or ")
-                )
-            }
-        }
+        let shown = found.iter().take(4).map(|(_, icon)| format!(".{icon}"));
+        (!found.is_empty()).then(|| {
+            format!(
+                "for this there is {}; `mosaic icons {command}` shows more",
+                list_of_names(shown).replace(" and ", " or ")
+            )
+        })
     }
 
     /// All icons of the library with the words for them.

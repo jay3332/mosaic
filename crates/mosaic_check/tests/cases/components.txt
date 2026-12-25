@@ -725,3 +725,77 @@ export component A {
 }
 >> warning needs.unused 6:11 `clock`: the component `A` doesn't use `clock`
 >>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
+
+## the first property is named, and the value for another one isn't
+component Page {
+  state done = 40%
+  Column {
+    Progress(40%, label: "Bread")
+    Progress(done, label: "Bread")
+    Progress(40%, label: "Bread", value: 50%)
+    Progress("Bread", 40%)
+    Text("a", value: "b")
+  }
+}
+>> component.unknown_argument 4:14 `40%`: only `label` of `Progress` can be given without its name
+>>   fix (certain): name it `value`: 4:14 `` -> `value: `
+>> component.unknown_argument 5:14 `done`: only `label` of `Progress` can be given without its name
+>>   fix (certain): name it `value`: 5:14 `` -> `value: `
+>> type.mismatch 6:14 `40%`: this is a `Ratio`, and a `string` is expected
+>>   fix (likely): put it into a text: 6:14 `40%` -> `"${40%}"`
+>> component.duplicate_argument 6:19 `label: "Bread"`: `label` is given twice
+>>   6:14 `40%`: the first time here
+>> component.unknown_argument 7:23 `40%`: only the first property of `Progress` can be given without its name
+>>   fix (likely): name it `value`: 7:23 `` -> `value: `
+>> component.unknown_argument 8:15 `value`: `Text` has no property `value`
+>>   note: it has `text`, `children`, `overflow`, `max_lines`, `underline`, `strikethrough`, `selectable`, and the arguments that every view takes, such as `width` and `pad`
+
+## what a component of the library has
+component People {
+  Column {
+    Table(label: "People", items: ["Ada"], columns: [TableColumn("Name", text: (name: string) => name)])
+    Checkbox(label: "Name", items: ["Ada"])
+  }
+}
+>> component.unknown_argument 3:28 `items`: `Table` has no property `items`
+>>   fix (certain): use `rows`: 3:28 `items` -> `rows`
+>> component.unknown_argument 4:29 `items`: `Checkbox` has no property `items`
+>>   note: it has `label`, `value`, `hint`, `error`, `mixed`, `hide_label`, and the arguments that every view takes, such as `width` and `pad`
+
+## what a list to choose from has
+component People {
+  state chosen = "Ada"
+  Select(label: "Name", items: ["Ada"], value: bind chosen)
+}
+>> component.unknown_argument 3:25 `items`: `Select` has no property `items`
+>>   fix (certain): use `options`: 3:25 `items` -> `options`
+
+## a name of the library that another module of the package exports
+// file: main.mos
+func cells(resolution: int) -> int {
+  let grid = Grid(resolution, height: 2)
+  return grid.width * grid.height
+}
+component Page {
+  Column {
+    Row(item: "a")
+    Row(item: missing)
+    Row(gp: 3px)
+    Grid(columns: 2, gpa: 3px) { "a" }
+    "${cells(3)}"
+  }
+}
+// file: field.mos
+export struct Grid { width: int; height: int }
+export component Row { property item: string; Text(item) }
+>> type.mismatch 2:14 `Grid`: this call doesn't fit the `Grid` of the library
+>>   note: the module `field` exports a `Grid`, too, which has to be imported
+>>   fix (likely): import it from `field`: 1:1 `` -> `import field.{Grid}\n\n`
+>> component.unknown_argument 7:5 `Row`: this call doesn't fit the `Row` of the library
+>>   note: the module `field` exports a `Row`, too, which has to be imported
+>>   fix (likely): import it from `field`: 1:1 `` -> `import field.{Row}\n\n`
+>> name.unknown 8:15 `missing`: there is no name `missing` here
+>> component.unknown_argument 9:9 `gp`: `Row` has no property `gp`
+>>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`
+>> component.unknown_argument 10:22 `gpa`: `Grid` has no property `gpa`
+>>   fix (likely): use `gap`: 10:22 `gpa` -> `gap`

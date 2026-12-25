@@ -4,9 +4,7 @@ use mosaic_abi::EventId;
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::visit::Visitor;
 use mosaic_ir::visit::read::walk_expr;
-use mosaic_ir::{
-    CompId, Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, StmtKind, View,
-};
+use mosaic_ir::{CompId, Expr, ExprKind, FuncBody, FuncId, Handler, HandlerEvent, StmtKind, View};
 
 use crate::checker::Checker;
 

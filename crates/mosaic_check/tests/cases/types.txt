@@ -398,3 +398,13 @@ func f(text: string) -> int {
 ## never fits everywhere
 func f(x: int?) -> int = x ?? panic("no")
 func g(x: int) -> string = if x > 0 { "a" } else { panic("no") }
+
+## a list that is written in front of a dot
+func at_once(bytes: Bytes) -> Bytes = [0].concat(bytes)
+func with_type(bytes: Bytes) -> Bytes = [uint8(0), 1].concat(bytes)
+func other(names: List<string>) -> List<int> = [1, 2].concat(names)
+func fine(numbers: List<int>) -> List<int> = [1, 2].concat(numbers)
+>> type.mismatch 1:39 `[0]`: this is a list of `int`, and `bytes` is a `List<uint8>`
+>>   note: what stands before a `.` gets no type from what is around it; `let start: List<uint8> = [0]` gives it one
+>>   fix (likely): begin with `uint8(0)`: 1:40 `0` -> `uint8(0)`
+>> type.mismatch 3:62 `names`: this is a `List<string>`, and a `List<int>` is expected

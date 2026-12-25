@@ -290,3 +290,18 @@ component App {
 >> warning async.old_value 5:22 `page?.count`: `page?.count` is read here, before the `await`, so what changes it while this waits is lost
 >>   5:37 `await load()`: this waits
 >>   fix (likely): wait first, and then read `page?.count`: 5:22 `` -> `let result = await load(); `, 5:37 `await load()` -> `result`
+
+## `??` in front of a comparison
+func grown(items: List<float>) -> bool = items.last ?? 0.0 > 1.0
+func same(name: string?) -> bool = name ?? "" == "Ana"
+func in_order(open: bool?, n: int) -> bool = open ?? n > 1
+func with_parentheses(items: List<float>) -> bool = items.last ?? (0.0 > 1.0)
+func after(name: string?) -> int = if name ?? "" != "a" { 1 } else { 2 }
+>> type.mismatch 1:56 `0.0 > 1.0`: `>` is worked out before `??`, so this is a `bool`
+>>   fix (certain): write `(items.last ?? 0.0) > …`: 1:42 `` -> `(`, 1:59 `` -> `)`
+>> type.mismatch 2:44 `"" == "Ana"`: `==` is worked out before `??`, so this is a `bool`
+>>   fix (certain): write `(name ?? "") == …`: 2:36 `` -> `(`, 2:46 `` -> `)`
+>> type.mismatch 4:53 `items.last ?? (0.0 > 1.0)`: this is a `float`, and a `bool` is expected
+>> type.mismatch 4:67 `(0.0 > 1.0)`: this is a `bool`, and a `float` is expected
+>> type.mismatch 5:47 `"" != "a"`: `!=` is worked out before `??`, so this is a `bool`
+>>   fix (certain): write `(name ?? "") != …`: 5:39 `` -> `(`, 5:49 `` -> `)`

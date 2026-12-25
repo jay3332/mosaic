@@ -398,6 +398,32 @@ component Page {
 }
 "#,
     ),
+    warning(
+        "event.unheard",
+        "Nobody hears this event",
+        "A `defer` in `mount` and a handler of `disappear` run when the component is removed already, and then its events do nothing. Tell a service instead, or let the parent do it where it removes the component.",
+        r#"
+component Editor {
+  event closed()
+  "Text"
+  mount { defer closed() }
+}
+"#,
+        r#"
+service desk {
+  state is_open = false
+  func set_open(open: bool) { is_open = open }
+}
+component Editor {
+  consume desk
+  "Text"
+  mount {
+    desk.set_open(true)
+    defer desk.set_open(false)
+  }
+}
+"#,
+    ),
     error(
         "event.unknown",
         "There is no such event",

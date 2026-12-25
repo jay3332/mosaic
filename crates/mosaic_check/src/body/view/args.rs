@@ -327,9 +327,9 @@ impl<'a> Body<'_, 'a> {
         });
         let names: Vec<Symbol> = names.map(|name| name.name).collect();
         let params = &call.sig.sig.params;
-        let mut free = params
-            .iter()
-            .filter(|p| !names.contains(&p.name) && p.name != first);
+        let is_free =
+            |p: &&ParamSig| p.name != "children" && p.name != first && !names.contains(&p.name);
+        let mut free = params.iter().filter(is_free);
         // Without the other name, a number is all that surely isn't meant for a text.
         let is_given = names.contains(&first);
         if !is_given && !matches!(value.kind, ast::ExprKind::Number(_))

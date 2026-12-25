@@ -869,6 +869,11 @@ impl<'a> Body<'_, 'a> {
                 name.span,
                 better,
             );
+        } else if let Some(icons) = Some(())
+            .filter(|()| shown == ICON)
+            .and_then(|()| self.icons_for(text))
+        {
+            diagnostic = diagnostic.note(icons);
         } else if let Some(better) = similar(text, names.iter().copied()) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
@@ -889,7 +894,10 @@ impl<'a> Body<'_, 'a> {
                     format!("{other}."),
                 );
         } else if shown == ICON {
-            diagnostic = diagnostic.note(self.icons_for(text));
+            diagnostic = diagnostic.note(format!(
+                "`mosaic icons {}` looks for icons by what they show or mean",
+                text.replace('_', " ")
+            ));
         } else if names.is_empty() {
             diagnostic = diagnostic.note(format!("a `{shown}` has no cases or constants"));
         } else {

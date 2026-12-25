@@ -434,3 +434,16 @@ struct Layout {
 >> type.mismatch 3:31 `float(2)`: this is a `float`, and a `List<int>` is expected
 >>   note: `float` always means the built-in type, and the function of `Layout` is `self.float`
 >>   fix (likely): call `self.float`: 3:31 `` -> `self.`
+
+## a service in a function that changes its value
+struct Dice {
+  last: int = 1
+  mutating func roll() { last = random.int(1, 6) }
+  func next() -> int = random.int(1, 6)
+}
+>> context.not_consumed 3:33 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: a `mutating` function only changes its value, so it can't have `needs`
+>>   note: ask `random` where `roll` is called, and give it what comes out as a parameter
+>> context.not_consumed 4:24 `random`: the service `random` is used, but nothing here says that it is needed
+>>   note: `needs` tells callers and tests what a function depends on
+>>   fix (certain): add `random` to `needs`: 4:21 `` -> ` needs { random }`

@@ -283,13 +283,13 @@ impl<'a> Body<'_, 'a> {
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }
-        if target == TypeTable::FLOAT
-            && let Some((call, new, status)) = self.from_whole(base, span)
-        {
-            return diagnostic
-                .note("`from` takes a number with a fraction")
-                .fix(status, format!("use `{new}`"), call, new);
-        }
+        let diagnostic = match target == TypeTable::FLOAT {
+            true => match self.from_whole(diagnostic, base, span) {
+                Ok(said) => return said,
+                Err(diagnostic) => diagnostic,
+            },
+            false => diagnostic,
+        };
         match (self.c.kind(base).clone(), self.c.kind(target).clone()) {
             (Ty::Float | Ty::Float32, Ty::Int(_)) if is_literal => {
                 let whole = text.split('.').next().unwrap_or_default().to_string();
