@@ -237,7 +237,7 @@ component Wrong {
 }
 
 const PEOPLE: &str = "\
-struct Person { name: string  age: int }
+export struct Person { name: string  age: int }
 export component Row1 {
   property person: Person
   property note: string
