@@ -23,7 +23,7 @@ register. Then `s + z` and `+ 5` are joined into one instruction, which reads `s
 can't know. With a store in it, a branch stays a branch. All others keep their text, and so do GLSL, Metal, HLSL and CUDA, which don't go to this compiler. In kernels the 0 is
 the third of the numbers that `mosaic_compute` sends, which was free and always 0. Who calls `translate` for WGSL has to give `mo_keep`; without it the shader doesn't compile, so nobody can forget it.
 
-What else was tried, on the 94 programs that were wrong in the first 25,000 through `glslang`. Two of the 94 are another mistake, see "What is left".
+What else was tried, on the 94 programs that were wrong of the first 13,800 through `glslang`. Two of the 94 are another mistake, see "What is left".
 
 | Written instead | Still wrong of 94 |
 | --- | --- |
@@ -33,7 +33,7 @@ What else was tried, on the 94 programs that were wrong in the first 25,000 thro
 | `atomicLoad` that nobody needs | 2 |
 | A loop that is empty, or never begins | 7, 6 |
 | New values in variables of their own, chosen with a mask at the end | 33: it can't be used where a branch leaves |
-| `if (zero != 0) { return; }`, 80 of the 94 in a function | 9 |
+| `if (zero != 0) { return; }`, with the programs in a function, where 80 of them are wrong | 9 |
 
 **Tests.** Five functions in `cases.mos` (`added_twice`, `masked_and_added`, which is `p68`, `left_with_a_value`, `asked_twice`, `asked_twice_in_functions`). The random functions make
 such branches now, and a third of them give back everything that the branches change.

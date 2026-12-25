@@ -753,7 +753,8 @@ int mo_add_int(RUN, int a, int b, uint site) {
         check("if (d) { K t.a = t.b + 1; t.b = 3; }");
         check("if (d) { K t = turned(t); }");
         check("if (d) { K t.at[s + 1] = t.at[1]; }");
-        check("if (d) { K s = 1; if (s < y) { y = 2; } }");
+        // The inner one asks what the outer one changes.
+        check("if (d) { K s = 1; if (s < y) { K y = 2; } }");
         check("if (d) { K s = z; y = s; } else if (z < 3) { K s = y; } else { K y = 1; }");
         // The sum can stop the run, and whether it does depends on the old value.
         check("if (d) { K s = mo_add_int(RUN, s, z, 8u); }");
