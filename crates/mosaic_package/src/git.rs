@@ -449,7 +449,8 @@ pub(crate) fn first_error(text: &[u8]) -> String {
     let line = line
         .trim_start_matches("fatal: ")
         .trim_start_matches("error: ");
-    without_password(&brief(line))
+    // In this order, because half of an address doesn't show where the password ends.
+    brief(&without_password(line))
 }
 
 /// Takes names and passwords out of the addresses in a text.

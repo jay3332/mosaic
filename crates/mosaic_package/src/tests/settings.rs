@@ -650,6 +650,9 @@ fn what_git_says() {
         line("fatal: unable to access 'https://ana:secret@example.com/x/': no"),
         "unable to access 'https://example.com/x/': no"
     );
+    // Some are longer than what is shown of a line.
+    let long = format!("fatal: 'https://ana:{}@a.b/' not found", "x".repeat(1000));
+    assert_eq!(line(&long), "'https://a.b/' not found");
     assert_eq!(
         without_password("https://token@a.b/c?d=e@f and ssh://git@h/x"),
         "https://a.b/c?d=e@f and ssh://h/x"
