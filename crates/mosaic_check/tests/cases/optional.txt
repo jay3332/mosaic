@@ -567,3 +567,24 @@ func e(n: int, m: int) -> int = n ?? m + 1
 >> name.unknown 4:43 `missing`: there is no name `missing` here
 >> type.not_optional 5:33 `n`: this is an `int`, which is never `none`, so `??` has nothing to replace
 >>   fix (likely): remove the other value: 5:33 `n ?? m + 1` -> `n`
+
+## branches behind `??` where the value is an optional itself
+func a(x: float??, y: float?, on: bool) -> bool {
+  let found = x ?? (if on { none } else { y.map(_ => 0.5) })
+  return if let value = found { value > 0.0 } else { false }
+}
+func b(x: float??, y: float??, on: bool) -> float?? = x ?? (if on { none } else { y })
+func c(x: float??, y: string?, on: bool) -> bool {
+  let found = x ?? (if on { none } else { y })
+  return found == none
+}
+>> type.mismatch 7:43 `y`: this is a `string?`, and a `float??` is expected
+
+## a function behind `??` that gives an optional of what is expected
+func some<T>(x: T?) -> T? = x
+func a(x: float?) -> float? = x ?? some(1)
+func b(x: float?) -> float = x ?? some(1)
+func c(x: float?) -> float? = x ?? some("a")
+>> type.optional 3:30 `x ?? some(1)`: this is a `float?`, which can be `none`, and a `float` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.mismatch 4:36 `some("a")`: this is a `string?`, and a `float` is expected

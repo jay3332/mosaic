@@ -510,6 +510,17 @@ component Card {
 >> call.not_callable 10:8 `title`: `title` is a `string`, not a function
 >>   note: here, `title` is the property of `Card`, which hides the function in this module, so one of the two needs another name
 
+## a reserved name still means the type after it
+func main() {
+  let int = 1
+  let string = (x: int) => x
+  print("${int(2.5.round())} $int ${int + 1} ${string(3)}")
+}
+>> name.reserved 2:7 `int`: `int` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 2:7 `int` -> `int_value`, 4:31 `int` -> `int_value`, 4:37 `int` -> `int_value`
+>> name.reserved 3:7 `string`: `string` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 3:7 `string` -> `string_value`, 4:48 `string` -> `string_value`
+
 ## a function of a type with the name of a built-in type
 struct Layout {
   func all() -> List<int> = image(2)

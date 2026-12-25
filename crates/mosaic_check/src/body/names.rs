@@ -248,6 +248,18 @@ impl<'a> Body<'_, 'a> {
             .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_) | Sort::Made))
     }
 
+    /// What a name stands for that is called. `int(2.5)` stays a conversion after `let int = 1`, which is wrong by itself.
+    pub(super) fn named_in_call(&mut self, name: Ident) -> Target<'a> {
+        if crate::collect::is_reserved(name.name)
+            && let Some(Named::Var(var)) = self.find(name.name)
+            && !matches!(self.c.kind(self.vars[var].ty), Ty::Func { .. })
+            && let Some(entry) = self.c.lookup(self.env.module, name.name)
+        {
+            return self.entry(entry, name);
+        }
+        self.named(name)
+    }
+
     /// What a name by itself stands for.
     pub(super) fn named(&mut self, name: Ident) -> Target<'a> {
         if name.name == Symbol::EMPTY {

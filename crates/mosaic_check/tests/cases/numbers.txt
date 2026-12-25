@@ -524,3 +524,14 @@ component Page {
 >> type.no_join 10:25 `90%`: this is a `Ratio`, and the values before it are a `fr`
 >>   10:20 `1fr`: a `fr`
 >>   note: if both fit one type, write that type where the value goes
+
+## what is looked for in a list whose items have a wider type
+func small() -> uint8 = 5
+func a() -> bool = small() in [-2, 5] || small() in [300]
+func b(x: uint8, all: int) -> bool = x in [1, all]
+func c(x: uint8) -> bool = x in [1, 2.5]
+func d(x: uint8) -> bool = x in [1, none]
+func e(x: uint8) -> bool = x in [.one, 300]
+>> type.unknown_implied 6:35 `one`: `uint8` has nothing named `.one`
+>>   note: it has `.clamped` and `.from`
+>> number.range 6:40 `300`: `300` doesn't fit in `uint8`, which goes from 0 to 255
