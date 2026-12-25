@@ -331,8 +331,10 @@ fn no_dot_is_lost_far_away() {
         let mut canvas = r.paint(&mut pixmap, area);
         canvas.border(&shape, &border, &Color::BLACK.into());
         drop(canvas);
-        let rows = pixmap.pixels().chunks_exact(64).skip(usize::from(above));
-        let ink = |row: &[u32]| -> u32 { row.iter().map(|c| u32::from(c.to_le_bytes()[3])).sum() };
+        let (rows, _) = pixmap.pixels().as_chunks::<64>();
+        let rows = rows.iter().skip(usize::from(above));
+        let ink =
+            |row: &[u32; 64]| -> u32 { row.iter().map(|c| u32::from(c.to_le_bytes()[3])).sum() };
         rows.map(ink).collect::<Vec<u32>>()
     };
     let mut lost = Vec::new();
