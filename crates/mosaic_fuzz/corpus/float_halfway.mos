@@ -3,7 +3,10 @@
 
 func times(a: float32, b: float32) -> float32 = a * b
 
-func main() { print("${float(times(-10.333333015441895, 67))}") }
+func main() {
+  let wide: float = times(-10.333333015441895, 67)
+  print("$wide")
+}
 
 // prints "-692.3333129882812"
 // ends

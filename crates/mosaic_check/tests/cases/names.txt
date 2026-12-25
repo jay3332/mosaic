@@ -25,6 +25,8 @@ component A {
   Text(match direction { case left_to_right => "left"; case right_to_left => if is_mirrored { "right" } else { "" } })
 }
 func f() -> bool = direction == .right_to_left
+>> name.unknown 5:20 `direction`: `direction` is only known in components
+>>   note: a function gets it as an argument, from the component that calls it
 
 ## duplicates
 func f() { }
@@ -454,6 +456,10 @@ func f(open: bool, items: List<int>) -> int {
   }
   return size + item
 }
+>> name.unknown 10:10 `size`: there is no name `size` here
+>>   4:9 `size`: this `size` is only known in its block
+>> name.unknown 10:17 `item`: there is no name `item` here
+>>   7:7 `item`: this `item` is only known in its block
 
 ## what the parser didn't understand, once
 
@@ -461,3 +467,5 @@ func f(x: int) -> int {
   if x > 3 { return 1 }
   throw "too small"
 }
+>> syntax.try 4:3 `throw`: errors are returned, not thrown with `throw`
+>>   fix (likely): return the error: 4:3 `throw ` -> `return .error(`, 4:20 `` -> `)`

@@ -48,11 +48,11 @@ component ArticlePageView {
         label: "Articles",
         focusable: true,
         tab_index: -1,
-        // Only a place to begin at, not a control. What is inside gets the color of the ring from here, so the rows set it again.
+        // Only a place to begin at, not a control.
         focus_ring: .clear,
       ) {
         for article in shown.articles key article.slug.text {
-          ArticleRow(article, border_bottom: Border(color.line), focus_ring: color.focus)
+          ArticleRow(article, border_bottom: Border(color.line))
         }
       }
     }
