@@ -71,6 +71,7 @@ Such a call is evaluated while compiling and only once, as if a constant with it
 The value is the same in all cases.
 
 A `const` function must have a body that a constant expression could use: without effects, `needs`, `print` and tokens. It is a function of a module, a theme or a type, and neither `async` nor `mutating`.
+It can open files of the package. Their paths are found first, for all calls of the function, also for those that run.
 
 ```mosaic-part
 const func share(of: int) -> int = 100 / of
