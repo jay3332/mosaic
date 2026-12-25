@@ -196,6 +196,7 @@ Words used in the tables:
 - An `Image` **covers** when its height is `.fill` or `%`.
 - The **frame** is padding and border together, along one axis. For a `Scroll`, whose padding is inside of what scrolls, it is the border alone.
 - px in `width` and `height` of an `Icon` are those of its drawing. **Add the frame first.** All tables here mean the sum.
+- A view **goes by its width** when it is the root view of a component that uses `self.width`, also through calls. What it shows has no say in that width. An `Image` or `Icon` needs an element around it for that, which has the width and is the root then.
 - *Content fills x*, *content fills y*, *content holds a scroll* and *can be cut short* are explained under [What a view says about its content](#what-a-view-says-about-its-content). The content of a vertical `Scroll` holds one: itself.
 
 **Width.** The first line that applies:
@@ -203,7 +204,7 @@ Words used in the tables:
 | `width` | and | Classes | Values |
 |---|---|---|---|
 | own | height is px, `Image` without `aspect` | `w wr` | `width: max-content` with `min_width` in a `Box` or `Grid` |
-| own | height is px, has a ratio | `w wr` | `width: calc(H * ratio)`. `H` is the height after `max_height` and `min_height`, and at least the frame. The ratio is `aspect`. An `Icon` without `aspect` has `width: H - Y + X` |
+| own | height is px, has a ratio, and it doesn't go by its width | `w wr` | `width: calc(H * ratio)`. `H` is the height after `max_height` and `min_height`, and at least the frame. The ratio is `aspect`. An `Icon` without `aspect` has `width: H - Y + X` |
 | own | `Icon` | `w` | `width:` its size plus the frame |
 | own | `Image` that covers | `fx` | |
 | `.auto` | content fills x | `fx` | |
@@ -251,6 +252,7 @@ Words used in the tables:
 | `column_span: n` above 1 | `sp` | `--span: n` |
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
+| It goes by its width | | `contain: inline-size`, which `container-type: inline-size` brings along, and `contain-intrinsic-inline-size: 0`, or the lengths among the `columns` of a `Grid` would still count |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
 | Borders | | `border-block-width: top bottom; border-inline-width: start end`. Colors and styles of single edges are logical too: `border-block-start-color`, `border-inline-end-style` and so on. Browsers divide a corner between two edges along the line from its outer to its inner corner |
 
@@ -518,11 +520,13 @@ An `.auto` size may act as `.fill`, and views that hold a `Scroll` or are cut ma
 | `Scroll(axis: .both)` | no | no | yes |
 | anything else | no | no | no |
 
+The content of a view that goes by its width fills x, whatever it is.
+
 **About the view** itself, as its parent sees it. The main axis of the parent is x for `Row`, `Flow` and a horizontal `Scroll`, both for `Box` and `Grid`, and y for the others. *Filled x* and *filled y* mean that `fill` is set and applies to that axis.
 
 | Fact | True when |
 |---|---|
-| Fills x | filled x, or width `.fill`, or width `.auto` and its content fills x — but not when it has a ratio and its height is px |
+| Fills x | filled x, or width `.fill`, or width `.auto` and its content fills x — but not when it has a ratio and its height is px, unless it goes by its width |
 | Fills y | filled y, or height `.fill`, or height `.auto` and its content fills y — but not when it has a ratio |
 | Holds a scroll | its content holds one, and filled y or the height is neither px nor `%` nor own with a ratio |
 
@@ -545,7 +549,7 @@ An `Image` that covers, or is filled y, is different: it fills x only for a pare
 - **A slot or a `for`** in a container whose size isn't `.auto` needs nothing, because the facts end there.
 - **`when` with conditions that CSS checks itself** (`hovered`, `window.width`) can't change classes. The rule contains what the style sheet says for the classes that the view would have, for the kind of the parent, and resets what it says for the ones it wouldn't. If that would change what the parent is told, the condition is checked in JavaScript instead.
 - **`self.hovered`**, `self.pressed` and `self.focused` ask about the outermost view of the component, so they are selectors in front of the class: `.c:hover .t { color: … }`, with `:active` and `:focus-within`, where `.c` is the class of that view in this component. `:hover` stands in `@media (hover: hover)`, as for `hovered`. That works for the look of views which the component writes itself, as long as no second instance of it can stand between `.c` and `.t`: a component that contains itself, also through a slot, needs `>` for each step, or the script. For values that decide which views there are, and in code, the script listens to `pointerenter`, `pointerleave`, `focusin` and `focusout` of the outermost element.
-- **Queries for `self.width`** need `container-type: inline-size`, which makes the natural and least width of the content 0. Use it only when nothing around the view asks for them: its width is px, or every container around it, up to one of a fixed width, stretches or fills. Otherwise use a `ResizeObserver`.
+- **Queries for `self.width`** need `container-type: inline-size`, which makes the natural and least width of the content 0. The layout does the same with every component that uses `self.width`, so queries give the same answer wherever it stands. A `ResizeObserver` is only for what CSS can't decide: which views there are, and code. Such a view needs `contain: inline-size` all the same, or its content would decide the width that it goes by.
 
 ## Properties and their CSS
 

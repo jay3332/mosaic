@@ -413,6 +413,11 @@ fn the_pointer_in_a_component() {
 }
 
 #[test]
+fn what_goes_by_its_own_size() {
+    check("own_sizes.mos", include_str!("library/own_sizes.mos"), "");
+}
+
+#[test]
 fn components_in_the_background() {
     check("background.mos", include_str!("library/background.mos"), "");
 }

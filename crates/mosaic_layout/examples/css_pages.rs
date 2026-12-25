@@ -346,7 +346,7 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     let in_cell = matches!(parent, Some(NodeKind::Box | NodeKind::Grid));
     let covers = image && matches!(style.height, Extent::Fill(_) | Extent::Ratio(_));
     if node.uses_width {
-        look.add("cw");
+        contain(&mut look);
     }
     match (style.width, style.height) {
         (Extent::Auto | Extent::Hug, Extent::Px(h)) if ratio && !node.uses_width => {
@@ -536,6 +536,12 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     look
 }
 
+/// Says that what a view shows has no say in its width.
+fn contain(look: &mut Look) {
+    look.set("contain", "inline-size");
+    look.set("contain-intrinsic-inline-size", 0);
+}
+
 /// A layer is laid out in the window, whatever it is written in, so its classes don't depend on the parent.
 fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
     let style: &LayoutStyle = &node.style;
@@ -550,7 +556,7 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
         }
     }
     if node.uses_width {
-        look.add("cw");
+        contain(&mut look);
     }
     match (style.width, style.height) {
         (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 && !node.uses_width => {

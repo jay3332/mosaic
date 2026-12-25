@@ -1,0 +1,203 @@
+//! What a component shows for its size doesn't decide that size. So everything comes to rest, and the same window gives the same places.
+
+/// Shows something narrow where there is much room, and something wide where there is little.
+component Flip {
+  Box(width: .fill) {
+    Box(width: if self.width >= 100px { 50px } else { 250px }, height: 10px)
+  }
+}
+
+component Day {
+  property name: string
+  Box(width: .fill, id: name) { Box(width: self.width, height: 10px) }
+}
+
+component Week {
+  Row(width: .fill) {
+    for i in 0..<7 key i {
+      Column(fill: true) { Day(name: "day $i") }
+    }
+  }
+}
+
+test "the days of a week have the same width, also in a window that was wider" {
+  let v = render Week() at (700px, 100px)
+  expect v.by_id("day 1").bounds.x == 100px
+  v.resize(width: 1400px, height: 100px)
+  expect v.by_id("day 1").bounds.x == 200px
+  v.resize(width: 350px, height: 100px)
+  expect v.by_id("day 1").bounds.x == 50px
+  expect v.by_id("day 6").bounds.right == 350px
+}
+
+/// Something that fills, and what is beside it.
+component Beside {
+  property part: View
+  property narrow: bool = false
+  Row(width: if narrow { 60px } else { 400px }) {
+    part
+    Box(size: 10px, id: "after")
+  }
+}
+
+component Ratio {
+  Column(width: .fill) { Box(height: self.width / 4, aspect: 8.0) }
+}
+
+component Grows {
+  property grows: bool
+  Column(width: 100px, fill: grows) {
+    Box(width: if self.width >= 200px { 50px } else { 550px }, height: 10px)
+  }
+}
+
+component Clips {
+  Box(width: .fill) {
+    Row(clip: self.width >= 200px) { Box(width: 600px, height: 10px) }
+  }
+}
+
+component Fills {
+  Box(width: .fill) {
+    Row { Box(width: 600px, height: 10px, fill: self.width >= 200px) }
+  }
+}
+
+component Scrolls {
+  Box(width: .fill) {
+    Scroll(label: "s", height: 20px, axis: if self.width >= 200px { .horizontal } else { .vertical }) {
+      Box(width: 600px, height: 10px)
+    }
+  }
+}
+
+component Spans {
+  Box(width: .fill) {
+    Grid(columns: [.hug, .hug]) {
+      Box(width: 300px, height: 10px)
+      Box(width: 300px, height: 10px, column_span: if self.width >= 200px { 2 } else { 1 })
+    }
+  }
+}
+
+component Words {
+  Box(width: .fill) {
+    Text {
+      Span(if self.width >= 200px { "a" } else { "WednesdayThursdayFridaySaturday" })
+    }
+  }
+}
+
+theme Loose {
+  space { lg = 250px }
+}
+
+theme Tight {
+  space { lg = 5px }
+}
+
+component Themed {
+  Box(width: .fill) {
+    Row(theme: if self.width >= 200px { Tight } else { Loose }) { Box(pad_x: space.lg, height: 10px) }
+  }
+}
+
+component Chosen {
+  if self.width >= 200px {
+    Column(width: .fill) { Box(width: 50px, height: 10px) }
+  } else {
+    Column(width: .fill) { Box(width: 550px, height: 10px) }
+  }
+}
+
+component Called {
+  func inside() -> View { Box(width: self.width * 2, height: 10px) }
+  Box(width: .fill) { inside() }
+}
+
+func all() -> List<View> = [
+  Flip(),
+  Ratio(),
+  Grows(grows: true),
+  Clips(),
+  Fills(),
+  Scrolls(),
+  Spans(),
+  Words(),
+  Themed(),
+  Chosen(),
+  Called(),
+]
+
+test "whatever goes by the width, there is as much room beside it" {
+  for part in all() {
+    let v = render Beside(part: part) at (500px, 300px)
+    expect v.by_id("after").bounds.x == 390px
+    let narrow = render Beside(part: part, narrow: true) at (500px, 300px)
+    expect narrow.by_id("after").bounds.x == 50px
+  }
+}
+
+component Crosswise {
+  Column(fill: true) {
+    Box(width: if self.width > 100px { 50px } else { 200px }, height: 10px)
+  }
+}
+
+test "a weight that is about the height leaves the width to the parent" {
+  let _ = render Column(align: .start) { Crosswise() } at (400px, 300px)
+}
+
+component Tall {
+  Box(height: .fill, id: "tall") {
+    Box(width: 10px, height: if self.height > 100px { 50px } else { 200px })
+  }
+}
+
+component InWindow {
+  Column(height: .fill) {
+    Tall()
+    Box(size: 10px, id: "after")
+  }
+}
+
+test "the height is what the window leaves" {
+  let v = render InWindow() at (400px, 80px)
+  expect v.by_id("tall").bounds.height == 70px
+  v.resize(width: 400px, height: 400px)
+  expect v.by_id("tall").bounds.height == 390px
+  v.resize(width: 400px, height: 60px)
+  expect v.by_id("after").bounds.y == 50px
+}
+
+component InScroll {
+  Scroll { Tall() }
+}
+
+test "in a scroll, which has no height of its own, there is none" {
+  let v = render InScroll() at (400px, 300px)
+  expect v.by_id("tall").bounds.height == 0px
+}
+
+/// As many rows as there is room for.
+component Rows {
+  Column(height: .fill) {
+    for i in 0..<(self.height / 20px).floor() key i { Box(height: 20px, id: "row $i") }
+  }
+}
+
+component Screen {
+  Column(height: .fill) {
+    Rows()
+    Box(height: 40px, id: "bar")
+  }
+}
+
+test "a list of what fits gets shorter again" {
+  let v = render Screen() at (300px, 200px)
+  v.resize(width: 300px, height: 400px)
+  expect v.by_id("row 17").bounds.y == 340px
+  v.resize(width: 300px, height: 200px)
+  expect v.by_id("bar").bounds.y == 160px
+  expect v.by_id("row 7").bounds.y == 140px
+}
