@@ -510,7 +510,9 @@ fn heading(moment: &Moment) -> String {
     let window = windows.find(|one| one.number == moment.window);
     let mut heading = moment.name.clone();
     match window.filter(|_| moment.windows.len() > 1) {
-        Some(window) if !window.title.is_empty() => heading.push_str(&format!(" {:?}", window.title)),
+        Some(window) if !window.title.is_empty() => {
+            heading.push_str(&format!(" {:?}", window.title))
+        }
         Some(window) if !window.name.is_empty() => heading.push_str(&format!(" {}", window.name)),
         _ => {}
     }

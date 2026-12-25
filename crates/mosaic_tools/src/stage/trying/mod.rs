@@ -273,9 +273,7 @@ impl<P: Program> Attempt<P> {
     fn try_to(&mut self, action: &Action) -> Result<Step, Lost> {
         let (mut window, mut found) = self.find(action)?;
         let mut last = None;
-        if !self.seen.moment.is_still
-            && refusal::before(action, &found, &self.seen).is_some()
-        {
+        if !self.seen.moment.is_still && refusal::before(action, &found, &self.seen).is_some() {
             // That goes by what there was to see a moment ago, and the program goes on by itself.
             let old = std::mem::take(&mut self.seen);
             self.look_at(old.moment.window, &Question::default())?;
