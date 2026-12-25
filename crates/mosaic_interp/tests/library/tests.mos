@@ -255,7 +255,9 @@ component Sketch {
         undo.add(() => { lines -= 1 })
       },
     ) { "Draw" }
-    if is_there { Helper(on click { is_there = false }) }
+    if is_there {
+      Helper(on click { is_there = false })
+    }
   }
 }
 
