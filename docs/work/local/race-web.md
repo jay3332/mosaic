@@ -1,6 +1,6 @@
 # Builds for the web that grow with the size of the project
-Status: working
-Updated: 2026-12-25 19:14 UTC
+Status: ready
+Updated: 2026-12-25 19:31 UTC
 Paths: `crates/mosaic_js/src/css`, `crates/mosaic_js/src/code`, `crates/mosaic_js/src/small`, `crates/mosaic_js/src/first`, `crates/mosaic_js/src/js`, `crates/mosaic_js/tests/growth.rs`, `crates/mosaic_ir/src/uses`, `crates/mosaic_check/src/comps/rules/sizes.rs`
 
 *Taken over by the fourth machine on 25 December, 18:05 UTC.*
@@ -32,9 +32,10 @@ Byte for byte against the command of the shared branch, `--develop` and release,
 
 **On the fourth machine**, 25 December, with the shared branch of 18:32 UTC taken in (4 cores, Linux, other builds beside it):
 
-- `cargo test -p mosaic_js -p mosaic_ir` in Chromium: TESTS
-- The bytes, again after the merge: BYTES
-- The shape `filled` of `growth.rs`, `mosaic build --target web --develop`, processor time of a command without optimization: 240 components 1.1 s, 480 2.1 s, 960 4.8 s.
+- `cargo test -p mosaic_js -p mosaic_ir` in Chromium: all green but `rules_between_the_parts`, whose page with pictures isn't ready after 30 s. It is red on the shared branch too (`Whole` 51827584302, job *Web*).
+- `cargo test -p mosaic_check`: green. `cargo clippy` with `-D warnings` for the three crates and `cargo fmt --check`: green.
+- The bytes, again after the merge, against a command of the shared branch: 76 builds of 38 programs, all of `examples/` and `crates/mosaic_js/tests/programs` that are made for the web, `--develop` and release, are the same. So are the messages of 12 programs that aren't. `piano_roll` and `uptime` were left out, because they take minutes.
+- The shape `filled` of `growth.rs`, `mosaic build --target web --develop`, processor time of a command without optimization: 240 components 1.0 s, 480 2.1 s, 960 4.8 s. The command of the shared branch, built in the same way, wasn't done with 240 after 100 s.
 
 **That shape was red when it ran for the first time**, from 60 to 240 components. Its test begins at 260 now, and this is why: a condition of a view names each call that fills it, up to 256 of them (`MOST` in `css/when.rs`). Until then, each call makes the condition of all others longer, and that grows with the square, up to about a second. After that it is linear.
 
