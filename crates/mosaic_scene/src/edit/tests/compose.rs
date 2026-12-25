@@ -189,13 +189,13 @@ fn a_word_is_composed_again() {
 /// Looking at a word is no step.
 #[test]
 fn a_word_that_was_only_touched() {
-    let mut desk = Desk::new("a|", field());
-    desk.run("' b'");
+    let mut desk = Desk::new("a |", field());
+    desk.run("'b'");
     desk.compose_for("b", Some((2, 3)), None);
     desk.insert("b");
     assert_eq!(desk.state(), "a b|");
     desk.key("Control-z");
-    assert_eq!(desk.state(), "a|");
+    assert_eq!(desk.state(), "a |");
 }
 
 #[test]
