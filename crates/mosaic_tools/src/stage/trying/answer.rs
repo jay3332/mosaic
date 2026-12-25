@@ -19,6 +19,9 @@ const MOVED: usize = 3;
 /// Differences of one state after one action, at most.
 const PARTS: usize = 6;
 
+/// Names of what somebody could use, at most.
+const USABLE: usize = 30;
+
 /// The longest value of a state that is shown whole.
 const LONG: usize = 90;
 
@@ -287,6 +290,19 @@ impl Answer for Tried {
         }
         for step in &self.steps {
             step.text(self, style, &mut out);
+        }
+        if !self.usable.is_empty() {
+            let mut names = self
+                .usable
+                .iter()
+                .take(USABLE)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
+            if self.usable.len() > USABLE {
+                names.push_str(&format!(" and {} more", self.usable.len() - USABLE));
+            }
+            out.push_str(&format!("there is: {}\n", printable(&names)));
         }
         if !self.left.is_empty() {
             out.push_str(&format!(

@@ -171,12 +171,6 @@ fn near(
         };
     }
     let words = words.to_lowercase();
-    let is_used = |item: &&Item| {
-        !matches!(
-            item.role,
-            Role::None | Role::Text | Role::Heading | Role::Image | Role::Group | Role::List
-        )
-    };
     let has_words = |item: &&Item| {
         let label = item.label.to_lowercase();
         !words.is_empty() && !label.is_empty() && (label.contains(&words) || words.contains(&label))
@@ -187,8 +181,14 @@ fn near(
         .iter()
         .filter(|item| Some(item.label.as_str()) == alike);
     let mut found = Vec::new();
-    add(&mut found, alike.filter(is_used));
-    add(&mut found, items.iter().filter(has_words).filter(is_used));
+    add(&mut found, alike.filter(|item| is_control(item)));
+    add(
+        &mut found,
+        items
+            .iter()
+            .filter(has_words)
+            .filter(|item| is_control(item)),
+    );
     add(&mut found, items.iter().filter(has_words));
     if found.is_empty() {
         add(
@@ -197,7 +197,7 @@ fn near(
         );
     }
     if found.is_empty() {
-        add(&mut found, items.iter().filter(is_used));
+        add(&mut found, items.iter().filter(|item| is_control(item)));
     }
     found
 }
@@ -219,6 +219,30 @@ fn is_used(scene: &Scene, node: NodeId) -> bool {
         at = scene.parent(node);
     }
     false
+}
+
+/// Whether somebody could use it, by its role.
+fn is_control(item: &Item) -> bool {
+    use Role::{Group, Heading, Image, List, None, Text};
+    !matches!(item.role, None | Text | Heading | Image | Group | List)
+}
+
+/// What there is to use, by name.
+pub(super) fn usable(items: &[Item]) -> Vec<String> {
+    let all = items
+        .iter()
+        .filter(|item| is_control(item) && !item.label.is_empty());
+    let names = all.map(|item| match item.disabled {
+        true => format!("{} (disabled)", named(item)),
+        false => named(item),
+    });
+    let mut found: Vec<String> = Vec::new();
+    for name in names {
+        if !found.contains(&name) {
+            found.push(name);
+        }
+    }
+    found
 }
 
 /// Adds the names of items that aren't there yet.

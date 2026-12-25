@@ -84,8 +84,11 @@ impl Known {
             add("closed", "the window".to_owned());
         }
         self.closed = memory.closed.len();
-        for line in &memory.printed[self.printed..] {
-            add("printed", line.clone());
+        for line in memory.printed[self.printed..]
+            .iter()
+            .flat_map(|text| text.split('\n'))
+        {
+            add("printed", line.to_owned());
         }
         self.printed = memory.printed.len();
         all

@@ -19,7 +19,10 @@ fn tried(text: &str, actions: &str) -> Tried {
 fn states(cells: &str, code: &str) -> Vec<String> {
     let text = format!(
         "struct Todo {{ text: string, done: bool = false }}
-enum Phase {{ idle, typing(text: string) }}
+enum Phase {{
+  case idle
+  case typing(text: string)
+}}
 component App {{
 {cells}
   Button(\"Go\", on click {{ {code} }})
@@ -81,6 +84,7 @@ fn only_what_is_different_about_a_state() {
 fn going_back() {
     let text = "\
 component App {
+  consume router
   Column {
     Text(\"at ${router.path}\")
     Button(\"More\", on click => router.push(\"/more\"))
@@ -114,8 +118,10 @@ fn a_program_that_stops() {
     let text = "\
 component App {
   state count = 1
-  Button(\"Less\", on click => count -= 1)
-  Text(\"${10 / count}\")
+  Column {
+    Button(\"Less\", on click => count -= 1)
+    Text(\"${10 / count}\")
+  }
 }
 ";
     let tried = tried(text, "click \"Less\"; click \"Less\"");
@@ -123,7 +129,7 @@ component App {
     assert_eq!(tried.steps.len(), 1, "nothing can be done afterwards");
     assert_eq!(tried.left, ["click \"Less\""]);
     let answer = tried.text(Default::default());
-    assert!(answer.contains("a.mos:4"), "{answer}");
+    assert!(answer.contains("a.mos:5"), "{answer}");
 }
 
 #[test]
@@ -135,8 +141,57 @@ fn a_film() {
     attempt.act_all(&steps, false);
     let mut film = attempt.end_film().unwrap();
     assert_eq!(film.count(), 3);
-    assert_eq!(film.label(2), "2 click \"Go\"");
     let sheet = film.sheet();
     assert_eq!(sheet.places.len(), 3);
-    assert_eq!(sheet.places[0].size(), sheet.places[2].size());
+    let sizes = [0, 1, 2].map(|at| (sheet.places[at].width(), sheet.places[at].height()));
+    assert!(sizes.iter().all(|size| *size == sizes[0]), "{sizes:?}");
+    // The window is higher than the button, but the pictures aren't.
+    let (width, height) = sizes[0];
+    assert!(height < width / 2, "{sizes:?}");
+}
+
+#[test]
+fn several_windows() {
+    let text = "\
+component First {
+  consume window
+  state count = 0
+  Column {
+    Button(\"Add\", on click => count += 1)
+    Button(\"Close\", on click => window.close())
+  }
+}
+component Second {
+  state on = false
+  Switch(label: \"Loud\", value: bind on)
+}
+app Two {
+  window Main(width: 300px, height: 200px) { First() }
+  window Sound(width: 300px, height: 100px) { Second() }
+}
+";
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", text)]);
+    let around = Surroundings::default();
+    let mut attempt = Attempt::begin(&workspace, &Subject::App(None), &around).unwrap();
+    let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
+    attempt.act_all(&Steps::read(steps).unwrap(), false);
+    let tried = attempt.end();
+    let windows: Vec<_> = tried
+        .steps
+        .iter()
+        .map(|step| step.window.as_deref())
+        .collect();
+    assert_eq!(windows, [None, Some("Sound"), Some("Main"), None, None]);
+    assert_eq!(tried.steps[2].states[0].name, "First.count");
+    // Without the first window there is no program.
+    let answer = tried.text(Default::default());
+    let end = "\
+> click \"Close\"
+  closed the window
+  the program has ended
+> click \"Add\"
+  can't be done: the program has ended, because its window is closed
+";
+    assert!(answer.contains(end), "{answer}");
 }

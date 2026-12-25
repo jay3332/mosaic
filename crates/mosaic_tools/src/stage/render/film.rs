@@ -88,13 +88,8 @@ impl Film {
         self.frames.len()
     }
 
-    /// What a picture is of.
-    pub fn label(&self, frame: usize) -> &str {
-        &self.frames[frame].label
-    }
-
     /// One of the pictures, with the whole window.
-    pub fn single(&self, frame: usize) -> Picture {
+    pub(in crate::stage) fn single(&self, frame: usize) -> Picture {
         let pixels = self.frames[frame].pixels.clone();
         Picture {
             scale: self.scale,
