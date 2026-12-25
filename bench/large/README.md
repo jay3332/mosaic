@@ -9,7 +9,7 @@ node measure.mjs /tmp/large build release --rounds 3       # builds take much lo
 node measure.mjs /tmp/large preview --only mosaic,slint --rounds 1 --pictures /tmp --out preview.json
 ```
 
-**There are no numbers here yet.** Somebody checks first whether the comparison is fair. Beside a table there have to be the processor and how many of its threads could be used, the date, the versions and the command.
+**There are no numbers here yet.** Somebody checks first whether the comparison is fair. What has to be beside a table is printed with it: the processor and how many of its threads could be used, the versions, the date and the command.
 
 `measure.mjs` changes files in the folder and puts them back, also when it is stopped. So only one of it can work there at a time.
 

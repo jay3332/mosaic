@@ -5,7 +5,9 @@
 //
 // README.md says what is measured, and which programs this needs.
 
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { availableParallelism, cpus, getPriority } from 'node:os'
 import { join, resolve } from 'node:path'
 import { builds } from './lib/builds.mjs'
 import { change, take_all_back, take_back } from './lib/changes.mjs'
@@ -49,6 +51,11 @@ const servers = [
   { name: 'mosaic', title: 'Mosaic', at: 'mosaic', command: [programs.mosaic, 'lsp'] },
   { name: 'slint', title: 'Slint', at: 'slint', command: [programs.server] },
 ]
+
+/** What has to be said beside the numbers. Rounds can only be added to those that were taken with the same. */
+const version = (program) => /\S+ (version )?\d+(\.\d+)+/.exec(spawnSync(program, ['--version'], { encoding: 'utf8' }).stdout)?.[0]
+const versions = [programs.mosaic, programs.viewer, 'rustc', 'clang'].map(version).filter(Boolean)
+const taken_with = `${cpus()[0].model}, ${availableParallelism()} of ${cpus().length} threads${getPriority() > 0 ? ' at low priority' : ''}, ${versions.join(', ')}`
 
 /** What was measured, for each part: the rounds, the samples, and what went wrong. Other parts in the file stay there. */
 const before = out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : {}
@@ -180,7 +187,11 @@ function save(result) {
 
 /** Every tool once in each round, in another order each time. The first turn of each only fills the caches, and looks whether all is well. */
 async function turns(part, { tools, run }) {
-  const result = (adds && results.parts[part]) || { rounds: {}, samples: {} }
+  const result = (adds && results.parts[part]) || { taken_with, rounds: {}, samples: {} }
+  if (result.taken_with !== taken_with) {
+    console.error(`${part}: the rounds that are there were taken with ${result.taken_with}, but now it is ${taken_with}. Without --add it begins anew`)
+    process.exit(1)
+  }
   results.parts[part] = result
   result.failed = {}
   for (let round = 0; round <= rounds; round++) {
@@ -205,6 +216,7 @@ async function turns(part, { tools, run }) {
   }
   save(result)
   compare(part, result, tools)
+  console.log(`\n${result.taken_with}, ${result.date.slice(0, 10)}, \`node measure.mjs <folder> ${part}${rounds === 10 ? '' : ` --rounds ${rounds}`}\``)
 }
 
 const parts = {
@@ -214,7 +226,7 @@ const parts = {
 }
 // Then what this has changed and started is put in order, as at every end.
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1))
-console.log(`${plan.count} components, ${new Date().toISOString().slice(0, 10)}`)
+console.log(`${plan.count} components`)
 for (const [part, { tools, run }] of Object.entries(parts)) {
   if (!wanted.length || wanted.includes(part)) await turns(part, { tools: tools.filter(({ name }) => !only || only.includes(name)), run })
 }
