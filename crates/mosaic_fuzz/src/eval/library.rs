@@ -292,6 +292,9 @@ impl Eval<'_> {
             "clamp" => Value::Int(kind, number(0, "low").max(n.min(number(1, "high")))),
             "pow" => {
                 let (mut result, mut base, mut left) = (1i128, n, number(0, "exponent"));
+                if left < 0 {
+                    return stop("program.panic");
+                }
                 while left > 0 {
                     if left % 2 == 1 {
                         result = ops::int(kind, result * base)?.as_int();

@@ -313,15 +313,25 @@ func f(text: string) -> bool = Regex.of("(?i)[α-ω]+").matches(text)
 >> const.stops 5:32 `Regex.of("(?i)[α-ω")`: this call can't be computed, because it panics with "the pattern “(?i)[α-ω” is wrong at character 5: This “[” is never closed. For the character itself, write “\[”."
 >>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
 
-## numbers of the library that would stop
-func a() -> string = 255.text(base: 40)
-func b() -> int? = int.parse("ff", base: 1)
-func c() -> int = 10.pow(12)
-func d() -> string = 255.text(base: 16)
-func e(n: int) -> string = n.text(base: 40)
->> const.stops 1:22 `255.text(base: 40)`: this call can't be computed, because it panics with "a base has to be from 2 to 36"
->>   note: `int.text` is a `const` function, so it is called when the program is checked if all arguments are constant
->> const.stops 2:20 `int.parse("ff", base: 1)`: this call can't be computed, because it panics with "a base has to be from 2 to 36"
->>   note: `int.parse` is a `const` function, so it is called when the program is checked if all arguments are constant
->> const.stops 3:19 `10.pow(12)`: this call can't be computed, because a result doesn't fit in its type
->>   note: `int.pow` is a `const` function, so it is called when the program is checked if all arguments are constant
+## functions of the library that would stop
+func a() -> int = 10.pow(12)
+func b() -> int = 2.pow(-1)
+func c() -> string = 255.text(base: 16)
+const d = [1, 2].chunked(0)
+const e = [1, 2].chunked(-3).count
+const f: List<int> = []
+const g = f.index_of_min()
+const h = [3, 1, 2].index_of_min() + [1, 2, 3].chunked(2).count
+
+## the base of a number
+func a(n: int) -> string = n.text(base: 40)
+func b(text: string) -> int? = int.parse(text, base: 1)
+func c(n: int, base: int) -> string = n.text(base: base)
+func d(n: int, base: int) -> string = if base >= 2 && base <= 36 { n.text(base: base) } else { "" }
+func e(n: int, base: int) -> string? = NumberBase.from(base).map(base => n.text(base: base))
+func f(n: int, text: string) -> (string, int?) = (n.text(base: 36), int.parse(text, base: 2))
+func g(n: int) -> string {
+  var out = ""
+  for base in 2..36 { out += n.text(base: base) }
+  return out
+}

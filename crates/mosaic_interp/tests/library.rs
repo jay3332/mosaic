@@ -227,6 +227,60 @@ fn a_key_that_stops() {
     }
 }
 
+/// What the library doesn't take stops the program, with a sentence that names it.
+#[test]
+fn arguments_that_stop() {
+    const SOURCE: &str = "func pieces(all: List<int>, size: int) -> int = all.chunked(size).count
+func lowest(all: List<int>, _: int) -> int = all.index_of_min()
+func power(all: List<int>, exponent: int) -> int = all.count.pow(exponent)
+";
+    let project = Project::single("stops.mos", SOURCE);
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = compile(&project, &options);
+    let file = project.find("stops.mos").expect("it was added");
+    let needs_size = "chunked(size) needs a `size` of 1 or more, and it is";
+    let needs_exponent = "pow(exponent) of an `int` needs an `exponent` of 0 or more, and it is";
+    let cases = [
+        ("pieces", 3, 2, Ok(2)),
+        ("pieces", 0, 1, Ok(0)),
+        ("pieces", 3, 0, Err(format!("{needs_size} 0"))),
+        ("pieces", 3, -2, Err(format!("{needs_size} -2"))),
+        // It doesn't depend on whether there is anything to take apart.
+        ("pieces", 0, 0, Err(format!("{needs_size} 0"))),
+        ("lowest", 3, 0, Ok(0)),
+        (
+            "lowest",
+            0,
+            0,
+            Err("index_of_min() of an empty list".into()),
+        ),
+        ("power", 3, 2, Ok(9)),
+        ("power", 3, 0, Ok(1)),
+        ("power", 3, -1, Err(format!("{needs_exponent} -1"))),
+        ("power", 0, -1, Err(format!("{needs_exponent} -1"))),
+    ];
+    for (level, mut runtime) in runtimes(&program) {
+        for (name, count, number, wanted) in &cases {
+            let func = find(&program, file, name);
+            let items = Value::list((0..*count).map(Value::Int).collect());
+            let found = runtime.call(func, &mut [items, Value::Int(*number)]);
+            let found = found.map(|value| value.as_int());
+            let shown = format!("{level:?}: {name} of {count} with {number}");
+            match (found, wanted) {
+                (Ok(found), Ok(wanted)) => assert_eq!(found, *wanted, "{shown}"),
+                (Err(trap), Err(wanted)) => {
+                    let text = show(&project, &trap);
+                    assert!(text.contains(wanted.as_str()), "{shown}: {text}");
+                }
+                (found, _) => panic!("{shown}: {found:?}"),
+            }
+        }
+    }
+}
+
 #[test]
 fn editing() {
     check_functions("editing.mos", include_str!("library/editing.mos"), "");

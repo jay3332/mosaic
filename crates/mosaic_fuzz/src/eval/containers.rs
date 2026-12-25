@@ -218,12 +218,12 @@ impl Eval<'_> {
             }
             "chunked" => {
                 let size = first(args).as_int();
+                if size < 1 {
+                    return stop("program.panic");
+                }
                 let mut out = Vec::new();
                 let mut i = 0i128;
                 while i < count as i128 {
-                    if size <= 0 {
-                        return Err(Exit::Fuel);
-                    }
                     let end = (i + size).min(count as i128);
                     if i + size > i128::from(i32::MAX) {
                         return stop("int.overflow");

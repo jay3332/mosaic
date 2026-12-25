@@ -47,10 +47,16 @@ func moved(a: List<Point>, from: int, to: int) -> List<Point> {
   return list
 }
 func grouped(a: List<int>, by: int) -> Map<int, List<int>> = a.grouped(x => x.modulo(by))
-func chunks(a: List<string>, size: int) -> int {
-  if size <= 0 { return -1 }
-  return a.chunked(size).count
+func chunks(a: List<string>, size: int) -> int = a.chunked(size).count
+func no_chunks(a: List<string>) -> int = a.chunked(0).count
+func lowest(a: List<float>) -> int = a.index_of_min()
+func lowest_of_none() -> int {
+  let none_there: List<int> = []
+  return none_there.index_of_min()
 }
+func powers(a: int, n: int) -> int = (a % 5).pow(n % 14)
+func less_than_no_power(a: int) -> int = a.pow(-1)
+func in_base(a: int, base: NumberBase) -> (string, int?) = (a.text(base: base), int.parse(a.text(base: base), base: base))
 func joined(a: List<string>, by: string) -> string = a.join(by)
 func set_at(a: List<List<int>>, i: int, k: int, value: int) -> List<List<int>> {
   var list = a
