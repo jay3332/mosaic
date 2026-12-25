@@ -29,17 +29,16 @@ that is copied in a loop. Right is what only moves single items, structs or rows
 - **`mosaic_gpu` and `mosaic_compute` put `#define mo_more 1` before the text if `GL_VERSION` names Mesa 23.1.0 to 26.1.4.** Then each copy of a list gets something else in the one
   item more, which nothing reads. So no compiler can take the copy for the list, and a loop that copies items never reaches the last one.
 - The texts for WGSL, Metal, HLSL and CUDA are the same as before.
-- Native programs only. A browser hides the version of its driver, so a page can't know it. WebGPU doesn't come through this pass with OpenGL. Whether it is worth it to always define
-  `mo_more` in pages on Linux is a question for `mosaic_js`: not measured.
+- Native programs only. A browser hides the version of its driver, so a page can't know it. Whether pages on Linux should always define `mo_more` is a question for `mosaic_js`.
 
 ## Ways that were tried
 [`nvidia-lists/copies.py`](nvidia-lists/copies.py): 39 patterns, 256 pairs each. With the three wrong versions, the numbers of patterns that are wrong are the same.
 
 | Way to copy | Wrong patterns with Mesa 23.2.1, 24.0.5, 25.2.8 |
 | --- | --- |
-| `t = x` | 21 |
-| The same once more in a branch, or a known item once more | as many |
-| One item more in each list | 18 |
+| `t = x` | 22 |
+| The same once more in a branch, or a known item once more | 10 of the first 25, as many as with `t = x` |
+| One item more in each list | 19 |
 | `t = (odd ? x : x)`, by something that no compiler can know | 5: a copy that goes through one more variable becomes a plain copy again |
 | **One item more, with something else in each copy** | **0** |
 
