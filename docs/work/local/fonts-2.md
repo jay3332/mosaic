@@ -1,12 +1,12 @@
 # `fonts-2`: what is left of the fonts of a package
 
 Status: handed over
-Updated: 2026-12-25 18:42 UTC
+Updated: 2026-12-25 18:43 UTC
 Paths: as in [`fonts.md`](fonts.md)
 
 ## Native programs
 
-This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with tests. **Only `mosaic_rt` was compiled**: `cargo test -p mosaic_rt --no-default-features --lib notices` passes, 4 of 4. `mosaic_font` with `rights.rs` and `mosaic_tools`, where nearly all of it is, were never compiled, so none of their tests ran.
+This was part **c** of [`fonts.md`](fonts.md). The code for it is written, with tests. Two small crates of it compile and pass their tests: `cargo test -p mosaic_rt --no-default-features --lib notices` 4 of 4, `cargo test -p mosaic_font --lib` 15 of 15 (its tests in `tests/` didn't run again). **`mosaic_tools`, where most of it is, was never compiled**, so none of the tests there ran, and clippy ran nowhere.
 
 **What is there**
 - `mosaic_tools/src/build/native_fonts.rs` is new: `native_files` has moved there from `build/fonts.rs`, which is only for pages now. It takes `How { in_terminal, develop, letters }` and gives `Files { all, families, notes, notices }`.
