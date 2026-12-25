@@ -60,16 +60,16 @@ impl Watcher {
     }
 
     /// For everything that a program is made of: its sources, and what `asset` names. [`Self::follow`] keeps it right.
-    pub fn for_workspace(workspace: &Workspace) -> Self {
+    pub fn for_program(workspace: &Workspace, seen: &[Seen]) -> Self {
         let mut watcher = Self::for_sources(Vec::new());
-        watcher.follow(workspace);
+        watcher.follow(workspace, seen);
         watcher
     }
 
-    /// Looks at what the program is made of now. This checks it, if nobody has yet.
-    pub fn follow(&mut self, workspace: &Workspace) {
-        let seen = workspace.seen().iter().cloned();
-        let (listed, files): (Vec<_>, Vec<_>) = seen.partition(Seen::is_folder);
+    /// Looks at what the program is made of now. `seen` is what the last check has looked at besides the modules, as in
+    /// [`Workspace::seen`].
+    pub fn follow(&mut self, workspace: &Workspace, seen: &[Seen]) {
+        let (listed, files): (Vec<_>, Vec<_>) = seen.iter().cloned().partition(Seen::is_folder);
         let files = files.iter().map(|seen| seen.place().to_owned());
         self.look_at(
             workspace.watched().into_iter().chain(files).collect(),

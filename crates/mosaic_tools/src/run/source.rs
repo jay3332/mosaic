@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Diagnostic, SourceMap, Span, obj};
+use mosaic_check::Seen;
 use mosaic_interp::Trap;
 use mosaic_ir::Program;
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -33,6 +34,8 @@ pub struct Made {
     pub program: Result<Program, Vec<Trouble>>,
     /// Where its pictures are, by their names in the program.
     pub assets: HashMap<String, PathBuf>,
+    /// The files and folders besides the modules that it depends on.
+    pub seen: Vec<Seen>,
     /// The files, for saying where something is.
     pub sources: SourceMap,
 }
@@ -160,6 +163,7 @@ pub fn make(workspace: &Workspace) -> Made {
         Some((asset.name.clone(), place))
     });
     let assets = assets.collect();
+    let seen = std::mem::take(&mut checked.seen);
     let of_package = workspace.loaded().diagnostics.iter();
     let errors = of_package
         .chain(&checked.diagnostics)
@@ -177,6 +181,7 @@ pub fn make(workspace: &Workspace) -> Made {
     Made {
         program,
         assets,
+        seen,
         sources: workspace.sources().clone(),
     }
 }
@@ -197,28 +202,22 @@ impl Changes {
     ) -> std::io::Result<Self> {
         let is_over = Arc::new(AtomicBool::new(false));
         let over = is_over.clone();
-        let mut assets: Vec<PathBuf> = first.assets.values().cloned().collect();
-        let places = |workspace: &Workspace, assets: &[PathBuf]| {
-            let mut places = workspace.watched();
-            places.extend_from_slice(assets);
-            places
-        };
-        let mut watcher = Watcher::for_sources(places(&workspace, &assets));
+        let mut seen = first.seen.clone();
+        let mut watcher = Watcher::for_program(&workspace, &seen);
         let work = move || {
             while !over.load(Ordering::Relaxed) {
                 let goes_on = || !over.load(Ordering::Relaxed);
-                let changed = watcher.wait(Some(PATIENCE), &goes_on);
-                if changed.is_empty() {
+                if watcher.wait(Some(PATIENCE), &goes_on).is_empty() {
                     continue;
                 }
                 // The package can be gone for a moment, as when somebody goes to another commit.
                 let has_changed = workspace.refresh().unwrap_or(false);
-                if !has_changed && !changed.iter().any(|place| assets.contains(place)) {
+                if !has_changed && !seen.iter().any(Seen::has_changed) {
                     continue;
                 }
                 let made = make(&workspace);
-                assets = made.assets.values().cloned().collect();
-                watcher.set_places(places(&workspace, &assets));
+                seen = made.seen.clone();
+                watcher.follow(&workspace, &seen);
                 if to.send(made).is_err() {
                     return;
                 }
