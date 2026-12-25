@@ -269,7 +269,7 @@ Names are looked up among built-in types, locals, token groups, members, the mod
 - A TOML file is a table, so it can't be read as a list, which is `asset.type`: write `[[dishes]]` before each item, and read a struct with `dishes: List<Dish>`. A date or time without quotes is the same as with them, for `Date`, `Time`, `Instant` and `string`.
 - Where `T` has an `image`, the file has a text. An address that has `://` in it, or begins with `data:` or with `/`, is the picture at this address, as `image.url` gives it. Every other text is the path of a picture of the package, seen from this file, so that `"photo": "mug.jpg"` in `menu/dishes.json` is `asset("menu/mug.jpg")`. It is checked like that one, and comes with the program. While the program runs, JSON has no pictures: `json.decode` and `json.encode` don't take a type with an `image` in it.
 
-**Folders of texts.** `markdown.files<T>("posts", at: name => "/blog/$name")` reads all files that end with `.md` in a folder and in those below it, and gives a `List<markdown.File<T>>` in the order of `asset.names`. The folder is a path like that of `asset.names`, and `T` is known like that of `asset.value`. A folder without such a file is an empty list and a warning, `asset.missing`. `File<T>` has:
+**Folders of texts.** `markdown.files<T>("posts", at: name => "/blog/$name")` reads all files that end with `.md` or `.MD` in a folder and in those below it, and gives a `List<markdown.File<T>>` in the order of `asset.names`. The folder is a path like that of `asset.names`, and `T` is known like that of `asset.value`. A folder without such a file is an empty list and a warning, `asset.missing`. `File<T>` has:
 
 | Field | What it is |
 |---|---|

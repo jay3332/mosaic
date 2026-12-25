@@ -386,8 +386,9 @@ pub(crate) fn parts(text: &str, has_pictures: bool) -> Vec<&str> {
         let mut others = ["https://", "http://", "#"].iter();
         let is_other = others.any(|start| rest.starts_with(start));
         let line = rest.split('\n').next().unwrap_or(rest);
+        let is_text = |ending: &[u8]| ending.eq_ignore_ascii_case(b".md");
         // Nobody goes through a long line for each of its signs.
-        !is_other && (has_pictures || line.len() > 1000 || line.contains(".md"))
+        !is_other && (has_pictures || line.len() > 1000 || line.as_bytes().windows(3).any(is_text))
     };
     let has_address = |part: &str| {
         let mut places = part.match_indices("](").chain(part.match_indices("]:"));
@@ -605,7 +606,9 @@ mod tests {
             ]
         );
         assert_eq!(parts(text, true)[1..].concat(), text[3..]);
-        assert_eq!(parts("[a](b.md)", false), ["", "[a](b.md)"]);
+        for text in ["[a](b.md)", "[a](B.MD#c)"] {
+            assert_eq!(parts(text, false), ["", text]);
+        }
         for text in [
             "",
             "a.md\n\nb",
