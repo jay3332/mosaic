@@ -97,6 +97,8 @@ struct Ctx {
     key: bool,
     /// In the pattern of `s.reaches(.failed(_))`, which is read like the arguments of any other call.
     pattern: bool,
+    /// On the line of the `:` that opens a block in Python, where `else` ends it.
+    colon: bool,
 }
 
 impl Ctx {
@@ -106,6 +108,7 @@ impl Ctx {
         guard: false,
         key: false,
         pattern: false,
+        colon: false,
     };
     const PAREN: Self = Self {
         free: true,

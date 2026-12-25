@@ -24,6 +24,8 @@ pub struct Native {
     cache: PathBuf,
     library: Option<PathBuf>,
     test_library: Option<PathBuf>,
+    /// One with the feature `gpu`.
+    gpu_library: Option<PathBuf>,
 }
 
 /// What is built.
@@ -31,6 +33,8 @@ pub struct Native {
 pub enum Kind {
     /// A program that is being written.
     Develop,
+    /// The same, painted with the graphics processor.
+    Gpu,
     /// A finished one.
     Release,
     /// The same, which looks after its memory.
@@ -44,6 +48,7 @@ pub enum Kind {
 /// A program that was built.
 pub struct Made {
     folder: PathBuf,
+    kind: Kind,
 }
 
 impl Native {
@@ -57,7 +62,13 @@ impl Native {
             folder: folder.join(test),
             library: std::env::var_os("MOSAIC_LIBRARY").map(PathBuf::from),
             test_library: std::env::var_os("MOSAIC_TEST_LIBRARY").map(PathBuf::from),
+            gpu_library: std::env::var_os("MOSAIC_GPU_LIBRARY").map(PathBuf::from),
         }
+    }
+
+    /// Whether [`Kind::Gpu`] is possible.
+    pub fn has_gpu(&self) -> bool {
+        self.gpu_library.is_some()
     }
 
     /// Builds a program that looks after its memory.
@@ -83,7 +94,7 @@ impl Native {
             check_core: is_checked,
             tests,
             ..match kind {
-                Kind::Develop => Options::develop(Target::host()),
+                Kind::Develop | Kind::Gpu => Options::develop(Target::host()),
                 _ => Options::release(Target::host(), mosaic_ir::Optimize::Balanced),
             }
         };
@@ -95,26 +106,33 @@ impl Native {
         for file in &output.files {
             std::fs::write(folder.join(&file.name), &file.text).map_err(|e| e.to_string())?;
         }
+        // Without windows nobody else asks for these.
+        let mut link = Vec::new();
+        if kind == Kind::Gpu && cfg!(target_os = "macos") {
+            link = ["AppKit", "IOSurface", "Metal", "QuartzCore"]
+                .map(|name| format!("-Wl,-framework,{name}"))
+                .into();
+        }
         let whole = Whole {
             options: &options,
             component: None,
             fronts: &[Front::Hidden],
-            library: match if tests {
-                &self.test_library
-            } else {
-                &self.library
+            library: match match kind {
+                _ if tests => &self.test_library,
+                Kind::Gpu => &self.gpu_library,
+                _ => &self.library,
             } {
                 Some(file) => Library::File(file),
                 None => Library::Source(&self.root),
             },
             extra: &[],
-            link: &[],
+            link: &link,
             links: &source.links,
             cache: &self.cache,
             program: &folder.join("app"),
         };
         mosaic_c::whole::link(&output, &whole).map_err(|error| error.to_string())?;
-        Ok(Made { folder })
+        Ok(Made { folder, kind })
     }
 }
 
@@ -156,6 +174,9 @@ impl Made {
             )
             .env_remove("NO_PROXY")
             .env_remove("no_proxy");
+        if self.kind == Kind::Gpu {
+            command.env("MOSAIC_RENDERER", "gpu");
+        }
         command
     }
 

@@ -396,6 +396,7 @@ fn cond(of: &Cond, out: &mut Vec<String>) {
         )),
         Cond::Dark => out.push("{MOS_WHEN_DARK, 0, 0, 0}".into()),
         Cond::ReducedMotion => out.push("{MOS_WHEN_REDUCED_MOTION, 0, 0, 0}".into()),
+        Cond::CanHover => out.push("{MOS_WHEN_CAN_HOVER, 0, 0, 0}".into()),
         Cond::SelfWidth(w) => out.push(format!("{{MOS_WHEN_SELF_WIDTH, 0, {}}}", widths(w))),
         Cond::WindowWidth(w) => out.push(format!("{{MOS_WHEN_WINDOW_WIDTH, 0, {}}}", widths(w))),
         Cond::Slot(slot) => out.push(format!("{{MOS_WHEN_SLOT, {slot}, 0, 0}}")),

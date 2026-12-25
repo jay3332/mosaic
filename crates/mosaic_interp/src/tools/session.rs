@@ -54,11 +54,7 @@ impl Default for Setup {
             samples: true,
             size: Size::new(1280.0, 800.0),
             scale: 1.0,
-            look: Look {
-                dark: false,
-                reduced_motion: false,
-                rtl: None,
-            },
+            look: Look::default(),
             theme: None,
             tokens: Vec::new(),
             services: Vec::new(),

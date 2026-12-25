@@ -2,13 +2,13 @@
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span};
+use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 
 use super::constants::{LARGEST, global_order, globals_of};
 use super::eval::{Eval, Stop};
 use super::value::{Value, to_expr};
 use crate::{
-    CellKind, Code, CompId, Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, TokenId,
+    CellKind, Code, CompId, Const, Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, TokenId,
     visit::each_expr,
 };
 
@@ -276,6 +276,19 @@ impl TokenValues {
             Some(Value::Color(color)) => Some(color),
             _ => None,
         }
+    }
+
+    /// The value of a token, if a literal says it.
+    pub fn constant(&self, id: TokenId) -> Option<Const> {
+        Some(match self.0.get(id)?.1.as_ref()? {
+            Value::Bool(is) => Const::Bool(*is),
+            Value::Int(number) => Const::Int(*number),
+            Value::Float(number) => Const::Float(*number),
+            Value::Char(letter) => Const::Char(*letter),
+            Value::Str(text) => Const::Str(Symbol::new(text)),
+            Value::Color(color) => Const::Color(*color),
+            _ => return None,
+        })
     }
 
     /// The value of a token that is a `bool`.

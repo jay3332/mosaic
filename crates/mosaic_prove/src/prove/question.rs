@@ -8,9 +8,8 @@ use super::example::leaves_in;
 use super::search::ROUNDS_OF_AN_EXAMPLE;
 use super::{MOST_REASONS, Prover, reason_of, stats};
 use crate::answer::{Fact, Input, Part, Reason, Refutation, Verdict, Why};
-use crate::boxes::Geometry;
 use crate::exec::{Frame, Issue, IssueKind, Leaves, Limits, Machine, Origin};
-use crate::math::{Cx, is_true};
+use crate::math::is_true;
 use crate::replay::Example;
 use crate::value::Value;
 
@@ -204,7 +203,7 @@ impl<'p> Prover<'p> {
     }
 
     fn machine_within(&self, limits: Limits) -> Machine<'p> {
-        let mut m = Machine::new(self.program, Geometry::new(Cx::new()));
+        let mut m = self.machine();
         m.spoken = self.languages.clone();
         m.limits = limits;
         m.limit_solver(self.options.steps);
@@ -252,7 +251,7 @@ impl<'p> Prover<'p> {
         leaves: Leaves,
         ask: &impl Fn(&mut Machine<'p>) -> Parts,
     ) -> Option<Refutation> {
-        let mut m = Machine::new(self.program, Geometry::new(Cx::new()));
+        let mut m = self.machine();
         m.origin = Origin::Example(leaves.clone().into());
         let parts = ask(&mut m);
         let is_wrong = matches!(parts.holds, Formula::Const(false))
