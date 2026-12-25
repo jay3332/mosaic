@@ -1,0 +1,16 @@
+//! What a program remembers, and what follows from it.
+
+const pages = 387
+
+export component App {
+  state page = 1
+  computed left = pages - page
+
+  Column(pad: space.xl, gap: space.lg, align: .start) {
+    Text(if left == 0 { "Finished!" } else { "$left pages to go" }, font: font.heading)
+    Row(gap: space.sm) {
+      Button(disabled: page == 1, on click => page = 1) { "Start again" }
+      Button(use Primary, disabled: left == 0, on click => page = min(page + 10, pages)) { "Read ten pages" }
+    }
+  }
+}

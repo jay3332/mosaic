@@ -1,0 +1,24 @@
+//! Shapes of your own, on a canvas.
+
+draw Clock(hours: float, tint: Color, line: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let radius = size.shortest / 2 - 4px
+    canvas.stroke_circle(size.center, radius, Stroke(4px, line))
+    canvas.arc(
+      size.center,
+      radius,
+      start: -90deg,
+      sweep: 360deg * (hours / 12.0),
+      stroke: Stroke(8px, tint, cap: .round),
+    )
+  }
+}
+
+export component App {
+  state hours = 4.0
+
+  Column(pad: space.xl, gap: space.lg, align: .center) {
+    Clock(hours: hours, tint: color.accent, line: color.line, size: 180px)
+    Slider(label: "Hours", value: bind hours, low: 0.0, high: 12.0)
+  }
+}
