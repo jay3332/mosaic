@@ -25,7 +25,6 @@ pub(crate) const SEES: Fx = Fx {
 
 /// Functions that give their result at once.
 const NOW: &[(&str, &str, Fx)] = &[
-    ("clipboard.write_text", "mos_clipboard_write_text", ACTS),
     ("clock.now", "mos_clock_now", SEES),
     ("clock.utc_offset", "mos_clock_utc_offset", SEES),
     ("focus.clear", "mos_focus_clear", ACTS),
@@ -43,6 +42,7 @@ const NOW: &[(&str, &str, Fx)] = &[
 /// Functions that give it later, to a `mos_op`, with the type that the library gives.
 const LATER: &[(&str, &str, &str)] = &[
     ("clipboard.read_text", "mos_clipboard_read_text", "mos_str"),
+    ("clipboard.write_text", "mos_clipboard_write_text", "bool"),
     ("clock.frame", "mos_clock_frame", "double"),
     ("files.choose", "mos_files_choose", "mos_drop_items"),
     ("files.list", "mos_files_list", "mos_file_names"),
@@ -57,6 +57,7 @@ const LATER: &[(&str, &str, &str)] = &[
         "mos_file_done",
     ),
     ("http.send", "mos_http_send", "mos_http_result"),
+    ("notifications.ask", "mos_notifications_ask", "bool"),
     ("notifications.show", "mos_notifications_show", "bool"),
     ("share.send", "mos_share_send", "bool"),
 ];

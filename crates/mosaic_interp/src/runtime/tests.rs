@@ -157,7 +157,7 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.go_on_with_known() || {
+            let answered = self.notice_storage() || self.go_on_with_known() || {
                 let finished = self.platform.finished();
                 finished.is_some_and(|(id, answer)| {
                     self.finished(id, answer);

@@ -1,16 +1,20 @@
 //! Services that need no instance: the platform's, such as `http` and `clock`. Their functions are functions of the runtime library or plain
 //! functions around those. They become calls like any other, unless something in the program puts another implementation in their place.
+//! That is so for the platform's functions of a service with values too, as in `storage`.
 
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    CompId, CompKind, Component, Expr, ExprKind, Func, FuncId, Program, Provided, ServiceId,
+    CompId, CompKind, Component, Expr, ExprKind, Func, FuncBody, FuncId, Program, Provided,
+    ServiceId,
 };
 
 /// Which services are only functions. See the [module](self).
 pub struct Services {
     /// Components that keep nothing: all that an instance would be good for.
     plain: BitSet,
+    /// Components that a service has by itself.
+    defaults: BitSet,
     /// Components that the program makes services of.
     made: BitSet,
 }
@@ -26,16 +30,22 @@ impl Services {
             .filter(|(_, comp)| keeps_nothing(comp))
             .map(|(id, _)| id.index())
             .collect();
+        let defaults = (program.services.iter())
+            .filter_map(|service| Some(service.default?.index()))
+            .collect();
         Self {
             plain,
+            defaults,
             made: found.0,
         }
     }
 
     /// Whether a function gets the instance that it belongs to.
     pub fn has_instance(&self, func: &Func) -> bool {
-        func.owner
-            .is_some_and(|(comp, _)| !self.plain.contains(comp.index()))
+        let is_ours = matches!(func.body, FuncBody::Intrinsic(_));
+        func.owner.is_some_and(|(comp, _)| {
+            !self.plain.contains(comp.index()) && !(is_ours && self.defaults.contains(comp.index()))
+        })
     }
 
     /// The function behind a function of a service, when it is always the same one and needs no instance.
@@ -51,10 +61,8 @@ impl Services {
             .made
             .iter()
             .any(|comp| comp != default.index() && of(CompId::new(comp)).is_some());
-        if is_replaced || !self.plain.contains(default.index()) {
-            return None;
-        }
-        of(default)?.methods.get(method as usize).copied()
+        let func = of(default)?.methods.get(method as usize).copied()?;
+        (!is_replaced && !self.has_instance(&program.funcs[func])).then_some(func)
     }
 }
 

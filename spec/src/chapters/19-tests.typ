@@ -38,11 +38,21 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`clock`], [`TestClock()`: stands still at `Instant(0.0)`, in UTC],
   [`random`], [`TestRandom()`],
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list and `save_as` gives `false`],
-  [`notifications`, `share`], [nothing happens, and the result is `false`],
+  [`notifications`, `share`], [nothing happens, and the result is `false`, also for `ask`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
   [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
+)
+
+Writing works there: `write_text` gives `true`, and `storage.problem` is `none`. For a program that has to cope with something else, a test can give one of these, which are written in Mosaic:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Service][What it is for],
+  [`TestStorage(fails: p)`], [A `storage` of its own. With a `fails` it can't keep anything, for this reason. `fail(p)` changes that, and `values` is what is stored],
+  [`TestClipboard(allowed: b)`], [A `clipboard` of its own, which refuses every text if `allowed` is `false`. `text` is what is on it],
+  [`TestNotifications(allowed: b)`], [`ask` and `show` give `allowed`. `shown` lists what was shown],
 )
 
 The body of a test can call functions with `needs`, without a declaration. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.

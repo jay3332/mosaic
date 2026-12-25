@@ -207,10 +207,7 @@ component PushPanel {
       IconButton(
         icon: .copy,
         label: texts.copy,
-        on click {
-          clipboard.write_text(address)
-          toasts.show(texts.copied)
-        },
+        on click => if await clipboard.write_text(address) { toasts.show(texts.copied) },
       )
     }
     Text(

@@ -70,6 +70,7 @@ pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appea
             right_to_left: appearance.right_to_left,
             theme: rt.theme_for(appearance.dark),
             fonts: 0,
+            storage_problem: rt.storage_problem as u8,
         };
         let root = scene.root();
         rt.windows.push(Window::new(scene, around));
@@ -157,6 +158,21 @@ fn notice_fonts(window: usize) {
     }
 }
 
+/// Tells the program whether values can be stored. Each window has a turn.
+fn storage_problem() {
+    for window in 0..with(|rt| rt.windows.len()) {
+        let changed = with(|rt| {
+            let now = rt.storage_problem as u8;
+            let this = &mut rt.windows[window];
+            let before = std::mem::replace(&mut this.around.storage_problem, now);
+            (this.is_open() && before != now).then_some((this.frame, this.around))
+        });
+        if let Some((frame, around)) = changed {
+            tell_around(frame, &around);
+        }
+    }
+}
+
 /// Something happened to a window. False if nothing in it had a use for it.
 pub(crate) fn input(window: usize, input: Input) -> bool {
     if !is_open(window) {
@@ -233,6 +249,7 @@ pub(crate) fn arrivals() {
             Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
             Arrival::Called(ticket, block) => crate::foreign::finish(ticket, block),
             Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
+            Arrival::StorageProblem => storage_problem(),
             #[cfg(any(feature = "desktop", target_family = "wasm"))]
             Arrival::Drop(position, files, text) => {
                 let mut items: Vec<_> = files.iter().map(ops::dropped_file).collect();

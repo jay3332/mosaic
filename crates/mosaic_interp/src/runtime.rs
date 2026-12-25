@@ -109,6 +109,7 @@ pub struct Runtime {
     root: Rc<Level>,
     /// Facts for services without any window.
     nowhere: Around,
+    storage: windows::Storage,
     look: Look,
     /// Instances that are gone, but that something may still hold on to.
     removed: Vec<Weak<Scope>>,
@@ -303,6 +304,7 @@ impl Runtime {
             windows: Vec::new(),
             ruler: None,
             root: Level::outermost(None, Vec::new()),
+            storage: windows::Storage::default(),
             nowhere: Around {
                 width: 0.0,
                 height: 0.0,

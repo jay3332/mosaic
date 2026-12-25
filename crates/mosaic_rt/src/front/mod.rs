@@ -141,6 +141,15 @@ fn bundled_fonts() -> mosaic_text::FontDb {
     }
 }
 
+/// Asks on another thread whether messages of the system may be shown.
+#[cfg(any(feature = "desktop", feature = "terminal"))]
+fn ask_to_notify(ticket: crate::ops::Ticket) {
+    crate::ops::work("notifications", move || {
+        let answer = crate::ops::Answer::Done(crate::services::tell::ask());
+        crate::ops::arrive(crate::ops::Arrival::Answer(ticket, answer));
+    });
+}
+
 /// Shows a message of the system on another thread.
 #[cfg(any(feature = "desktop", feature = "terminal"))]
 fn notify(ticket: crate::ops::Ticket, title: String, text: String) {

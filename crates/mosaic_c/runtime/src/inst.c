@@ -439,6 +439,7 @@ void mos_surroundings_set(mos_frame *main, const mos_surroundings *around) {
   if (old.right_to_left != around->right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
   if (old.theme != around->theme) cells |= 1 << MOS_AROUND_THEME;
   if (old.fonts != around->fonts) cells |= 1 << MOS_AROUND_FONTS;
+  if (old.storage_problem != around->storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
 }
