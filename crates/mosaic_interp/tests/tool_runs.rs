@@ -441,7 +441,7 @@ fn the_end_of_a_test_can_be_seen() {
     );
     // Only what runs when it goes away divides by zero, so it is still to be seen.
     let mut late = after("fails when it goes");
-    assert_eq!(late.stopped().unwrap().code(), Code::DivideByZero);
+    assert_eq!(late.stopped().unwrap().code(), Code::IntDivideByZero);
     assert!(
         late.tree().to_string().contains("Text \"3\""),
         "{}",
