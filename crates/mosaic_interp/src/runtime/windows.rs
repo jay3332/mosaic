@@ -6,6 +6,7 @@ use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
 use mosaic_scene::{Font, Host, Input, NodeId, Room, Ruler, Scene, Size, StyleId, TextSize};
 
+use super::page::Titled;
 use super::tests::Rendered;
 use super::{Props, Runtime};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
@@ -34,6 +35,8 @@ pub(super) struct Window {
     pub generation: u32,
     /// Which window of the app it is.
     pub of_app: Option<usize>,
+    /// The title that a component has given it, and which one and when that was.
+    pub title: Option<Titled>,
     /// The time that a `TestClock` has to come to for the next frame.
     pub next: Option<f64>,
     /// Something has happened since the last frame.
@@ -191,6 +194,7 @@ impl Runtime {
             text_style: None,
             around,
             of_app: None,
+            title: None,
             next: None,
             is_stale: true,
             is_moving: false,
@@ -469,8 +473,10 @@ impl Runtime {
 
     /// When something is due without anything happening: call [`frame`](Self::frame) or [`wake`](Self::wake) then.
     pub fn wake_at(&self) -> Option<f64> {
-        let waiting =
-            !self.frame_waiters.is_empty() || !self.known.is_empty() || !self.storage.is_known();
+        let waiting = !self.frame_waiters.is_empty()
+            || !self.known.is_empty()
+            || !self.storage.is_known()
+            || self.has_work();
         let timer = self.timers.first(None);
         if waiting {
             Some(timer.map_or(self.time, |timer| timer.min(self.time)))
@@ -485,6 +491,7 @@ impl Runtime {
         self.fire_timers(None);
         self.go_on_with_known();
         self.notice_storage();
+        self.slice_works();
     }
 
     /// What was known at once goes on now.

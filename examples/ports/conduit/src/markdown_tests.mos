@@ -26,7 +26,8 @@ func sketch_block(block: Block) -> string = match block {
     let shown = items.map(i => i.map(sketch_block).join("; ")).join(", ")
     "${if let n = start { "list $n" } else { "list" }}($shown)"
   }
-  case code(text) => "code(${text.replace("\n", with: "|")})"
+  case code(text, language) =>
+    "code${if language == "" { "" } else { " $language" }}(${text.replace("\n", with: "|")})"
   case rule => "rule"
 }
 
@@ -126,7 +127,7 @@ test "quotes" {
 }
 
 test "blocks of code" {
-  expect seen("```elm\nx = *1*\n\n  y\n```\nafter") == "code(x = *1*||  y); after"
+  expect seen("```elm\nx = *1*\n\n  y\n```\nafter") == "code elm(x = *1*||  y); after"
   expect seen("~~~\n```\n~~~") == "code(```)"
   expect seen("    a\n\n      b\n\nc") == "code(a||  b); c"
   expect seen("```\nnever closed") == "code(never closed)"

@@ -44,9 +44,11 @@
 | One number that matters | `Stat` | A chart |
 | Change over time, comparison, parts of a whole | `Chart`, `Sparkline`, `Donut` | `Donut` for more than 5 parts |
 | State of a thing | `Badge("Paid", tone: .success)`, `Dot` | Color alone |
+| A program, a command, a file | `Code(text, block: true, language: "sh")` with colors, `Code("ls")` between words | `font.code` and spans by hand |
 | A frame around related things | `Card` | Cards in cards |
 | Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `selectable: true` to go back | "Step 2 of 4" alone |
 | The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
+| Text with headings, lists and links in it: the answer in a chat, a note, a page of help | `Markdown(answer)` after `import markdown.{Markdown}`, see below | A parser by hand |
 | A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
 
 **Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone (`keep: .second` or `.share` when the first part should not be the one that keeps its size), `Tree` for folders.
@@ -71,6 +73,25 @@ RowGroup {
 A question without an answer yet is `state way: Way? = none` with `RadioGroup(label: "How do you arrive?", options: Way.cases, name: w => w.title, value: bind way)`. If `none` is itself one of the options, write the type: `RadioGroup<Light?>(…)`. Say a mistake after somebody has left the field, `on blur`, or on sending. Then `focus.to("email")` goes to the first one, by the `id` that you gave to the `TextField`.
 
 **Icons.** In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`. For a picker, `import std.icons.all.{icons}` is a `List<IconData>` of all of them, with `icon.name`.
+
+**Markdown.** `Markdown(text)` shows CommonMark with GitHub's tables, boxes and notes such as `> [!TIP]`, and takes text from strangers and text that is still arriving. In a bubble with a color it needs `color: color.on_accent`, in a wide window a `max_width` of about 680px. `link: to => …` says where links lead. For the text of a stranger, `pictures: .own` loads no picture from another place. `show:` puts components into the text: `::forecast{city="Lima"}` in a line of its own is a tag.
+
+```mosaic
+import markdown
+import markdown.{Block, Markdown}
+
+component Answer {
+  property text: string
+  Markdown(text, font: font.small, show: tags)
+}
+
+func tags(block: Block, usual: View) -> View = match block {
+  case tag("forecast", values, _) => Badge("Sunny in ${values["city"] ?? "town"}")
+  case _ => markdown.notes(block, usual)
+}
+```
+
+`markdown.parse`, `markdown.summary` and `markdown.parts` give the blocks, a short plain text, and the parts under each heading.
 
 **Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left, so no `Spacer()` stands beside it.
 

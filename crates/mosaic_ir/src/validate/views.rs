@@ -315,6 +315,12 @@ impl<'a> Validator<'a> {
             self.code(at, &watch.value, ty);
             started.push((watch.func, "watch"));
         }
+        for (index, (fact, code)) in c.page.iter().enumerate() {
+            self.code(at, code, code.expr.ty);
+            self.ensure(c.page[..index].iter().all(|(f, _)| f != fact), || {
+                format!("says `{}` of its page twice", fact.name())
+            });
+        }
         started.extend(c.mounts.iter().map(|m| (*m, "mount")));
         for (func, what) in started {
             let params = self.runs_in(func, id, what);

@@ -59,6 +59,22 @@ impl Runtime {
         }
     }
 
+    /// The value of a computed cell, if it is known without working it out.
+    pub(crate) fn known_cell(&self, scope: &Rc<Scope>, cell: CellId) -> Option<Value> {
+        let place = self.facts.places[scope.plan.comp][cell];
+        let home = scope.at_block(place.block.unwrap_or(BlockId(0)));
+        let slot = &home.cells[place.index as usize];
+        let ran = slot.seen.get();
+        let is_current = match &home.plan.lazy[cell] {
+            Some(lazy) if ran != GIVEN => {
+                let is_checked = slot.checked.get() == self.now.now();
+                ran != 0 && (is_checked || !self.any_since(home, &lazy.piece.deps, ran))
+            }
+            _ => true,
+        };
+        is_current.then(|| slot.value.borrow().clone())
+    }
+
     /// Brings a cell up to date if it is computed.
     pub(super) fn refresh(&mut self, scope: &Rc<Scope>, cell: CellId) -> Result<(), Trap> {
         let comp = scope.plan.comp;

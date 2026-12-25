@@ -142,7 +142,7 @@ fn steps(program: &Program, comp: &Component, cell: CellId) -> Vec<Step> {
             through: None,
             span: e.span,
         }),
-        ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => {
+        ExprKind::Call(func, ..) | ExprKind::Closure(func, _) | ExprKind::Background(func, _) => {
             let of = &program.funcs[*func];
             if of.owner.is_none() && of.captures == 0 {
                 return;

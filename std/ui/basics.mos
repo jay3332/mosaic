@@ -1,5 +1,7 @@
 //! Small building blocks: space, lines, text styles, marks and surfaces.
 
+import ui.code.{CodeKind, CodePart, language_name, parts}
+
 /// Takes up free space, pushing what follows to the end.
 export component Spacer {
   Box(fill: true, hidden: true)
@@ -91,25 +93,127 @@ export component Link {
 /// A piece of code next to words in a `Row` or a `Flow`, or a block of it. Inside of a `Text`, use a `Span` with `font: font.code`.
 export component Code {
   /// The piece of code.
-  property text: Words
+  property text: string
   /// Shows it on its own background and keeps its lines, scrolling sideways when they are long.
   property block: bool = false
+  /// Gives it colors: `mosaic`, `sh`, `toml`, `json`, `yaml`, `js`, `ts`, `swift`, `kotlin`, `c`, `rust`, `go`, `python`, `html`, `css`, `sql`
+  /// or `diff`, and with any other the text has no colors. Without a language, it has the color of the text around it.
+  property language: string = ""
+  /// Where a name leads, or `none`: `link: name => pages[name]`. It is asked for names and types, and only with a `language`.
+  property link: (string) -> string? = _ => none
+  // How wide the block is, and how wide the code in it.
+  state room = 0px
+  state length = 0px
   if block {
-    Scroll(axis: .horizontal, background: color.fill, radius: radius.md, pad: space.lg) {
-      Text(text, font: font.code, selectable: true, overflow: .clip, max_lines: 0)
+    // Programs are read from the left everywhere. Where a page runs from the right, the left is its end.
+    let is_turned = direction == .right_to_left
+    Scroll(
+      axis: .horizontal,
+      stick_to_end: is_turned,
+      background: color.fill,
+      radius: radius.md,
+      pad: space.lg,
+      role: .group,
+      label: if language == "" || language_name(language) == "" {
+        "Code"
+      } else {
+        "Code in ${language_name(language)}"
+      },
+      // With the focus, the arrow keys move it. Without anything to move, the focus would stop here for nothing.
+      focusable: length > room,
+      on resize(size) => room = size.width - 2 * space.lg,
+    ) {
+      CodeText(
+        text,
+        language: language,
+        link: link,
+        selectable: true,
+        overflow: .clip,
+        text_align: if is_turned { .end } else { .start },
+        min_width: if is_turned { room } else { 0px },
+        on resize(size) => length = size.width,
+      )
     }
   } else {
-    Text(
+    CodeText(
       text,
+      language: language,
+      link: link,
       width: .hug,
       height: .hug,
-      font: font.code,
       background: color.fill,
       radius: radius.xs,
       pad_x: raw 5px,
       pad_y: raw 1px,
     )
   }
+}
+
+/// Code with its colors, and nothing around it.
+component CodeText {
+  property text: string
+  property language: string
+  property link: (string) -> string? = _ => none
+  property selectable: bool = false
+  property overflow: Overflow = .wrap
+  if language == "" {
+    Text(
+      text,
+      font: font.code,
+      text_direction: .left_to_right,
+      selectable: selectable,
+      overflow: overflow,
+      max_lines: 0,
+    )
+  } else {
+    let is_change = language_name(language) == "Diff"
+    Text(
+      font: font.code,
+      color: code.plain,
+      text_direction: .left_to_right,
+      selectable: selectable,
+      overflow: overflow,
+      max_lines: 0,
+    ) {
+      for part in parts(text, language) {
+        if part.kind is .plain {
+          part.text
+        } else if let address = address_of(part, link) {
+          Span(
+            part.text,
+            color: shade(part.kind),
+            href: address,
+            when hovered || focus_visible { set underline = true },
+          )
+        } else {
+          Span(part.text, color: if is_change { shade_of_change(part.kind) } else { shade(part.kind) })
+        }
+      }
+    }
+  }
+}
+
+func address_of(part: CodePart, link: (string) -> string?) -> string? = match part.kind {
+  case name | type => link(part.text)
+  case _ => none
+}
+
+func shade(kind: CodeKind) -> Color = match kind {
+  case word => code.word
+  case name => code.name
+  case type => code.type
+  case text => code.text
+  case number => code.number
+  case comment => code.comment
+  case sign => code.sign
+  case plain => code.plain
+}
+
+/// What came is green and what went is red, whatever the accent is.
+func shade_of_change(kind: CodeKind) -> Color = match kind {
+  case text => color.text_success
+  case number => color.text_danger
+  case _ => shade(kind)
 }
 
 /// A key to press, or several: `Keys(shortcut: Shortcut("k"))` is ⌘K or Ctrl+K, as the system writes it, and `Keys("Esc")` what stands there.
@@ -596,4 +700,75 @@ export component Stat {
       Text(note, font: font.small.numeric, color: color.text_muted)
     }
   }
+}
+
+const program: string = "let total: Price = sum(items) // of everything that is in the cart"
+
+test "a block of code can have the focus only while it scrolls" {
+  let narrow = render Code(program, block: true, language: "swift") at (300px, 200px)
+  let block = narrow.find(.group, "Code in Swift")
+  let start = block.find(.text).bounds.x
+  narrow.press(.tab)
+  expect block.focused
+  narrow.press(.right)
+  expect block.find(.text).bounds.x < start
+  let wide = render Code(program, block: true, language: "swift") at (800px, 200px)
+  wide.press(.tab)
+  expect !wide.find(.group, "Code in Swift").focused
+}
+
+test "code begins on the left, also on a page that runs from the right" {
+  for language in ["", "swift"] {
+    let short = render Code("let a = 1", block: true, language: language) with {
+      direction: .right_to_left,
+    } at (400px, 200px)
+    expect short.find(.text).bounds.x == space.lg
+    expect short.find(.text).bounds.width == 400px - 2 * space.lg
+    let long = render Code(program, block: true, language: language) with {
+      direction: .right_to_left,
+    } at (200px, 200px)
+    // Its end is where the block ends, and its own width isn't a whole number.
+    expect (long.find(.text).bounds.x - space.lg).abs() < 1px
+    expect long.find(.text).bounds.width > 200px
+  }
+}
+
+test "names in code lead somewhere if there is an address" {
+  let addresses = ["Price": "/price", "total": "/total", "let": "/let"]
+  let view = render Code(program, language: "swift", link: name => addresses[name])
+  expect view.find_all(.link).map(l => l.label) == ["Price"]
+  expect view.text == program
+}
+
+test "code without a language is only a text" {
+  expect (render Code("a -- b")).spoken == ["a -- b"]
+  expect (render Code("a\nb", block: true)).spoken == ["Code", "a\nb"]
+  expect (render Code("a -- b", language: "unknown")).spoken == ["a -- b"]
+  expect (render Code("a\nb", block: true, language: "text")).spoken == ["Code", "a\nb"]
+}
+
+/// Says whether all colors of code have a contrast of 4.5 on `color.fill`, and otherwise which contrasts they have.
+component Readable {
+  computed colors = [
+    code.word,
+    code.name,
+    code.type,
+    code.text,
+    code.number,
+    code.comment,
+    code.sign,
+    code.plain,
+    color.text_success,
+    color.text_danger,
+  ]
+  computed grounds =
+    [color.surface, color.surface_raised, color.surface_sunken].map(s => s.covered(color.fill))
+  computed contrasts = grounds.flat_map(ground => colors.map(c => ground.covered(c).contrast(ground)))
+  Box(background: color.surface) {
+    Text(if contrasts.all(c => c >= 4.5) { "yes" } else { contrasts.map(c => "$c").join(" ") })
+  }
+}
+
+test "code can be read in the themes of the library" {
+  for theme in [Base, BaseDark, TerminalTheme] { expect (render Readable(theme: theme)).text == "yes" }
 }

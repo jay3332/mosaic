@@ -176,8 +176,10 @@ fn copy_named(program: &mut Program, funcs: &BitSet) -> bool {
     struct Move(HashMap<FuncId, FuncId>);
     impl VisitorMut for Move {
         fn expr(&mut self, e: &mut Expr) {
-            if let ExprKind::Call(id, ..) | ExprKind::CallMut(id, ..) | ExprKind::Closure(id, _) =
-                &mut e.kind
+            if let ExprKind::Call(id, ..)
+            | ExprKind::CallMut(id, ..)
+            | ExprKind::Closure(id, _)
+            | ExprKind::Background(id, _) = &mut e.kind
             {
                 *id = self.0.get(id).copied().unwrap_or(*id);
             }
@@ -236,7 +238,7 @@ fn mentions(program: &Program, current: &BitSet) -> Mentions {
                     self.called.insert(id.index());
                     self.found(id.index());
                 }
-                ExprKind::Closure(id, _) => {
+                ExprKind::Closure(id, _) | ExprKind::Background(id, _) => {
                     self.values.insert(id.index());
                     self.found(id.index());
                 }
@@ -743,7 +745,10 @@ impl Visitor for Find<'_> {
     fn expr(&mut self, e: &Expr) {
         let pass = self.pass;
         self.found |= match &e.kind {
-            ExprKind::Call(id, ..) | ExprKind::CallMut(id, ..) | ExprKind::Closure(id, _) => {
+            ExprKind::Call(id, ..)
+            | ExprKind::CallMut(id, ..)
+            | ExprKind::Closure(id, _)
+            | ExprKind::Background(id, _) => {
                 pass.current.contains(id.index()) || pass.mentions.funcs.contains(id.index())
             }
             ExprKind::Global(id) => pass.mentions.constants.contains(id.index()),
@@ -793,7 +798,7 @@ impl VisitorMut for Rewrite<'_> {
             {
                 values.push(locale());
             }
-            ExprKind::Closure(id, captures) => {
+            ExprKind::Closure(id, captures) | ExprKind::Background(id, captures) => {
                 if let Some(wrapper) = pass.wrappers.get(id) {
                     *id = *wrapper;
                     captures.push(locale());

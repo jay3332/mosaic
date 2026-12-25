@@ -54,6 +54,9 @@ impl<'a> Body<'_, 'a> {
             self.report(super::asset::not_written(wanted, span));
             return self.error(span);
         }
+        if self.c.lang.in_background == Some(func) {
+            return self.in_background_as_value(span);
+        }
         let sig = self.c.sig(func);
         self.mention(Mention::Func(func), span);
         known.resize(sig.generics.len(), None);

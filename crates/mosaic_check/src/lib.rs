@@ -5,6 +5,7 @@ mod again;
 mod ahead;
 mod apps;
 mod assets;
+mod background;
 mod body;
 mod bounds;
 mod checker;
@@ -30,6 +31,7 @@ mod kept;
 mod kernels;
 mod lang;
 mod language;
+mod library;
 mod look;
 mod lost;
 mod member_hints;
@@ -64,6 +66,7 @@ pub use apps::{Exports, exports, start};
 pub use assets::{Asset, Seen};
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
+pub use library::{Reach, reach};
 pub use look::{
     Called, Choice, ChoiceKind, Here, LOOK_STACK, Look, Looked, Origin, Parameter, look,
     look_on_this_thread,

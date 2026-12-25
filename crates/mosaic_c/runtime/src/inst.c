@@ -65,7 +65,8 @@ static bool removed(const mos_frame *f);
 typedef struct {
   mos_frame **items;
   uint32_t count, room;
-  bool mixed; // not in order
+  uint32_t done; // so many at the start had their turn in this pass, and may be gone
+  bool mixed;    // the others aren't in order
 } row;
 
 static void row_add(row *r, mos_frame *f) {
@@ -75,21 +76,21 @@ static void row_add(row *r, mos_frame *f) {
     r->items = r->items ? mos_realloc(r->items, r->room * sizeof *r->items, size) : mos_alloc(size);
     r->room = room;
   }
-  if (r->count && !r->mixed) r->mixed = removed(r->items[r->count - 1]) || order(r->items[r->count - 1], f) > 0;
+  if (r->count > r->done && !r->mixed) r->mixed = removed(r->items[r->count - 1]) || order(r->items[r->count - 1], f) > 0;
   mos_keep(f);
   r->items[r->count++] = f;
 }
 
 static void row_free(row *r) {
   if (r->items) mos_free(r->items, r->room * sizeof *r->items);
-  *r = (row){NULL, 0, 0, false};
+  *r = (row){NULL, 0, 0, 0, false};
 }
 
-static void row_sort(row *r, uint32_t from) {
+static void row_sort(row *r) {
   if (!r->mixed) return;
   r->mixed = false;
   // What was removed has no place any more: the frames around it may be gone.
-  uint32_t kept = from;
+  uint32_t kept = r->done, from = kept;
   for (uint32_t i = from; i < r->count; i++) {
     if (removed(r->items[i])) mos_frame_drop(r->items[i]);
     else r->items[kept++] = r->items[i];
@@ -117,7 +118,6 @@ static void row_sort(row *r, uint32_t from) {
 // Making and removing -------------------------------------------------------------------------------------------------
 
 static row queue, later, unseen; // to update in this pass and in the next, and frames that wait for their first layout
-static uint32_t queue_at;        // how many of `queue` this pass has updated
 static mos_frame place;          // not a frame, but where the pass is: at view `pos`, or item `index` of it, of the frame `up`. Null between passes
 static struct {
   mos_inst *inst;
@@ -283,7 +283,7 @@ static void spread(void) {
 
 static bool start(bool fetch) {
   bool started = false;
-  row_sort(&queue, 0);
+  row_sort(&queue);
   for (uint32_t i = 0; i < queue.count; i++) {
     mos_frame *f = queue.items[i];
     bool (*start_changed)(mos_inst *) = fetch ? f->kind->fetch : f->kind->watch;
@@ -292,7 +292,7 @@ static bool start(bool fetch) {
     // It may have changed more, which counts from here on.
     spread();
     if (!queue.mixed) continue;
-    row_sort(&queue, 0);
+    row_sort(&queue);
     for (i = 0; queue.items[i] != f;) i++;
   }
   return started;
@@ -338,11 +338,11 @@ static bool is_around_place(const mos_frame *f) {
 // Updates what is waiting, in the order of the tree, as far as the place where the pass is, or everything.
 static void walk(bool all) {
   for (;;) {
-    row_sort(&queue, queue_at);
-    if (queue_at == queue.count) return;
-    mos_frame *f = queue.items[queue_at];
+    row_sort(&queue);
+    if (queue.done == queue.count) return;
+    mos_frame *f = queue.items[queue.done];
     if (!removed(f) && !all && order(&place, f) < 0) return;
-    queue_at++;
+    queue.done++;
     if (!removed(f) && !all && is_around_place(f)) {
       // It has changed while it was made, and its views aren't all there yet.
       row_add(&later, f);
@@ -362,13 +362,13 @@ static void walk(bool all) {
 void mos_walk_item(mos_frame *f, uint32_t pos, uint32_t index) {
   if (!place.up) return;
   place.up = f, place.pos = (uint16_t)pos, place.index = index;
-  if (queue_at < queue.count) walk(false);
+  if (queue.done < queue.count) walk(false);
 }
 void mos_walk(mos_frame *f, uint32_t pos) { mos_walk_item(f, pos, 0); }
 
 static void update_views(void) {
   walk(true);
-  queue.count = 0, queue.mixed = false, queue_at = 0;
+  queue.count = queue.done = 0, queue.mixed = false;
   row all = queue;
   queue = later, later = all;
 }
@@ -433,10 +433,10 @@ bool mos_test_is_settled(void) { return !(mos_tasks_ready() || queue.count || la
 bool mos_mounted(void) {
   if (!unseen.count) return false;
   row now = unseen;
-  unseen = (row){NULL, 0, 0, false};
+  unseen = (row){NULL, 0, 0, 0, false};
   // Frames got their place in the tree after they were noted.
   now.mixed = true;
-  row_sort(&now, 0);
+  row_sort(&now);
   bool ran = false;
   for (uint32_t i = 0; i < now.count; i++) {
     mos_frame *f = now.items[i];
