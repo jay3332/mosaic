@@ -1,6 +1,6 @@
 # Chinese and Japanese punctuation
-Status: working
-Updated: 2026-12-25 00:14 UTC
+Status: ready
+Updated: 2026-12-25 00:17 UTC
 Paths: as on the board
 
 ## Done
