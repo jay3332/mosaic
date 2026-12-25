@@ -335,8 +335,8 @@ mod tests {
                     now += drawing;
                     clock.frame_drawn(now);
                 }
-                // As `wait` does it, in whole milliseconds.
-                now += (clock.deadline() - now).ceil().max(0.0);
+                // Nobody is woken exactly in time.
+                now = clock.deadline().max(now) + 0.3;
             }
             // The first frame comes at any time between two pictures.
             for pair in seen[1..].windows(2) {
