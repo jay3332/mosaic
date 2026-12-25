@@ -1,6 +1,6 @@
 # Against Slint, number by number
 Status: working
-Updated: 2026-12-25 09:05 UTC
+Updated: 2026-12-25 09:09 UTC
 Paths: `bench/large` (new), `bench/native`
 
 ## Done
@@ -12,10 +12,10 @@ Paths: `bench/large` (new), `bench/native`
 
 **Small programs**, `bench/native`:
 
-- The counter, the to-do list and the 10,000 rows are written in Mosaic, in `apps/mosaic`, and become native programs. There is no `mosaic build` yet, so `apps/mosaic/make` calls the functions that it will call: `mosaic_c::whole` with the library of `mosaic_rt`. `run.mjs` builds and measures them like every other toolkit, at the levels `balanced`, `speed` and `size`.
-- The to-do list needs a correction in `mosaic_c` that isn't on this branch: see *For others*, 1.
-- Slint 1.19.1, the newest version, in every way that its documentation offers: its default, each renderer alone, each style, X11 alone, and the two levels for size.
-- `run.mjs` takes single parts (`--only start,idle`) and adds rounds to those that are there (`--add`), so that a computer that others use is only kept quiet for a few minutes at a time.
+- The counter, the to-do list and the 10,000 rows are written in Mosaic, in `apps/mosaic`, and become native programs. There is no `mosaic build` yet, so `run.mjs` calls an example of `mosaic_c` that does the same (`crates/mosaic_c/examples/build.rs`). It builds and measures them like every other toolkit, at the levels `balanced`, `speed` and `size`.
+- Slint 1.19.1, the newest version, in every way that its documentation offers: its default, each renderer alone, each style, X11 alone, and the two levels for size. One more way leaves out support for screen readers, only to see how small it gets.
+- While a list scrolls, nobody can see from outside which turn of the wheel a picture belongs to. The number for it only said at which moment between two refreshes the wheel happened to turn: five runs of the same program gave from 2 to 16 ms. Now the wheel and the keys come at some moment of each refresh, the same ones for every toolkit, and the time to a picture is taken from single notches while nothing else moves.
+- `run.mjs` takes single parts (`--only start,idle`) and adds rounds to those that are there (`--add`), so that a computer that others use is only kept quiet for a few minutes at a time. The report names the command.
 - Programs on a virtual display can't reach the desktop of the computer any more: no Wayland, no message bus with services, Mesa instead of the driver of the card.
 
 There are numbers, but they aren't here: first somebody checks whether the comparison is fair.
@@ -29,8 +29,8 @@ Small programs: `node run.mjs --virtual --only check --toolkits mosaic,mosaic-sp
 None yet.
 
 ## For others
-1. `crates/mosaic_c/src/views/gesture.rs`, line 307: what `child.measure()` gives is written as `*(Size *)&t13`, and with a field behind it that becomes `(Size *)&t13->height`, which no C compiler takes. The library does this in `ListRow` and in other layouts, and `Checkbox`, `Switch` and `Disclosure` have a `ListRow` inside, so no program with one of them can be built. `*((Size *)&t13)` is right, that is `format!("*(({c_type} *)&{temp})")`. To see it: `cargo run --release --manifest-path bench/native/apps/mosaic/make/Cargo.toml -- bench/native/apps/mosaic/todo.mos todo cache`.
+1. **Text**, `crates/mosaic_text/src/font/system.rs`, `walk`: each start of a program goes through all folders with fonts, and `canonicalize` asks the system about every part of every path. On a usual Ubuntu with 73 such folders these are 401 of the 1,453 system calls until the first picture of the counter. The device and the number of a folder, from one `metadata`, say as well whether it was there before. To see it: `strace -f -c` with the counter.
 2. `crates/mosaic_tools/src/watch.rs`, line 127: the pause between two looks at the files is 50 times as long as a look. That is meant to save processor time, but with 1,000 files `mosaic run` begins up to half a second after a file was saved, and with 5,000 files 2 to 6 seconds after it. The new picture itself takes 0.3 and 1.7 seconds. `inotify` tells it at once on Linux, and other systems have something like it; looking again and again is still right for network disks. To see it: `node bench/large/measure.mjs <folder> preview --only mosaic --rounds 1` with 5,000 components.
 3. `crates/mosaic_lsp`: the problems of a document come with those of the whole package, which is checked from the beginning 25 ms after the last key. The larger the project, the longer it takes: about 0.1 s after a key with 100 components, 0.2 s with 1,000 and 1 s with 5,000. A check of the document alone, which answers requests (`Package::near` in `packages.rs`, line 144), takes 12 to 19 ms with 100 and with 1,000. If its problems were published first, those that somebody is typing at would be there after that time, whatever the size of the project.
-4. The same server needs about 67 MB before it knows anything of a project, which is probably the library. Nobody has looked at what it consists of.
+4. The memory of the same server: 44 MB with a project of 44 components, of which 33 are its own and not files. Nearly all of that must be the library, because 1,000 components take only 60 MB more. After a few changes it has 62 MB with 44 components, and 167 instead of 105 with 1,000: what the last check of the whole package has found stays until the next one is done, so there are two at a time.
 5. `crates/mosaic_lsp/src/rename.rs`, line 159: renaming checks all files that have the name twice, as they are and as they will be. What they are is known already when the whole package was checked, and both checks can run at the same time. It takes 0.2 s when 375 files change and 1.2 s when 1,861 do.
