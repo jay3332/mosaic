@@ -490,6 +490,26 @@ fn counterexamples_are_small() {
     assert!(solver.facts().is_empty());
 }
 
+/// The table has a cell for each pair of a number and a condition. This one would need 640 MB for each scope.
+#[test]
+fn a_problem_that_is_too_large_is_given_up() {
+    let mut solver = Solver::new();
+    solver.set_step_limit(u64::MAX);
+    let n = nonnegative(&mut solver, Sort::Real, 5000);
+    for two in n.windows(2) {
+        solver.assert((two[0] * 1 + two[1] * 1).ge(1));
+    }
+    let answer = solver.check();
+    assert!(matches!(answer, Outcome::Unknown(Reason::StepLimit)));
+    // One that is small enough has an answer.
+    let mut solver = Solver::new();
+    let n = nonnegative(&mut solver, Sort::Real, 500);
+    for two in n.windows(2) {
+        solver.assert((two[0] * 1 + two[1] * 1).ge(1));
+    }
+    assert!(solver.check().is_sat());
+}
+
 #[test]
 fn the_step_limit_is_respected() {
     let build = |limit: u64| {
