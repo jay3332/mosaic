@@ -95,9 +95,13 @@ impl<'a> Body<'_, 'a> {
                 ),
             );
             if let ("some" | "Some", Some([inner])) = (name.name.as_str(), args) {
-                diagnostic = diagnostic
-                    .note("a value that is there has no case of its own: `case x` takes it, and `case none` is for the other")
-                    .fix(FixStatus::Certain, "leave out the case", p.span, self.c.text(inner.span));
+                diagnostic = if names.can_fail {
+                    diagnostic
+                        .note("a value that is there has no case of its own: `case x` takes it, and `case none` is for the other")
+                        .fix(FixStatus::Certain, "leave out the case", p.span, self.c.text(inner.span))
+                } else {
+                    diagnostic.note("a value that is there has no case of its own: `if let x = …` and `let x = … else { … }` take it out")
+                };
             }
             self.report(diagnostic);
             self.bind_unknown(p, names);

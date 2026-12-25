@@ -62,9 +62,14 @@ void main() {
     if (has(RELIEF)) {
         relief = texture(t1, place_in(u[9], u[10]));
     }
-    vec3 across = dFdx(v_at);
-    vec3 down = dFdy(v_at);
-    vec3 smooth_normal = normalize(v_normal);
+    s_view = u[4].w != 0.0 ? normalize(-v_at) : -u[4].xyz;
+    // The surface itself, towards the viewer.
+    vec3 flat_normal = unit(cross(dFdx(v_at), dFdy(v_at)), s_view);
+    if (dot(flat_normal, s_view) < 0.0) {
+        flat_normal = -flat_normal;
+    }
+    float outward = !has(BOTH) || gl_FrontFacing != has(MIRRORED) ? 1.0 : -1.0;
+    vec3 smooth_normal = unit(v_normal, flat_normal * outward);
     vec3 change_x = dFdx(smooth_normal);
     vec3 change_y = dFdy(smooth_normal);
     if (has(PLAIN)) {
@@ -73,13 +78,6 @@ void main() {
         s.mirrored = vec3(0.0);
         result = pixel_of(s, light, opacity, true, has(GLASS));
     } else {
-        s_view = u[4].w != 0.0 ? normalize(-v_at) : -u[4].xyz;
-        // The surface itself, towards the viewer.
-        vec3 flat_normal = unit(cross(across, down), smooth_normal);
-        if (dot(flat_normal, s_view) < 0.0) {
-            flat_normal = -flat_normal;
-        }
-        float outward = !has(BOTH) || gl_FrontFacing != has(MIRRORED) ? 1.0 : -1.0;
         float blur = min((dot(change_x, change_x) + dot(change_y, change_y)) * 0.5, 0.2);
         s_at = v_at;
         s_smooth = smooth_normal * outward;

@@ -665,6 +665,26 @@ component A {
 >> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
 >>   fix (certain): use `.x`: 13:18 `"x"` -> `.x`
 
+## conditions of a view that are compared
+component Page {
+  Column {
+    Row(when hovered == true { set opacity = 50% }) { "a" }
+    Row(when false == hovered { set opacity = 50% }) { "b" }
+    Row(when hovered != true && pressed { set opacity = 50% }) { "c" }
+    Row(when hovered is true { set opacity = 50% }) { "d" }
+    Row(when hovered == pressed { set opacity = 50% }) { "e" }
+  }
+}
+>> style.condition 3:14 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 3:14 `hovered == true` -> `hovered`
+>> style.condition 4:14 `false == hovered`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!hovered`: 4:14 `false == hovered` -> `!hovered`
+>> style.condition 5:14 `hovered != true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!hovered`: 5:14 `hovered != true` -> `!hovered`
+>> style.condition 6:14 `hovered is true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 6:14 `hovered is true` -> `hovered`
+>> style.condition 7:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
+
 ## comparisons with a condition of the view
 component A {
   state open = false

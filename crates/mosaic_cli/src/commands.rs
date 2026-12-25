@@ -120,6 +120,18 @@ pub const COMMANDS: &[Command] = &[
                 about: "For looking for mistakes: readable, with a map to the source",
                 value: None,
             },
+            Opt {
+                name: "base",
+                letter: None,
+                about: "The path of the page on its server, if it isn't `/`: `/shop/`",
+                value: Some(Value::Word("path", Vec::new)),
+            },
+            Opt {
+                name: "explain-size",
+                letter: None,
+                about: "Say what takes the space",
+                value: None,
+            },
         ],
         example: "mosaic build examples/mail --target web",
         run: build::build,

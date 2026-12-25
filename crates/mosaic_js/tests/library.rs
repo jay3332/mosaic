@@ -61,6 +61,8 @@ const MAKES_BIG: &[&str] = &[
     "filled",
     "range",
     "table",
+    // How many signs a mark has left is as long as the text at most.
+    "flat",
 ];
 
 /// Whether both say that a text is no JSON, which every browser does in its own words.

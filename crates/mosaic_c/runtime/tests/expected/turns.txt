@@ -20,6 +20,9 @@ the end of windows and services
   sum 300
   service ends 1
   service ends 0
+a service that changes while it is made
+  notes 1
+  ledger 1
 rounds
   runs of the watch, with a view 99
   updates 1

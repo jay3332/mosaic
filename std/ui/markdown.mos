@@ -9,7 +9,7 @@
 //! It reads CommonMark with what GitHub adds to it: tables, boxes for things to do, `~~`, addresses without brackets, and notes such as `> [!TIP]`.
 //! `::name{a="1"}` in a line of its own, or `:::name` up to `:::`, is a tag, which can be any component. HTML is shown as the text that it is, and a link
 //! leads only to where any `href` can, so a text from a stranger runs nothing. Its pictures are loaded from wherever it says, and that place learns that
-//! somebody reads it. A `show` with `case picture(_, label) => Text(label)` leaves them out.
+//! somebody reads it: give it `pictures: .own` or `pictures: .off`.
 
 import ui.markdown_blocks.{draft}
 import ui.markdown_inline.{address_places, read_paragraph, read_pieces}
@@ -19,7 +19,7 @@ import ui.markdown_signs.{entity_name, slug, unescaped}
 /// Shows Markdown: headings, texts, lists, tables, pictures, quotes and code in colors.
 ///
 /// In a column it fills the width, and in a bubble of a chat it is only as wide as its words. Lines of more than about 70 letters are hard to read, so give
-/// it a `max_width` in a wide window. The text of a stranger runs nothing, but its pictures are loaded from wherever it says.
+/// it a `max_width` in a wide window. The text of a stranger runs nothing, but its pictures are loaded from wherever it says, unless `pictures` is `.own`.
 ///
 /// ```mosaic
 /// import markdown.{Markdown}
@@ -35,15 +35,27 @@ export component Markdown {
   /// Gets each block and its usual view, and gives the one that is shown. The usual view of a tag is what stands in it. One's own ends with
   /// `case _ => markdown.notes(block, usual)`, so that the notes of GitHub stay what they are.
   property show: (Block, View) -> View = notes
+  /// Which pictures are loaded. One that isn't is a link with its label.
+  property pictures: Pictures = .all
   /// Of the paragraphs. Headings, tables and all else are as much larger or smaller as it is.
   property font: Font = font.body
   /// Of all words and links, for a ground with a color, such as a bubble of a chat. Without it, words have the color of what is around, and links the accent.
   property color: Color? = none
   Blocks(
-    parse(text),
+    parse(text, pictures: pictures),
     style: MarkdownStyle(self.font, ink: self.color, link: link, show: show),
     when self.color != none { set color = self.color ?? color.text },
   )
+}
+
+/// Which pictures of a text are loaded. The place that a picture comes from learns that somebody reads the text, and when.
+export enum Pictures {
+  /// All, from wherever the text says.
+  case all
+  /// Those that come with the program: `/rice.jpg` and `rice.jpg`, but not `https://example.com/rice.jpg`. This is for the text of a stranger.
+  case own
+  /// None at all.
+  case off
 }
 
 /// Shows the notes of GitHub, such as `> [!TIP]`, as a `Callout`, and all else as usual. This is what a `Markdown` without a `show` does.
@@ -112,10 +124,11 @@ export struct Piece {
   href: string? = none
 }
 
-/// The blocks of a text, for a program that draws all of it itself. It takes any text, also half of one, and the time grows with its length alone.
-export func parse(text: string) -> List<Block> {
+/// The blocks of a text, for a program that draws all of it itself. It takes any text, also half of one, and the time grows with its length alone. A picture
+/// that isn't one of `pictures` is a paragraph with a link.
+export func parse(text: string, pictures: Pictures = .all) -> List<Block> {
   let found = draft(lines_of(text))
-  var reader = Finisher(found.references)
+  var reader = Finisher(found.references, pictures)
   return reader.all(found.blocks)
 }
 
@@ -128,6 +141,7 @@ func lines_of(text: string) -> List<string> {
 /// Reads the pieces, once all addresses are known.
 struct Finisher {
   references: Map<string, string>
+  pictures: Pictures
   /// How often each `id` was there.
   ids: Map<string, int> = [:]
 
@@ -139,7 +153,7 @@ struct Finisher {
           let text = pieces(text)
           done.push(.heading(level: level, id: id_of(plain(text)), text: text))
         }
-        case paragraph(text) => done.append(read_paragraph(text[0].text, references))
+        case paragraph(text) => done.append(read_paragraph(text[0].text, references, pictures))
         case list(items, first) {
           var all: List<Item> = []
           for item in items { all.push(item.with(blocks: self.all(item.blocks))) }
@@ -303,7 +317,7 @@ func escaped(address: string, is_in_angles: bool) -> string {
 // Tests
 
 /// Blocks as a short text, so that a test shows what it expects.
-func drawn(text: string) -> string = parse(text).map(drawn_block).join(" ")
+func drawn(text: string, pictures: Pictures = .all) -> string = parse(text, pictures: pictures).map(drawn_block).join(" ")
 
 func drawn_block(block: Block) -> string = match block {
   case heading(level, id, text) => "h$level#$id(${drawn_pieces(text)})"
@@ -397,6 +411,27 @@ test "pictures" {
   expect drawn("![a](/a.png) ![*b*](/b.png)") == "picture(a) picture(b)"
   expect drawn("Look: ![a pot](/a.png)!") == "p(Look: a pot!)"
   expect drawn("[![a](/a.png)](/b)") == "p([a](/b))"
+}
+
+test "pictures that aren't loaded" {
+  let text = "![a](https://a.example/a.png)\n![](/b.png) ![c](//c.example/c.png) ![]()"
+  expect drawn(text) == "picture(a) picture() picture(c) picture()"
+  expect drawn(text, pictures: .own)
+    == "p([a](https://a.example/a.png)) picture() p([c](//c.example/c.png)) picture()"
+  expect drawn(text, pictures: .off)
+    == "p([a](https://a.example/a.png) [/b.png](/b.png) [c](//c.example/c.png))"
+  for own in ["b.png", "/b.png", "../b.png?a=x:y", "a/b:c.png", "#b", "%68ttps%3A//a.example/b.png"] {
+    expect parse("![a]($own)", pictures: .own) == [.picture(picture: image.url(own), label: "a")]
+  }
+  // What a browser would load from somewhere else, however it is written.
+  for foreign in [
+    "HTTP://a.example/b.png", "//a.example/b.png", "/\\\\a.example/b.png", "\\\\\\\\a.example/b.png", "&#9;//a.example/b.png",
+    "/&#10;/a.example/b.png", "ht&#13;tps://a.example/b.png", "&#1;https:a.example/b.png", "data:image/png,a", "blob:a", "file:///b.png",
+  ] {
+    for block in parse("![a]($foreign)", pictures: .own) {
+      expect if let .paragraph(text) = block { text[0].text == "a" && text[0].href != none } else { false }
+    }
+  }
 }
 
 test "lists" {

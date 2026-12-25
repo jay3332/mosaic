@@ -1,7 +1,7 @@
 # The first steps of web sites made of files
 
 Status: working
-Updated: 2026-12-25 08:06 UTC
+Updated: 2026-12-25 10:33 UTC
 Paths: `std/core/services.mos` for the router; `std/ui/{markdown*,code}.mos`; `page(…)` in `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `editors/`; what steps 1 and 6 of [the design](../../design/websites.md#21-in-which-order) name
 
 On [the sixth machine](machine-6.md).
@@ -59,6 +59,8 @@ Each module had a second look by somebody who hadn't built it: 18 and 5 correcti
 - **The cloud, for JavaScript and C**: `Component.page` in the intermediate form is a list of `(PageFact, Code)`. A generator needs only `PageFact::Title`: `setTitle` or `mos_window_set_title`, once for each turn in which the title changed, by the rule above. `crates/mosaic_interp/src/runtime/page.rs` has 131 lines and shows it. Until then both leave `page(…)` out, and the examples keep `window.set_title`. In `crates/mosaic_c/src/testing.rs` one line is mine, `page: Vec::new()`, so that it compiles.
 - **`mosaic_scene`**: a link in a `Text` shows no ring when it has the focus, in native programs (`ring` in `crates/mosaic_scene/src/paint.rs`). In a browser it has an outline.
 - **`mosaic_interp`**: a test with many `render`s gets slow: 500 small views take 9 s, 1,000 take 81 s.
+- **`mosaic_interp`**: a `while` that goes on with `continue` forever couldn't be stopped, neither by the limit of steps nor by whoever runs the program: the way back counted no step. It does now, in `crates/mosaic_interp/src/compile.rs`, in a commit of its own, with a case in `endless_loops_can_be_stopped`. A loop that ends pays one tick for each `continue`.
+- **`mosaic_interp`, its tests**: `tests/library.rs` ran all tests of a file in one runtime, though `run_test` needs a new one for each. Now each has its own, as in `mosaic test`.
 - **Whoever adds a word to the language** adds it to `std/ui/code.mos`, too.
 
 ## Findings
