@@ -91,7 +91,7 @@ With the shared branch at `ab4539ea9`, on Linux only.
 1. *Answered:* tests are the samples, and there is no other way to write one. `--test` shows them.
 
 ## To go on
-1. Join the shared branch as it stands under *For others*, then `cargo test -p mosaic_preview`, where a new test should ask for the tree of the second window (`shown/tests.rs` has one for the first).
+1. Join the shared branch with the patch that stands under *For others*, then `cargo test -p mosaic_preview`, where a new test should ask for the tree of the second window (`shown/tests.rs` has one for the first).
 2. Run what the table under *How the windows were tested* names as not run.
 3. The interpreter makes all windows when its platform is `web`, where the spec has only the first (`Runtime::start` in `mosaic_interp/src/runtime/windows.rs`). The board has said to leave that until the page and the interpreter are compared with two windows.
 
@@ -109,7 +109,7 @@ The interpreter still makes all windows when its platform is `web`, where the sp
 
 **Where this branch meets others.** `Shown` and `Preview` have several windows, and everything is about one of them, as in `Session`: call `use_window(number)` before `event`, `frame`, `asks`, `next` and so on. What belongs to one window is in `Pane` (`shown.rs`) and `View` (`preview.rs`), never in `Shown` or `Preview`.
 
-- **The shared branch, with the screen readers of `run-everywhere`**, collides in `shown.rs`. This side is right, and `is_another` goes into `Pane`: `arrange`, `cover_window` and what puts a mistake away set it, where they set `is_new`. `tell_tools` isn't needed, because `arrange` tells the tools. `window.rs` joins without a conflict **but doesn't compile**: `told` belongs into its `View`, one for each window, and `tell_changes` and `accessibility` begin with `shown_in(window)` in place of `self.window`. `Preview::scene` gives `&mut Scene` there, so `scenes` needs `&*one.scene()`.
+- **The shared branch, with the screen readers of `run-everywhere`** (seen at `073eb0eec`), collides in `shown.rs`, and `window.rs` joins without a conflict but doesn't compile. This side is right, with what assistive programs know kept for each window: `is_another` in `Pane`, `told` in `View`. `docs/work/local/seeing-2/join-shared.patch` does that: take both files as they are here, then `git apply` it. **Nobody has compiled it.** `tell_tools` isn't needed, because `arrange` tells the tools.
 - **`local/live-2`** (seen at `f80fab9d7`) collides in `live.rs`, `preview.rs`, `shown.rs` and `window.rs`. What it does with `Lookout` is right, and the windows are right here. Its `Waiting::is_open` has to begin with `program.use_window(asked_about(question))`, before it looks at a size or calls `look_out`; its `arrange` in `preview.rs` writes to `self.view().unpainted`; `next_for_tools` goes into `after` in `window.rs`, where the time for `wake_at` is worked out over all windows, and counts also if one of them is due. `question_is_elsewhere` goes. In `mosaic_interp/src/runtime.rs`, `tasks.rs` and `windows.rs` only lines with `use` and `mod` collide: keep both.
 - **`local/race-editor-2`** (seen at `7d7408ba5`) collides with the icons in `mosaic_check`: see below. In `mosaic_preview` only `lib.rs` collides.
 
