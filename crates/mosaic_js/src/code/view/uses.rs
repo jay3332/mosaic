@@ -258,7 +258,7 @@ impl<'p> Gen<'p> {
             let bits = self.bits_of(code);
             if bits == 0 || !is_moving || out.bits == 0 {
                 let value = self.making(|g| g.code(comp, code, Want::Keep));
-                let value = if is_moving && !self.is_stable(&value) {
+                let value = if is_moving && !self.can_repeat(&value) {
                     let var = self.var(of.cells[prop.cell].name.as_str());
                     self.make(Stmt::constant(var, value));
                     var.into()

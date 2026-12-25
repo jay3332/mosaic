@@ -421,3 +421,29 @@ test "a component computes with the theme that it is given" {
   view.find(.button, "turn").click()
   expect view.text.contains("own true\ntrue\ngiven true\nown false\nfalse")
 }
+
+component Each {
+  property numbers: List<int>
+  property shown: (int) -> View
+  Column {
+    for n in numbers key "$n" { shown(n) }
+  }
+}
+/// `shown` stays the same for the first, whose numbers change, and is another one for the second.
+component Eaches {
+  state numbers = [1, 2]
+  func large(n: int) -> View = Text("large $n")
+  func small(n: int) -> View = Text("small $n")
+  Column {
+    Button("more", on click => numbers.push(numbers.count + 1))
+    Each(numbers: numbers, shown: n => Text("number $n"))
+    Each(numbers: [7], shown: if numbers.count > 2 { large } else { small })
+  }
+}
+
+test "a function that shows views is given again when something else has changed" {
+  let view = render Eaches()
+  expect view.text.contains("number 1\nnumber 2\nsmall 7")
+  view.find(.button, "more").click()
+  expect view.text.contains("number 1\nnumber 2\nnumber 3\nlarge 7")
+}
