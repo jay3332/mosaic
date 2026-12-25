@@ -6,6 +6,7 @@ use mosaic_base::Symbol;
 use mosaic_ir::types::{Dim, IntTy, Ty};
 
 use super::constant::{Number, fold};
+use crate::hash::Map;
 
 /// An expression. Equal expressions of one [`Terms`] are the same `Term`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -251,7 +252,7 @@ pub(super) struct RefinementInfo {
 #[derive(Clone, Default, Debug)]
 pub struct Terms {
     pub(super) infos: Vec<Info>,
-    ids: HashMap<Info, Term>,
+    ids: Map<Info, Term>,
     /// For each term, a bit for each name in it, by its number modulo 64.
     pub(super) masks: Vec<u64>,
     pub(super) names: Vec<NameInfo>,

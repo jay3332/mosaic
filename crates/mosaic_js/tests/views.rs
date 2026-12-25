@@ -165,6 +165,20 @@ fn test_blocks_in_node() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Any other program, to look into something: `FILE=…`, or several with commas between them.
+#[test]
+#[ignore = "needs a file"]
+fn blocks_of_a_file() {
+    let files = std::env::var("FILE").expect("FILE is the path of a program");
+    let mut wrong = Vec::new();
+    for path in files.split(',') {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// The tests of a program that end in another way than in the interpreter, or print something else.
 fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -> Vec<String> {
     let app = build(path, &Entry::Tests, is_dev);
@@ -486,9 +500,9 @@ fn the_last_moment() {
             Json::from("abcdef 1"),
             Json::from(problem),
             Json::from("abc"),
-            Json::Array(vec![Json::from(format!("Error: list.index: {what}"))]),
+            Json::Arr(vec![Json::from(format!("Error: list.index: {what}"))]),
         ];
-        assert_eq!(found, [Json::Array(wanted.to_vec())], "dev: {is_dev}");
+        assert_eq!(found, [Json::Arr(wanted.to_vec())], "dev: {is_dev}");
     }
 }
 

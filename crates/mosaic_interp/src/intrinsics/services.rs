@@ -221,7 +221,7 @@ fn text_of_file(_: &mut Cx<'_>, answer: Answer) -> Result {
     };
     file(answer, |bytes| match String::from_utf8(bytes) {
         Ok(text) => Ok(Value::ok(text.into())),
-        Err(_) => Ok(failed("the file isn't text in UTF-8")),
+        Err(_) => Ok(failed("The file isn't text in UTF-8")),
     })
 }
 

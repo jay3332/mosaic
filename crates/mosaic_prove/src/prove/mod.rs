@@ -44,7 +44,11 @@ const MOST_REASONS: usize = 4;
 /// The most parts into which a statement is taken apart.
 const MOST_PARTS: usize = 200;
 
-/// All parts of a statement together may take as many steps as this many that are too hard.
+/// How many facts may be read in the round in which every part of a statement is asked with a few of them. In a view with ten thousands of facts,
+/// a few are thousands, and to read them for each part takes much longer than to think about them.
+const FIRST_ROUND: u64 = 300_000;
+
+/// All parts of a statement together that need more facts may take as many steps as this many that are too hard.
 const HARD_PARTS: u64 = 4;
 
 /// How hard to try, and what else is known.
@@ -559,12 +563,16 @@ impl<'p> Prover<'p> {
         let mut wrong = None;
         // Many small questions are easier than a large one. Those that need all facts come last, as far as there is time.
         let mut parts = parts_of(&goal);
-        parts.retain(|part| match cx.prove_near(part) {
-            Some(proof) => {
-                steps += proof.len();
-                false
+        let end = cx.solver.facts_read() + FIRST_ROUND;
+        parts.retain(|part| {
+            let is_in_time = cx.solver.facts_read() < end;
+            match is_in_time.then(|| cx.prove_near(part)).flatten() {
+                Some(proof) => {
+                    steps += proof.len();
+                    false
+                }
+                None => true,
             }
-            None => true,
         });
         let most = self.options.steps.saturating_mul(HARD_PARTS);
         let end = cx.solver.steps_taken().saturating_add(most);

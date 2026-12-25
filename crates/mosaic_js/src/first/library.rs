@@ -20,12 +20,22 @@ impl<'a> Browser<'a> {
     pub fn items(&self, of: &V<'a>) -> Result<'a, Vec<V<'a>>> {
         let pair = |(a, b): (V<'a>, V<'a>)| V::list(vec![a, b]);
         match of {
-            V::Str(text) => Ok(text.chars().map(|c| V::str(c.to_string())).collect()),
+            V::Str(text) => {
+                self.go_through(text.len())?;
+                Ok(text.chars().map(|c| V::str(c.to_string())).collect())
+            }
             V::Obj(o) => match &o.kind {
-                Kind::List(list) => Ok(list.borrow().clone()),
-                Kind::Map(table) => Ok(table.borrow().entries().into_iter().map(pair).collect()),
+                Kind::List(list) => {
+                    self.go_through(list.borrow().len())?;
+                    Ok(list.borrow().clone())
+                }
+                Kind::Map(table) => {
+                    self.go_through(table.borrow().len())?;
+                    Ok(table.borrow().entries().into_iter().map(pair).collect())
+                }
                 Kind::Set(table) => {
                     let entries = table.borrow().entries();
+                    self.go_through(entries.len())?;
                     Ok(entries.into_iter().map(|(item, _)| item).collect())
                 }
                 Kind::Either(..) => self.items(&self.seen(of)?),
@@ -119,6 +129,11 @@ impl<'a> Browser<'a> {
                 }
                 _ => {}
             }
+        } else if let V::Num(_) = key
+            && (matches!(of, V::Str(_)) || matches!(of.kind(), Some(Kind::List(_))))
+        {
+            // Nothing is before the first or between two, and no method has such a name.
+            return Ok(V::Undefined);
         }
         if of.is_nothing() {
             return type_error("nothing has no properties");
@@ -250,6 +265,9 @@ impl<'a> Browser<'a> {
         name: &str,
         mut args: Vec<V<'a>>,
     ) -> Result<'a> {
+        if !matches!(name, "push" | "pop" | "at") {
+            self.go_through(list.borrow().len())?;
+        }
         let first = args.first().cloned().unwrap_or(V::Undefined);
         let number = |i: usize, or: f64| match args.get(i) {
             None | Some(V::Undefined) => Ok(or),

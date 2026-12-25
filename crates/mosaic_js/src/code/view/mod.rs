@@ -235,13 +235,6 @@ impl<'p> Gen<'p> {
         self.frame().make.push(stmt);
     }
 
-    /// Statements that `f` generates, among those that make the views.
-    fn making<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let (stmts, value) = self.apart(f);
-        self.frame().make.extend(stmts);
-        value
-    }
-
     /// Something that is done when the views are made, and again when one of these cells has changed.
     fn piece(&mut self, bits: u32, stmts: Vec<Stmt>) {
         if stmts.is_empty() {

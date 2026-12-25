@@ -15,7 +15,7 @@ export const atStop = f => ['error', 'unhandledrejection'].forEach(type => addEv
   const isOwn = error && error === stopped._by, isDeep = /call stack|recursion/.test(error?.message);
   if (!run || !isOwn && !isDeep && !(error instanceof RangeError)) return;
   f = undefined;
-  const [, $code, $message] = isOwn ? /^([^:]*): ([^]*)$/.exec(error.message)
+  const [, code, message] = isOwn ? /^([^:]*): ([^]*)$/.exec(error.message)
     : isDeep ? [, 'program.too_deep', 'too many calls inside each other'] : [, 'program.out_of_memory', error.message];
-  try { run({ $code, $message, $place: '' }) } catch {}
+  try { run({ $code: code, $message: message, $place: '' }) } catch {}
 }));

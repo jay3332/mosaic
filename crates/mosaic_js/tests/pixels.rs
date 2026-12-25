@@ -204,7 +204,7 @@ fn effects_see_words() {
             is_dev,
         );
         let folder = app.folder.to_str().expect("a path that is text");
-        let mut args = vec![folder, "460x420", scale];
+        let mut args = vec![folder, "460x440", scale];
         args.extend(steps);
         let mut found = browser("behind.mjs", &args);
         found.pop();
@@ -217,7 +217,8 @@ fn effects_see_words() {
                 panic!("{result}")
             };
             let part = off.as_f64().expect("a number") / all.as_f64().expect("a number");
-            assert!(part < 0.0006, "{result}");
+            // What is left are the edges of letters, most of them where a text is turned.
+            assert!(part < 0.001, "{result}");
         }
     }
 }

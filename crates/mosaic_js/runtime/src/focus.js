@@ -1,7 +1,7 @@
 // The keyboard: which view has it, and what keys do that no handler used.
 import { now, top, turn } from './tree.js';
 import { chain, nearest, outOf, reached, tell, isHere, isLink, isApple, isDisabled, keyNumber, isMirrored } from './event.js';
-import { frontLayer, dismissTop, isBehind, placing, tabAround } from './layer.js';
+import { frontLayer, dismissTop, isBehind, layerOf, placing, tabAround } from './layer.js';
 
 /** `_nodes`: the element that has the focus and those around it. `_asked`: what the program gave the focus to since a pointer went down, or `null` for nothing. */
 export const focusing = { _nodes: [], _asked: undefined };
@@ -37,9 +37,14 @@ export const focusables = list => list.flatMap(el => [...el.matches(FOCUSABLE) ?
 /** Where Tab stops in some elements, which may be inside of each other: those with a `tab_index` above 0 come first. */
 export const stopsIn = list => [...new Set(focusables(list))].filter(el => el.tabIndex >= 0 && el.checkVisibility({ visibilityProperty: true }))
   .sort((a, b) => (a.tabIndex || 1 / 0) - (b.tabIndex || 1 / 0) || 0);
-/** To an element, or the first one in it that takes it: in a focus group in there, the one that Tab goes to. Asking whether one can be seen would lay out the page once more. */
+/**
+ * To an element, or the first one in it that takes it: in a focus group in there, the one that Tab goes to. What a layer in it shows is in front of it, and not in it.
+ * Asking whether one can be seen would lay out the page once more.
+ */
 export const giveFocus = el => {
-  const list = focusables([el]);
+  const list = focusables([el])
+    .filter(n => layerOf(n) === layerOf(el))                                                                        //?LAYER
+  ;
   const group = list[0] && groupOf(list[0]);                                                                        //?GROUP
   if (group && el.contains(group)) list.unshift(...stopOf(group));                                                  //?GROUP
   return list.some(el => {
@@ -82,20 +87,18 @@ export const onKeyDown = e => {
     while (at && at.nodeType !== 1) at = at.nextSibling;
   }
   const nodes = reached(at);
-  if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true) || defaultKey(e, nodes)) e.preventDefault();
+  if (nodes.some(n => n._key && isHere(n) && turn(n._key, e, n) === true) || defaultKey(e)) e.preventDefault();
 };
-/** True when the key did something. */
-export const defaultKey = (e, nodes) => {
-  const [el] = nodes, key = keyNumber(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
-  if (!el) return false;
+/** True when the key did something. It is for what has the focus now, which a handler may have moved. */
+export const defaultKey = e => {
+  const el = document.activeElement || document.body, key = keyNumber(e.key), plain = !e.ctrlKey && !e.metaKey && !e.altKey;
   // In a field with several lines, Enter alone begins a new one.
   if (key === 1 && el._submit && (el.localName === 'input' ? plain : isApple() ? e.metaKey : e.ctrlKey)) return turn(el._submit, e, el), true;   //?FIELD
   if (!plain) return false;
   if (key === 1 || key === 3) {
     const name = el.localName;
-    // The browser clicks these itself, and goes on while the key is held.
-    if (name === 'a' && key === 1) return e.repeat;             //?LINK
-    if (name === 'button') return e.repeat;
+    // The browser clicks these itself if the key went down there, and goes on while it is held.
+    if (el === e.target && (name === 'button' || name === 'a' && key === 1)) return e.repeat;
     if (el._click && !/^(input|textarea)$/.test(name)
       || isLink(el)                                             //?LINK
     ) return e.repeat || el.click(), true;

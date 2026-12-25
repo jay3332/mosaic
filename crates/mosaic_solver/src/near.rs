@@ -191,6 +191,7 @@ impl Solver {
             return None;
         }
         let count = chosen.len() as u64;
+        self.facts_read += count;
         let mut engine = Engine::default();
         for fact in chosen {
             engine.assert(&self.vars, Fact(fact), &self.facts[fact as usize]);
@@ -240,7 +241,10 @@ mod tests {
         }
         for end in &ends {
             let goal = end.le(width);
+            let read = solver.facts_read();
             let proof = solver.prove_near(&goal, 100_000).expect("it follows");
+            let read = solver.facts_read() - read;
+            assert!(0 < read && read < solver.facts().len() as u64, "{read}");
             let mut facts = solver.facts().to_vec();
             let count = facts.len();
             facts.push(!&goal);

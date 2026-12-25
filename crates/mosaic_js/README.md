@@ -93,7 +93,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `view/events.rs` | Handlers |
 | `view/special.rs` | Text fields, pictures, icons, scrolls, layers, `theme:`, `enter`, `exit` and `animate` |
 | `view/attached.rs` | Gestures, and what fills a `layout`, a `draw` or a platform view |
-| `view/surroundings.rs` | Contexts, themes, the size of a component, `mount` and `watch` |
+| `view/surroundings.rs` | Contexts, themes, the size and states of a component, `mount` and `watch` |
 | `view/facts.rs` | What is asked about the whole program, such as which properties ever change |
 | `view/start.rs` | The start of an app or of tests, `index.html`, windows |
 
@@ -155,8 +155,10 @@ Not there yet:
 | `tests/tests.rs` | Test blocks that show nothing (tasks, services, `with`, the library), against the interpreter. What the services do there is `runtime/src/outside.js` |
 | `tests/foreign.rs` | Functions, values, callbacks and objects of a library in JavaScript (`extern js`) |
 | `tests/golden.rs` | Small programs and their JavaScript in `tests/golden`: functions, and `list.mos` with views. `UPDATE=1` writes the files. Also that no rule looks for views that are never there together |
-| `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `tests/programs/views.mos` has what was wrong once. `values.mos` shows views that are values, whose width decides that of what is around them. `pages.mos` is there for the first screen: which nodes stay when the script takes them, for four visitors. `MOSAIC_ALL=1` takes all programs. That needs Playwright. The scenarios and test blocks also run in Node with the small DOM, for which nothing has to be installed |
+| `tests/views.rs` | Programs with views in Chromium against the interpreter: the scenarios of the specification, test blocks, the accessibility tree with all boxes before and after real input, and whether all examples start. `tests/programs/views.mos` has what was wrong once. `values.mos` shows views that are values, whose width decides that of what is around them, and `functions.mos` functions that are values of components. `states.mos` is about `self.hovered` and its like, `stop.mos` about `on stop` of an app. `pages.mos` is there for the first screen: which nodes stay when the script takes them, for four visitors. `MOSAIC_ALL=1` takes all programs. That needs Playwright. The scenarios and test blocks also run in Node with the small DOM, for which nothing has to be installed |
 | `tests/leaving.rs` | A view that leaves knows why, in the browser |
+| `tests/seams.rs` | Rules between the parts, from the program to Chromium, in both builds: themes of parts and what they open, sizes of components that share a view, the first focus, keys that nobody uses, links from strangers, pictures |
+| `tests/css` | The style sheets alone. Random trees have their boxes where the layout engine puts them (`MOSAIC_TREES`, 3,000 usually), and random pages look in every state as if the values of that state were written down (`MOSAIC_PAGES`, 60 usually). `MOSAIC_SEED=700000` tries others, and a failure says which seed it was |
 | `tests/runtime.rs` | The runtime read and written by this crate still passes its own tests |
 | `tests/measure.rs` | Prints sizes and the time for a program of 50,000 lines: `cargo test --release -p mosaic_js --test measure -- --ignored --nocapture` |
 
