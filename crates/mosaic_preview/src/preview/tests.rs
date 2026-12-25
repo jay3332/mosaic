@@ -206,6 +206,8 @@ fn a_changed_program_goes_on() {
     screen.click(Role::Button, "Add");
     screen.click(Role::Button, "Add");
     assert!(screen.has("It is 2"));
+    // Where nothing moves, nothing is done.
+    assert_eq!(screen.preview.next(), None);
     let position = screen.place(Role::Text, "Line 3");
     for _ in 0..5 {
         screen.event(Event::Wheel(Wheel {
