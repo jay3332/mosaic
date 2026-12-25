@@ -1,7 +1,7 @@
 # The fourth part of the library
 
 Status: working
-Updated: 2026-12-25 09:38 UTC
+Updated: 2026-12-25 10:45 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -30,7 +30,7 @@ The four large parts come next, one after the other. Each is built, and brought 
 
 ## How it was tested
 
-Not yet as a whole.
+The part for the engine, with the shared branch of 10:25 taken in: all twelve jobs of `Whole` ran ([51771029502](https://github.com/jay3332/mosaic/actions/runs/51771029502)). Compared with the shared branch itself ([51768051227](https://github.com/jay3332/mosaic/actions/runs/51768051227)), nothing new fails, and two tests of `Native`, `blocks_of_the_examples` and `library`, pass again. 24 others fail in both. The prover hadn't finished in either. The four large parts aren't in it yet.
 
 Somebody who hadn't written the part for the engine read it, and found ten mistakes. Eight are corrected, with tests for the four that mattered: icons that follow the line never turned in a real page, because the rules for right to left were only written for programs with a context `direction`, which only tests have; an icon that differs from the one before only in following the line kept the old answer; a list went on saying that several can be chosen when that was over; and it counted checkboxes and the entries of inner lists. The other two are under *Findings*.
 
@@ -42,7 +42,7 @@ None.
 
 - For the engineers of `crates/mosaic_js/src` and `crates/mosaic_c/src`: this branch changes `css/look.rs`, `css/cascade.rs`, `css/finish.rs`, `code/view/meaning.rs`, `code/view/special.rs` and `code/view/start.rs` in the first, and `runtime/include/mosaic.h` with its tests in the second.
 - For `phone`: `site/lib/icons.mjs` knows icons that have `mirrors: true`.
-- For the engineer of `mosaic_c`: `crates/mosaic_c/src/whole/library.rs` builds the library of the runtime one at a time now, in a commit of its own. The file for it had a name for each process, but tests build in several threads of one, so they took it away from each other. That is why some 14 tests of `Native` have failed in every run of `Whole`.
+- For the engineer of `mosaic_c`: `crates/mosaic_c/src/whole/library.rs` builds the library of the runtime one at a time now, in a commit of its own. The file for it had a name for each process, but tests build in several threads of one, so they took it away from each other. That is why two tests of `Native` have failed in every run of `Whole`. The other 14 have other reasons.
 - For the cloud: `whole.yml` runs the tests of `mosaic_scene` with the feature `accesskit` now, in a commit of its own. Without it, all of `crates/mosaic_scene/src/tests/kit.rs` was left out, and it could stop compiling without anybody seeing it.
 
 ## Findings
