@@ -424,7 +424,7 @@ impl Lexer<'_> {
 
     /// Whether a string that must stay on its line is open.
     pub(super) fn is_in_line(&self) -> bool {
-        self.strings.iter().any(|s| s.quote == Quote::Double)
+        (self.strings.last()).is_some_and(|s| s.first_double.is_some())
     }
 
     /// At the end of the file in an interpolation.
