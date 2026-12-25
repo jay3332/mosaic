@@ -97,7 +97,7 @@ component Home {
 
 `oklch(lightness, strength, hue)` describes a color the way that people see it: two colors with the same lightness look equally light. `#8a3b2e` works too. If a pair of colors, like `cover` and `on_cover`, is too similar to read, `mosaic check` says so and proposes the nearest color that isn't.
 
-If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`.
+If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`. In an `if`, it can stand in the branch that needs it: `if gold { raw #ffd700 } else { color.surface }`.
 
 ## Under the pointer
 

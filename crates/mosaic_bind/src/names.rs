@@ -110,6 +110,7 @@ const LIBRARY: &[&str] = &[
     "Shadow",
     "ShadowLayer",
     "ShareResult",
+    "Shown",
     "Size",
     "Sticky",
     "Stop",
@@ -136,17 +137,21 @@ const LIBRARY: &[&str] = &[
 
 /// Whether something can be declared with this name.
 pub fn is_usable(name: &str) -> bool {
-    is_field(name) && !TYPES.contains(&name)
+    is_free(name) && !TYPES.contains(&name)
 }
 
-/// Whether a field or a case can have this name. Behind a point or a `case`, `image` isn't the type.
+/// Whether a field can have this name. Behind a point, `image` isn't the type. Every struct has a function `with` already.
 pub fn is_field(name: &str) -> bool {
+    is_free(name) && name != "with"
+}
+
+fn is_free(name: &str) -> bool {
     is_word(name) && !TokenKind::of_word(name).is_keyword() && name != "self"
 }
 
 /// Whether an enum can have a case with this name. A value of JavaScript is the name of a case, letter by letter.
 pub fn is_case(name: &str) -> bool {
-    is_field(name) && !name.chars().any(char::is_uppercase)
+    is_free(name) && !name.chars().any(char::is_uppercase)
 }
 
 /// Whether the lexer reads it as one word. Letters outside of ASCII are left to the tables of Rust, which differ from

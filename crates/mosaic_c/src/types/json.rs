@@ -566,13 +566,22 @@ impl Cx<'_> {
         for (i, e) in entries.iter().enumerate() {
             let value = match &e.missing {
                 None => continue,
-                Some(Missing::Value(value)) => format!("{} = {value}", e.place),
+                Some(Missing::Value(value)) => match &e.boxed {
+                    Some(boxed) => {
+                        let name = self.ty(needs, e.ty);
+                        format!(
+                            "{{\n    {name} part = {value};\n    {} = {boxed}_new(&part);\n  }}",
+                            e.place
+                        )
+                    }
+                    None => format!("{} = {value};", e.place),
+                },
                 Some(Missing::None) => match self.layouts.get(e.ty).repr {
-                    Repr::Opt(_) => format!("{}.has = false", e.place),
-                    _ => format!("{} = {}", e.place, self.none(e.ty)),
+                    Repr::Opt(_) => format!("{}.has = false;", e.place),
+                    _ => format!("{} = {};", e.place, self.none(e.ty)),
                 },
             };
-            _ = writeln!(text, "  if (!mos_json_has(at[{i}])) {value};");
+            _ = writeln!(text, "  if (!mos_json_has(at[{i}])) {value}");
         }
         text.push_str("  return true;\n");
         text.push_str("fail:\n");
@@ -648,8 +657,15 @@ impl Cx<'_> {
                     .layouts
                     .is_boxed(id, c as u32, p as u32)
                     .then(|| self.layouts.box_name(case.payload[p].1).to_owned()),
-                missing: match self.program.types.get(self.layouts.base(case.payload[p].1)) {
-                    Ty::Optional(_) => Some(Missing::None),
+                missing: match (
+                    case.default_of(p),
+                    self.program.types.get(self.layouts.base(case.payload[p].1)),
+                ) {
+                    (Some(_), _) => Some(Missing::Value(format!(
+                        "{}()",
+                        self.part_default_name(id, c as u32, p as u32)
+                    ))),
+                    (None, Ty::Optional(_)) => Some(Missing::None),
                     _ => None,
                 },
             };
@@ -679,6 +695,9 @@ impl Cx<'_> {
                     let entries: Vec<Entry> = (0..case.payload.len())
                         .map(|p| place(p, &fields[p]))
                         .collect();
+                    for p in (0..case.payload.len()).filter(|p| case.default_of(*p).is_some()) {
+                        needs.add(Item::PartDefault(id, c as u32, p as u32));
+                    }
                     let function =
                         format!("{name}_{}_read", crate::names::plain(case.name.as_str()));
                     _ = writeln!(

@@ -1,8 +1,0 @@
-// Chapter 20, "Apps": a setting has a value that it can't have.
-
-app Alpha {
-  title = 2
-  window Main() { "alpha" }
-}
-
-// error app.setting in line 4

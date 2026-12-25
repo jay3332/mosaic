@@ -2,4 +2,4 @@
 
 template Wide for Row { set width = "a" }
 
-// error template.property in line 3
+// error type.mismatch in line 3

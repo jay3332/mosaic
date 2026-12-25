@@ -535,11 +535,25 @@ impl Small {
                 self.attribute("border_width", &one_px(value.span), comp, block, out);
                 &P::BORDER_COLORS
             }
-            "border_top" | "border_bottom" => {
+            "border_x" => {
+                for side in ["border_start", "border_end"] {
+                    self.attribute(side, value, comp, block, out);
+                }
+                return;
+            }
+            "border_y" => {
+                for side in ["border_top", "border_bottom"] {
+                    self.attribute(side, value, comp, block, out);
+                }
+                return;
+            }
+            "border_top" | "border_bottom" | "border_start" | "border_end" => {
                 let side = format!("{name}_width");
                 self.attribute(&side, &one_px(value.span), comp, block, out);
                 match name {
                     "border_top" => &[P::BorderTopColor],
+                    "border_start" => &[P::BorderStartColor],
+                    "border_end" => &[P::BorderEndColor],
                     _ => &[P::BorderBottomColor],
                 }
             }
