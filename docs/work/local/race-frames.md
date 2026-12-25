@@ -11,10 +11,14 @@ Paths: `crates/mosaic_shell/src/unix/x11/vsync.rs`, `wait` in `crates/mosaic_she
 With the extension nothing changes: then the server says when a frame may be drawn.
 
 ## How it was tested
-- The workflow `shell.yml` ran for this branch (run 51782113585): on Linux all 173 tests pass, among them those with Sway, Weston, GNOME and KDE, and one is ignored. On macOS and Windows the crate passes too. A window that waits still wakes up 0 times in 10 seconds.
+- The workflow `shell.yml` ran for this branch (run 51782113585), and all of its seven jobs passed. On Linux that are 173 tests, among them those with Sway, Weston, GNOME and KDE; one is ignored, and two say that they left something out ("klipper is not installed", "KWin can't turn off a display that is a window"). A window that waits still wakes up 0 times in 10 seconds.
 - `a_timer_draws_as_many_frames_as_there_are_pictures` is new. It gives a clock without the extension frames that take 0.5, 10 and 20 ms to draw. With the line of before it fails.
 - `cargo fmt` and `cargo clippy -p mosaic_shell --all-targets -- -D warnings` find nothing.
-- On an Ubuntu 22.04 some tests fail, because its GNOME (42), Sway (1.7) and wl-clipboard (2.0) are too old for them.
+- With the packages of Ubuntu 22.04, three tests with Sway fail, and none of them because of this change:
+  - `devices_and_displays_come_and_go`: Sway 1.7 says "Invalid output subcommand: unplug".
+  - `fractional_scales_are_sharp`: neither Sway 1.7 nor wlroots 0.15 has the protocol for fractional scales.
+  - `others_are_slow_with_the_clipboard`: `wl-copy` 2.0 is ended by SIGPIPE when whoever asks it gives up, also without a program of Mosaic. Then there is nothing left to paste.
+- The tests with GNOME 42 failed there too, and its shell crashed. They weren't tried again, so nobody knows whether they fail without this change. With the newer GNOME of the workflow they pass.
 
 Not tried: FreeBSD, and a real display without the extension.
 
