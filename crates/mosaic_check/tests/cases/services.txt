@@ -529,3 +529,20 @@ component Other {
 >>   fix (certain): let `Other` use `system`: 11:16 `` -> `, system`
 >> type.not_describable 14:20 `clock.now()`: an `Instant` has no text
 >>   note: `extend Instant: Describable { … }` gives it
+
+## a service behind functions and defaults that show themselves
+service store { state n: int; func save() }
+service Kept for store { state n = 1; func save() { } }
+component Shown { consume store; Text("${store.n}") }
+component Card { property children: View; Row { children } }
+component Tree {
+  func branch(n: int) -> View { if n > 0 { Card { branch(n - 1) } } else { Shown() } }
+  Column { branch(3) }
+}
+component Own { property content: View = Column { Own(); Shown() }; Row { content } }
+app Main { window Main { Column { Tree(label: "a"); Own(label: "b") } } }
+test "with a store" { let _ = render Tree() with { store: Kept() } }
+>> service.missing 10:5 `Main`: `Shown` needs the service `store`, and nothing provides it
+>>   3:27 `store`: it is needed here
+>>   1:9 `store`: it has functions without a body, so it needs an implementation
+>>   fix (likely): provide `Kept` in the app: 10:11 `` -> `\n  provide store = Kept()\n `

@@ -62,6 +62,9 @@ pub(super) struct Turn {
     pub outside: Vec<Issue>,
     /// What the event carries.
     pub inputs: Vec<Given>,
+    /// It brings a value from the background, and when this holds, that is out of date, so the next run begins. The value of that one is up
+    /// to date if nothing changes meanwhile.
+    pub late: Option<Formula>,
     /// What comes from outside has other values afterwards than before.
     pub changes_outside: Formula,
 }
@@ -153,7 +156,13 @@ impl<'p> Turns<'p> {
         }
         let m = self.m();
         let after = m.moment();
-        let issues = std::mem::take(&mut m.issues);
+        let mut issues = std::mem::take(&mut m.issues);
+        // Nobody follows when a work arrives that no code waits for.
+        let forgotten = std::mem::take(&mut m.wrong_works).into_iter();
+        issues.extend(forgotten.map(|issue| Issue {
+            kind: IssueKind::Outside("work in the background that may stop the program".into()),
+            ..issue
+        }));
         m.forget_written();
         let (stops, outside): (Vec<_>, Vec<_>) = issues
             .into_iter()
@@ -166,15 +175,17 @@ impl<'p> Turns<'p> {
             Cause::GoOn(point) => {
                 let log = self.log();
                 let point = &log.points[point];
-                !log.roots[point.root].is_inside && point.waits != Waits::Tasks
+                let comes = point.waits != Waits::Tasks && point.endless.is_none();
+                !log.roots[point.root].is_inside && comes
             }
             Cause::Appear | Cause::Answer | Cause::Outside => false,
         };
-        let (acts, inputs) = {
+        let (acts, inputs, late) = {
             let mut log = self.follow.0.borrow_mut();
             (
                 std::mem::take(&mut log.acts),
                 std::mem::take(&mut log.inputs),
+                log.late.take(),
             )
         };
         self.all.push(Turn {
@@ -189,6 +200,7 @@ impl<'p> Turns<'p> {
             stops: Formula::or(stops.into_iter().map(|issue| issue.when)),
             outside,
             inputs,
+            late,
             changes_outside: std::mem::replace(&mut self.changes_outside, Formula::FALSE),
         });
     }

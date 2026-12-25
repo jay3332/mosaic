@@ -7,6 +7,7 @@ Look comes from the theme through tokens. `mosaic docs tokens` says what each is
 | `color` | `surface surface_raised surface_sunken`, `text text_muted text_accent text_danger text_success text_warning`, `line line_strong fill track`, `accent on_accent accent_strong accent_soft on_accent_soft`, the same for `danger`, and without `_strong` for `success` and `warning`, `chosen on_chosen`, `hover press focus focus_edge selection scrim`, `data_1` … `data_6` |
 | `space` | `xxs 2 · xs 4 · sm 8 · md 12 · lg 16 · xl 24 · xxl 32 · group 48 · section 96`, and `row 12` above and below what is in a row |
 | `font` | `caption small body label lead subheading heading title display code`, each with `.bold .semibold .medium .numeric` |
+| `code` | `word name type text number comment sign plain`, the colors of programs in `Code(…, language: "swift")` |
 | `radius` | `xs sm md lg xl full` |
 | `shadow` | `sm md lg`, and `focus`, a ring drawn inside |
 | `motion` | `quick settle enter exit page` |

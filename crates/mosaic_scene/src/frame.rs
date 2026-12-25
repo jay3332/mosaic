@@ -44,6 +44,7 @@ impl Scene {
         motion::after_layout(self);
         self.arrange(host);
         self.draw_canvases(host);
+        self.want_larger(host);
         edit::finish(self);
         input::update_bars(self);
         let (moves, damage) = self.present();

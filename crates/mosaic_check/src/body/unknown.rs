@@ -245,8 +245,9 @@ impl<'a> Body<'_, 'a> {
         self.uses_similar(name.name);
         let (module, wanted) = (self.env.module, Wanted::Value);
         let holds = Some(self.holds.kind);
-        let missing = self.c.not_imported(name.name, module, wanted, holds);
-        let missing = missing.map(|(_, def)| Entry {
+        let missing = self.c.not_imported(name, module, wanted, holds);
+        let missing = missing.filter(|(.., status)| *status == FixStatus::Certain);
+        let missing = missing.map(|(_, def, _)| Entry {
             def,
             exported: true,
             span: name.span,

@@ -1,47 +1,49 @@
-//! The first page.
+//! The first page. Each of its parts is one topic with a ground of its own.
 
 import content.{Look, Words}
-import first.begin.{Begin}
 import first.hero.{Hero}
 import first.mistakes.{Mistakes}
-import first.parts.{CodeLine}
-import first.program.{TheProgram}
-import first.targets.{Fidelity, Targets}
+import first.program.{TheProgram, ThePromise}
+import first.targets.{Targets}
 import first.themes.{Themes}
-import first.today.{State, Today}
+import first.today.{Doors, Today}
+import floor.{Cells}
 import frame.{Frame}
 import load.{load}
+import place.{Place}
 import sizes.{sizes}
+import theme.{Promise, Sky, ink}
+import words.{CodeLine}
 
 /// The programs that it shows, and what the command says about them. The generator takes them from their files, so none of it can be out
 /// of date.
 struct Shown {
-  head: List<CodeLine> = []
-  body: List<CodeLine> = []
+  program: List<CodeLine> = []
   promise: List<CodeLine> = []
   answer: List<Words> = []
   dashboard: int = 0
   orchard: List<CodeLine> = []
   looks: List<Look> = []
-  pieces: List<State> = []
 }
 
 export component FirstPage {
   consume http, sizes
   async computed loaded = load<Shown>("data/first")
-  // While it is on its way, the tiles are there without their text.
+  // While it is on its way, the parts are there without their programs.
   computed shown = loaded.value ?? Shown()
+  // What a call is given counts with the theme that the call has, so this is asked for once out here.
+  computed is_dark = look.dark
 
   Frame(path: "/") {
-    Column(role: .main, gap: sizes.joint) {
-      Hero()
-      TheProgram(head: shown.head, body: shown.body, promise: shown.promise)
-      Mistakes(answer: shown.answer)
-      Targets(lines: shown.dashboard)
-      Themes(program: shown.orchard, looks: shown.looks)
-      Fidelity()
-      if !shown.pieces.is_empty { Today(parts: shown.pieces) }
-      Begin()
+    Grid(role: .main, columns: 12, gap: sizes.joint) {
+      Hero(column_span: 12)
+      TheProgram(lines: shown.program, is_dark: is_dark, theme: ink(is_dark), use Cells(12, 12, 7))
+      ThePromise(lines: shown.promise, is_dark: is_dark, theme: Promise, use Cells(12, 12, 5))
+      Mistakes(answer: shown.answer, column_span: 12)
+      Targets(lines: shown.dashboard, theme: Sky, column_span: 12)
+      Themes(program: shown.orchard, looks: shown.looks, use Cells(12, 12, 7))
+      Place(id: "today", use Cells(12, 12, 5)) { Today(theme: ink(is_dark)) }
+      Doors(column_span: 12)
     }
   }
 }
