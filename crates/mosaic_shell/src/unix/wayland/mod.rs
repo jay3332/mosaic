@@ -35,8 +35,6 @@ use ffi::{Arg, Connection, Incoming, Interface, Proxy};
 use protocol::*;
 use window::{Abilities, States, WWindow};
 
-const PRIMARY: &str = "zwp_primary_selection_device_manager_v1";
-
 /// What the server offers. Only the first three are certain.
 struct Globals {
     compositor: Proxy,
@@ -118,8 +116,8 @@ impl Wayland {
         };
         let has = |name| found.iter().any(|f| f.1 == name);
         let clipboard = bind(&WL_DATA_DEVICE_MANAGER);
-        // Only when the program uses it.
-        let primary = found.iter().find(|f| f.1 == PRIMARY).map(|f| f.0);
+        let primary = &ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1;
+        let primary = options.primary_selection.then(|| bind(primary)).flatten();
         let globals = Globals {
             compositor: need(&WL_COMPOSITOR)?,
             shm: need(&WL_SHM)?,
@@ -857,6 +855,7 @@ impl Backend for Wayland {
     }
 
     fn write_primary(&mut self, text: &str) {
+        // Nothing happens when the program hasn't asked for this, because the server hasn't been asked either.
         self.write_text(Place::Primary, text);
     }
 

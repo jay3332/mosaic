@@ -395,3 +395,61 @@ fn about_an_opaque_window(x: &Desktop) -> String {
         .find(|about| about.contains("Width: 150"))
         .unwrap()
 }
+
+#[test]
+fn what_is_selected_goes_both_ways() {
+    let _alone = alone();
+    let Some(x) = Desktop::start("x-primary", false).filter(|_| installed(&["xclip"])) else {
+        return;
+    };
+    let read = |selection: &str| {
+        let mut command = x.command("xclip");
+        command.args(["-o", "-selection", selection, "-t", "UTF8_STRING"]);
+        let result = command.output().unwrap();
+        result
+            .status
+            .success()
+            .then(|| String::from_utf8(result.stdout).unwrap())
+    };
+    let long = "Größe 1234 ".repeat(60_000);
+    let mut probe = x.probe(&[
+        ("PROBE_TOLD", "1"),
+        ("PROBE_PRIMARY", "1"),
+        ("PROBE_COPY", "copied"),
+    ]);
+    until("the clipboard has the text", || {
+        read("clipboard").as_deref() == Some("copied")
+    });
+    assert_eq!(read("primary"), None);
+    let middle = |probe: &mut Probe| {
+        probe.forget();
+        x.hands(&["mousemove", "150", "150", "click", "2"]);
+        probe.wait_for(&["paste"]);
+        probe.wait_for(&["notice Clipboard"])
+    };
+    assert!(middle(&mut probe).contains("None"));
+    probe.tell(&format!("select {long}"));
+    until("the long text arrives", || {
+        read("primary").as_ref() == Some(&long)
+    });
+    assert!(middle(&mut probe).contains(long.trim_end()));
+    // Nothing selected leaves it there.
+    probe.tell("select ");
+    probe.wait_for(&["done select "]);
+    assert_eq!(read("primary").as_ref(), Some(&long));
+    let file = x.folder.join("text");
+    std::fs::write(&file, format!("other {long}")).unwrap();
+    let mut command = x.command("xclip");
+    command.args(["-i", "-selection", "primary"]).arg(&file);
+    let quiet = command.stdout(Stdio::null()).stderr(Stdio::null());
+    assert!(quiet.status().unwrap().success());
+    let line = middle(&mut probe);
+    assert!(line.contains("other Größe") && line.contains(long.trim_end()));
+    // Both at once, and the clipboard is what it was.
+    probe.forget();
+    probe.tell("selected");
+    probe.tell("v");
+    probe.wait_for(&["notice Clipboard", "Some(\"copied\")"]);
+    probe.wait_for(&["notice Clipboard", "other"]);
+    assert_eq!(read("clipboard").as_deref(), Some("copied"));
+}

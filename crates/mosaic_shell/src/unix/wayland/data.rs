@@ -76,10 +76,6 @@ struct Write {
 pub(super) struct Data {
     pub(super) clipboard: Board,
     pub(super) primary: Board,
-    /// What the server calls the protocol for what is selected with the mouse. A program that never asks for that doesn't even connect to it.
-    primary_name: Option<u32>,
-    /// Who wants to know what is selected, while the server may still have to tell us.
-    asked: Vec<(Proxy, RequestId)>,
     drag: Option<Drag>,
     reads: Vec<Read>,
     writes: Vec<Write>,
@@ -88,12 +84,11 @@ pub(super) struct Data {
 }
 
 impl Data {
-    pub(super) fn new(manager: Option<Proxy>, primary_name: Option<u32>) -> Self {
+    /// With the managers of both, if the server has them and the program wants them.
+    pub(super) fn new(clipboard: Option<Proxy>, primary: Option<Proxy>) -> Self {
         Self {
-            clipboard: Board::new(&board::CLIPBOARD, manager),
-            primary: Board::new(&board::PRIMARY, None),
-            primary_name,
-            asked: Vec::new(),
+            clipboard: Board::new(&board::CLIPBOARD, clipboard),
+            primary: Board::new(&board::PRIMARY, primary),
             drag: None,
             reads: Vec::new(),
             writes: Vec::new(),
@@ -155,28 +150,6 @@ impl Data {
             deadline: now() + PATIENCE,
         });
         true
-    }
-
-    /// Reads what other programs have copied or selected.
-    fn paste(
-        &mut self,
-        c: &Connection,
-        place: Place,
-        request: RequestId,
-        queue: &mut VecDeque<Item>,
-    ) {
-        let board = self.board(place);
-        let kind = board.text_type(board.selection).map(c_text);
-        let asked = match (board.selection, kind) {
-            (Some(offer), Some(kind)) => {
-                let offer = (offer, board.messages.receive);
-                self.receive(c, offer, &kind, Purpose::Paste(request))
-            }
-            _ => false,
-        };
-        if !asked {
-            queue.push_back(Item::Notice(Notice::Clipboard(request, None)));
-        }
     }
 
     pub(super) fn transfers(&self) -> Vec<libc::pollfd> {
@@ -339,41 +312,28 @@ fn decode(mut bytes: Vec<u8>) -> String {
 }
 
 impl Wayland {
-    /// Connects to the protocol for what is selected with the mouse, the first time that the program wants it. The server tells what is selected
-    /// now, if one of our windows has the keyboard.
-    fn use_primary(&mut self) {
-        let data = &mut self.data;
-        if let (None, Some(name)) = (data.primary.manager, data.primary_name) {
-            let interface = &ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1;
-            data.primary.manager = Some(self.c.bind(self.registry, name, interface, 1));
-            if let Some(seat) = &self.seat {
-                data.primary.connect(&self.c, seat.proxy);
-            }
-        }
-    }
-
     pub(super) fn write_text(&mut self, place: Place, text: &str) {
-        if place == Place::Primary {
-            self.use_primary();
-        }
         let serial = self.seat.as_ref().map_or(0, |s| s.serial);
         self.data.board(place).write(&self.c, text, serial);
     }
 
     pub(super) fn read_text(&mut self, place: Place, request: RequestId) {
-        if place == Place::Primary {
-            self.use_primary();
-        }
-        let (c, data) = (&self.c, &mut self.data);
-        let board = data.board(place);
+        let board = self.data.board(place);
         if let Some(text) = board.own_text() {
             let text = Some(text.to_string());
-            self.common.notice(Notice::Clipboard(request, text));
-        } else if place == Place::Primary && board.device.is_some() && board.selection.is_none() {
-            // It is on its way when the program asks for the first time, and when the click for it has brought the keyboard here.
-            data.asked.push((c.sync(), request));
-        } else {
-            data.paste(c, place, request, &mut self.common.queue);
+            return self.common.notice(Notice::Clipboard(request, text));
+        }
+        let kind = board.text_type(board.selection).map(c_text);
+        let asked = match (board.selection, kind) {
+            (Some(offer), Some(kind)) => {
+                let offer = (offer, board.messages.receive);
+                let purpose = Purpose::Paste(request);
+                self.data.receive(&self.c, offer, &kind, purpose)
+            }
+            _ => false,
+        };
+        if !asked {
+            self.common.notice(Notice::Clipboard(request, None));
         }
     }
 
@@ -384,11 +344,6 @@ impl Wayland {
         let has_focus = self.seat.as_ref().is_some_and(|s| s.focus.is_some());
         data.clipboard.copy_decided(c, e.object, has_focus);
         data.primary.copy_decided(c, e.object, has_focus);
-        if let Some(i) = data.asked.iter().position(|a| a.0 == e.object) {
-            let (proxy, request) = data.asked.remove(i);
-            data.paste(c, Place::Primary, request, &mut self.common.queue);
-            c.destroy(proxy);
-        }
     }
 
     /// Waits until others have read what was copied just before the program ends.

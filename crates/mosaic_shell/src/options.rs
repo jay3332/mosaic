@@ -15,6 +15,11 @@ pub struct Options {
     pub name: String,
     /// Keep running without windows. Otherwise closing the last one ends the program.
     pub keep_running: bool,
+    /// Take part in what Linux does with the middle button of the mouse: it pastes what was selected last, in any program. Without this,
+    /// [`Shell::read_primary_selection`](crate::Shell::read_primary_selection) finds nothing and
+    /// [`Shell::write_primary_selection`](crate::Shell::write_primary_selection) does nothing, and the program doesn't talk with the desktop about it.
+    /// Windows, macOS, iOS and Android don't have it.
+    pub primary_selection: bool,
 }
 
 /// How a window's pixels get onto the screen.

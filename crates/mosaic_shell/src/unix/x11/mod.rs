@@ -878,7 +878,9 @@ impl Backend for X11 {
     }
 
     fn write_primary(&mut self, text: &str) {
-        self.data.write(&self.c, Place::Primary, text, self.time);
+        if self.common.options.primary_selection {
+            self.data.write(&self.c, Place::Primary, text, self.time);
+        }
     }
 
     fn open_url(&mut self, url: &str) -> bool {

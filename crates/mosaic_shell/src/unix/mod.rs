@@ -141,9 +141,9 @@ impl Common {
         self.queue.push_back(Item::Notice(notice));
     }
 
-    /// Whether the user pastes with the middle button. GNOME has a switch for it.
+    /// Whether the middle button pastes: when the program takes part in it, and the user hasn't turned it off in GNOME.
     fn pastes_primary(&self) -> bool {
-        !self.portal.settings.no_primary
+        self.options.primary_selection && !self.portal.settings.no_primary
     }
 
     /// Reads what arrived from the message buses.

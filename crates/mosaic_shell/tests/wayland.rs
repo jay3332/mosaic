@@ -210,6 +210,58 @@ fn the_clipboard_goes_both_ways() {
     probe.wait_for(&["Clipboard", "None"]);
 }
 
+#[test]
+fn what_is_selected_goes_both_ways() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("primary", "").filter(|_| installed(&["wl-copy", "wl-paste"]))
+    else {
+        return;
+    };
+    let read = |more: &[&str]| {
+        let mut command = sway.command("wl-paste");
+        // Fails while there is nothing.
+        let result = command.arg("-n").args(more).output().unwrap();
+        String::from_utf8_lossy(&result.stdout).into_owned()
+    };
+    let mut user = User::new(&sway.socket(), false);
+    quietly(sway.command("wl-copy").args(["--primary", "from before"]));
+    let mut probe = sway.probe(&[
+        ("PROBE_TOLD", "1"),
+        ("PROBE_PRIMARY", "1"),
+        ("PROBE_COPY", "copied"),
+    ]);
+    focus(&mut user, &mut probe);
+    let (x, y) = at(100, 100);
+    user.move_to(x, y, SCREEN);
+    let mut middle = |probe: &mut Probe| {
+        probe.forget();
+        user.button(0x112, true);
+        user.button(0x112, false);
+        probe.wait_for(&["paste"]);
+        probe.wait_for(&["notice Clipboard"])
+    };
+    // Also what was there before the program.
+    let line = middle(&mut probe);
+    assert!(line.contains("Some(\"from before\")"), "{line}");
+    let long = "Größe 1234 ".repeat(30_000);
+    probe.tell(&format!("select {long}"));
+    until("the long text arrives", || read(&["--primary"]) == long);
+    let line = middle(&mut probe);
+    assert!(line.contains(long.trim_end()));
+    // Nothing selected leaves it there.
+    probe.tell("select ");
+    probe.wait_for(&["done select "]);
+    assert_eq!(read(&["--primary"]), long);
+    quietly(sway.command("wl-copy").args(["--primary", "of another"]));
+    std::thread::sleep(Duration::from_millis(200));
+    let line = middle(&mut probe);
+    assert!(line.contains("Some(\"of another\")"), "{line}");
+    quietly(sway.command("wl-copy").args(["--primary", "--clear"]));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(middle(&mut probe).contains("None"));
+    assert_eq!(read(&[]), "copied");
+}
+
 /// Stops a program in the middle of what it does, or lets it go on.
 fn stop(program: &Running, stopped: bool) {
     let signal = if stopped {

@@ -258,23 +258,22 @@ impl Shell {
         self.backend.write_clipboard(text);
     }
 
-    /// Asks for the text that was selected last, in this program or another one: what the middle button of the mouse pastes on Linux. It arrives as
-    /// [`Notice::Clipboard`](crate::Notice::Clipboard).
+    /// Asks for the text that was selected last, in this program or another one: what the middle button of the mouse pastes on Linux, for programs
+    /// with [`Options::primary_selection`](crate::Options::primary_selection). It arrives as [`Notice::Clipboard`](crate::Notice::Clipboard).
     ///
-    /// The text is none when nothing is selected, when the user has turned this off (GNOME), and on Windows, macOS, iOS and Android, which don't have
-    /// it. In Wayland, also when none of the program's windows has the keyboard. A program takes no part in this until it calls this method or
-    /// [`write_primary_selection`](Self::write_primary_selection).
+    /// The text is none when nothing is selected, when the user has turned this off (GNOME), in Wayland also when none of the program's windows has
+    /// the keyboard, and always on other systems.
     pub fn read_primary_selection(&mut self) -> RequestId {
         let request = self.request();
         self.backend.read_primary(request);
         request
     }
 
-    /// Lets the middle button of the mouse paste this text, on Linux. Programs call it when the user has selected something: once, when the button is
-    /// released, or when the selection has changed by a key. What is on the clipboard stays.
+    /// Lets the middle button of the mouse paste this text, on Linux, for programs with
+    /// [`Options::primary_selection`](crate::Options::primary_selection). They call it when the user has selected something: once, when the button is
+    /// released, or when a key has changed the selection. What is on the clipboard stays.
     ///
-    /// Where nothing is selected any more, programs leave what was there, so an empty text does nothing. The other systems don't have this, and there it
-    /// does nothing, too.
+    /// An empty text does nothing: when nothing is selected any more, programs leave what was there.
     pub fn write_primary_selection(&mut self, text: &str) {
         if !text.is_empty() {
             self.backend.write_primary(text);

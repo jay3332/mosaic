@@ -14,8 +14,10 @@
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
 //! - `PROBE_LIVE=1`: also tell assistive programs how many letters there are, in a slider and in a text that speaks for itself.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
+//! - `PROBE_PRIMARY=1`: the middle button pastes what is selected, here or in another program.
 //! - `PROBE_FOLDER=path`: where dialogs start.
-//! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `title text`, `write text` into the text field, `choose title` for a dialog,
+//! - `PROBE_TOLD=1`: do what lines of standard input say: `copy text`, `select text` for the middle button of others, `selected` to read
+//!   what they have selected, `title text`, `write text` into the text field, `choose title` for a dialog,
 //!   `limits 300x200 400x300`, or one of the letters below. `\0` stands for a zero byte.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
@@ -371,6 +373,8 @@ impl Probe {
         let text = rest.replace("\\0", "\0");
         match word {
             "copy" => cx.write_clipboard(&text),
+            "select" => cx.write_primary_selection(&text),
+            "selected" => log!("paste {:?}", cx.read_primary_selection()),
             "title" => cx.set_title(id, &text),
             // Many of them at once.
             "titles" => {
@@ -557,6 +561,12 @@ impl App for Probe {
                     cx.set_cursor(id, cursor);
                 }
                 cx.request_frame(id);
+                if p.phase == PointerPhase::Down
+                    && p.button == Some(Button::Middle)
+                    && flag("PROBE_PRIMARY")
+                {
+                    log!("paste {:?}", cx.read_primary_selection());
+                }
                 if p.phase == PointerPhase::Down && self.input {
                     // Saying it again brings back a keyboard that was put away.
                     self.field(cx, id);
@@ -909,6 +919,7 @@ fn main() {
     let options = Options {
         id: "org.mosaic.Probe".into(),
         name: "Probe".into(),
+        primary_selection: flag("PROBE_PRIMARY"),
         ..Options::default()
     };
     if let Err(error) = run(options, Probe::default()) {
