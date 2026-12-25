@@ -3,6 +3,7 @@
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 
+use super::edit::after_blanks;
 use super::git::without_password;
 use super::names::{is_module_name, is_package_name, snake_case};
 use super::toml::{self, CODE, Entry, Table, Value, quote};
@@ -436,23 +437,31 @@ impl Reader<'_> {
     /// Where another key of a table can be added after one that is there, and the text for it. A table can be `{ … }`, have
     /// a header, or have its name in front of each key: `charts.git = …`.
     fn after(&self, table: &Entry, key: Span, value: Span, new: &str) -> Option<(Span, String)> {
-        let braces = table.value.span;
-        if braces.start <= key.start && value.end <= braces.end {
-            return Some((value.at_end(), format!(", {new}")));
-        }
         let (before, after) = (
             &self.text[..key.start as usize],
             &self.text[value.end as usize..],
         );
         let front = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
-        // `dependencies = { charts.git = … }`
-        if front.contains('{') {
-            return None;
+        let line = after.split_inclusive('\n').next().unwrap_or_default();
+        // Only between braces.
+        if after[after_blanks(after, 0)..].starts_with([',', '}']) {
+            let line_break = &line[line.trim_end_matches(['\r', '\n']).len()..];
+            let line = line[..line.len() - line_break.len()].strip_prefix(',');
+            let line = line.filter(|line| line.trim().is_empty() || line.trim().starts_with('#'));
+            // It gets a line of its own below the other one, if the comma for that is there.
+            if let Some(line) = line
+                && !front.contains(['{', ','])
+            {
+                let end = value.end + 1 + line.len() as u32;
+                let place = Span::new(value.file, end, end);
+                return Some((place, format!("{line_break}{front}{new},")));
+            }
+            let is_here = table.value.span.start <= key.start && value.end <= table.value.span.end;
+            return is_here.then(|| (value.at_end(), format!(", {new}")));
         }
-        let line = after.split('\n').next().unwrap_or_default();
-        let (line, line_break) = match line.strip_suffix('\r') {
+        let (line, line_break) = match line.trim_end_matches('\n').strip_suffix('\r') {
             Some(line) => (line, "\r\n"),
-            None => (line, "\n"),
+            None => (line.trim_end_matches('\n'), "\n"),
         };
         let end = value.end + line.len() as u32;
         let place = Span::new(value.file, end, end);

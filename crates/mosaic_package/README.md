@@ -74,11 +74,13 @@ A package from the network can't have a dependency with a `file:///` address, an
 
 An address with a password in it isn't added, because `mosaic.toml` and `mosaic.lock` are for everybody. The same holds for a long name with digits, as in `https://ghp_…@github.com/ana/charts`, because that is how tokens look. One that is there already works, with a warning, and messages show it without the password.
 
+Both files are TOML 1.0. Of what 1.1 adds, tables in braces may have line breaks, comments, and a comma after the last entry. The two new escapes, `\e` and `\x41`, are mistakes here, because nobody needs them in these files. Neither are there dates.
+
 A `mosaic.toml` has at most 256 kB, a `mosaic.lock` 16 MB.
 
 ## Changing `mosaic.toml`
 
-`edit` changes the text and nothing else: comments, order, spaces and line breaks stay. The five ways to write a dependency are understood. The result is read again and compared with what was wanted; if it isn't the same, nothing is written and the message says so.
+`edit` changes the text and nothing else: comments, order, spaces and line breaks stay. The five ways to write a dependency are understood, and tables in braces can have many lines, as in TOML 1.1. A comment goes away only together with the line of an entry that goes away. The result is read again and compared with what was wanted; if it isn't the same, nothing is written and the message says so.
 
 `add` and `update` write the file only if the packages could be found with it. If somebody else changes it in the meantime, they start again with the new text. Several commands at once wait for each other. Editors don't, so what they save in the moment between the last look and the new file, some microseconds, would be lost.
 

@@ -27,7 +27,7 @@ fn show(text: &str, error: &Diagnostic) -> (String, String, Option<String>) {
     let at = |span: mosaic_base::Span| span.start as usize..span.end as usize;
     let fixed = error.fixes.first().map(|fix| {
         let mut text = text.to_owned();
-        for edit in &fix.edits {
+        for edit in fix.edits.iter().rev() {
             text.replace_range(at(edit.span), &edit.text);
         }
         text
@@ -123,20 +123,11 @@ fn toml_mistakes() {
         ),
         ("a = \"x", "\"", "this is never closed: `\"` is missing"),
         ("a = [1, 2", "[", "this is never closed: `]` is missing"),
+        ("a = { b = 1", "{", "this is never closed: `}` is missing"),
         (
-            "a = { b = 1",
-            "{",
-            "this is never closed: `}` in the same line is missing",
-        ),
-        (
-            "a = { b = 1\nc = 2",
-            "{",
-            "this is never closed: `}` in the same line is missing",
-        ),
-        (
-            "a = {\n  b = 1, # one\n  c = {\n    d = 2,\n  },\n}\ne = 3",
-            "{",
-            "a table in braces has to be in one line",
+            "a = { b: 1 }",
+            ":",
+            "a key and its value are separated by `=`",
         ),
         (
             "[a]\nb = 1\n[a.c\nd = 1\n[e]\nf = 1",
@@ -168,13 +159,185 @@ fn toml_mistakes() {
     let (table, errors) = toml::read(FILE, "a = ?\nb = 1\nc = [\n");
     assert_eq!(plain_table(&table), "{b: 1}");
     assert_eq!(errors.len(), 2);
-    let (table, _) = toml::read(FILE, "a = {\n  b = 1,\n  c = 2\n}\nd = 3");
-    assert_eq!(plain_table(&table), "{a: {b: 1, c: 2}, d: 3}");
-    let (table, _) = toml::read(FILE, "a = { b = 1\nc = 2");
-    assert_eq!(plain_table(&table), "{c: 2}");
     // Nobody knows which table these are in, and they aren't at the top.
     let (table, _) = toml::read(FILE, "a = 1\n[b\nc = 1\n[d]\ne = 1");
     assert_eq!(plain_table(&table), "{a: 1, d: {e: 1}}");
+}
+
+/// As TOML 1.1 has them.
+#[test]
+fn braces_over_lines() {
+    for (text, expected) in [
+        ("a = {\n}", "{a: {}}"),
+        ("a = { # none, or \"}\"\r\n\r\n\t}\nb = 1", "{a: {}, b: 1}"),
+        ("a = { b = 1, }", "{a: {b: 1}}"),
+        (
+            "a = {\n  b = 1, # one, }\n  c = 2\n}\nd = 3",
+            "{a: {b: 1, c: 2}, d: 3}",
+        ),
+        ("a = { b = 1\n, c.d = 2 # {\n  ,}", "{a: {b: 1, c: {d: 2}}}"),
+        (
+            "[x]\na = {\r\n  b = {\r\n    c = [\r\n      { d = 1,\r\n },\r\n    ],\r\n  },\r\n}\r\n[y]",
+            "{x: {a: {b: {c: [{d: 1}]}}}, y: {}}",
+        ),
+    ] {
+        let (table, errors) = toml::read(FILE, text);
+        assert_eq!(errors, [], "{text}");
+        assert_eq!(plain_table(&table), expected, "{text}");
+    }
+    // Nothing else is different: what other versions of TOML refuse, and what only 1.1 has.
+    for text in [
+        "a = {,}",
+        "a = {\n  ,\n}",
+        "a = { b = 1,, c = 2 }",
+        "a = {\n  b = 1,,\n}",
+        "a = {\n  b\n  = 1\n}",
+        "a = {\n  b = \n  1\n}",
+        "a = {\n  b = 1,\n  b = 2,\n}",
+        "a = {\n  b = 1,\n}\n[a.c]",
+        "a = {\n} b = 1",
+        "a = {\n  b = \"\n\",\n}",
+        "a = {\n  [b]\n}",
+        r#"a = "\e""#,
+        r#"a = "\x41""#,
+        "a = 07:32",
+    ] {
+        let (_, errors) = toml::read(FILE, text);
+        assert!(!errors.is_empty(), "{text}");
+        show(text, &errors[0]);
+    }
+}
+
+/// Which brace is open is known only at the end of the file or at the next header. What comes after it is read all the
+/// same, and nothing is said about lines that are right.
+#[test]
+fn mistakes_in_braces_over_lines() {
+    let (open, comma) = (
+        "this is never closed: `}` is missing",
+        "expected `,` or `}`",
+    );
+    for (text, at, message, fixed, expected) in [
+        // Somebody writes in the first line of these.
+        ("a = { b = 1\nc = 2", 4, open, None, "{c: 2}"),
+        (
+            "a = { b = 1 # {\nc = { d = 2 }\n[e]",
+            4,
+            open,
+            None,
+            "{c: {d: 2}, e: {}}",
+        ),
+        (
+            "a = { b = { c = 1 }\nd = {\n  e = 1,\n}",
+            4,
+            open,
+            None,
+            "{d: {e: 1}}",
+        ),
+        (
+            "a = { b = { c = 1\nd = 2\n[e]",
+            10,
+            open,
+            None,
+            "{d: 2, e: {}}",
+        ),
+        ("a = {\n[b]\nc = 1", 4, open, None, "{b: {c: 1}}"),
+        (
+            "a = {\n  b = 1,\n\n  [b]\nc = 1",
+            4,
+            open,
+            None,
+            "{b: {c: 1}}",
+        ),
+        (
+            "a = { b = 1,\n  c = 2\n  d = 3\n[e]",
+            4,
+            open,
+            None,
+            "{e: {}}",
+        ),
+        ("a = {\n  b = {\n    c = 1,\n[d]", 12, open, None, "{d: {}}"),
+        // The brace in the last line isn't for `b`, although it is the next one.
+        (
+            "a = {\n  b = { c = 1\n  d = { e = 1 },\n}\n[f]",
+            12,
+            open,
+            None,
+            "{f: {}}",
+        ),
+        // Commas.
+        (
+            "a = { b = 1 c = 2 }",
+            11,
+            comma,
+            Some("a = { b = 1, c = 2 }"),
+            "{a: {b: 1, c: 2}}",
+        ),
+        (
+            "a = {\n  b = 1 # one\n  c = 2\n  d = 3\n}\ne = 4",
+            13,
+            comma,
+            Some("a = {\n  b = 1, # one\n  c = 2,\n  d = 3\n}\ne = 4"),
+            "{a: {b: 1, c: 2, d: 3}, e: 4}",
+        ),
+        (
+            "a = { b = 1\n      c = 2 }\nd = 3",
+            11,
+            comma,
+            Some("a = { b = 1,\n      c = 2 }\nd = 3"),
+            "{a: {b: 1, c: 2}, d: 3}",
+        ),
+        // Other mistakes in one of the lines.
+        (
+            "a = {\n  b = ?,\n  c = \"x,\n  d = 1,\n}\ne = 1",
+            12,
+            "expected a value",
+            None,
+            "{e: 1}",
+        ),
+        (
+            "a = {\n  b = 1,\n  b = 2,\n  c = 3\n}\ne = 1",
+            17,
+            "`b` already has a value",
+            None,
+            "{e: 1}",
+        ),
+        (
+            "a = {\n  b = 1 ? c = 2,\n  d = 1\n}\ne = 1",
+            14,
+            comma,
+            None,
+            "{e: 1}",
+        ),
+        (
+            "a = {\n  b = { c = ? },\n  d = 1\n}\ne = 1",
+            18,
+            "expected a value",
+            None,
+            "{e: 1}",
+        ),
+        (
+            "a = {\n  b = ?, }\n[c]",
+            12,
+            "expected a value",
+            None,
+            "{c: {}}",
+        ),
+    ] {
+        let (table, errors) = toml::read(FILE, text);
+        let found: Vec<_> = errors
+            .iter()
+            .map(|error| (error.span.start, &*error.message, show(text, error).2))
+            .collect();
+        assert_eq!(found, [(at, message, fixed.map(str::to_owned))], "{text}");
+        assert_eq!(plain_table(&table), expected, "{text}");
+    }
+    // Two mistakes, and both are of use.
+    let (table, errors) = toml::read(FILE, "a = { b = 1\nc = ?\nd = { e = 2\nf = 3");
+    let places: Vec<_> = errors.iter().map(|error| error.span.start).collect();
+    assert_eq!(
+        (&*plain_table(&table), &*places),
+        ("{f: 3}", &[4, 16, 22][..])
+    );
 }
 
 /// Editors and other programs refuse these files, so they are mistakes here too. Most are like ones in the tests of the
@@ -252,6 +415,8 @@ fn toml_has_an_end() {
         format!("[{parts}a]"),
         format!("[[{parts}a]]"),
         format!("a = {inline}"),
+        "a = {\n".repeat(100_000),
+        "a = {b = 1,\nb.".repeat(100_000),
         // As deep as it gets.
         format!(
             "[{0}a]\n{0}a = {1}{0}a = {2}",
@@ -281,6 +446,18 @@ fn toml_with_many_keys() {
     // A lock can have 16 MB, and all of it can be one line.
     let line = format!("a = [{}]", "'',\"\",".repeat(400_000));
     assert_eq!(toml::read(FILE, &line).1, []);
+    // The end of each of these is looked for.
+    for line in [
+        "a = { b = 1\n",
+        "a = {\n",
+        "a = { b = 1,\n",
+        "a = [{ b = 1\n",
+    ] {
+        for other in ["", "c = 1\n", "[d]\n", "}\n", "c = 1\n}\n"] {
+            let text = (line.to_owned() + &other.repeat(100)).repeat(4000 / (1 + other.len()));
+            assert_ne!(toml::read(FILE, &text).1, []);
+        }
+    }
     // Much less, but computers can be busy.
     assert!(start.elapsed() < Duration::from_secs(10));
 }
@@ -296,9 +473,10 @@ fn toml_never_panics() {
     };
     let parts = [
         "a", "b", "[", "]", "[[", "{", "}", "=", " ", "\n", "\"", "'", "\"\"\"", "'''", "\\",
-        "u00", ".", ",", "#", "1", "-", "é", "\r", "x = ", "true", "_", "0x", "e",
+        "u00", ".", ",", "#", "1", "-", "é", "\r", "x = ", "true", "_", "0x", "e", "a = {",
+        "b = 1", "}\n",
     ];
-    for _ in 0..20_000 {
+    for _ in 0..40_000 {
         let text: String = (0..below(16)).map(|_| parts[below(parts.len())]).collect();
         let (_, errors) = toml::read(FILE, &text);
         for error in &errors {
@@ -452,6 +630,34 @@ fn mistakes_in_manifests() {
         ),
         (
             "dependencies = { charts.git = \"https://a.b/c\" }",
+            "charts",
+            "`charts` has no `version`",
+            None,
+        ),
+        (
+            "dependencies.charts = {\r\n\tgit = \"https://a.b/c\", # ours, {\r\n}",
+            "charts",
+            "`charts` has no `version`",
+            Some(
+                "dependencies.charts = {\r\n\tgit = \"https://a.b/c\", # ours, {\r\n\tversion = \"1.0\",\r\n}",
+            ),
+        ),
+        (
+            "dependencies.charts = {\n  git = \"https://a.b/c\" # ours\n}",
+            "charts",
+            "`charts` has no `version`",
+            Some("dependencies.charts = {\n  git = \"https://a.b/c\", version = \"1.0\" # ours\n}"),
+        ),
+        (
+            "dependencies = {\n  charts.git = \"https://a.b/c\",\n  b.path = \"../b\",\n}",
+            "charts",
+            "`charts` has no `version`",
+            Some(
+                "dependencies = {\n  charts.git = \"https://a.b/c\",\n  charts.version = \"1.0\",\n  b.path = \"../b\",\n}",
+            ),
+        ),
+        (
+            "dependencies = {\n  charts.git = \"https://a.b/c\" # {\n}",
             "charts",
             "`charts` has no `version`",
             None,

@@ -566,6 +566,39 @@ fn removing() {
     assert_eq!(folder.lock().matches("[[package]]").count(), 0);
 }
 
+/// All commands with a table over several lines, in the program and in a package that it depends on.
+#[test]
+fn changes_in_braces_over_lines() {
+    let folder = Folder::new("lines");
+    let base = folder.url("base");
+    for version in ["1.0.0", "1.2.0"] {
+        folder.release("base", version, "");
+        folder.release("icons", version, "");
+        let table = format!(
+            "dependencies = {{\n  base = {{\n    git = \"{base}\", # Ours.\n    version = \"1\",\n  }},\n}}\n"
+        );
+        folder.release("charts", version, &table);
+    }
+    let (charts, icons) = (folder.url("charts"), folder.url("icons"));
+    let icons_at = |version: &str| {
+        format!(
+            "icons = {{\n  # Small ones, {{.\n  git = \"{icons}\", # Theirs.\n  version = \"{version}\", # At least.\n}} # end\n"
+        )
+    };
+    folder.app(&icons_at("1"));
+    assert_eq!(folder.check().diagnostics, []);
+    assert_eq!(show(folder.update(&[], false)), ["icons 1.0.0 → 1.2.0"]);
+    assert_eq!(folder.dependencies(), icons_at("1.2"));
+    folder.add(&format!("{charts}@1.0"), None).unwrap();
+    let line = format!("charts = {{ git = \"{charts}\", version = \"1.0\" }}\n");
+    assert_eq!(folder.dependencies(), line + &icons_at("1.2"));
+    assert_eq!(folder.lock().matches("[[package]]").count(), 3);
+    folder.remove(&["charts"]).unwrap();
+    assert_eq!(folder.dependencies(), icons_at("1.2"));
+    folder.remove(&["icons"]).unwrap();
+    assert_eq!(folder.dependencies(), "");
+}
+
 #[test]
 fn updating() {
     let folder = Folder::new("updating");

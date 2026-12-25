@@ -1,11 +1,12 @@
 //! TOML, with the places of keys and values, so that errors can point at them.
 //!
-//! This reads everything of TOML 1.0 except dates and times, which no file of Mosaic has.
+//! This reads everything of TOML 1.0 except dates and times, which no file of Mosaic has. Of TOML 1.1, it reads tables in
+//! braces over several lines, with comments, and with a comma after the last entry.
 
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
+use mosaic_base::{Diagnostic, Edit, FileId, FixStatus, Span};
 
 /// The code of all errors in `mosaic.toml` and `mosaic.lock`.
 pub const CODE: &str = "package.file";
@@ -163,6 +164,9 @@ pub(crate) fn read_all(file: FileId, text: &str) -> (Table, Vec<Header>, Vec<Dia
         at: 0,
         headers: Vec::new(),
         errors: Vec::new(),
+        end_of_open: None,
+        suspect: 0,
+        again: 0,
     };
     let table = reader.document();
     if reader.errors.is_empty() {
@@ -219,6 +223,12 @@ struct Reader<'a> {
     at: usize,
     headers: Vec<Header>,
     errors: Vec<Diagnostic>,
+    /// Where reading stopped for a table in braces that is never closed. Whatever it is in isn't closed either.
+    end_of_open: Option<usize>,
+    /// The last brace that was closed, but maybe by the bracket of another one, because its line ends without a comma.
+    suspect: usize,
+    /// How many bytes are read twice, since it is known only at the end that a brace isn't closed.
+    again: usize,
 }
 
 /// An error was reported, and the rest of the line can't be read.
@@ -246,7 +256,7 @@ impl Reader<'_> {
                 header = None;
                 self.header(&mut root).map(|path| header = Some(path))
             } else {
-                self.entry().and_then(|(path, value)| {
+                self.entry(0).and_then(|(path, value)| {
                     let Some(header) = &header else {
                         return Ok(());
                     };
@@ -258,6 +268,7 @@ impl Reader<'_> {
                 Ok(()) => {}
                 Err(Lost) => self.skip_line(),
             }
+            (self.end_of_open, self.suspect) = (None, 0);
         }
     }
 
@@ -335,7 +346,7 @@ impl Reader<'_> {
     }
 
     /// `key = value`
-    fn entry(&mut self) -> Read<(Path, Value)> {
+    fn entry(&mut self, depth: usize) -> Read<(Path, Value)> {
         let path = self.path()?;
         self.skip_spaces();
         if !self.eat('=') {
@@ -353,7 +364,7 @@ impl Reader<'_> {
             return self.expected("`=` after the key");
         }
         self.skip_spaces();
-        let value = self.value(path.len())?;
+        let value = self.value(depth + path.len())?;
         Ok((path, value))
     }
 
@@ -544,49 +555,102 @@ impl Reader<'_> {
         }
     }
 
-    /// A table over several lines is a mistake, but it is clear what it means, so it is read.
+    /// `{ a = 1, b = 2 }`, also over several lines.
+    ///
+    /// Only the first mistake in it is reported, because others often follow from that one.
     fn inline_table(&mut self, depth: usize) -> Read<Kind> {
         let start = self.at;
         let count = self.errors.len();
         self.at += 1;
         let mut table = Table::default();
-        let mut has_lines = false;
-        loop {
-            has_lines |= self.skip_lines();
-            // People who write lines also write a comma after the last one.
-            if (table.entries.is_empty() || has_lines) && self.eat('}') {
-                break;
-            }
-            let path = self.path()?;
-            self.skip_spaces();
-            if !self.eat('=') {
-                return self.expected("`=` after the key");
-            }
-            self.skip_spaces();
-            let value = self.value(depth + path.len())?;
-            self.insert(&mut table, path, value)?;
-            let end = self.at;
-            has_lines |= self.skip_lines();
+        // After the last thing that could be read.
+        let mut end = self.at;
+        // Where a comma is missing.
+        let mut missing = Vec::new();
+        // The same for the end of the first line, where somebody may have wanted to close it instead.
+        let mut doubt = None;
+        let mut is_wrong = false;
+        let mut has_lines = self.skip_lines();
+        let is_closed = loop {
             if self.eat('}') {
-                break;
+                break true;
             }
-            if !self.eat(',') {
-                // Then the next line has nothing to do with this.
-                self.at = end;
-                self.skip_spaces();
-                if matches!(self.peek(), None | Some('\n' | '\r' | '#')) {
-                    return self.unclosed(start, "`}` in the same line");
+            // No key starts like a header.
+            if self.peek().is_none() || self.peek() == Some('[') && self.is_first_in_line() {
+                break false;
+            }
+            match self.entry(depth) {
+                Ok((path, value)) => is_wrong |= self.insert(&mut table, path, value).is_err(),
+                Err(Lost) if self.end_of_open.is_some() => break false,
+                Err(Lost) if !has_lines => return Err(Lost),
+                Err(Lost) => {
+                    is_wrong = true;
+                    self.errors.truncate(count + 1);
+                    self.skip_line();
+                    end = self.at;
+                    self.skip_lines();
+                    continue;
                 }
-                return self.expected("`,` or `}`");
             }
+            end = self.at;
+            let is_next_line = self.skip_lines();
+            let is_first_line = !has_lines;
+            has_lines |= is_next_line;
+            let is_key = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '"' | '\'');
+            if self.eat(',') {
+                end = self.at;
+                has_lines |= self.skip_lines();
+            } else if is_next_line && self.peek() != Some('}') || self.peek().is_some_and(is_key) {
+                missing.push(end);
+                if is_next_line && is_first_line {
+                    doubt = Some(end);
+                    // A file could be written so that all of it is read again for each of its lines.
+                    if self.again > self.text.len() {
+                        break false;
+                    }
+                }
+            } else if !matches!(self.peek(), None | Some('}')) {
+                is_wrong = true;
+                let lost = self.expected("`,` or `}`");
+                if !has_lines {
+                    return lost;
+                }
+                self.errors.truncate(count + 1);
+                self.skip_line();
+                end = self.at;
+                self.skip_lines();
+            }
+        };
+        if !is_closed {
+            // One in this has said it already.
+            let is_known = self.end_of_open.is_some();
+            let stop = *self.end_of_open.get_or_insert(end);
+            if let Some(end) = doubt {
+                // Then the next lines have nothing to do with this.
+                self.errors.truncate(count);
+                self.again += stop - end;
+                self.at = end;
+                return self.unclosed(start, "`}`");
+            }
+            if has_lines || !is_known {
+                self.at = stop;
+            }
+            if !is_wrong && !is_known {
+                self.errors.truncate(count);
+                return self.unclosed(start.max(self.suspect), "`}`");
+            }
+            return Err(Lost);
         }
-        if has_lines && self.errors.len() == count {
-            let span = self.span(start, start + 1);
-            let message = "a table in braces has to be in one line";
-            let error = Diagnostic::error(CODE, span, message).note(
-                "With a header such as `[dependencies.charts]`, each key has a line of its own.",
-            );
-            self.errors.push(error);
+        if is_wrong {
+            self.errors.truncate(count + 1);
+            return Err(Lost);
+        }
+        if let Some(&first) = missing.first() {
+            if doubt.is_some() {
+                self.suspect = start;
+            }
+            self.errors.truncate(count);
+            self.missing_commas(first, &missing);
         }
         close(&mut table);
         Ok(Kind::Table(table))
@@ -747,6 +811,11 @@ impl Reader<'_> {
         self.text[start..self.at].contains('\n')
     }
 
+    fn is_first_in_line(&self) -> bool {
+        let before = self.text[..self.at].trim_end_matches([' ', '\t']);
+        before.is_empty() || before.ends_with('\n')
+    }
+
     /// To the end of this line, which isn't passed.
     fn skip_line(&mut self) {
         let len = self.rest().find('\n').unwrap_or(self.rest().len());
@@ -793,6 +862,22 @@ impl Reader<'_> {
         self.errors
             .push(Diagnostic::error(CODE, span, format!("expected {what}")));
         Err(Lost)
+    }
+
+    /// All at once, for who isn't used to them.
+    fn missing_commas(&mut self, first: usize, places: &[usize]) {
+        let edits = places.iter().map(|&at| Edit {
+            span: self.span(at, at),
+            text: ",".to_owned(),
+        });
+        let title = if places.len() == 1 {
+            "add the comma"
+        } else {
+            "add the commas"
+        };
+        let error = Diagnostic::error(CODE, self.span(first, first), "expected `,` or `}`")
+            .fix_edits(FixStatus::Certain, title, edits.collect());
+        self.errors.push(error);
     }
 
     fn unclosed<T>(&mut self, start: usize, closing: &str) -> Read<T> {

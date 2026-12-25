@@ -153,7 +153,13 @@ fn from_another_place() {
         "[dependencies.a]\npath = \"a\"\n\n[dependencies.b]\npath = \"b\"\n",
         "a",
         &new,
-        "\n[dependencies.b]\npath = \"b\"\n\n[dependencies.a]\npath = \"../a\"\n",
+        "[dependencies.a]\npath = \"../a\"\n\n[dependencies.b]\npath = \"b\"\n",
+    );
+    assert_set(
+        "[dependencies.a]\npath = \"a\"\n\n[dependencies.b]\npath = \"b\"\n",
+        "a",
+        &git("https://a.b/a", "1.2"),
+        "\n[dependencies.b]\npath = \"b\"\n\n[dependencies.a]\ngit = \"https://a.b/a\"\nversion = \"1.2\"\n",
     );
 }
 
@@ -204,6 +210,132 @@ fn removing() {
             &format!("dependencies = {after}\n"),
         );
     }
+}
+
+/// Each entry has a line, and what somebody wrote about it is above or behind it.
+#[test]
+fn braces_over_lines() {
+    let new = path("../m");
+    // From a to z, also at both ends.
+    let lines =
+        |lines: &str| format!("dependencies = {{ # Ours, {{\n{lines}}} # end\n\n[link.x]\n");
+    let c = "  # The first one, which is large.\n  c = {\n    path = \"c\", # {\n  }, # c, and\n";
+    let x = "  # The last one, {.\n  x = { path = \"x\" }";
+    for (last, with_comma) in [
+        (", # x }\n", ", # x }\n"),
+        (" # x\n", ", # x\n"),
+        ("\n", ",\n"),
+    ] {
+        let before = lines(&format!("{c}{x}{last}"));
+        let entry = |name: &str| format!("  {name} = {{ path = \"../m\" }}");
+        assert_set(
+            &before,
+            "a",
+            &new,
+            &lines(&format!("{},\n{c}{x}{last}", entry("a"))),
+        );
+        assert_set(
+            &before,
+            "m",
+            &new,
+            &lines(&format!("{c}{},\n{x}{last}", entry("m"))),
+        );
+        let end = if last.starts_with(',') { "," } else { "" };
+        let after = lines(&format!("{c}{x}{with_comma}{}{end}\n", entry("z")));
+        assert_set(&before, "z", &new, &after);
+        // Comments with a line of their own stay, and the ones behind an entry go with it.
+        let after = lines(&format!("  # The first one, which is large.\n{x}{last}"));
+        assert_removed(&before, "c", &after);
+        let after = if last.starts_with(',') {
+            lines(&format!("{c}  # The last one, {{.\n"))
+        } else {
+            // Nor has the last one a comma now.
+            lines(&format!("{c}  # The last one, {{.\n")).replace("}, # c", "} # c")
+        };
+        assert_removed(&before, "x", &after);
+    }
+    for (before, after) in [
+        ("{\n}", "{\n  m = { path = \"../m\" },\n}"),
+        (
+            "{ # none, }\n  # yet\n  }",
+            "{ # none, }\n  # yet\n  m = { path = \"../m\" },\n  }",
+        ),
+        (
+            "{ a.path = \"a\", }",
+            "{ a.path = \"a\", m = { path = \"../m\" }, }",
+        ),
+        (
+            "{ a.path = \"a\", # a\n  }",
+            "{ a.path = \"a\", m = { path = \"../m\" }, # a\n  }",
+        ),
+        (
+            "{\n  a.path = \"a\" # a\n  , b.path = \"b\" }",
+            "{\n  a.path = \"a\" # a\n  , b.path = \"b\", m = { path = \"../m\" } }",
+        ),
+        // In another order, at the end.
+        (
+            "{\n\tz.path = \"z\",\n\ta.path = \"a\"\n}",
+            "{\n\tz.path = \"z\",\n\ta.path = \"a\",\n\tm = { path = \"../m\" }\n}",
+        ),
+    ] {
+        let line = |braces: &str| format!("dependencies = {braces}\n");
+        assert_set(&line(before), "m", &new, &line(after));
+    }
+    for (before, after) in [
+        // The commas at the front.
+        (
+            "{ a.path = \"a\"\n, m.path = \"m\" # m\n, z.path = \"z\"\n}",
+            "{ a.path = \"a\"\n, z.path = \"z\"\n}",
+        ),
+        (
+            "{ a.path = \"a\"\n, m.path = \"m\" # m\n}",
+            "{ a.path = \"a\"\n}",
+        ),
+        (
+            "{ a.path = \"a\", # a\n  m.path = \"m\" }",
+            "{ a.path = \"a\" # a\n  }",
+        ),
+        (
+            "{ m.path = \"m\" # m\n , z.path = \"z\" }",
+            "{ # m\n  z.path = \"z\" }",
+        ),
+        ("{ m.path = \"m\", }", "{ }"),
+        ("{ a.path = \"a\", m.path = \"m\", }", "{ a.path = \"a\", }"),
+        (
+            "{\n  m.path = \"m\", z.path = \"z\",\n}",
+            "{\n  z.path = \"z\",\n}",
+        ),
+        (
+            "{\n  m.git = \"https://a.b/m\", # m\n  z.path = \"z\", # z\n  m.version = \"1\"\n}",
+            "{\n  z.path = \"z\" # z\n}",
+        ),
+    ] {
+        let line = |braces: &str| format!("dependencies = {braces}\n");
+        assert_removed(&line(before), "m", &line(after));
+    }
+}
+
+/// Only what is different changes, whatever stands around it.
+#[test]
+fn from_another_place_over_lines() {
+    let before = "[dependencies]\na = { # ours, {\n  # Where it is.\n  git = 'https://a.b/a', # for now\n\n  version = '1', # or later\n  # The end.\n} # a\n";
+    let changed = git("https://a.b/new", "2.1");
+    let after = before
+        .replace("'https://a.b/a'", "\"https://a.b/new\"")
+        .replace("'1'", "\"2.1\"");
+    assert_set(before, "a", &changed, &after);
+    let after = "[dependencies]\na = { # ours, {\n  # Where it is.\n  path = \"../a\", # for now\n\n  # The end.\n} # a\n";
+    assert_set(before, "a", &path("../a"), after);
+    let with_version = "[dependencies]\na = { # ours, {\n  # Where it is.\n  git = \"https://a.b/new\", # for now\n  version = \"2.1\",\n\n  # The end.\n} # a\n";
+    assert_set(after, "a", &changed, with_version);
+    assert_set(after, "a", &path("../b"), &after.replace("../a", "../b"));
+    // Without a comma at the end.
+    assert_set(
+        "[dependencies]\na = {\n  path = \"../a\" # ours\n}\n",
+        "a",
+        &changed,
+        "[dependencies]\na = {\n  git = \"https://a.b/new\", # ours\n  version = \"2.1\"\n}\n",
+    );
 }
 
 /// Rather nothing than something wrong.
@@ -283,6 +415,89 @@ fn every_way_to_write_them() {
         }
     }
     assert!(count > 2000, "{count}");
+}
+
+/// The same in one pair of braces, with commas and comments wherever they can be.
+#[test]
+fn every_way_to_write_them_in_braces() {
+    let ways: [fn(&str) -> String; 5] = [
+        |name| format!("{name} = {{ path = \"{name}\" }}"),
+        |name| format!("{name} . path = '{name}'"),
+        |name| {
+            format!(
+                "{name} = {{\n# {name}, {{\ngit = \"https://a.b/{name}\"\n,version = \"1.0\",}}"
+            )
+        },
+        |name| format!("{name}.git = \"https://a.b/{name}\", {name}.version = '1.0'"),
+        |name| {
+            format!(
+                "\"{name}\".version = \"1\"\n # {name} }}\n, {name}.git = \"https://a.b/{name}\""
+            )
+        },
+    ];
+    // Before the first one, between two, and after the last one.
+    let gaps = [
+        ("", ",", ""),
+        (" ", ", ", " "),
+        (" ", ", ", ", "),
+        ("\n  ", ",\n  ", "\n"),
+        ("\n  ", ", # x, }\n  ", ", # x\n"),
+        (" # x {\n\n", "\n# x\n,", "# x\n# x\n"),
+        ("\n\t", " # x\n\t, ", " }"),
+        ("\n# x\n", ",\n\n# x\n", "\n,\n# x\n"),
+    ];
+    let mut count = 0;
+    for names in [["a", "b", "c"], ["c", "a", "b"]] {
+        for way in 0..125 {
+            let ways = [ways[way % 5], ways[way / 5 % 5], ways[way / 25]];
+            for (first, between, last) in gaps {
+                let entries: Vec<_> = names
+                    .iter()
+                    .zip(ways)
+                    .map(|(name, way)| way(name))
+                    .collect();
+                let last = last.trim_end_matches('}');
+                let entries = entries.join(between);
+                let text = format!(
+                    "{TOP}dependencies = {{{first}{entries}{last}}} # x\n\n[link.x]\nstatic = true # yes\n"
+                );
+                assert_eq!(read_manifest(FileId(0), &text).1, [], "{text}");
+                let assert_same = |changed: &str, name: &str| {
+                    // Whatever isn't about this one. The ones at the end of its lines go with it.
+                    let about = |text: &str, what: &str| {
+                        text.lines()
+                            .filter(|line| line.trim_start().starts_with(what))
+                            .count()
+                    };
+                    for other in names.iter().filter(|other| **other != name) {
+                        let what = format!("# {other}");
+                        assert_eq!(
+                            about(changed, &what),
+                            about(&text, &what),
+                            "{changed}\nwas\n{text}"
+                        );
+                    }
+                    assert!(
+                        about(changed, "# x") >= about(&text, "# x"),
+                        "{changed}\nwas\n{text}"
+                    );
+                    assert!(changed.ends_with("} # x\n\n[link.x]\nstatic = true # yes\n"));
+                };
+                for name in ["a", "b", "c", "d"] {
+                    for (source, version) in [path("../new"), git("https://a.b/new", "3.1")] {
+                        let changed = set(&text, name, &source, &version);
+                        assert!(changed.is_some(), "{name} in {text}");
+                        assert_same(&changed.unwrap(), name);
+                        count += 1;
+                    }
+                    let changed = remove(&text, name);
+                    assert_eq!(changed.is_some(), name != "d", "{name} in {text}");
+                    assert_same(&changed.unwrap_or_else(|| text.clone()), name);
+                }
+            }
+        }
+    }
+    assert_eq!(count, 16_000);
 }
 
 /// What is written about the other dependencies, and everything after them, is there as before.
