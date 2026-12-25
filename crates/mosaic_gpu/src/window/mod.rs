@@ -371,13 +371,16 @@ impl Gpu {
     /// Paints a picture that isn't shown. Beyond [`Info::max_texture`](crate::Info::max_texture) it is empty.
     ///
     /// # Errors
-    /// If the context is gone.
+    /// If the context is gone, or if the picture would have more pixels than a [`Pixmap`] can.
     pub fn picture(
         &self,
         width: u32,
         height: u32,
         draw: impl FnOnce(&mut Canvas),
     ) -> Result<Pixmap, Lost> {
+        if u64::from(width) * u64::from(height) > i32::MAX as u64 {
+            return Err(Lost);
+        }
         self.enter(None, |renderer| {
             let most = renderer.info().max_texture;
             let (w, h) = (width.min(most), height.min(most));

@@ -908,6 +908,16 @@ fn a_picture_that_is_wider_than_others_can_be() {
     }
 }
 
+/// Nobody can have so many pixels, so nobody looks for the memory.
+#[test]
+fn a_picture_that_is_too_large() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    let is = gpu.picture(100_000, 100_000, |p| p.fill_rect(RECT, WHITE));
+    assert!(is.is_err());
+}
+
 #[test]
 fn nothing_is_left_after_thousands_of_frames() {
     let Some((gpu, seen)) = checked(16384) else {
