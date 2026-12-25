@@ -191,7 +191,10 @@ impl<'a> Checker<'a> {
             let text = name.name.as_str();
             let is_known = SETTINGS.contains(&text);
             if !is_known {
-                let known = OTHER_SETTINGS.iter().find(|(other, _)| *other == text);
+                let is_free = |name: &str| !ast.settings.iter().any(|(n, _)| n.name == name);
+                let free = SETTINGS.iter().copied().filter(|name| is_free(name));
+                let mut known = OTHER_SETTINGS.iter();
+                let known = known.find(|(other, better)| *other == text && is_free(better));
                 let diagnostic = Diagnostic::error(
                     "app.setting",
                     name.span,
@@ -216,7 +219,7 @@ impl<'a> Checker<'a> {
                         name.span,
                         *better,
                     ),
-                    None => or_similar(diagnostic, *name, SETTINGS),
+                    None => or_similar(diagnostic, *name, free),
                 };
                 self.report(diagnostic.note(format!(
                     "the settings are {}",

@@ -242,7 +242,7 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
 - `for x in xs { … }` over lists, sets, ranges, strings (chars) and maps (`for (k, v) in m`); `xs.enumerated()` gives `(index, item)`.
 - `while`, `break`, `continue`, `return`, `defer e` (runs when the enclosing block ends, after the result is computed, last first; it can't contain `return`, `?` or `await`).
 - A function body is `= expression` or a block. A block needs `return` to give a value; the compiler offers a fix when it is missing.
-- Parameters may have defaults, which can use names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
+- Parameters may have defaults, which can use tokens and names of the module but not other parameters. Arguments are positional or `name: value`; positional ones come first.
 - Functions are pure unless they declare `needs { … }`, belong to a component or service, or are extern without `pure`.
   Views, `computed`, `spec`, theme and default-value expressions may only call pure code. The first value of a `state` may also ask a service (`state today = clock.now()`), since it is evaluated once.
 - Painting and arranging are pure, except that `paint` paints on its canvas and `arrange` calls `place`. A function with a parameter `Canvas` may paint on it without `needs`, and can be called only by those who have one: `func dot(canvas: Canvas)`.
@@ -408,7 +408,7 @@ Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_
 
 **Transitions.** `enter` runs when a view is added to something that was already there, and `exit` when it is taken out of something that stays. What arrives or leaves together with its surroundings doesn't move on its own, so a new screen isn't a flurry of small motions;
 `Transition(…, with_parent: true)` asks for it anyway, as for the first screen of a site. A view that is leaving no longer reacts to anything, and one that is added again under the same key turns around from where it is. With reduced motion, only opacity changes gradually and nothing repeats.
-`exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value.
+`exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value, and so do the properties of a component that leaves.
 A component that declares a property or event with one of these names gets it instead of its root view.
 
 ## 9 Style
@@ -525,7 +525,7 @@ With `stick_to_end: true` it follows new content while it is scrolled to the end
 Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
 The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
 
-**Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can.
+**Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can. An icon stays as it is, unless its `IconData` has `mirrors: true`: `.arrow_back`, `.arrow_forward`, `.chevron_back` and `.chevron_forward` follow the direction, and `.arrow_left` always points left.
 
 **Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout. Shares of free space may still be parts of a cell; those are rounded when painted.
 
@@ -570,6 +570,7 @@ A `layout` needs `arrange`, and a `draw` needs `paint` or `pixel`, with exactly 
 `func pixel(at: Point, size: Size) -> Color` gives each pixel its color and runs on the graphics card, so it can't use everything (`gpu.unsupported`). With `behind: Layer` as well it is an effect, which sees what is behind it: `behind.at(p)`.
 It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with parts of the width and the height, smooth between the pixels or with `smooth: false` in cells, and `picture.value(x, y)` for a picture of numbers from `image.values`. Only `pixel` and what it calls can read them.
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
+The corners of a line are pointed. `Stroke(2px, tint, join: .round)` rounds them, `.bevel` cuts them off, and `dash_offset` says where in its `dash` a line begins.
 `canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.

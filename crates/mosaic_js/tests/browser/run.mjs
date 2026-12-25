@@ -9,7 +9,7 @@ import { basename, extname, join, resolve, sep } from 'node:path';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const KINDS = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm',
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm',
 };
 
 /** A server for one folder, whose pages for places are all the first one. */
