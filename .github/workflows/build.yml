@@ -44,6 +44,8 @@ jobs:
       - run: npm install --no-save --prefix crates/mosaic_cli/tests/examples playwright && npx --prefix crates/mosaic_cli/tests/examples playwright install --with-deps chromium
       - if: runner.os == 'Linux'
         run: sudo apt-get install -y --no-install-recommends clang lld xvfb
+      # For the library that programs are linked with, which is smaller with it.
+      - run: rustup component add rust-src
       - run: cargo build -p mosaic_cli
       # With one part, which has the test of the command itself.
       - run: cargo test -p mosaic_cli --test program build -- --include-ignored

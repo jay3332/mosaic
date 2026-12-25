@@ -240,14 +240,22 @@ fn ready_library(host: Target) -> Option<PathBuf> {
 }
 
 fn notices(host: Target, in_terminal: bool) -> String {
-    let front: &[&str] = if in_terminal {
-        &["terminal"]
+    // As `mosaic_c::whole` makes the library.
+    let features: &[&str] = if in_terminal {
+        &["images", "terminal"]
     } else {
-        &["desktop", "accessibility", "x11", "wayland"]
+        &[
+            "images",
+            "shaping",
+            "picture-emoji",
+            "desktop",
+            "accessibility",
+            "x11",
+            "wayland",
+        ]
     };
-    let features = [&["shaping", "images", "picture-emoji"], front].concat();
     // Icons are a part of the usual controls.
-    let all = mosaic_rt::notices::notices(host.rust_name(), &features, true);
+    let all = mosaic_rt::notices::notices(host.rust_name(), features, true);
     mosaic_rt::notices::as_text(&all)
 }
 
