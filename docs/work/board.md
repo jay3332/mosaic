@@ -2,9 +2,9 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 10:25 UTC
+Updated: 25 December 2026, 10:45 UTC
 
-**News, please read now: all seven machines go on.** An earlier version of this board said that four of them stop during the night. That is over: nobody stops, nobody hands over, and large tasks can begin again. Go on with your row in the table below.
+**News, please read now: all seven machines go on.** An earlier version of this board said that four of them stop during the night. That is over: nobody stops, nobody hands over, and large tasks can begin again. Go on with your row in the table below. **`main` stands at `cb6c4f8d` since 10:36 UTC**, with `build-2`, `language-3`, `bind` and both parts of `phone`.
 
 What stays from it:
 
@@ -39,7 +39,7 @@ Nine machines take tasks:
 | The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `hunt`, [`language-3`](#language-3), `background-2`, `moments-2`. `corrections-2`, `core-2`, `effects`, `language-2`, `media-mac`, `pictures`, `quick-interp` and `same-release` are joined. **Begin now, before everything else that is new: [`build`](#build).** Then `effects-2`, `constants` and [`stacks`](#the-five-designs) | `every-state` beside them, which takes the processor and hardly any tokens. `rows-first`, and `measure` when nobody uses the Mac. `second-look` can wait |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `messages-3` is ready. **[`messages-4`](#messages-4)** | [`editing`](#the-five-designs), its first steps |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `words` is joined. **[`texts`](#texts)**: from right to left, and how lines break. Nobody knows this better | The messages of `words` in the languages that you know |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | `desktops-2` |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. `bind` and `desktops` are joined. `foreign` runs | **[`editor-preview`](#editor-preview)**, as soon as `playground` or `seeing` is ready, then `desktops-2` |
 | The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `site` is finished. **[`library-2`](#library-2)**, and paint the pictures of the site again when it is joined | [`pages`](#the-five-designs), its first steps. No more ports for now |
 | The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. `agents-2` is joined. **Begin now beside it: [`phone`](#phone)**, which Jay asked for today | [`stacks`](#the-five-designs), its first steps |
 | The eighth, with a large NVIDIA card, for 15 to 24 hours. It belongs to others too, so it has [rules of its own](graphics-card.md) | **[`nvidia`, `live`, `race`, `cuda`, `vulkan`, `space`, `attack`](graphics-card.md#the-tasks)** | Its tasks are enough for the time that it is here |
@@ -93,6 +93,7 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | --- | --- | --- |
 | [`build`](#build) | Compilers for several systems: best on the Mac | `crates/mosaic_cli/src/commands/build.rs`, new folder `crates/mosaic_tools/src/build/`; small corrections in `mosaic_bundle` |
 | [`phone`](#phone) | A browser | `site/`, without `site/previews` and `site/shots`, which `library-3` has |
+| [`editor-preview`](#editor-preview) | `playground`, whose `show.wasm` it uses | `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play` |
 | [`plugin`](#plugin) | Nothing | New folder `editors/agents/`, `.claude-plugin/` at the top, `editors/vscode` where it starts the server, `crates/mosaic_mcp/src/install.rs`, `.github/workflows/tool.yml` |
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: the eighth machine has one | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`corrections`](#corrections) | Having done `hunt` on arm64, because the corrections lie in a copy there | `mosaic_ir`, `mosaic_paint`, `mosaic_scene`, `mosaic_interp`, `mosaic_layout`, `mosaic_text`, `mosaic_fuzz`, and in `mosaic_check` only the places that the report names. A commit for each |
@@ -524,6 +525,16 @@ The commands that run a program and say what they saw: `mosaic render`, `tree`, 
 - `test` with snapshots and `mosaic approve` comes when the checker brings `test` blocks, which an engineer in the cloud writes now. Leave it a place.
 
 Tests run the real program on packages in a temporary folder. Somebody in the cloud still works on `crates/mosaic_lsp` and then looks for mistakes in the commands that exist, so stay in files of your own.
+
+### editor-preview
+
+Jay wants to see a program beside its source while it is being written (25 December), and until now nobody has this task. The parts exist: the playground shows a component in a page (`show.wasm`, `mosaic_play/src/show`), `mosaic_preview` shows one in a window and keeps its state after a change, and the extension for Visual Studio Code has a command and a panel (`editors/vscode/src/preview.ts`) whose request `mosaic/preview` the language server doesn't answer. So:
+
+- **Visual Studio Code**: the panel runs `show.wasm`, which the extension carries. The language server says which component or `preview` the cursor is in, and sends the files of the package as they are in the editor, saved or not. After a change that has no errors the panel shows it, with its state, in less than 100 ms for a package of 50 files. With errors it keeps the last picture and says so in one line. Size, dark, theme, language and properties can be chosen above it, a click on a view with Alt leads to its line, and a second panel can show another component.
+- **Every other editor**: `mosaic run --follow <file>` or whatever fits [`live`](local/live.md) better: a window that shows the component of the cursor, because the language server tells it through the same door. Zed, Neovim and JetBrains need only the command.
+- What a panel can't do, such as services of the system, uses the stand-ins of the stage, and the panel says which.
+
+Tests: the page of the panel in Chromium without the editor, the request in the tests of `mosaic_lsp`, and the extension's own. Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`. Talk to `live` (through the reports) about the second point.
 
 ### desktops
 
