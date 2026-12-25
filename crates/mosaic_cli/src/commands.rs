@@ -8,6 +8,7 @@ mod dependencies;
 mod lsp;
 mod package;
 mod seeing;
+mod trying;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
@@ -26,6 +27,27 @@ const TREE: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
     about: "Also says where each view is in the source",
     value: None,
 }]);
+
+const TRY: [Opt; 3 + seeing::AROUND] = seeing::options([
+    Opt {
+        name: "from",
+        letter: Some('f'),
+        about: "Reads actions from a file, one in a line, or from standard input for `-`",
+        value: Some(Value::Path),
+    },
+    Opt {
+        name: "go-on",
+        letter: None,
+        about: "Goes on after an action that can't be done",
+        value: None,
+    },
+    Opt {
+        name: "tree",
+        letter: None,
+        about: "Also shows everything that is on the screen at the end, as `mosaic tree` does",
+        value: None,
+    },
+]);
 
 /// All commands, in the order in which somebody meets them.
 pub const COMMANDS: &[Command] = &[
@@ -131,6 +153,28 @@ pub const COMMANDS: &[Command] = &[
         options: &TREE,
         example: "mosaic tree src/cards.mos:InviteRow --size 390,1280x800 --dark",
         run: seeing::tree,
+    },
+    Command {
+        name: "try",
+        about: "Uses a program as a person would, and shows what each action changes",
+        details: "Actions have `;` or a line end between them: `click button \"Save\"`, `double_click`, `hover`, `focus`, \
+                  `type \"New item\" \"Buy milk\"`, `press shift+tab`, `shortcut s`, `drag slider \"Volume\" 100,0`, `scroll list 300`, \
+                  `wait 1s`, `resize 390x844` and `set count 3` for a property.\n\n\
+                  A view is named by its role and what it is called, by one of both, or by `#id`. A number after it takes one of several: \
+                  `button \"Delete\" 2`. Time stands still but for `wait`, and nothing reaches the network, files or the clock.",
+        arguments: &[
+            seeing::WHAT,
+            Argument {
+                name: "actions",
+                about: "What to do, in quotes for the shell",
+                value: Value::Word("actions", Vec::new),
+                needed: false,
+                many: true,
+            },
+        ],
+        options: &TRY,
+        example: "mosaic try examples/todo.mos 'type \"New item\" \"Buy milk\"; press enter; click checkbox \"Buy milk\"'",
+        run: trying::try_out,
     },
     Command {
         name: "add",

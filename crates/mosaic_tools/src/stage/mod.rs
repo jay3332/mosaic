@@ -74,6 +74,7 @@ mod surroundings;
 #[cfg(test)]
 mod tests;
 mod tree;
+mod trying;
 
 use mosaic_base::Span;
 use mosaic_interp::data::Data;
@@ -89,6 +90,10 @@ pub use seen::{Seen, Sight};
 pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
 pub use tree::{More, Tree, TreeLine};
+pub use trying::{
+    Attempt, Changes, Happened, Moved, Part, SentEvent, StateChange, Step, Steps, Told, Tried,
+    ViewChange,
+};
 
 use crate::answer::{Answer, Failure};
 use crate::report::View;
