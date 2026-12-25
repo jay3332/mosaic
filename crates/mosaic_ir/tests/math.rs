@@ -229,7 +229,11 @@ fn exact_results() {
             assert_eq!(math::cos_degrees(degrees - 90.0), expected);
         }
         for i in 0..12 {
-            let expected = if i < 6 { of_twelve[i] } else { -of_twelve[i - 6] };
+            let expected = if i < 6 {
+                of_twelve[i]
+            } else {
+                -of_twelve[i - 6]
+            };
             let degrees = f64::from(turn) + 30.0 * i as f64;
             assert_eq!(math::sin_degrees(degrees), expected);
             assert_eq!(math::cos_degrees(degrees - 90.0), expected);
