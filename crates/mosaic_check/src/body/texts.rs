@@ -5,7 +5,7 @@
 
 use mosaic_base::{Diagnostic, FileId, Severity, Span, Symbol};
 use mosaic_ir::json::{JsonForm, JsonForms};
-use mosaic_ir::{Const, Expr, ExprKind, FuncId, Ty, TyId, TypeTable};
+use mosaic_ir::{Expr, ExprKind, FuncId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind};
 
 use super::Body;
@@ -177,27 +177,25 @@ impl<'a> Body<'_, 'a> {
         let (title, head) = (title.ok()?, head?);
         let (heading, text) = text.split_at(markdown::after_heading(text));
         let types = self.c.parts_of(ty);
-        let [_, _, optional, _, _, _, addresses, _] = types[..] else {
+        let [_, _, optional, _, _, texts, addresses] = types[..] else {
             return None;
         };
         let title = match title {
             Some(title) => ExprKind::Some(Box::new(constant(Symbol::new(&title), call))),
             None => ExprKind::None,
         };
-        let has_links = text.contains(".md") || heading.contains(".md");
+        let text = markdown::parts(text, !pictures.is_empty())
+            .into_iter()
+            .map(|part| constant(Symbol::new(part), call))
+            .collect();
         let parts = vec![
             constant(Symbol::new(file.path), call),
             constant(Symbol::new(name), call),
             Expr::new(title, optional, call),
             head,
             constant(Symbol::new(heading), call),
-            constant(Symbol::new(text), call),
+            Expr::new(ExprKind::List(text), texts, call),
             Expr::new(ExprKind::Map(pictures), addresses, call),
-            Expr::new(
-                ExprKind::Const(Const::Bool(has_links)),
-                TypeTable::BOOL,
-                call,
-            ),
         ];
         Some(Expr::new(ExprKind::Struct(parts), ty, call))
     }

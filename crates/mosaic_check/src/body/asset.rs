@@ -312,13 +312,19 @@ pub(super) fn constant(text: Symbol, span: Span) -> Expr {
 }
 
 /// For one of the functions without a path.
-pub(super) fn not_called(wanted: Wanted, span: Span) -> Diagnostic {
+/// Whether something else says that a function is expected here decides if its parameter needs a type.
+pub(super) fn not_called(wanted: Wanted, is_expected: bool, span: Span) -> Diagnostic {
     let name = crate::paths::called(wanted);
     let message = format!("`{name}` is called with a path, and can't be a value itself");
     if wanted.has_type() {
         return Diagnostic::error("asset.constant", span, message);
     }
-    let lambda = format!("name => {name}(name)");
+    let param = if is_expected {
+        "name"
+    } else {
+        "(name: string)"
+    };
+    let lambda = format!("{param} => {name}(name)");
     Diagnostic::error("asset.constant", span, message).fix(
         FixStatus::Likely,
         format!("write `{lambda}`"),

@@ -372,13 +372,12 @@ struct Source<T> {
   /// Out of the head.
   title: string?
   head: T
-  /// The first lines of the text, if they look like a heading of level 1. The rest is `text`.
+  /// The heading of level 1 with which the text begins, and the empty lines below it. The rest is in `parts`.
   heading: string
-  text: string
+  /// Only the second, the fourth and so on can have an address that changes. So the others, which are most of a long text, don't have to be read.
+  parts: List<string>
   /// The addresses of pictures that come with the program, with what stands there in the program.
   pictures: Map<string, string>
-  /// Whether the text can have a link to another one.
-  has_links: bool
 }
 
 // In place of `files`, the compiler calls `made` with what it has found.
@@ -391,10 +390,12 @@ func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<File<T
   }
   return sources.map(
     source => run(() => {
-      let heading = first_title(source.heading, rest: source.text)
+      let heading = first_title(source.heading, rest: source.parts)
       let title = source.title ?? heading ?? source.name
-      let text = if heading == title { source.text } else { source.heading + source.text }
-      let is_done = source.pictures.is_empty && !(source.has_links && at != none)
+      let parts = if heading == title { source.parts } else { ["", source.heading].concat(source.parts) }
+      let link = (to: string) =>
+        source.pictures[to] ?? page_of(to, file: source.file, addresses: addresses) ?? to
+      let is_done = source.pictures.is_empty && at == none
       return File(
         source.file,
         name: source.name,
@@ -402,20 +403,20 @@ func made<T>(sources: List<Source<T>>, at: ((string) -> string)?) -> List<File<T
         title: title,
         head: source.head,
         text: if is_done {
-          text
+          parts.join("")
         } else {
-          with_links(text, link: to => source.pictures[to] ?? page_of(to, file: source.file, addresses: addresses) ?? to)
+          parts.enumerated().map((i, part) => if i % 2 == 0 { part } else { with_links(part, link: link) }).join("")
         },
       )
     }),
   )
 }
 
-/// The words of a heading of level 1, if these lines are one.
-func first_title(lines: string, rest: string) -> string? {
+/// The words of the heading of level 1 in these lines.
+func first_title(lines: string, rest: List<string>) -> string? {
   if lines == "" { return none }
   // The address of a link in it can stand anywhere below.
-  let text = if lines.contains("[") { lines + rest } else { lines }
+  let text = if lines.contains("[") { lines + rest.join("") } else { lines }
   let .heading(1, _, words) = parse(text).first else { return none }
   let title = plain(words)
   return if title.trim() == "" { none } else { title }

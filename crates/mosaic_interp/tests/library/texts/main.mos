@@ -76,8 +76,9 @@ test "pictures" {
     expect !post.text.contains("../pot.jpg") && !post.text.contains("../50")
     expect post.text.ends_with("posts/pot.jpg\n")
     // In a browser, `%` and `#` mean something in an address. In a name they don't.
-    expect ["posts/50% off #1.jpg", "assets/posts/50%25 off %231.jpg"].any(address =>
-      post.text.contains("![The best](<$address>) ![The best](<$address>)"))
+    let addresses = ["posts/50% off #1.jpg", "assets/posts/50%25 off %231.jpg"]
+    let twice = addresses.map(address => "![The best](<$address>) ![The best](<$address>)")
+    expect twice.any(both => post.text.contains(both))
   }
 }
 
