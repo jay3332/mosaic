@@ -170,8 +170,13 @@ impl System {
         }
     }
 
+    /// How many folders are followed, which the system has to say as well.
     #[cfg(test)]
     pub fn folder_count(&self) -> usize {
+        let queue = self.queue.as_ref().expect("a queue").as_raw_fd();
+        let about = fs::read_to_string(format!("/proc/self/fdinfo/{queue}")).expect("a file");
+        let watches = about.lines().filter(|line| line.starts_with("inotify "));
+        assert_eq!(watches.count(), self.folders.len());
         self.folders.len()
     }
 

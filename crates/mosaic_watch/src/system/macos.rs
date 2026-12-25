@@ -235,6 +235,12 @@ impl System {
         self.bell.clone()
     }
 
+    /// How many streams and links there are.
+    #[cfg(test)]
+    pub fn folder_count(&self) -> usize {
+        usize::from(self.stream.is_some()) + self.links.len()
+    }
+
     /// Finds again what has to be followed. Gives whether there is a new stream, which doesn't know what the old one had still to tell.
     fn follow_again(&mut self) -> bool {
         let mut is_new = false;

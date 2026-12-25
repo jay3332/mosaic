@@ -155,6 +155,12 @@ impl System {
         self.bell.clone()
     }
 
+    /// How many folders are followed, with those that the system hasn't let go yet.
+    #[cfg(test)]
+    pub fn folder_count(&self) -> usize {
+        self.folders.len() + self.leaving.len()
+    }
+
     /// Finds all folders again. Those that are followed already stay so meanwhile, and nothing of them is lost.
     fn follow_again(&mut self) {
         self.before = mem::take(&mut self.folders);
