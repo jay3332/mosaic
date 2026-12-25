@@ -68,9 +68,16 @@ component ProductPage {
 ```
 
 For small differences use a rule instead of two trees: `Row(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
-`self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout` and `Page` already adapt.
+`self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout`, `DetailLayout` and `Page` already adapt.
 
 What is in one place on a phone and in another on a desktop is decided once, in the component around both, and given to them as a property. `self.width < 640px` in two components are two questions. Look at the widths between the usual ones, too.
+
+**A window in parts.** These four cover nearly every screen, and [`screens/`](../screens) has them in full:
+
+- A page that scrolls: `Scroll(width: .fill, height: .fill) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone, which scrolls by itself.
+- A bar, and what scrolls below it: `Column(width: .fill, height: .fill) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. Inside a `SidebarLayout` or a `DetailLayout`, the column has `height: 100%`: with `.fill` it gets as high as its content, and everything scrolls. The same holds for a `SplitPane` there.
+- Something small in the middle, such as signing in: in the `Scroll`, `Column(width: .fill, min_height: self.height, justify: .center, align: .center) { Column(width: .fill, max_width: 360px) { … } }`.
+- Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
 
 ## A layout of your own
 
@@ -112,4 +119,5 @@ It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
 | Something isn't as wide as expected | The parent is a `Row` or hugs. Add `fill: true` or `width: .fill` |
 | A `Scroll` doesn't scroll | Its height isn't limited. `fill: true` in a column with a fixed or filling height |
 | Children of a `Row` don't line up at the top | It centers; use `align: .start`, or `.baseline` for texts of different sizes |
+| The cells of a `Grid` are narrow or cut off | `align: .start` in a `Grid` is for both directions. Leave it out |
 | A child is stretched | `align: .start` on the `Column` or `Box`, or `align_self: .start` |

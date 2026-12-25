@@ -18,7 +18,7 @@ Answer in one line each:
 
 ## 2 Choose a look
 
-A theme is five lines, so don't ship the default hue without thinking.
+A theme is five lines, so don't ship the default hue without thinking. The look of a product belongs there and nowhere else: a screen that sets colors, radii and shadows of its own is a sign that a component of the library was overlooked.
 
 | Feels like | `hue` | `accent_hue` | `vividness` | `tint` | `roundness` | `density` | `depth` | `title_font` |
 |---|---|---|---|---|---|---|---|---|
@@ -33,7 +33,7 @@ One accent color. It marks what can be done and what is chosen, and nothing else
 
 ## 3 Build in this order
 
-1. **Structure in gray.** Containers and words only, until the order and the groups are clear.
+1. **Structure in gray.** Containers and words only, until the order and the groups are clear. The programs in [`screens/`](../mosaic/screens) of the skill `mosaic` are such structures, for six kinds of screens. Begin with the nearest one.
 2. **Space.** Inside a group `space.xs` to `space.md`, between groups `space.xl` to `space.group`. A title is closer to its text than to what is above it.
 3. **Type.** Two or three fonts per screen from the theme: `title`, `body` or `small`, `caption`. Parts have `heading`, and parts within them `subheading`. Make things less important with `color.text_muted` before making others bigger.
 4. **Surfaces.** Page on `surface`, things that can be picked up on `surface_raised` with a line or a shadow, not both strongly. No card inside a card: use space and lines.
@@ -84,10 +84,11 @@ mosaic explore App --vary theme.look.accent_hue=30,150,260 --vary theme.look.rou
 
 ## Patterns that work
 
-- **Tool** (lists, editors, dashboards): `SidebarLayout`, `font.small`, `density` below 1, details in a `Sheet` or `SplitPane`, the page's actions at its top right, keyboard shortcuts.
-- **Reading** (articles, docs, settings): one column, `max_width: 640px` to `720px`, `font.body`, generous `space.group`, no cards.
-- **Form**: one column, related fields in one `Section`, the button at the end on the left, in a `Row`, or at the full width on phones, mistakes next to their field, said after leaving it or on sending, never while typing the first time.
+- **Tool** (lists, editors, dashboards): `SidebarLayout`, `density` of 0.85 to 0.9 in the theme instead of smaller fonts and gaps in each view, a `Bar` above what scrolls, details in a `DetailLayout`, the page's actions at its top right, keyboard shortcuts.
+- **Settings**: `Section`s with a `RowGroup` each, `max_width: 720px`. What acts at once is a `Switch`, and what destroys something stands last, with a question.
+- **Reading** (articles, docs): one column, `max_width: 640px` to `720px`, `font.body`, generous `space.group`, no cards.
+- **Form**: one column, related fields in one `Section`, the button at the end on the left, in a `Row`, or at the full width on phones, mistakes next to their field, said after leaving it or on sending, never while typing the first time. On sending, the focus goes to the first one.
 - **Landing page**: the claim in a few words, the product itself, then proof. Wide and narrow parts alternate. `font.display` once.
 - **Mobile**: one column, actions near the bottom, targets of at least 44px, sheets instead of dialogs.
 
-`examples/dashboard.mos`, `examples/checkout.mos`, `examples/mail` and `examples/album.mos` show these in full.
+The six programs in [`screens/`](../mosaic/screens) show these in full, and in the repository of Mosaic also `examples/checkout.mos`, `examples/mail` and `examples/album.mos`.
