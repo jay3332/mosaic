@@ -136,7 +136,7 @@ export struct Font {
   size: px = 16px
   /// Height of a line.
   line: px = 24px
-  /// 100 to 900.
+  /// 1 to 1000. Most fonts have some between 100 and 900.
   weight: int = 400
   /// Extra space between characters.
   tracking: px = 0px

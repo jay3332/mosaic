@@ -1,0 +1,53 @@
+# Corrections for chapters 12 and 13: carets in wrapped lines, keys in gestures, passwords, and the sentences
+Status: working
+Updated: 2026-12-25 15:40 UTC
+Paths: `crates/mosaic_text/src/paragraph` and `src/style.rs`, `crates/mosaic_check/src/body` (`gesture.rs`, `assigned.rs`, `async_.rs`, `view/answer.rs`, `view/handler.rs`, `view/sheet.rs`, one line in `view/call.rs`), `crates/mosaic_scene/src/edit/texts.rs`, their tests, `spec/src/chapters/12-text.typ` and `13-input.typ`, sentences in `docs/design/language.md`, `std/core/style.mos` and `std/ui/views.mos`, and this report
+
+The findings are those of [`attack-12-13.md`](attack-12-13.md). Here are the seven that the board wants first (12-13.1, 3, 8, 59, 60, 62, 65), the rest of `mosaic_text`, and all findings of which only the specification was wrong. The shared branch `dd9724077` is taken in.
+
+## Done
+
+### Programs
+
+| Finding | What was wrong | Now |
+| --- | --- | --- |
+| 12-13.1 | A key that a gesture answers with `go` also clicked the view, or closed the dialog around it | It is used. A `go` counts like a `return` with a value for `function.missing_return` |
+| 12-13.3 | `on key(k) => k.is(.enter) && await ask()` was accepted, and the answer was lost. With an `if`, only `statement.unused` was said about the answer | `async.no_wait` for each `await` and `spawn` in what follows `=>`, if that ends with a `bool`. `await save()` without a result can still stand there |
+| 12-13.8 | For `claim` as a statement, the certain fix wrote a function that nobody calls | `claim()` where the value would be lost: as a statement, after `=>`, in `defer`, and as all that a lambda does. Where a function is expected it is still `() => claim()` |
+| 12-13.59, 60 | In a wrapped text, Left and Right went round in a circle or left out places, if the text has both directions or a line ends without a space | Each arrow goes to the nearest place on its side, then to the line before or after. So it comes past every place once |
+| 12-13.62 | `TextInput(input: .password)` showed the password | It hides it, on every target, unless `secure` is given. See below |
+| 12-13.65 | Control A and Control C, and dragging, also took text that is `inert` | Such text is left out. What was selected of it before is not selected any longer |
+| 12-13.76 | A line break in a larger font didn't make its line higher | It does |
+| 12-13.77 | If a word was cut to fit, the space at the end of the line counted for its width | It hangs, as in other lines |
+| 12-13.78 | `\r` and `\n` in two strings of a `Text` were two breaks | They are one |
+| 12-13.79 | An infinite `line` made a text without height | It is as large as a size can be. Only what isn't a number counts as 0 |
+
+**12-13.62** is corrected in the checker, where all arguments, templates and rules of a view are put together (`Sheet::hide_passwords`). `input` gives `secure` a value there that is weaker than every `secure` that somebody wrote, wherever it stands. So the generators and the scene need nothing, and these are right too:
+
+- `when shown { set input = .text }` shows the text, and `when shown { set secure = false }` does.
+- `input: kind` hides it while `kind` is one of the two.
+- A template with `set secure = true` still hides the text of a field with `input: kind`.
+
+A field for something else gets no new property.
+
+**12-13.59 and 60, one thing more:** an empty hard line is read in the direction of the text before it. Without that, an arrow went back and forth between an empty line and the one before it.
+
+### Sentences
+
+| Chapter | Findings |
+| --- | --- |
+| 13 | 12-13.1, 14, 17, 19 to 22, 24 to 27, 36 to 50, 52, 53, 54, 68 |
+| 12 | 12-13.23, 59, 60, 62, 69 to 73 |
+| 9 | 9-10.45, which is 11.46 |
+| Documents of the library | 12-13.62, 74, 75 |
+
+These differ from what the report proposed:
+
+- **12-13.54** follows the board: "A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window." Two targets don't do this yet, see below.
+- **12-13.20:** "The last call in a turn wins. If it finds no view, it is as if the turn had no call."
+- **12-13.19:** a finger gives the focus when a long press does something, or else when it is lifted. If something claims the press before, the focus stays where it is.
+- **12-13.24:** how far keys scroll stands in the table of keys.
+- **12-13.48** stands in the column "When" of the table of events, and **12-13.70** in the second step of breaking lines.
+- **9-10.45** has the words of `local/attack-fix-layout`, so that both join.
+
+## How it was tested
