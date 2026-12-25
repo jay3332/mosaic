@@ -33,9 +33,7 @@ const NOW: &[(&str, &str, Fx)] = &[
     ("storage.set", "mos_storage_set", ACTS),
     ("system.language", "mos_system_language", SEES),
     ("system.platform", "mos_system_platform", SEES),
-    ("window.close", "mos_window_close", ACTS),
     ("window.open_url", "mos_window_open_url", ACTS),
-    ("window.set_title", "mos_window_set_title", ACTS),
     ("zone_offset", "mos_clock_utc_offset", SEES),
 ];
 
@@ -155,13 +153,18 @@ impl<'p> Fun<'_, 'p> {
 
     /// A function of the platform that gives its result at once.
     pub(crate) fn platform(&mut self, name: &str, args: &'p [Expr], e: &'p Expr) -> Val {
-        if name == "focus.to" {
-            let id = self.wanted(&args[0], Want::Lent);
-            return self.called(
-                format!("mos_focus_to(0, 0, {})", id.text),
-                e.ty,
-                id.fx.and(ACTS),
-            );
+        // Without a component around it, these are about the first window.
+        let start = match name {
+            "focus.to" => "mos_focus_to(0, 0, ",
+            "window.set_title" => "mos_window_set_title(0, ",
+            _ => "",
+        };
+        if !start.is_empty() {
+            let text = self.wanted(&args[0], Want::Lent);
+            return self.called(format!("{start}{})", text.text), e.ty, text.fx.and(ACTS));
+        }
+        if name == "window.close" {
+            return self.called("mos_window_close(0)".into(), e.ty, ACTS);
         }
         let Ok(at) = NOW.binary_search_by_key(&name, |entry| entry.0) else {
             self.problem(e.span, format!("`{name}` needs a component"));

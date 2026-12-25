@@ -73,7 +73,8 @@ public class MosaicActivity extends Activity
 
     private native void lowMemory();
 
-    private native void appearance(boolean dark, boolean reducedMotion, boolean highContrast, String language);
+    /** The accent is a color, or 0 where the system has none. */
+    private native void appearance(boolean dark, boolean reducedMotion, boolean highContrast, int accent, float textScale, String language);
 
     private native void opened(String address);
 
@@ -306,7 +307,17 @@ public class MosaicActivity extends Activity
 
     private void sendAppearance() {
         float speed = Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1);
-        appearance(isDark(), speed == 0, isContrastHigh(), Locale.getDefault().toLanguageTag());
+        float textScale = getResources().getConfiguration().fontScale;
+        appearance(isDark(), speed == 0, isContrastHigh(), accent(), textScale, Locale.getDefault().toLanguageTag());
+    }
+
+    /** The color that the system makes from the wallpaper or that the user has chosen, in the shade that its own programs use. */
+    private int accent() {
+        if (Build.VERSION.SDK_INT < 31) {
+            return 0;
+        }
+        int color = getResources().getIdentifier(isDark() ? "system_accent1_200" : "system_accent1_600", "color", "android");
+        return color == 0 ? 0 : getColor(color);
     }
 
     private boolean isContrastHigh() {

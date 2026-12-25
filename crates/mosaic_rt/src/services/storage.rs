@@ -232,17 +232,18 @@ impl Storage {
         let _lock = Self::lock(path)?;
         // Opened each time, because another program may have written the file anew.
         let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-        let before = file.metadata()?.len();
         let mut out = Vec::new();
-        if before == 0 {
+        let length = file.metadata()?.len();
+        if length == 0 {
             out.extend(MAGIC);
         }
         for (key, text) in &self.waiting {
             record(&mut out, key, text.as_deref());
         }
         file.write_all(&out).inspect_err(|_| {
-            // Nothing behind a part of a record would ever be read.
-            let _ = file.set_len(before);
+            // The disk can be full in the middle. What comes after a part of a record would never be read. Windows wants another handle for this.
+            let whole = OpenOptions::new().write(true).open(path);
+            let _ = whole.and_then(|file| file.set_len(length));
         })
     }
 
@@ -565,6 +566,34 @@ mod tests {
         // A file of something else.
         fs::write(&path, b"not ours").unwrap();
         assert!(folder.load().all.is_empty());
+    }
+
+    /// This test starts itself again where no file may have more than 512 or 1024 bytes, so that a write ends in the middle.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_disk_that_is_full() {
+        const INSIDE: &str = "MOSAIC_TEST_FULL";
+        if std::env::var_os(INSIDE).is_none() {
+            let mut limited = std::process::Command::new("sh");
+            limited.args([
+                "-c",
+                "trap '' XFSZ; ulimit -f 1; exec \"$0\" a_disk_that_is_full",
+            ]);
+            limited.arg(std::env::current_exe().unwrap());
+            assert!(limited.env(INSIDE, "1").status().unwrap().success());
+            return;
+        }
+        let folder = Folder::new("storage-full");
+        let mut storage = folder.load();
+        storage.set("kept", "yes");
+        storage.set("large", &"x".repeat(2000));
+        assert_eq!(storage.get("large"), None);
+        storage.set("later", "1");
+        let again = folder.load();
+        assert_eq!(
+            (again.get("kept"), again.get("later")),
+            (Some("yes"), Some("1"))
+        );
     }
 
     #[test]

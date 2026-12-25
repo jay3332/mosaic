@@ -1,5 +1,8 @@
 //! Running in a window of the desktop, or as the program of a phone, with `mosaic_shell`.
 
+#[cfg(feature = "embed")]
+mod library;
+
 use mosaic_paint::{IRect, Order, Renderer};
 use mosaic_scene::{Ask, Frame, Input, Point, Scene};
 use mosaic_shell::{
@@ -25,25 +28,43 @@ enum Waiting {
     Save(Ticket, Vec<u8>),
 }
 
-/// The program with its window.
-struct Program {
-    app: &'static abi::App,
-    window: Option<WindowId>,
-    is_open: bool,
-    turns: Turns,
-    renderer: Renderer,
+/// A window of the program.
+struct View {
+    window: WindowId,
+    /// Which one of the app it is.
+    number: u16,
+    /// The instance that it shows, when the program is a library.
+    #[cfg(feature = "embed")]
+    item: Option<*mut crate::embed::Item>,
+    /// Its place in the list of the runtime, once its content is there.
+    place: Option<usize>,
     /// The last frame is in the memory of the window, and not on a surface of the graphics processor.
     was_painted: bool,
-    #[cfg(feature = "gpu")]
-    graphics: mosaic_shell::gpu::Graphics,
-    waiting: Vec<(RequestId, Waiting)>,
     /// When the scene wants its next frame.
     next: Option<f64>,
     /// The text of the field that has the focus, as input methods were told.
     field: String,
-    title: Title,
     #[cfg(feature = "accessibility")]
     name: Named,
+}
+
+/// The program with its windows.
+struct Program {
+    app: &'static abi::App,
+    /// In the order in which they were opened.
+    views: Vec<View>,
+    /// The content is there.
+    is_open: bool,
+    /// Each window has an instance that others have made, and the program goes on when all are closed.
+    #[cfg(feature = "embed")]
+    is_library: bool,
+    turns: Turns,
+    renderer: Renderer,
+    title: Title,
+    #[cfg(feature = "gpu")]
+    graphics: mosaic_shell::gpu::Graphics,
+    /// What was asked for, each with the place of the window that wants it.
+    waiting: Vec<(RequestId, usize, Waiting)>,
     /// End after the first picture, to measure how long it takes.
     once: bool,
     /// Why there is no window.
@@ -59,14 +80,18 @@ fn appearance_of(cx: &Shell) -> Appearance {
     }
 }
 
-/// The options of the first window of the app.
-fn window_options(app: &'static abi::App) -> WindowOptions {
-    let mut options = WindowOptions {
-        title: super::title_of(app).to_owned(),
-        ..WindowOptions::default()
+/// The options of a window of the app.
+fn window_options(app: &'static abi::App, window: &'static abi::Window) -> WindowOptions {
+    let title = if window.title.is_null() {
+        // SAFETY: the program has a C string there.
+        unsafe { c_text(app.title) }
+    } else {
+        // SAFETY: it is a constant of the program.
+        unsafe { crate::core::borrow(window.title) }
     };
-    let Some(window) = turns::app_windows(app).first() else {
-        return options;
+    let mut options = WindowOptions {
+        title: title.to_owned(),
+        ..WindowOptions::default()
     };
     let size = |width: f64, height: f64, usual: mosaic_shell::Size| {
         let or = |x: f64, usual: f32| if x > 0.0 { x as f32 } else { usual };
@@ -97,62 +122,127 @@ pub(super) fn pixels_of<'a>(target: &'a mut Target<'_>) -> Option<mosaic_paint::
 }
 
 impl Program {
-    /// Opens the scene, once the size of the window is known.
-    fn open(&mut self, cx: &mut Shell, metrics: &Metrics) {
+    fn view(&mut self, window: WindowId) -> Option<&mut View> {
+        self.views.iter_mut().find(|view| view.window == window)
+    }
+
+    /// The window that shows a scene.
+    fn window_at(&self, place: usize) -> Option<WindowId> {
+        let view = self.views.iter().find(|view| view.place == Some(place));
+        view.map(|view| view.window)
+    }
+
+    /// Makes the content of all windows, once the size of one is known.
+    fn open(&mut self, cx: &mut Shell, window: WindowId, metrics: &Metrics) {
         self.is_open = true;
-        turns::open(
-            0,
-            super::new_scene(),
-            keys::resize(metrics),
-            appearance_of(cx),
-        );
+        let size = |view: &View| {
+            let this = if view.window == window {
+                *metrics
+            } else {
+                cx.metrics(view.window)
+            };
+            (view.number, super::new_scene(), keys::resize(&this))
+        };
+        let sizes: Vec<_> = self.views.iter().map(size).collect();
+        let places = turns::open_all(sizes, appearance_of(cx));
+        for (view, place) in self.views.iter_mut().zip(places) {
+            view.place = Some(place);
+            cx.request_frame(view.window);
+        }
+    }
+
+    /// Opens a window, which has no content yet.
+    fn open_window(
+        &mut self,
+        cx: &mut Shell,
+        options: WindowOptions,
+        number: u16,
+    ) -> Result<&mut View, String> {
+        #[cfg(feature = "accessibility")]
+        let name = Named {
+            title: options.title.clone(),
+            root: None,
+        };
+        #[cfg(feature = "gpu")]
+        let opened = self.graphics.open_window(cx, options);
+        #[cfg(not(feature = "gpu"))]
+        let opened = cx.open_window(options);
+        let view = View {
+            window: opened.map_err(|error| error.to_string())?,
+            number,
+            #[cfg(feature = "embed")]
+            item: None,
+            place: None,
+            was_painted: false,
+            next: None,
+            field: String::new(),
+            #[cfg(feature = "accessibility")]
+            name,
+        };
+        self.views.push(view);
+        Ok(self.views.last_mut().expect("it was pushed"))
     }
 
     /// Does what the program and its scene want from the system, and plans what comes next.
     fn after(&mut self, cx: &mut Shell) {
         loop {
+            #[cfg(feature = "embed")]
+            self.follow(cx);
             for wish in services::wishes() {
                 self.fulfill(cx, wish);
             }
-            let Some(window) = self.window.filter(|_| self.is_open) else {
+            if !self.is_open {
                 return;
-            };
-            for ask in at_work(0, Scene::take_asks) {
-                self.answer(cx, window, ask);
+            }
+            for at in 0..self.views.len() {
+                let view = &self.views[at];
+                let (window, Some(place)) = (view.window, view.place) else {
+                    continue;
+                };
+                for ask in at_work(place, Scene::take_asks) {
+                    self.answer(cx, window, place, ask);
+                }
             }
             if with(|rt| rt.wishes.is_empty()) {
                 break;
             }
         }
-        let Some(window) = self.window else {
-            return;
-        };
         let now = cx.now();
-        let is_due = self.next.is_some_and(|next| next <= now);
-        if self.turns.have_passed() || turns::waits_for_frame() || is_due {
-            cx.request_frame(window);
+        let all = self.turns.have_passed() || turns::waits_for_frame();
+        let mut later = turns::timer_at();
+        for view in &self.views {
+            match view.next {
+                Some(next) if next > now => later = Some(later.map_or(next, |at| at.min(next))),
+                None => {}
+                Some(_) => {
+                    cx.request_frame(view.window);
+                    continue;
+                }
+            }
+            if all {
+                cx.request_frame(view.window);
+            }
         }
-        let later = [self.next.filter(|_| !is_due), turns::timer_at()];
-        let next = later.into_iter().flatten().reduce(f64::min);
-        cx.wake_at(next);
+        cx.wake_at(later);
     }
 
-    fn answer(&mut self, cx: &mut Shell, window: WindowId, ask: Ask) {
+    fn answer(&mut self, cx: &mut Shell, window: WindowId, place: usize, ask: Ask) {
         match ask {
             Ask::Copy(text) => cx.write_clipboard(&text),
             Ask::Paste => {
                 let request = cx.read_clipboard();
-                self.waiting.push((request, Waiting::Paste));
+                self.waiting.push((request, place, Waiting::Paste));
             }
             Ask::Cursor(cursor) => cx.set_cursor(window, keys::cursor(cursor)),
-            Ask::TextInput(None) => {
-                self.field.clear();
-                cx.set_text_input(window, None);
-            }
-            Ask::TextInput(Some(state)) => {
-                let field = keys::text_input(&state);
-                self.field.clone_from(&field.text);
-                cx.set_text_input(window, Some(field));
+            Ask::TextInput(state) => {
+                let field = state.map(|state| keys::text_input(&state));
+                if let Some(view) = self.view(window) {
+                    view.field = field
+                        .as_ref()
+                        .map(|field| field.text.clone())
+                        .unwrap_or_default();
+                }
+                cx.set_text_input(window, field);
             }
             Ask::Open(url) => {
                 cx.open_url(&url);
@@ -162,14 +252,18 @@ impl Program {
 
     fn fulfill(&mut self, cx: &mut Shell, wish: Wish) {
         match wish {
-            Wish::Title(title) => {
-                if let Some(window) = self.window {
+            Wish::Title(place, title) => {
+                if let Some(window) = self.window_at(place) {
                     cx.set_title(window, &title);
                     #[cfg(feature = "accessibility")]
                     self.rename(cx, window, title);
                 }
             }
-            Wish::Close => self.close(cx),
+            Wish::Close(place) => {
+                if let Some(window) = self.window_at(place) {
+                    self.close(cx, window);
+                }
+            }
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
@@ -179,7 +273,7 @@ impl Program {
             }
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
-                self.waiting.push((request, Waiting::Text(ticket)));
+                self.waiting.push((request, 0, Waiting::Text(ticket)));
             }
             Wish::Choose {
                 ticket,
@@ -195,7 +289,7 @@ impl Program {
                 let names: Vec<String> = names.collect();
                 let filter = (names.join(", "), types);
                 let request = cx.open_dialog(
-                    self.window,
+                    self.views.first().map(|view| view.window),
                     Dialog {
                         kind: if many {
                             DialogKind::OpenMany
@@ -209,18 +303,18 @@ impl Program {
                         ..Dialog::default()
                     },
                 );
-                self.waiting.push((request, Waiting::Files(ticket)));
+                self.waiting.push((request, 0, Waiting::Files(ticket)));
             }
             Wish::SaveAs { ticket, name, data } => {
                 let request = cx.open_dialog(
-                    self.window,
+                    self.views.first().map(|view| view.window),
                     Dialog {
                         kind: DialogKind::Save,
                         name,
                         ..Dialog::default()
                     },
                 );
-                self.waiting.push((request, Waiting::Save(ticket, data)));
+                self.waiting.push((request, 0, Waiting::Save(ticket, data)));
             }
             Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
             Wish::Notify {
@@ -249,14 +343,19 @@ impl Program {
         text: Option<String>,
         paths: Vec<std::path::PathBuf>,
     ) {
-        let Some(at) = self.waiting.iter().position(|(other, _)| *other == request) else {
+        let Some(at) = self
+            .waiting
+            .iter()
+            .position(|(other, ..)| *other == request)
+        else {
             return;
         };
-        match self.waiting.swap_remove(at).1 {
+        let (_, place, what) = self.waiting.swap_remove(at);
+        match what {
             Waiting::Text(ticket) => finish(ticket, &Answer::Text(text)),
             Waiting::Paste => {
                 if let Some(text) = text {
-                    turns::input(0, Input::Paste(mosaic_scene::Str::new(&text)));
+                    turns::input(place, Input::Paste(mosaic_scene::Str::new(&text)));
                 }
             }
             Waiting::Files(ticket) => ops::work("files", move || {
@@ -280,29 +379,51 @@ impl Program {
         }
     }
 
-    fn close(&mut self, cx: &mut Shell) {
+    /// Closes a window. The first one ends the program, and so does the last one that is open.
+    fn close(&mut self, cx: &mut Shell, window: WindowId) {
+        let Some(at) = self.views.iter().position(|view| view.window == window) else {
+            return;
+        };
+        #[cfg(feature = "embed")]
+        if self.is_library {
+            self.views.remove(at);
+            self.gone(cx, window);
+            if self.views.is_empty() {
+                cx.quit();
+            }
+            return;
+        }
+        if at > 0 {
+            let view = self.views.remove(at);
+            if let Some(place) = view.place {
+                turns::close(place);
+            }
+            return self.gone(cx, window);
+        }
         if std::mem::replace(&mut self.is_open, false) {
             turns::end();
             // What the end of the program still wants, such as text for the clipboard.
             for wish in services::wishes() {
-                if !matches!(wish, Wish::Close) {
+                if !matches!(wish, Wish::Close(_)) {
                     self.fulfill(cx, wish);
                 }
             }
         }
-        if let Some(window) = self.window.take() {
-            #[cfg(feature = "gpu")]
-            self.graphics.close(window);
-            cx.close_window(window);
+        for view in std::mem::take(&mut self.views).into_iter().rev() {
+            self.gone(cx, view.window);
         }
         cx.quit();
     }
 
-    fn input(&mut self, cx: &mut Shell, input: Input) -> bool {
-        let used = turns::input(0, input);
-        if let Some(window) = self.window {
-            cx.request_frame(window);
-        }
+    fn gone(&mut self, cx: &mut Shell, window: WindowId) {
+        #[cfg(feature = "gpu")]
+        self.graphics.close(window);
+        cx.close_window(window);
+    }
+
+    fn input(&mut self, cx: &mut Shell, window: WindowId, place: usize, input: Input) -> bool {
+        let used = turns::input(place, input);
+        cx.request_frame(window);
         used
     }
 
@@ -310,9 +431,13 @@ impl Program {
         &mut self,
         cx: &mut Shell,
         window: WindowId,
+        place: usize,
         target: &mut Target<'_>,
         frame: &Frame,
     ) -> Damage {
+        let Some(at) = self.views.iter().position(|view| view.window == window) else {
+            return Damage::NONE;
+        };
         let painted: Vec<PxRect> = frame.damage.iter().copied().map(px_rect).collect();
         let shift = |m: &mosaic_scene::Move| Shift {
             area: px_rect(m.area),
@@ -325,11 +450,11 @@ impl Program {
         areas
             .chain(painted.iter().copied())
             .for_each(|area| changed.add(area));
-        let _ = (&cx, window);
+        let _ = &cx;
         #[cfg(feature = "gpu")]
         if target.pixels.is_empty() {
-            self.was_painted = false;
-            return at_work(0, |scene| {
+            self.views[at].was_painted = false;
+            return at_work(place, |scene| {
                 self.graphics
                     .paint(cx, window, target, &changed, &mut |canvas| {
                         use mosaic_paint::Painter;
@@ -338,7 +463,7 @@ impl Program {
                     })
             });
         }
-        let follows = std::mem::replace(&mut self.was_painted, true);
+        let follows = std::mem::replace(&mut self.views[at].was_painted, true);
         let mut areas = &frame.damage[..];
         let all = [IRect::new(0, 0, target.width as i32, target.height as i32)];
         if !(follows && target.follow(&shifts, &painted)) {
@@ -347,7 +472,7 @@ impl Program {
             changed = Damage::ALL;
         }
         if let Some(mut pixels) = pixels_of(target) {
-            at_work(0, |scene| {
+            at_work(place, |scene| {
                 for &area in areas {
                     let pixels = pixels.reborrow();
                     scene.paint(&mut self.renderer.paint(pixels, area), area);
@@ -362,87 +487,98 @@ impl App for Program {
     fn start(&mut self, cx: &mut Shell) {
         let waker = cx.waker();
         ops::set_waker(move || waker.wake());
-        let options = window_options(self.app);
-        #[cfg(feature = "accessibility")]
-        self.name.title.clone_from(&options.title);
-        #[cfg(feature = "gpu")]
-        let opened = self.graphics.open_window(cx, options);
-        #[cfg(not(feature = "gpu"))]
-        let opened = cx.open_window(options);
-        match opened {
-            Ok(window) => {
-                self.window = Some(window);
-                super::begin(self.app, cx.appearance().language);
-                turns::pass_time(cx.now());
+        #[cfg(feature = "embed")]
+        if self.is_library {
+            return self.start_library(cx);
+        }
+        for (number, window) in (0..).zip(turns::app_windows(self.app)) {
+            if number > 0 && cfg!(any(target_os = "android", target_os = "ios")) {
+                break; // there is only one
             }
-            Err(error) => {
-                *self.failed.borrow_mut() = Some(error.to_string());
-                cx.quit();
+            let options = window_options(self.app, window);
+            match self.open_window(cx, options, number) {
+                Ok(_) => {}
+                Err(error) if number == 0 => {
+                    *self.failed.borrow_mut() = Some(error);
+                    return cx.quit();
+                }
+                Err(error) => crate::stop::warn("platform.window", &error),
             }
         }
+        super::begin(self.app, cx.appearance().language);
+        turns::pass_time(cx.now());
     }
 
     fn event(&mut self, cx: &mut Shell, window: WindowId, event: Event) {
-        if self.window != Some(window) {
+        if self.view(window).is_none() {
             return;
         }
         turns::pass_time(cx.now());
+        #[cfg(feature = "embed")]
+        self.before(cx, window, &event);
         if let Event::Resized(metrics) = &event
             && !self.is_open
         {
-            self.open(cx, metrics);
-            cx.request_frame(window);
+            self.open(cx, window, metrics);
             return self.after(cx);
         }
-        if !self.is_open {
+        let Some(place) = self.view(window).and_then(|view| view.place) else {
             if event == Event::CloseRequested {
-                self.close(cx);
+                self.close(cx, window);
             }
             return;
-        }
+        };
         match event {
             Event::Resized(metrics) => {
-                self.input(cx, keys::resize(&metrics));
+                self.input(cx, window, place, keys::resize(&metrics));
             }
             Event::Focus(on) => {
-                self.input(cx, Input::WindowFocus(on));
+                self.input(cx, window, place, Input::WindowFocus(on));
             }
-            Event::CloseRequested => return self.close(cx),
+            Event::CloseRequested => {
+                self.close(cx, window);
+                if !self.is_open {
+                    return;
+                }
+            }
             Event::Pointer(pointer) => {
                 if let Some(input) = keys::pointer(&pointer) {
-                    self.input(cx, input);
+                    self.input(cx, window, place, input);
                 }
             }
             Event::Wheel(wheel) => {
-                self.input(cx, keys::wheel(&wheel));
+                self.input(cx, window, place, keys::wheel(&wheel));
             }
             Event::Key(key) => {
                 if let Some((input, typed)) = keys::key(&key) {
-                    let used = self.input(cx, input);
+                    let used = self.input(cx, window, place, input);
                     if let Some(typed) = typed.filter(|_| !used) {
-                        self.input(cx, typed);
+                        self.input(cx, window, place, typed);
                     }
                     if !used
                         && key.named == mosaic_shell::NamedKey::Back
                         && cfg!(target_os = "android")
                     {
-                        return self.close(cx);
+                        return self.close(cx, window);
                     }
                 }
             }
             Event::Ime(event) => {
-                for input in keys::ime(&event, &self.field) {
-                    self.input(cx, input);
+                let field = self
+                    .view(window)
+                    .map_or(String::new(), |view| view.field.clone());
+                for input in keys::ime(&event, &field) {
+                    self.input(cx, window, place, input);
                 }
             }
             Event::Drop(drop) => {
                 let point = |p: mosaic_shell::Point| Point::new(p.x, p.y);
                 match drop {
                     mosaic_shell::Drop::Over(position) => {
-                        self.input(cx, Input::DragOver(Some(point(position))));
+                        self.input(cx, window, place, Input::DragOver(Some(point(position))));
                     }
                     mosaic_shell::Drop::Left => {
-                        self.input(cx, Input::DragOver(None));
+                        self.input(cx, window, place, Input::DragOver(None));
                     }
                     mosaic_shell::Drop::Dropped {
                         position,
@@ -450,15 +586,15 @@ impl App for Program {
                         text,
                     } => ops::work("files", move || {
                         let files = files::read_all(&files);
-                        arrive(Arrival::Drop(point(position), files, text));
+                        arrive(Arrival::Drop(place, point(position), files, text));
                     }),
                 }
             }
             #[cfg(feature = "accessibility")]
             Event::Accessibility(request) => {
-                let inputs = at_work(0, |scene| scene.accesskit_input(&request));
+                let inputs = at_work(place, |scene| scene.accesskit_input(&request));
                 for input in inputs {
-                    self.input(cx, input);
+                    self.input(cx, window, place, input);
                 }
             }
             Event::Moved(_) | Event::State(_) | Event::Modifiers(_) => {}
@@ -467,25 +603,32 @@ impl App for Program {
     }
 
     fn frame(&mut self, cx: &mut Shell, window: WindowId, mut target: Target<'_>) -> Damage {
-        if !self.is_open {
-            if self.window != Some(window) {
-                return Damage::NONE;
-            }
-            turns::pass_time(cx.now());
-            self.open(cx, &cx.metrics(window));
+        if self.view(window).is_none() {
+            return Damage::NONE;
         }
+        if !self.is_open {
+            turns::pass_time(cx.now());
+            self.open(cx, window, &cx.metrics(window));
+        }
+        #[cfg(feature = "embed")]
+        self.follow(cx);
         turns::arrivals();
+        let Some(place) = self.view(window).and_then(|view| view.place) else {
+            return Damage::NONE;
+        };
         let time = target.time;
-        let frame = turns::frame(0, time);
-        let damage = self.paint(cx, window, &mut target, &frame);
+        let frame = turns::frame(place, time);
+        let damage = self.paint(cx, window, place, &mut target, &frame);
         #[cfg(feature = "accessibility")]
-        self.tell_changes(cx, window);
+        self.tell_changes(cx, window, place);
         // One that isn't later is wanted with the next picture.
         let now = cx.now();
-        self.next = frame.next.map(|next| if next <= time { now } else { next });
+        if let Some(view) = self.view(window) {
+            view.next = frame.next.map(|next| if next <= time { now } else { next });
+        }
         self.after(cx);
         if self.once {
-            self.close(cx);
+            self.close(cx, window);
         }
         damage
     }
@@ -519,9 +662,9 @@ impl App for Program {
             }
             Notice::Open(_) | Notice::Resumed => {}
         }
-        if let Some(window) = self.window {
-            cx.request_frame(window);
-        }
+        self.views
+            .iter()
+            .for_each(|view| cx.request_frame(view.window));
         self.after(cx);
     }
 
@@ -537,40 +680,44 @@ impl App for Program {
     ) -> Option<mosaic_shell::accesskit::TreeUpdate> {
         // Linux asks once, which may be before anything else happens to the window. The others ask again until there is a tree.
         if !self.is_open
-            && self.window == Some(window)
+            && self.view(window).is_some()
             && cfg!(all(unix, not(target_vendor = "apple")))
         {
             turns::pass_time(cx.now());
-            self.open(cx, &cx.metrics(window));
-            cx.request_frame(window);
+            self.open(cx, window, &cx.metrics(window));
         }
-        self.is_open
-            .then(|| self.name.put_into(at_work(0, Scene::accesskit_tree)))
+        let view = self.view(window)?;
+        let place = view.place?;
+        Some(view.name.put_into(at_work(place, Scene::accesskit_tree)))
     }
 }
 
 #[cfg(feature = "accessibility")]
 impl Program {
     /// Tells assistive programs what this frame has changed.
-    fn tell_changes(&mut self, cx: &mut Shell, window: WindowId) {
+    fn tell_changes(&mut self, cx: &mut Shell, window: WindowId, place: usize) {
         if cx.accessibility_active(window)
-            && let Some(update) = at_work(0, Scene::accesskit_update)
+            && let Some(update) = at_work(place, Scene::accesskit_update)
+            && let Some(view) = self.view(window)
         {
-            cx.update_accessibility(window, || self.name.put_into(update));
+            cx.update_accessibility(window, || view.name.put_into(update));
         }
     }
 
     fn rename(&mut self, cx: &mut Shell, window: WindowId, title: String) {
-        self.name.title = title;
+        let Some(view) = self.view(window) else {
+            return;
+        };
+        view.name.title = title;
+        let Some(place) = view.place else { return };
         cx.update_accessibility(window, || {
-            self.name.put_into(at_work(0, Scene::accesskit_tree))
+            view.name.put_into(at_work(place, Scene::accesskit_tree))
         });
     }
 }
 
 /// The title of the window, which the scene doesn't know: assistive programs read it as the name of the outermost element.
 #[cfg(feature = "accessibility")]
-#[derive(Default)]
 struct Named {
     title: String,
     root: Option<mosaic_shell::accesskit::NodeId>,
@@ -610,6 +757,19 @@ fn choice(app: &abi::App) -> mosaic_shell::gpu::Choice {
 
 /// Runs the program in a window. If that isn't possible, it hasn't started.
 pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
+    run_with(app, |_| {})
+}
+
+/// Shows the instances of a library that have a window.
+#[cfg(feature = "embed")]
+pub(super) fn run_library(app: &'static abi::App) -> Result<(), String> {
+    run_with(app, |program| {
+        program.is_library = true;
+        program.is_open = true;
+    })
+}
+
+fn run_with(app: &'static abi::App, change: impl FnOnce(&mut Program)) -> Result<(), String> {
     // SAFETY: the program has C strings there.
     let (id, name) = unsafe { (c_text(app.id), c_text(app.name)) };
     let options = Options {
@@ -618,24 +778,22 @@ pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
         ..Options::default()
     };
     let failed = std::rc::Rc::default();
-    let program = Program {
+    let mut program = Program {
         app,
-        window: None,
+        views: Vec::new(),
         is_open: false,
+        #[cfg(feature = "embed")]
+        is_library: false,
         turns: Turns::new(),
         renderer: Renderer::new(),
-        was_painted: false,
+        title: Title::default(),
         #[cfg(feature = "gpu")]
         graphics: mosaic_shell::gpu::Graphics::new(choice(app)),
         waiting: Vec::new(),
-        next: None,
-        field: String::new(),
-        title: Title::default(),
-        #[cfg(feature = "accessibility")]
-        name: Named::default(),
         once: super::var("MOSAIC_ONCE").is_some(),
         failed: std::rc::Rc::clone(&failed),
     };
+    change(&mut program);
     let result = mosaic_shell::run(options, program);
     match failed.take() {
         Some(why) => Err(why),

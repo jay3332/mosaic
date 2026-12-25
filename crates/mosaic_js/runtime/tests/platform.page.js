@@ -283,6 +283,8 @@ test('files and values that other pages change', async () => {
   other.localStorage.setItem('l', '1'), other.localStorage.setItem('k', 'others'), await pause(200), same([seen.length, m.getKept('k')], [4, 'others']);
   other.localStorage.setItem('k', 'more'), await pause(100), wait('k'), await pause(100), same([seen.length, m.getKept('k')], [5, 'more']);
   wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
+  // It wasn't there when it was read.
+  await go(() => m.readText('w/c')), await write('c', 'x'), await pause(100), wait('w/c'), await pause(200), same(seen.length, 7);
   told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
 });
 test('why nothing is stored', async () => {

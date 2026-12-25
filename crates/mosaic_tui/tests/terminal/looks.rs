@@ -823,16 +823,53 @@ fn a_border_over_words() {
             boxed().size(80.0, 16.0).border(2.0, look.accent),
         ])
     };
+    // Two lines leave no room between the lines of a frame either.
+    let two = boxed().size(80.0, 32.0).with([
+        text("0123456789"),
+        boxed().size(80.0, 32.0).border(2.0, look.accent),
+    ]);
     let page = look
         .window()
-        .with([chosen("0123456789"), chosen("012"), text("0123456789")]);
-    let world = World::show(20, 4, &page);
+        .with([chosen("0123456789"), chosen("012"), text("0123456789"), two]);
+    let world = World::show(20, 6, &page);
     let screen = &world.terminal;
+    assert_eq!(screen.line(3), "0123456789");
+    assert_eq!(screen.line(4), "");
+    assert_eq!(screen.cell(9, 3).pen.bg, screen.cell(0, 4).pen.bg);
     assert_eq!(screen.line(0), "0123456789");
     assert!(screen.line(1).starts_with("012 "), "{}", screen.line(1));
     let behind = |y| screen.cell(1, y).pen.bg;
     assert_eq!(behind(0), behind(1));
     assert_ne!(behind(0), behind(2), "nothing says that it is chosen");
+    assert_ne!(behind(4), behind(2), "nothing says that it is chosen");
+}
+
+/// The focus on something that starts with a small box leaves that whole, also if it has two lines.
+#[test]
+fn the_focus_at_a_small_box() {
+    let look = DARK;
+    let mut world = World::new(30, 4);
+    let mark = boxed().size(24.0, 16.0).fill(look.accent).radius(4.0);
+    let mark = mark.border(1.0, look.accent).with([icon("check", 14.0)]);
+    let words = column().with([text("Send news"), text("Once a week")]);
+    let choice = row().gap(8.0).p(PropId::Focusable, Value::Bool(true));
+    let choice = choice
+        .p(PropId::FocusRing, color(look.focus))
+        .named("choice");
+    world.add(&look.window().with([choice.with([mark, words])]));
+    world.check();
+    let before = world.terminal.line(0);
+    assert!(before.starts_with("▐✓▌"), "{before}");
+    let behind = |world: &World| world.terminal.cell(8, 0).pen.bg;
+    let without = behind(&world);
+    world.scene.focus(Some(world.names["choice"]), true);
+    world.check();
+    assert_eq!(world.terminal.line(0), before);
+    assert_ne!(
+        behind(&world),
+        without,
+        "nothing says that it has the focus"
+    );
 }
 
 /// What the pointer is on is a little lighter, which few colors don't have.

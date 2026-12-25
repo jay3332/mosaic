@@ -595,7 +595,7 @@ impl Maker<'_> {
             }
             NodeKind::Text => &[P::Underline, P::Strikethrough, P::MaxLines, P::Overflow],
             NodeKind::Layer => &[P::Align],
-            NodeKind::Image => &[P::Fit],
+            NodeKind::Image => &[P::Fit, P::Align],
             NodeKind::Icon => &[P::StrokeWidth],
             _ => &[],
         };
