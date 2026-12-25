@@ -120,7 +120,7 @@ component Editor {
 - Everything a component started stops when it goes away.
 - That includes a request that an `async` function of a service makes for it. What has to outlive the screen, as in "save, then close", begins in a function of the service that isn't `async`.
 - `await` stands on a line of its own: `let passed = await clock.frame()`, then `elapsed += passed`. `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
-- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time.
+- Clocks count from a moment, `clock.now().since(began)`. `sleep(1s)` in a loop comes a little later each time; `next = next.plus(1s)`, then `await clock.until(next)`, doesn't.
 
 ## Screens
 

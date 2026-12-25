@@ -142,6 +142,7 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`x.to_float32()`], [`float32`], [the nearest `float32`, of two the even one; NaN stays, and too large a number gives an infinity],
   [`x.sqrt()`], [`float`], [the square root, rounded like any operation; `-0.0` stays; NaN below zero],
   [`x.fixed(d)`], [`string`], [$x$ with exactly $d$ decimals, see below],
+  [`x.rounded(to: d)`], [`float`], [the `float` nearest to the number that `x.fixed(d)` writes; NaN and infinities stay],
   [`int.from(x)` `int64.from(x)`], [`int?` `int64?`], [for a `float`: $x$ if it is a whole number in the range of the result; `-0.0` gives 0],
   [`I.from(n)`], [`I?`], [for every other integer type `I` and an `int64` $n$: $n$ if it is in the range of `I`],
   [`n.to_int()` `n.to_float()`], [`int?` `float`], [for an `int64`: $n$ if it is in the range of `int`, and the nearest `float`],
@@ -150,6 +151,8 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`wrapping_add` `_sub` `_mul`], [`int`], [the `int` that differs from the exact result by a multiple of $2^32$],
   [`saturating_add` `_sub`], [`int`], [the exact result, or the nearest end of `int`],
   [`int.parse(s)` `int64.parse(s)`], [optional], [the number if $s$ is an optional `+` or `-` and then only digits `0` to `9`, at least one, and in range],
+  [`int.parse(s, base: b)`], [`int?`], [the same with digits of the base $b$ from 2 to 36, whose letters may be upper or lower case],
+  [`n.text(base: b)`], [`string`], [for an `int`: the shortest text that `parse` reads as $n$ with this base, with lower case letters and without `+`],
   [`float.parse(s)`], [`float?`], [the nearest `float` if $s$ is an optional sign, digits with an optional `.` before, between or after them, and an optional `e` or `E` with an optional sign and digits; too large a number gives an infinity],
 )
 
@@ -225,6 +228,7 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
   [`s.count`], [the number of characters],
   [`s.chars()`, `string.from_chars(cs)`], [the characters as a list, and the text made of them],
   [`s.slice(a, b)`], [the characters from position $a$ up to but not including $b$. First, each of $a$ and $b$ below 0 becomes 0, and above the count becomes the count. Empty if then $a >= b$],
+  [`s.has(p, at: i)`], [whether $p$ stands in $s$ at the position $i$; `false` if $i < 0$],
   [`s.index_of(p, from: i)`], [the least position $k >= max(i, 0)$ where $p$ stands in $s$, or `none`. The empty text stands at every position from 0 to the count],
   [`s.replace(p, with: q)`], [$s$ with $q$ in place of each $p$, found from the start without overlaps. An empty $p$ changes nothing],
   [`s.split(p)`], [the pieces between the places that `replace` would find, also empty ones, so at least one. An empty $p$ gives each character as a text, and nothing for an empty $s$],
@@ -344,6 +348,8 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`xs.push(v)`], [puts $v$ at the end],
   [`xs.insert(v, at: i)`], [puts $v$ before the item at $i$; $i$ may be the count],
   [`xs.remove(at: i)`], [takes out the item at $i$ and gives it],
+  [`xs.insert_all(ys, at: i)`], [puts the items of $y s$ before the item at $i$; $i$ may be the count],
+  [`xs.remove(from: a, to: b)`], [takes out what `xs.slice(a, b)` gives],
   [`m.keys` `m.values`], [the keys and the values as lists, in order],
   [`m.remove(k)`], [takes out the entry for $k$ and gives its value, or `none`],
   [`Set.from(xs)`], [the set made by adding the items of a list from first to last],

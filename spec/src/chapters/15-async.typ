@@ -149,7 +149,7 @@ The task that called it waits for the operation. When the operation has finished
 - Two operations that finish are two turns, also if both finish at the same moment.
 - An operation of a foreign function works in the same way (#sec("interop-extern")).
 
-*Timers.* `clock.sleep(d)` in a turn with the time $t$ is due at $t + max(0, d)$. If `d` is NaN it is due at $t$, and if it is infinite, never. The turn happens at that time or later.
+*Timers.* `clock.sleep(d)` in a turn with the time $t$ is due at $t + max(0, d)$. If `d` is NaN it is due at $t$, and if it is infinite, never. The turn happens at that time or later. `clock.until(m)` is a `sleep` for the time from now to the moment $m$, so what waits for moments that are a second apart doesn't fall behind.
 Timers that become due while other timers fire wait until the platform had an opportunity to handle input and paint.
 
 #choice[How much later than its time a timer fires depends on the platform. It never fires earlier than its time, by the clock that `clock.now()` shows.]
