@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 13:51 UTC
+Updated: 2026-12-25 14:01 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -26,6 +26,8 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
   - No help: `DontFlatten`, weights of branches, and asking for a pipeline that isn't optimized, which changes nothing at all. `OpSelect` or bits with a mask instead of a branch: some functions stay wrong.
   - **Never use `DontInline`.** None of 3,600 was wrong with it, but then one function lost the card, and another one ran for more than 5 s, though it has no loop. This compiler can't do calls.
   - The programs are in `scratch/vulkan-kernels/arms`: `sets2.sh` compares a set of functions on the card with lavapipe, `barrier.py` changes modules, `cost-run` measures two in turns.
+- **It also computes wrong products, without any branch, and there is no cure in the repository yet.** `local/nvidia-arms` found it with two random functions that stay wrong with barriers, here is when it happens: `x * z + x`, where both `x` and `z` are a product or a sum of others plus an even number, as in `let x = b * 5 + 65536; x * x + x`. The card takes the product for 0. With a mask, `((x * z) & 255) + x` is wrong with small even numbers too, for example with `x = b * w + 8`, also with checked arithmetic. Right are: odd numbers, `+ b` instead of `+ x`, `^ x`, a constant for `z`, and `z = b + 8` with nothing else in it. 65 of 324 and 69 of 294 forms that were made for this are wrong, and none of 21,600 random functions, which hardly multiply variables. WebGPU has the same.
+  - What helps: `z ^ zero` before the product, or after it, where `zero` comes from outside and the compiler can't know it. No help: barriers, `OpUMulExtended`, `z * x`, `x * (z + 1) - x`, and going through a number with a point. `mksquares2.py`, `mkproducts.py` and `mul.py` in `scratch/vulkan-kernels/arms` show all of this.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
 
 ## How it was tested
