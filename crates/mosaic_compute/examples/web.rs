@@ -86,6 +86,8 @@ mod page {
             long_lists_in_many_pieces
             the_first_item_that_stops
             structures_go_there_and_back
+            the_most_arguments
+            jobs_in_turns
             a_real_card_is_lost
             loops_may_be_long
             where_kernels_run

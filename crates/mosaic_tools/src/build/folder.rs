@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use crate::answer::Failure;
 use crate::files::{describe, shown};
+use crate::workspace::one_path;
 
 /// Names the files that a build has made, one in each line. What isn't in it belongs to somebody else.
 const LIST: &str = ".mosaic-build";
@@ -33,7 +34,7 @@ impl Folder {
     pub fn new(place: &Path) -> Result<Self, Failure> {
         let place = std::path::absolute(place).map_err(|e| cannot(place, "written", &e))?;
         // What a link leads to is replaced, and not the link.
-        let place = fs::canonicalize(&place).unwrap_or(place);
+        let place = one_path(&place);
         let (Some(parent), Some(name)) = (place.parent(), place.file_name()) else {
             return Err(Failure::usage(
                 "the result can't take the place of a whole disk",

@@ -280,12 +280,22 @@ impl Runtime {
         window: u32,
         node: mosaic_scene::NodeId,
     ) -> Option<mosaic_base::Span> {
-        let view = self.view_of(window, node)?;
+        self.spans_of(window, node).pop()
+    }
+
+    /// All of these places, from the view itself to the outermost call.
+    pub(crate) fn spans_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> Vec<mosaic_base::Span> {
+        let Some(view) = self.view_of(window, node) else {
+            return Vec::new();
+        };
         let calls = view.root.iter().flat_map(|root| root.chain());
-        let outermost = calls.filter_map(|root| root.usage.as_ref()).last();
-        outermost
-            .map(|usage| usage.span)
-            .or_else(|| Some(view.plan.as_ref()?.span))
+        let calls = calls.filter_map(|root| Some(root.usage.as_ref()?.span));
+        let itself = view.plan.as_ref().map(|plan| plan.span);
+        itself.into_iter().chain(calls).collect()
     }
 
     /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.
