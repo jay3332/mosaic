@@ -1,7 +1,7 @@
 //! `self.width` and `self.height`, which can only be used where the size doesn't depend on what the component shows.
 
 use mosaic_abi::PropId;
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
     Program, Rule, StyleCond, Ty, View, print,
@@ -13,7 +13,7 @@ use crate::checker::Checker;
 
 /// The direction of a size.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Axis {
+pub(super) enum Axis {
     X,
     Y,
 }
@@ -26,7 +26,7 @@ impl Axis {
             Self::Y => [PropId::Height, PropId::MinHeight, PropId::MaxHeight],
         }
     }
-    fn word(self) -> &'static str {
+    pub fn word(self) -> &'static str {
         match self {
             Self::X => "width",
             Self::Y => "height",
@@ -42,12 +42,12 @@ impl Axis {
 
 /// What is said about a root view, by its own arguments or by those of a call around it.
 #[derive(Clone, Copy)]
-struct Layer<'p> {
-    comp: &'p Component,
-    attrs: &'p [Attr],
-    rules: &'p [Rule],
+pub(super) struct Layer<'p> {
+    pub comp: &'p Component,
+    pub attrs: &'p [Attr],
+    pub rules: &'p [Rule],
     /// The call.
-    span: Span,
+    pub span: Span,
 }
 
 /// Why a size depends on the content.
@@ -91,7 +91,7 @@ fn is_fixed(program: &Program, e: &Expr) -> bool {
 }
 
 /// `fill: true`, or a share.
-fn fills(code: &Code) -> bool {
+pub(super) fn fills(code: &Code) -> bool {
     match code.expr.kind {
         ExprKind::Const(Const::Float(share)) => share > 0.0,
         ExprKind::Const(Const::Int(share)) => share > 0,
@@ -101,7 +101,7 @@ fn fills(code: &Code) -> bool {
 }
 
 /// Whether a code depends on the size of its component.
-fn needs_size(comp: &Component, code: &Code, axis: Axis) -> bool {
+pub(super) fn needs_size(comp: &Component, code: &Code, axis: Axis) -> bool {
     code.deps.iter().any(|cell| {
         let kind = &comp.cells[CellId(cell as u32)].kind;
         match axis {
@@ -111,7 +111,7 @@ fn needs_size(comp: &Component, code: &Code, axis: Axis) -> bool {
     })
 }
 
-fn cond_needs_size(comp: &Component, cond: &StyleCond, axis: Axis) -> bool {
+pub(super) fn cond_needs_size(comp: &Component, cond: &StyleCond, axis: Axis) -> bool {
     match cond {
         StyleCond::SelfWidth(..) => axis == Axis::X,
         StyleCond::Code(code) => needs_size(comp, code, axis),
@@ -333,7 +333,7 @@ impl<'p> Sizes<'p> {
     }
 }
 
-fn call_layer<'p>(comp: &'p Component, usage: &'p CompUse) -> Layer<'p> {
+pub(super) fn call_layer<'p>(comp: &'p Component, usage: &'p CompUse) -> Layer<'p> {
     Layer {
         comp,
         attrs: &usage.outer,
@@ -343,7 +343,7 @@ fn call_layer<'p>(comp: &'p Component, usage: &'p CompUse) -> Layer<'p> {
 }
 
 /// Whether a component can show another one as its root.
-fn leads_to(program: &Program, from: CompId, to: CompId, depth: usize) -> bool {
+pub(super) fn leads_to(program: &Program, from: CompId, to: CompId, depth: usize) -> bool {
     from == to
         || depth < program.comps.len()
             && roots(&program.comps[from]).into_iter().any(
@@ -381,6 +381,12 @@ impl Checker<'_> {
             both: used(axis.other()).is_some(),
         };
         let why = sizes.roots(of, &mut Vec::new(), 0);
+        if let Some(why) = &why
+            && let Some(first) = self.comps[of].copy_of
+            && self.is_reported(first, axis, why)
+        {
+            return;
+        }
         if why.is_none()
             && let Some(choice) = sizes.same_everywhere()
         {
@@ -432,24 +438,44 @@ impl Checker<'_> {
         }
     }
 
+    /// Whether a copy of a component has a mistake that the component itself or another copy has too.
+    fn is_reported(&self, first: CompId, axis: Axis, why: &Why) -> bool {
+        let mut own = self.comps[first].sizes.iter();
+        let own = own.find(|(name, _)| name.as_str().ends_with(axis.word()));
+        let own = own.map(|(_, span)| *span);
+        let place = self.place_of(why);
+        self.diagnostics.iter().any(|d| {
+            d.code == "layout.cyclic"
+                && (own == Some(d.span) || d.labels.iter().any(|label| label.span == place))
+        })
+    }
+
+    fn place_of(&self, why: &Why) -> Span {
+        match why.kind {
+            Change::Add => self.name_at(why.at),
+            _ => why.at,
+        }
+    }
+
     fn cyclic(&self, of: CompId, axis: Axis, at: Span, why: &Why) -> Diagnostic {
         let word = axis.word();
         let name = self.comps[of].name;
-        let place = match why.kind {
-            Change::Add => self.name_at(why.at),
-            _ => why.at,
+        let place = self.place_of(why);
+        let whose = match self.comps[of].copy_of {
+            Some(_) => ", which a template needs,",
+            None => "",
         };
         let diagnostic = Diagnostic::error(
             "layout.cyclic",
             at,
-            format!("`self.{word}` is only known if the {word} of `{name}` doesn't depend on what it shows"),
+            format!("`self.{word}`{whose} is only known if the {word} of `{name}` doesn't depend on what it shows"),
         )
         .label(place, why.message.clone());
         self.with_size(diagnostic, axis, why)
     }
 
     /// The name at the start of a call.
-    fn name_at(&self, call: Span) -> Span {
+    pub(super) fn name_at(&self, call: Span) -> Span {
         let text = self.text(call);
         let len = text.find(|c: char| !c.is_alphanumeric() && c != '_' && c != '.');
         let len = len.unwrap_or(text.len());
@@ -462,26 +488,32 @@ impl Checker<'_> {
         match why.kind {
             Change::Value => diagnostic.fix(FixStatus::Likely, title, why.at, ".fill"),
             Change::Add => {
-                let name = self.name_at(why.at);
-                let rest = &self.text(why.at)[name.len() as usize..];
-                let (at, text) = match rest.strip_prefix('(') {
-                    Some(inside) => {
-                        let at = Span::new(name.file, name.end + 1, name.end + 1);
-                        match inside.trim_start().starts_with(')') {
-                            true => (at, format!("{word}: .fill")),
-                            false => {
-                                // The first argument may be one without a name, which must stay the first.
-                                let at = self.last_argument(why.at, name.end + 1);
-                                (at, format!(", {word}: .fill"))
-                            }
-                        }
-                    }
-                    None => (name.at_end(), format!("({word}: .fill)")),
-                };
-                diagnostic.fix(FixStatus::Likely, title, at, text)
+                let edit = self.one_more_argument(why.at, &format!("{word}: .fill"));
+                diagnostic.fix_edits(FixStatus::Likely, title, vec![edit])
             }
             Change::None => diagnostic,
         }
+    }
+
+    /// Adds an argument to a call.
+    pub(super) fn one_more_argument(&self, call: Span, new: &str) -> Edit {
+        let name = self.name_at(call);
+        let rest = &self.text(call)[name.len() as usize..];
+        let (at, text) = match rest.strip_prefix('(') {
+            Some(inside) => {
+                let at = Span::new(name.file, name.end + 1, name.end + 1);
+                match inside.trim_start().starts_with(')') {
+                    true => (at, new.to_owned()),
+                    false => {
+                        // The first argument may be one without a name, which must stay the first.
+                        let at = self.last_argument(call, name.end + 1);
+                        (at, format!(", {new}"))
+                    }
+                }
+            }
+            None => (name.at_end(), format!("({new})")),
+        };
+        Edit { span: at, text }
     }
 
     /// The end of the last argument in the parentheses that start before `from`.

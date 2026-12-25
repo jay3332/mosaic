@@ -624,3 +624,529 @@ component main.Page {
     }
   }
 }
+
+## arguments win over templates, templates in arguments over each other, and rules over what is without a condition
+template Plain for Card { set pad = space.lg  set opacity = 80%  when hovered { set opacity = 90% } }
+template Tight for Card { use Plain  set pad = space.sm }
+template Faint(much: Ratio) for Card { set opacity = 100% - much  when pressed { set opacity = 20% } }
+component Card { Column(pad: space.xs, radius: radius.md, when focused { set opacity = 10% }) { Text("a") } }
+component Page {
+  state on: bool = false
+  Column {
+    Button("next", on click => on = !on)
+    Card(use Tight, use Faint(50%), radius: radius.sm)
+    Card(use Tight, pad: 0px, when on { set pad = space.xl })
+  }
+}
+=>
+component main.Page {
+  state @on: bool = false
+  block 0() {
+    Column root {
+      ui.buttons.Button {
+        @children: view("next")
+        on click => Page.on_click
+      }
+      main.Card {
+        pad_top = Insets.all(space.sm).top
+        pad_end = Insets.all(space.sm).end
+        pad_bottom = Insets.all(space.sm).bottom
+        pad_start = Insets.all(space.sm).start
+        opacity = 1.0x - 0.5x
+        radius_top_start = Corners.all(radius.sm).top_start
+        radius_top_end = Corners.all(radius.sm).top_end
+        radius_bottom_end = Corners.all(radius.sm).bottom_end
+        radius_bottom_start = Corners.all(radius.sm).bottom_start
+        when pressed {
+          opacity = 0.2x
+        }
+      }
+      main.Card {
+        opacity = 0.8x
+        pad_top = Insets.all(0.0px).top
+        pad_end = Insets.all(0.0px).end
+        pad_bottom = Insets.all(0.0px).bottom
+        pad_start = Insets.all(0.0px).start
+        when hovered {
+          opacity = 0.9x
+        }
+        when @on deps {@on} {
+          pad_top = Insets.all(space.xl).top
+          pad_end = Insets.all(space.xl).end
+          pad_bottom = Insets.all(space.xl).bottom
+          pad_start = Insets.all(space.xl).start
+        }
+      }
+    }
+  }
+}
+
+## conditions of templates over properties, their own and those of the window
+template Kind for Card {
+  when kind == .bad { set background = color.danger }
+  when kind == .good && window.width < 600px { set background = color.success }
+  when dark { set opacity = 90% }
+}
+enum Kind2 {
+  case good
+  case bad
+}
+component Card {
+  property kind: Kind2 = .good
+  Box(width: .fill)
+}
+component Page {
+  state now: Kind2 = .good
+  Column {
+    Button("next", on click => now = .bad)
+    Card(use Kind)
+    Card(kind: .bad, use Kind)
+    Card(kind: now, use Kind)
+  }
+}
+=>
+component main.Page {
+  state @now: Kind2 = .good
+  block 0() {
+    Column root {
+      ui.buttons.Button {
+        @children: view("next")
+        on click => Page.on_click
+      }
+      main.Card {
+        when window.width None..<Some(600.0) {
+          background = .solid(color.success)
+        }
+        when dark {
+          opacity = 0.9x
+        }
+      }
+      main.Card {
+        @kind: .bad
+        background = .solid(color.danger)
+        when dark {
+          opacity = 0.9x
+        }
+      }
+      main.Card {
+        @kind: @now deps {@now}
+        when @now == .bad deps {@now} {
+          background = .solid(color.danger)
+        }
+        when all(@now == .good deps {@now}, window.width None..<Some(600.0)) {
+          background = .solid(color.success)
+        }
+        when dark {
+          opacity = 0.9x
+        }
+      }
+    }
+  }
+}
+
+## templates for every view
+template Dim(much: Ratio = 50%) for View { set opacity = 100% - much  set pad = space.sm }
+component Page {
+  Column(use Dim) {
+    Text("a", use Dim(20%), pad: 0px)
+    Button("b", use Dim(10%), on click => {})
+  }
+}
+=>
+component main.Page {
+  block 0() {
+    Column root {
+      pad_top = Insets.all(space.sm).top
+      pad_end = Insets.all(space.sm).end
+      pad_bottom = Insets.all(space.sm).bottom
+      pad_start = Insets.all(space.sm).start
+      opacity = 1.0x - 0.5x
+      Text {
+        opacity = 1.0x - 0.2x
+        pad_top = Insets.all(0.0px).top
+        pad_end = Insets.all(0.0px).end
+        pad_bottom = Insets.all(0.0px).bottom
+        pad_start = Insets.all(0.0px).start
+        text = "a"
+      }
+      ui.buttons.Button {
+        @children: view("b")
+        on click => Page.on_click
+        pad_top = Insets.all(space.sm).top
+        pad_end = Insets.all(space.sm).end
+        pad_bottom = Insets.all(space.sm).bottom
+        pad_start = Insets.all(space.sm).start
+        opacity = 1.0x - 0.1x
+      }
+    }
+  }
+}
+
+## a theme that uses a template
+template Round for Card { set radius = radius.lg  when hovered { set opacity = 90% } }
+component Card { Box(width: .fill, radius: 0px) }
+theme Soft { use Round for Card }
+component Page {
+  Column {
+    Card()
+    Card(radius: radius.sm)
+  }
+}
+app Main { theme = Soft  window Main { Page() } }
+=>
+component main.Page {
+  block 0() {
+    Column root {
+      main.Card {
+        when use.96 {
+          radius_top_start = Corners.all(radius.lg).top_start
+          radius_top_end = Corners.all(radius.lg).top_end
+          radius_bottom_end = Corners.all(radius.lg).bottom_end
+          radius_bottom_start = Corners.all(radius.lg).bottom_start
+        }
+        when all(use.96, hovered) {
+          opacity = 0.9x
+        }
+      }
+      main.Card {
+        radius_top_start = Corners.all(radius.sm).top_start
+        radius_top_end = Corners.all(radius.sm).top_end
+        radius_bottom_end = Corners.all(radius.sm).bottom_end
+        radius_bottom_start = Corners.all(radius.sm).bottom_start
+        when all(use.96, hovered) {
+          opacity = 0.9x
+        }
+      }
+    }
+  }
+}
+
+## a template that depends on the size
+component Panel {
+  property title: string
+  property dense: bool = false
+  func shown() -> string = "${title}!"
+  Column(width: .fill, pad: if dense { space.sm } else { space.lg }) { Text(shown()) }
+}
+template Narrow(limit: px) for Panel {
+  set pad = space.md
+  when self.width < 400px { set pad = space.sm  set dense = true }
+  when self.width < limit { set opacity = 90% }
+}
+component Page {
+  state limit: px = 200px
+  Column {
+    Button("more", on click => limit += 10px)
+    Panel(title: "One", use Narrow(300px))
+    Panel(title: "Two", use Narrow(300px))
+    Panel(title: "Three", use Narrow(limit), when limit > 300px { set opacity = 50% })
+  }
+}
+=>
+component main.Page {
+  state @limit: px = 200.0px
+  block 0() {
+    Column root {
+      ui.buttons.Button {
+        @children: view("more")
+        on click => Page.on_click
+      }
+      main.Panel+1 {
+        @title: "One"
+      }
+      main.Panel+1 {
+        @title: "Two"
+      }
+      main.Panel+2 {
+        @title: "Three"
+        @use1: @limit deps {@limit}
+        @use2: @limit > 300.0px deps {@limit}
+      }
+    }
+  }
+}
+component main.Panel+1 {
+  property @title: string
+  computed @dense: bool = if @self.width < 400.0px then true else false deps {@self.width}
+  self.width @self.width: px
+  func shown = Panel.shown
+  block 0() {
+    Column root {
+      width = Extent.fill
+      pad_top = Insets.all(space.md).top
+      pad_end = Insets.all(space.md).end
+      pad_bottom = Insets.all(space.md).bottom
+      pad_start = Insets.all(space.md).start
+      when self.width None..<Some(400.0) {
+        pad_top = Insets.all(space.sm).top
+        pad_end = Insets.all(space.sm).end
+        pad_bottom = Insets.all(space.sm).bottom
+        pad_start = Insets.all(space.sm).start
+      }
+      when self.width None..<Some(300.0) {
+        opacity = 0.9x
+      }
+      Text {
+        text = Panel.shown() deps {@title}
+      }
+    }
+  }
+}
+component main.Panel+2 {
+  property @title: string
+  computed @dense: bool = if @self.width < 400.0px then true else false deps {@self.width}
+  property @use1: px
+  property @use2: bool
+  self.width @self.width: px
+  func shown = Panel.shown
+  block 0() {
+    Column root {
+      width = Extent.fill
+      pad_top = Insets.all(space.md).top
+      pad_end = Insets.all(space.md).end
+      pad_bottom = Insets.all(space.md).bottom
+      pad_start = Insets.all(space.md).start
+      when self.width None..<Some(400.0) {
+        pad_top = Insets.all(space.sm).top
+        pad_end = Insets.all(space.sm).end
+        pad_bottom = Insets.all(space.sm).bottom
+        pad_start = Insets.all(space.sm).start
+      }
+      when @self.width < @use1 deps {@use1, @self.width} {
+        opacity = 0.9x
+      }
+      when @use2 deps {@use2} {
+        opacity = 0.5x
+      }
+      Text {
+        text = Panel.shown() deps {@title}
+      }
+    }
+  }
+}
+
+## a gesture
+gesture Page(least: px = 40px) {
+  event done(by: px)
+  state from = 0px
+  when idle {
+    on pointer_down(p) {
+      from = p.position.x
+      go pressed
+    }
+    on key(k) => if k.is(.escape) { go pressed }
+  }
+  when pressed {
+    on pointer_up(p) {
+      if p.position.x - from > least { claim(); done(p.position.x - from) }
+      go idle
+    }
+  }
+}
+=>
+component main.Page gesture {
+  property @least: px = 40.0px
+  state @from: px = 0.0px
+  state @phase: int = 0
+  event done(by: px)
+  phase 0 {
+    on pointer_down => Page.on_pointer_down
+    on key => Page.on_key
+  }
+  phase 1 {
+    on pointer_up => Page.on_pointer_up
+  }
+}
+
+## a view and a component with gestures
+gesture Tap {
+  event tap(times: int)
+  when idle { on pointer_down => tap(1) }
+}
+component Card {
+  property children: View
+  Column { children }
+}
+component Page {
+  state n = 0
+  Card(use Tap(on tap(times) => n += times)) {
+    Box(label: "Pad", use Tap(on tap => n = 0), use Tap(on tap => n += 1))
+  }
+}
+=>
+component main.Page {
+  state @n: int = 0
+  block 0() {
+    main.Card {
+      @children: block 1
+      use main.Tap {
+        on tap => Page.on_tap
+      }
+    }
+  }
+  block 1 in 0() {
+    Box {
+      label = "Pad"
+      use main.Tap {
+        on tap => Page.on_tap
+      }
+      use main.Tap {
+        on tap => Page.on_tap
+      }
+    }
+  }
+}
+
+## what is said about a component
+enum Step { case review  case failed(string)  case paid }
+service payments {
+  async func charge(cents: int) -> bool
+}
+component Page {
+  consume payments
+  property most: int
+  state step: Step = .review
+  Button(on click => pay()) { "Pay" }
+  async func pay() {
+    step = if await payments.charge(100) { .paid } else { .failed("no") }
+  }
+  spec {
+    given most in 1..10 && self.width >= 100px
+    assert forall a, b in self.children where b.index == a.index + 1 { a.right <= b.left }
+    assert forall s in self.states { s is review || s.reaches(.paid) || s.step == .paid }
+    assert exists t in self.transitions { t.calls(payments.charge) && t.event == "click" && t.to is failed(_) }
+    budget self.update_time <= 2ms on .mid_android
+    budget self.memory < 1mb
+  }
+}
+=>
+component main.Page {
+  property @most: int
+  state @step: Step = .review
+  consumes payments
+  func pay = Page.pay
+  spec {
+    given {
+      let %0 = @most
+      (1 <= %0) && (%0 <= 10)
+    } && (self.width >= 100.0px) deps {@most}
+    assert forall a, b in self.children where b.index == (a.index + 1) { a.right <= b.left }
+    assert forall s in self.states { ((s.@step is .review) || s.reaches(s.@step is .paid)) || (s.step == .paid) }
+    assert exists t in self.transitions { (t.calls(closure payments.charge[]) && (t.event == "click")) && (t.to.@step is .failed(_)) }
+    budget self.update_time <= 2.0ms on mid_android
+    budget self.memory < 1000000b
+  }
+  block 0() {
+    ui.buttons.Button {
+      @children: block 1
+      on click => Page.on_click
+    }
+  }
+  block 1 in 0() {
+    Text {
+      text = "Pay"
+    }
+  }
+}
+
+## a rule for a property whose default depends on others
+component Panel {
+  property title: string
+  property loud: bool = false
+  property big: bool = loud
+  property size: px = if big { 40px } else { 20px }
+  Column(pad: size) { Text(title) }
+}
+template Large for Panel { when loud { set big = true  set size = 60px } }
+template Small for Panel { set big = false  when window.width < 600px { set size = 10px } }
+component Page {
+  state on: bool = false
+  Column {
+    Button("next", on click => on = !on)
+    Panel(title: "One", use Large)
+    Panel(title: "Two", loud: on, use Large)
+    Panel(title: "Three", loud: on, when on { set size = 5px })
+    Panel(title: "Four", loud: on, use Small)
+  }
+}
+=>
+component main.Page {
+  state @on: bool = false
+  let @big: bool in 0 = if @on then true else @on deps {@on}
+  environment @window.width: px of window.width
+  block 0() let @big {
+    Column root {
+      ui.buttons.Button {
+        @children: view("next")
+        on click => Page.on_click
+      }
+      main.Panel {
+        @title: "One"
+      }
+      main.Panel {
+        @title: "Two"
+        @loud: @on deps {@on}
+        @big: if @on then true else @on deps {@on}
+        @size: if @on then 60.0px else if @big then 40.0px else 20.0px deps {@on, @big}
+      }
+      main.Panel {
+        @title: "Three"
+        @loud: @on deps {@on}
+        @size: if @on then 5.0px else if @on then 40.0px else 20.0px deps {@on}
+      }
+      main.Panel {
+        @title: "Four"
+        @loud: @on deps {@on}
+        @big: false
+        @size: if @window.width < 600.0px then 10.0px else if false then 40.0px else 20.0px deps {@window.width}
+      }
+    }
+  }
+}
+
+## an argument wins over what a theme says sometimes, also without a default
+theme Orchard { use Small for Card }
+template Small for Card { when self.width < 300px { set title = "Small" set size = 10px } }
+component Card {
+  property title: string
+  property size: px = 20px
+  Column(width: .fill, pad: size) { Text(title) }
+}
+component Page {
+  Column { Card("First") Card("Second", size: 5px) }
+}
+app Main {
+  theme = Orchard
+  window Main { Page() }
+}
+=>
+component main.Page {
+  block 0() {
+    Column root {
+      main.Card+1 {
+        @title: "First"
+      }
+      main.Card {
+        @title: "Second"
+        @size: 5.0px
+      }
+    }
+  }
+}
+component main.Card+1 {
+  property @title: string
+  computed @size: px = if use.96 && (@self.width < 300.0px) then 10.0px else 20.0px deps {@self.width}
+  self.width @self.width: px
+  block 0() {
+    Column root {
+      pad_top = Insets.all(@size).top deps {@size, @self.width}
+      pad_end = Insets.all(@size).end deps {@size, @self.width}
+      pad_bottom = Insets.all(@size).bottom deps {@size, @self.width}
+      pad_start = Insets.all(@size).start deps {@size, @self.width}
+      width = Extent.fill
+      Text {
+        text = @title deps {@title}
+      }
+    }
+  }
+}

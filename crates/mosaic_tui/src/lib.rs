@@ -69,7 +69,7 @@ mod sys;
 pub use app::{App, Appearance, Event, Notice, Options, RequestId, Shell, Target, Waker};
 pub use caps::{Capabilities, Graphics};
 pub use color::Depth;
-pub use input::{Item, Mouse, Parser, Reply};
+pub use input::{Item, Missing, Mouse, Parser, Reply};
 pub use run::run;
 pub use screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
 

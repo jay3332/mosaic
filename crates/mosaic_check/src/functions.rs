@@ -48,6 +48,9 @@ impl<'a> Checker<'a> {
         let mut params = Vec::with_capacity(ast.params.len());
         for (i, param) in ast.params.iter().enumerate() {
             let sig = self.param(&ast.params[..i], &ast.generics, param, &scope);
+            if param.is_out {
+                self.no_out(param);
+            }
             self.program.funcs[id].locals.push(Local {
                 name: param.name.name,
                 ty: sig.ty,
@@ -56,6 +59,8 @@ impl<'a> Checker<'a> {
             });
             params.push(sig);
         }
+        let own = usize::from(this.is_some());
+        self.takes_views_of(id, &ast.params, &params, own, scope.module);
         let ret = match &ast.ret {
             Some(ty) => self.written(ty, &scope),
             None => TypeTable::VOID,
@@ -104,6 +109,21 @@ impl<'a> Checker<'a> {
         }));
     }
 
+    /// Reports `out` outside of an `extern` block.
+    fn no_out(&mut self, param: &'a ast::Param) {
+        let word = self.out_word(param);
+        let whole = Span::new(word.file, word.start, param.name.span.start);
+        self.report(
+            Diagnostic::error(
+                "extern.out",
+                word,
+                "`out` is for functions of C that write to a place, in an `extern c` block",
+            )
+            .note("a function gives what it finds out as its result; several values are a tuple")
+            .fix(FixStatus::Likely, "remove `out`", whole, ""),
+        );
+    }
+
     /// Resolves a parameter. `before` are those before it.
     pub(super) fn param(
         &mut self,
@@ -113,10 +133,12 @@ impl<'a> Checker<'a> {
         scope: &TypeScope,
     ) -> ParamSig {
         self.param_name(before, generics, param.name);
+        let before = std::mem::replace(&mut self.allows_views, true);
         let mut ty = match &param.ty {
             Some(ty) => self.written(ty, scope),
             None => TypeTable::ERROR,
         };
+        self.allows_views = before;
         if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
             self.no_value(param.name.span, ty, "a parameter");
             ty = TypeTable::ERROR;
@@ -218,7 +240,7 @@ impl<'a> Checker<'a> {
         ));
     }
 
-    fn modifiers(&mut self, id: FuncId, ast: &'a ast::Func) {
+    pub(crate) fn modifiers(&mut self, id: FuncId, ast: &'a ast::Func) {
         let info = &self.funcs[id];
         let of_type = matches!(info.owner, Owner::Extend(_) | Owner::Trait(_));
         let is_std = self.modules[info.module].is_std;
@@ -230,6 +252,7 @@ impl<'a> Checker<'a> {
                 "service" => "a function of a service",
                 _ => "a function of a component",
             },
+            Owner::Extern(_) => "a function of a library",
             _ => "a function of a module",
         };
         if ast.is_static && !of_type {
@@ -264,7 +287,7 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
-        if ast.is_pure {
+        if ast.is_pure && !matches!(info.owner, Owner::Extern(_)) {
             wrong.push((
                 word("pure"),
                 "`pure` is for functions of an `extern` block; every other function without `needs` is pure anyway".into(),

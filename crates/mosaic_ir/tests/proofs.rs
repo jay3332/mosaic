@@ -513,3 +513,42 @@ fn across_functions() {
     });
     assert_eq!(panics, 1);
 }
+
+/// `for (i, x) in xs.enumerated() { most = i }`, then `most + 1`: what is in a list is below its count while the loop that makes
+/// it goes on, and stays below the greatest count there is.
+#[test]
+fn items_of_lists() {
+    let mut b = Builder::new();
+    let lib = library(&mut b);
+    let pair = b.tuple(&[T::INT, T::INT]);
+    let pairs = b.list(pair);
+    let item = ("item", pair);
+    let push = b.intrinsic("list.push", &[("self", pairs), item], T::VOID);
+    b.program.funcs[push].inout_self = true;
+    let params = [("xs", lib.ints)];
+    let enumerated = b.func("enumerated", &params, pairs, |f| {
+        let empty = make(ExprKind::List(vec![]), pairs);
+        let (out, first) = f.var("out", empty);
+        let i = f.name("i", T::INT);
+        let item = lib.at(f, f.param(0), f.get(i));
+        let both = make(ExprKind::Tuple(vec![f.get(i), item]), pair);
+        let more = discard(f.call_mut(push, out, vec![both]));
+        let all = for_range(i, int(0), lib.count(f, f.param(0)), vec![more]);
+        block(vec![first, all], f.get(out))
+    });
+    let last = b.func("last", &params, T::INT, |f| {
+        let (most, first) = f.var("most", int(0));
+        let i = f.name("i", T::INT);
+        let each = stmt(StmtKind::For {
+            pattern: Pattern::Tuple(vec![bound(i), Pattern::Any]),
+            iter: Iter::Value(f.call(enumerated, vec![f.param(0)])),
+            body: steps(vec![assign(most, f.get(i))]),
+        });
+        block(vec![first, each], add(f.get(most), int(1)))
+    });
+    let program = b.finish();
+    let proofs = Proofs::of(&program);
+    for func in [enumerated, last] {
+        assert_eq!(open(&program, &proofs, func), [""; 0]);
+    }
+}

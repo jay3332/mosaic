@@ -179,6 +179,9 @@ fn info(app: &App) -> Dict {
             "UISupportedInterfaceOrientations~ipad",
             vec![up, down, left, right],
         );
+    if app.plays_in_background {
+        info.set("UIBackgroundModes", vec!["audio"]);
+    }
     if !app.file_types.is_empty() {
         info.set("LSSupportsOpeningDocumentsInPlace", true);
     }
@@ -349,6 +352,19 @@ fn project(app: &App, platforms: &[&str], (major, minor): (u32, u32), has_icon: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_plays_in_the_background_says_so() {
+        for plays_in_background in [false, true] {
+            let app = App {
+                plays_in_background,
+                ..App::new("A", "org.example.a", "1")
+            };
+            let text = String::from_utf8(Plist::from(info(&app)).file()).unwrap();
+            assert_eq!(text.contains("UIBackgroundModes"), plays_in_background);
+            assert_eq!(text.contains("<string>audio</string>"), plays_in_background);
+        }
+    }
 
     #[test]
     fn kinds_of_files_have_identifiers() {

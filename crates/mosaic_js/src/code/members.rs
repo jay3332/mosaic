@@ -704,12 +704,21 @@ impl<'p> Gen<'p> {
 
     /// `FakePayments(limit: 3)`
     pub(super) fn make_service(&mut self, comp: CompId, given: &'p [(CellId, Expr)]) -> js::Expr {
-        let maker = self.service_maker(comp);
         let parts: Vec<_> = given.iter().map(|(_, e)| (e, Want::Keep)).collect();
         let values = self.values(&parts);
         let mut values: Vec<_> = given.iter().map(|(cell, _)| *cell).zip(values).collect();
+        self.instance_with(comp, &mut values)
+    }
+
+    /// The same with the values of some properties.
+    pub(super) fn instance_with(
+        &mut self,
+        comp: CompId,
+        given: &mut Vec<(CellId, js::Expr)>,
+    ) -> js::Expr {
+        let maker = self.service_maker(comp);
         let mut args = vec![self.owner()];
-        args.extend(self.properties(comp, &mut values));
+        args.extend(self.properties(comp, given));
         js::Expr::call(maker.into(), args, self.at)
     }
 

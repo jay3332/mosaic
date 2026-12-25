@@ -35,7 +35,7 @@ impl<'p> Gen<'p> {
         use BinaryOp as B;
         match o.op {
             B::Eq => return self.equal(o.left, a, b),
-            B::Ne => return self.equal(o.left, a, b).not(),
+            B::Ne => return self.equal(o.left, a, b).negated(),
             B::Lt | B::Le | B::Gt | B::Ge => return self.ordered(o.op, o.left, a, b),
             _ => {}
         }
@@ -209,7 +209,7 @@ impl<'p> Gen<'p> {
         let is_safe = self.facts.is_safe(e);
         let int = self.types.int(a.ty);
         match (op, int) {
-            (UnaryOp::Not, None) => value.not(),
+            (UnaryOp::Not, None) => value.negated(),
             (UnaryOp::Not, Some(IntTy::U64)) => {
                 let flipped = js::Expr::Unary(Unary::BitNot, Box::new(value));
                 let sixty_four = js::Expr::int(64);

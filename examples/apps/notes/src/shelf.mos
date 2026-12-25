@@ -1,5 +1,9 @@
 //! All notes, as files in a folder. Whatever is typed is saved a moment later.
 
+/// The name of a tag, without what stands behind it: `#help.` at the end of a sentence is `help`.
+func tag_of(letters: List<char>) -> string =
+  string.from_chars(letters.take_while(c => c.is_letter() || c.is_digit() || c == '-' || c == '_')).lower()
+
 export struct Note {
   id: string
   text: string
@@ -16,7 +20,7 @@ export struct Note {
   computed tags: List<string> = text
     .words()
     .filter(w => w.count > 1 && w.starts_with("#") && w.chars()[1].is_letter())
-    .map(w => w.trim_prefix("#").lower())
+    .map(w => tag_of(w.chars().drop(1)))
     .unique()
 
   computed word_count: int = text.words().count
@@ -173,6 +177,7 @@ test "a title is the first line" {
   expect note.title == "Rye bread"
   expect note.excerpt == "For two #kitchen #Kitchen"
   expect note.tags == ["kitchen"]
+  expect note.with(text: "Like #help. Or #self-made, #2nd").tags == ["help", "self-made"]
   expect note.with(text: "").title == "New note"
 }
 

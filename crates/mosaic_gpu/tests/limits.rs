@@ -812,3 +812,173 @@ fn nothing_is_left_after_thousands_of_frames() {
     let seen = seen.borrow();
     assert!(seen.pipelines <= 5);
 }
+
+/// Lines three texels wide, one across the other, so that half the size looks different.
+fn grid(width: u32, height: u32) -> Image {
+    let texel = |i: u32| {
+        let (x, y) = (i % width, i / width);
+        let color = 0xff00_0000 | (x / 16 % 256) << 16 | (y / 16 % 256) << 8;
+        color | if (x / 3 + y / 3) % 2 == 0 { 255 } else { 0 }
+    };
+    let pixels = (0..width * height).map(texel).collect();
+    Image::new(Pixmap::from_pixels(width, height, pixels).unwrap())
+}
+
+#[test]
+fn pictures_that_are_longer_than_a_texture_stay_sharp() {
+    let Some((gpu, seen)) = checked(1024) else {
+        return;
+    };
+    for (width, height) in [(3000, 90), (200, 5000), (2100, 2300)] {
+        let image = grid(width, height);
+        let (w, h) = (width as f32, height as f32);
+        for at in [0.0, 0.31, 0.5, 0.97] {
+            let (x, y) = ((-at * w).round(), (-at * h).round());
+            let rect = Rect::new(x, y, w, h);
+            same(&gpu, 400, 300, &|p| p.image(&image, rect, 1.0));
+            // Between the texels, enlarged, mirrored and turned.
+            same(&gpu, 400, 300, &|p| {
+                p.image(&image, Rect::new(x + 0.4, y + 0.3, w * 1.3, h * 1.2), 0.7);
+            });
+            same(&gpu, 400, 300, &|p| {
+                p.transform(&Affine::new(-1.0, 0.0, 0.0, 1.0, 300.0, 10.0));
+                p.image(&image, rect, 1.0);
+            });
+            same(&gpu, 400, 300, &|p| {
+                p.transform(&Affine::new(0.8, 0.6, -0.6, 0.8, 200.0, 20.0));
+                p.image(&image, rect, 1.0);
+            });
+            // Its last texels go on beyond its edges.
+            same(&gpu, 400, 300, &|p| {
+                let paint = Paint::Image(ImagePaint {
+                    image: &image,
+                    rect: Rect::new(x - 500.0, y - 450.0, w, h),
+                    opacity: 1.0,
+                });
+                p.fill_rrect(
+                    &RRect::uniform(Rect::new(20.0, 20.0, 300.0, 200.0), 9.0),
+                    &paint,
+                );
+            });
+        }
+    }
+    // Scrolling sends it in parts, now and then, and painting only a few pixels doesn't send others.
+    let image = grid(300, 8000);
+    let place = target(&gpu, 400, 300);
+    let all = IRect::new(0, 0, 400, 300);
+    let (mut most, mut sum) = (0, 0);
+    for i in 0..300 {
+        let few = IRect::new(i % 90, 100, 20, 10);
+        for parts in [all, few] {
+            let stats = paint(&gpu, (place, 400, 300), &mut vec![parts], &mut |p| {
+                p.image(&image, Rect::new(0.0, i as f32 * -20.0, 300.0, 8000.0), 1.0);
+            });
+            (most, sum) = (most.max(stats.bytes), sum + stats.bytes);
+        }
+    }
+    assert!(most < 300 * 1024 * 4 + 5000, "{most}");
+    assert!(sum < 40_000_000, "{sum}");
+    assert!(seen.borrow().bytes() < 100_000_000);
+}
+
+#[test]
+fn memory_for_very_much_is_given_back() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    seen.borrow_mut().gentle = true;
+    let little = |i: usize| {
+        gpu.picture(200, 100, |p| {
+            p.fill_rrect(
+                &RRect::uniform(Rect::new((i % 90) as f32, 5.0, 60.0, 40.0), 7.5),
+                &RED.into(),
+            );
+            p.fill_path(&blob(i % 5, 40.0), FillRule::NonZero, &WHITE.into());
+        })
+        .unwrap();
+    };
+    let much = || {
+        let image = |i: u32| Image::new(Pixmap::from_pixels(120, 120, vec![!i; 14400]).unwrap());
+        let images: Vec<Image> = (0..500).map(image).collect();
+        gpu.picture(1000, 800, |p| {
+            for i in 0..100_000 {
+                let (x, y) = ((i % 1000) as f32, (i / 1000) as f32 * 7.0);
+                p.fill_rrect(&RRect::uniform(Rect::new(x, y, 1.5, 5.5), 0.5), &RED.into());
+            }
+            for (i, image) in images.iter().enumerate() {
+                let (x, y) = ((i % 40) as f32 * 22.0, (i / 40) as f32 * 50.0);
+                p.image(image, Rect::new(x, y, 120.0, 120.0), 1.0);
+                p.fill_path(&blob(i, 300.0), FillRule::NonZero, &WHITE.into());
+            }
+        })
+        .unwrap();
+    };
+    (0..5).for_each(little);
+    let usual = seen.borrow().bytes();
+    much();
+    assert!(seen.borrow().bytes() > 40_000_000);
+    gpu.trim();
+    let trimmed = seen.borrow().bytes();
+    assert!(trimmed < 100_000, "{trimmed}");
+    // Without being asked to it takes longer.
+    much();
+    (0..2100).for_each(little);
+    let later = seen.borrow().bytes();
+    assert!(later < usual + 9_000_000, "{later}, before {usual}");
+    same(&gpu, 200, 150, &|p| everything(200.0, 150.0, p));
+}
+
+#[test]
+fn large_pictures_are_not_sent_again_and_again() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    seen.borrow_mut().gentle = true;
+    // Each is more than what is usually kept. Two windows show one each, or somebody moves from one to the other.
+    let image = |i: u32| {
+        let pixels = vec![0xff00_0000 | i; 4500 * 4000];
+        Image::new(Pixmap::from_pixels(4500, 4000, pixels).unwrap())
+    };
+    let images = [image(1), image(2)];
+    let place = target(&gpu, 100, 80);
+    let mut sent = Vec::new();
+    for i in 0..60 {
+        let stats = paint(
+            &gpu,
+            (place, 100, 80),
+            &mut vec![IRect::new(0, 0, 100, 80)],
+            &mut |p| p.image(&images[i % 2], Rect::new(0.0, 0.0, 4500.0, 4000.0), 1.0),
+        );
+        sent.push(stats.bytes >> 20);
+    }
+    assert!(sent[10..].iter().all(|mb| *mb == 0), "{sent:?}");
+    // They still go when nobody looks at them any more.
+    for _ in 0..1100 {
+        gpu.picture(10, 10, |p| p.fill_rect(Rect::new(1.0, 1.0, 5.0, 5.0), RED))
+            .unwrap();
+    }
+    assert!(seen.borrow().bytes() < 10_000_000);
+}
+
+#[test]
+fn a_refused_shader_does_not_take_the_others_with_it() {
+    let Some((gpu, seen)) = checked(16384) else {
+        return;
+    };
+    let layer = |p: &mut dyn Painter, blend, blur| {
+        p.fill_rect(Rect::new(0.0, 0.0, 200.0, 100.0), WHITE);
+        p.push_layer(&Layer {
+            blend,
+            blur,
+            ..Layer::new(Rect::new(0.0, 0.0, 200.0, 100.0))
+        });
+        p.fill_rect(Rect::new(50.0, 30.0, 70.0, 40.0), RED);
+        p.pop_layer();
+    };
+    let next = seen.borrow().pipelines;
+    seen.borrow_mut().refuse = Some(next);
+    gpu.picture(200, 100, |p| layer(p, Blend::Plus, 0.0))
+        .unwrap();
+    assert_eq!(seen.borrow().refuse, None);
+    same(&gpu, 200, 100, &|p| layer(p, Blend::Normal, 5.0));
+}

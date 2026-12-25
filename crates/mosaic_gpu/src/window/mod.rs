@@ -473,6 +473,8 @@ impl Window {
         draw: &mut dyn FnMut(&mut Canvas),
     ) -> Result<Stats, Lost> {
         if width == 0 || height == 0 {
+            // Nobody will tell again what changes until there is something to see.
+            self.size = (0, 0);
             return Ok(Stats::default());
         }
         let (width, height) = if self.surface.has_ages() {

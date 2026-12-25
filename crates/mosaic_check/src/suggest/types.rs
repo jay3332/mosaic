@@ -73,13 +73,10 @@ pub(super) const TYPES: &[Foreign] = &[
         "string",
         "An id is a `string`, and `random.id()` makes a new one.",
     ),
-    gone(
+    near(
         "RegExp",
-        "There are no regular expressions. `string` has `contains`, `index_of`, `split` and `replace`.",
-    ),
-    gone(
         "Regex",
-        "There are no regular expressions. `string` has `contains`, `index_of`, `split` and `replace`.",
+        "`Regex.of(\"[a-z]+\")` is a pattern for texts. For a fixed text, `string` has `contains`, `index_of`, `split` and `replace`.",
     ),
     // Nothing
     same("Void", "void"),

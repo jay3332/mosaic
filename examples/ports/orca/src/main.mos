@@ -282,7 +282,7 @@ service Collected for output {
 test "a patch plays, and its notes are sent" {
   let time = TestClock()
   let sent = Collected()
-  let view = render Main() at (780, 462) with { clock: time, output: sent }
+  let view = render Main() with { clock: time, output: sent } at (780, 462)
   for text in ["D", "1"] {
     view.type(text)
     view.press(.right)
@@ -334,7 +334,7 @@ test "the prompt opens, does something and closes" {
 }
 
 test "typing goes on in the prompt while the mouse selects" {
-  let view = render Main() at (780, 462) with { clock: TestClock() }
+  let view = render Main() with { clock: TestClock() } at (780, 462)
   view.shortcut("k")
   view.type("bpm:")
   view.by_id("grid").click()
@@ -343,7 +343,7 @@ test "typing goes on in the prompt while the mouse selects" {
 }
 
 test "the lines below the grid stay in a lower window" {
-  let view = render Main() at (780, 800) with { clock: TestClock() }
+  let view = render Main() with { clock: TestClock() } at (780, 800)
   view.resize(780, 360)
   let status = view.find(.group, "Status")
   expect status.bounds.bottom <= 360 && status.text.contains("73x18")

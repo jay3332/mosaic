@@ -100,7 +100,7 @@ pub fn hue(color: u32) -> f64 {
         return 0.0;
     }
     let lab = lab(color);
-    let degrees = math::atan2(lab.b, lab.a) * 57.29577951308232;
+    let degrees = math::atan2(lab.b, lab.a);
     if degrees < 0.0 {
         degrees + 360.0
     } else {

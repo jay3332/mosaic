@@ -15,7 +15,7 @@ use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::{OtherId, ParamSig};
 use crate::hash::Map;
 use crate::suggest::{SHOWN, Use as Place, foreign};
-use crate::text::similar;
+use crate::text::{list_of_names, similar};
 
 /// A call of a component.
 pub(super) struct Use<'a> {
@@ -106,7 +106,7 @@ impl Use<'_> {
 impl<'a> Body<'_, 'a> {
     /// Finds out what each argument is for.
     pub(super) fn sorted(&mut self, on: OtherId, sig: Rc<ViewSig>, given: Given<'a>) -> Use<'a> {
-        let every = self.c.every_view();
+        let every = self.c.every_of(&sig);
         let mut call = Use {
             on: Some(on),
             values: vec![None; sig.sig.params.len()],
@@ -254,7 +254,14 @@ impl<'a> Body<'_, 'a> {
         let has_named = call.given.args[..place]
             .iter()
             .any(|a| !matches!(a.kind, ArgKind::Value { name: None, .. }));
-        let mut diagnostic = if params.is_empty() {
+        let is_gesture = matches!(call.sig.target, ViewTarget::Gesture(_));
+        let mut diagnostic = if params.is_empty() && is_gesture {
+            Diagnostic::error(
+                "component.unknown_argument",
+                span,
+                format!("the gesture `{of}` takes no values"),
+            )
+        } else if params.is_empty() {
             Diagnostic::error(
                 "component.unknown_argument",
                 span,
@@ -309,9 +316,13 @@ impl<'a> Body<'_, 'a> {
 
     /// Reports the name of an argument that nothing here takes. `args` are all arguments, if it is one.
     pub(super) fn unknown_property(&mut self, sig: &ViewSig, name: Ident, args: &[ast::Arg]) {
+        if let ViewTarget::Gesture(_) = sig.target {
+            self.unknown_parameter(sig, name, args);
+            return;
+        }
         let of = sig.sig.name;
         let text = name.name.as_str();
-        let every = self.c.every_view();
+        let every = self.c.every_of(sig);
         let mut diagnostic = Diagnostic::error(
             match self.is_template() {
                 true => "template.property",
@@ -384,8 +395,13 @@ impl<'a> Body<'_, 'a> {
                 better,
             );
         } else {
+            let is_gesture = matches!(sig.target, ViewTarget::Gesture(_));
             let own: Vec<String> = own.map(|n| format!("`{n}`")).collect();
-            diagnostic = diagnostic.note(if own.is_empty() {
+            diagnostic = diagnostic.note(if is_gesture && own.is_empty() {
+                "it has none".to_string()
+            } else if is_gesture {
+                format!("it has {}", own.join(", "))
+            } else if own.is_empty() {
                 "it takes the arguments that every view has, such as `width`, `pad` and `label`"
                     .to_string()
             } else {
@@ -478,6 +494,10 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return;
         }
+        if let ViewTarget::Gesture(_) = call.sig.target {
+            self.unknown_event_of_gesture(call, name);
+            return;
+        }
         let text = name.name.as_str();
         let (sig, args) = (&*call.sig, call.given.args);
         let free = |events: &'_ [EventSig]| -> Vec<&'static str> {
@@ -491,10 +511,15 @@ impl<'a> Body<'_, 'a> {
         let mut diagnostic = Diagnostic::error(
             "event.unknown",
             name.span,
-            format!(
-                "neither `{}` nor views in general have an event `{text}`",
-                call.sig.sig.name
-            ),
+            match call.sig.target {
+                ViewTarget::Gesture(_) => {
+                    format!("the gesture `{}` has no event `{text}`", call.sig.sig.name)
+                }
+                _ => format!(
+                    "neither `{}` nor views in general have an event `{text}`",
+                    call.sig.sig.name
+                ),
+            },
         );
         let has = |name: &str| {
             let name = Symbol::new(name);
@@ -532,6 +557,10 @@ impl<'a> Body<'_, 'a> {
                 name.span,
                 better,
             );
+        } else if matches!(call.sig.target, ViewTarget::Gesture(_)) {
+            if !call.sig.events.is_empty() {
+                diagnostic = diagnostic.note(format!("it has {}", list_of_names(own)));
+            }
         } else if call.sig.events.is_empty() {
             diagnostic = diagnostic.note(
                 "every view has `click`, `hover`, `key` and the other events of the pointer and the keyboard",
@@ -565,7 +594,6 @@ impl<'a> Body<'_, 'a> {
     }
 }
 
-/// Whether an argument or handler with this name is among the arguments.
 /// How many arguments and handlers have names from elsewhere that are written as `name` here.
 fn mean(args: &[ast::Arg], name: &str) -> usize {
     let foreign = args.iter().filter_map(|arg| match &arg.kind {
@@ -576,7 +604,8 @@ fn mean(args: &[ast::Arg], name: &str) -> usize {
     foreign.filter(|found| found.write == name).count()
 }
 
-fn is_given(sig: &ViewSig, args: &[ast::Arg], name: Symbol) -> bool {
+/// Whether an argument or handler with this name is among the arguments.
+pub(super) fn is_given(sig: &ViewSig, args: &[ast::Arg], name: Symbol) -> bool {
     let first = sig.sig.params.first().map(|p| p.name);
     args.iter().enumerate().any(|(i, arg)| match &arg.kind {
         ArgKind::Value { name: None, .. } => i == 0 && first == Some(name),

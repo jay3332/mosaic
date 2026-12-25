@@ -114,7 +114,7 @@ fn split(stmts: &mut Vec<Stmt>, i: usize, tag: f64, counts: &mut Counts, vars: &
     } else {
         (Made::new(no, tag), Made::new(yes, other))
     };
-    let test = if is_yes { test } else { test.not() };
+    let test = if is_yes { test } else { test.negated() };
     let one = |kind| Stmt { kind, at };
     let (question, mut then, mut or_else) =
         match std::mem::replace(&mut stmts[i + 1].kind, nothing()) {
@@ -156,7 +156,7 @@ fn split(stmts: &mut Vec<Stmt>, i: usize, tag: f64, counts: &mut Counts, vars: &
         put(test, then, Vec::new());
         stmts.extend(or_else);
     } else if has_end(&or_else) {
-        put(test.not(), or_else, Vec::new());
+        put(test.negated(), or_else, Vec::new());
         stmts.extend(then);
     } else {
         put(test, then, or_else);

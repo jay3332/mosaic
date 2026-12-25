@@ -3,7 +3,7 @@
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::visit::{Visitor, each_expr, read};
-use mosaic_ir::{CellId, Expr, ExprKind, Place, PlaceRoot, PlaceStep};
+use mosaic_ir::{Expr, ExprKind, Place, PlaceRoot, PlaceStep};
 use mosaic_syntax::ast;
 
 use super::Body;
@@ -20,6 +20,7 @@ struct Held {
 
 impl<'a> Body<'_, 'a> {
     /// Warns about `total += await …`, which writes what `total` was before the wait and forgets what happened since.
+    /// The place is in a state, or in what a `?.` has found in one.
     pub(super) fn held_over_wait(
         &mut self,
         place: &Place,
@@ -29,14 +30,11 @@ impl<'a> Body<'_, 'a> {
         found: &Expr,
         span: Span,
     ) {
-        let PlaceRoot::Cell(cell) = place.root else {
-            return;
-        };
         let fields = place.path.iter().map_while(|step| match step {
             PlaceStep::Field(field) => Some(*field),
             _ => None,
         });
-        let written = (cell, fields.collect::<Vec<_>>());
+        let written = (place.root, fields.collect::<Vec<_>>());
         let Some(held) = held_in(found, &written, true) else {
             return;
         };
@@ -136,7 +134,7 @@ impl<'a> Body<'_, 'a> {
 
 /// Finds a state that is read for a value and held while the rest of the value is waited for. `always` says whether this
 /// part of the value is always evaluated.
-fn held_in(e: &Expr, state: &(CellId, Vec<u32>), always: bool) -> Option<Held> {
+fn held_in(e: &Expr, state: &(PlaceRoot, Vec<u32>), always: bool) -> Option<Held> {
     let one = |e: &Expr, always| held_in(e, state, always);
     let mut parts: Vec<&Expr> = Vec::new();
     match &e.kind {
@@ -218,18 +216,18 @@ fn wait_in(e: &Expr) -> Option<(Span, bool)> {
 }
 
 /// Where a value reads a state, or a part of it that contains the written one or is in it.
-fn read_in(e: &Expr, state: &(CellId, Vec<u32>)) -> Option<Span> {
+fn read_in(e: &Expr, state: &(PlaceRoot, Vec<u32>)) -> Option<Span> {
     struct Reads<'s> {
-        state: &'s (CellId, Vec<u32>),
+        state: &'s (PlaceRoot, Vec<u32>),
         found: Option<Span>,
     }
     impl Visitor for Reads<'_> {
         fn expr(&mut self, e: &Expr) {
             match path_of(e) {
                 // `form.name` doesn't lose a change of `form.age`.
-                Some((cell, fields)) => {
+                Some((root, fields)) => {
                     let same = fields.iter().zip(&self.state.1).all(|(a, b)| a == b);
-                    if self.found.is_none() && cell == self.state.0 && same {
+                    if self.found.is_none() && root == self.state.0 && same {
                         self.found = Some(e.span);
                     }
                 }
@@ -243,13 +241,14 @@ fn read_in(e: &Expr, state: &(CellId, Vec<u32>)) -> Option<Span> {
 }
 
 /// The state that a value is or is in, and the fields that lead to it.
-fn path_of(e: &Expr) -> Option<(CellId, Vec<u32>)> {
+fn path_of(e: &Expr) -> Option<(PlaceRoot, Vec<u32>)> {
     match &e.kind {
-        ExprKind::Cell(cell) => Some((*cell, Vec::new())),
+        ExprKind::Cell(cell) => Some((PlaceRoot::Cell(*cell), Vec::new())),
+        ExprKind::Local(local) => Some((PlaceRoot::Local(*local), Vec::new())),
         ExprKind::Field(of, field) => {
-            let (cell, mut fields) = path_of(of)?;
+            let (root, mut fields) = path_of(of)?;
             fields.push(*field);
-            Some((cell, fields))
+            Some((root, fields))
         }
         _ => None,
     }

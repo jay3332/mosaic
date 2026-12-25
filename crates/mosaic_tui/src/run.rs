@@ -10,7 +10,7 @@ use mosaic_scene::{Input, Key, NamedKey, Point, PointerAction, PointerKind, Size
 use crate::app::{App, Event, Notice, Options, RequestId, Shell, Target, Waker, Wish, now};
 use crate::caps::Capabilities;
 use crate::color::Depth;
-use crate::input::{Item, Mouse, Parser, Reply, encode};
+use crate::input::{Item, Missing, Mouse, Parser, Reply, encode};
 use crate::modes::{self, Modes};
 use crate::screen::{CELL_HEIGHT, CELL_WIDTH, Screen};
 use crate::sys::{self, Terminal, Woken};
@@ -160,6 +160,9 @@ struct Runner<A> {
     /// When the last question was asked, and whether there ever was an answer.
     asked_at: f64,
     has_answered: bool,
+    /// The answers to the first questions, or that for the colors, haven't arrived.
+    awaits: bool,
+    has_attributes: bool,
     /// A signal that came while the program was stopped.
     ended: Option<i32>,
     /// When the last bytes arrived, and the last frame was painted.
@@ -202,6 +205,8 @@ impl<A: App> Runner<A> {
             sent: 0,
             asked_at: f64::NEG_INFINITY,
             has_answered: false,
+            awaits: false,
+            has_attributes: false,
             ended: None,
             read_at: 0.0,
             painted_at: f64::NEG_INFINITY,
@@ -303,8 +308,7 @@ impl<A: App> Runner<A> {
         self.shell.size = (0, 0);
         self.resize()?;
         if self.shell.capabilities.can_be_asked {
-            self.output.extend_from_slice(modes::COLORS);
-            self.asked_at = now();
+            self.ask_colors();
         }
         Ok(())
     }
@@ -353,7 +357,7 @@ impl<A: App> Runner<A> {
             let takes_strings = capabilities.takes_strings;
             let questions = modes::questions(self.has_probes, takes_strings);
             self.terminal.write(&questions)?;
-            self.asked_at = now();
+            (self.asked_at, self.awaits) = (now(), true);
             let end = now() + if self.is_far { FAR_ANSWERS } else { ANSWERS };
             loop {
                 let left = end - now();
@@ -388,8 +392,27 @@ impl<A: App> Runner<A> {
         Ok(None)
     }
 
+    fn ask_colors(&mut self) {
+        self.output.extend_from_slice(modes::COLORS);
+        (self.asked_at, self.awaits) = (now(), true);
+    }
+
+    /// Whether answers may be on their way.
+    fn awaits_answers(&self) -> bool {
+        let is_open = self.awaits
+            || !self.asked.is_empty()
+            || self.pending.as_ref().is_some_and(|all| !all.is_empty());
+        is_open && now() < self.asked_at + NEVER
+    }
+
     /// Takes in an answer. Whether it changed something.
     fn learn(&mut self, capabilities: &mut Capabilities, reply: &Reply) -> bool {
+        // Those are the last ones that were asked for.
+        if matches!(reply, Reply::Attributes(_))
+            || self.has_attributes && matches!(reply, Reply::Color(11, _))
+        {
+            (self.awaits, self.has_attributes) = (false, true);
+        }
         match reply {
             Reply::Position { column, .. } if self.has_probes => {
                 // The first answer is about `-` and three more, the second one about a woman in space.
@@ -414,8 +437,8 @@ impl<A: App> Runner<A> {
     fn adopt(&mut self, capabilities: Capabilities) -> io::Result<()> {
         let modes = Modes::new(&capabilities, &self.options);
         if modes != self.modes {
-            let mut out = std::mem::replace(&mut self.modes, modes).off;
-            out.extend_from_slice(&self.modes.on);
+            let out = self.modes.change_to(&modes);
+            self.modes = modes;
             self.terminal.set_cleanup(&self.cleanup(true));
             self.terminal.write(&out)?;
         }
@@ -483,7 +506,8 @@ impl<A: App> Runner<A> {
             && let Some(pending) = &mut self.pending
         {
             self.output.extend_from_slice(modes::READY);
-            pending.push_back(now());
+            self.asked_at = now();
+            pending.push_back(self.asked_at);
             self.sent = 0;
         }
         self.terminal.write(&self.output)?;
@@ -536,11 +560,14 @@ impl<A: App> Runner<A> {
 
     /// How long to wait for the rest of a sequence.
     fn patience(&self) -> f64 {
-        match self.parser.is_in_string() {
-            true if self.has_answered && self.parser.is_in_answer() => ANSWER,
-            true => STRING,
-            false if self.is_far => FAR_ESCAPE,
-            false => ESCAPE,
+        let escape = if self.is_far { FAR_ESCAPE } else { ESCAPE };
+        match self.parser.missing() {
+            // Two of them are the start of an answer more often than a key with Alt.
+            Missing::Second if self.awaits_answers() => STRING,
+            Missing::First if self.awaits_answers() => escape * 4.0,
+            Missing::First | Missing::Second => escape,
+            Missing::Answer if self.has_answered => ANSWER,
+            Missing::Answer | Missing::Rest => STRING,
         }
     }
 
@@ -801,10 +828,7 @@ impl<A: App> Runner<A> {
                     }
                 }
                 Wish::Bell => self.output.push(7),
-                Wish::AskColors => {
-                    self.output.extend_from_slice(modes::COLORS);
-                    self.asked_at = now();
-                }
+                Wish::AskColors => self.ask_colors(),
                 Wish::Copy(text) => {
                     sys::write_clipboard(&text);
                     if can_talk && cfg!(unix) {

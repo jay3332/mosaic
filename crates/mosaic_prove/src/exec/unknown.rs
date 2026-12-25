@@ -16,6 +16,9 @@ use crate::value::{Case, Choice, Fragment, Function, Later, List, UnknownList, V
 /// How often one of two values can be one of two values before they are joined at once.
 const DEEPEST_CHOICE: u32 = 64;
 
+/// How many values one can be, if they can't be joined.
+const MOST_CHOICES: u32 = 4096;
+
 /// Looking through this many positions counts as a step.
 const COMPARED_IN_A_STEP: u64 = 16;
 
@@ -591,7 +594,15 @@ impl Machine<'_> {
                 Value::Cases(Rc::new(all))
             }
             (a, b) if a.is_same(&b) => a,
-            (a, b) if a.depth().max(b.depth()) >= DEEPEST_CHOICE => {
+            (a, b) => {
+                if let Some(list) = self.by_length(when, &a, &b) {
+                    return list;
+                }
+                if a.depth().max(b.depth()) < DEEPEST_CHOICE
+                    && a.leaves().saturating_add(b.leaves()) <= MOST_CHOICES
+                {
+                    return Value::Either(Rc::new(Choice::new(when.clone(), a, b, false)));
+                }
                 self.issues.push(Issue {
                     // Not only where the code is now, since the value may be used elsewhere.
                     when: Formula::TRUE,
@@ -600,7 +611,6 @@ impl Machine<'_> {
                 });
                 self.opaque()
             }
-            (a, b) => Value::Either(Rc::new(Choice::new(when.clone(), a, b, false))),
         }
     }
 
@@ -612,7 +622,7 @@ impl Machine<'_> {
         holds
     }
 
-    fn join_all(&mut self, when: &Formula, a: &[Value], b: &[Value]) -> Vec<Value> {
+    pub(super) fn join_all(&mut self, when: &Formula, a: &[Value], b: &[Value]) -> Vec<Value> {
         a.iter()
             .zip(b)
             .map(|(a, b)| self.join(when, a.clone(), b.clone()))

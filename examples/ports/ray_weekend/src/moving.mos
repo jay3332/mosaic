@@ -14,8 +14,6 @@ export const sharpness: Interval = Interval(0.1, 30.0)
 /// How far the camera can be from what it looks at.
 export const reach: Interval = Interval(0.5, 40.0)
 
-const radian: deg = 1deg * (180.0 / float.pi)
-
 export extend Camera {
   /// From what it looks at.
   computed distance: float = lookfrom.minus(lookat).length
@@ -30,8 +28,8 @@ export extend Camera {
   func turned(across: deg, up: deg) -> Camera {
     let from = lookfrom.minus(lookat)
     let flat = from.x.hypot(from.z)
-    let side = from.x.atan2(from.z) * radian + across
-    let height = (from.y.atan2(flat) * radian + up).clamp(0deg, 85deg)
+    let side = from.x.atan2(from.z) + across
+    let height = (from.y.atan2(flat) + up).clamp(0deg, 85deg)
     let direction = Vec3(height.cos() * side.sin(), height.sin(), height.cos() * side.cos())
     return self.with(lookfrom: lookat.plus(direction.scaled(distance)))
   }

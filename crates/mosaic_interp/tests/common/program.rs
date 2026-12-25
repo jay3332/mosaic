@@ -272,6 +272,7 @@ impl Lower {
             theme,
             dark_theme,
             terminal_theme: theme,
+            terminal_dark_theme: dark_theme,
             fidelity: Default::default(),
             optimize: Default::default(),
             windows,
