@@ -2112,3 +2112,48 @@ func h(a: int) -> int {
     fix (Likely): use braces
 14:11 error syntax.arm at `:`: patterns with the same arm are joined with `|`
     fix (Likely): write `|`
+
+=== classes from Kotlin with a body
+class Box(val width: int) {
+  fun twice(): int = width * 2
+}
+data class Size(val a: int, val b: int) { fun sum(): int = a + b }
+struct Edge(a: int) { }
+struct Corner(a: int)
+---
+1:1 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+1:10 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+2:3 error syntax.keyword at `fun`: `fun` is written `func`
+    fix (Certain): write `func`
+2:14 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+4:1 error syntax.modifier at `data`: `data` has no meaning here
+    fix (Certain): remove `data`
+4:6 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+4:16 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+4:43 error syntax.keyword at `fun`: `fun` is written `func`
+    fix (Certain): write `func`
+4:52 error syntax.operator at `:`: the result type follows `->`
+    fix (Certain): write `->`
+5:12 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+6:14 error syntax.struct at `(`: the fields of a struct go in braces, one per line
+    fix (Certain): use braces
+---
+struct Box {
+  width: int
+  func twice() -> int = width * 2
+}
+struct Size {
+  a: int
+  b: int
+  func sum() -> int = a + b }
+struct Edge {
+  a: int }
+struct Corner {
+  a: int
+}

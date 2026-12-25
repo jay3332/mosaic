@@ -629,12 +629,19 @@ impl Parser<'_> {
             },
         );
         if named {
-            let edit = self.edit(
-                from,
-                self.prev.span.end,
-                format!(" {{\n  {}\n}}", lines.join("\n  ")),
-            );
-            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "use braces", vec![edit]);
+            let end = self.prev.span.end;
+            let mut text = format!("\n  {}", lines.join("\n  "));
+            let edits = if self.at(T::LBrace) && self.same_line() {
+                // `class A(val x: int) { … }`, from Kotlin, has the functions there.
+                if !self.nth_token(1).newline_before && self.nth(1) != T::RBrace {
+                    text.push_str("\n ");
+                }
+                let brace = self.tok.span.end;
+                vec![self.edit(from, end, ""), self.edit(brace, brace, text)]
+            } else {
+                vec![self.edit(from, end, format!(" {{{text}\n}}"))]
+            };
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "use braces", edits);
         }
         self.report(diagnostic);
     }
