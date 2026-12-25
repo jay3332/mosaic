@@ -162,8 +162,8 @@ export intrinsic component View {
   property checked: Tristate = .unset
   /// Whether it is the chosen one, as of tabs or rows. It only says so: the look is up to `when selected`.
   property selected: bool = false
-  /// Whether what it opens is open, such as a menu. `.unset`, the default, is for all that opens nothing.
-  property expanded: Tristate = .unset
+  /// Whether what it opens is open, such as a menu. `none`, the default, is for all that opens nothing.
+  property expanded: bool? = none
   /// Can't be used now, with everything inside: no presses, no keys and no focus. The look is up to `when disabled`.
   property disabled: bool = false
   /// Has screen readers say what changes inside: `.polite` when they are done with the rest, `.assertive` at once.

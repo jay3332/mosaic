@@ -188,8 +188,6 @@ Every view, built in or not, accepts the #term("universal argument")[universal a
   [Others], [`when c { … }`, `use` of a template (#sec("style-templates")) and `use` of a gesture (#sec("input-gestures"))],
 )
 
-`expanded` says whether something is open, so it can't be `.mixed`. Where this is written, it is a #code-ref("type.mismatch"). Where only the running program finds it out, it counts as `true`.
-
 An argument or handler named $a$ in a call of a component $C$ goes to the first of these that fits:
 
 + If $C$ declares a property $a$, or an event $a$ for a handler, it is for $C$ itself.

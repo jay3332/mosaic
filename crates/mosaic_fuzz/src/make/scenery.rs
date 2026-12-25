@@ -704,7 +704,7 @@ impl Gen {
              Text(\"{other}\", level: {}, hidden: {})\n    \
              Box(role: .slider, label: \"{other}\", focusable: true, value_now: float({word}), value_max: 10.0, height: 24px, \
              on increment => {word} += 1, on decrement => {word} -= 1)\n    \
-             Box(role: .checkbox, label: \"{id}\", checked: if {word} % 2 == 0 {{ .on }} else {{ .mixed }}, expanded: .off, hint: \"{other}\")\n  }}\n}}",
+             Box(role: .checkbox, label: \"{id}\", checked: if {word} % 2 == 0 {{ .on }} else {{ .mixed }}, expanded: false, hint: \"{other}\")\n  }}\n}}",
             self.rng.below(5),
             self.one_of(&["group", "form", "main", "list", "generic"]),
             self.rng.below(3),

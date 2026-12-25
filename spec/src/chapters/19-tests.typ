@@ -32,9 +32,9 @@ A test fails at the first of these. The rest of it doesn't run:
 
 A stop of the program (#sec("execution-stopping")) fails the test too, with its own code. Tests can't influence each other, so an implementation may run them in any order and at the same time. It reports them in the order of the source.
 
-#limit("Steps of one test", "at least 500 million")[A test can make 500 million calls and rounds of loops. An implementation may stop one that makes more. It counts them, and not the time, so that a test ends in the same way on every machine.]
+#limit("Steps of one test", "at least 500 million")[A test can make 500 million calls and rounds of loops. An implementation may stop one that makes more. The time doesn't count, so a test ends in the same way on every machine.]
 
-#choice[How many more steps a test may take. A tool may also give up on a test that takes few steps and very long, such as one that sorts a long list again and again, but only after much longer than 500 million steps take.]
+#choice[How many more steps a test may take.]
 
 *Services in a test.* What the block calls itself, and what it renders, gets the services after the `with` of the test. The `with` of a `render` is a level inside of that (#sec("async-provide")). Where neither gives anything else, these take the place of the built-in ones:
 

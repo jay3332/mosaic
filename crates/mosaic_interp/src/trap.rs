@@ -54,9 +54,10 @@ pub enum Code {
     TestWaits,
     /// A test calls something outside.
     TestOutside,
-    /// Whoever runs the program stopped it: it took too many steps, or isn't wanted any more. Not part of the language.
+    /// Whoever runs the program stopped it: a test took too many steps, or the program isn't wanted any more.
     Interrupted,
-    /// The program isn't what the checker makes, or uses something that the interpreter can't do. Not part of the language.
+    /// This can't be done here: a handler of a test does what only its body can do, the interpreter can't do something that the program
+    /// uses, or the program isn't what the checker makes.
     Unsupported,
 }
 

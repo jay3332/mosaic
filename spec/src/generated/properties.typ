@@ -44,7 +44,7 @@
     [`disabled`], [`bool`], [`false`], [every view], [meaning], [Can't be used now, with everything inside: no presses, no keys and no focus. The look is up to `when disabled`.],
     [`enter`], [`Transition`], [_none_], [every view], [meaning], [Where it comes from when it is added, such as `.fade` or `.expand`. It only moves if its parent was there before, so a new screen appears at once, unless `with_parent` is set.],
     [`exit`], [`Transition`], [_none_], [every view], [meaning], [Where it goes when it is taken away, such as `.fade` or `.expand`. Meanwhile nobody can press it. If its parent goes too, it is gone at once, unless `with_parent` is set.],
-    [`expanded`], [`Tristate`], [`.unset`], [every view], [meaning], [Whether what it opens is open, such as a menu. `.unset`, the default, is for all that opens nothing.],
+    [`expanded`], [`bool?`], [`none`], [every view], [meaning], [Whether what it opens is open, such as a menu. `none`, the default, is for all that opens nothing.],
     [`fill`], [`fr`], [`0fr`], [every view], [layout], [`true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the width in a `Row` and the height in a `Column`. In a `Box` or `Grid` it fills both ways. A `Column` that is only as high as its content has no free space.],
     [`fit`], [`Fit`], [`.cover`], [`Image`], [paint], [How the picture fills its place: `.cover`, the default, cuts what is too much, `.contain` shows all of it, `.fill` stretches it, and `.natural` leaves it at its own size.],
     [`focus_group`], [`Axis?`], [_unset_], [every view], [meaning], [One stop for Tab, with arrow keys moving inside along this axis, as in a menu. `none`, the default, makes each thing inside a stop of its own.],
