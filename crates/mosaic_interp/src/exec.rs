@@ -803,6 +803,7 @@ impl Runtime {
                         | Op::MakeService { .. }
                         | Op::Render { .. }
                         | Op::Json { .. }
+                        | Op::Holds { .. }
                         | Op::Keep { .. }
                         | Op::Cleaned
                         | Op::Await { .. }

@@ -468,6 +468,29 @@ pub(crate) struct Sig {
     pub is_async: bool,
 }
 
+impl Sig {
+    /// Whether this function and another one can have the same number of arguments.
+    pub fn takes_as_many(&self, other: &Self) -> bool {
+        let least = |sig: &Self| sig.params.iter().filter(|p| !p.has_default).count();
+        least(self) <= other.params.len() && least(other) <= self.params.len()
+    }
+
+    pub fn has_label(&self, label: Symbol) -> bool {
+        self.params.iter().any(|p| p.name == label)
+    }
+
+    /// Whether every call of this function can have a label that another one doesn't have.
+    pub fn has_own_label(&self, other: &Self) -> bool {
+        let mut needed = self.params.iter().filter(|p| !p.has_default);
+        needed.any(|p| p.name != Symbol::EMPTY && !other.has_label(p.name))
+    }
+
+    /// Whether no call with all labels fits both functions.
+    pub fn can_tell_apart(&self, other: &Self) -> bool {
+        !self.takes_as_many(other) || self.has_own_label(other) || other.has_own_label(self)
+    }
+}
+
 /// A parameter as seen by callers.
 #[derive(Clone, Debug)]
 pub(crate) struct ParamSig {

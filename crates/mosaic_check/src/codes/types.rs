@@ -434,7 +434,7 @@ func second(pair: (string, int)) -> int = pair.1
     error(
         "type.unknown",
         "The type can't be found out",
-        "An empty list, `none`, `.name` and the parameters of a lambda get their type from the place where they stand, and here is none. Write the type down.",
+        "An empty list, `none`, `.name` and the parameters of a lambda get their type from the place where they stand, and nothing says it here. Write the type down.",
         r#"
 func names() -> List<string> {
   var found = []
@@ -502,7 +502,7 @@ func double(numbers: List<int>) -> List<int> {
     error(
         "type.whole_division",
         "The division has lost its rest",
-        "A division of two whole numbers gives a whole number, as `7 / 2` is `3` and `2 / 3` is `0`. Beside a `float`, or where a share is expected, the rest is nearly always wanted. So make both sides `float` before they are divided. If the whole number is meant, as for the row of a grid, write `float(index / columns)`.",
+        "A division of two whole numbers gives a whole number, as `7 / 2` is `3` and `2 / 3` is `0`. Where a `float` or a share is expected, and beside a `float`, the rest is nearly always wanted. So make both sides `float` before they are divided. If the whole number is meant, as for the row of a grid, write `float(index / columns)`.",
         r#"
 func strength(i: int, count: int) -> float = 1.0 - 0.85 * (i / count)
 "#,

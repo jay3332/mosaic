@@ -563,7 +563,10 @@ impl Gen {
             0 | 1 => {
                 let from = Type::Int(*self.rng.pick(&[IntKind::Int, IntKind::I8, IntKind::U16]));
                 let value = self.fixed_of(&from, d);
-                if self.chance(50) && super::own::is_opaque(&value) {
+                if self.chance(50)
+                    && super::own::is_opaque(&value)
+                    && !super::own::has_lost_rest(&value)
+                {
                     return Some(value.converted(ty));
                 }
                 self.static_call(Some(ty.clone()), "", vec![value], ty)

@@ -231,15 +231,15 @@ fn collections() {
 
 #[test]
 fn refinements() {
-    let check = |value: i32| {
+    let check = |value: i32, condition: fn(Expr) -> Expr| {
         move |b: &mut Builder| {
-            let small = b.func("small", &[("x", T::INT)], T::BOOL, |f| {
-                lt(f.param(0), int(10))
+            let condition = b.func("condition", &[("x", T::INT)], T::BOOL, |f| {
+                condition(f.param(0))
             });
             let refined = b.program.refined.push(Refined {
-                name: "Small".into(),
+                name: "Refined".into(),
                 base: T::INT,
-                condition: small,
+                condition,
                 span: Span::default(),
             });
             let ty = b.ty(Ty::Refined(refined));
@@ -247,8 +247,15 @@ fn refinements() {
             make(ExprKind::CheckRefined(refined, Box::new(int(value))), maybe)
         }
     };
-    gives("none", check(10));
-    assert!(left(check(9)).starts_with("some(9"), "{}", left(check(9)));
+    let small = |x| lt(x, int(10));
+    gives("none", check(10, small));
+    let nine = left(check(9, small));
+    assert!(nine.starts_with("some(9"), "{nine}");
+    // A condition that stops isn't true.
+    let far = |x| lt(int(1), binary(BinaryOp::Div, int(10), x));
+    gives("none", check(0, far));
+    let three = left(check(3, far));
+    assert!(three.starts_with("some(3"), "{three}");
 }
 
 #[test]

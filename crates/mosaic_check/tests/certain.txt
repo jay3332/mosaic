@@ -10,6 +10,7 @@ async.operand: remove `…`
 background.effect: do it here, without `…`
 budget.form: turn it around
 call.arguments: ask a list of them
+call.arguments: call `…`
 call.not_callable: remove the parentheses
 component.unknown_argument: handle the event
 component.unknown_argument: name it `…`

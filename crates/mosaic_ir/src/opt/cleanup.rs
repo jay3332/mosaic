@@ -3,12 +3,13 @@
 use mosaic_base::{Idx, IndexVec};
 
 use super::Cx;
-use super::facts::{Uses, never_stops};
+use super::facts::Uses;
 use super::shape::{binds, block, each_operand, has_defer, has_only_operands, take};
 use crate::{
     Expr, ExprKind, Iter, Local, LocalId, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Stmt,
     StmtKind, TyId, UnaryOp,
     effects::is_service,
+    stops::never_stops,
     visit::{Visitor, VisitorMut, read, write},
 };
 

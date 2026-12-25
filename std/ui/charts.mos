@@ -8,9 +8,10 @@ export struct Series {
   values: List<float>
 }
 
-/// A round step so that about `count` of them cover `span`: 1, 2 or 5 times a power of ten.
+/// A round step so that about `count` of them cover `span`: 1, 2 or 5 times a power of ten. 1 for a span that isn't above 0 or
+/// has no end.
 export func nice_step(span: float, count: int = 4) -> float {
-  if span <= 0.0 { return 1.0 }
+  if !(span > 0.0 && span < float.infinity) { return 1.0 }
   let rough = span / float(max(count, 1))
   var power = 1.0
   while power * 10.0 <= rough { power *= 10.0 }
@@ -565,6 +566,11 @@ export component Donut {
       }
     }
   }
+}
+
+test "the steps of a chart are round" {
+  expect [8.0, 10.0, 4000.0, 0.5].map(span => nice_step(span)) == [2.0, 5.0, 1000.0, 0.2]
+  for span in [0.0, -1.0, float.infinity, 0.0 / 0.0] { expect nice_step(span) == 1.0 }
 }
 
 test "a chart is read in the direction of the window" {

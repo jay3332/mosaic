@@ -577,7 +577,8 @@ impl<'a> Body<'_, 'a> {
             return Ok(make(left, right, x));
         }
         // The number that a factor is.
-        let factor = |s: &mut Self, value: Expr| s.try_convert(value, TypeTable::FLOAT);
+        let factor = |s: &mut Self, value: Expr| s.convert_whole(value, TypeTable::FLOAT);
+        let number = |s: &mut Self, value: Expr| s.try_convert(value, TypeTable::FLOAT);
         match op {
             Op::Mul | Op::Div if a_dim && (!b_dim || y == ratio) && !(op == Op::Div && x == y) => {
                 match factor(self, right) {
@@ -601,11 +602,11 @@ impl<'a> Body<'_, 'a> {
             },
             Op::Div if a_dim && x == y => Ok(make(left, right, TypeTable::FLOAT)),
             _ if x == ratio && !b_dim || y == ratio && !a_dim => {
-                let left = match factor(self, left) {
+                let left = match number(self, left) {
                     Ok(left) => left,
                     Err(left) => return Err(Box::new((left, right))),
                 };
-                match factor(self, right) {
+                match number(self, right) {
                     Ok(right) => Ok(make(left, right, TypeTable::FLOAT)),
                     Err(right) => Err(Box::new((left, right))),
                 }
