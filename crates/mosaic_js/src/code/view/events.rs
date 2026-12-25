@@ -138,6 +138,7 @@ impl<'p> Gen<'p> {
         match event {
             E::Drag => self.uses(Part::DRAG),
             E::LongPress | E::ContextMenu => self.uses(Part::HOLD),
+            E::Increment | E::Decrement => self.uses(Part::STEPS),
             _ => {}
         }
     }

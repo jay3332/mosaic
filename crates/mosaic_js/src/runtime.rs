@@ -92,6 +92,8 @@ const NEEDS: &[(&str, Part)] = {
         ("platformView", GONE),
         ("parked", PARK),
         ("mount", MOUNT),
+        ("arranging", FIRST),
+        ("eachLazy", FIRST),
         ("runAdopted", ADOPT),
         ("readInt", LONG),
         ("readInt64", LONG),
@@ -344,6 +346,45 @@ mod tests {
             .collect();
         let here: Vec<&str> = MODULES.iter().map(|(name, _)| *name).collect();
         assert_eq!(there, here);
+    }
+
+    /// A part that nothing asks for is missing in every program, although the tests of the runtime itself are right.
+    #[test]
+    fn something_asks_for_every_part() {
+        fn read(dir: &std::path::Path, all: &mut String) {
+            for entry in std::fs::read_dir(dir).expect("the sources") {
+                let path = entry.expect("a file").path();
+                if path.is_dir() {
+                    read(&path, all);
+                } else if !path.ends_with("src/runtime.rs") {
+                    all.push_str(&std::fs::read_to_string(&path).expect("text"));
+                }
+            }
+        }
+        let mut sources = String::new();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        read(&dir, &mut sources);
+        let mut asked = Parts::default();
+        for part in Part::ALL {
+            let name = part.name();
+            let is_named = |of: &str| {
+                sources
+                    .match_indices(&format!("{of}::{name}"))
+                    .any(|(at, found)| {
+                        let next = sources[at + found.len()..].chars().next();
+                        !next.is_some_and(|c| c.is_ascii_uppercase())
+                    })
+            };
+            if NEEDS.iter().any(|(_, needed)| needed == part) || is_named("Part") || is_named("Of")
+            {
+                asked.add(*part);
+            }
+        }
+        let missing: Vec<&str> = (Part::ALL.iter())
+            .filter(|part| !asked.has(**part))
+            .map(|part| part.name())
+            .collect();
+        assert!(missing.is_empty(), "nothing asks for {missing:?}");
     }
 
     #[test]
