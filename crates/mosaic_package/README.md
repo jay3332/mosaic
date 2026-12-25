@@ -64,13 +64,13 @@ A version is refused if one of its paths can't exist on every system: names such
 
 An address begins with `https://` or `ssh://`, looks like `git@github.com:ana/charts`, or begins with `file:///` for a folder on the same computer. This holds for the project that is built as well as for packages of others, and `add` says what to write in the place of another one. With `http://` and `git://`, anybody on the way could give other files the first time, when no lock has a hash yet. `file://server/x` is a folder of another computer on Windows, and looking there can sign in to it.
 
-`git` follows a server to another `https://` address, but not to `http://`. For a server in the own network that speaks nothing else, everybody who needs it can write this into the settings of `git`. It is their decision then, and not the one of the package:
+`git` follows a server to another `https://` address, but not to `http://`. For a server in the own network that speaks nothing else, everybody who needs it can write this into the settings of `git`. It is their decision then, and not the one of the package. For `git://`, `protocol.git.allow` has to be `always` there, too:
 
 ```sh
 git config --global url."http://git.local/".insteadOf https://git.local/
 ```
 
-A package from the network can't have a dependency with a `file:///` address, and the paths for native libraries in its `mosaic.toml` can't lead out of the repository, also not to a folder of the system such as `/usr/local/lib`. The name of a computer in an address has only letters, digits and a few signs, because it can end up in the settings of `ssh`.
+A package from the network can't have a dependency with a `file:///` address, and the paths for native libraries in its `mosaic.toml` can't lead out of the repository, also not to a folder of the system such as `/usr/local/lib`. The name of a computer in an address has only letters, digits and a few signs, because it can end up in the settings of `ssh`. Line breaks and other signs that control something aren't allowed, also not as `%0d`: older versions of `git` hand them on to the program that knows the passwords.
 
 An address with a password in it isn't added, because `mosaic.toml` and `mosaic.lock` are for everybody. The same holds for a long name with digits, as in `https://ghp_…@github.com/ana/charts`, because that is how tokens look. One that is there already works, with a warning, and messages show it without the password.
 
@@ -83,7 +83,9 @@ A `mosaic.toml` has at most 256 kB, a `mosaic.lock` 16 MB.
 A version in `mosaic.lock` comes from the commit there, wherever its tag is. When it is fetched, the tags of the repository are asked for as well, and if none for this version names that commit, there is a warning with the code `package.moved`. Either the author has changed a version that others use already, or somebody has changed the lock: a line in a long file that few people read, and servers give out commits that no tag has ever named, some of them even commits from other people's copies of the repository. From here these look the same, so a person has to find out.
 
 - **It costs nothing when everything is there.** Then nobody is asked, and nothing needs a network. For a repository from which something is fetched, there is one more question, which takes as long as `git ls-remote`.
-- **It comes each time**, also without a network, because the note about the commit remembers it. Said only once, it would be lost in the first editor that fetches in the background. It ends when the entry is removed, so that the commit of the tag is used, with another version, or when the tag is back, which `mosaic update` and the next fetching from there find out.
+- **It comes each time**, also without a network, because the note about the commit remembers it. Said only once, it would be lost in the first editor that fetches in the background. It ends when the entry is removed, so that the commit of the tag is used, with another version, or when the tag is back, for which `mosaic update` and the next fetching from there ask. Nothing else turns it off: a line in the lock for that could come with the same change.
+- **It says where the package comes from** if another package needs it. There are no names in the lock, and the one in the message is what that other package calls it.
+- **A dependency gets at most five of them**, with all that it leads to: first one for each repository, and at the end how many others there are. Otherwise the owner of one package could move a thousand tags, and nobody would find the one that matters.
 - **A list of tags that can't be had is an error**, like anything else that can't be fetched. So a server can't keep quiet about it. It can still lie and list the old commit, but then the files are the ones with the hash in the lock all the same.
 - **In CI it is a warning, too**, and doesn't change the exit code. The cache is empty there, so each build asks. Who wants to stop there looks for `package.moved` in what `mosaic check --json` writes.
 
