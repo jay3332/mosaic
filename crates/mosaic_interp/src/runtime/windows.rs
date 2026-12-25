@@ -32,6 +32,9 @@ pub(super) struct Window {
     pub next: Option<f64>,
     /// Something has happened since the last frame.
     pub is_stale: bool,
+    /// Motion takes time in this window of a test: `motion: true`. Then `next` leaves out what moves, which gets its
+    /// frames while a test lets time pass.
+    pub is_moving: bool,
 }
 
 /// What a program can know about a window and the system.
@@ -146,6 +149,7 @@ impl Runtime {
             of_app: None,
             next: None,
             is_stale: true,
+            is_moving: false,
         });
         self.windows.len() as u32 - 1
     }

@@ -4,7 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Code, Const, Context, ContextId, Expr, ExprKind, ServiceId, Stmt, StmtKind, Test, Ty, TypeTable,
+    Code, Const, Context, ContextId, Expr, ExprKind, ServiceId, Stmt, StmtKind, Test, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
 
@@ -21,7 +22,7 @@ use crate::text::similar;
 use crate::types::Wanted;
 
 /// Names after `with` that stand for settings of the window.
-pub(crate) const SETTINGS: [&str; 4] = ["dark", "reduced_motion", "direction", "theme"];
+pub(crate) const SETTINGS: [&str; 5] = ["dark", "reduced_motion", "direction", "theme", "motion"];
 
 /// Services that have another implementation in tests.
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock()"), ("random", "TestRandom()")];
@@ -50,7 +51,11 @@ impl<'a> Checker<'a> {
         let names = || TypeParams::from([]);
         let mut body = Body::new(self, env(), names(), None);
         body.test = Some(Rc::from([]));
+        body.c.test_has_clock = false;
         let given = body.given_to_test(&ast.with);
+        let has_clock = (given.services.iter()).any(|(_, code)| body.is_test_clock(code.expr.ty));
+        body.c.test_has_clock = has_clock;
+        body.needs_clock(&ast.with);
         let info = FuncInfo::made(module, Owner::Made, names());
         let func = self.new_func(Symbol::new("test"), span, info);
         self.program.funcs[func].is_async = true;
@@ -76,7 +81,9 @@ impl<'a> Checker<'a> {
         }
         let nowhere = Span::new(mosaic_base::FileId(0), 0, 0);
         let (ty, value) = match name.as_str() {
-            "dark" | "reduced_motion" => (TypeTable::BOOL, ExprKind::Const(Const::Bool(false))),
+            "dark" | "reduced_motion" | "motion" => {
+                (TypeTable::BOOL, ExprKind::Const(Const::Bool(false)))
+            }
             "direction" => {
                 let id = *self.lang.enums.get(&Symbol::new("TextDirection"))?;
                 (self.enum_type(id), ExprKind::Variant(0, Vec::new()))
@@ -145,7 +152,44 @@ impl<'a> Body<'_, 'a> {
 
     /// The entries after the `with` of a `render`.
     pub(super) fn given_to_render(&mut self, entries: &'a [(Ident, Option<ast::Expr>)]) -> With {
-        self.given_by(entries, |b, f| f(b))
+        let given = self.given_by(entries, |b, f| f(b));
+        if !(given.services.iter()).any(|(_, value)| self.is_test_clock(value.ty)) {
+            self.needs_clock(entries);
+        }
+        given
+    }
+
+    fn is_test_clock(&self, ty: TyId) -> bool {
+        match *self.c.kind(ty) {
+            Ty::Service(_, comp) => self.c.program.comps[comp].name == "TestClock",
+            _ => false,
+        }
+    }
+
+    /// Reports `motion: true` where a test has no clock that it can move. `entries` have none.
+    fn needs_clock(&mut self, entries: &'a [(Ident, Option<ast::Expr>)]) {
+        let motion = entries.iter().find(|(name, _)| name.name == "motion");
+        let Some((name, value)) = motion.filter(|_| !self.c.test_has_clock) else {
+            return;
+        };
+        let is_off = |value: &ast::Expr| matches!(value.kind, ast::ExprKind::Bool(false));
+        if value.as_ref().is_some_and(is_off) {
+            return;
+        }
+        let mut diagnostic = Diagnostic::error(
+            "test.motion",
+            name.span,
+            "to look at a moment, the test has to move the time, and there is no `TestClock` here",
+        );
+        if !entries.iter().any(|(name, _)| name.name == "clock") {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                "give it a clock that the test can move",
+                name.span.at_start(),
+                "clock: TestClock(), ",
+            );
+        }
+        self.report(diagnostic);
     }
 
     fn given_by<S>(

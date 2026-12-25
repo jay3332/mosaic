@@ -1,0 +1,69 @@
+//! Tests that look at a motion before it is over.
+
+const steady: Motion = .linear(160ms)
+
+component Moving {
+  state is_far = false
+  state is_there = true
+  Column(align: .start) {
+    Button(on click => is_far = !is_far) { "Move" }
+    Button(on click => is_there = !is_there) { "Remove" }
+    Box(id: "box", width: 40px, height: 20px, offset_x: if is_far { 160px } else { 0px }, animate: steady)
+    if is_there {
+      Text("Here", id: "text", exit: Transition(opacity: 0%, motion: steady), on disappear => print("gone"))
+    }
+  }
+}
+
+func is_near(a: float, b: float) -> bool = (a - b).abs() < 0.001
+
+test "a value on its way" {
+  let clock = TestClock()
+  let view = render Moving() with { clock, motion: true }
+  let box = view.by_id("box")
+  let start = box.shown.box.x
+  view.find(.button, "Move").click()
+  expect box.shown.box.x == start
+  clock.advance(40ms)
+  expect is_near((box.shown.box.x - start) / 1px, 40.0)
+  clock.advance(1ms)
+  expect is_near((box.shown.box.x - start) / 1px, 41.0)
+  view.settle()
+  expect box.shown.box.x == start + 160px
+  expect clock.now() - Instant(0.0) < 200ms
+}
+
+test "without `motion`, everything is at its end" {
+  let view = render Moving()
+  let box = view.by_id("box")
+  let start = box.shown.box.x
+  view.find(.button, "Move").click()
+  expect box.shown.box.x == start + 160px
+  view.settle()
+  expect box.shown.opacity == 100% && box.shown.scale == 1.0 && box.shown.rotate == 0deg
+}
+
+test "a view on its way out" {
+  let clock = TestClock()
+  let view = render Moving() with { clock, motion: true }
+  let text = view.by_id("text")
+  view.find(.button, "Remove").click()
+  clock.advance(80ms)
+  expect is_near(text.shown.opacity / 100%, 0.5)
+  expect !view.text.contains("Here")
+  view.settle()
+  print("settled")
+}
+
+component Pulled {
+  event let_go(speed: float)
+  Box(id: "handle", width: 40px, height: 20px, on drag(d) { if d.phase is .ended { let_go(d.velocity.x / 1px) } })
+}
+
+test "a drag that takes its time has a speed" {
+  let clock = TestClock()
+  let view = render Pulled() with { clock }
+  view.by_id("handle").drag(by: Point(80px, 0px), over: 160ms)
+  expect clock.now() - Instant(0.0) == 160ms
+  if view.events.get(0) is .let_go(speed) { expect speed > 400.0 && speed < 600.0 } else { expect false }
+}

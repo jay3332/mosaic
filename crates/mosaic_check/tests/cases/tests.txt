@@ -282,3 +282,17 @@ func text(s: string) -> string? = Short.from(s)
 func shifted(x: int) -> float = float(3 << x)
 func part(x: int) -> float = float(1 << x >> 2) * 0.5
 func large(x: int) -> int64 = 1 << x
+
+## a moment of a motion needs a clock
+component Hello { "hello" }
+test "alpha" {
+  let clock = TestClock()
+  let a = render Hello() with { clock, motion: true }
+  let b = render Hello() with { motion: false }
+  let c = render Hello() with { motion: true }
+}
+test "bravo" with { clock: TestClock() } {
+  let a = render Hello() with { motion: true }
+  a.settle()
+}
+test "charlie" with { motion: true } { expect true }

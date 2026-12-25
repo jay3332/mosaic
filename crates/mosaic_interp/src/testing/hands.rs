@@ -18,13 +18,19 @@ pub(crate) trait Window {
 
     /// Does something to it at the time that is given with it, and then lets the program run until it is idle.
     fn act(&mut self, act: &mut Act<'_>) -> Result<(), Trap>;
+
+    /// Lets time pass, in ms.
+    fn pass(&mut self, by: f64) -> Result<(), Trap>;
 }
 
 /// See [`Window::act`].
 pub(crate) type Act<'a> = dyn FnMut(&mut Scene, &mut dyn Host, f64) + 'a;
 
-/// How often a drag moves.
-const DRAG_STEPS: u8 = 10;
+/// How often a drag moves that takes no time.
+const DRAG_STEPS: u16 = 10;
+
+/// The time between two moves of one that takes some, in ms.
+const DRAG_EVERY: f64 = 16.0;
 
 /// How many points of each side are tried to find a part of a text.
 const GRID: u8 = 16;
@@ -153,7 +159,7 @@ fn gone(scene: &Scene, node: NodeId, why: &str) -> Trap {
 }
 
 /// What to call a view in a message.
-fn name(scene: &Scene, node: NodeId) -> String {
+pub(crate) fn name(scene: &Scene, node: NodeId) -> String {
     let item = describe(scene, node);
     let role = item.role.name();
     let label = if item.label.is_empty() {
@@ -208,13 +214,21 @@ impl<'w> Hands<'w> {
         Ok(())
     }
 
-    /// Drags a view.
-    pub fn drag(&mut self, node: NodeId, by: Point) -> Result<(), Trap> {
+    /// Drags a view. This takes `over` ms in even steps, the last of them when the time is over.
+    pub fn drag(&mut self, node: NodeId, by: Point, over: f64) -> Result<(), Trap> {
         let from = self.hover(node)?;
         self.mouse(PointerAction::Down, from)?;
+        let takes_time = over > 0.0;
+        let steps = match takes_time {
+            true => (over / DRAG_EVERY).ceil().min(f64::from(u16::MAX)) as u16,
+            false => DRAG_STEPS,
+        };
         let mut at = from;
-        for step in 1..=DRAG_STEPS {
-            let part = f32::from(step) / f32::from(DRAG_STEPS);
+        for step in 1..=steps {
+            if takes_time {
+                self.window.pass(over / f64::from(steps))?;
+            }
+            let part = f32::from(step) / f32::from(steps);
             at = Point::new(from.x + by.x * part, from.y + by.y * part);
             self.mouse(PointerAction::Move, at)?;
         }

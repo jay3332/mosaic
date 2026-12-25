@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_abi::{Interaction, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
-use mosaic_scene::{Modifiers, NamedKey, NodeId, Scene, Size};
+use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size};
 
 use super::Intrinsic::Now;
 use super::Table;
@@ -40,7 +40,7 @@ pub(super) const TABLE: &Table = &[
         "found.drag",
         Now(|cx, a| {
             hands(cx, a, |hands, node, a| {
-                hands.drag(node, drawing::point(&a[1]))
+                hands.drag(node, drawing::point(&a[1]), a[2].as_float())
             })
         }),
     ),
@@ -72,6 +72,7 @@ pub(super) const TABLE: &Table = &[
         "found.selected",
         Now(|cx, a| look(cx, a, |scene, node| testing::describe(scene, node).selected)),
     ),
+    ("found.shown", Now(shown)),
     (
         "found.text",
         Now(|cx, a| look(cx, a, |scene, node| testing::text(scene, Some(node)))),
@@ -90,6 +91,10 @@ pub(super) const TABLE: &Table = &[
     ("testview.matches_picture", Now(matches_picture)),
     ("testview.press", Now(press)),
     ("testview.resize", Now(resize)),
+    (
+        "testview.settle",
+        Now(|cx, a| cx.settle(window(&a[0])).map(|()| Value::Void)),
+    ),
     (
         "testview.shortcut",
         Now(|cx, a| keys(cx, a, |hands, a| hands.shortcut(a[1].as_str()))),
@@ -152,6 +157,10 @@ impl Window for Rendered<'_, '_> {
     fn act(&mut self, act: &mut Act<'_>) -> Result<(), Trap> {
         self.cx.act(self.window, act)
     }
+
+    fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        self.cx.pass(self.window, by)
+    }
 }
 
 /// Answers a question about a view.
@@ -194,9 +203,33 @@ fn bounds(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
             "this view isn't shown, so it has no bounds",
         ));
     };
-    Ok(Value::structure(
-        [at.x, at.y, size.width, size.height].map(|side| f64::from(side).into()),
-    ))
+    Ok(rect(at, size))
+}
+
+/// `Rect`
+fn rect(at: Point, size: Size) -> Value {
+    Value::structure([at.x, at.y, size.width, size.height].map(|side| f64::from(side).into()))
+}
+
+/// How a view is painted, also while it leaves.
+fn shown(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let Handle::Found { window, node } = *args[0].as_handle() else {
+        unreachable!("{:?} instead of a Found", args[0]);
+    };
+    let Some(shown) = cx.scene(window)?.shown(node) else {
+        return Err(Trap::new(
+            Code::TestGone,
+            "this view isn't on the screen any more",
+        ));
+    };
+    let [opacity, scale, rotate] =
+        [shown.opacity, shown.scale, shown.rotate].map(|part| f64::from(part).into());
+    Ok(Value::structure([
+        rect(shown.at, shown.size),
+        opacity,
+        scale,
+        rotate,
+    ]))
 }
 
 fn fill(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
