@@ -1,6 +1,6 @@
 //! One conversation. Older messages are loaded when somebody scrolls up to them.
 
-import api.{ChatError, DemoChats, Message, Room, chats, me}
+import api.{ChatError, DemoChats, HttpChats, Message, MessagePage, Room, chats, me}
 
 /// How many messages come at once.
 const page_size = 40
@@ -308,6 +308,23 @@ test "shows the newest messages, and older ones when scrolled up" {
     clock.advance(1s)
   }
   expect view.text.contains("This is where it began.")
+}
+
+/// The server of a test, which knows only one message.
+service OneMessage for http {
+  async func send(request: Request) -> Result<Response, HttpError> {
+    let page = MessagePage([Message("1", from: "Ben", text: "See you there", sent: 0)], more: false)
+    return .ok(Response(status: 200, headers: [:], body: json.encode(page)))
+  }
+}
+
+test "shows what the server knows" {
+  let view = render RoomView(room: people_of_test) with {
+    http: OneMessage(),
+    chats: HttpChats(address: "https://example.org"),
+    clock: TestClock(),
+  }
+  expect view.text.contains("See you there")
 }
 
 test "keeps what couldn't be sent" {
