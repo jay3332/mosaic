@@ -259,7 +259,7 @@ impl<'a> Eval<'a> {
                     ("json.encode", [value, Value::Bool(pretty)]) => {
                         self.json(func.locals.raw[0].ty, value, *pretty)
                     }
-                    ("json.decode", [Value::Str(text)]) => self.from_json(func.ret, text),
+                    ("json.decode", [Value::Str(text)]) => self.read_json(func.ret, text),
                     (name, _) => intrinsic::call(self, name, args, ret),
                 };
                 self.explain(name.as_str(), result)
@@ -312,7 +312,7 @@ impl<'a> Eval<'a> {
     }
 
     /// The `Result<T, JsonError>` of reading a text, which has the type `result`.
-    fn from_json(&mut self, result: TyId, text: &str) -> Result {
+    fn read_json(&mut self, result: TyId, text: &str) -> Result {
         let Ty::Enum(id, args) = self.program.types.get(result) else {
             return Err(Stop::Unknown);
         };
@@ -610,7 +610,7 @@ impl<'a> Eval<'a> {
                 self.json(a.ty, &value, false)?
             }
             ExprKind::Json(JsonOp::Decode, a) => match self.expr(a, locals)? {
-                Value::Str(text) => self.from_json(e.ty, &text)?,
+                Value::Str(text) => self.read_json(e.ty, &text)?,
                 _ => return Err(Stop::Unknown),
             },
             _ => return Err(Stop::Unknown),

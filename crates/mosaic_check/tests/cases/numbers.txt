@@ -406,6 +406,7 @@ func others(n: int, s: string, xs: List<int>, w: px, q: float) -> string {
 >> type.operator 28:3 `r += n`: `+` doesn't work between a `float` and an `int`
 >>   fix (likely): make the `int` a `float`: 28:8 `n` -> `float(n)`
 >> type.not_describable 29:15 `ys`: a `List<int>` has no text
+>>   fix (likely): put its items in a row: 29:15 `ys` -> `{ys.map(item => "$item").join(", ")}`
 
 ## the largest item of a list that may be empty
 func next(xs: List<int>) -> int = (xs.map(x => x + 1).max() ?? 0) + 1
