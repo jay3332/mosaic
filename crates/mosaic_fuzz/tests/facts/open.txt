@@ -1,7 +1,7 @@
 What the checker still gets wrong about refinement types: it accepts these programs, and each of them makes a value that isn't in its
 type. Behind the number of the finding in docs/work/findings/chapter-4.md stands the way in which random programs come upon it, as in
 `Ways` of src/facts/mod.rs. Whoever corrects one takes out its programs, and with the last program of a way the random programs of
-`tests/facts.rs` have that way too.
+tests/facts.rs have that way too.
 
 === 4.1 same_expression
 type Small = int where self < 10
@@ -121,34 +121,93 @@ test "0" { let _ = f(Stock(5), n: 1) }
 
 === 4.3 hidden_in_loops
 type Small = int where self < 10
-func run(act: () -> void) needs { } { act() }
+service store { func run(act: () -> void) { act() } }
 component App {
+  consume store
   state left: int = 5
-  state got: Small = 1
-  func work() {
-    if left >= 10 { return }
-    for _ in 0..1 {
-      got = left
-      run(() => { left = 100 })
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    for i in 0..1 {
+      if i == 1 { return left }
+      store.run(() => { left = 100 })
     }
+    return 1
   }
-  mount { work() }
-  Text("$got")
+  mount { let _ = work() }
+  Text("")
 }
 test "0" { let _ = render App() }
 
-=== 4.6 ends_of_loops
+=== 4.3 hidden_in_loops
 type Small = int where self < 10
-func f(a: int) -> Small {
-  var n = a
-  for i in 1..<n {
-    n = 0
-    if i > 1 && n - i < 0 { continue }
-    let _: Small = 10 - (n - i)
+component App {
+  state left: int = 5
+  func change(to: int) -> int { left = to; return to }
+  func work() -> Small {
+    if left >= 10 { return 1 }
+    if true { defer { [1].map(_ => change(100)) } }
+    return left
   }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.4 function_values
+type Small = int where self < 10
+component App {
+  state left: int = 5
+  func work() -> Small {
+    let get = () => left
+    if get() >= 10 { return 1 }
+    left = 100
+    return get()
+  }
+  mount { let _ = work() }
+  Text("")
+}
+test "0" { let _ = render App() }
+
+=== 4.5 same_names
+type Small = int where self < 10
+struct Stock { left: int }
+extend Stock { func half(up: int) -> int = 1 }
+extend Stock { func half(down: int) -> int = 100 }
+func f(s: Stock) -> Small = if s.half(up: 1) < 10 { s.half(down: 1) } else { 1 }
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.5 same_names
+type Some = int where self > 0
+extend Some { func level() -> int = 5 }
+extend int { func level() -> int = -5 }
+func f(p: Some) -> Some {
+  let n: int = p
+  if p.level() > 0 { return n.level() }
   return 1
 }
-test "0" { let _ = f(5) }
+test "0" { let _ = f(1) }
+
+=== 4.6 ends_of_loops
+type NotNegative = int where self >= 0
+func f(a: int) {
+  var n = a
+  for i in 1..n {
+    let _: NotNegative = n - i
+    n = 0
+  }
+}
+test "0" { f(3) }
+
+=== 4.6 ends_of_loops
+type Some = int where self > 0
+func f(a: List<int>) {
+  var xs = a
+  for (i, _) in xs.enumerated() {
+    let _: Some = xs.count - i
+    xs = []
+  }
+}
+test "0" { f([1, 2]) }
 
 === 4.7 own_index
 type Small = int where self < 10
@@ -160,15 +219,68 @@ func f() -> Small {
 test "0" { let _ = f() }
 
 === 4.8 arguments
+type Some = int where self > 0
+enum Way { case left  case right(int) }
+func go(way: Way, count: Some) -> int = count
+func f(a: List<int>) -> int {
+  var xs = a
+  if xs.count == 0 { return 1 }
+  return go(.right(xs.pop() ?? 0), count: xs.count)
+}
+test "0" { let _ = f([1]) }
+
+=== 4.8 arguments
 type Small = int where self < 10
 struct Stock {
   left: int
   mutating func refill() -> int { left = 100; return 0 }
 }
-func go(first: int, second: Small) -> int = first + second
+func need(it: Small) -> int = it
 func f(s: Stock) -> int {
   var t = s
   if t.left >= 10 { return 1 }
-  return go(t.refill(), second: t.left)
+  return (if t.refill() == 0 { 1 } else { 2 }) + need(t.left)
 }
 test "0" { let _ = f(Stock(5)) }
+
+=== 4.8 arguments
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func need(it: Small) -> string = "b"
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return ["a": t.refill(), need(t.left): 1].count
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.9 traits
+type Percent = int where self >= 0 && self <= 100
+func total(xs: List<Percent>) -> Percent = xs.sum()
+test "0" { let _ = total([60, 70]) }
+
+=== 4.10
+type Up = float where 1.0 / self > 0.0
+func f() -> Up {
+  let zero = -0.0
+  return zero
+}
+test "0" { let _ = f() }
+
+=== 4.11 clamps
+type NotNegative = float where self >= 0.0
+func f(a: float) -> NotNegative = NotNegative.clamp(a / a)
+test "0" { let _ = f(0.0) }
+
+=== 4.11 clamps
+type Large = int where self > 2147483647
+func f(n: int) -> Large = Large.clamp(n)
+test "0" { let _ = f(5) }
+
+=== 4.11 clamps
+type Never = int where self >= 5 && self <= 3
+func f(n: int) -> Never = Never.clamp(n)
+test "0" { let _ = f(4) }

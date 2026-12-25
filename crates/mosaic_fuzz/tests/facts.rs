@@ -5,6 +5,7 @@
 //! and `show facts 42` or `shrink facts 42` for a single one.
 #![cfg(feature = "interp")]
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -24,8 +25,8 @@ fn folder() -> PathBuf {
 struct Open {
     /// The number of the finding in `docs/work/findings/chapter-4.md`.
     number: String,
-    /// The way in which random programs come upon it.
-    way: String,
+    /// The way in which random programs come upon it, if they do.
+    way: Option<String>,
     program: String,
 }
 
@@ -33,10 +34,10 @@ fn open() -> Vec<Open> {
     let text = fs::read_to_string(folder().join("open.txt")).expect("the list can be read");
     let entry = |part: &str| {
         let (head, program) = part.split_once('\n').expect("a program follows its number");
-        let (number, way) = head.split_once(' ').expect("a way follows the number");
+        let mut words = head.split(' ').map(str::to_string);
         Open {
-            number: number.to_string(),
-            way: way.to_string(),
+            number: words.next().unwrap_or_default(),
+            way: words.next(),
             program: program.to_string(),
         }
     };
@@ -46,9 +47,10 @@ fn open() -> Vec<Open> {
 /// All ways to change something behind the checker's back, without those for which something is open.
 fn ways() -> Ways {
     let mut ways = Ways::ALL;
-    for entry in open() {
-        let is_one = ways.set(&entry.way, false);
-        assert!(is_one, "there is no way `{}`: {}", entry.way, entry.number);
+    for Open { number, way, .. } in open() {
+        if let Some(way) = way {
+            assert!(ways.set(&way, false), "{number}: there is no way `{way}`");
+        }
     }
     ways
 }
@@ -58,28 +60,32 @@ fn random_programs_have_no_wrong_value() {
     on_large_stack(|| {
         let ways = ways();
         let mut judge = Judge::default();
-        let seeds: Vec<u64> = (0..768).collect();
+        let seeds: Vec<u64> = (0..1024).collect();
         let mut accepted = 0;
+        // Each kind of finding with how often it came, and the first seed.
+        let mut found: BTreeMap<String, (usize, u64, String)> = BTreeMap::new();
         for seeds in seeds.chunks(TOGETHER) {
             let programs: Vec<Written> = seeds.iter().map(|seed| program(*seed, ways)).collect();
-            for (i, judged) in judge.judge(&programs).into_iter().enumerate() {
+            for (seed, judged) in seeds.iter().zip(judge.judge(&programs)) {
                 accepted += usize::from(judged.is_accepted);
-                let Some(finding) = judged.findings.first() else {
-                    continue;
-                };
-                let (seed, text) = (seeds[i], &programs[i].text);
-                let small = shrunk(text).unwrap_or_default();
-                panic!(
-                    "program {seed}: {}\n{}\n{text}\nThe same mistake in short:\n{small}",
-                    finding.kind, finding.detail
-                );
+                for finding in judged.findings {
+                    let first = || (0, *seed, finding.detail);
+                    found.entry(finding.kind).or_insert_with(first).0 += 1;
+                }
             }
         }
+        let count = seeds.len();
+        let mut wrong = String::new();
+        for (kind, (times, seed, detail)) in found {
+            let small = shrunk(&program(seed, ways).text).unwrap_or_default();
+            wrong +=
+                &format!("{times} of {count} programs, first {seed}: {kind}\n{detail}\n{small}\n");
+        }
+        assert!(wrong.is_empty(), "\n{wrong}");
         // What is refused tests nothing.
         assert!(
-            accepted * 5 >= seeds.len(),
-            "only {accepted} of {} programs are accepted",
-            seeds.len()
+            accepted * 5 >= count,
+            "only {accepted} of {count} programs are accepted"
         );
     });
 }

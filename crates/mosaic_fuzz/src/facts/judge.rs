@@ -118,10 +118,10 @@ impl Judge {
                 if let Some(ask) = written.at(*span)
                     && ask.doubt.is_none()
                 {
-                    let text = &written.text[span.start as usize..span.end as usize];
+                    let detail = written.shown(*span);
                     judged
                         .findings
-                        .push(Finding::new("refused though it is known", text));
+                        .push(Finding::new("refused though it is known", detail));
                 }
             }
             judged
@@ -171,12 +171,7 @@ impl Judge {
                 None => "wrong value: elsewhere".to_string(),
             };
             let name = &program.tests[test].name;
-            let text = written.text.get(span.start as usize..span.end as usize);
-            let detail = format!(
-                "test {name}: {}: {}",
-                text.unwrap_or_default(),
-                trap.message()
-            );
+            let detail = format!("test {name}: {}: {}", written.shown(span), trap.message());
             return Some(Finding::new(kind, detail));
         }
         None
@@ -197,6 +192,16 @@ impl Written {
         let (start, end) = (span.start as usize, span.end as usize);
         let mut asks = self.asks.iter();
         asks.rfind(|ask| ask.at.start <= start && end <= ask.at.end)
+    }
+
+    /// A part of the text, with the line in which it is.
+    fn shown(&self, span: Span) -> String {
+        let part = span.start as usize..span.end as usize;
+        let part = self.text.get(part).unwrap_or_default();
+        let before = self.text.get(..span.start as usize).unwrap_or_default();
+        let number = before.matches('\n').count();
+        let line = self.text.lines().nth(number).unwrap_or_default();
+        format!("`{part}` in line {}, `{}`", number + 1, line.trim())
     }
 }
 

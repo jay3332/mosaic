@@ -450,12 +450,28 @@ impl Writer {
         let focus = *self.rng.pick(&foci);
         let range = self.types[self.foci[focus].ty].range().unwrap_or_default();
         let place = self.foci[focus].place.clone();
-        // The value is read here. What changes it afterwards doesn't change what a pattern says about it.
+        // The value is read before what stands beside it, which can change it.
+        let count = self.changes_of(focus);
+        let (subject, pattern) = if self.rng.chance(40) {
+            let other = self.deciding(|w| w.int(1));
+            (
+                format!("({}, {other})", place.text),
+                format!("({range}, _)"),
+            )
+        } else {
+            (place.text, range)
+        };
         let before = self.facts.clone();
-        if place.is_same {
+        if !place.is_same {
+            self.fails(focus);
+        } else if count == self.changes_of(focus) {
             self.holds(focus);
         } else {
-            self.fails(focus);
+            let ways = Ways {
+                same_expression: true,
+                ..Ways::NONE
+            };
+            self.facts[focus] = self.just_known(Some(ways));
         }
         let test = self.facts[focus].clone();
         let untested = |facts: &Facts| -> Facts {
@@ -466,15 +482,6 @@ impl Writer {
                 before => before.clone(),
             })
             .collect()
-        };
-        let (subject, pattern) = if self.rng.chance(40) {
-            let other = self.deciding(|w| w.int(1));
-            (
-                format!("({}, {other})", place.text),
-                format!("({range}, _)"),
-            )
-        } else {
-            (place.text, range)
         };
         self.line(&format!("match {subject} {{"));
         self.indent += 1;
