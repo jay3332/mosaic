@@ -169,7 +169,7 @@ impl Gen {
             args.push(format!("{side}: {}", self.one_of(SPACES)));
         }
         let name = self.one_of(&[
-            "Row", "Row", "Column", "Column", "Box", "Grid", "Flow", "Scroll",
+            "Row", "Row", "Column", "Column", "Box", "Grid", "Grid", "Flow", "Scroll",
         ]);
         if !matches!(name, "Box" | "Scroll") && self.chance(60) {
             args.push(format!("gap: {}", self.one_of(SPACES)));
@@ -189,9 +189,9 @@ impl Gen {
             ));
         }
         if name == "Grid" {
-            let columns = match self.rng.below(3) {
+            let columns = match self.rng.below(4) {
                 0 => format!("{}", self.rng.below(3) + 1),
-                1 => {
+                1 | 2 => {
                     let most = self.one_of(&["", ", most: 2", ", most: 0"]);
                     let case = self.one_of(&["fit", "fill"]);
                     format!(".{case}(min: {}{most})", self.length(5, 30))
