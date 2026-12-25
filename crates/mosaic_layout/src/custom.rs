@@ -164,6 +164,13 @@ impl<I: Copy + Eq> Layout<I> {
             let cache = tree.cache(child);
             if cache.is_hidden() {
                 self.give_box(child, cache, Rect::default(), 0.0, false);
+                continue;
+            }
+            // The program may have asked for its size at another width since it placed it.
+            let width = cache.rect.get().width;
+            if cache.width.replace(width) != width {
+                cache.clear(Flags::WIDTHS);
+                self.measure(tree, child);
             }
         }
         self.trying -= 1;
