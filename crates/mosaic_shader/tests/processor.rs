@@ -195,6 +195,7 @@ return fwrite(results.data(), 4, {gives}, file) != {gives} || fclose(file) != 0;
     compile(&compiler, folder, &text);
     let words = start(folder, cases.iter().flat_map(|case| case.inputs.concat()));
     let mut judge = Judge::new(language.name(), true);
+    judge.exact = true;
     let mut rest = &words[..];
     for (i, case) in cases.iter().enumerate() {
         let (own, after) = rest.split_at(case.inputs.len() * results(i));
@@ -226,6 +227,9 @@ fn both(program: &Program, cases: &[Case]) {
 #[test]
 fn hlsl_and_cuda_compute_the_same() {
     let (program, cases) = common::cases();
+    both(&program, &cases);
+    println!("edges");
+    let (program, cases) = common::cases_at_the_edges();
     both(&program, &cases);
     for seed in seeds() {
         println!("seed {seed}");

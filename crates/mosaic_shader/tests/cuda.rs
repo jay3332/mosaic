@@ -19,13 +19,20 @@ use mosaic_shader::{CUDA_OPTIONS, Language, translate};
 const QUIET: &[&str] = &["-diag-suppress=177,186,550"];
 
 /// Compiles a text, and has the driver make programs for the card of it. `nvcc` makes PTX for this card, and NVRTC what it makes if nobody says
-/// for which one, which is for much older ones.
-fn load<'a>(card: &'a Card, compiler: &Compiler, text: &str) -> Loaded<'a> {
-    let more = std::env::var("MOSAIC_CUDA_OPTIONS").unwrap_or_default();
-    let mut more: Vec<_> = more.split_whitespace().collect();
+/// for which one, which is for much older ones. Options in `more` take the place of those of [`CUDA_OPTIONS`] with the same name.
+fn load<'a>(card: &'a Card, compiler: &Compiler, text: &str, more: &[&str]) -> Loaded<'a> {
+    let name = |option: &str| option.split('=').next().map(String::from);
+    let from_outside = std::env::var("MOSAIC_CUDA_OPTIONS").unwrap_or_default();
     let own = format!("-arch={}", card.architecture);
+    let mut options = more.to_vec();
+    options.extend(from_outside.split_whitespace());
     if compiler.name.starts_with("nvcc") {
-        more.push(&own);
+        options.push(&own);
+    }
+    for usual in CUDA_OPTIONS.iter().chain(QUIET) {
+        if options.iter().all(|option| name(option) != name(usual)) {
+            options.push(usual);
+        }
     }
     let written = |name: &str, text: &str| {
         if let Ok(to) = std::env::var("MOSAIC_WRITE") {
@@ -34,7 +41,7 @@ fn load<'a>(card: &'a Card, compiler: &Compiler, text: &str) -> Loaded<'a> {
     };
     written("cuda.cu", text);
     let begin = std::time::Instant::now();
-    let (ptx, log) = compiler.compile(text, &[CUDA_OPTIONS, QUIET, &more].concat());
+    let (ptx, log) = compiler.compile(text, &options);
     let compiled = begin.elapsed();
     written("cuda.ptx", &ptx);
     assert_eq!(log.trim(), "", "{}", compiler.name);
@@ -51,7 +58,13 @@ fn load<'a>(card: &'a Card, compiler: &Compiler, text: &str) -> Loaded<'a> {
 }
 
 /// Runs all cases, and compares them.
-fn compare(card: &Card, compiler: &Compiler, program: &Program, cases: &[Case]) {
+fn compare(
+    card: &Card,
+    compiler: &Compiler,
+    program: &Program,
+    cases: &[Case],
+    more: &[&str],
+) -> Judge {
     let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
     let module = translate(program, &funcs, Language::Cuda).expect("every one could be");
     let mut text = module.text.clone();
@@ -72,8 +85,9 @@ fn compare(card: &Card, compiler: &Compiler, program: &Program, cases: &[Case]) 
         )
         .unwrap();
     }
-    let loaded = load(card, compiler, &text);
+    let loaded = load(card, compiler, &text, more);
     let mut judge = Judge::new("CUDA", true);
+    judge.exact = true;
     for (i, case) in cases.iter().enumerate() {
         let (rows, input) = (case.inputs.len(), case.inputs.concat());
         let given = [
@@ -84,7 +98,7 @@ fn compare(card: &Card, compiler: &Compiler, program: &Program, cases: &[Case]) 
         let words = words.unwrap_or_else(|problem| panic!("{}: {problem}", case.name));
         judge.compare(case, &module, i, &words[0]);
     }
-    judge.finish();
+    judge
 }
 
 #[test]
@@ -94,7 +108,18 @@ fn functions_do_the_same_as_in_the_interpreter() {
     };
     let (program, cases) = common::cases();
     for compiler in compilers {
-        compare(&card, &compiler, &program, &cases);
+        compare(&card, &compiler, &program, &cases, &[]).finish();
+    }
+}
+
+#[test]
+fn edges_do_the_same() {
+    let (Some(card), compilers) = (Card::new(), Compiler::all()) else {
+        return;
+    };
+    let (program, cases) = common::cases_at_the_edges();
+    for compiler in compilers {
+        compare(&card, &compiler, &program, &cases, &[]).finish();
     }
 }
 
@@ -107,7 +132,33 @@ fn random_functions_do_the_same() {
         println!("seed {seed}");
         let (program, cases) = random_cases(seed, 60, true);
         for compiler in &compilers {
-            compare(&card, compiler, &program, &cases);
+            compare(&card, compiler, &program, &cases, &[]).finish();
+        }
+    }
+}
+
+/// Each of the options, set to the other value, makes something wrong.
+#[test]
+fn every_option_is_needed() {
+    let (Some(card), compilers) = (Card::new(), Compiler::all()) else {
+        return;
+    };
+    let (program, cases) = common::cases_at_the_edges();
+    let needs = [
+        ("-fmad=false", "-fmad=true", "small_not_contracted"),
+        ("-ftz=false", "-ftz=true", "add_f32"),
+        ("-prec-div=true", "-prec-div=false", "near_div_f32"),
+        ("-prec-sqrt=true", "-prec-sqrt=false", "near_sqrt"),
+    ];
+    assert_eq!(needs.map(|(option, ..)| option), CUDA_OPTIONS);
+    for compiler in &compilers {
+        for (_, other, name) in needs {
+            let i = cases.iter().position(|case| case.name == name);
+            let case = std::slice::from_ref(&cases[i.expect("it is there")]);
+            let judge = compare(&card, compiler, &program, case, &[other]);
+            println!("{other}: {}", judge.problems.join(", "));
+            assert!(!judge.problems.is_empty(), "nothing is wrong with {other}");
+            compare(&card, compiler, &program, case, &[]).finish();
         }
     }
 }
@@ -119,7 +170,7 @@ fn on_card(kernels: fn() -> Kernels) {
     };
     let kernels = kernels();
     for compiler in compilers {
-        let loaded = load(&card, &compiler, &kernels.text);
+        let loaded = load(&card, &compiler, &kernels.text, &[]);
         kernels.check("CUDA", &|i, count, given| {
             let results = loaded.run(&format!("mo_main{i}"), count, 64, given);
             results.unwrap_or_else(|problem| panic!("{problem}"))
