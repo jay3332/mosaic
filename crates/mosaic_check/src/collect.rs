@@ -15,6 +15,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::library::{Reach, reach};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -446,6 +447,9 @@ impl<'a> Checker<'a> {
             if !module.is_std {
                 continue;
             }
+            if reach(&module.path) != Reach::Everywhere {
+                continue;
+            }
             let is_json = module.path == "core.json";
             if is_json {
                 let entry = Entry {
@@ -570,6 +574,13 @@ impl<'a> Checker<'a> {
                 Def::Module(id) => Some(id),
                 _ => None,
             };
+        }
+        if path.len() == 1 {
+            let is_it = |module: &Module| {
+                module.is_std && reach(&module.path) == Reach::Import(first.as_str())
+            };
+            let mut modules = self.modules.iter_enumerated();
+            return modules.find(|(_, m)| is_it(m)).map(|(id, _)| id);
         }
         None
     }

@@ -1,0 +1,107 @@
+//! Reads Markdown, and shows it.
+
+import ui.markdown_blocks.{draft}
+import ui.markdown_inline.{read_paragraph, read_pieces}
+import ui.markdown_signs.{slug}
+
+/// A part of a text in Markdown.
+export enum Block {
+  /// `id` is the one that GitHub gives to it, for links such as `#cooking-the-rice`.
+  case heading(level: int, id: string, text: List<Piece>)
+  case paragraph(text: List<Piece>)
+  /// `first` is the number of the first item. It is `none` if the list has points and no numbers.
+  case list(items: List<Item>, first: int?)
+  case quote(blocks: List<Block>)
+  case code(language: string, text: string)
+  /// Each row has as many cells as there are columns.
+  case table(columns: List<Align>, head: List<List<Piece>>, rows: List<List<List<Piece>>>)
+  /// A picture that stands alone. One in a sentence is only its label there.
+  case picture(picture: image, label: string)
+  case line
+  /// `::name{a="1"}`, or `:::name{a="1"}` with blocks up to the next `:::`. A note of GitHub, `> [!TIP]`, is one, too.
+  case tag(name: string, values: Map<string, string>, blocks: List<Block>)
+}
+
+/// One of the things in a list.
+export struct Item {
+  blocks: List<Block>
+  /// For an item with a box, `[x]`, whether it is done.
+  done: bool? = none
+  /// Whether empty lines stand between the items, or between the blocks in one of them. Such a list needs more room.
+  loose: bool = false
+}
+
+/// A part of a sentence that looks the same from its start to its end. A link with bold words in it is several pieces with the same `href`.
+export struct Piece {
+  text: string
+  bold: bool = false
+  italic: bool = false
+  code: bool = false
+  struck: bool = false
+  /// Where it leads, as it stands in the text.
+  href: string? = none
+}
+
+/// The blocks of a text, for a program that draws all of it itself.
+export func parse(text: string) -> List<Block> {
+  let found = draft(lines_of(text))
+  var reader = Finisher(found.references)
+  return reader.all(found.blocks)
+}
+
+/// The end of the last line doesn't begin another one.
+func lines_of(text: string) -> List<string> {
+  let lines = text.split("\n")
+  return if lines.last == "" { lines.take(lines.count - 1) } else { lines }
+}
+
+/// Reads the pieces, once all addresses are known.
+struct Finisher {
+  references: Map<string, string>
+  /// How often each `id` was there.
+  ids: Map<string, int> = [:]
+
+  mutating func all(blocks: List<Block>) -> List<Block> {
+    var done: List<Block> = []
+    for block in blocks {
+      match block {
+        case heading(level, _, text) {
+          let text = pieces(text)
+          done.push(.heading(level: level, id: id_of(plain(text)), text: text))
+        }
+        case paragraph(text) => done.append(read_paragraph(text[0].text, references))
+        case list(items, first) {
+          var all: List<Item> = []
+          for item in items { all.push(item.with(blocks: self.all(item.blocks))) }
+          done.push(.list(items: all, first: first))
+        }
+        case quote(blocks) => done.push(.quote(all(blocks)))
+        case tag(name, values, blocks) => done.push(.tag(name, values: values, blocks: all(blocks)))
+        case table(columns, head, rows) => done.push(.table(
+          columns,
+          head: head.map(cell => pieces(cell)),
+          rows: rows.map(row => row.map(cell => pieces(cell))),
+        ))
+        case _ => done.push(block)
+      }
+    }
+    return done
+  }
+
+  func pieces(text: List<Piece>) -> List<Piece> =
+    if text.is_empty { [] } else { read_pieces(text[0].text, references) }
+
+  mutating func id_of(title: string) -> string {
+    let name = slug(title)
+    var id = name
+    while let count = ids[id] {
+      ids[name] = count + 1
+      id = "$name-${count + 1}"
+    }
+    ids[id] = 0
+    return id
+  }
+}
+
+/// The words of pieces without any look.
+func plain(pieces: List<Piece>) -> string = pieces.map(piece => piece.text).join("")

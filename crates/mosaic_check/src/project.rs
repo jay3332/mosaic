@@ -289,6 +289,12 @@ impl Project {
         if to.package == from.package {
             return Some(path);
         }
+        if to.package == STD_PACKAGE {
+            return match reach(&path) {
+                Reach::Import(name) => Some(name.to_owned()),
+                Reach::Everywhere | Reach::Inside => None,
+            };
+        }
         let mut dependencies = self.packages[from.package].dependencies.iter();
         let (name, _) = dependencies.find(|(_, on)| *on == to.package)?;
         // A package can have a module with its own name, which stands for all of it.

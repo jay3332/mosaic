@@ -122,6 +122,13 @@ impl<'a> Library<'a> {
             if package.is_none() && path.starts_with("std/icons/") {
                 continue;
             }
+            let reach = match package {
+                None => mosaic_check::reach(path.trim_start_matches("std/").trim_end_matches(".mos")),
+                Some(_) => Reach::Everywhere,
+            };
+            if reach == Reach::Inside {
+                continue;
+            }
             let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
             let module = &project.parsed(file).module;
             let all = declarations(project.sources(), file, module);
