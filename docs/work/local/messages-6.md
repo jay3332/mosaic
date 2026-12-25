@@ -1,10 +1,10 @@
 # Messages: what newcomers and random programs found
 
 Status: working
-Updated: 2026-12-25 16:05 UTC
+Updated: 2026-12-25 16:52 UTC
 Paths: `crates/mosaic_check`, `crates/mosaic_fuzz/corpus`, this report
 
-On [the third machine](machine-3.md). From `next-3`, part 1. The branch has the shared branch as of 14:01 UTC (`ab4539ea9`).
+On [the third machine](machine-3.md). From `next-3`, part 1. The branch has the shared branch as of 15:51 UTC (`f71a7a58f`).
 
 ## Done
 
@@ -45,14 +45,13 @@ A board of four rows in a state doesn't get longer, so small games stay without 
 
 ## How it was tested
 
-`golden` on the shared state alone, without a change of this branch, is red in six cases, and they are not of this branch: `drawing`, functions of shaders in other languages; `habits`, tokens with other names, a `let` between the members of a component, and members that are values, called as functions; `languages`, missing and unused; `types`, a wrong value that nothing else follows from.
-
-All of this ran on a machine with Linux and 4 cores, with the state of the last commit in `mosaic_check`.
+All of this ran on a machine with Linux and 4 cores. The first two points are of the last commit in `mosaic_check`, with the shared branch of 15:51 in it. The others are from before that.
 
 - `cargo fmt -p mosaic_check -- --check` and `cargo clippy -p mosaic_check --all-targets --no-deps -- -D warnings`: nothing.
-- `cargo test -p mosaic_check --no-fail-fast`: 168 tests pass, and two fail.
-    - `golden` is red in the six cases above and in no other.
-    - `certain_fixes_are_what_was_meant` misses one line in `certain.txt`: ``type.unknown_member: use `…` alone``. The message and its case are in `ab4539ea9` already, without the line. The shared branch has the line since, so it comes with the next merge. This test also found that `a.since(b) >= 0s` can't be a certain fix, because it adds a unit. It is only proposed now.
+- `cargo test -p mosaic_check --no-fail-fast`: everything passes but `golden` and `large`. The same are red on `f71a7a58f` without this branch, which I ran for that:
+    - `golden` in seven cases: `angles`, a number is wanted; `calls`, arguments in the order of another language; `effects`, errors that nobody looks at; `gestures`, keys; `specs`, statements do nothing; `tests`, services for a component; `types`, a value in a struct of its own.
+    - `components_with_two_ways_to_the_next` in `large`: `layout.cyclic` for a program that was right before.
+    - `certain` is red there, and green here: `certain.txt` missed "write `…`" for the name of a template among arguments (`use Sized`).
 - `cargo test -p mosaic_fuzz --no-fail-fast`: all 46 pass, also the three programs that moved.
 - `cargo test -p mosaic_interp --features check --no-fail-fast`: all 321 pass, with all examples.
 - `mosaic check` for the 28 packages and 14 files in `examples` and `site`: no error and no warning, except three `name.unused` in `site/previews`, which were there before.
@@ -73,11 +72,12 @@ All of this ran on a machine with Linux and 4 cores, with the state of the last 
 ## For others
 
 - `crates/mosaic_fuzz/corpus`: three programs moved from `open`, in a commit of their own. Only `c_not_none` is left there, which is for whoever has `mosaic_c`.
+- **Two that met in the join**: the shared branch says something of its own about `k.key`, `k.code` and `k == .enter` now (`body/keys.rs`). It had no fix for `k.key == .enter` and `match k.key`, and has both now.
+- **`language.unused` in a package without an `app`**: a translation counted as used if only the tests of the library had its text, as "Save" in `std/ui/buttons.mos`. `check` and `diagnose` said different things about such a package, which random programs found (`language/reached.rs`, a commit of its own).
 - **A finding of random programs that isn't from here**: `mosaic-fuzz run ui --from 3500497 --count 1` says that the interpreter prints `[0,8,4,7]` in line 38, where `is 0` is expected. The checker from before this branch makes the same JavaScript of this program. Nobody has looked yet who is right.
 
 ## To go on
 
 - The list of `next-3`, part 1, is done as far as it is said above. The three questions are open.
-- Take in the shared branch. This branch has it as of 14:01 UTC, and `certain.txt` needs what came later.
 - If the answer to question 3 is yes: the check after the type arguments of a call, and a case for each of the two programs.
 - What point 10 leaves out (many fields, lists from files, pages in routes) needs a window that is laid out. The prover or `mosaic_scene` can say it, and the checker can't.
