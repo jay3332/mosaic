@@ -1,6 +1,6 @@
 # The second part of the library
 Status: working
-Updated: 2026-12-25 07:15 UTC
+Updated: 2026-12-25 07:53 UTC
 Paths: `std/ui`, and `std/core` for what isn't in `core-2`. For the layout of `Grid`, also `crates/mosaic_layout`, its part of `crates/mosaic_js`, chapter 11 and `docs/design/css-mapping.md`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md), and what became of each entry of the site and the look in [the entries](library-2-entries.md).
@@ -34,6 +34,19 @@ After them: what [the entries](library-2-entries.md#what-needs-the-engine) need 
 
 ## How it was tested
 
+On the state that holds the shared branch of 25 December, 07:05 UTC. After it, only the shared branch of 07:55 came in, without a conflict, and `CI` ran again.
+
+| What | Result |
+| --- | --- |
+| Tests of all examples, apps, the 17 ports and the site, with the new library in the interpreter | 1,959 pass, none fails |
+| Tests in the files of `std/ui` that changed | 61 pass: dates 11, lists 18, overlays 5, panes 19, pickers 6, basics 1, buttons 1 |
+| `CI` on GitHub, Linux: format and lint, all crates, the runtimes in C and JavaScript, the guide and the skills, the editors | GITHUB |
+| Every new and changed component, painted and looked at | In light, dark, narrow, from right to left and in a terminal |
+| 64 programs and previews, painted with the library before and after, 390 and 1,100 pixels wide | Only `steps` and the mail differ, where they should. These are first screens in light, with nothing opened. `album` and `checkout` can't be painted this way |
+| Every component had a second look by somebody who hadn't built it | The mistakes that this found are corrected, each in a commit of its own |
+
+**Not tested**: macOS and Windows, a real finger on a real screen, a screen reader. In a browser, only what the tests of the crates do there.
+
 ## Questions
 
 1. What is chosen is `checked`, and `selected` stays for the row that is open. Is that right?
@@ -43,6 +56,7 @@ After them: what [the entries](library-2-entries.md#what-needs-the-engine) need 
 
 ## For others
 
+- **The cloud, and Jay: the site isn't online yet.** The run of `Site` on `main` built and tested it, but publishing failed with "404, ensure GitHub Pages has been enabled". Somebody with the rights has to choose *Settings, Pages, Source: GitHub Actions* and run `Site` on `main` again. No machine can do that.
 - **The interface of the library**: new are `Photo`, `PhotoViewer`, `Countdown`, `TileList`, `SelectionBar` and the enum `SplitKeep`. `SplitPane.size` is `px?`. No numbers of the ABI changed.
 - **The checker**: `led_away` in `crates/mosaic_check/src/body/view/call.rs` asks for a `click` without parameters. Without that, `click` of `Button`, `IconButton` and `MenuItem` can bring its `Pointer`, with one line in each.
 - **`language-3`**: `min_width: .hug`, and `back != none` for an event that isn't handled. `Table` needs it, so that `on select` works without `selectable: true`.
