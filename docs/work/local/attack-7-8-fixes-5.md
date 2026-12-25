@@ -24,7 +24,8 @@ By the names of the new cases, compared with [the findings of chapters 7 and 8](
 | 7-8.49 | A component that always shows itself through a `let`, a state or a function is reported |
 | 7-8.59 | Two members of a service with one name give one error |
 | 7-8.65 | The path of a dependency can't lead out of its repository |
-| 7-8.83 | A fix for a name behind `$` in a text writes `{ }`. This is in one place now, `finish.rs`, for all fixes |
+
+Not in it: 7-8.83. `"$items.count"` and `"$self.n"` still get no proposal with braces. What is in is something beside it: a fix for a name behind `$` in a text writes `{ }`, in one place for all fixes, `finish.rs`.
 
 Besides them, some of chapters 4 to 6: constants that need themselves through a default or a test, constants of types with type parameters, `.from` and `.clamp` where the type is expected, an optional that a call changes, and the type of bits and shifts of literals.
 
