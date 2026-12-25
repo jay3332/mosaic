@@ -11,7 +11,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::{from_wide, wide};
-use crate::event::Appearance;
+use crate::event::{Appearance, text_scale};
 
 pub(super) fn appearance() -> Appearance {
     Appearance {
@@ -19,9 +19,10 @@ pub(super) fn appearance() -> Appearance {
         reduced_motion: parameter::<i32>(SPI_GETCLIENTAREAANIMATION) == Some(0),
         high_contrast: has_high_contrast(),
         language: language().unwrap_or_else(|| "en".into()),
-        // TODO: `accent`, from `AccentColor` in `Software\Microsoft\Windows\DWM`, and `text_scale`, from `TextScaleFactor` in
-        // `Software\Microsoft\Accessibility`.
-        ..Appearance::default()
+        accent: accent(),
+        // In percent, and not there until somebody changes it.
+        text_scale: number(r"Software\Microsoft\Accessibility", "TextScaleFactor")
+            .map_or(1.0, |percent| text_scale(percent as f32 / 100.0)),
     }
 }
 
@@ -58,9 +59,21 @@ fn has_high_contrast() -> bool {
 }
 
 fn is_dark() -> bool {
-    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-    let name = wide("AppsUseLightTheme");
-    let (mut light, mut size) = (1u32, 4u32);
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    number(key, "AppsUseLightTheme") == Some(0)
+}
+
+fn accent() -> Option<[u8; 3]> {
+    // Red is in the lowest byte, and the highest one is the opacity.
+    let color = number(r"Software\Microsoft\Windows\DWM", "AccentColor")?;
+    let [red, green, blue, _] = color.to_le_bytes();
+    Some([red, green, blue])
+}
+
+/// Reads a number from what the registry has about the user.
+fn number(key: &str, name: &str) -> Option<u32> {
+    let (key, name) = (wide(key), wide(name));
+    let (mut value, mut size) = (0u32, 4u32);
     // SAFETY: strings that end with zero, and room for the number.
     let result = unsafe {
         RegGetValueW(
@@ -69,11 +82,11 @@ fn is_dark() -> bool {
             name.as_ptr(),
             RRF_RT_REG_DWORD,
             null_mut(),
-            (&raw mut light).cast(),
+            (&raw mut value).cast(),
             &raw mut size,
         )
     };
-    result == 0 && light == 0
+    (result == 0).then_some(value)
 }
 
 fn language() -> Option<String> {

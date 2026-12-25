@@ -14,19 +14,21 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use block2::StackBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::{
     ClassType, DeclaredClass, class, declare_class, msg_send, msg_send_id, mutability, sel,
 };
 use objc2_app_kit::{
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy,
-    NSApplicationDelegate, NSApplicationTerminateReply, NSEvent, NSEventModifierFlags, NSEventType,
-    NSPasteboard, NSPasteboardTypeString, NSResponder, NSWorkspace,
+    NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication,
+    NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationTerminateReply, NSColor,
+    NSColorSpace, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardTypeString,
+    NSResponder, NSSystemColorsDidChangeNotification, NSWorkspace,
 };
 use objc2_foundation::{
-    MainThreadMarker, NSArray, NSCopying, NSNotification, NSObject, NSPoint, NSString, NSURL,
-    ns_string,
+    MainThreadMarker, NSArray, NSCopying, NSNotification, NSNotificationCenter, NSObject, NSPoint,
+    NSString, NSURL, ns_string,
 };
 
 use super::language;
@@ -236,19 +238,42 @@ fn read_appearance(mtm: MainThreadMarker) -> Appearance {
             NSAppearanceNameAqua.copy(),
             NSAppearanceNameDarkAqua.copy(),
         ]);
-        let best = app
-            .effectiveAppearance()
-            .bestMatchFromAppearancesWithNames(&names);
+        let look = app.effectiveAppearance();
+        let best = look.bestMatchFromAppearancesWithNames(&names);
         let workspace = NSWorkspace::sharedWorkspace();
         Appearance {
             dark: best.is_some_and(|b| *b == *NSAppearanceNameDarkAqua),
             reduced_motion: msg_send![&workspace, accessibilityDisplayShouldReduceMotion],
             high_contrast: msg_send![&workspace, accessibilityDisplayShouldIncreaseContrast],
             language: language(),
-            // TODO: `accent`, from `NSColor.controlAccentColor`.
-            ..Appearance::default()
+            accent: accent(&look),
+            // The system has no such setting for all programs.
+            text_scale: 1.0,
         }
     }
+}
+
+/// The accent color, which has another shade for each appearance.
+fn accent(look: &NSAppearance) -> Option<[u8; 3]> {
+    let found = Cell::new(None);
+    let read = StackBlock::new(|| {
+        // SAFETY: plain queries, and room for each part of the color.
+        unsafe {
+            let color =
+                NSColor::controlAccentColor().colorUsingColorSpace(&NSColorSpace::sRGBColorSpace());
+            found.set(color.map(|color| {
+                [
+                    color.redComponent(),
+                    color.greenComponent(),
+                    color.blueComponent(),
+                ]
+                .map(|part| (part * 255.0).round() as u8)
+            }));
+        }
+    });
+    // SAFETY: calls the block before it returns.
+    unsafe { look.performAsCurrentDrawingAppearance(&read) };
+    found.get()
 }
 
 /// The user may have changed the settings.
@@ -283,6 +308,13 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
                 Some(changed),
                 None,
             );
+        // Another accent color doesn't always come with another appearance.
+        NSNotificationCenter::defaultCenter().addObserver_selector_name_object(
+            &delegate,
+            sel!(mosaicSettings:),
+            Some(NSSystemColorsDidChangeNotification),
+            None,
+        );
     }
     let state = Rc::new(State {
         mtm,
