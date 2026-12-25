@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 14:22 UTC
+Updated: 2026-12-25 14:38 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -8,7 +8,7 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
 - **Kernels run with Vulkan** (step 1), on the card and on lavapipe, compared with the interpreter: all 152 functions of `cases.mos`, lists, whole lists, stops, losses. `Compute::new()` finds the card without a window if the crate has the feature `vulkan`. `mosaic_vulkan` has the loader, cards, a device, memory, submissions and errors, and `mosaic_spirv` makes the modules.
 - **What the first runs found**: a tangent ends the compiler of the driver like a division when rounding to even is asked for; `naga` 27 asks for atomic operations in a way that isn't allowed; a large buffer that went away took the piece of memory with it that should stay; loaders of 2022 refuse the newer way to ask the validation layer about synchronization. All of this is corrected.
 - **Mesa's software before version 25 ends loops too early**: after 65,535 rounds of eight items together (`LP_MAX_TGSI_LOOP_ITERATIONS`), and says nothing. `too_many_rounds` and `too_many_masked` give something else there, with Vulkan and with OpenGL. That it is this and nothing of ours is computed: for 24 seeds with eight items each, a simulation that ends all loops after 65,535 rounds gives the same first wrong item and the same wrong number as lavapipe, and nothing wrong for the same three seeds. The tests leave out functions called `too_many…` for these versions.
-- **The two designs didn't contradict each other.** One said that Vulkan needs 215 to 300 ms to open, the other 130 to 160. Run in turns, their programs need the same, and the second one's takes 145 ms in a quiet moment and 252 in a busy one. For memory, one gave what a program has in proportion (PSS), the other what is resident and what is its own. Both are right.
+- **The two designs didn't contradict each other.** One said that Vulkan needs 215 to 300 ms to open, the other 130 to 160. Run in turns, their programs need the same, and the second one's takes between 145 and 252 ms. For memory, one gave what a program has in proportion (PSS), the other what is resident and what is its own. Both are right.
 - **Rounding to even can't be asked for everywhere**, as was planned: `RoundingModeRTE` and a division in one kernel end the compiler of the driver 580.159.04 with SIGILL.
 - **All kernels of a program share what is open of a card, and so will everything that it paints.** `speed` showed why: it has two `Compute`, and each time the card went from one `VkDevice` to the other, it needed 85 µs, so that sending a list seemed to take three times as long as with OpenGL. `Device::open` finds what is open for the same work, and opens it again if it was lost. Painting and kernels stay apart, as the design says, and now there are numbers for it, see `both.c` below.
 - **A small kernel takes 25 µs there and back instead of 41**, if its lists are there (OpenGL: 22). The processor reads the times and the item that stopped itself, in memory of the card that it reaches, instead of copies that the card makes. And it asks again and again for 100 µs before it sleeps, because waking it up took 20 to 35 µs.
@@ -78,7 +78,7 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | `mosaic_vulkan`: all 9 tests with every card, 12:11 UTC | Pass on the card and on lavapipe (Mesa 23.2.1) |
 | `mosaic_spirv`, `modules`, with `spirv-val` and `MOSAIC_SEEDS=10`, 11:48 UTC | All 5 tests pass: the kernels of `cases.mos`, the random ones of ten seeds, and 10 shaders for pictures are right |
 | `mosaic_compute`: unit tests, `lists`, `whole`, `painting`, `context`, 12:11 UTC | 22, 10, 2, 1 and 3 pass, on the card and on lavapipe with Vulkan, and on the card with OpenGL |
-| `lists`, `where_kernels_run` | Failed in 2 of 4 runs around 10:50 UTC with OpenGL, while the processor was busy with other things: see *For others*. Passes since |
+| `lists`, `where_kernels_run` | Failed in 2 of 4 runs around 10:50 UTC with OpenGL: see *For others*. Passes since |
 | `functions`, all functions, 12:12 UTC | 53,077 runs on the card and 52,277 on lavapipe, 282 of them stop, 1,352 with arguments for which nothing is promised, all others as in the interpreter. On lavapipe without `too_many…`, see above. The furthest off on the card, in units in the last place: tangent 4,275, sine 952, cosine 581 (near their zeros), power 114, exponential 18, contrast 4.8 |
 | `functions`, random ones, seeds 1 to 10, 11:57 UTC | Pass on the card and on lavapipe, each in a process of its own, with 111,644 runs on each. 6, 8 and 10 ended the compiler of the driver with SIGILL before `mosaic_shader` wrote loops around loops in another way |
 | `hlsl`, all functions, 12:12 UTC | 63,600 runs on the card and 62,800 on lavapipe, 10,523 of them stop, all as in the interpreter |
@@ -90,8 +90,8 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | `mosaic_shader`: unit tests, `check`, `validate`, `processor`, 11:52 UTC | 7, 8, 4 and 1 pass. `processor` failed first, see `cases.mos` in *For others* |
 | `cargo check -p mosaic_vulkan -p mosaic_compute -p mosaic_spirv --all-targets --target x86_64-pc-windows-gnu`, 12:08 UTC | No error and no warning |
 
-## Known to fail, 14:22 UTC
-- **Two tests of `functions` at the same time on the card**: `functions_do_the_same_as_in_the_interpreter` and `short_branches_do_the_same`, each on a thread of its own, use one device. In two of four runs both ended with `the graphics card was reset`, in another place each time, and one run doesn't end: a thread called `kernels` computes without a pause while the two tests wait for locks. The machine code of the kernels that ran has no loop, so it isn't that. Being looked at.
+## Known to fail, 14:38 UTC
+- **Two threads of a program that both use kernels can lose the card.** With the driver 580.159.04 the card waits forever if one thread makes a pipeline while another one submits something to the same device, and after 5 seconds the driver says that the device is lost. A program of 90 lines in C, without anything of ours, does it too: one of 10 to 14 runs with 240 pipelines, on two processors. With the lock of the queue around `vkCreateComputePipelines`, 120 of 120 such runs are well, also if memory is made and given back meanwhile. A lock of its own for pipelines doesn't help, so it is the submission that must not happen at the same time. The library doesn't have this lock yet: that is being done.
 
 ## How to go on
 **Step 1, kernels**, is there. What is open:
