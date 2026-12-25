@@ -33,7 +33,9 @@ export component Tooltip {
       shadow: shadow.md,
     ) {
       Text(text, max_lines: 8, overflow: .ellipsis)
-      if let shown = keys { Text(shown.label(), overflow: .ellipsis, color: color.surface.faded(70%)) }
+      if let shown = keys {
+        Text(shown.label(), overflow: .ellipsis, color: color.surface.faded(70%))
+      }
     }
   }
 }

@@ -42,7 +42,6 @@ Linux with x86-64, 4 cores.
 - Step 3: `mosaic_scene`, `mosaic_play` and `mosaic_tui`: 668 tests pass. `mosaic_shell`, on Linux: all pass. `mosaic_rt --features test-host`: 52 pass. `mosaic_interp --lib`: 118 pass.
 - New tests: `no_key_is_lost_after_autofocus`, `keys_right_after_a_layer_came_or_went` and `other_keys_wait_for_the_frame` in `mosaic_scene`, the table of `told`, composing a word again with undo, and a word that was taken in again in `field.rs`.
 - **Not tested**: a real keyboard of a phone or a Mac. What they do is only tried with calls to `field.rs` in its unit tests, which run everywhere. `cargo check -p mosaic_shell` passes for macOS, iOS, Android and Windows (MSVC), but that code wasn't run.
-- `cargo test -p mosaic_js --test library`, in the night: all 15 tests fail, on the shared branch too, for a reason that has nothing to do with this (see *For others*). Nothing about `editing` is wrong in what they print.
 
 ## Questions
 
@@ -51,8 +50,6 @@ Linux with x86-64, 4 cores.
 ## For others
 
 - **`mosaic_js`**, from step 4 of the design on: its function for what was written answers the table `crates/mosaic_scene/src/edit/told.txt`. Please read that file in its test, and don't copy it.
-- **`mosaic_js`**: `zone_offset` gives `NaN` in JavaScript for `NaN`, both infinities and very large numbers, and 0 in the interpreter. This alone lets all 15 tests of `--test library` fail (8 answers are wrong, and all of them are this function).
-
 - **`mosaic_js`: whether the keyboard is Apple's.** In a browser, `system.platform()` is `web`, so `Shortcut.label` writes `Ctrl+S` on a Mac too. The keys themselves are right there, because `event.js` has `isApple()`. A proposal, which I haven't tried: a function `has_command_key` of the service `system`, whose value is `platform() is "macos" | "ios"` everywhere except in browsers, where it is `isApple()`. Then `label` asks it in place of the platform, which is one line in `commands.mos`. `is_apple` in `sqlime` and `drawing_board` could ask it too.
 - **`language-3`**: one correction in `crates/mosaic_ir/src/mono/target.rs`, which is its file. A program without an implementation of `system` of its own keeps only what its target needs. A service `for system` that only a test makes, such as the one in the tests of the library here, counted as one of the program's own, and then everything stayed. Now only those count that the running program makes. `a_system_that_only_tests_make` in `crates/mosaic_check/tests/targets.rs` looks at it.
 
