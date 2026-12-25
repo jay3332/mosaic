@@ -63,9 +63,6 @@ impl Program {
 
 /// Lets code read the direction of the views around it.
 pub(crate) fn resolve(program: &mut Program) {
-    let Some(ty) = read_type(program) else {
-        return;
-    };
     let is_given = |comp: &Component| {
         let mut given = Given(false);
         given.component(comp);
@@ -76,6 +73,12 @@ pub(crate) fn resolve(program: &mut Program) {
     if is_done || !program.comps.iter().any(is_given) {
         return;
     }
+    let near = Near::of(program);
+    let read =
+        read_type(program).or_else(|| given_type(program).filter(|_| !near.calls.is_empty()));
+    let Some(ty) = read else {
+        return;
+    };
     let optional = program.types.intern(Ty::Optional(ty));
     let context = program.contexts.push(Context {
         name: Symbol::new(HERE),
@@ -87,9 +90,13 @@ pub(crate) fn resolve(program: &mut Program) {
         ty,
         optional,
         context,
+        near: near.calls,
         lets: HashMap::new(),
     };
     for id in program.comps.indices() {
+        if pass.near.contains(id.index()) {
+            pass.give_all(&mut program.comps[id]);
+        }
         let empty = mono::empty_component(&program.comps[id]);
         let mut comp = std::mem::replace(&mut program.comps[id], empty);
         pass.component(program, id, &mut comp);
@@ -107,6 +114,119 @@ fn is_fact(cell: &Cell) -> bool {
     matches!(cell.kind, CellKind::Environment(name) if name == NAME)
 }
 
+/// The same type, if a view says it.
+fn given_type(program: &Program) -> Option<TyId> {
+    struct Found(Option<TyId>);
+    impl Visitor for Found {
+        fn attr(&mut self, attr: &Attr) {
+            if attr.prop == PropId::Direction {
+                self.0 = Some(attr.value.expr.ty);
+            }
+        }
+    }
+    let mut found = Found(None);
+    program.comps.iter().for_each(|comp| found.component(comp));
+    found.0.map(|ty| match program.types.get(ty) {
+        Ty::Optional(inner) => *inner,
+        _ => ty,
+    })
+}
+
+/// The outermost views of a component have a direction of their own that is nearer than one that a call of the component gives, so it counts for them
+/// and for what is inside of them. But what a call gives is set over what the component gives itself. So these calls only say what the component reads,
+/// and each of its outermost views has a direction then.
+#[derive(Default)]
+struct Near {
+    /// Components with such a view that a call gives a direction.
+    calls: BitSet,
+}
+
+impl Near {
+    fn of(program: &Program) -> Self {
+        /// Components that a view with a direction of its own calls.
+        struct Called(Vec<CompId>);
+        impl Visitor for Called {
+            fn view(&mut self, block: BlockId, view: &View) {
+                if let View::Comp(usage) = view
+                    && given(view).is_some()
+                {
+                    self.0.push(usage.comp);
+                }
+                read::walk_view(self, block, view);
+            }
+        }
+        let mut called = Called(Vec::new());
+        program.comps.iter().for_each(|comp| called.component(comp));
+
+        // Those with a direction for one of the outermost views, or for one of a component that they show there.
+        let mut has = BitSet::new();
+        loop {
+            let before = has.len();
+            for (id, comp) in program.comps.iter_enumerated() {
+                let mut views = outermost(comp).into_iter();
+                if views.any(|view| {
+                    let shows =
+                        matches!(view, View::Comp(usage) if has.contains(usage.comp.index()));
+                    shows || given(view).is_some()
+                }) {
+                    has.insert(id.index());
+                }
+            }
+            if has.len() == before {
+                break;
+            }
+        }
+        let mut calls = BitSet::new();
+        let mut todo = called.0;
+        while let Some(id) = todo.pop() {
+            if !has.contains(id.index()) || !calls.insert(id.index()) {
+                continue;
+            }
+            // They get one from this call.
+            todo.extend(
+                outermost(&program.comps[id])
+                    .into_iter()
+                    .filter_map(|view| match view {
+                        View::Comp(usage) => Some(usage.comp),
+                        _ => None,
+                    }),
+            );
+        }
+        Self { calls }
+    }
+}
+
+/// The blocks in which the outermost views of a component stand.
+fn outer_blocks(comp: &Component) -> Vec<BlockId> {
+    let mut found = Vec::new();
+    let mut todo: Vec<BlockId> = comp.blocks.indices().take(1).collect();
+    while let Some(block) = todo.pop() {
+        found.push(block);
+        for view in &comp.blocks[block].views {
+            match view {
+                View::Node(_) | View::Comp(_) | View::Slot { .. } => {}
+                View::If { then, or_else, .. } => {
+                    todo.push(*then);
+                    todo.extend(*or_else);
+                }
+                View::Match { arms, .. } => todo.extend(arms.iter().map(|arm| arm.body)),
+                View::For { body, .. }
+                | View::ProvideContext { body, .. }
+                | View::ProvideService { body, .. } => todo.push(*body),
+            }
+        }
+    }
+    found
+}
+
+fn outermost(comp: &Component) -> Vec<&View> {
+    let blocks = outer_blocks(comp).into_iter();
+    let views = blocks.flat_map(|block| &comp.blocks[block].views);
+    views
+        .filter(|view| matches!(view, View::Node(_) | View::Comp(_)))
+        .collect()
+}
+
 /// The value of `direction: d` in a call.
 pub(crate) fn given(view: &View) -> Option<&Attr> {
     let attrs = match view {
@@ -117,13 +237,12 @@ pub(crate) fn given(view: &View) -> Option<&Attr> {
     attrs.iter().find(|attr| attr.prop == PropId::Direction)
 }
 
-fn given_mut(view: &mut View) -> Option<&mut Attr> {
-    let attrs = match view {
-        View::Node(node) => &mut node.attrs,
-        View::Comp(usage) => &mut usage.outer,
-        _ => return None,
-    };
-    attrs.iter_mut().find(|attr| attr.prop == PropId::Direction)
+fn attrs_mut(view: &mut View) -> Option<&mut Vec<Attr>> {
+    match view {
+        View::Node(node) => Some(&mut node.attrs),
+        View::Comp(usage) => Some(&mut usage.outer),
+        _ => None,
+    }
 }
 
 /// Whether a view has a direction of its own.
@@ -142,6 +261,8 @@ struct Pass {
     /// `TextDirection?`
     optional: TyId,
     context: ContextId,
+    /// See [`Near`].
+    near: BitSet,
     /// For the component at hand: the value of `direction` in the block that is made for a view with one of its own.
     lets: HashMap<BlockId, CellId>,
 }
@@ -194,6 +315,33 @@ impl Pass {
         self.place(comp, own);
     }
 
+    /// Gives each of the outermost views a direction: that of the place where the component is, if it has no other.
+    fn give_all(&self, comp: &mut Component) {
+        let fact = comp.cells.iter().position(is_fact);
+        let own = fact.map_or_else(
+            || {
+                let kind = CellKind::Environment(Symbol::new(NAME));
+                comp.cells.push(self.cell(comp.span, None, kind, self.ty))
+            },
+            |at| CellId(at as u32),
+        );
+        for block in outer_blocks(comp) {
+            for view in &mut comp.blocks[block].views {
+                if given(view).is_some() {
+                    continue;
+                }
+                if let Some(attrs) = attrs_mut(view) {
+                    let own = Expr::new(ExprKind::Cell(own), self.ty, comp.span);
+                    let some = ExprKind::Some(Box::new(own));
+                    attrs.push(Attr {
+                        prop: PropId::Direction,
+                        value: Code::constant(Expr::new(some, self.optional, comp.span)),
+                    });
+                }
+            }
+        }
+    }
+
     /// Finds the views with a direction of their own in a view of a block.
     fn view(
         &mut self,
@@ -241,17 +389,26 @@ impl Pass {
         }
 
         // `let way = d ?? direction`, and `direction: way` in place of `direction: d`.
-        let attr = given_mut(view).expect("it was there");
+        let is_nearer = matches!(view, View::Comp(usage) if self.near.contains(usage.comp.index()));
+        let attrs = attrs_mut(view).expect("it has some");
+        let at = attrs.iter().position(|attr| attr.prop == PropId::Direction);
+        let at = at.expect("it was there");
+        let attr = attrs.remove(at);
         let span = attr.value.expr.span;
-        let nothing = Code::constant(Expr::new(ExprKind::None, self.optional, span));
-        let value = self.or_around(std::mem::replace(&mut attr.value, nothing), own);
+        let value = self.or_around(attr.value, own);
         let kind = CellKind::Let(value);
         let way = comp.cells.push(self.cell(span, Some(block), kind, self.ty));
         comp.blocks[block].lets.push(way);
         self.lets.insert(body, way);
         let way = Expr::new(ExprKind::Cell(way), self.ty, span);
         let some = Expr::new(ExprKind::Some(Box::new(way)), self.optional, span);
-        attr.value = Code::constant(some.clone());
+        if !is_nearer {
+            let attr = Attr {
+                prop: PropId::Direction,
+                value: Code::constant(some.clone()),
+            };
+            attrs_mut(view).expect("it has some").insert(at, attr);
+        }
 
         let provide = View::ProvideContext {
             context: self.context,

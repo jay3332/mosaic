@@ -187,6 +187,8 @@ template Calm for Button {
 template Quoted for View {
   set direction = .right_to_left
 }
+>> template.property 2:7 `direction`: a template can't set the direction, which all code in the view reads
+>>   note: give the view an argument `direction: …` where the template is used
 
 ## a value that doesn't fit
 template Calm for Button {

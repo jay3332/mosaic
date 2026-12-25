@@ -131,3 +131,41 @@ test "a view with a direction lays out what is in it" {
     expect view.by_id("a").bounds.x - start == a && view.by_id("b").bounds.x - start == b
   }
 }
+
+/// It has a direction of its own, unless `way` is `none`.
+component Wrapped {
+  property way: TextDirection?
+  property is_bare: bool = false
+  if is_bare {
+    Row(id: "root", width: 100px) { Side() }
+  } else {
+    Row(id: "root", width: 100px, direction: way) { Side() }
+  }
+}
+
+component Side { Text(if direction is .right_to_left { "left" } else { "right" }, width: 20px, id: "side") }
+
+component Twice {
+  property way: TextDirection?
+  Wrapped(way, direction: .right_to_left)
+}
+
+component Nearest {
+  property number: int
+  match number {
+    case 0 => Wrapped(way: .left_to_right, direction: .right_to_left)
+    case 1 => Wrapped(way: none, direction: .right_to_left)
+    case 2 => Wrapped(way: .left_to_right, is_bare: true, direction: .right_to_left)
+    case 3 => Twice(way: none, direction: .left_to_right)
+    case _ => Twice(way: .left_to_right, direction: .right_to_left)
+  }
+}
+
+test "the nearest direction counts, for what is read and for what is laid out" {
+  for (number, side) in ["right", "left", "left", "left", "right"].enumerated() {
+    let view = render Nearest(number)
+    let start = view.by_id("side").bounds.x - view.by_id("root").bounds.x
+    expect view.by_id("side").label == side
+    expect start == if side == "left" { 80px } else { 0px }
+  }
+}
