@@ -16,7 +16,7 @@ use mosaic_ir::{
 
 use super::Body;
 use crate::assets::Written;
-use crate::assets::data::{CONTENT, Data, Entry, Format, Kind};
+use crate::assets::data::{Data, Entry, Format, Kind};
 use crate::consts::PendingProof;
 use crate::decl::DefaultOf;
 
@@ -144,7 +144,7 @@ impl Reader<'_, '_, '_, '_> {
 
     #[cold]
     fn wrong<T>(&mut self, span: Span, message: impl Into<String>) -> Read<T> {
-        self.report(Diagnostic::error(CONTENT, span, message));
+        self.report(Diagnostic::error("asset.content", span, message));
         Err(Wrong)
     }
 
@@ -376,7 +376,7 @@ impl Reader<'_, '_, '_, '_> {
         checker.pending_proofs.push(PendingProof {
             conditions: vec![refined.condition],
             value: value.clone(),
-            otherwise: Diagnostic::error(CONTENT, span, message.clone())
+            otherwise: Diagnostic::error("asset.content", span, message.clone())
                 .label(self.call, "read here"),
             wrong: message,
         });
@@ -428,7 +428,7 @@ impl Reader<'_, '_, '_, '_> {
         }
         if let Some(first) = items.get(count) {
             self.report(Diagnostic::warning(
-                CONTENT,
+                "asset.content",
                 first.span,
                 format!("{subject} has {count} items, so nobody reads this one"),
             ));
@@ -501,7 +501,7 @@ impl Reader<'_, '_, '_, '_> {
             {
                 let message = format!("`{}` is there again below, and only the last one counts", entry.name);
                 self.report(
-                    Diagnostic::warning(CONTENT, first, message).label(entry.span, "this one counts"),
+                    Diagnostic::warning("asset.content", first, message).label(entry.span, "this one counts"),
                 );
             }
         }
@@ -587,11 +587,11 @@ impl Reader<'_, '_, '_, '_> {
             let mut problem = match needed.map(|at| missing.remove(at)) {
                 Some(better) => {
                     let message = format!("`{owner}` has no field `{name}`, and `{better}` is missing");
-                    Diagnostic::error(CONTENT, entry.span, message)
+                    Diagnostic::error("asset.content", entry.span, message)
                 }
                 None => {
                     let message = format!("`{owner}` has no field `{name}`, so nobody reads this");
-                    Diagnostic::warning(CONTENT, entry.span, message)
+                    Diagnostic::warning("asset.content", entry.span, message)
                 }
             };
             if let Some(better) = better {
@@ -628,7 +628,7 @@ impl Reader<'_, '_, '_, '_> {
             return Ok(case as u32);
         }
         let mut problem = Diagnostic::error(
-            CONTENT,
+            "asset.content",
             span,
             format!("`{}` has no case `{name}`", of.name),
         );
@@ -687,7 +687,7 @@ impl Reader<'_, '_, '_, '_> {
         }
         if let Some(other) = entries.iter().find(|entry| entry.name != first.name) {
             self.report(Diagnostic::warning(
-                CONTENT,
+                "asset.content",
                 other.span,
                 format!("the case is `{name}`, so nobody reads this"),
             ));

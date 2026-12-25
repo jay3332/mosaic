@@ -164,4 +164,5 @@ Different for other reasons:
 
 - `src/output_order.mos` and `src/midi_read.mos`: from notes to messages and back. Which end belongs to which start, and why a bank has to come before its program.
 - `src/schedule.mos` and `src/player_tests.mos`: how a player that wakes up 20 times in a second keeps the beat, loops without a gap, and is tested without waiting.
+- `general_midi.json` and `src/instruments.mos`: 175 names stand in a file with data, and `asset.value` reads them while the program is compiled.
 - `src/note_drag.mos` and `src/stage.mos`: a drag as a value, from where it began to where it is.

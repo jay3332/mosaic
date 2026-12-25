@@ -6,9 +6,6 @@ use mosaic_base::{Diagnostic, FileId, Span};
 use mosaic_ir::json::tape::{self, Tape};
 use mosaic_package::toml;
 
-/// The code of everything that is wrong in such a file.
-pub(crate) const CONTENT: &str = "asset.content";
-
 /// What some editors put before the text.
 pub(crate) const MARK: char = '\u{feff}';
 
@@ -78,7 +75,7 @@ pub(crate) fn read(format: Format, file: FileId, text: &str) -> Result<Data<'_>,
     match format {
         Format::Json => json(file, text).map_err(|wrong| vec![wrong]),
         Format::Toml => {
-            let (table, errors) = toml::read_data(file, text, CONTENT);
+            let (table, errors) = toml::read_data(file, text, "asset.content");
             if !errors.is_empty() {
                 return Err(errors);
             }
@@ -177,7 +174,7 @@ fn not_json(file: FileId, text: &str, at: usize, message: &str) -> Diagnostic {
     let len = found.map_or(0, char::len_utf8);
     let error = |len: usize, message: String| {
         let span = Span::new(file, at as u32, (at + len) as u32);
-        Diagnostic::error(CONTENT, span, message)
+        Diagnostic::error("asset.content", span, message)
     };
     let before = text[..at].trim_end();
     let Some(found) = found else {
@@ -193,7 +190,7 @@ fn not_json(file: FileId, text: &str, at: usize, message: &str) -> Diagnostic {
     }
     if matches!(found, ']' | '}') && before.ends_with(',') {
         let comma = Span::new(file, before.len() as u32 - 1, before.len() as u32);
-        return Diagnostic::error(CONTENT, comma, "JSON has no comma after the last entry").fix(
+        return Diagnostic::error("asset.content", comma, "JSON has no comma after the last entry").fix(
             mosaic_base::FixStatus::Certain,
             "leave the comma out",
             comma,

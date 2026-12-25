@@ -101,8 +101,6 @@ struct Around<'a> {
     folder: &'a Path,
     /// How messages show it, with a `/` at the end or empty.
     shown: &'a str,
-    /// Its name if it isn't the folder of the package.
-    name: Option<&'a str>,
     /// The rest of the path. Nothing for the folder itself.
     path: &'a str,
 }
@@ -153,13 +151,11 @@ impl Project {
             Some(elsewhere) => Around {
                 folder: &elsewhere.place,
                 shown: &elsewhere.shown,
-                name: Some(&elsewhere.name),
                 path: path.split_once('/').map_or("", |(_, rest)| rest),
             },
             None => Around {
                 folder,
                 shown: &of.shown,
-                name: None,
                 path,
             },
         })
