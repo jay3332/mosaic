@@ -379,6 +379,8 @@ const LONG: &[&[&str]] = &[
     &["struct A {\n", "if: int\n"],
     &["const a = f(", "if: 1, "],
     &["", "state for = 1\n"],
+    &["", "const a = #\"\"\"b\"\"\"\n"],
+    &["const a = [", "#\"b\", "],
 ];
 
 /// Forms with a beginning that is written once.

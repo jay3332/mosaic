@@ -123,9 +123,13 @@ impl Scene {
         if self.focus_in_group(key.named, key.modifiers.shift) {
             return true;
         }
+        // More is where the line goes on.
         let step = match key.named {
-            NamedKey::Up | NamedKey::Right => Some(EventId::Increment),
-            NamedKey::Down | NamedKey::Left => Some(EventId::Decrement),
+            NamedKey::Up => Some(EventId::Increment),
+            NamedKey::Down => Some(EventId::Decrement),
+            NamedKey::Right if !self.rtl => Some(EventId::Increment),
+            NamedKey::Left if self.rtl => Some(EventId::Increment),
+            NamedKey::Right | NamedKey::Left => Some(EventId::Decrement),
             _ => None,
         };
         if let Some((event, ix)) = step.zip(focused)

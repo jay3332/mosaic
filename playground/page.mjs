@@ -41,7 +41,7 @@ export const make = () => {
 
   const all = read('std/icons/lucide.mos');
   write('icons.js', 'std/icons/lucide.mos', `/*\n${read('std/icons/LICENSE').trim()}\n*/\n/** @type {Record<string, string>} */\nexport const icons = {\n${icons.map(name => {
-    const [, path] = new RegExp(`const ${name}: IconData = IconData\\("[^"]*", path: "([^"]*)"\\)`).exec(all) ?? [];
+    const [, path] = new RegExp(`const ${name}: IconData =\\s+IconData\\(\\s*"[^"]*",\\s*path: "([^"]*)"`).exec(all) ?? [];
     if (!path) throw Error(`std/icons has no ${name}`);
     return `  ${name}: '${path}',\n`;
   }).join('')}};\n`);

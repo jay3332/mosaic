@@ -145,8 +145,98 @@ fn installs_the_guides() {
         folder.read("project/.claude/skills/mosaic/SKILL.md"),
         "mine"
     );
+    // Nobody is there to be asked, so settings that are there stay.
+    folder.write("home/.config/zed/settings.json", "{}\n");
+    let (_, text) = run(&["skills", "--install", "../home"]);
+    assert!(
+        text.contains("has no server yet. Add this:\n{\n  \"context_servers\""),
+        "{text}"
+    );
+    assert_eq!(folder.read("home/.config/zed/settings.json"), "{}\n");
     let (_, text) = run(&["skills", "--json"]);
     let json = Json::parse(&text).expect("JSON");
     let count = |path: &str| json.at(path).and_then(Json::as_arr).map(<[Json]>::len);
     assert_eq!((count("skills"), count("installed")), (Some(3), Some(15)));
+}
+
+#[test]
+fn answers_hooks() {
+    let folder = Folder::new(&[("a.mos", "component A {\n  Text(1 + \"a\" * 2)\n}\n")]);
+    let event = r#"{"hook_event_name": "PostToolUse", "tool_input": {"file_path": "a.mos"}}"#;
+    let text = folder.run_with(&["check", "--edited"], event).ended(0);
+    let json = Json::parse(text.trim()).expect("JSON");
+    let told = json.at("hookSpecificOutput.additionalContext");
+    let told = told.and_then(Json::as_str).expect("a text");
+    assert!(told.contains("a.mos:2:12 error"), "{told}");
+    let event = event.replace("a.mos", "b.txt");
+    assert_eq!(folder.run_with(&["check", "--edited"], event).ended(0), "");
+    let failure = folder.run_with(&["check", "--edited"], "a.mos").ended(3);
+    assert!(failure.contains("isn't an event"), "{failure}");
+}
+
+/// Some programs start the server of a plugin in the plugin's folder, and say nothing about the project.
+#[test]
+fn finds_the_project_of_an_agent() {
+    const WRONG: &str = "component A {\n  Text(1 + \"a\" * 2)\n}\n";
+    let folder = Folder::new(&[
+        ("plugin/.claude-plugin/plugin.json", "{}"),
+        ("work/.git/HEAD", ""),
+        (
+            "work/one/mosaic.toml",
+            "name = \"one\"\nversion = \"1.0.0\"\n",
+        ),
+        ("work/one/src/main.mos", WRONG),
+        ("work/two.mos", WRONG),
+        ("other.mos", WRONG),
+    ]);
+    let whole = |path: &str| folder.path().join(path).display().to_string();
+    let check = |id: usize, path: &str| {
+        let arguments = obj! { "path" => path };
+        obj! {
+            "jsonrpc" => "2.0", "id" => id, "method" => "tools/call",
+            "params" => obj! { "name" => "check", "arguments" => arguments },
+        }
+    };
+    let ask = |paths: &[&str], named: Option<&str>| -> Vec<String> {
+        let mut command = folder.command(&["mcp"]);
+        command.current_dir(folder.path().join("plugin"));
+        for name in ["CLAUDE_PROJECT_DIR", "COPILOT_SESSION_CWD"] {
+            command.env_remove(name);
+        }
+        if let Some(path) = named {
+            command.env("CLAUDE_PROJECT_DIR", whole(path));
+        }
+        let mut server = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the program starts");
+        let mut input = server.stdin.take().expect("it is piped");
+        let begin =
+            obj! { "jsonrpc" => "2.0", "id" => 0, "method" => "initialize", "params" => obj! {} };
+        writeln!(input, "{begin}").expect("the server reads");
+        for (i, path) in paths.iter().enumerate() {
+            writeln!(input, "{}", check(i + 1, path)).expect("the server reads");
+        }
+        drop(input);
+        let output = server.wait_with_output().expect("the server ends");
+        let text = String::from_utf8(output.stdout).expect("text");
+        let answers = text.lines().skip(1).map(|line| {
+            let json = Json::parse(line).expect("JSON");
+            let text = json.at("result.content.0.text").and_then(Json::as_str);
+            text.expect("a text").to_owned()
+        });
+        answers.collect()
+    };
+    let (one, other) = (whole("work/one/src/main.mos"), whole("other.mos"));
+    let answers = ask(&["src/main.mos", &one, "two.mos", &other], None);
+    assert!(answers[0].contains("doesn't know yet"), "{answers:?}");
+    assert!(
+        answers[1].starts_with("one/src/main.mos:2:12 error"),
+        "{answers:?}"
+    );
+    assert!(answers[2].starts_with("two.mos:2:12 error"), "{answers:?}");
+    assert!(answers[3].contains("is outside of"), "{answers:?}");
+    let answers = ask(&["two.mos"], Some("work"));
+    assert!(answers[0].starts_with("two.mos:2:12 error"), "{answers:?}");
 }

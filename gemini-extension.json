@@ -1,0 +1,8 @@
+{
+  "name": "mosaic",
+  "version": "0.1.0",
+  "description": "Writes, checks and shows user interfaces in Mosaic: skills and tools for .mos files",
+  "mcpServers": {
+    "mosaic": { "command": "mosaic", "args": ["mcp"], "cwd": "${workspacePath}" }
+  }
+}
