@@ -49,6 +49,7 @@ export const rest = () => {
     const all = [...document.body.querySelectorAll('*')], measured = all.filter(el => observed._of.has(el)),
       scrolls = all.filter(el => /auto|scroll/.test(getComputedStyle(el).overflowY));
     checkSizes(measured);
+    const isMoved = all.filter(el => el._arrange?.()).length;
     [globalThis, ...scrolls].forEach(el => el.dispatchEvent(new Event('resize')));
     placeLayers();
     scrolls.forEach(el => {
@@ -57,7 +58,7 @@ export const rest = () => {
       if (el.scrollTop !== top) el.dispatchEvent(new Event('scroll'));
     });
     const sizes = [...measured, ...scrolls].map(el => el.clientWidth + 'x' + el.scrollHeight + ' ' + el.scrollTop).join();
-    if (sizes === old
+    if (sizes === old && !isMoved
       && !now._first.length                                                                                         //?AFTER
     ) return;
     old = sizes;

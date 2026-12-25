@@ -53,6 +53,7 @@
 /* Widths. */
 .R > .m { flex: 0 1 auto; }
 .R > .w { flex-shrink: 0; }
+.rel > .w { flex-grow: 1; }
 .fx { --fx: 1; }
 .fy { --fy: 1; }
 .R > .fx { flex: var(--fx) 1 0%; }

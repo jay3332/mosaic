@@ -58,5 +58,6 @@ export const parts = {
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
+  LOOKED: 'tests, which look at a window before the browser has painted it',
   DEV: 'development builds',
 };
