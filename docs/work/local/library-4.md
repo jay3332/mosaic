@@ -1,7 +1,7 @@
 # The fourth part of the library
 
 Status: working
-Updated: 2026-12-25 13:55 UTC
+Updated: 2026-12-25 14:50 UTC
 Paths: `std/ui`, `std/core`, `std/icons`, `tools/icons.py`, `site/previews`, `site/shots`. For what the library needs from the engine: `crates/mosaic_scene`, `mosaic_layout`, `mosaic_abi`, `mosaic_rt`, `mosaic_tui`, and their parts of `mosaic_interp`, `mosaic_js` and `mosaic_c`. For `asset.text` and `asset.names`, a module of its own in `crates/mosaic_check`
 
 On [the sixth machine](machine-6.md). What is decided for each part stands in [the parts](library-2-parts.md).
@@ -15,7 +15,7 @@ On [the sixth machine](machine-6.md). What is decided for each part stands in [t
 - **Icons that mean "back" and "on" follow the line** (question 1 of [`library-3`](library-3.md#questions)). `texts` built the same at the same time, and only its way is left, with `mirrored: true`. From here come eleven files of the examples that use `.arrow_back` and its kind where they mean "back", and tests of them in each runtime.
 - **Lists say that several entries can be chosen** (question 3): a `.list_box`, a `.tree` or a `.table` where an entry says that it isn't `checked`, or two are. My rule in the report was too simple: the list of a `Combobox` marks its one chosen entry with `checked`, too, and leaves the others unset. On the web a `.table` doesn't say it, because ARIA doesn't allow it there.
 
-The four large parts are joined too. What each one decides, and why, is in [the parts](library-2-parts.md).
+The five large parts are joined too. What each one decides, and why, is in [the parts](library-2-parts.md).
 
 - **`Grid`**: `rows: [.hug, 1fr, .hug]`, `columns: .fill(min: 200px)` for a few cards that take the whole line, `most: 3` for `.fit` and `.fill`, `column_span: .all`, and `align` means the same in a `Grid` as in a `Row`: `.start` begins at the same height and leaves the cards as wide as their column. Chapter 11, its model, the layout, the prover and the style sheets say the same.
 - **Values**: `floor`, `ceil` and `rounded(to:)` for `px`, `deg` and `Duration`; `minus`, `filter`, `map`, `any` and `all` for sets; `find_last`, `Map.from(pairs)`, `Bytes.base64()` and `hex()` with their way back; `Random(seed: 7)`; and `text.map(int.parse)` is an `int?`, not an optional of one.
@@ -24,12 +24,13 @@ The four large parts are joined too. What each one decides, and why, is in [the 
 - **Tests**: `TestClock.skip(1h)` and `view.restart()`.
 - **Files and icons**: `asset.text(path)` and `asset.names(folder)`, `std.icons.all` for pickers, and colors of charts that people with any of the common kinds of color blindness can tell apart, with a test that says so.
 
+- **Narrow windows**: `fits.patch`, brought into the components as they are now. Long names end with `…`, a very long word breaks, and rows of small parts go on in the next line: `Segments`, `Pagination`, `Steps`, `Rating`. A `Popover` scrolls, charts keep their labels inside, and there are at most four toasts. Where the prover can't decide, a test at the component does.
+
 `MOS_INTERFACE` is 16 on this branch. The shared branch has 15.
 
 ## To go on
 
-- The last corrections from a second look at each of the four parts.
-- **Narrow windows**, as the board asks: `fits.patch` by its meaning, until `everything_in_the_library_fits` passes.
+- The site's pictures with charts, once this is joined.
 
 ## How it was tested
 
