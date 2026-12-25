@@ -347,3 +347,41 @@ service numbers {
   func take() -> int { next += 1; return next }
 }
 ```]
+
+=== Work in the background <statements-background>
+
+`in_background(work)` runs a piece of code beside the program (#sec("async-background")). It is a function of the library with the type `async <T>(work: () -> T) -> T`, but three rules hold only for it.
+
++ `work` is a lambda without parameters that is written in the call, or the name of a function. A value of a function type isn't allowed: nobody knows what it reads.
++ The code of `work` must be pure, except that it may call functions of `extern c`, `extern rust` and `extern wasm` with effects. It may call functions of the component around it that keep to this. States and computed values of a service may be read, but none of its functions may be called.
++ What `work` reads and what it gives must not be, or contain, a function, a `View`, a task, a `Canvas`, a service, or a value of a foreign type of JavaScript, Swift or Kotlin. Functions that `work` makes and uses itself are fine.
+
+Neither #code-ref("effect.hidden") nor #code-ref("lambda.stale") is given for the lambda, since it is used once, at the call.
+
+#error-rule("background.lambda")[The argument of `in_background` is neither a lambda nor the name of a function.]
+#error-rule("background.effect")[Code that runs in the background has an effect that isn't allowed there, waits, or calls a function of a service. The message names the calls that lead to it.]
+#error-rule("background.type")[A value of a type that stays with the window goes to the background, or comes from there. The message names the part.]
+
+#example[
+```mosaic
+component Report {
+  state rows: List<float> = []
+  state shown = ""
+  computed large = rows.filter(row => row > 100.0)
+  func sum() -> float = large.sum()
+
+  Column {
+    Button("Add up", on click { shown = "${await in_background(() => sum())}" })
+    Text(shown)
+  }
+}
+```
+```mosaic-part
+component Report {
+  state shown = 0
+  async func count(text: string) {
+    await in_background(() => { shown = text.count })    // error background.effect
+    shown = await in_background(() => text.count)
+  }
+}
+```]

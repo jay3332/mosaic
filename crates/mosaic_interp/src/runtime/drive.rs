@@ -48,6 +48,7 @@ impl Runtime {
         self.enter();
         for _ in 0..MOMENTS {
             let mut went_on = self.go_on_with_known();
+            went_on |= self.go_on_with_work(None);
             while let Some((id, answer)) = self.platform.finished() {
                 self.finished(id, answer);
                 went_on = true;

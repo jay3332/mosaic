@@ -29,6 +29,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Warns about a value that nothing uses, unless making it did something.
     pub(super) fn must_be_used(&mut self, e: &'a ast::Expr, value: &Expr, mark: usize) {
+        self.work_is_unused(value);
         if matches!(
             value.ty,
             TypeTable::VOID | TypeTable::NEVER | TypeTable::ERROR

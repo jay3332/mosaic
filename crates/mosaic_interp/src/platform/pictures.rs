@@ -2,8 +2,9 @@
 
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Component, Path};
+use std::rc::Rc;
 
-use mosaic_image::{Options, Pixels, decode};
+use mosaic_image::{Format, Options, Pixels, decode};
 use mosaic_paint::{Image, Numbers, Pixmap, png};
 use mosaic_scene::Picture;
 
@@ -54,15 +55,35 @@ fn write(file: &Path, content: &[u8]) -> Result<()> {
 
 /// The picture in a file, if it is one of a known kind.
 pub fn decode_picture(file: &[u8]) -> Option<Picture> {
-    let pixels = decode(file, Options::default()).ok()?;
+    let mut picture = Picture::new(image(file, None)?);
+    if Format::detect(file) == Some(Format::Svg) {
+        picture.drawing = Some(file.into());
+    }
+    Some(picture)
+}
+
+/// The same drawing with so many pixels where it is shown larger than it is. Nothing if it isn't a drawing.
+pub(crate) fn enlarged(picture: &Picture, size: (u32, u32)) -> Option<Picture> {
+    let larger = image(picture.drawing.as_ref()?, Some(size))?;
+    Some(Picture {
+        larger: Some(Rc::new(larger)),
+        ..picture.clone()
+    })
+}
+
+fn image(file: &[u8], target: Option<(u32, u32)>) -> Option<Image> {
+    let options = Options {
+        target,
+        ..Options::default()
+    };
+    let pixels = decode(file, options).ok()?;
     let packed = pixels
         .data
         .as_chunks::<4>()
         .0
         .iter()
         .map(|p| u32::from_le_bytes(*p));
-    let pixmap = Pixmap::from_pixels(pixels.width, pixels.height, packed.collect())?;
-    Some(Picture::new(Image::new(pixmap)))
+    Pixmap::from_pixels(pixels.width, pixels.height, packed.collect()).map(Image::new)
 }
 
 /// The picture of `image.pixels`: rows of `width` pixels with four bytes each, not premultiplied. Nothing if these aren't whole rows.

@@ -181,6 +181,7 @@ impl<'a> Body<'_, 'a> {
             }
             _ => self.kind(e, want),
         };
+        self.c.report_too_large(e.span);
         self.passing = None;
         self.implied = implied;
         self.quiet_implied = outer_quiet;
@@ -202,6 +203,7 @@ impl<'a> Body<'_, 'a> {
             }
         };
         self.task_ok = outer;
+        self.c.report_too_large(e.span);
         self.c.index.types.push((e.span, value.ty));
         self.as_value(value, e)
     }
