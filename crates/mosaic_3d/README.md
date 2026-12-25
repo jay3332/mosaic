@@ -112,12 +112,12 @@ processor:
 | 1,024 boxes, each a thing of its own | 1 | 127 kB | 0.20 ms | 0.26 ms |
 | 10,000 boxes, each a thing of its own | 1 | 1.2 MB | 3.7 ms | 4.1 ms |
 
-What moves casts a shadow only among the boxes. Nobody has measured a real graphics card yet.
+What moves casts a shadow only among the boxes.
 
 A picture of 1920 by 1080 pixels with `MEDIUM` takes 84 MB of textures: 66 MB for four samples and their distances, 16 MB for shadows' distances, and 1 MB
 for what is around.
 
-`speed` without `card` measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
+`speed` without an argument measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
 
 | Scene | `LOW` | `MEDIUM` | `HIGH` |
 | --- | ---: | ---: | ---: |
@@ -125,6 +125,21 @@ for what is around.
 | A point, a spot and a rectangle of light | 296, 71 | 675, 166 | 1056, 296 |
 | Glass, holes, reliefs | 410, 94 | 542, 132 | 650, 158 |
 | Particles and an arm | 440, 115 | 594, 152 | 770, 217 |
+
+`speed driver` paints with a real card and with `Painter` in turns. 1920 by 1080 pixels, in milliseconds, on an RTX PRO 6000 Blackwell Max-Q (OpenGL, driver
+580.159.04) and with eight threads of a Xeon w5-2465X, 25 December 2026. The middle of 60 frames by the clock of the card, when nothing changes, and when
+something small moves, so that shadows are painted again; and of 10 pictures of `Painter`. The program had 12 threads with low priority and at most a third of
+the card, which stayed at 180 of 2,280 MHz all the time:
+
+| Scene | The card: `LOW` | `MEDIUM` | `HIGH` | `Painter`: `LOW` | `MEDIUM` | `HIGH` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 14 balls in the sun | 0.23, 0.24 | 0.41, 0.44 | 0.56, 0.61 | 204 | 268 | 402 |
+| A point, a spot and a rectangle of light | 0.32, 0.33 | 0.48, 0.50 | 0.99, 1.03 | 154 | 365 | 651 |
+| Glass, holes, reliefs | 0.37, 0.40 | 0.43, 0.45 | 0.52, 0.56 | 203 | 272 | 382 |
+| Particles and an arm | 0.28, 0.29 | 0.32, 0.34 | 0.38, 0.41 | 239 | 344 | 419 |
+
+So even a sleeping card has time for each of them in `HIGH`, and is 460 to 1,030 times faster than `Painter`, which is for single pictures. The commands take
+0.03 to 0.3 ms of the processor. Smaller pictures, one thread and the spreads are in [`bench/machines`](../../bench/machines/linux-xeon-w5-2465x.md).
 
 Unpacking meshopt gives 200 to 700 MB of vertices in a second, and 900 MB of indices (one thread, the same machine). A million vertices of 24 bytes take
 about 40 ms.
