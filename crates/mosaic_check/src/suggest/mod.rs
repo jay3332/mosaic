@@ -25,7 +25,7 @@ mod views;
 pub use looks::{font_weight, look_group, look_token, look_value};
 pub(crate) use testing::TIME;
 pub(crate) use values::{ONLY_CALLED, OWN_THEME};
-pub(crate) use views::SHOWN;
+pub(crate) use views::{DIRECTION, SHOWN};
 
 #[cfg(test)]
 mod tests;
