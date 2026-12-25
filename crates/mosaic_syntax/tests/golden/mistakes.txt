@@ -4082,3 +4082,19 @@ type C = (in: int) -> void
 type A = (int, int)
 type B = (int)
 type C = (in_: int) -> void
+
+=== names in the wrong case where a pattern binds them
+import b.{val as Val, Typ as typ, c as d}
+func f(xs: List<int>, m: int?) -> int {
+  let (Big, small) = (1, 2)
+  if let Item = m { return Item }
+  for (Each, _) in xs { return Each }
+  let .some(Part) = m else { return 0 }
+  return match m { case None => 1 case Other => 2 }
+}
+struct point { x: int }
+func g(point: point) -> int = point.x
+struct line { x: int }
+func h(a: line) -> int = a.x
+---
+?
