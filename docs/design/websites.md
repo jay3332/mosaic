@@ -1086,7 +1086,11 @@ export component Markdown {
   /// Where a link leads. It gets the address as it stands in the text.
   property link: (string) -> string = to => to
   /// Gets each block and its usual view, and gives the one that is shown.
-  property show: (Block, View) -> View = (_, usual) => usual
+  property show: (Block, View) -> View = markdown.notes
+  /// Of the paragraphs. Headings, tables and all else are as much larger or smaller as it is.
+  property font: Font = font.body
+  /// Of all words and links, for a ground with a color, such as a bubble of a chat.
+  property color: Color? = none
 }
 ```
 
@@ -1096,7 +1100,8 @@ export component Markdown {
 | `markdown.parse(text)` | `List<Block>`, for a program that draws all of it itself |
 | `markdown.parts(text)` | `List<Part>`: `id`, `title` and plain `text` from each heading to the next. The first one has no title and is what stands before the first heading |
 | `markdown.summary(text)` | The first paragraph as plain text, at most 160 characters, and only whole words |
-| `markdown.with_links(text, link:)` | The same text, with only the addresses of links and pictures changed |
+| `markdown.with_links(text, link:)` | The same text, with only the addresses of links and pictures changed. One that is shown itself, `<https://example.com>`, stays |
+| `markdown.notes(block, usual)` | GitHub's five notes as a `Callout`, and all else as usual. A `show` of one's own ends with `case _ => markdown.notes(block, usual)` |
 
 ```mosaic
 export enum Block {
@@ -1110,16 +1115,27 @@ export enum Block {
   case line
   case tag(name: string, values: Map<string, string>, blocks: List<Block>)
 }
-/// `first` of a list is `none` if it has points and no numbers. `done` is for lists with boxes.
-export struct Item { blocks: List<Block>  done: bool? = none }
+/// `first` of a list is `none` if it has points and no numbers. `done` is for lists with boxes. `loose` says that empty lines
+/// stand between the items, so they need more room.
+export struct Item { blocks: List<Block>  done: bool? = none  loose: bool = false }
 export struct Piece { text: string  bold: bool = false  italic: bool = false  code: bool = false  struck: bool = false  href: string? = none }
 ```
 
 A `picture` from a file of the package knows its size, so nothing jumps.
 
-**What it reads** is CommonMark with GitHub's tables, boxes, `~~`, addresses without brackets, and notes (`> [!NOTE]`, which is a `tag("note", …)`). Headings get the `id` that GitHub gives them, with `-1` for the second of the same name. The parser of the port [`glow`](../../examples/ports/glow) is the beginning, and the 652 examples of CommonMark are its test, except that HTML stays text.
+**What it reads** is CommonMark with GitHub's tables, boxes, `~~`, addresses without brackets, and notes (`> [!NOTE]`, which is a `tag("note", …)`). Headings get the `id` that GitHub gives them, with `-1` for the second of the same name. The parser of the port [`glow`](../../examples/ports/glow) is the beginning, and the 652 examples of CommonMark are its test, except that HTML stays text. They aren't in the repository, because their license is another one: [`tools/commonmark.py`](../../tools/commonmark.py) loads them, compares them, and lists each difference with its reason. What isn't in the specification, or is decided here:
 
-**Components in the text.** `::name{a="1" b="two words"}` is a block of its own. `:::name{…}` until `:::` has blocks in it, and more colons go around fewer. Several tools for documentation read this form.
+- **Pictures.** One alone in its paragraph is a `picture`, and several alone in one are several blocks. In a sentence, a heading, a cell or a link, a picture is its label.
+- **Notes.** `values["title"]` is the kind, `Tip`, or what stands behind `[!TIP]` in the same line.
+- **`www.example.com`** leads to `https:`, where GitHub says `http:`.
+- **Entities** are the 252 names of HTML 4 and all numbers. HTML 5 has 2,000 more that nobody types, and they would be in the script of each page.
+- **Limits.** Blocks are in each other up to 64 levels, and what is deeper is text. A row of a table with fewer cells than columns gets empty ones, up to 50,000 in a text. So the time grows with the length alone, and no text stops the program.
+- **Parts** begin at the headings of the text itself, and not at those in a quote or a list.
+- **The head of a file** isn't read by `parse`. `ui.markdown_head` splits it off and reads it, for `markdown.files`. A comment in it is a mistake with its line, as is all of YAML that isn't in [section 3](#3-contents).
+
+**How it looks** follows from the theme and from `font`: more room in front of a heading than behind it, close lists close, points and numbers in a margin of their own, and small texts in tables and notes. Links are underlined, because color alone doesn't tell them from the words around them. The columns of a table are as wide as a guess from their longest text says, since rows can't share widths yet. A table or code that is too wide scrolls by itself. All text can be selected.
+
+**Components in the text.** `::name{a="1" b="two words"}` is a block of its own. `:::name{…}` until `:::` has blocks in it, and more colons go around fewer: a tag ends at a line with exactly as many as it began with, or with the text. Several tools for documentation read this form.
 
 - `show` decides what it is. The usual view of a tag is what stands in it.
 - If `show` gives the usual view of a tag back as it is, nobody knows this name. On a page of the build that is the error `markdown.unknown`, with its line in the file. While a program runs, what stands in the tag is shown, without the name.
