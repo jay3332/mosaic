@@ -249,6 +249,14 @@ impl<'a> Body<'_, 'a> {
         }
         self.uses_service(id);
         self.service_members_here(name.span, id);
+        if let Some((declared, home)) = self.c.private_of_service(id, name.name)
+            && home != self.env.module
+        {
+            let of = self.c.program.services[id].name;
+            let diagnostic = self.c.private_member(name, of.as_str(), declared, home);
+            self.report(diagnostic);
+            return Target::Error;
+        }
         let service = &self.c.services[id];
         match service.members.get(&name.name).copied() {
             Some(ServiceMember::Method(method)) => {
@@ -272,7 +280,12 @@ impl<'a> Body<'_, 'a> {
                 Target::Value(Expr::new(kind, ty, name.span))
             }
             None => {
-                let mut names: Vec<&str> = service.members.keys().map(|n| n.as_str()).collect();
+                let own = service.place.module == self.env.module;
+                let names = service
+                    .members
+                    .keys()
+                    .filter(|name| own || self.c.private_of_service(id, **name).is_none());
+                let mut names: Vec<&str> = names.map(|n| n.as_str()).collect();
                 names.sort_unstable();
                 let service = self.c.program.services[id].name;
                 let mut diagnostic = Diagnostic::error(

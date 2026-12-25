@@ -178,6 +178,9 @@ pub(crate) struct Checker<'a> {
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
+    /// Structs with private fields whose modules say that they are `Codable`, and the blocks that say it.
+    pub codable: Set<StructId>,
+    pub codable_blocks: Set<ExtendId>,
     pub lang: Lang,
     /// The type of a parameter that may be what is behind an effect. There, `Layer` means that.
     pub behind_at: Option<Span>,
@@ -292,6 +295,8 @@ impl<'a> Checker<'a> {
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
+            codable: Set::default(),
+            codable_blocks: Set::default(),
             lang: Lang::default(),
             behind_at: None,
             defaults: Map::default(),

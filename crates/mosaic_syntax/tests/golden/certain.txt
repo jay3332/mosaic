@@ -660,7 +660,7 @@ class A {
     fix (Certain): write a function of Mosaic
 3:1 error syntax.keyword at `class`: `class` is written `struct`
     fix (Certain): write `struct`
-4:3 error syntax.visibility at `public`: members have no visibility such as `public`
+4:3 error syntax.visibility at `public`: a member needs no `public`, because others see it anyway
     fix (Certain): remove `public`
 4:10 error syntax.keyword at `int`: the type of the result comes last: `func f() -> int`
     fix (Certain): write a function of Mosaic

@@ -51,12 +51,17 @@ fn show(project: &Project, trap: &Trap) -> String {
 /// Runs the tests of a file, and compares what they print with what it should be.
 #[track_caller]
 fn check(path: &str, source: &str, printed: &str) {
-    let project = Project::single(path, source);
+    check_in(&Project::single(path, source), path, source, printed);
+}
+
+/// The same for a file of a project.
+#[track_caller]
+fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
     let options = MonoOptions {
         tests: true,
         ..MonoOptions::app()
     };
-    let program = compile(&project, &options);
+    let program = compile(project, &options);
     let file = project.find(path);
     let tests = program.tests.iter().enumerate();
     let tests: Vec<usize> = tests
@@ -71,7 +76,7 @@ fn check(path: &str, source: &str, printed: &str) {
             assert!(
                 result.is_ok(),
                 "{name:?}, {level:?}: {}",
-                show(&project, &result.unwrap_err())
+                show(project, &result.unwrap_err())
             );
         }
         assert_eq!(all_printed(&mut runtime), printed, "{level:?}");
@@ -310,6 +315,18 @@ fn optional_views() {
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");
+}
+
+#[test]
+fn private_members() {
+    let declared = include_str!("library/private.mos");
+    let user = include_str!("library/private_user.mos");
+    let mut project = Project::new();
+    let package = project.add_package("example", "");
+    project.add_file(package, "private_members.mos", declared);
+    project.add_file(package, "private_user.mos", user);
+    check_in(&project, "private_members.mos", declared, "");
+    check_in(&project, "private_user.mos", user, "");
 }
 
 #[test]

@@ -31,7 +31,7 @@
     anyOf('as async await break case const continue defer else enum export extend for func if import in is let match ' +
       'return spawn struct trait var while') + END + '(?!\\s*:)',
     anyOf('across app component computed consume context draw event exists explore forall gesture go impl intrinsic ' +
-      'kernel layout mutating on out platform property provide pure render service state static template theme type ' +
+      'kernel layout mutating on out platform private property provide pure render service state static template theme type ' +
       'use vary window') + NAME_AHEAD,
     anyOf('assert bind budget expect given judge key raw verify when where') + VALUE_AHEAD,
     anyOf('needs spec targets with') + '(?=[ \\t]*\\{)',

@@ -211,7 +211,7 @@ pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
     if let ItemKind::Extend(extend) = &item.kind {
         // Icons are the longest list that there is.
         let find = |member: &TypeMember| match member {
-            TypeMember::Const(_, c) => c.name.span.start,
+            TypeMember::Const { decl: c, .. } => c.name.span.start,
             TypeMember::Computed { name, .. } => name.span.start,
             TypeMember::Func(func) => func.name.span.start,
         };
@@ -220,7 +220,7 @@ pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
             .binary_search_by_key(&name.start, find)
             .ok()?;
         return match &extend.members[at] {
-            TypeMember::Const(_, c) => Some(&c.value),
+            TypeMember::Const { decl: c, .. } => Some(&c.value),
             _ => None,
         };
     }

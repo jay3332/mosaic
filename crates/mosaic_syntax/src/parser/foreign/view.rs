@@ -184,6 +184,7 @@ impl Parser<'_> {
             }
             if let Some(stmt) = self.one_stmt() {
                 members.push(Member {
+                    is_private: false,
                     docs: None,
                     span: stmt.span,
                     kind: MemberKind::View(stmt),
@@ -636,6 +637,7 @@ impl Parser<'_> {
             ),
         );
         out.push(Member {
+            is_private: false,
             docs: None,
             span,
             kind: MemberKind::State(Const {

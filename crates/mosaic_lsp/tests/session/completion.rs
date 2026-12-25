@@ -223,6 +223,9 @@ fn words_come_where_they_fit() {
         ("func f() { ret‸ }", "return"),
         ("func f(items: List<int>) { fo‸ }", "for"),
         ("component A { async f‸ }", "func"),
+        ("struct A {\n  a: int\n  priv‸\n}", "private"),
+        ("service a {\n  private st‸\n}", "state"),
+        ("struct A {\n  a: int\n  private mu‸\n}", "mutating func"),
         ("component A {\n  spec {\n    a‸\n  }\n}", "assert"),
         ("test \"adds\" {\n  ex‸\n}", "expect"),
         // What has begun goes on.

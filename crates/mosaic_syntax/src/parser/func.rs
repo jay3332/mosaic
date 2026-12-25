@@ -15,8 +15,24 @@ pub(super) struct Modifiers {
     pub(super) is_mutating: bool,
     pub(super) is_pure: bool,
     pub(super) is_intrinsic: bool,
+    /// `private` is in front, or can still be.
+    pub(super) hiding: Hiding,
     /// Where the first one starts.
     pub(super) start: Option<u32>,
+}
+
+/// What `private` in front of a member means.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Hiding {
+    /// Nobody else sees the member anyway.
+    #[default]
+    Needless,
+    /// Whoever has the type needs all of it, as of a trait.
+    Impossible,
+    /// It can be written, and isn't.
+    Open,
+    /// It is written.
+    Private,
 }
 
 impl Parser<'_> {
@@ -33,6 +49,10 @@ impl Parser<'_> {
                 T::Mutating => &mut found.is_mutating,
                 T::Pure => &mut found.is_pure,
                 T::Intrinsic => &mut found.is_intrinsic,
+                T::Private => {
+                    self.late_private(&mut found);
+                    continue;
+                }
                 _ => return found,
             };
             let again = std::mem::replace(flag, true);
@@ -94,9 +114,21 @@ impl Parser<'_> {
     /// `func f<T>(x: T) -> U needs { a } { … }`, at a modifier or `func`.
     pub(super) fn func(&mut self, docs: Option<String>, modifiers: Modifiers) -> Func {
         let modifiers = self.modifiers(modifiers);
-        let start = modifiers.start.unwrap_or(self.tok.span.start);
+        let mut start = modifiers.start.unwrap_or(self.tok.span.start);
+        if modifiers.hiding == Hiding::Private {
+            start = self.with_private(start);
+        }
         self.expect(T::Func);
         self.func_after_word(docs, modifiers, start)
+    }
+
+    /// Where the `private` in front of `start` begins, or `start` if there is none.
+    pub(super) fn with_private(&self, start: u32) -> u32 {
+        let at = self.tokens.partition_point(|t| t.span.start < start);
+        let before = at.checked_sub(1).map(|at| self.tokens[at]);
+        before
+            .filter(|t| t.kind == T::Private)
+            .map_or(start, |t| t.span.start)
     }
 
     /// A function after `func`.
@@ -171,6 +203,7 @@ impl Parser<'_> {
         };
         Func {
             docs,
+            is_private: modifiers.hiding == Hiding::Private,
             span: self.span_from(start),
             is_async: modifiers.is_async,
             is_static: modifiers.is_static,

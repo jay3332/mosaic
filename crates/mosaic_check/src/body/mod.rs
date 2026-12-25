@@ -40,6 +40,7 @@ mod optional;
 mod pattern;
 mod place;
 mod position;
+mod private;
 mod proof;
 mod range;
 mod simple;

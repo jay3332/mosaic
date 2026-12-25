@@ -253,7 +253,8 @@ impl Probe {
         if last == TokenKind::Async {
             return Some(Next::Async);
         }
-        if self.around.starts_line {
+        // `private` is a name, too, but a member goes on behind it.
+        if self.around.starts_line || last == TokenKind::Private {
             return None;
         }
         let ends_value = last.is_name()
@@ -471,7 +472,11 @@ impl Probe {
             || matches!(
                 before,
                 None | Some(
-                    TokenKind::LBrace | TokenKind::RBrace | TokenKind::Semi | TokenKind::FatArrow
+                    TokenKind::LBrace
+                        | TokenKind::RBrace
+                        | TokenKind::Semi
+                        | TokenKind::FatArrow
+                        | TokenKind::Private
                 )
             )
     }
