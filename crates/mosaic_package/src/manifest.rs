@@ -622,12 +622,19 @@ pub(crate) fn is_address(url: &str) -> bool {
     known && !url.contains(|c: char| c.is_whitespace() || c.is_control())
 }
 
-/// Whether an address says how to sign in, as in `https://ana:secret@example.com/charts`.
+/// Whether an address says how to sign in, as in `https://ana:secret@example.com/charts`. Some servers also take a token in
+/// the place of the name. Those have 26 signs or more, with digits, and nothing of a mail address.
 pub(crate) fn has_password(url: &str) -> bool {
-    let rest = url.split_once("://").map_or("", |(_, rest)| rest);
+    let (scheme, rest) = url.split_once("://").unwrap_or_default();
     let host = rest.split('/').next().unwrap_or_default();
+    let is_token = |user: &str| {
+        matches!(scheme, "https" | "http")
+            && user.len() >= 26
+            && user.contains(|c: char| c.is_ascii_digit())
+            && !user.contains(['.', '%'])
+    };
     host.rsplit_once('@')
-        .is_some_and(|(user, _)| user.contains(':'))
+        .is_some_and(|(user, _)| user.contains(':') || is_token(user))
 }
 
 /// Whether the name of a computer, with a user in front and a port behind, is nothing else to any program that gets it. A

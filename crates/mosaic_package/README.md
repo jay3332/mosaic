@@ -61,7 +61,7 @@ Beyond a limit, `git` is stopped together with all that it has started. If `mosa
 A version is refused if one of its paths can't exist on every system: names such as `con` or `a:b`, a dot or a space at the end, two that are the same on some of them, such as `a.mos` and `A.mos`, or `é` written in two ways. Links, submodules and everything whose name starts with a dot are left out, and don't count for the hash.
 A package from the network can't have a dependency with a `file://` address, and the paths for native libraries in its `mosaic.toml` can't lead out of the repository. The name of a computer in an address has only letters, digits and a few signs, because it can end up in the settings of `ssh`.
 
-An address with a password in it isn't added, because `mosaic.toml` and `mosaic.lock` are for everybody. One that is there already works, with a warning, and messages show it without the password.
+An address with a password in it isn't added, because `mosaic.toml` and `mosaic.lock` are for everybody. The same holds for a long name with digits, as in `https://ghp_…@github.com/ana/charts`, because that is how tokens look. One that is there already works, with a warning, and messages show it without the password.
 
 A `mosaic.toml` has at most 256 kB, a `mosaic.lock` 16 MB.
 

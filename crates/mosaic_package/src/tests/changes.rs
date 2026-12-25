@@ -220,6 +220,9 @@ fn addresses_with_passwords() {
     for address in [
         "https://ana:s3cret@127.0.0.1:1/x",
         "ssh://ana:s3cret@a.b/x@2",
+        // Some servers take a token in the place of a name.
+        "https://ghp_s3cret0123456789abcdefABCDEF01234567@127.0.0.1:1/x",
+        "https://0123456789abcdef0123s3cret0123456789abcd@127.0.0.1:1/x",
     ] {
         let message = why(folder.add(address, None));
         assert!(
@@ -228,11 +231,18 @@ fn addresses_with_passwords() {
         );
     }
     assert_eq!(folder.dependencies(), "");
-    let message = why(folder.add("https://t0ken@127.0.0.1:1/x", None));
-    assert!(
-        message.starts_with("`https://127.0.0.1:1/x` can't be used"),
-        "{message}"
-    );
+    for name in [
+        "t0ken",
+        "the-owner-of-a-long-name",
+        "maximiliane.long%40example.com",
+    ] {
+        let message = why(folder.add(&format!("https://{name}@127.0.0.1:1/x"), None));
+        assert!(
+            message.starts_with("`https://127.0.0.1:1/x` can't be used")
+                && !message.contains("password"),
+            "{message}"
+        );
+    }
 
     // One that is there already works, but somebody should know.
     let line = "x = { git = \"https://ana:s3cret@127.0.0.1:1/x\", version = \"1\" }\n";
