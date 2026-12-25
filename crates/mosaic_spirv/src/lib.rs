@@ -4,9 +4,9 @@
 //!
 //! Sums, differences and products are those of the processor, bit for bit, which other shaders don't promise. The one exception are numbers below
 //! 2^-126: a card may take them for zero. Drivers would also join a product and a sum into one operation with a single rounding, so each of them is
-//! marked. NaN, infinities and the sign of zero stay, and results are rounded to the nearest. The last one is only asked for if everything in a kernel
-//! is exact: quotients, roots, sines and the like never are on cards, and drivers of NVIDIA (580.159.04) end the program if they have to divide so, as
-//! they also do for a tangent.
+//! marked. In kernels, NaN, infinities and the sign of zero stay, and results are rounded to the nearest. The last one is only asked for if everything
+//! in a kernel is exact: quotients, roots, sines and the like never are on cards, and drivers of NVIDIA (580.159.04) end the program if they have to
+//! divide so, as they also do for a tangent.
 
 use naga::back::spv;
 use naga::front::{glsl, wgsl};
@@ -59,10 +59,19 @@ const PIXEL: &str = "vec2 pixel() { return gl_FragCoord.xy; }\n";
 /// If it isn't right, with the place.
 pub fn kernel(text: &str) -> Result<Vec<u32>, String> {
     let module = wgsl::parse_str(text).map_err(|e| e.emit_to_string(text))?;
-    words(&module, text)
+    let words = words(&module, text)?;
+    let mut abilities = Vec::new();
+    if instructions(&words).any(|(op, _)| op == TYPE_FLOAT) {
+        abilities.push(KEEPS_ZERO_AND_NAN);
+        if instructions(&words).all(|(op, instruction)| is_exact(op, instruction)) {
+            abilities.push(ROUNDS_TO_NEAREST);
+        }
+    }
+    Ok(exactly(&words, &abilities))
 }
 
-/// Translates a shader for pictures: both texts that `mosaic_shader::Pixel` has for OpenGL, for corners and for pixels. Their functions are called `main`.
+/// Translates a shader for pictures: both texts that `mosaic_shader::Pixel` has for OpenGL, for corners and for pixels. Their functions are called
+/// `main`. They ask for nothing that a card may not have, because a color that is a little different is better than none.
 ///
 /// # Errors
 /// If one of them isn't right, with the place.
@@ -70,7 +79,8 @@ pub fn pixel([corners, pixels]: [&str; 2]) -> Result<[Vec<u32>; 2], String> {
     let translate = |stage, help: &str, text: &str| {
         let text = [GIVEN, help, text].concat();
         let module = glsl::Frontend::default().parse(&glsl::Options::from(stage), &text);
-        words(&module.map_err(|e| e.emit_to_string(&text))?, &text)
+        let module = module.map_err(|e| e.emit_to_string(&text))?;
+        words(&module, &text).map(|words| exactly(&words, &[]))
     };
     Ok([
         translate(ShaderStage::Vertex, PLACE, corners)?,
@@ -90,8 +100,7 @@ fn words(module: &Module, text: &str) -> Result<Vec<u32>, String> {
         force_loop_bounding: false,
         ..Default::default()
     };
-    let words = spv::write_vec(module, &info, &options, None).map_err(|e| e.to_string())?;
-    Ok(exactly(&words))
+    spv::write_vec(module, &info, &options, None).map_err(|e| e.to_string())
 }
 
 /// The instructions of a module: the number of each, and all its words.
@@ -121,21 +130,14 @@ fn push(out: &mut Vec<u32>, operation: u16, operands: &[u32]) {
     out.extend(operands);
 }
 
-/// Asks for exact results, and corrects how memory is used.
-fn exactly(words: &[u32]) -> Vec<u32> {
-    let mut abilities = Vec::new();
-    if instructions(words).any(|(op, _)| op == TYPE_FLOAT) {
-        abilities.push(KEEPS_ZERO_AND_NAN);
-        if instructions(words).all(|(op, instruction)| is_exact(op, instruction)) {
-            abilities.push(ROUNDS_TO_NEAREST);
-        }
-    }
+/// Asks for exact results and for these abilities, and corrects how memory is used.
+fn exactly(words: &[u32], abilities: &[u32]) -> Vec<u32> {
     let mut out = words[..HEADER].to_vec();
     // `naga` says which memory an operation is about, but no order, which isn't allowed. Nothing has to wait for these, and that is said with 0.
     let zero = words[3];
     out[3] += 1;
     let mut atomic = instructions(words).find(|(op, _)| *op == ATOMIC_LEAST);
-    for &ability in &abilities {
+    for &ability in abilities {
         push(&mut out, CAPABILITY, &[ability]);
     }
     let (mut needs_extension, mut needs_marks) = (!abilities.is_empty(), true);
@@ -167,7 +169,7 @@ fn exactly(words: &[u32]) -> Vec<u32> {
         }
         // There is one entry point, which its modes follow.
         if op == ENTRY_POINT {
-            for &ability in &abilities {
+            for &ability in abilities {
                 let mode = ability - FROM_ABILITY_TO_MODE;
                 push(&mut out, EXECUTION_MODE, &[instruction[2], mode, 32]);
             }

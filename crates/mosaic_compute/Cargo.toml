@@ -11,7 +11,8 @@ repository.workspace = true
 # Graphics cards without a window on Linux, Windows and Android.
 vulkan = ["dep:mosaic_vulkan"]
 
-[dependencies]
+# Browsers have no Vulkan.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 mosaic_vulkan = { path = "../mosaic_vulkan", optional = true }
 
 # The versions of `mosaic_gpu`, so that they aren't there twice.

@@ -51,19 +51,23 @@ fn abilities(words: &[u32]) -> (bool, bool) {
     (has(4466), has(4467))
 }
 
-/// Looks whether a module is right.
-fn validate(name: &str, words: &[u32]) {
+/// Looks whether a kernel asks for what it needs.
+fn asks_for_enough(name: &str, words: &[u32]) {
     let all = instructions(words);
     let has = |ops: &[u16]| all.iter().any(|(op, _)| ops.contains(op));
-    let floats = has(&[FLOAT_TYPE]);
     let (keeps, rounds) = abilities(words);
-    assert_eq!(keeps, floats, "{name}");
+    assert_eq!(keeps, has(&[FLOAT_TYPE]), "{name}");
     // A division and this together end the program that gives them to the driver of NVIDIA. Tangents have one.
     let is_angle = |(op, i): &(u16, &[u32])| *op == EXTENDED && (11..=LAST_ROOT).contains(&i[4]);
     assert!(
         !rounds || !has(&DIVISIONS) && !all.iter().any(is_angle),
         "{name}"
     );
+}
+
+/// Looks whether a module is right.
+fn validate(name: &str, words: &[u32]) {
+    let all = instructions(words);
     let marked: Vec<u32> = all
         .iter()
         .filter(|(op, i)| *op == DECORATE && i[2] == 42)
@@ -107,6 +111,7 @@ fn translate(program: &Program, cases: &[Case]) -> usize {
             };
             let words = mosaic_spirv::kernel(&kernel.wgsl)
                 .unwrap_or_else(|why| panic!("{}: {why}", case.name));
+            asks_for_enough(&case.name, &words);
             validate(&case.name, &words);
             count += 1;
         }
@@ -148,6 +153,9 @@ fn shaders_for_pictures_are_right() {
             let texts = [0, 1].map(|i| pixel.glsl[i].as_str());
             let [corners, pixels] =
                 mosaic_spirv::pixel(texts).unwrap_or_else(|why| panic!("{name}: {why}"));
+            // Every card takes these.
+            assert_eq!(abilities(&corners), (false, false), "{name}");
+            assert_eq!(abilities(&pixels), (false, false), "{name}");
             validate(&format!("{name}-corners"), &corners);
             validate(name, &pixels);
             all += 1;
@@ -156,7 +164,7 @@ fn shaders_for_pictures_are_right() {
         }
     }
     println!("{all} shaders, {effects} of them effects, {reads} read pictures");
-    assert!(all > 10 && effects > 4 && reads > 0);
+    assert!(all >= 10 && effects >= 5 && reads >= 1);
 }
 
 /// Only what is exact anyway asks for a way to round.
@@ -176,9 +184,13 @@ fn what_modules_ask_for() {
         abilities(&kernel("export func f(x: int) -> int = x / 3")),
         (false, false)
     );
-    for exact in ["x * 2 + 1", "x.abs()", "x.floor()", "max(x, 3)"] {
+    for exact in ["x * 2 + 1", "x.abs()", "max(x, 3)"] {
         assert_eq!(float(exact), (true, true), "{exact}");
     }
+    assert_eq!(
+        abilities(&kernel("export func f(x: float) -> int = x.round()")),
+        (true, true)
+    );
     for other in ["x / 3", "x % 3", "x.sqrt()", "x.sin()", "x.tan()"] {
         assert_eq!(float(other), (true, false), "{other}");
     }

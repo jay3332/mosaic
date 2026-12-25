@@ -506,6 +506,7 @@ impl Judge {
     pub fn compare_words(&mut self, case: &Case, runs: &[usize], result: &Type, words: &[u32]) {
         let kinds = kinds(result);
         assert_eq!(words.len(), kinds.len() * runs.len(), "{}", case.name);
+        let mut worst = 0f64;
         for (words, run) in words.chunks(kinds.len()).zip(runs) {
             self.runs += 1;
             let End::Words(expected) = &case.expected[*run] else {
@@ -518,6 +519,7 @@ impl Judge {
             let parts = expected.iter().zip(words).zip(&kinds);
             for ((expected, found), kind) in parts {
                 let off = self.off(*expected, *found, kind, case.alike);
+                worst = worst.max(off);
                 if off != 0.0 && off > self.limit(*expected, kind, case) {
                     self.problems.push(format!(
                         "{}: {:x?} gives {found:#x} and not {expected:#x}",
@@ -526,6 +528,9 @@ impl Judge {
                     return;
                 }
             }
+        }
+        if worst > 0.0 {
+            self.worst.push((case.name.clone(), worst));
         }
     }
 
