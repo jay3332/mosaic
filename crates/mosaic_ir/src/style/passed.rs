@@ -17,8 +17,8 @@ use mosaic_base::{BitSet, Idx, IndexVec};
 
 use super::width::Facts;
 use crate::{
-    BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node, Program,
-    Rule, Stmt, StyleCond, Ty, TyId, View,
+    BlockId, CellKind, Code, CompId, CompUse, Component, Expr, ExprKind, FuncBody, FuncId, Node,
+    Program, Rule, Stmt, StyleCond, Ty, TyId, View,
     visit::{Visitor, read},
 };
 
@@ -96,11 +96,11 @@ impl Place {
 
 /// The addresses of the nodes and calls that have a condition about `self.width`, and whether the scene or the query finds that width.
 ///
-/// An address is only compared. One that isn't here is of a node outside of the program.
+/// An address is only compared. One that isn't here is of a node outside of the program, or of a component that needn't be looked at.
 #[derive(Debug)]
 pub(super) struct Passed {
     known: HashMap<usize, bool>,
-    /// What is said about nodes outside of the program.
+    /// What is said about the others.
     others: bool,
 }
 
@@ -121,13 +121,18 @@ impl Passed {
     /// For container queries that have the names of components.
     pub fn for_queries(program: &Program) -> Self {
         let mut walk = Walk::new(program);
-        let asking = program
-            .comps
-            .iter_enumerated()
-            .filter(|(_, comp)| asks(comp));
-        let known = asking.flat_map(|(id, _)| walk.known(Finds::Named(id), &[id]));
+        // Another one of its kind can only show a view of this component if a component of this kind can hold views from outside, or find some.
+        let finds = (program.contexts.iter()).any(|context| walk.holds(context.ty))
+            || (program.comps.iter())
+                .any(|comp| comp.implements.is_some() && walk.holds_from_outside(comp));
+        let mut known = HashMap::new();
+        for (id, comp) in program.comps.iter_enumerated() {
+            if asks(comp) && (finds || walk.holds_from_outside(comp)) {
+                known.extend(walk.known(Finds::Named(id), &[id]));
+            }
+        }
         Self {
-            known: known.collect(),
+            known,
             others: true,
         }
     }
@@ -438,6 +443,17 @@ impl<'a, 'p> Walk<'a, 'p> {
     /// Code that shows nothing by itself. What it gives a name to is looked at where the name is.
     fn rest(&mut self, expr: &Expr) {
         Rest::of(self, false).expr(expr);
+    }
+
+    /// Whether a component can have views that others have made. What a name of its own stands for comes from one of the other cells, or is its own.
+    fn holds_from_outside(&mut self, comp: &Component) -> bool {
+        comp.cells.iter().any(|cell| {
+            let is_name = matches!(
+                cell.kind,
+                CellKind::Let(_) | CellKind::Computed(_) | CellKind::Item | CellKind::Bound
+            );
+            !is_name && self.holds(cell.ty)
+        })
     }
 
     /// Whether a value can have views in it.

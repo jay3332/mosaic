@@ -46,7 +46,9 @@ fn is_told(layer: &Layer<'_>) -> bool {
 /// Whether each node with a rule gets a slot for it, by the component and the block that it is in, in the order of the program.
 fn told_in(program: &Program, mut styles: Styles) -> Vec<bool> {
     let mut found = Vec::new();
-    each_with_rules(program, &mut |of| found.push(of.is_told(program, &mut styles)));
+    each_with_rules(program, &mut |of| {
+        found.push(of.is_told(program, &mut styles))
+    });
     found
 }
 
@@ -195,6 +197,8 @@ fn a_view_that_a_function_passes_on() {
     let call = make(ExprKind::Call(wrap, vec![], vec![block_of(given)]), T::VIEW);
     p.b.view(p.page, ROOT, node_with(vec![], vec![slot(call)]));
     assert_eq!(told(&mut p.b.program), [true]);
+    // Nobody can give a view to a `Page`.
+    assert_eq!(told_to_queries(&mut p.b.program), [false]);
 }
 
 #[test]
@@ -259,14 +263,11 @@ fn a_view_that_is_given_to_the_same_component() {
 #[test]
 fn a_view_that_somebody_else_gives_to_the_same_component() {
     let mut p = pages(false);
-    let ty = p.b.program.types.intern(Ty::Func {
-        params: vec![T::VIEW],
-        ret: T::VIEW,
-        is_async: false,
-    });
+    let ty = p.b.func_ty(&[T::VIEW], T::VIEW);
     let wrap = p.b.prop(p.page, "wrap", ty, None);
     p.b.view(p.page, p.given, node_with(narrow(), vec![]));
-    let wrapped = p.b.call_value(cell(wrap, ty), vec![block_of(p.given)]);
+    let call = ExprKind::CallValue(Box::new(cell(wrap, ty)), vec![block_of(p.given)]);
+    let wrapped = make(call, T::VIEW);
     let shown = vec![node_with(narrow(), vec![]), slot(wrapped)];
     p.b.view(p.page, ROOT, node_with(vec![], shown));
     assert_eq!(told_to_queries(&mut p.b.program), [false, true]);
@@ -281,6 +282,8 @@ struct Instance {
     given: Option<(BlockId, usize)>,
     /// Its root node.
     root: usize,
+    /// How many of its kind it is in, which made each other.
+    depth: usize,
 }
 
 struct ShownNode {
@@ -314,6 +317,22 @@ impl<'p> Shown<'p> {
         self.program.comps[comp].uses_size.unwrap().any()
     }
 
+    /// Adds a node, which is the root node of these instances. `layout` is what places its children.
+    fn push(&mut self, layout: Option<CompId>, around: Option<usize>, of: &[usize]) -> usize {
+        let id = self.nodes.len();
+        let roots: Vec<CompId> = of.iter().map(|at| self.instances[*at].comp).collect();
+        let mut watchers = roots.iter().copied().chain(layout);
+        self.nodes.push(ShownNode {
+            around,
+            is_watched: watchers.any(|comp| self.is_sized(comp)),
+            roots,
+        });
+        for at in of {
+            self.instances[*at].root = id;
+        }
+        id
+    }
+
     /// `roots` are the instances whose root view this is.
     fn show(&mut self, view: &'p View, of: usize, around: Option<usize>, mut roots: Vec<usize>) {
         if self.is_large() {
@@ -322,19 +341,7 @@ impl<'p> Shown<'p> {
         let comp = self.instances[of].comp;
         match view {
             View::Node(node) => {
-                let id = self.nodes.len();
-                let comps = roots.iter().map(|at| self.instances[*at].comp);
-                let comps: Vec<CompId> = comps.collect();
-                let watchers = comps.iter().copied();
-                let mut watchers = watchers.chain(node.comp.iter().map(|usage| usage.comp));
-                self.nodes.push(ShownNode {
-                    around,
-                    is_watched: watchers.any(|comp| self.is_sized(comp)),
-                    roots: comps,
-                });
-                for at in roots {
-                    self.instances[at].root = id;
-                }
+                let id = self.push(node.comp.as_ref().map(|usage| usage.comp), around, &roots);
                 if !node.rules.is_empty() {
                     let of = (Of::Node(node).address(), of, Asked::Node(id));
                     self.asks.push(of);
@@ -343,8 +350,16 @@ impl<'p> Shown<'p> {
                     self.show(child, of, Some(id), vec![]);
                 }
             }
+            // A component that uses itself has to end somewhere, and shows a node there.
+            View::Comp(usage) if usage.comp == comp && self.instances[of].depth == 2 => {
+                self.push(None, around, &roots);
+            }
             View::Comp(usage) => {
                 let id = self.instances.len();
+                let depth = match usage.comp == comp {
+                    true => self.instances[of].depth + 1,
+                    false => 0,
+                };
                 let given = usage.props.first().map(|(_, value)| match value.expr.kind {
                     ExprKind::ViewBlock(block) => (block, of),
                     // Its own children.
@@ -354,6 +369,7 @@ impl<'p> Shown<'p> {
                     comp: usage.comp,
                     given,
                     root: usize::MAX,
+                    depth,
                 });
                 if !usage.outer_rules.is_empty() {
                     let of = (Of::Call(usage).address(), of, Asked::Root(id));
@@ -391,7 +407,9 @@ impl<'p> Shown<'p> {
                 false => node.roots.contains(&comp),
             };
             while !is_found(&self.nodes[at]) {
-                at = self.nodes[at].around.expect("the component watches its root");
+                at = self.nodes[at]
+                    .around
+                    .expect("the component watches its root");
             }
             *answers.entry(*address).or_insert(true) &= at == self.instances[*of].root;
         }
@@ -433,8 +451,8 @@ impl Maker {
                     span: Span::default(),
                 }
             }
-            2..=4 if depth > 0 && self.comps.len() > 1 => {
-                let (called, prop) = self.comps[self.rng.below(self.comps.len() - 1)];
+            2..=4 if depth > 0 => {
+                let (called, prop) = self.comps[self.rng.below(self.comps.len())];
                 let given = if self.chance(4) {
                     shown()
                 } else {
@@ -504,11 +522,13 @@ fn random_programs_ask_the_right_component() {
             comp: last,
             given: Some((ROOT, 1)),
             root: usize::MAX,
+            depth: 0,
         });
         shown.instances.push(Instance {
             comp: leaf,
             given: None,
             root: usize::MAX,
+            depth: 0,
         });
         shown.show(&program.comps[last].blocks[ROOT].views[0], 0, None, vec![0]);
         if shown.is_large() {
