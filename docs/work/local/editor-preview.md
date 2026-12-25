@@ -1,6 +1,6 @@
 # A program beside its source
 Status: working
-Updated: 2026-12-25 14:40 UTC
+Updated: 2026-12-25 14:47 UTC
 Paths: `editors/vscode`, `crates/mosaic_lsp`, `crates/mosaic_play`, and `playground/compiler` where the panel and the playground share it
 
 ## Done
@@ -88,40 +88,41 @@ Three parts, and what they say to each other:
 3. **The panel** is a page with a `Stage` out of `playground/compiler/`, in a webview, with `show.wasm` from the folder of the extension. Messages between the extension and the page: `files` (the answer of 1), `goto` (the answer of `at`), `choose` (what is chosen, which the extension keeps for the next time).
 
 ## How the module and the server were tested
-On the same machine, with a load of 15 to 35.
+On the same machine, with a load of 7 to 35. The `mosaic` was built before the last merge with the shared branch, and everything else is from after it where nothing else is said.
 
 | Command | What came out |
 |---|---|
 | `cargo test -p mosaic_play --features show,web` | 36 of 36, also `requests`, which the playground asks |
 | `cargo test -p mosaic_lsp` | 114 of 114, 7 of them new |
 | `cargo test -p mosaic_check --test shown --test library`: in all packages of `examples/apps` and `examples/ports`, each component is the same program whether everything is checked or only its file | 7 of 7. The order of services and of what code reads can differ |
-| `cargo test -p mosaic_check --test golden`, with `CASES=components,effects,generics,habits,kernels,library,specs` | **Four cases fail**, none of them about this work: `a function with a type that does not exist` and `the result of a function for a trait` have no stored text yet, and `a shader and vectors` and `tokens with other names` are older than the checker. GitHub says the same four about the commit of the shared branch that is merged here, `de9f80a08`, without this work |
-| `cargo test -p mosaic_check`, the rest | `lib` and `certain`: 88 of 88, before the last two merges. `index`, `index_components`, `index_look`, `look`, `lowered`, `precedence`, `spec`, `targets`, `themes`, `words`: 40 passed, 1 is left out. `large`, `random` and `random_packages` were **not run** |
-| `cargo test -p mosaic_tools --lib` | 198 passed and **two failed**: `docs::tests::an_example_is_of_the_thing_itself` and `prove::tests::what_is_offered_is_proved`. GitHub says the same two about `de9f80a08` |
-| `cargo test -p mosaic_interp`, before the last two merges | All passed |
+| `cargo test -p mosaic_check --test golden` | **Six cases fail**, and GitHub says the same six about `ab4539ea9`, without this work: `functions of shaders in other languages`, `tokens with other names`, ``a `let` between the members of a component``, `members that are values, called as functions`, `missing and unused`, `a wrong value that nothing else follows from`. None is about a program that is only looked at in part |
+| `cargo test -p mosaic_check`, the rest | `lib` and `certain`: 88 of 88, before the merges with the shared branch. `index`, `index_components`, `index_look`, `look`, `lowered`, `precedence`, `spec`, `targets`, `themes`, `words`: 40 passed, 1 is left out, before the last merge. `large`, `random` and `random_packages` were **not run** |
+| `cargo test -p mosaic_tools`, without the texts in the documentation | 204 passed and **four failed**: `prove::tests::what_is_offered_is_proved`, `stage::tests::problems_are_told_where_they_are_written`, `stage::tests::what_is_shown`, `test::tests::closed_layers_are_not_on_the_screen`. GitHub says the same four about `ab4539ea9`, the commit of the shared branch that is merged here, without this work: the library has changed, and these tests haven't |
+| `cargo test -p mosaic_interp`, without the texts in the documentation | All passed |
+| The examples in the documentation of `mosaic_check`, `mosaic_interp` and `mosaic_tools` | 24 of 24 |
 | `cargo clippy --all-targets --no-deps -- -D warnings` and `cargo fmt --check` for the five crates, and `mosaic_play` with `show,web`, too | Clean |
 | `node --test playground/test/*.test.mjs` | 117 passed, 1 was skipped, before the last merge. After it only `stage`: 16 of 16. The `--fast` module has 17,371 kB, and had 4,317 kB with brotli before that merge |
 | `test/server.test.mjs` of the extension with a real `mosaic lsp` of this branch | 5 of 5 |
 | The other tests of the extension after the merge with the shared branch | `feed`, `panels`, `sources`: 14 of 14. `panel` in Chromium: 15 of 15 with the newest module. `manifest` without the grammar: 11 of 12, and the one for snippets needs it |
 
-**From a letter to the picture**, `MOSAIC_PROGRAM=<mosaic> node playground/preview-speed.mjs 30`, 14:38: 46 files out of the examples, about 7,600 lines, the `--fast` module, 4 processors with a load of 14. In ms, the best and the median of 30 changes:
+**From a letter to the picture**, `MOSAIC_PROGRAM=<mosaic> node playground/preview-speed.mjs 30`, at 14:42: 46 files out of the examples, about 7,600 lines, the `--fast` module, 4 processors with a load of 7, the least of the day. In ms, the best and the median of 30 changes:
 
 | Shown | `show` | `frame` | The processor, for both |
 |---|---|---|---|
-| The app of `player` | 104, 164 | 2.9, 7.1 | 87, 116 |
-| `board.columns.Columns` | 58, 86 | 1.7, 2.8 | 57, 64 |
-| `notes.main.Main` | 46, 88 | 1.5, 2.1 | 47, 53 |
-| `single.counter.Counter` | 28, 37 | 0.5, 0.5 | 24, 26 |
-| `sheet.main.Main` | 54, 116 | 1.8, 2.8 | 55, 75 |
+| The app of `player` | 79, 97 | 2.9, 4.7 | 89, 127 |
+| `board.columns.Columns` | 50, 69 | 1.7, 2.7 | 58, 83 |
+| `notes.main.Main` | 44, 51 | 1.5, 1.7 | 46, 54 |
+| `single.counter.Counter` | 22, 23 | 0.5, 0.6 | 23, 24 |
+| `sheet.main.Main` | 53, 61 | 1.8, 2.0 | 56, 66 |
 
 | All of the way | Best | Median |
 |---|---|---|
-| `Columns`, from the letter through `mosaic lsp`, `show` and `frame` in Node. The server's part is 1.1 and 1.6 | 65 | 207 |
-| `Columns`, in a page of Chromium from `show` until its picture is there, without the server | 70 | 167 |
+| `Columns`, from the letter through `mosaic lsp`, `show` and `frame` in Node. The server's part is 1.2 and 1.7 | 55 | **80** |
+| `Columns`, in a page of Chromium from `show` until its picture is there, without the server | 61 | **84** |
 
-- **The goal of 100 ms is reached at best, but not at the median**, because the machine does other work. With a load of 25 the same command said 207 and 276 through the server, and 150 and 200 in Chromium. The processor always needs about the same: 50 to 75 ms for a component of an app, so a machine without other work should stay below 100. **Nobody has measured that.**
-- **The whole app of `player` doesn't reach it**: it needs 87 to 116 ms of the processor by itself. About a third of that is one constant, which is evaluated anew after each letter.
-- The first picture takes one to two seconds in the page, and up to three with a load of 25.
+- **The goal of 100 ms is reached for components** when the machine has little else to do. The whole app of `player` is at the limit, with a median of 102: about a third of its time is one constant, which is evaluated anew after each letter.
+- **With more work beside it, it isn't reached at the median**: with a load of 14, all of the way took 65 and 207, and 70 and 167 in Chromium, and with a load of 25 it took 207 and 276, and 150 and 200. The processor needs about the same each time.
+- The first picture takes one to three seconds in the page.
 - The way through the editor itself isn't in any of these numbers.
 - Before only the shown file and what it needs were checked, `show` took 260 to 360 ms of the processor.
 - **The size for the web**: 34 kB more with brotli, 3,407 kB instead of 3,373. One was built from the commit before this work, and the other with it, which has a few corrections of others in it, too.
@@ -152,11 +153,11 @@ An earlier measurement said up to 436 ms for the app. It waited in a loop that t
 
 `node playground/preview-speed.mjs 15`, with a load of 18: `show` in Node 137 and 150 ms for the app (best and median), 89 and 105 for the sheet, 32 and 40 for the counter. In Chromium 149 and 245 ms until the picture of a small component is there.
 
-**The goal of 100 ms isn't reached on this machine**, except for small components at best. The processor alone needs 99, 56 and 20 ms at best for the same three, with the frame, so without other work a single component may reach it, and the whole app hardly. That wasn't measured. The server and the editor come on top: with the stand-in for the server, `show` was asked 130 to 260 ms after the key, with a load of 40.
+**With such a load, the goal of 100 ms wasn't reached**, except for small components at best. The section above has newer numbers, also with less work beside it. The processor alone needs 99, 56 and 20 ms at best for the same three, with the frame, so without other work a single component may reach it, and the whole app hardly. That wasn't measured. The server and the editor come on top: with the stand-in for the server, `show` was asked 130 to 260 ms after the key, with a load of 40.
 
 ## To go on
 - The panel with the real `mosaic lsp` in a real editor, with a package such as `examples/mail`. Each half fits the server by itself: `test/server.test.mjs` and `playground/preview-speed.mjs` ask the real one.
-- The time from a letter to its picture, on a machine without other work.
+- The time from a key to the picture in Visual Studio Code itself.
 - Pictures and fonts from files of the package aren't shown in the panel yet: `unanswered` names them. The server would have to send where they are, and `show` to take their bytes. A panel behind another tab goes on running its program.
 - **What costs most after a letter**, in `show`: checking (40 to 55 %), of which the code of the library and of other files that the component uses is the largest part, then evaluating constants. Both do again what they did before the letter. Whoever wants more has to keep checked functions of files that didn't change, in `mosaic_check`, and values of constants, in `mosaic_ir::opt`.
 - `preview` items aren't in the language yet. When they are, `what_to_show` in `crates/mosaic_lsp/src/preview.rs` is the place for them.
