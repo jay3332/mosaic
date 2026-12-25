@@ -296,3 +296,25 @@ func b(text: string) -> bool = Regex.of("a(b)").matches(text)
 func c(text: string, pattern: string) -> bool = Regex.of(pattern).matches(text)
 >> const.stops 1:32 `Regex.of("a(b")`: this call can't be computed, because it panics with "the pattern “a(b” is wrong at character 2: This “(” is never closed. For the character itself, write “\(”."
 >>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## the pattern of a text without cases
+func a(text: string) -> bool = Regex.of("(?i)é(").matches(text)
+func b(text: string) -> bool = Regex.of("(?i)ж(").matches(text)
+func c(text: string) -> bool = Regex.of("(?i)é").matches(text)
+>> const.stops 1:32 `Regex.of("(?i)é(")`: this call can't be computed, because it panics with "the pattern “(?i)é(” is wrong at character 6: This “(” is never closed. For the character itself, write “\(”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 2:32 `Regex.of("(?i)ж(")`: this call can't be computed, because it panics with "the pattern “(?i)ж(” is wrong at character 6: This “(” is never closed. For the character itself, write “\(”."
+>>   note: `Regex.of` is a `const` function, so it is called when the program is checked if all arguments are constant
+
+## numbers of the library that would stop
+func a() -> string = 255.text(base: 40)
+func b() -> int? = int.parse("ff", base: 1)
+func c() -> int = 10.pow(12)
+func d() -> string = 255.text(base: 16)
+func e(n: int) -> string = n.text(base: 40)
+>> const.stops 1:22 `255.text(base: 40)`: this call can't be computed, because it panics with "a base has to be from 2 to 36"
+>>   note: `int.text` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 2:20 `int.parse("ff", base: 1)`: this call can't be computed, because it panics with "a base has to be from 2 to 36"
+>>   note: `int.parse` is a `const` function, so it is called when the program is checked if all arguments are constant
+>> const.stops 3:19 `10.pow(12)`: this call can't be computed, because a result doesn't fit in its type
+>>   note: `int.pow` is a `const` function, so it is called when the program is checked if all arguments are constant
