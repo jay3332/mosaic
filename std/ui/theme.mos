@@ -150,11 +150,11 @@ export theme Base {
     /// Height of a `Switch` and of a `Slider`.
     track: px = 24px
     /// Height of an entry of a menu, a tree or a list of choices.
-    entry: px = 32px
+    entry: px = max(room(32px), 24px)
     /// Height of a tab, a command and the head of a table.
-    line: px = 40px
+    line: px = room(40px)
     /// Height of the bar at the top of a page.
-    bar: px = 56px
+    bar: px = room(56px)
   }
 
   font {

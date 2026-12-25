@@ -504,7 +504,12 @@ export component Segments<T: Equatable> {
         role: .radio,
         label: name(option),
         checked: chosen,
-        height: control.height - 8px,
+        // In a terminal the well is one line high, with its edges.
+        height: if control.height > control.target {
+          max(control.height - 8px, control.target)
+        } else {
+          control.height - 8px
+        },
         pad_x: space.md,
         gap: space.sm,
         justify: .center,

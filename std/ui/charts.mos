@@ -110,7 +110,7 @@ func turns_sharply(from: Point, at: Point, to: Point) -> bool {
 /// A small line without axes, for use beside a number.
 export component Sparkline {
   property values: List<float>
-  property tint: Color = color.accent
+  property tint: Color = color.data_1
   /// What it shows, such as "Visitors this week". Without it, assistive technology skips the line.
   property label: string = ""
   Box(
