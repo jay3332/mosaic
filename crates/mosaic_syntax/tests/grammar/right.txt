@@ -118,6 +118,8 @@ func f(a: int = 1)
 ---
 component A { state b = 1 property c: int func d() { } D() }
 ---
+extern c "a.h" { func b(c: int, out d: Bytes count: c + 1 free: "e", out f: string free: "g") -> Bytes free: "h" count: c needs { i } = "j" }
+---
 extern c "a.h" link "a" { type B = "b*" close: b_close  func b(out c: int, out: int) -> int }
 ---
 const a = b.is<int>(1) + .is<(int, int)>(2)

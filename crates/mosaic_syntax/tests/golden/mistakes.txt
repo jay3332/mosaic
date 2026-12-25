@@ -2724,6 +2724,13 @@ extern c "a.h" { func f() { g() } }
 ---
 extern c "a.h" { func f() }
 
+=== memory from C, twice
+extern c "a.h" { func f() -> Bytes count: 1 count: 2 }
+---
+1:45 error syntax.duplicate at `count`: `count` is given twice
+---
+extern c "a.h" { func f() -> Bytes count: 1 count: 2 }
+
 === raw typeof
 func f() { let x = typeof a }
 ---

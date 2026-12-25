@@ -12,10 +12,10 @@ use mosaic_base::Span;
 use crate::ast::{
     App, Arg, ArgKind, ArgMode, Block, Call, Case, Component, Condition, ConditionPart, Const,
     Enum, Explore, Expr, ExprKind, Extend, Extern, ExternItem, Field, Func, FuncBody, Generic,
-    Gesture, Handler, Ident, Import, Item, ItemKind, Kernel, Lambda, Match, Member, MemberKind,
-    Module, Number, NumberValue, Param, Path, Pattern, PatternKind, Platform, Primitive,
-    Quantifier, Render, Service, Spec, SpecClauseKind, Stmt, StmtKind, StrLit, StrPart, Struct,
-    Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait, Type, TypeKind, TypeMember,
+    Gesture, Given, Handler, Ident, Import, Item, ItemKind, Kernel, Lambda, Match, Member,
+    MemberKind, Module, Number, NumberValue, Param, Path, Pattern, PatternKind, Platform,
+    Primitive, Quantifier, Render, Service, Spec, SpecClauseKind, Stmt, StmtKind, StrLit, StrPart,
+    Struct, Style, StyleKind, Template, Test, Theme, ThemeEntry, Trait, Type, TypeKind, TypeMember,
     UnaryOp, Use,
 };
 
@@ -241,6 +241,7 @@ impl From<&Func> for Tree {
             .group("generics", &func.generics)
             .group("params", &func.params)
             .group("->", &func.ret)
+            .group("given", &func.given)
             .group("needs", &func.needs)
             .flag(func.needs.is_empty() && func.needs_span.is_some(), "needs");
         match &func.body {
@@ -268,7 +269,16 @@ impl From<&Param> for Tree {
             .flag(param.is_out, "out")
             .with(&param.name)
             .group(":", &param.ty)
+            .group("given", &param.given)
             .group("=", &param.default)
+    }
+}
+
+impl From<&Box<Given>> for Tree {
+    fn from(given: &Box<Given>) -> Self {
+        Tree::new("given")
+            .group("count", &given.count)
+            .group("free", &given.free)
     }
 }
 

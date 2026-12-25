@@ -129,6 +129,8 @@ struct Parser<'a> {
     height: u32,
     recovery: recover::State,
     naming: naming::State,
+    /// Inside of an `extern` block, where `count:` and `free:` can stand behind a type.
+    is_foreign: bool,
     names: NameCache<'a>,
     pools: pools::Pools,
 }
@@ -162,6 +164,7 @@ impl<'a> Parser<'a> {
             height: 0,
             recovery: recover::State::default(),
             naming: naming::State::default(),
+            is_foreign: false,
             names: NameCache::new(),
             pools: pools::Pools::default(),
         };

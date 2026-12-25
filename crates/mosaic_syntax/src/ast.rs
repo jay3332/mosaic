@@ -159,6 +159,8 @@ pub struct Func {
     pub params: Vec<Param>,
     /// Result type; `None` is `void`.
     pub ret: Option<Type>,
+    /// What stands behind the result, in extern blocks.
+    pub given: Option<Box<Given>>,
     /// `needs { http, clock }`
     pub needs: Vec<Ident>,
     /// Where `needs { … }` is written, also with nothing between the braces: `needs { }` allows effects without a service.
@@ -187,6 +189,19 @@ pub struct Param {
     pub ty: Option<Type>,
     /// `= e`
     pub default: Option<Expr>,
+    /// What stands behind the type of an `out` parameter, in extern blocks.
+    pub given: Option<Box<Given>>,
+}
+
+/// What a program has to know about memory that C gives it: `count: size free: "pack_free"`.
+#[derive(Clone, Debug)]
+pub struct Given {
+    /// How many items there are.
+    pub count: Option<Expr>,
+    /// The function in C that frees the memory.
+    pub free: Option<StrLit>,
+    /// All of it.
+    pub span: Span,
 }
 
 /// `struct S<T> { fields, methods }`

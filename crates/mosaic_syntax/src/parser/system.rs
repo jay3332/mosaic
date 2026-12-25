@@ -52,10 +52,12 @@ impl Parser<'_> {
         }
         let mut items = Vec::new();
         self.naming.off = true;
+        self.is_foreign = true;
         self.members("`type`, `struct`, `const`, `func` or `}`", |p, _| {
             items.extend(p.extern_item());
         });
         self.naming.off = false;
+        self.is_foreign = false;
         Extern {
             lang,
             source,
