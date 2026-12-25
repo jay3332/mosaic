@@ -4,17 +4,20 @@ use std::rc::Rc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{SourceMap, obj};
+use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::tools::{Given, Session, Setup, Wrong};
-use mosaic_interp::data::Data;
 use mosaic_interp::{Look, Options, Value};
-use mosaic_paint::{IRect, Painter, Pixmap, Renderer};
+use mosaic_ir::Program;
+use mosaic_paint::{IRect, Painter};
+#[cfg(test)]
+use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
 use mosaic_tools::report::count;
 
-use crate::source::{self, Loaded};
+use crate::source::{self, Loaded, Trouble};
 use crate::world::{Wish, World};
 use crate::{keys, tell};
 
@@ -37,16 +40,17 @@ pub struct Preview {
     session: Session,
     sources: SourceMap,
     around: Around,
-    /// Makes the world for a program that starts anew.
-    world: Rc<dyn Fn() -> World>,
     /// When the program started.
     start: f64,
     /// How large the window is, once somebody has said it.
     resize: Option<Input>,
     /// The next frame has nothing in common with the last one.
     is_new: bool,
-    /// Why the program has stopped was printed.
+    /// Why the program has stopped, until somebody has asked, and whether it was told.
+    stop: Option<Trouble>,
     is_told: bool,
+    /// What is behind shows through: this lies over another one.
+    is_clear: bool,
     /// When the scene wants its next frame.
     next: Option<f64>,
     /// The text of the field that has the focus, as input methods were told.
@@ -58,7 +62,7 @@ impl Preview {
     pub fn start(
         loaded: Loaded,
         around: Around,
-        world: Rc<dyn Fn() -> World>,
+        world: &dyn Fn() -> World,
         now: f64,
     ) -> Result<Self, Wrong> {
         let mut here = world();
@@ -85,11 +89,12 @@ impl Preview {
             session,
             sources: loaded.sources,
             around,
-            world,
             start: now,
             resize: None,
             is_new: true,
+            stop: None,
             is_told: false,
+            is_clear: false,
             next: None,
             field: String::new(),
         };
@@ -102,12 +107,17 @@ impl Preview {
     }
 
     /// Goes on with a changed program, with the state that still has a place. A program that has stopped starts anew.
-    pub fn load(&mut self, loaded: Loaded, now: f64) -> Result<(), Wrong> {
+    pub fn load(
+        &mut self,
+        loaded: Loaded,
+        world: &dyn Fn() -> World,
+        now: f64,
+    ) -> Result<(), Wrong> {
         let is_same = self.session.setup().component == loaded.component;
         if !is_same || self.session.stopped().is_some() {
             self.session.runtime().end();
             let resize = self.resize.take();
-            *self = Self::start(loaded, self.around.clone(), self.world.clone(), now)?;
+            *self = Self::start(loaded, self.around.clone(), world, now)?;
             tell::event("loaded", obj! { "again" => true }, |style| {
                 format!("{}\n", style.dim("Started anew."))
             });
@@ -260,9 +270,47 @@ impl Preview {
         if let Some(trap) = self.session.stopped()
             && !self.is_told
         {
-            source::tell_stop(&self.sources, trap);
+            self.stop = Some(source::stop(&self.sources, trap));
             self.is_told = true;
         }
+    }
+
+    /// Why the program has stopped, once.
+    pub fn new_stop(&mut self) -> Option<Trouble> {
+        self.stop.take()
+    }
+
+    /// Starts the same program anew.
+    pub fn again(&mut self, world: &dyn Fn() -> World, now: f64) -> Result<(), Wrong> {
+        let setup = self.session.setup();
+        let (component, services) = (setup.component.clone(), setup.services.clone());
+        let program = Program::clone(self.session.program());
+        let world_now = self.world();
+        let (assets, folder) = (world_now.assets.clone(), world_now.folder.clone());
+        let loaded = Loaded {
+            program,
+            component,
+            services,
+            sources: self.sources.clone(),
+            assets,
+            folder,
+        };
+        let resize = self.resize.take();
+        *self = Self::start(loaded, self.around.clone(), world, now)?;
+        if let Some(resize) = resize {
+            self.input(resize);
+        }
+        Ok(())
+    }
+
+    /// This lies over another one, which shows through where nothing is.
+    pub fn is_over_another(&mut self) {
+        self.is_clear = true;
+    }
+
+    /// What was printed, by something that isn't a program of the person.
+    pub fn heard(&mut self) -> Vec<String> {
+        self.world().heard()
     }
 
     fn world(&mut self) -> &mut World {
@@ -301,13 +349,16 @@ impl Preview {
     /// Makes the frame that will be seen at a time, and says what [`paint`](Self::paint) has to paint for it.
     pub fn frame(&mut self, time: f64) -> Frame {
         self.pass(time);
+        if self.is_clear {
+            // A change of the theme brings it back.
+            self.session.scene().remove_backdrop();
+        }
         let mut frame = self.session.runtime().frame(0, time - self.start);
         self.settle();
         self.next = frame.next;
         if std::mem::take(&mut self.is_new) {
-            let (width, height) = self.pixels();
             frame.moves.clear();
-            frame.damage = vec![IRect::new(0, 0, width as i32, height as i32)];
+            frame.damage = vec![self.bounds()];
         }
         frame
     }
@@ -337,6 +388,12 @@ impl Preview {
         self.session.scene().paint(painter, area);
     }
 
+    /// The whole picture in device pixels.
+    pub fn bounds(&mut self) -> IRect {
+        let (width, height) = self.pixels();
+        IRect::new(0, 0, width as i32, height as i32)
+    }
+
     /// The size of the picture in device pixels.
     fn pixels(&mut self) -> (u32, u32) {
         let scale = match self.resize {
@@ -349,6 +406,7 @@ impl Preview {
     }
 
     /// Lets `ms` pass at once, without a window, and waits for what is still on its way from elsewhere.
+    #[cfg(test)]
     pub fn advance(&mut self, ms: f64) {
         const PAUSE: std::time::Duration = std::time::Duration::from_millis(10);
         // Pictures and answers from the network come within ten seconds, or they aren't in the picture.
@@ -365,6 +423,7 @@ impl Preview {
     }
 
     /// What is in the window now.
+    #[cfg(test)]
     pub fn picture(&mut self) -> Pixmap {
         self.is_new = true;
         let now = self.start + self.session.now();
@@ -377,6 +436,7 @@ impl Preview {
     }
 
     /// Whether the program has stopped by a mistake.
+    #[cfg(test)]
     pub fn has_stopped(&self) -> bool {
         self.session.stopped().is_some()
     }

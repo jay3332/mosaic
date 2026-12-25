@@ -1,6 +1,7 @@
 //! The program that is shown: checked, and without what the component doesn't reach.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -97,6 +98,8 @@ pub struct Play {
     pub left_out: Vec<String>,
     /// The files that it names with `asset`. [`mosaic_check::Project::place_of_asset`] says where each of them is.
     pub assets: Vec<Asset>,
+    /// Where the assets are, by name.
+    pub(super) places: Rc<HashMap<String, PathBuf>>,
     /// Services that have no implementation of their own, each with those that there are.
     open_services: Vec<(String, Vec<String>)>,
 }
@@ -174,6 +177,17 @@ impl Play {
             around: around.clone(),
             sources: Rc::new(workspace.sources().clone()),
             left_out,
+            places: Rc::new(
+                script
+                    .checked
+                    .assets
+                    .iter()
+                    .filter_map(|asset| {
+                        let place = workspace.project().place_of_asset(asset)?;
+                        Some((asset.name.clone(), place))
+                    })
+                    .collect(),
+            ),
             assets: script.checked.assets.clone(),
             open_services: open_services(&script.checked.program),
         };
