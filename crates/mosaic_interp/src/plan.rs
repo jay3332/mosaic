@@ -56,6 +56,8 @@ pub(crate) struct CompPlan {
     pub gesture: Option<GesturePlan>,
     /// The function that draws or places, and what it reads.
     pub look: Option<(FuncId, Box<[Dep]>)>,
+    /// What the `pixel` of a drawing reads itself.
+    pub pixel_cells: Vec<CellId>,
     /// What its place in the tree has as long as its root view waits for its size.
     pub stand_in: OnceCell<mosaic_scene::StyleDef>,
 }
@@ -292,6 +294,7 @@ impl CompPlan {
                 _ => None,
             },
             look: None,
+            pixel_cells: Vec::new(),
             stand_in: OnceCell::new(),
             loads,
             watches,
@@ -307,7 +310,10 @@ impl CompPlan {
         plan.blocks = blocks;
         plan.note_readers(planner, reads);
         if let CompKind::Draw(func) | CompKind::Layout(func) = &decl.kind {
-            let reads = reads::of_func(source, comp, *func);
+            let reads = reads::of_func(source, comp, decl.pixel.map_or(*func, |pixel| pixel.func));
+            if decl.pixel.is_some() {
+                plan.pixel_cells.clone_from(&reads.direct);
+            }
             plan.look = Some((*func, planner.deps(&reads, root)));
             plan.note(decl, &reads, &|readers| {
                 readers.blocks.insert(root.index());

@@ -17,7 +17,7 @@ use mosaic_ir::{CompKind, Program};
 use mosaic_scene::{Problem, ProblemKind, Size};
 
 /// What is known to be wrong in the sources: the component, and how the message begins.
-const KNOWN: [(&str, &str); 12] = [
+const KNOWN: &[(&str, &str)] = &[
     // The rows of a table and the entries of a side panel touch the edge of what scrolls them.
     ("App", "Scroll with \"Name\" cuts off the focus ring"),
     ("App", "Scroll with \"Overview\" cuts off the focus ring"),

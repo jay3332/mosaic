@@ -467,6 +467,7 @@ dependencies = [
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_paint",
+ "mosaic_scene",
  "mosaic_shader",
  "objc2",
  "objc2-foundation",
@@ -491,6 +492,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_shader",
  "mosaic_syntax",
  "mosaic_text",
 ]

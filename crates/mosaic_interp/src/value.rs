@@ -96,6 +96,8 @@ pub enum Handle {
     Canvas,
     /// A `Child` of the `layout` that runs, by position; see [`crate::Cx::children`].
     Child(ChildHandle),
+    /// `Layer`: what is behind the effect whose `pixel` runs; see [`crate::Cx::behind`].
+    Behind,
     /// `TestView`: the number of the window.
     TestView(u32),
     /// `Found`: a node of the window of a test.
