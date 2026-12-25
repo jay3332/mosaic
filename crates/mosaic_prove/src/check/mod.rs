@@ -311,7 +311,10 @@ impl<'p> Look<'_, '_, 'p> {
             Verdict::Proved(_) => {}
             Verdict::Refuted(r) => {
                 let mut said = at_view(self.words.refuted(&asked.whole, &r));
-                let when = said.message.find(" when ").map_or("", |at| &said.message[at..]);
+                let when = said
+                    .message
+                    .find(" when ")
+                    .map_or("", |at| &said.message[at..]);
                 let name = &program.comps[self.comp].name;
                 said.message = format!("a text of `{name}` is cut without a sign{when}");
                 all.push(self.with_fixes(said, givens, &asked.whole, TO_FIT, &r));

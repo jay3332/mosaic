@@ -154,6 +154,17 @@ struct State {
     cells: Cells,
 }
 
+/// How a size was rounded on its way.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Rounded {
+    /// By one operation of the program.
+    Once,
+    /// By several.
+    Often,
+    /// By the layout, which computes with 32 bits.
+    InLayout,
+}
+
 /// How much work a [`Machine`] does before it gives up.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -224,8 +235,8 @@ pub struct Machine<'p> {
     pub(crate) stacks: Rc<Stacks>,
     /// Tokens that are constant in a theme.
     pub(crate) worked_out: Rc<WorkedOut>,
-    /// Sizes that the program computes, and so rounds: whether that happens more than once on the way.
-    computed: HashMap<Term, bool>,
+    /// Sizes that the program computes, and so rounds.
+    computed: HashMap<Term, Rounded>,
     /// What [`Machine::order`] has said.
     orders: HashMap<(Term, Term), (Formula, Formula)>,
     /// Whether the themes of a terminal are asked about, too. Its sizes are rounded to cells afterwards, so whether everything fits there is

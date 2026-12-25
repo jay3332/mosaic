@@ -40,6 +40,36 @@ component Narrow {
   }
 }
 
+component Part {
+  property whole: px
+  Box(width: .fill, min_width: 0px, height: 10px) { if self.width * 7 >= whole { Text("a") } }
+}
+
+component Seven {
+  Row(width: 100%) {
+    for i in 0..<7 { Part(whole: self.width) }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert self.texts.count == 7  // unknown
+  }
+}
+
+component Wide {
+  Box(width: .fill, min_width: 0px, height: 10px) { if self.width >= 90px { Text("a") } }
+}
+
+component Two {
+  Row(width: 100%) {
+    Wide()
+    Wide()
+  }
+  spec {
+    given self.width in 200px..7680px
+    assert self.texts.count == 2  // proved
+  }
+}
+
 component Nine {
   property a: px
   Row { Box(width: a * 9.0, height: 1px) }

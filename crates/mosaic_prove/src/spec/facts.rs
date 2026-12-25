@@ -402,7 +402,11 @@ impl Machine<'_> {
             };
             result = (at(&stretch.0), at(&stretch.1));
             // Another point stays where it is.
-            set.extend(settings.get(PropId::TransformOrigin).map(|own| own.set.clone()));
+            set.extend(
+                settings
+                    .get(PropId::TransformOrigin)
+                    .map(|own| own.set.clone()),
+            );
         }
         set.extend(settings.get(PropId::Rotate).map(|own| own.set.clone()));
         let set = Formula::or(set);

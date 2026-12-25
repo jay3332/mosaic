@@ -8,7 +8,9 @@ use mosaic_ir::{CellKind, Code, CompId, ExprKind};
 use mosaic_solver::{Formula, Minimum, Model, Outcome, Rational, Term};
 
 use super::example::Round;
-use super::{Asked, Assumed, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_prove, slack_to_refute};
+use super::{
+    Asked, Assumed, Case, MOST_REASONS, Prover, slack_of_givens, slack_to_prove, slack_to_refute,
+};
 use crate::answer::{Reason, Refutation, Verdict, Why};
 use crate::boxes::{Content, Lines, NodeId};
 use crate::exec::{IssueKind, Limits};

@@ -317,7 +317,9 @@ impl<'p> Prover<'p> {
             Outcome::Unknown(_) => Met::TooHard,
         };
         let is_circular = met == Met::No && first.machine.scene.has_circle;
-        *group.met.insert(if is_circular { Met::TooHard } else { met })
+        *group
+            .met
+            .insert(if is_circular { Met::TooHard } else { met })
     }
 
     /// Decides one statement about a component, for inputs that meet some conditions. The statement needn't be in a `spec` of the program:

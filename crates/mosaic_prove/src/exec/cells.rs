@@ -8,7 +8,7 @@ use mosaic_ir::stacks::{PileId, Window};
 use mosaic_ir::{CellId, CellKind, Ty, TyId};
 use mosaic_solver::{Formula, Term};
 
-use super::{Cells, Leaf, Machine, Origin};
+use super::{Cells, Leaf, Machine, Origin, Rounded};
 use crate::math::Range;
 use crate::scope::{Instance, Scope};
 use crate::value::Value;
@@ -138,6 +138,10 @@ impl Machine<'_> {
             },
             Origin::Unknown => self.g.cx.real(&name, Range::from(0)),
         };
+        // The one that is looked at gets a size of the window. Those inside can get a seventh of it.
+        if !instance.path.is_empty() && size.as_constant().is_none() {
+            self.computed.insert(size.clone(), Rounded::InLayout);
+        }
         slot.set(size.clone()).expect("not known yet");
         self.size_later(instance, sideways, size.clone());
         size

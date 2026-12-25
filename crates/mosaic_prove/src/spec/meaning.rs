@@ -290,9 +290,7 @@ impl Machine<'_> {
             return Formula::TRUE;
         }
         // Tab goes to the one that is chosen, if there is one.
-        let items: Vec<_> = nodes
-            .filter(|n| self.group_of(*n) == Some(group))
-            .collect();
+        let items: Vec<_> = nodes.filter(|n| self.group_of(*n) == Some(group)).collect();
         let mut is_chosen = false;
         for item in &items {
             let settings = self.seen(*item).settings.clone();

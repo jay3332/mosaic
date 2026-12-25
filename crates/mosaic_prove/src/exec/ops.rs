@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use mosaic_ir::{BinaryOp, Conversion, Dim, IntTy, Ty, TyId, UnaryOp, const_intrinsics as c};
 use mosaic_solver::{Definition, Formula, Rational, Term};
 
-use super::Machine;
 use super::expr::whole;
 use super::unknown::int_range;
+use super::{Machine, Rounded};
 use crate::math::{Range, is_false, is_true};
 use crate::text::{Shown, Text};
 use crate::value::{List, Value};
@@ -203,17 +203,17 @@ impl Machine<'_> {
         self.outside_unless_finite(&exact, digits);
         match digits {
             None => {
-                let before = self.rounded_often(x).max(self.rounded_often(y));
+                let before = self.how_rounded(x).max(self.how_rounded(y));
                 let often = match before {
                     _ if self.is_never_rounded(op, x, y, &exact) => before,
-                    None => Some(false),
-                    Some(_) => Some(true),
+                    None => Some(Rounded::Once),
+                    Some(before) => Some(before.max(Rounded::Often)),
                 };
                 let Some(often) = often else {
                     return exact;
                 };
                 let is_input = exact.constant().is_zero() && exact.parts().len() == 1;
-                let result = if is_input && self.rounded_often(&exact).is_none() {
+                let result = if is_input && self.how_rounded(&exact).is_none() {
                     // `d * 3 / 3` isn't always `d`, which nobody has rounded, so it gets a name of its own.
                     let own = self.g.cx.real("", self.g.cx.range(&exact));
                     let same = self.g.cx.eq(&own, &exact);
@@ -222,7 +222,8 @@ impl Machine<'_> {
                 } else {
                     exact
                 };
-                *self.computed.entry(result.clone()).or_default() |= often;
+                let known = self.computed.entry(result.clone()).or_insert(often);
+                *known = often.max(*known);
                 result
             }
             Some(digits) => self.g.cx.rounded_to(exact, products, digits),
@@ -490,9 +491,9 @@ impl Machine<'_> {
         }
     }
 
-    /// Whether the program has rounded a size more than once, or `None` if it never has. The largest of some and one of two are as rounded as
+    /// How a size was rounded, or `None` if it never was. The largest of some and one of two are as rounded as
     /// what they are chosen from.
-    fn rounded_often(&self, size: &Term) -> Option<bool> {
+    fn how_rounded(&self, size: &Term) -> Option<Rounded> {
         let mut seen = HashSet::new();
         let mut open = vec![size];
         let mut often = None;
@@ -522,13 +523,15 @@ impl Machine<'_> {
             return None;
         }
         // Rounding once keeps the order, so what is at most a `float` isn't more than it afterwards.
-        let keeps_order = match (self.rounded_often(a), self.rounded_often(b)) {
-            (None, None) => return None,
-            (Some(false), None) | (None, Some(false)) => true,
-            _ => false,
-        };
+        let (of_a, of_b) = (self.how_rounded(a), self.how_rounded(b));
+        let most = of_a.max(of_b)?;
+        let keeps_order = most == Rounded::Once && (of_a.is_none() || of_b.is_none());
         // Far more than rounding makes of the largest sizes that there are, and far less than anybody sees.
-        let slack = Term::from(Rational::new(1, 1 << 24));
+        let slack = match most {
+            Rounded::InLayout => Rational::new(1, 64),
+            _ => Rational::new(1, 1 << 24),
+        };
+        let slack = Term::from(slack);
         let is_less = self.g.cx.lt(&(a + &slack), b);
         let is_more = self.g.cx.lt(&(b + &slack), a);
         if is_true(&is_less) || is_true(&is_more) {
@@ -538,11 +541,16 @@ impl Machine<'_> {
         if let Some(known) = self.orders.get(&(a.clone(), b.clone())) {
             return Some(known.clone());
         }
-        let why = self.g.cx.note("which of two computed sizes is larger if they are almost the same");
+        let why = self
+            .g
+            .cx
+            .note("which of two computed sizes is larger if they are almost the same");
         let [less, equal] = [(), ()].map(|()| self.g.cx.loose_truth(why));
         self.g.cx.fact(is_less.clone().implies(less.clone()));
         self.g.cx.fact(less.clone().implies(!&is_more));
-        self.g.cx.fact(equal.clone().implies(!&less & !is_less & !is_more));
+        self.g
+            .cx
+            .fact(equal.clone().implies(!&less & !is_less & !is_more));
         let more = !(less.clone() | &equal);
         if keeps_order {
             self.g.cx.fact(self.g.cx.le(a, b).implies(!&more));
