@@ -1,8 +1,8 @@
 # Attack 1: corrections in the syntax
 
-Status: working
+Status: ready
 Taken over by the Mac: 25 December, 19:22 UTC
-Updated: 25 December, 20:05 UTC
+Updated: 25 December, 20:56 UTC
 Paths: crates/mosaic_syntax, the grammars in editors/, chapters 2, 3, 5, 6, 7 and 19 of spec, `one_letter_apart` in crates/mosaic_base/src/diagnostic.rs, two explanations in crates/mosaic_check/src/codes/syntax.rs
 
 The findings in `mosaic_syntax` from [chapters 2 and 3](../findings/chapter-2-3.md), [chapters 5 and 6](../findings/chapter-5-6.md)
@@ -42,15 +42,29 @@ Each has a case in `tests/golden/certain.txt`, `mistakes.txt` or `tests/grammar`
 
 ## How it was tested
 
-In progress.
+On a Mac with Apple silicon, beside much other work (load 60 to 150), with the shared branch of `9cfcf4c7b` in it, which has `look-syntax-2`:
+
+- `cargo test -p mosaic_syntax`: all pass but `repeated_pieces` in `tests/nesting.rs`, which compares times and says that rows of `<` such as `f<f<`, `List<List<` and `A<` grow too fast. By processor time they don't: 10,000, 20,000 and 40,000 times `f<f<` take 0.11, 0.21 and 0.42 seconds. That is 40% more than without this branch, only for such rows of `<`; `std`, `examples` and `site` take the same as before (0.2 seconds).
+- `cargo test -p mosaic_check`: all pass but one test of `library`, which is red on the shared branch too, see *For others*.
+- `cargo test -p mosaic_base -p mosaic_tools -p mosaic_lsp`: all pass.
+- `cargo fmt --check`, and clippy with `-D warnings --all-targets`, for `mosaic_syntax`, `mosaic_base` and `mosaic_check`: clean.
+- **No program reads differently.** `mosaic fmt --check` over `std`, `examples` and `site` (762 files) and `mosaic check` of 42 programs and packages find nothing. With the shared branch of `0b6718bac`, both said the same, byte for byte, as a command without this branch.
+- 107 small programs, those of the findings and other forms of them, before and after `mosaic fix`: those in the table do what the finding asks for, but for what stands under *Left*.
+- All differences of the golden files against the shared branch were read.
+- `spec/check_grammar.py`: 635 of 635 files, no problems. `spec/diagnostics.py --check`: clean. The specification wasn't set, because there is no Typst here.
+- `cargo test -p mosaic_fuzz --test parts`: all pass, with Apple's `clang`. `--test codes`: one of two fails, see *For others*. `mosaic-fuzz`: 30,000 texts of `grammar`, see *For others*. 3,000 of `mistakes` and 1,500 of `pure`, before the last merge: nothing found.
+- Grammars: `tree-sitter test` (102 of 102), its 661 sources and 33 tests of the queries, and 1,934 tests for TextMate, Sublime, highlight.js and Prism. One expected tree changed for the better: `1 +` has an operand that is missing in place of an error. Those of VS Code for the manifest and the sources pass after `node esbuild.mjs`. Not run: Neovim, and the server test of VS Code.
 
 ## For others
 
-- **Red on the shared branch too** (`0b6718bac`), and not from here: `golden` of `mosaic_check`, `habits, percentages as text` (the last fix is certain now, the case expects likely); and `library`, `what_nobody_uses_may_be_impossible`, whose exported component has a property of the type `Stars` that isn't exported, so there is `export.private_type`. Commands built from the shared code without this branch say the same about both programs.
+- **Red on the shared branch too** (`9cfcf4c7b`), and not from here:
+  - `library` of `mosaic_check`, `what_nobody_uses_may_be_impossible`: `extend.clash` in `charts.mos`, in place of nothing. Built and run without this branch, it says the same. On `local/attack-fix-2`, which changes `declarations.rs`, it passes.
+  - `codes` of `mosaic_fuzz`, `codes_are_covered`: `style.none`, which is new in the chapters, has no program and no reason. This wasn't run without this branch, but nothing here touches that code.
 - `mosaic_syntax`, the formatter, also without this branch: `[x /* a */ ?` with `.a: 1]` on the next line is right, and becomes `[x /* a */ ? .a: 1]`, which is `syntax.ternary`. Only with a comment in front of the `?`.
-- `mosaic-fuzz run grammar --count 30000` finds five kinds of differences between the parser and the chapters, in 9 texts. Two are on the shared branch as well (`syntax.expected` behind `async (`, `syntax.lambda` for a type with names). New are the one of the formatter above; `raw "a" = b`, which the productions allow and the parser refuses, as it does with `"a" = b`; and `s.reaches(spawn _)`, which the parser accepts and the productions, which have a pattern there now, don't. No right program is refused that was accepted before.
+- `mosaic-fuzz run grammar --count 30000` finds five kinds of differences between the parser and the chapters, in 10 texts. Two were on the shared branch of `0b6718bac` as well (`syntax.expected` behind `async (`, `syntax.lambda` for a type with names). New are the one of the formatter above; `raw "a" = b`, which the productions allow and the parser refuses, as it does with `"a" = b`; and `s.reaches(spawn _)`, which the parser accepts and the productions, which have a pattern there now, don't. No right program is refused that was accepted before.
 
 ## For whoever merges
 
-- `local/look-syntax-2` corrects nothing twice: it is about characters that turn text, names, and comments. `git merge-tree` shows conflicts in `tests/grammar/right.txt` and `wrong.txt` and in `check_grammar.py`, where both sides stay; in `spec/src/generated/codes.typ`, which `python3 spec/diagnostics.py` writes anew; and in one sentence of `language.md`: "two places: a name starting with an upper-case letter may be followed by a children block, except behind `self.`, because `self.Card` is a view that somebody gave and not a component, and may begin a second statement on a line."
+- `local/look-syntax-2` is on the shared branch now and is taken in. It corrected nothing twice. In `tests/grammar/right.txt` and `wrong.txt` and in `check_grammar.py` both sides stay, and the sentence in `language.md` about upper-case names says both.
 - If `editors/tree-sitter-mosaic/src/parser.c` conflicts, take either side and run `tree-sitter generate`.
+- The shared branch has gone on since: with `a43b25713` only `docs/design/language.md` conflicts, in the paragraph about `render`. Take the shared version, without its sentence "`with` and `at` can come in either order", which isn't true (2-3.54). Nothing was tested together with these newer commits.
