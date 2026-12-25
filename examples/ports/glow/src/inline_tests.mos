@@ -1,0 +1,150 @@
+//! Tests for what is inside of a paragraph of Markdown.
+
+import blocks.{Target, parse}
+import inline.{parse_inline}
+import marks.{Inline, plain_text}
+
+/// Parts in short: `i{very b{important}} c<code>`.
+func short(parts: List<Inline>) -> string = parts
+  .map(part => match part {
+    case text(text) => text.replace("\n", with: "/")
+    case code(text) => "c<$text>"
+    case emphasis(inner) => "i{${short(inner)}}"
+    case strong(inner) => "b{${short(inner)}}"
+    case struck(inner) => "s{${short(inner)}}"
+    case link(inner, target) => "L{${short(inner)}|${short_target(target)}}"
+    case address(url) => "A{$url}"
+    case image(text, target) => "I{$text|${short_target(target)}}"
+    case html(text) => "H{$text}"
+    case line_break => "BR"
+  })
+  .join("")
+
+func short_target(target: Target) -> string =
+  if target.title == "" { target.url } else { "${target.url}|${target.title}" }
+
+func read(text: string) -> string =
+  short(parse_inline(text, ["a": Target("/a"), "two words": Target("/b", title: "T")]))
+
+test "text" {
+  expect read("") == ""
+  expect read("a b") == "a b"
+  expect read("a\nb") == "a/b"
+  expect read("a \nb") == "a/b"
+  expect read("a  \n  b") == "aBRb"
+  expect read("a\\\nb") == "aBRb"
+}
+
+test "escapes and names of signs" {
+  expect read("\\*a\\* \\a \\\\ \\") == "*a* \\a \\ \\"
+  expect read("&amp; &copy; &#35; &#x22; &no; & &") == "& © # \" &no; & &"
+  expect read("keybase&#45;client") == "keybase-client"
+  expect read("\\`a`") == "`a`"
+  expect read("\\[a]") == "[a]"
+  expect read("&ast;a&ast;") == "*a*"
+}
+
+test "code" {
+  expect read("a `b` c") == "a c<b> c"
+  expect read("`` a`b ``") == "c<a`b>"
+  expect read("` `` `") == "c<``>"
+  expect read("`  a  `") == "c< a >"
+  expect read("` `") == "c< >"
+  expect read("`a\nb`") == "c<a b>"
+  expect read("`*a* \\` &amp;") == "c<*a* \\> &"
+  expect read("`a ``b") == "`a ``b"
+  expect read("*`a*`") == "*c<a*>"
+}
+
+test "emphasis" {
+  expect read("*a* _b_ **c** __d__") == "i{a} i{b} b{c} b{d}"
+  expect read("***a***") == "i{b{a}}"
+  expect read("**a *b* c**") == "b{a i{b} c}"
+  expect read("*a **b** c*") == "i{a b{b} c}"
+  expect read("a * b * c") == "a * b * c"
+  expect read("a*b*c") == "ai{b}c"
+  expect read("snake_case_name _a_b _a_") == "snake_case_name _a_b i{a}"
+  expect read("(_a_)") == "(i{a})"
+  expect read("**a*") == "*i{a}"
+  expect read("*a**") == "i{a}*"
+  expect read("**a") == "**a"
+  expect read("*a _b* c_") == "i{a _b} c_"
+  expect read("*a**b*") == "i{a**b}"
+  expect read("**a** b**c**") == "b{a} bb{c}"
+  expect read("*(**a**)*") == "i{(b{a})}"
+  expect read("\"*a*\"") == "\"i{a}\""
+}
+
+test "struck out" {
+  expect read("~~a~~ ~b~") == "s{a} s{b}"
+  expect read("~~a~ ~~~b~~~") == "~~a~ ~~~b~~~"
+  expect read("~~**a**~~") == "s{b{a}}"
+}
+
+test "links" {
+  expect read("[a](/b)") == "L{a|/b}"
+  expect read("[a]( /b  \"c d\" )") == "L{a|/b|c d}"
+  expect read("[a](</b c> 'd') [a](/b (d))") == "L{a|/b c|d} L{a|/b|d}"
+  expect read("[a]()") == "L{a|}"
+  expect read("[a](b(c)d)") == "L{a|b(c)d}"
+  expect read("[a](b\\)c&amp;d)") == "L{a|b)c&d}"
+  expect read("[*a* `b`](/c)") == "L{i{a} c<b>|/c}"
+  expect read("**[a](/b)**") == "b{L{a|/b}}"
+  expect read("*[a*](/b)") == "*L{a*|/b}"
+  // Not quite links.
+  expect read("[a] (/b)") == "L{a|/a} (/b)"
+  expect read("[b](/c d)") == "[b](/c d)"
+  expect read("[b](/c") == "[b](/c"
+  expect read("[b") == "[b"
+  expect read("b]") == "b]"
+}
+
+test "a link can't be in a link" {
+  expect read("[b [c](/d) e](/f)") == "[b L{c|/d} e](/f)"
+  expect read("[![b](/c)](/d)") == "L{I{b|/c}|/d}"
+  expect read("![b [c](/d)](/e)") == "I{b c|/e}"
+}
+
+test "links that are defined elsewhere" {
+  expect read("[a] [A][] [b][a] [b][Two\nWords]") == "L{a|/a} L{A|/a} L{b|/a} L{b|/b|T}"
+  expect read("[none] [a][none] ![a]") == "[none] [a][none] I{a|/a}"
+  let markdown = parse("see [here]\n\n[here]: https://a.b")
+  expect markdown.references["here"] == Target("https://a.b")
+}
+
+test "images" {
+  expect read("![a *b*](/c \"d\")") == "I{a b|/c|d}"
+  expect read("![](/c)") == "I{|/c}"
+  expect read("!a ![b") == "!a ![b"
+}
+
+test "addresses in angles" {
+  expect read("<https://a.b/c?d=e>") == "A{https://a.b/c?d=e}"
+  expect read("<a.b@c.de>") == "L{a.b@c.de|mailto:a.b@c.de}"
+  expect read("<mailto:a@b.c>") == "A{mailto:a@b.c}"
+  expect read("<a b> <https://a b>") == "H{<a b>} <https://a b>"
+}
+
+test "addresses as they are" {
+  expect read("see https://a.b/c.") == "see A{https://a.b/c}."
+  expect read("(www.a.de)") == "(A{http://www.a.de})"
+  expect read("https://a.b/c_(d)_e (https://a.b/c)") == "A{https://a.b/c_(d)_e} (A{https://a.b/c})"
+  expect read("_https://a.b_") == "i{A{https://a.b}}"
+  expect read("**a@b.co**, a@b, a@b.c-") == "b{L{a@b.co|mailto:a@b.co}}, a@b, a@b.c-"
+  expect read("https://a.b/c&copy;; https://a.b/c&d;") == "A{https://a.b/c}©; A{https://a.b/c}&d;"
+  // No host, and in the middle of a word.
+  expect read("http://localhost xhttps://a.b") == "http://localhost xhttps://a.b"
+  expect read("[https://a.b](/c) [https://a.b]") == "L{https://a.b|/c} [https://a.b]"
+}
+
+test "HTML" {
+  expect read("a<br>b <kbd>~</kbd> <a href=\"x>y\">") == "aH{<br>}b H{<kbd>}~H{</kbd>} H{<a href=\"x>y\">}"
+  expect read("a <img\n  src=\"b\"> c") == "a H{<img\n  src=\"b\">} c"
+  expect read("a<!-- b *c* -->") == "aH{<!-- b *c* -->}"
+  expect read("1 < 2 > 0 <3 <>") == "1 < 2 > 0 <3 <>"
+}
+
+test "the text without looks" {
+  let parts = parse_inline("a **b** `c` [d](/e) ![f](/g) <b>h</b> https://a.b", [:])
+  expect plain_text(parts) == "a b c d f h https://a.b"
+}

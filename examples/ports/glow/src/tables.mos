@@ -1,0 +1,147 @@
+//! Lays out tables. The widths of the columns are those of the original, where the package Lip Gloss works them out.
+
+import addresses.{resolved_address, short_address}
+import blocks.{Side, Table, Target}
+import layout.{Layout, endless}
+import marks.{Inline, plain_text}
+import pieces.{Line, Piece, Style, cut, pieces_width, wrapped}
+
+/// All lines of a table, and the addresses of its links below it.
+export func table_lines(table: Table, layout: Layout, width: int) -> List<Line> {
+  var notes = Notes()
+  let rows = [table.head].concat(table.rows)
+  var cells: List<List<List<Piece>>> = []
+  for row in rows {
+    var line: List<List<Piece>> = []
+    for text in row {
+      line.push(layout.pieces_of(notes.numbered(layout.inline(text), layout.paper.base), Style()))
+    }
+    cells.push(line)
+  }
+  let widths = column_widths(cells.map(row => row.map(cell => pieces_width(cell))), room: width)
+  var lines: List<Line> = []
+  for (i, row) in cells.enumerated() {
+    // A head is always one line.
+    let wrapped_cells = row.enumerated().map(entry => {
+      let room = widths[entry.0] - 2
+      return if i == 0 { [cut(entry.1, room, sign: "…")] } else { wrapped(entry.1, room) }
+    })
+    for j in 0..<wrapped_cells.map(cell => cell.count).max() {
+      var line: List<Piece> = []
+      for (k, cell) in wrapped_cells.enumerated() {
+        if k > 0 { line.push(Piece("│")) }
+        line = line.concat(aligned(cell.get(j) ?? [], widths[k], table.sides[k]))
+      }
+      lines.push(Line(line))
+    }
+    if i == 0 {
+      lines.push(Line([Piece(widths.map(n => "─".repeated(n)).join("┼"))]))
+    }
+  }
+  return lines.concat(notes.lines(layout, width))
+}
+
+/// A cell with a space at both sides.
+func aligned(cell: List<Piece>, width: int, side: Side) -> List<Piece> {
+  let free = max(width - 2 - pieces_width(cell), 0)
+  let before = match side {
+    case start => 0
+    case middle => free / 2
+    case end => free
+  }
+  return [Piece(" ".repeated(before + 1))].concat(cell).concat([Piece(" ".repeated(free - before + 1))])
+}
+
+/// Widths of the columns, which fill `room` together with the lines between them. `sizes` are the widths of all cells, the head first.
+func column_widths(sizes: List<List<int>>, room: int) -> List<int> {
+  let columns = sizes[0].count
+  let of_column = (j: int) => sizes.map(row => row[j])
+  let least = (0..<columns).map(j => max(of_column(j).min(), 1) + 2)
+  let middle = (0..<columns).map(j => median(of_column(j).slice(1)))
+  var widths = (0..<columns).map(j => of_column(j).max() + 2)
+  if room > endless / 2 { return widths }
+  var missing = room - (columns - 1) - widths.sum()
+  while missing > 0 {
+    let j = widths.index_of_min()
+    widths[j] += 1
+    missing -= 1
+  }
+  // First columns that take more than half of the room get smaller, then those far from their usual width, then the widest.
+  while missing < 0 {
+    let can_shrink = (0..<columns).filter(j => widths[j] > least[j])
+    let widest = can_shrink.max_by(j => widths[j]) else { break }
+    let unusual = can_shrink.max_by(j => widths[j] - middle[j]) ?? widest
+    let is_very_wide = widths[widest] >= room / 2
+    // The original stops here when that is the first column.
+    let is_unusual = unusual > 0 && widths[unusual] > middle[unusual]
+    widths[if !is_very_wide && is_unusual { unusual } else { widest }] -= 1
+    missing += 1
+  }
+  return widths
+}
+
+func median(numbers: List<int>) -> int {
+  if numbers.is_empty { return 0 }
+  let sorted = numbers.sorted()
+  let half = sorted.count / 2
+  return if sorted.count % 2 == 0 { (sorted[half - 1] + sorted[half]) / 2 } else { sorted[half] }
+}
+
+/// A link that stands below the table, because there is no room for its address in a cell.
+struct Note {
+  text: string
+  url: string
+}
+
+struct Notes {
+  links: List<Note> = []
+  pictures: List<Note> = []
+
+  /// Remembers all links of a cell, and gives the cell with their numbers.
+  mutating func numbered(parts: List<Inline>, base: string) -> List<Inline> {
+    var changed: List<Inline> = []
+    for part in parts {
+      changed.push(match part {
+        case link(inner, target) => link(plain_text(inner), target.url, base)
+        case address(url) => link(short_address(url), url, base)
+        case image(text, target) {
+          let url = resolved_address(target.url, base: base)
+          let note = Note(if text == "" { short_address(url) } else { text }, url: url)
+          if !pictures.contains(note) { pictures.push(note) }
+          .image(text: "${note.text}[${(pictures.index_of(note) ?? 0) + 1}]", target: Target(""))
+        }
+        case emphasis(inner) => .emphasis(numbered(inner, base))
+        case strong(inner) => .strong(numbered(inner, base))
+        case struck(inner) => .struck(numbered(inner, base))
+        case _ => part
+      })
+    }
+    return changed
+  }
+
+  func lines(layout: Layout, width: int) -> List<Line> {
+    let list = (notes: List<Note>, is_picture: bool) => {
+      if notes.is_empty { return [] }
+      let digits = "${notes.count}".count
+      return [Line()].concat(notes.enumerated().map(entry => {
+        let (i, note) = entry
+        let name = "[${i + 1}]: ".pad_start(digits + 4)
+        let start = if is_picture {
+          [Piece("${name}Image: ${note.text} →", Style(ink: .image_text))]
+        } else {
+          [Piece(name + note.text, Style(ink: .link_text, is_bold: true))]
+        }
+        let address = Style(ink: if is_picture { .image } else { .link }, is_underlined: true, link: note.url)
+        let room = max(width - pieces_width(start) - 1, 0)
+        return Line(start.concat([Piece(" ")]).concat(cut([Piece(note.url, address)], room, sign: "…")))
+      }))
+    }
+    return list(links, false).concat(list(pictures, true))
+  }
+
+  mutating func link(text: string, url: string, base: string) -> Inline {
+    let note = Note(text, url: resolved_address(url, base: base))
+    if !links.contains(note) { links.push(note) }
+    return .link([.text("$text[${(links.index_of(note) ?? 0) + 1}]")], target: Target(url))
+  }
+}

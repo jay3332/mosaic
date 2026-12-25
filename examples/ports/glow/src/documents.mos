@@ -1,0 +1,129 @@
+//! The documents in the list: which files are some, how they are called, and what stands below their names.
+
+import addresses.{extension_of, host_of, is_web, name_of}
+import blocks.{Block, parse}
+import inline.{parse_inline}
+import marks.{plain_text}
+
+export struct Document {
+  /// As it is given to the `files` service.
+  path: string
+  /// How it is called on the screen: its path in the folder.
+  name: string
+  /// When it was written, as far as this program knows: the system doesn't say.
+  written_at: Instant? = none
+
+  /// `.md`, or nothing.
+  computed ending: string = extension_of(name_of(if is_web(path) {
+    path.split("?")[0].split("#")[0].slice(host_of(path).count)
+  } else {
+    path
+  }))
+  /// Whether it is code, which is shown as it is, and not Markdown.
+  computed is_code: bool = !is_markdown(ending)
+}
+
+const markdown_endings = [".md", ".mdown", ".mkdn", ".mkd", ".markdown"]
+
+/// Whether a file with this ending is Markdown and not code. One without an ending is.
+func is_markdown(ending: string) -> bool = ending == "" || markdown_endings.contains(ending.lower())
+
+/// Whether a file belongs into the list. Here one without an ending doesn't, as it could be anything.
+export func is_listed(name: string) -> bool = markdown_endings.contains(extension_of(name).lower())
+
+/// Documents in the order of their names.
+export func in_order(documents: List<Document>) -> List<Document> = documents.sorted(by: d => d.name)
+
+/// A document without the settings at its start, which stand between two lines `---`.
+export func without_front_matter(text: string) -> string {
+  let lines = text.split("\n")
+  if lines[0].trim_suffix("\r") != "---" || lines.count < 3 { return text }
+  let end = lines.slice(1, lines.count - 1).find_index(line => line.trim_suffix("\r") == "---") else {
+    return text
+  }
+  let rest = lines.slice(end + 2)
+  // Empty lines go as well, but not the spaces of the first line with a text.
+  let empty = rest.slice(0, rest.count - 1).take_while(line => line.trim() == "").count
+  return rest.slice(empty).join("\n")
+}
+
+/// What a document is about: its first heading, or else the start of its first paragraph.
+export func title_of(text: string) -> string {
+  let markdown = parse(without_front_matter(text))
+  let plain = (text: string) => plain_text(parse_inline(text, markdown.references)).words().join(" ")
+  let headings = markdown.blocks.compact_map(block => match block {
+    case heading(_, text) => plain(text)
+    case _ => none
+  })
+  let paragraphs = markdown.blocks.compact_map(block => match block {
+    case paragraph(text) => plain(text)
+    case _ => none
+  })
+  return headings.concat(paragraphs).find(text => text != "") ?? ""
+}
+
+/// `just now`, `3 minutes ago`, and from one week on the day and the time.
+export func relative_time(then: Instant, now: Instant, offset: Duration = 0s) -> string {
+  let ago = now.since(then)
+  if ago < 1min { return "just now" }
+  if ago < 1h { return counted((ago / 1min).truncate(), "minute") }
+  if ago < 24h { return counted((ago / 1h).truncate(), "hour") }
+  if ago < 7 * 24h { return counted((ago / 24h).truncate(), "day") }
+  let date = Date.at(then, offset: offset)
+  let time = Time.at(then, offset: offset)
+  let two = (n: int) => "$n".pad_start(2, with: '0')
+  return "${two(date.day)} ${date.month_name.slice(0, 3)} ${date.year} ${two(time.hour)}:${two(time.minute)}"
+}
+
+func counted(n: int, unit: string) -> string = "$n $unit${if n == 1 { "" } else { "s" }} ago"
+
+test "is Markdown" {
+  for path in ["a.md", "a.MD", "a.mdown", "a.mkdn", "a.mkd", "a.markdown", "README", "b.c/README"] {
+    expect !Document(path, name: path).is_code
+  }
+  for path in ["https://a.b", "https://a.b/c", "https://a.b/c.md?d=e.f", "https://a.b/c.md#d.e"] {
+    expect !Document(path, name: path).is_code
+  }
+  for path in ["a.go", "a.md.txt", ".env", "a.", "https://a.b/c.go"] {
+    expect Document(path, name: path).is_code
+  }
+  expect is_listed("a.Markdown") && !is_listed("README") && !is_listed("a.go")
+}
+
+test "front matter" {
+  expect without_front_matter("---\na: 1\n---\n\n \n  # b\nc") == "  # b\nc"
+  expect without_front_matter("---\r\na: 1\r\n---\r\nb\r\n") == "b\r\n"
+  expect without_front_matter("---\n---\nb") == "b"
+  // The end is missing, or it isn't at the start.
+  expect without_front_matter("---\na: 1\n") == "---\na: 1\n"
+  expect without_front_matter("\n---\na: 1\n---\nb") == "\n---\na: 1\n---\nb"
+  expect without_front_matter("a\n---\n---\n") == "a\n---\n---\n"
+  expect without_front_matter("") == ""
+}
+
+test "titles" {
+  expect title_of("---\ntitle: x\n---\nhello\n\n# The `first` *one*\n\n## b") == "The first one"
+  expect title_of("hello\nyou\n\nthere") == "hello you"
+  expect title_of("[![a](b)](c)") == "a"
+  expect title_of("```\na\n```") == ""
+}
+
+test "times" {
+  let now = Date(2026, 6, 10).start().plus(9h + 30min)
+  let before = (ago: Duration) => relative_time(now.plus(-ago), now)
+  expect before(0s) == "just now"
+  expect before(59s) == "just now"
+  expect before(-5s) == "just now"
+  expect before(1min) == "1 minute ago"
+  expect before(119s) == "1 minute ago"
+  expect before(59min) == "59 minutes ago"
+  expect before(1h) == "1 hour ago"
+  expect before(47h) == "1 day ago"
+  expect before(6 * 24h) == "6 days ago"
+  expect before(7 * 24h) == "03 Jun 2026 09:30"
+}
+
+test "order" {
+  expect in_order(["b.md", "a/c.md", "B.md"].map(name => Document(name, name: name))).map(d => d.name)
+    == ["B.md", "a/c.md", "b.md"]
+}
