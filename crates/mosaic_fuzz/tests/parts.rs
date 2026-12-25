@@ -17,7 +17,12 @@ use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 /// What the programs of `corpus/open` still show, except for what any mistake of a backend shows.
 /// Random programs and the tables of mistakes can come upon it too.
 fn known() -> Vec<String> {
-    let open = programs(&folder().join("open")).expect("the files can be read");
+    let open = folder().join("open");
+    // Git has no folder without files, so there is none when nothing is open.
+    if !open.is_dir() {
+        return Vec::new();
+    }
+    let open = programs(&open).expect("the files can be read");
     let mut parts = Parts::default();
     let mut kinds: Vec<String> = open
         .iter()
