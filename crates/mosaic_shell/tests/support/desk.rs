@@ -471,12 +471,15 @@ impl Desk {
         Shape((0..64).map(row).collect())
     }
 
-    /// Waits until the probe's window is somewhere, with content of this size in logical pixels that is exact in those of the display.
+    /// Waits until the probe's window stays somewhere, with content of this size in logical pixels that is exact in those of the display.
     #[track_caller]
     pub fn find(&mut self, width: f64, height: f64) -> Found {
         let end = Instant::now() + PATIENCE;
+        // Windows still move after a change of their display, and are exact on the way, too.
+        let mut before = None;
         loop {
             let last = Instant::now() >= end;
+            let mut now = None;
             for display in 0..self.displays.len() {
                 let on = self.displays[display];
                 if on.scale == 0.0 {
@@ -490,15 +493,22 @@ impl Desk {
                     .map(|p| (pixels(p.0 - on.left), pixels(p.1 - on.top)));
                 let place = image.find_probe(pixels(width), pixels(height), pointer);
                 if let Some((left, top)) = place {
-                    return Found { display, left, top };
+                    now = Some(Found { display, left, top });
+                    break;
                 }
                 if last {
                     image.keep(&format!("wrong-{display}"));
                 }
             }
-            assert!(!last, "no exact picture with {width}x{height}");
+            if let Some(found) = now.filter(|_| now == before) {
+                return found;
+            }
+            before = now;
+            assert!(!last, "no exact picture with {width}x{height} that stays");
             // GNOME says where the pointer is in a window that changed below it once it moves, as every hand does.
-            if let Some((x, y)) = self.pointer {
+            if now.is_none()
+                && let Some((x, y)) = self.pointer
+            {
                 self.point(x - 1.0, y);
                 self.point(x, y);
             }
