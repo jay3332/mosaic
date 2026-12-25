@@ -612,6 +612,7 @@ app Demo {
 >>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
 >> name.unknown 7:39 `missing`: there is no name `missing` here
 >> name.unknown 7:60 `nam`: there is no name `nam` here
+
 ## a list that gets longer in a window where nothing scrolls
 service todos {
   state items: List<string> = []
