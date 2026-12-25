@@ -288,7 +288,7 @@ impl When {
 /// `:has` can't be in itself, so a selector can only say such a thing of what has nothing more inside.
 pub(crate) fn unfolded(all: &All) -> When {
     let within = |id: Marker, once: bool, inside: &When| {
-        let each = |all: &All| When::fact(Fact::Content(id, once, all.clone()));
+        let each = |all: &All| When::fact(Fact::Content(id, once, all.clone().into()));
         inside.0.iter().map(each).fold(When::never(), When::or)
     };
     let mut out = When::always();
@@ -296,8 +296,8 @@ pub(crate) fn unfolded(all: &All) -> When {
         let part = match (&term.fact, term.holds) {
             (Fact::Content(id, once, inside), true) => within(*id, *once, &unfolded(inside)),
             (Fact::Content(id, true, inside), false) if !inside.is_empty() => {
-                let missing = Fact::Content(*id, true, Vec::new());
-                let not = When(vec![inside.clone()]).not();
+                let missing = Fact::Content(*id, true, All::new().into());
+                let not = When(vec![inside.to_vec()]).not();
                 let not = not.0.iter().map(unfolded).fold(When::never(), When::or);
                 When::fact(missing).not().or(within(*id, true, &not))
             }
@@ -1005,11 +1005,17 @@ mod tests {
             Fact::State(Interaction::Pressed),
         );
         let inner = vec![
-            term(Fact::Content(3, true, vec![term(hovered, true)]), false),
-            term(Fact::Content(3, true, vec![term(pressed, true)]), true),
+            term(
+                Fact::Content(3, true, vec![term(hovered, true)].into()),
+                false,
+            ),
+            term(
+                Fact::Content(3, true, vec![term(pressed, true)].into()),
+                true,
+            ),
         ];
-        let middle = vec![term(Fact::Content(2, true, inner), false)];
-        let all = vec![term(Fact::Content(1, true, middle), false)];
+        let middle = vec![term(Fact::Content(2, true, inner.into()), false)];
+        let all = vec![term(Fact::Content(1, true, middle.into()), false)];
         let found = unfolded(&all);
         /// Whether it holds for something in which these views are in each other, the last of which is in these states.
         fn holds(all: &All, there: &[Marker], states: &[Interaction]) -> bool {
