@@ -43,7 +43,7 @@ component Habit {
   computed size = window.width * if window.width >= tablet { 5% } else { 9.7% }
   consume sizes
   Text(
-    code,
+    self.code,
     font: Font(look.code_font, size: size, line: size * 1.1, tracking: size * -0.05),
     pad_x: sizes.tile,
     pad_top: size * 1.2,
