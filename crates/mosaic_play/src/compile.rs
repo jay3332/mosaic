@@ -162,6 +162,11 @@ impl Play {
             }
         }
         let program = mono_with(program, &keep).map_err(NoPage::Wrong)?;
+        if let Some(at) = mosaic_ir::first_scene(&program) {
+            let missing = vec![("a scene with things in space".to_owned(), at)];
+            let reason = "programs for the web can't show things in space yet";
+            return Err(NoPage::NotYet(reason, missing));
+        }
         let entry = match (program.tests.first(), run) {
             (Some(test), Some(name)) => Entry::Functions(vec![(test.func, name.to_owned())]),
             _ => Entry::App,
