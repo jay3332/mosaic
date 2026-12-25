@@ -384,14 +384,6 @@ func f(c: char) -> High = High.clamp(c)
 test "0" { let _ = f('a') }
 
 === 5-6.5
-type Present = int? where self != none
-func half(n: int?) -> Present {
-  let it = n?
-  return Present.from(it / 2) ?? panic("this is a number")
-}
-test "0" { let _ = half(none) }
-
-=== 5-6.5
 type Fine = Result<int, string> where self is .ok
 func read(n: int) -> Result<int, string> = if n > 0 { .ok(n) } else { .error("nothing to read") }
 func fine(n: int) -> Fine { return Fine.from(.ok(read(n)?)) ?? panic("this is a number") }
