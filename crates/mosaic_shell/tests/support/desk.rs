@@ -508,6 +508,11 @@ impl Desk {
                 }
             }
             assert!(!last, "no exact picture with {width}x{height}");
+            // GNOME says where the pointer is in a window that changed below it once it moves, as every hand does.
+            if let Some((x, y)) = self.pointer {
+                self.point(x - 1.0, y);
+                self.point(x, y);
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -720,7 +725,7 @@ fn which(program: &Path) -> PathBuf {
 #[track_caller]
 pub fn hears_its_user(desk: &mut Desk, probe: &mut Probe, window: Found) {
     desk.point_in(window, 50.0, 60.0);
-    probe.wait_for(&["phase: Move, position: Point { x: 50.0, y: 60.0 }"]);
+    hears_pointer_at(probe, 50.0, 60.0);
     desk.click();
     probe.wait_for(&["phase: Down", "button: Some(Primary), buttons: Buttons(1)"]);
     probe.wait_for(&["phase: Up", "buttons: Buttons(0)"]);
@@ -747,16 +752,21 @@ fn points_exactly(desk: &mut Desk, probe: &mut Probe, window: Found) {
     probe.forget();
     desk.point_in(window, 31.0, 47.0);
     desk.point_in(window, 300.0, 200.0);
-    // It hears of the first one, too, and of some places twice.
+    hears_pointer_at(probe, 300.0, 200.0);
+    desk.away();
+}
+
+/// Waits until the pointer is there. Other places come before, and some twice.
+#[track_caller]
+fn hears_pointer_at(probe: &mut Probe, left: f64, top: f64) {
     loop {
         let line = probe.wait_for(&["phase: Move"]);
         let (x, y) = (number(&line, "x: "), number(&line, "y: "));
         // A pointer is on a whole pixel of the display.
-        if (x - 300.0).abs() < 1.0 && (y - 200.0).abs() < 1.0 {
+        if (x - left).abs() < 1.0 && (y - top).abs() < 1.0 {
             break;
         }
     }
-    desk.away();
 }
 
 /// What a line of the probe says after the first of these names.
@@ -809,6 +819,10 @@ fn says(scale: f64) -> String {
 /// Turns off the display that a window is on, and then on again.
 #[track_caller]
 pub fn survives_without_its_display(desk: &mut Desk) {
+    if desk.folder.join(SWAY).exists() {
+        eprintln!("skipped: KWin can't turn off a display that is a window");
+        return;
+    }
     let scales: Vec<f64> = desk.displays.iter().map(|d| d.scale).collect();
     let mut probe = desk.probe(&[]);
     let window = desk.find(480.0, 320.0);
@@ -837,9 +851,6 @@ pub fn fills_the_screen_and_hides(desk: &mut Desk, bars: f64) {
     let (width, height) = (f64::from(SCREEN.0), f64::from(SCREEN.1));
     desk.chord(CONTROL, F);
     probe.wait_for(&["State", "maximized: false, fullscreen: true"]);
-    // GNOME says where the pointer is once it moves.
-    desk.point(100.0, 100.0);
-    desk.away();
     desk.find(width, height);
     desk.chord(CONTROL, F);
     probe.wait_for(&["State", "fullscreen: false"]);
@@ -849,9 +860,6 @@ pub fn fills_the_screen_and_hides(desk: &mut Desk, bars: f64) {
     let large = desk.find(width, height - bars);
     desk.chord(CONTROL, F);
     probe.wait_for(&["State", "fullscreen: true"]);
-    // GNOME says where the pointer is once it moves.
-    desk.point(100.0, 100.0);
-    desk.away();
     desk.find(width, height);
     desk.chord(CONTROL, F);
     probe.wait_for(&["State", "maximized: true, fullscreen: false"]);
@@ -943,14 +951,15 @@ pub fn x11_works(desk: &mut Desk, scale: f64) {
         assert!(xrdb.wait().unwrap().success());
     }
     let mut probe = Probe::start(desk.x11_command(probe_path("")), &[]);
-    probe.wait_for(&["open 1", &says(scale)]);
-    probe.wait_for(&["frame 1 "]);
+    // KWin 6 writes them, too, and the last one wins. The program hears it.
+    probe.wait_for(&["frame 1 ", &format!("scale={scale} ")]);
+    // The X server doesn't tell programs that the pointer leaves for a window of Wayland or the desktop, `xev` neither.
+    // So it stays in the window from here on. Before, the server thinks that it is in the middle of the display.
+    let display = desk.displays[0];
+    desk.point(display.width / 2.0, display.height / 2.0);
     let window = desk.find(480.0, 320.0);
-    points_exactly(desk, &mut probe, window);
     probe.forget();
     hears_its_user(desk, &mut probe, window);
-    // The X server has put the pointer where the finger was.
-    points_exactly(desk, &mut probe, window);
     const CONTROL: u32 = 29;
     const M: u32 = 50;
     probe.forget();
@@ -959,5 +968,6 @@ pub fn x11_works(desk: &mut Desk, scale: f64) {
     probe.wait_for(&["Resized", &format!("width: {:?}", desk.displays[0].width)]);
     desk.chord(CONTROL, M);
     probe.wait_for(&["State", "maximized: false"]);
-    desk.find(480.0, 320.0);
+    desk.point_in(window, 300.0, 200.0);
+    assert_eq!(desk.find(480.0, 320.0), window);
 }
