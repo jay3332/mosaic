@@ -12,7 +12,7 @@ Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 - **Tests for data and services in GNOME and KDE**: `tests/exchange.rs` (clipboard, Klipper, files, links and text dragged from GTK windows) and `tests/writing.rs` (ibus, fcitx5, dead keys, layouts, repeated keys), and for GNOME and KDE in `tests/access.rs`.
 - **Corrected in the clipboard**: what is copied in the moment in which the program ends was lost. It now waits up to half a second until a clipboard manager has it. Names of text in capitals are understood.
 - **Corrected in dragging**: links that are dropped arrive as text, before nothing came. A program in a Flatpak gets files through the portal (`application/vnd.portal.filetransfer`). In GNOME a drag no longer fails when the window before answers late.
-- **Corrected in typing**: the caret in compositions in GNOME, which counts it wrongly beyond ASCII. Keys no longer repeat because their release was only late.
+- **Corrected in typing**: the caret in compositions in GNOME, which counts it wrongly beyond ASCII. Keys no longer repeat because their release was only late. In programs of X11, fcitx shows the composition at the caret now, and not below the window.
 - **Corrected in dialogs**: they end with an empty answer when the portal ends, close when our program ends (zenity, kdialog), and don't wait forever for a portal that hangs. KDE gets kdialog before zenity. Programs we start no longer inherit the token for the focus that was ours.
 - **Corrected: X11 ended the whole process** with a message of libX11 when the server was stopped. `run` now returns the error.
 - **Corrected for screen readers**: places are counted as the desktop does, from the corner of the window with our title bar and not in pixels of the display. Before, GNOME's magnifier looked at the wrong place at every scale but 1, and 36 too high at 1. The caret after the last letter has a place, too.
@@ -90,14 +90,16 @@ What has a test is in `tests/exchange.rs`, `writing.rs`, `access.rs`, `desktop.r
 
 - Mozc stayed in its mode for Latin letters in GNOME, and nobody looked for the reason.
 - Twice letters came uncomposed in KDE: once "wo" after the focus had changed quickly, once right after `fcitx5-remote -r`. More than 100 syllables afterwards were right, so it could not be looked at.
-- X11 programs in GNOME compose with ibus, too (`XMODIFIERS=@im=ibus`), tried with m17n. fcitx5 for X11 programs in KDE: not tried.
+- X11 programs in GNOME compose with ibus, too (`XMODIFIERS=@im=ibus`), tried with m17n. So do X11 programs in KDE with fcitx5 (`XMODIFIERS=@im=fcitx`), tried with anthy.
 
-*Dialogs.* The real back ends of GNOME and KDE: opening several, saving, filters, a parent, Escape. The real kdialog: several, saving, Escape. The real zenity: only Escape. Choosing a folder or a single file wasn't tried, because the probe has no key for it. Only the word for the portal differs.
+*Dialogs.* The real back ends of GNOME and KDE: opening one and several, a folder, saving, filters, a parent, Escape. The real kdialog: several, a folder, saving, Escape. The real zenity: a folder, Escape.
 
 - The one of KDE 5.27 doesn't look at the folder for opening files, only for saving.
+- kdialog 5.27 doesn't take the folder that it shows: "Open" does nothing until a name is typed. It does so without us, too.
+- zenity shows the folder to start in from outside, selected in the folder above.
 - A portal that hangs for 25 s is given up, and zenity or kdialog asks instead. By hand, because a test would take that long. zenity asks the same portal for its settings, so it needs its own time then.
 
-*Screen reader.* Orca 46 reads our windows in GNOME. Its log says "Probe frame", "Press me push button", "Text entry h", "2 letters" for a text that speaks for itself. It says nothing for single keys, because GNOME 46 doesn't tell it about keys of Wayland programs. GNOME's magnifier follows the focus and the caret exactly at 1.5. Orca in KDE, and hearing it: not tried. In X11 places are still counted in pixels of the display. GNOME's magnifier multiplies them there with the scale of the desktop, so with 2 it would look at a wrong place. That comes from its code, not from a try.
+*Screen reader.* Orca 46 reads our windows in GNOME. Its log says "Probe frame", "Press me push button", "Text entry h", "2 letters" for a text that speaks for itself. It says nothing for single keys, because GNOME 46 doesn't tell it about keys of Wayland programs. GNOME's magnifier follows the focus and the caret exactly at 1.5. In KDE it says the same. Nobody has heard it, because there is no sound here. In X11 places are still counted in pixels of the display. GNOME's magnifier multiplies them there with the scale of the desktop, so with 2 it would look at a wrong place. That comes from its code, not from a try.
 
 *Sleep, locking, logging out.*
 

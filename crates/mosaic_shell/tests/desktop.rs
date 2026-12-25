@@ -74,6 +74,12 @@ fn preferences_and_dialogs_come_from_the_portal() {
     ]);
     portal.tell("answer 0 file:///tmp/Gr%C3%B6%C3%9Fe%20a%25.png file:///b");
     probe.wait_for(&["notice Dialog", r#"["/tmp/Größe a%.png", "/b"]"#]);
+    for (key, kind) in [("ctrl+p", "directory=False"), ("ctrl+b", "directory=True")] {
+        x.hands(&["key", key]);
+        portal.wait_for(&["OpenFile", kind, "multiple=False"]);
+        portal.tell("answer 0 file:///one");
+        probe.wait_for(&["notice Dialog", r#"["/one"]"#]);
+    }
     x.hands(&["key", "ctrl+s"]);
     portal.wait_for(&["SaveFile", "current_name=probe.png", "multiple=False"]);
     portal.tell("answer 1");
@@ -146,7 +152,7 @@ printf '/one file\\n/two\\n'
     let mut path = folder.clone().into_os_string();
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap_or_default());
-    let choose = |x: &x11::Desktop, desktop: &str| {
+    let choose = |x: &x11::Desktop, desktop: &str, key: &str| {
         let mut command = x.command(probe_path(""));
         command
             .env("PATH", &path)
@@ -157,7 +163,7 @@ printf '/one file\\n/two\\n'
         x.hands(&["windowfocus", "--sync", &x.window()]);
         probe.read = 0;
         probe.wait_for(&["Focus(true)"]);
-        x.hands(&["key", "ctrl+o"]);
+        x.hands(&["key", key]);
         probe
     };
     let asked = x.folder.join("asked");
@@ -167,18 +173,21 @@ printf '/one file\\n/two\\n'
         for part in by {
             assert!(asked.contains(part), "{asked}");
         }
-        assert!(asked.contains("started by .") && asked.contains("--multiple"));
+        assert!(asked.contains("started by ."));
     };
-    let zenity = ["zenity", "--file-selection"];
+    let zenity = ["zenity", "--file-selection", "--multiple"];
     // Without a bus, and with a bus where nobody answers.
-    answered(choose(&x, "GNOME"), &zenity);
-    answered(choose(&x, "KDE"), &["kdialog", "--getopenfilename"]);
+    answered(choose(&x, "GNOME", "ctrl+o"), &zenity);
+    let kdialog = ["kdialog", "--getopenfilename", "--multiple"];
+    answered(choose(&x, "KDE", "ctrl+o"), &kdialog);
     let _bus = x.start_bus();
-    answered(choose(&x, ""), &zenity);
+    answered(choose(&x, "", "ctrl+o"), &zenity);
+    answered(choose(&x, "", "ctrl+b"), &["zenity", "--directory"]);
+    answered(choose(&x, "KDE", "ctrl+b"), &["--getexistingdirectory"]);
     // A dialog that is still open when the program ends goes with it.
     let slow = x.folder.join("slow");
     std::fs::write(&slow, "").unwrap();
-    let probe = choose(&x, "");
+    let probe = choose(&x, "", "ctrl+o");
     let number = || std::fs::read_to_string(&slow).unwrap().trim().to_owned();
     until("the dialog is open", || !number().is_empty());
     let what = PathBuf::from("/proc").join(number()).join("cmdline");
