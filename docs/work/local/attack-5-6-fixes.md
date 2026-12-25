@@ -1,7 +1,7 @@
 # Attack 1: corrections in the checker, chapters 5 and 6, part 1
 
-Status: working
-Updated: 2026-12-25 18:13 UTC
+Status: ready
+Updated: 2026-12-25 19:05 UTC
 Paths: `crates/mosaic_check/src/body/{behind,convert,expr,lambda,mod,optional,place}.rs`, `effects.rs`, `again.rs` and `checker.rs` there, four files of its cases; `crates/mosaic_interp/tests/library/optional.mos` and `optional_views.mos`; one sentence each in `spec/src/chapters` 04, 05 and two in 06
 
 Five findings from [chapters 5 and 6](../findings/chapter-5-6.md) that pass the check and then compute something wrong. "5-6.4" is finding 4 there.
@@ -20,15 +20,19 @@ Taken over by the [third machine](machine-3.md) at 2026-12-25 18:13 UTC.
 
 Each commit has its cases, and the sentence of the specification that was missing.
 
+An effect in a quantifier is reported once, also in a function that has to be pure itself. Before, `given` in the case "effects in a quantifier" got the fix "let `given` have effects", which wouldn't have helped: the quantifier has to be pure in every function.
+
 ## How it was tested
 
-- `Try` 51810920844 on `607bd4640`, `mosaic_check mosaic_interp`: the same code. Formatting and clippy with `-D warnings` pass, and all tests of `mosaic_interp` but
-  one: `optional_views.mos` had two root views in one component. That is corrected in `276b8b719`.
-- The new cases in `mosaic_check` had no expected lines in that run. They are what it found, read one by one. Three of their programs had a mistake and were changed
-  afterwards: a `;` in the body of a quantifier, `count` as a function, and two statements on one line. So these lines weren't tested before this commit.
-- `mosaic_check` had these other failures, which the shared branch `dd9724077` has too: `golden` ("effects, errors that nobody looks at", "specs, statements do nothing",
-  "tests, services for a component"), `certain` ("new: name.not_a_value: write `…`") and `large::components_with_two_ways_to_the_next`.
-- `mosaic_js` and `mosaic_c` run `optional.mos` and `optional_views.mos` too. Not tested yet.
+With the shared branch of 17:57 (`297bb2703`), on the third machine, Linux with 4 cores:
+
+- `cargo test -p mosaic_check`: `--lib` (91), `certain`, `large`, `library`, `lowered`, `random` and `spec` pass. Of `golden` six cases fail, and the same six fail in `Whole` on `603096592` without this branch: `gestures`, keys; `habits`, percentages as text, borders, fonts, and tokens as texts; `services`, an implementation that does more than its service says.
+- `cargo test -p mosaic_interp`: everything passes, with the new tests in `optional.mos` and `optional_views.mos`.
+- `cargo test -p mosaic_js --test views --test golden`, and `--test library optional`, which runs `optional.mos` with Node: everything passes. `optional_views.mos` isn't among the programs that `mosaic_js` runs.
+- `cargo fmt --check` and clippy with `-D warnings` for `mosaic_check`: nothing.
+- `mosaic_c` runs `optional.mos` too. Not tried on this machine.
+
+One program of the case "what `?` returns for a type with a condition" compared a `Present` with an `int`, which the shared branch refuses since then. It has a `?? 0` now.
 
 ## Questions
 
@@ -38,5 +42,9 @@ None.
 
 - `if all { k += start }` with `k = 5` and `start > 0` isn't enough to show `k > 0`: where two values of a variable meet, only what both have in common is known. That
   isn't new, and belongs to the proofs.
-- Next, on `local/attack-5-6-fixes-2`: a mistake in the interpreter ends one test and not the whole run (7-8.10), pictures of the package in tests (9-10.26), and the memory
+- Not begun, for `local/attack-5-6-fixes-2`: a mistake in the interpreter ends one test and not the whole run (7-8.10), pictures of the package in tests (9-10.26), and the memory
   of all values (5-6.9).
+
+## To go on
+
+Nothing is left on this branch. The findings of chapters 5 and 6 that no branch corrects yet are in [`chapter-5-6.md`](../findings/chapter-5-6.md): compare with `attack-7-8-fixes-5`, which has some of them.
