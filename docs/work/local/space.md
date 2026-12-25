@@ -1,13 +1,13 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 11:32 UTC
+Updated: 2026-12-25 12:14 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
 Step 1 is built on this branch. **Step 2, the renderer, is on `local/space-3d`** and has a report of its own there, `space-3d.md`.
 
 ### Step 1, a thin way through everything
-Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built, and most of it isn't compiled yet, because the queue for builds is long. The last commits say so.
+Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names is built, and the whole workspace compiles with its tests. They run now, crate by crate.
 
 - **Two kinds of views.** `mosaic_ir` has `Ty::ScenePart` beside `Ty::View`, and `ViewKind { Flat, Thing }`. Every component says in `shows` which one it is. After `mono`, every slot is a `View` again, so nothing behind it has to know the second type. `TextPart` adds a case to both, and a name in `lang.every`.
 - **Which kind a component is** gets found from the names in its root statement, before any code is checked (`mosaic_check/src/comps/kinds.rs`).
