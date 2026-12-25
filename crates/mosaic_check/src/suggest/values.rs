@@ -1,6 +1,7 @@
 //! Functions, globals and methods of TypeScript, Swift, Kotlin, Dart, Python and Rust.
 
 use super::testing::{RENDER, TIME};
+use super::types::ADDRESS;
 use super::{Foreign, gone, like, near, same};
 
 const STATE: &str = "Declare what a component remembers with `state count = 0`, and change it by assigning: `count += 1`.";
@@ -250,6 +251,7 @@ pub(super) const VALUES: &[Foreign] = &[
     near("decodeURIComponent", "url.decode(text)", ""),
     near("btoa", "text.to_bytes().base64()", ""),
     near("atob", "Bytes.from_base64(text)", ""),
+    near("URL", "Url", ADDRESS),
     near("Promise", "", SETTLED),
     // Functions that are members or operators
     near("abs", "x.abs()", MATH),
@@ -355,6 +357,7 @@ const FAILED: &str =
     "The result is a value: `match result { case ok(value) => …  case error(reason) => … }`.";
 const UNITS: &str = "A unit stands directly after its number: `16px`, `1.5s`, `90deg`.";
 const LETTERS: &str = "`text.chars()` gives the characters, and `text.slice(2, 3)` a part.";
+const JOINS: &str = "The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.";
 const KEYED: &str =
     "A map gives the value of a key, or `none`, by `map[key]`, and `map[key] = value` sets it.";
 
@@ -483,6 +486,9 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("filterMap", "compact_map"),
     same("concatMap", "flat_map"),
     like("expand", "flat_map"),
+    same("flatMap", "flat_map"),
+    near("flatMap", "map", JOINS),
+    near("andThen", "map", JOINS),
     same("groupBy", "grouped"),
     same("chunks", "chunked"),
     same("chunk", "chunked"),
@@ -490,6 +496,9 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("uniq", "unique"),
     near("dedup", "unique()", ""),
     near("toSet", "Set.from(items)", ""),
+    like("fromEntries", "from"),
+    like("subtract", "minus"),
+    like("subtracting", "minus"),
     same("prefix", "take"),
     same("limit", "take"),
     same("skip", "drop"),
@@ -583,6 +592,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("padRight", "pad_end"),
     same("encodeToByteArray", "to_bytes"),
     same("as_bytes", "to_bytes"),
+    same("toHex", "hex"),
     same("isAlphabetic", "is_letter"),
     same("isWhitespace", "is_space"),
     same("compareTo", "compare"),
@@ -639,6 +649,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     ),
     like("elapsed", "since"),
     same("difference", "since"),
+    like("difference", "minus"),
     near("getTime", "ms", ""),
     near("addDays", "plus_days(1)", ""),
     // Missing values and failures
@@ -666,6 +677,14 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "defer close()",
         "`defer close()` runs at the end of the block, however it ends.",
     ),
+    // Addresses
+    near("href", "text()", ""),
+    near("protocol", "scheme", ""),
+    near("hostname", "host", ""),
+    near("pathname", "path", ""),
+    near("searchParams", "query", ""),
+    near("hash", "fragment", ""),
+    near("username", "user", ""),
     // Tests
     gone("toBe", EXPECT),
     gone("toEqual", EXPECT),
