@@ -1,7 +1,7 @@
 # A second look at the syntax
 
 Status: working
-Updated: 2026-12-25 09:50 UTC
+Updated: 2026-12-25 10:10 UTC
 Paths: `crates/mosaic_syntax`, and this report
 
 Three people read the lexer, the parser and the formatter without having written them: (A) as somebody who gives Mosaic a source to do harm with, in the playground or in a package, (B) as somebody whose code is formatted, (C) as somebody who types, makes mistakes and comes from another language. They had 47 findings. Each was seen again with a program that goes wrong, and then corrected in a commit of its own with its test. More came up on the way; they are here too.
@@ -126,7 +126,7 @@ The random tests of the crate ran for longer than usual: `MUTATIONS=1000000 carg
 
 What fails in `mosaic_check` was compared word for word: it is the same, except that one case more fails without our branch (`tests, missing and wrong arguments`, corrected in `07de7a35`). None of it is about syntax.
 
-**After the last merge**, with `8d041192`: `mosaic_syntax` passes. In `mosaic_check` 49 tests fail and in `mosaic_tools` 5, because the library has a warning there, `pad_top: 100px` in `std/ui/overlays.mos`. That comes from the shared branch, and other branches have corrected it (`ff336b14`), so it wasn't done here again. In two copies with that line corrected, one of this branch and one of the shared branch, the same tests fail: 4 in `mosaic_check`, word for word the same, and 3 in `mosaic_tools`. In `mosaic_lsp` the same one fails on both (`lines_go_on_with_the_right_word`). @FUZZ@
+**After the last merge**, with `8d041192`: `mosaic_syntax` passes. In `mosaic_check` 49 tests fail and in `mosaic_tools` 5, because the library has a warning there, `pad_top: 100px` in `std/ui/overlays.mos`. That comes from the shared branch, and other branches have corrected it (`ff336b14`), so it wasn't done here again. In two copies with that line corrected, one of this branch and one of the shared branch, the same tests fail: 4 in `mosaic_check`, word for word the same, and 3 in `mosaic_tools`. In `mosaic_lsp` the same one fails on both (`lines_go_on_with_the_right_word`). `mosaic_fuzz` passes in both copies (46 tests); on this branch itself 4 fail because of that warning.
 
 **What was tried and held** by the three readers, before the corrections:
 
