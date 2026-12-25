@@ -40,7 +40,7 @@ export function html(blocks, context) {
         return `<${tag}${b.ordered && b.start !== 1 ? ` start=${b.start}` : ''}>\n${b.items.map(i => `<li>${inside(i)}</li>`).join('\n')}\n</${tag}>`;
       }
       case 'table': {
-        const head = b.head.some(c => c.length) ? `<thead><tr>${b.head.map(cell('th', b.align)).join('')}</tr></thead>\n` : '';
+        const head = b.head.some(c => c.length) ? `<thead><tr>${b.head.map((c, i) => cell(c.length ? 'th' : 'td', b.align)(c, i)).join('')}</tr></thead>\n` : '';
         // Tables with much text have a class, and stand below each other on phones. They say what they are, because not all browsers
         // take something for a table that isn't laid out as one.
         const long = b.head.length > 2 && b.rows.some(r => r.some(c => plain(c).length > 100));
@@ -55,7 +55,7 @@ export function html(blocks, context) {
         if (b.looks) return `<div class=looks>${context.looks(b.name, b.looks, b.alt)}</div>`;
         return `<div class="preview${b.window ? ' window' : ''}">${context.preview(b.name, b.alt)}</div>`;
       case 'icons': return context.icons(b.list);
-      case 'files': return `<nav class=files aria-label=Files><ul>${b.files.map(f => `<li><a href="#${f.id}"><code>${escape(f.name)}</code></a> ${f.lines}</li>`).join('')}</ul></nav>`;
+      case 'files': return `<nav class="files${b.files.some(f => f.name.length > 14) ? ' long' : ''}" aria-label=Files><ul>${b.files.map(f => `<li><a href="${f.path ? attribute(context.link(`/${f.path}`)) : `#${f.id}`}"${f.path && f.path === b.at ? ' aria-current=page' : ''}><code>${escape(f.name)}</code></a> ${f.lines}</li>`).join('')}</ul></nav>`;
       case 'html': return b.html;
     }
     throw new Error(`no HTML for ${b.type}`);
@@ -136,7 +136,7 @@ export function markdown(blocks, context) {
       case 'members': return b.items.map(m => `- ${fence(m.code).join(m.code.replace(/\s*\n\s*/g, ' '))}${m.docs?.length ? `: ${line(m.docs)}` : ''}`).join('\n');
       case 'shots': case 'preview': return '';
       case 'icons': return b.list.map(i => `- \`.${i.name}\`${i.words && `: ${i.words}`}`).join('\n');
-      case 'files': return b.files.map(f => `- \`${f.name}\`, ${f.lines} lines`).join('\n');
+      case 'files': return b.files.map(f => `- ${f.path ? `[\`${f.name}\`](${context.link(`/${f.path}`)})` : `\`${f.name}\``}, ${f.lines} lines`).join('\n');
       case 'html': return b.markdown ?? '';
     }
     throw new Error(`no Markdown for ${b.type}`);

@@ -222,8 +222,7 @@ impl Value {
             Self::Bool(b) => b.to_string(),
             Self::Int(_, n) => n.to_string(),
             Self::Float(x) => float_text(*x),
-            // The digits that identify it, which are those of a `float`, too.
-            Self::Float32(x) => float_text(format!("{x:e}").parse().unwrap_or(f64::NAN)),
+            Self::Float32(x) => float32_text(*x),
             Self::Dim(Dim::Ratio, x) => format!("{}%", shifted_text(*x, 2)),
             Self::Dim(dim, x) => {
                 let unit = match dim {
@@ -242,14 +241,14 @@ impl Value {
     }
 }
 
-/// The digits of a number without `.`, and the position of the `.` in them.
-fn digits(x: f64) -> (String, i32) {
+/// The digits of a number without `.`, and the position of the `.` in them. `shortest` is a text that identifies it.
+fn digits(x: f64, shortest: &str) -> (String, i32) {
     let parts = |text: String| {
         let (digits, exponent) = text.split_once('e').expect("`{:e}` writes an exponent");
         let exponent: i32 = exponent.parse().expect("the exponent is a number");
         (digits.replace('.', ""), exponent + 1)
     };
-    let (mut digits, point) = parts(format!("{:e}", x.abs()));
+    let (mut digits, point) = parts(shortest.trim_start_matches('-').to_string());
     // The specification doesn't say what happens if two texts are equally near. All parts of Mosaic
     // take the even digit, as JavaScript does, and Rust the larger one.
     let last = digits.pop().expect("there is a digit");
@@ -264,8 +263,6 @@ fn digits(x: f64) -> (String, i32) {
     } else {
         last
     });
-    let text = format!("0.{digits}e{point}");
-    debug_assert_eq!(text.parse(), Ok(x.abs()), "{digits}");
     (digits, point)
 }
 
@@ -274,8 +271,19 @@ pub fn float_text(x: f64) -> String {
     shifted_text(x, 0)
 }
 
+/// The text of a `float32`, with the digits that identify it among those.
+fn float32_text(x: f32) -> String {
+    let text = text_of(x.into(), &format!("{x:e}"), 0);
+    debug_assert!(x.is_nan() || text.parse() == Ok(x), "{text}");
+    text
+}
+
 /// The text of a `float` whose `.` is moved to the right by some places.
 fn shifted_text(x: f64, by: i32) -> String {
+    text_of(x, &format!("{x:e}"), by)
+}
+
+fn text_of(x: f64, shortest: &str, by: i32) -> String {
     if x.is_nan() {
         return "NaN".into();
     }
@@ -285,7 +293,7 @@ fn shifted_text(x: f64, by: i32) -> String {
     if x == 0.0 {
         return "0".into();
     }
-    let (digits, point) = digits(x);
+    let (digits, point) = digits(x, shortest);
     let n = point + by;
     let count = digits.len() as i32;
     let mut out = String::new();
@@ -376,8 +384,8 @@ mod tests {
             (f64::from(0.1f32), "0.10000000149011612"),
             (5e-324, "5e-324"),
             // In the middle of two texts, as in JavaScript.
-            (-692.33331298828125, "-692.3333129882812"),
-            (692.33331298828125 + 0.0001220703125, "692.3334350585938"),
+            (-692.0 - 5461.0 / 16384.0, "-692.3333129882812"),
+            (692.0 + 5463.0 / 16384.0, "692.3334350585938"),
             (2.747_474_670_410_156_3, "2.7474746704101562"),
             (900_719_925_474_099.3, "900719925474099.2"),
             (-0.5, "-0.5"),

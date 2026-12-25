@@ -11,7 +11,8 @@ export function searchIndex(site) {
   const number = title => (sections.includes(title) ? sections.indexOf(title) : sections.push(title) - 1);
   const pages = [];
   for (const page of site.pages.values()) {
-    if (page.kind === 'landing') continue;
+    // The files of a large program are found through its first page.
+    if (page.kind === 'landing' || page.quiet) continue;
     const inside = page.search ?? parts(page.blocks);
     if (page.kind === 'program') inside.forEach(p => (p.text = p.text.slice(0, 300)));
     if (page.lead) inside[0].text = `${page.lead} ${inside[0].text}`;

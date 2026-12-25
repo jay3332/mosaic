@@ -35,7 +35,7 @@ pub(super) enum Stating {
 
 /// What has facts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Subject {
+pub(super) enum Subject {
     /// `self`, and a `c: Component`.
     Component,
     View,
@@ -197,7 +197,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The cells of a component that say in which state it is.
-    fn state_cells(&self, comp: CompId) -> Vec<CellId> {
+    pub(super) fn state_cells(&self, comp: CompId) -> Vec<CellId> {
         let cells = self.program.comps[comp].cells.iter_enumerated();
         let states =
             cells.filter(|(_, c)| matches!(c.kind, CellKind::State(_) | CellKind::Async { .. }));
@@ -316,6 +316,7 @@ impl<'a> Body<'_, 'a> {
             return Target::Error;
         }
         let subject = self.subject(&value);
+        self.facts_here(name.span, subject);
         let span = value.span.to(name.span);
         if subject == Subject::Component
             && self.stating == Some(Stating::Given)
@@ -348,6 +349,11 @@ impl<'a> Body<'_, 'a> {
             self.unknown_fact(subject, name);
             return Target::Error;
         };
+        if let Subject::State(comp) = subject
+            && let Some(member) = self.c.comps[comp].members.get(&name.name)
+        {
+            self.c.index.refer(name.span, member.def);
+        }
         let kind = ExprKind::SpecAttr(Box::new(value), name.name);
         Target::Value(Expr::new(kind, ty, span))
     }
@@ -369,7 +375,37 @@ impl<'a> Body<'_, 'a> {
         );
     }
 
-    fn fact_type(&mut self, subject: Subject, name: Symbol) -> Option<TyId> {
+    /// The names of all facts that code of a kind can ask for, those with a type of their own and the relations.
+    pub(super) fn facts_of(&self, subject: Subject) -> Vec<Symbol> {
+        let symbols = |names: &[&str]| -> Vec<Symbol> {
+            let names = names.iter();
+            names.map(|name| Symbol::new(name)).collect()
+        };
+        let mut names = match (subject, self.stating) {
+            (Subject::Component, Some(Stating::Given)) => return symbols(&["width", "height"]),
+            (Subject::Component, Some(Stating::Budget)) => return symbols(&MEASURES),
+            (Subject::Component, _) => symbols(&ALL_TIMES),
+            _ => Vec::new(),
+        };
+        match subject {
+            Subject::Component | Subject::View => {
+                names.extend([&LISTS[..], &SIZES, &OTHERS].into_iter().flat_map(symbols));
+            }
+            Subject::State(ANY) => {}
+            Subject::State(comp) => {
+                let cells = self.c.program.comps[comp]
+                    .cells
+                    .iter()
+                    .map(|cell| cell.name);
+                names.extend(cells.filter(|name| self.member_cell(comp, *name).is_some()));
+            }
+            Subject::Turn(_) => names.extend(symbols(&["from", "to", "event"])),
+        }
+        names.extend(symbols(relations(subject)));
+        names
+    }
+
+    pub(super) fn fact_type(&mut self, subject: Subject, name: Symbol) -> Option<TyId> {
         let text = name.as_str();
         match subject {
             Subject::Component if ALL_TIMES.contains(&text) => {
@@ -585,6 +621,7 @@ impl<'a> Body<'_, 'a> {
 
     /// `click` in `v.handles(click)`.
     fn event_name(&mut self, e: &'a ast::Expr) -> Option<Expr> {
+        self.events_here(e.span);
         let (name, is_text) = match &e.kind {
             ast::ExprKind::Error => return None,
             ast::ExprKind::Name(name) => (Some(*name), false),
@@ -665,9 +702,15 @@ impl<'a> Body<'_, 'a> {
             return None;
         }
         let case = match &e.kind {
-            ast::ExprKind::Implied(name) => Some(name.name),
+            ast::ExprKind::Implied(name) => {
+                self.states_here(name.span, comp);
+                Some(name.name)
+            }
             ast::ExprKind::Call(call) => match &call.callee.kind {
-                ast::ExprKind::Implied(name) => Some(name.name),
+                ast::ExprKind::Implied(name) => {
+                    self.states_here(name.span, comp);
+                    Some(name.name)
+                }
                 _ => None,
             },
             ast::ExprKind::Bool(_) | ast::ExprKind::None => None,
@@ -747,6 +790,7 @@ impl<'a> Body<'_, 'a> {
             return None;
         };
         let payload: Vec<TyId> = of.payload.iter().map(|(_, ty)| *ty).collect();
+        self.refer_case(id, case as u32, name.span);
         let payload = self.c.subst_all(&payload, &type_args, None);
         let Some(args) = args else {
             return Some(Pattern::Variant(
@@ -788,8 +832,14 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> Expr {
         let case = match &pattern.kind {
-            PatternKind::Name(name) => Some(*name),
-            PatternKind::Case { name, .. } => Some(name.name),
+            PatternKind::Name(name) => {
+                self.states_here(pattern.span, comp);
+                Some(*name)
+            }
+            PatternKind::Case { name, .. } => {
+                self.states_here(name.span, comp);
+                Some(name.name)
+            }
             _ => None,
         };
         let found = self.which_state(comp, pattern.span, case, |c, ty| fits(c, pattern, ty));
@@ -940,6 +990,13 @@ impl<'a> Body<'_, 'a> {
         let mut inner = e;
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;
+        }
+        let first = match &inner.kind {
+            ast::ExprKind::Binary(_, first, _) => first,
+            _ => inner,
+        };
+        if let Some(measure) = measured(first) {
+            self.facts_here(measure.span, Subject::Component);
         }
         let ast::ExprKind::Binary(op, a, b) = &inner.kind else {
             if matches!(inner.kind, ast::ExprKind::Error) {

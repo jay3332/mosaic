@@ -255,6 +255,8 @@ impl<'w> Hands<'w> {
             let key = Key {
                 named,
                 text: Str::new(text),
+                // As if the keyboard had Latin letters: a test has none.
+                base: Str::new(&text.to_lowercase()),
                 modifiers,
                 repeated: false,
                 command,
@@ -275,7 +277,7 @@ impl<'w> Hands<'w> {
         };
         self.press(
             named,
-            &text.to_lowercase(),
+            text,
             Modifiers {
                 control: true,
                 ..Modifiers::default()

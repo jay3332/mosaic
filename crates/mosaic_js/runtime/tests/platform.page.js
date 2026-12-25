@@ -219,10 +219,41 @@ test('random numbers that are the same everywhere', () => {
 });
 test('files', async () => {
   same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });
-  await result(() => m.writeFile('dir/a.txt', 'häßlich')), await result(() => m.writeFile('dir/b', [255, 0]));
+  await result(() => m.writeFile('dir/a.txt', 'häßlich', true)), await result(() => m.writeFile('dir/b', [255, 0], true));
+  // Three at the same time: one of them makes the file.
+  const made = await new Promise(done => {
+    let o;
+    const all = [];
+    program(up => { o = child(up), o._n = document.createElement('div'); return o });
+    turn(() => ['one', 'two', 'three'].forEach(text => start(o, function* () { all.push(yield* m.writeFile('dir/new', text, false)), all.length === 3 && done(all) }())));
+  });
+  same(made.map(r => r._tag && r._0._tag).sort(), [0, 3, 3]), same(await result(() => m.readText('dir/new')), { _tag: 0, _0: 'one' }), same(await result(() => m.writeFile('dir', '', false)), { _tag: 1, _0: { _tag: 3 } }), await result(() => m.removeFile('dir/new'));
   same(await result(() => m.readText('dir/a.txt')), { _tag: 0, _0: 'häßlich' }), same(await result(() => m.readBytes('dir/b')), { _tag: 0, _0: [255, 0] });
   same([(await result(() => m.readText('dir/b')))._0._tag, await result(() => m.listFiles('dir'))], [2, { _tag: 0, _0: ['a.txt', 'b'] }]);
   await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
+});
+test('files and values that other pages change', async () => {
+  const seen = [], other = document.body.appendChild(document.createElement('iframe')).contentWindow, told = new BroadcastChannel('files');
+  let o;
+  program(up => { o = child(up), o._n = document.createElement('div'); return o });
+  const go = steps => new Promise(done => turn(() => start(o, function* () { done(yield* steps()) }())));
+  const wait = name => { go(function* () { yield* name.includes('/') ? m.fileChanged(name) : m.keptChanged(name), seen.push(name) }) };
+  // As another page writes: the file, and then the word about it.
+  const write = async (name, text) => {
+    const file = await (await (await (await navigator.storage.getDirectory()).getDirectoryHandle('w', { create: true })).getFileHandle(name, { create: true })).createWritable();
+    await file.write(text), await file.close(), told.postMessage('w/' + name);
+  };
+  await go(() => m.writeFile('w/a', 'mine', true)), wait('w/a'), await pause(100), await go(() => m.writeFile('/w/./a', 'mine again', true)), await go(() => m.readText('w/a')), await pause(100), same(seen, []);
+  await write('b', 'x'), await pause(100), same(seen, []), await write('a', 'others'), await pause(200), same(seen, ['w/a']);
+  // Between two calls, with and without a look at it.
+  await write('a', 'more'), await pause(100), wait('w/a'), await pause(200), same(seen, ['w/a', 'w/a']);
+  await write('a', 'most'), await pause(100), await go(() => m.readText('w/a')), wait('w/a'), await pause(200), same(seen.length, 2);
+  told.postMessage('w'), await pause(200), same(seen.length, 3);
+  m.setKept('k', 'mine'), wait('k'), await pause(50), m.setKept('k', 'mine again'), await pause(100), same(seen.length, 3);
+  other.localStorage.setItem('l', '1'), other.localStorage.setItem('k', 'others'), await pause(200), same([seen.length, m.getKept('k')], [4, 'others']);
+  other.localStorage.setItem('k', 'more'), await pause(100), wait('k'), await pause(100), same([seen.length, m.getKept('k')], [5, 'more']);
+  wait('k'), await pause(50), other.localStorage.clear(), await pause(200), same([seen.length, m.getKept('k')], [6, undefined]);
+  told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
 });
 test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
 test('the theme of a part, for code', async () => {
@@ -279,6 +310,18 @@ test('pictures from numbers', async () => {
   const file = new Image;
   file.src = m.pictureAddress(p), await file.decode(), c.drawImage(file, 0, 0), same([seen(c.canvas), m.pictureAddress('a.png'), m.pictureAddress(make(3))], [right, 'a.png', 'data:,']);
 });
+test('another time zone', () => {
+  const { getTimezoneOffset } = Date.prototype;
+  let summer = 0, heard = 0;
+  // Two places with the same time in winter.
+  Date.prototype.getTimezoneOffset = function () { return this.getUTCMonth() > 3 && this.getUTCMonth() < 9 ? -60 - summer : -60 };
+  try {
+    m.followClocks(() => heard++);
+    dispatchEvent(new Event('focus')), same(heard, 0);
+    summer = 60, same(heard, 0);
+    dispatchEvent(new Event('focus')), document.dispatchEvent(new Event('visibilitychange', { bubbles: true })), same(heard, 1);
+  } finally { Date.prototype.getTimezoneOffset = getTimezoneOffset }
+});
 test('choosing files', async () => {
   const { click } = HTMLInputElement.prototype;
   let asked;
@@ -291,9 +334,9 @@ test('choosing files', async () => {
 });
 test('sharing: where the system has no sheet, the text is copied', async () => {
   const real = navigator.share, shared = [], as = f => Object.defineProperty(navigator, 'share', { configurable: true, value: f });
-  as(undefined), same([await result(() => m.shareWith('text', 'title', 'https://a.b/')), await result(m.readClipboard)], [true, 'text\nhttps://a.b/']);
-  as(async data => { shared.push(data) }), same([await result(() => m.shareWith('text', 'title', '')), shared], [true, [{ title: 'title', text: 'text', url: undefined }]]);
-  as(async () => { throw new DOMException('no', 'AbortError') }), same(await result(() => m.shareWith('text', '', '')), false), as(real);
+  as(undefined), same([await result(() => m.shareWith('text', 'title', 'https://a.b/')), await result(m.readClipboard)], [1, 'text\nhttps://a.b/']);
+  as(async data => { shared.push(data) }), same([await result(() => m.shareWith('text', 'title', '')), shared], [0, [{ title: 'title', text: 'text', url: undefined }]]);
+  as(async () => { throw new DOMException('no', 'AbortError') }), same(await result(() => m.shareWith('text', '', '')), 2), as(real);
 });
 test('notifications: without permission, or where the system has none', async () => {
   const real = globalThis.Notification;

@@ -1,0 +1,18 @@
+// Chapter 10, "`if`": a view whose condition never holds shows nothing. The optimizer left the name that the first pattern still sets,
+// and the block had both.
+
+func same<T>(x: T) -> T = x
+
+component App {
+  state list = [same<int>(3), 4]
+  if let at = list.index_of(4), let missing = same<int?>(none) {
+    "$at $missing"
+  }
+  mount {
+    list.push(5)
+    print("${list.count}")
+  }
+}
+
+// prints "3"
+// ends

@@ -88,6 +88,8 @@ pub struct Seen {
     pub inherited: Rc<Inherited>,
     /// It or something around it is disabled.
     pub disabled: Formula,
+    /// It or something around it is `inert`.
+    pub inert: Formula,
     /// The events that it listens to, with what runs.
     pub handlers: Vec<(EventId, FuncId, Option<Scope>)>,
     /// Its gestures.
@@ -100,6 +102,13 @@ pub struct Seen {
     pub foreign: Foreign,
     /// What a `Text` shows.
     pub text: Option<Text>,
+}
+
+impl Seen {
+    /// When nobody can use it: it is disabled or `inert`, or something around it is.
+    pub fn is_off(&self) -> Formula {
+        &self.disabled | &self.inert
+    }
 }
 
 /// Views of which only the box is known.
@@ -124,6 +133,7 @@ pub(crate) struct At {
     inherited: Rc<Inherited>,
     around: Rc<Surroundings>,
     disabled: Formula,
+    inert: Formula,
     /// What paths of the instance start with.
     prefix: Rc<str>,
     /// The items of the loops around: `[3]`.
@@ -167,6 +177,7 @@ impl Machine<'_> {
             inherited,
             around: Rc::default(),
             disabled: Formula::FALSE,
+            inert: Formula::FALSE,
             prefix: "".into(),
             loops: "".into(),
             root_of: [scope.instance().clone()].into(),
@@ -589,6 +600,7 @@ impl Machine<'_> {
             settings: look.settings,
             inherited: inherited.clone(),
             disabled: look.disabled.clone(),
+            inert: look.inert.clone(),
             handlers,
             gestures,
             interactions: look.interactions,
@@ -611,6 +623,7 @@ impl Machine<'_> {
             inherited,
             around: at.around.clone(),
             disabled: look.disabled,
+            inert: look.inert,
             prefix: at.prefix.clone(),
             loops: at.loops.clone(),
             root_of: Rc::default(),
@@ -645,6 +658,7 @@ impl Machine<'_> {
             settings,
             inherited,
             disabled: at.disabled.clone(),
+            inert: at.inert.clone(),
             handlers: Vec::new(),
             gestures: Vec::new(),
             interactions: Vec::new(),
@@ -700,6 +714,7 @@ impl Machine<'_> {
 struct Look {
     settings: Settings,
     disabled: Formula,
+    inert: Formula,
     interactions: Vec<(Interaction, Formula)>,
 }
 
@@ -709,6 +724,7 @@ impl Machine<'_> {
         let mut look = Look {
             settings: Settings::default(),
             disabled: at.disabled.clone(),
+            inert: at.inert.clone(),
             interactions: Vec::new(),
         };
         // Rules can ask whether the view is disabled, so that comes first. A rule can't decide it.
@@ -736,6 +752,8 @@ impl Machine<'_> {
                 }
             }
         }
+        let inert = self.on_screen(at, |m| m.flag(&look.settings, PropId::Inert));
+        look.inert = look.inert | inert;
         look
     }
 

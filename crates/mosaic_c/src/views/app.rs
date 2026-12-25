@@ -1,0 +1,425 @@
+//! The program around the components: its themes, constants, windows and routes, and `main`.
+
+use std::fmt::Write;
+
+use mosaic_base::Idx;
+use mosaic_ir::visit::{Visitor, read};
+use mosaic_ir::{
+    App, CompId, CompKind, Const, Expr, ExprKind, Fidelity, FuncId, Optimize, Program, ServiceId,
+    ThemeId, TokenId, Ty,
+};
+
+use super::Views;
+use super::plan::Plan;
+use super::text::Text;
+use crate::code::quoted;
+use crate::context::Cx;
+use crate::file::Pieces;
+use crate::items::{Item, Needs};
+
+/// What a program is written for.
+#[derive(Clone, Debug, Default)]
+pub struct Roots {
+    /// Opens windows: those of the `app`, or one with a component when there is none.
+    pub is_app: bool,
+    /// The component of the only window, instead of those of the `app`.
+    pub main: Option<CompId>,
+    /// Functions that are called from outside.
+    pub funcs: Vec<FuncId>,
+}
+
+impl Roots {
+    /// A program that opens windows.
+    pub fn app_of(program: &Program) -> Self {
+        Self {
+            is_app: true,
+            main: program
+                .app
+                .is_none()
+                .then(|| main_component(program))
+                .flatten(),
+            funcs: Vec::new(),
+        }
+    }
+
+    /// The `app`, if this is for it.
+    pub(super) fn app<'p>(&self, program: &'p Program) -> Option<&'p App> {
+        program.app.as_ref().filter(|_| self.is_app)
+    }
+
+    /// The components of windows, each with its place in the `app`.
+    fn windows(&self, program: &Program) -> Vec<(CompId, Option<usize>)> {
+        if !self.is_app {
+            return Vec::new();
+        }
+        if let Some(comp) = self.main {
+            return vec![(comp, None)];
+        }
+        let windows = program.app.iter().flat_map(|app| &app.windows).enumerate();
+        let all: Vec<_> = windows.map(|(i, window)| (window.comp, Some(i))).collect();
+        if !all.is_empty() {
+            return all;
+        }
+        // An app without windows has one that shows its current route.
+        let mut comps = program.comps.iter_enumerated();
+        let router =
+            comps.find(|(_, comp)| comp.name.as_str().rsplit('.').next() == Some("Router"));
+        router.into_iter().map(|(comp, _)| (comp, None)).collect()
+    }
+
+    pub(super) fn comps(&self, program: &Program) -> impl Iterator<Item = CompId> {
+        self.windows(program).into_iter().map(|(comp, _)| comp)
+    }
+
+    /// Services in which the library calls something by itself, when the program uses them.
+    pub(super) fn services(&self, _: &Program) -> Vec<ServiceId> {
+        Vec::new()
+    }
+}
+
+/// What a program without an `app` shows: the component called `App`, or the last one.
+pub(super) fn main_component(program: &Program) -> Option<CompId> {
+    let is_view = |comp: &mosaic_ir::Component| matches!(comp.kind, CompKind::View);
+    let named = (program.comps.iter_enumerated())
+        .find(|(_, comp)| comp.name.as_str() == "App" && is_view(comp));
+    let last = || (program.comps.iter_enumerated().rev()).find(|(_, comp)| is_view(comp));
+    named.or_else(last).map(|(id, _)| id)
+}
+
+const ENTER: &str = "motion.enter";
+const EXIT: &str = "motion.exit";
+const SETTLE: &str = "motion.settle";
+const SURFACE: &str = "color.surface";
+const COLOR: &str = "color.text";
+const FONT: &str = "font.body";
+const FOCUS: &str = "color.focus";
+
+const ALL: [&str; 7] = [ENTER, EXIT, SETTLE, SURFACE, COLOR, FONT, FOCUS];
+
+/// The tokens that the library uses by itself.
+pub(super) fn tokens(program: &Program) -> Vec<TokenId> {
+    (program.tokens.iter_enumerated())
+        .filter(|(_, token)| ALL.contains(&token.name.as_str()))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The themes that the program can show.
+fn used_themes(program: &Program, app: Option<&App>) -> Vec<bool> {
+    struct Find<'p>(&'p Program, Vec<bool>);
+    impl Visitor for Find<'_> {
+        fn theme_id(&mut self, id: &ThemeId) {
+            self.1[id.index()] = true;
+        }
+        fn expr(&mut self, e: &Expr) {
+            if let (ExprKind::Const(Const::Int(n)), Ty::Opaque(of)) =
+                (&e.kind, self.0.types.get(e.ty))
+                && self.0.opaques[*of].name.as_str().rsplit('.').next() == Some("Theme")
+                && let Some(is_used) = self.1.get_mut(*n as usize)
+            {
+                *is_used = true;
+            }
+            read::walk_expr(self, e);
+        }
+    }
+    let mut find = Find(program, vec![false; program.themes.len()]);
+    read::walk_program(&mut find, program);
+    if app.is_none() {
+        base_themes(program)
+            .into_iter()
+            .for_each(|theme| find.1[theme] = true);
+    }
+    find.1
+}
+
+/// The themes of a program without an `app`, for windows and for terminals.
+fn base_themes(program: &Program) -> [usize; 2] {
+    let named = |name: &str| program.themes.iter().position(|t| t.name.as_str() == name);
+    let base = named("Base").unwrap_or(0);
+    [base, named("TerminalTheme").unwrap_or(base)]
+}
+
+impl<'c, 'p> Views<'c, 'p> {
+    /// Calls the function that makes an instance for somebody who isn't a component.
+    fn new_alone<'v>(
+        &'v self,
+        t: &mut Text<'v, 'c, 'p>,
+        plan: &'v Plan<'p>,
+        parent: &str,
+    ) -> String {
+        t.need(Item::Frame(plan.id, 0));
+        t.need(Item::Inst(plan.id));
+        let mut args = vec!["NULL".to_owned(), "0".into(), parent.to_owned(), "0".into()];
+        let others = usize::from(!plan.events.is_empty()) + usize::from(plan.is_dressed);
+        if others > 0 {
+            // One more is what these get.
+            args.extend(std::iter::repeat_n("NULL".to_owned(), others + 1));
+        }
+        args.extend(plan.arguments(self, t, |_| None));
+        format!("{}({})", plan.new, args.join(", "))
+    }
+
+    /// Everything of the program that isn't in a component or function.
+    pub(super) fn define_app(&self, out: &mut Pieces) {
+        let program = self.cx.program;
+        let app = self.roots.app(program);
+        let windows = self.define_windows(out);
+        self.define_themes(out, app);
+        out.push(&self.files());
+        let mut text = String::new();
+        let main = (self.roots.windows(program).first()).map(|(comp, _)| &program.comps[*comp]);
+        let main = main.map_or("app", |comp| comp.name.as_str()).to_owned();
+        let name = app.map_or(main.as_str(), |app| app.name.as_str());
+        let title = app.map_or(name, |app| app.title.as_str());
+        let id = app.map_or(name, |app| app.id.as_str());
+        let version = app.map_or("", |app| app.version.as_str());
+        let base = base_themes(program);
+        let themes = app.map_or([base[0], base[0], base[1], base[1]], |app| {
+            [
+                app.theme,
+                app.dark_theme,
+                app.terminal_theme,
+                app.terminal_dark_theme,
+            ]
+            .map(Idx::index)
+        });
+        let fidelity = match app.map(|app| app.fidelity).unwrap_or_default() {
+            Fidelity::Native => 0,
+            Fidelity::Balanced => 1,
+            Fidelity::Exact => 2,
+        };
+        let optimize = match self.cx.options.optimize {
+            Optimize::Balanced => 0,
+            Optimize::Speed => 1,
+            Optimize::Size => 2,
+            Optimize::Memory => 3,
+        };
+        let numbers = [
+            ("constant_count", self.sheet.constants.len().to_string()),
+            ("theme_count", program.themes.len().to_string()),
+            ("token_count", self.sheet.tokens.len().to_string()),
+            ("window_count", windows.to_string()),
+            ("light_theme", themes[0].to_string()),
+            ("dark_theme", themes[1].to_string()),
+            ("terminal_theme", themes[2].to_string()),
+            ("terminal_dark_theme", themes[3].to_string()),
+            ("fidelity", fidelity.to_string()),
+            ("optimize", optimize.to_string()),
+            ("enter_motion", self.sheet.number_of(program, ENTER)),
+            ("exit_motion", self.sheet.number_of(program, EXIT)),
+            ("surface_token", self.sheet.number_of(program, SURFACE)),
+            ("settle_token", self.sheet.number_of(program, SETTLE)),
+            ("color_token", self.sheet.number_of(program, COLOR)),
+            ("font_token", self.sheet.number_of(program, FONT)),
+            ("focus_token", self.sheet.number_of(program, FOCUS)),
+        ];
+        let numbers: Vec<String> = (numbers.iter())
+            .filter(|(_, value)| value != "0")
+            .map(|(name, value)| format!(".{name} = {value}"))
+            .collect();
+        let calls = self.define_library_calls(out);
+        _ = write!(
+            text,
+            "static const mos_app app = {{
+  .interface = MOS_INTERFACE, .id = {}, .name = {}, .title = {}, .version = {},
+  .files = files, .constants = (const void *const *)constants, .themes = themes, .windows = windows,
+  {}{calls}
+}};
+int main(int argc, char **argv) {{ return mos_main(&app, argc, argv); }}
+",
+            quoted(id),
+            quoted(name),
+            quoted(title),
+            quoted(version),
+            super::style::wrapped(&numbers),
+        );
+        out.push(&text);
+    }
+
+    /// Functions for what the library calls in services by itself.
+    fn define_library_calls(&self, out: &mut Pieces) -> String {
+        let program = self.cx.program;
+        let mut text = String::new();
+        for (service, method, field, params, args) in [
+            (
+                "router",
+                "push",
+                "push",
+                "mos_str path",
+                ["path"].as_slice(),
+            ),
+            ("time_zone", "travelled", "travelled", "void", &[]),
+        ] {
+            let found = program.services.iter_enumerated().find(|(id, s)| {
+                s.name.as_str().rsplit('.').next() == Some(service)
+                    && !self.implementations[*id].is_empty()
+            });
+            let Some((id, of)) = found else { continue };
+            let at = of
+                .methods
+                .iter()
+                .position(|m| program.funcs[*m].name.as_str().rsplit('.').next() == Some(method));
+            let Some(at) = at else { continue };
+            let mut needs = Needs::default();
+            let Some(pointer) = self.whole(&mut needs, id) else {
+                continue;
+            };
+            let Some(call) = self.call_whole(&mut needs, id, at as u32, &pointer, args) else {
+                continue;
+            };
+            out.need_all(self.cx, &needs);
+            let name = self.global(format!("{service}_{method}_called"));
+            out.push(&format!("static void {name}({params}) {{ {call}; }}\n"));
+            _ = write!(text, ", .{field} = {name}");
+        }
+        text
+    }
+
+    /// The windows, and the functions that open them. How many there are.
+    fn define_windows(&self, out: &mut Pieces) -> usize {
+        let program = self.cx.program;
+        let mut entries = Vec::new();
+        for (comp, at) in self.roots.windows(program) {
+            let Some(plan) = self.plan_of(comp) else {
+                continue;
+            };
+            let mut t = Text::new(self);
+            let call = self.new_alone(&mut t, plan, "root");
+            let name = self.global(format!("{}_open", plan.name));
+            let start = std::mem::take(&mut t.out);
+            let mut text = format!(
+                "static mos_frame *{name}(mos_node root) {{\n{start}  return &{call}->inst.frame;\n}}\n"
+            );
+            let window = at.and_then(|at| program.app.as_ref()?.windows.get(at));
+            let title = window.map_or(plan.comp.name, |w| w.name);
+            let mut parts = vec![
+                format!(".name = {}", quoted(title.as_str())),
+                format!(".open = {name}"),
+            ];
+            for (arg, value) in window.into_iter().flat_map(|w| &w.args) {
+                let mut before = Vec::new();
+                let value = self.cx.initial(
+                    &mut t.needs,
+                    &mut before,
+                    "window",
+                    super::style::bare(value),
+                );
+                before.iter().for_each(|line| text.push_str(line));
+                parts.push(format!(".{arg} = {value}"));
+            }
+            out.problems.append(&mut t.problems);
+            out.need_all(self.cx, &t.needs);
+            out.push_function(&text);
+            entries.push(format!("{{{}}}", parts.join(", ")));
+        }
+        let count = entries.len();
+        if count == 0 {
+            out.push("#define windows NULL\n");
+        } else {
+            out.push(&format!(
+                "static const mos_window windows[] = {{\n  {},\n}};\n",
+                entries.join(",\n  ")
+            ));
+        }
+        count
+    }
+
+    fn define_themes(&self, out: &mut Pieces, app: Option<&App>) {
+        let program = self.cx.program;
+        let mut needs = Needs::default();
+        let mut text = self.sheet.define_constants(self.cx, &mut needs);
+        let used = used_themes(program, app);
+        let dark = (program.tokens.iter_enumerated())
+            .find(|(_, token)| token.name.as_str() == "look.dark")
+            .map(|(id, _)| id);
+        let mut entries = Vec::new();
+        for (id, theme) in program.themes.iter_enumerated() {
+            let name = format!("{}_tokens", crate::names::plain(theme.name.as_str()));
+            let is_dark = dark.is_some_and(|dark| {
+                matches!(
+                    super::style::bare(&theme.values[dark]).kind,
+                    ExprKind::Const(Const::Bool(true))
+                )
+            });
+            let is_there = used[id.index()] && !self.sheet.tokens.is_empty();
+            if is_there {
+                text.push_str(&self.sheet.define_theme(program, &name, id));
+            }
+            entries.push(format!(
+                "{{{}, {is_dark}, {}}}",
+                quoted(theme.name.as_str()),
+                if is_there { name.as_str() } else { "NULL" }
+            ));
+        }
+        out.need_all(self.cx, &needs);
+        out.need(self.cx, Item::Tokens);
+        if entries.is_empty() {
+            text.push_str("#define themes NULL\n");
+        } else {
+            _ = writeln!(
+                text,
+                "static const mos_theme themes[] = {{{}}};",
+                super::style::wrapped(&entries)
+            );
+        }
+        out.push(&text);
+    }
+
+    /// The names of the source files.
+    fn files(&self) -> String {
+        let names: Vec<String> = (self.cx.sources.iter())
+            .map(|(_, file)| quoted(&file.path))
+            .collect();
+        if names.is_empty() {
+            return "#define files NULL\n".into();
+        }
+        format!(
+            "static const char *const files[] = {{{}}};\n",
+            super::style::wrapped(&names)
+        )
+    }
+
+    /// The function that gives the view of the first route that fits a path.
+    pub(super) fn define_routes(&self, out: &mut Pieces) {
+        let program = self.cx.program;
+        let mut t = Text::new(self);
+        let routes = self.roots.app(program).map_or(&[][..], |app| &app.routes);
+        let mut most = 0;
+        for (pattern, comp) in routes {
+            let Some(plan) = self.plan_of(*comp) else {
+                continue;
+            };
+            let parts = pattern.split('/').filter(|part| !part.is_empty());
+            let names: Vec<&str> = parts.filter_map(|p| p.strip_prefix([':', '*'])).collect();
+            most = most.max(names.len());
+            let text = mosaic_base::Symbol::from(pattern.as_str());
+            t.need(Item::Text(text));
+            t.need(Item::Made(*comp));
+            let args = plan.arguments(self, &mut t, |cell| {
+                let name = plan.comp.cells[cell].name;
+                Some(match names.iter().position(|n| *n == name.as_str()) {
+                    Some(at) => format!("found[{at}]"),
+                    None => "MOS_EMPTY".into(),
+                })
+            });
+            t.line(&format!(
+                "if (mos_route_fits(MOS_STR({}), path, found)) return {}_as_view({});",
+                Cx::text_name(text),
+                plan.name,
+                args.join(", ")
+            ));
+        }
+        t.line("return mos_route_none(path);");
+        out.problems.append(&mut t.problems);
+        out.need_all(self.cx, &t.needs);
+        let found = if routes.is_empty() {
+            String::new()
+        } else {
+            format!("  mos_str found[{}];\n", most.max(1))
+        };
+        out.push_function(&format!(
+            "static mos_view {}(mos_str path) {{\n{found}{}}}\n",
+            self.route_name, t.out
+        ));
+    }
+}

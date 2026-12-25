@@ -256,14 +256,17 @@ fn borders() {
             .border(width, look.strong)
             .with([text(name)])
     };
-    let line = |style: LineStyle| Value::Enum(style as u8);
+    let styled = |name: &str, style: LineStyle| {
+        let edges = PropId::BORDER_STYLES.into_iter();
+        edges.fold(frame(name, 1.0), |s, p| s.p(p, Value::Enum(style as u8)))
+    };
     let side = |name: &str, side: PropId, width: f32| {
         boxed()
             .size(112.0, 48.0)
             .fill(look.raised)
             .align(Align::Center)
             .f(side, width)
-            .p(PropId::BorderColor, color(look.focus))
+            .lines(look.focus)
             .with([text(name)])
     };
     let cell = |n: i32| {
@@ -282,8 +285,8 @@ fn borders() {
             frame("blocks", 6.0),
         ]),
         row().gap(16.0).with([
-            frame("dashed", 1.0).p(PropId::BorderStyle, line(LineStyle::Dashed)),
-            frame("dotted", 1.0).p(PropId::BorderStyle, line(LineStyle::Dotted)),
+            styled("dashed", LineStyle::Dashed),
+            styled("dotted", LineStyle::Dotted),
             frame("filled", 1.0).radius(8.0).fill(look.soft),
             frame("filled", 6.0).fill(look.soft),
             boxed()

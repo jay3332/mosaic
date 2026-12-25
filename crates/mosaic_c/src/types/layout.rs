@@ -754,6 +754,21 @@ impl Maker<'_> {
                 size: 8,
                 align: 8,
             },
+            // What a `draw` paints on, and a child of a `layout`. They only live as long as the call.
+            "Canvas" => Layout {
+                name: "mos_canvas_at".into(),
+                repr: Repr::Case { wide: false },
+                counted: false,
+                size: 8,
+                align: 8,
+            },
+            "Child" => Layout {
+                name: "mos_child".into(),
+                repr: Repr::Case { wide: false },
+                counted: false,
+                size: 4,
+                align: 4,
+            },
             "Theme" => Layout {
                 name: "uint8_t".into(),
                 repr: Repr::Case { wide: false },

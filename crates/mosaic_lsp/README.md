@@ -23,7 +23,7 @@ large stack, because syntax trees can be deep.
 | `diagnostics` | Problems, and only those that the editor doesn't know yet |
 | `completion` | `place`: what can stand at the cursor, from the tokens around it. `values`: names that the checker knows. `words`: words of the language. `imports`: other modules. `entry`: one line of the list |
 | `hover`, `signature`, `hints`, `tokens` | What helps with reading |
-| `declared`, `pictures`, `theme` | Signatures and documentation, squares of colors and pictures of icons, the colors of tokens |
+| `declared`, `facts`, `pictures`, `theme` | Signatures and documentation, what `spec` can ask about, squares of colors and pictures of icons, the colors of tokens |
 | `definition`, `references`, `highlight`, `rename`, `symbols`, `fuzzy` | From names to places |
 | `actions` | Fixes, imports, types, containers around views |
 | `folding`, `selection`, `formatting`, `colors` | What only needs the syntax |
@@ -50,6 +50,10 @@ modules. What has the expected type comes much earlier. Arguments that a call ne
 start with the typed letters come first, then those that start with them in the other case (`t` for `Text`), then those that only contain
 them. `rank` in `completion/values.rs` has the numbers, and the tests in `tests/session/completion.rs` say what has to be first.
 
+**What only one kind of declaration has** comes from the checker as well: the phases of a gesture and the events that they hear of, the facts
+that a `spec` can ask about, the cases that its states can have, what an `explore` can change. Facts are declared nowhere, so `facts` has
+their documentation; a test asks for it for every fact that the checker knows.
+
 **The standard library** is a part of the program. Editors that can ask the server for texts (`workspace/textDocumentContent`) get it under
 `mosaic-std:`. For the others it is written into the cache folder, as files that can only be read.
 
@@ -60,8 +64,6 @@ on. Positions count UTF-16, as every client knows them.
 
 `mosaic/preview` is answered with "no such method" until there is something to show a component with. The extension for Visual Studio Code has a
 message for that.
-
-The checker doesn't look into `spec` yet. Until it does, only keywords are offered there, and names in it have no hover and aren't renamed.
 
 ## Tests
 

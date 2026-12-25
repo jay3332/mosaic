@@ -553,12 +553,12 @@ impl Level {
         })
     }
 
-    /// What the implementations see that nobody provides, and where they are kept.
-    pub(crate) fn defaults(&self) -> (Rc<Self>, Rc<RefCell<Vec<Entry>>>) {
+    /// Where the implementations and values are kept that nobody provides, and the level that has them.
+    pub(crate) fn defaults(&self) -> (&Self, &Rc<RefCell<Vec<Entry>>>) {
         let mut level = self;
         loop {
             match (&level.defaults, level.around.as_deref()) {
-                (Some(defaults), _) => return (level.hiding(None), defaults.clone()),
+                (Some(defaults), _) => return (level, defaults),
                 (None, Some(around)) => level = around,
                 (None, None) => unreachable!("every place is inside of what the program provides"),
             }
@@ -573,12 +573,8 @@ impl Level {
         }
     }
 
-    /// The same for the implementation of one of its services.
-    pub(crate) fn without(&self, service: ServiceId) -> Rc<Self> {
-        self.hiding(Some(service))
-    }
-
-    fn hiding(&self, hidden: Option<ServiceId>) -> Rc<Self> {
+    /// The same level for the implementation of one of its services, or for one that nobody provides.
+    pub(crate) fn hiding(&self, hidden: Option<ServiceId>) -> Rc<Self> {
         Rc::new(Self {
             around: self.around.clone(),
             entries: self.entries.clone(),

@@ -130,6 +130,7 @@ impl Checker<'_> {
                 let base = self.program.refined[id].base;
                 self.has_all_parts(base, what, env, open)
             }
+            Ty::Struct(id, _) if codable && !self.says_codable(id) => false,
             Ty::Struct(id, args) => {
                 let fields = &self.program.structs[id].fields;
                 let parts: Vec<TyId> = fields.iter().map(|f| f.ty).collect();
@@ -232,6 +233,9 @@ impl Checker<'_> {
                 Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => vec![t],
                 Ty::Tuple(parts) => parts,
                 Ty::Map(k, v) => vec![k, v],
+                Ty::Struct(id, _) if what == Structural::Codable && !self.says_codable(id) => {
+                    break;
+                }
                 Ty::Struct(id, args) => {
                     let fields = &self.program.structs[id].fields;
                     let parts: Vec<TyId> = fields.iter().map(|f| f.ty).collect();

@@ -66,6 +66,7 @@ enum {
   MOS_FRAME_ITEM = 16,   // of a `for`
   MOS_FRAME_EMPTY = 32,  // its cells were released, though it still has owners
   MOS_FRAME_UNSEEN = 64, // waits for its first layout; when it is removed before, it doesn't disappear
+  MOS_FRAME_NEW = 128,   // its views are being made, one after the other: until they are all there, `root` is the node that comes behind them
 };
 
 // An instance of a component or service.
@@ -251,6 +252,12 @@ void *mos_shown_new(const mos_kind *kind, mos_view view, void *self, mos_shows *
 void mos_shown_unlink(mos_shown *shown); // at the start of `remove`
 MOS_INLINE void mos_shown_drop(mos_shown *shown) { mos_view_drop(shown->view); } // at the end of `drop`
 void mos_shows_changed(mos_shows *all, uint32_t dirty); // at the start of `update`: each is updated when the pass comes to its place
+
+// Routes --------------------------------------------------------------------------------------------------------------
+
+// Whether a path fits the route of an app, as `/notes/:id` or `/files/*rest`. If so, its parameters are written to `found` in their order, owned.
+bool mos_route_fits(mos_str route, mos_str path, mos_str *found);
+mos_view mos_route_none(mos_str path); // no route fits: says so, and shows nothing
 
 // Circles -------------------------------------------------------------------------------------------------------------
 

@@ -11,6 +11,8 @@ description = "Takes pictures of Mosaic programs, without a screen or a browser"
 mosaic_abi = { path = "../../../crates/mosaic_abi" }
 mosaic_base = { path = "../../../crates/mosaic_base" }
 mosaic_check = { path = "../../../crates/mosaic_check" }
+# With pictures that are drawn: what an app shows is often an SVG.
+mosaic_image = { path = "../../../crates/mosaic_image", features = ["svg"] }
 mosaic_interp = { path = "../../../crates/mosaic_interp" }
 mosaic_ir = { path = "../../../crates/mosaic_ir" }
 mosaic_paint = { path = "../../../crates/mosaic_paint" }
