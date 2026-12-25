@@ -4,7 +4,7 @@ Status: working
 Updated: 2026-12-25 17:27 UTC
 Paths: `crates/mosaic_font` (new), `mosaic_tools/src/fonts.rs`, `src/stage/fonts.rs` and `src/build/fonts.rs`, `Project::fonts` in `mosaic_check/src/assets.rs`, `faces` and the order of equal fonts in `mosaic_text/src/font`, and this
 
-The families in the folder `fonts` beside `mosaic.toml` are there everywhere. `fonts-mac` has brought the files to every kind of program, and that is joined. This branch has the shared one of 17:05, and adds what was missing there: the foundation is done, and three parts are left, **a**, **b** and **c** below.
+The families in the folder `fonts` beside `mosaic.toml` are there everywhere. `fonts-mac` has brought the files to every kind of program, and that is joined. This branch has the shared one of 17:05 (`749328904`), and adds what was missing there: the foundation is done, and three parts are left, **a**, **b** and **c** below.
 
 ## Done
 - **`crates/mosaic_font`**, only for tools: reads `.ttf`, `.otf`, `.ttc` and `.woff2`, writes WOFF2, and makes a font smaller to given letters.
@@ -63,7 +63,8 @@ The same walk says which families are used: those in a constant, or all if one i
 - **WOFF2:** every font of the repository is packed and unpacked without a difference, and within 1 % of the size of what fontTools makes. fontTools reads ours, and has the same outlines for the letters that were left in, in eight fonts.
 - **Damaged files:** 10,000 in the test, and 150,000 more once with other numbers: none panics or runs on, and the slowest took 0.6 s. 60 % of them can still be used. They are made from the fonts under 100 kB, so Inter as `.ttf` isn't among them. Sums that run over in other crates aren't counted, because finished programs don't check them.
 - **The tests notice** when kerning from `kern`, ligatures, Arabic forms, the parts of letters or their compositions are left out: each was taken out once, and a test failed. **Not noticed:** the sign that makes half letters in Indic scripts (`VIRAMAS`), which no font of the repository needs where it isn't in the text.
-- `cargo test`: `mosaic_font` 25 of 25, `mosaic_text` all, both before the last merge. The tests of `mosaic_tools` are running.
+- `cargo test`: `mosaic_font` 26 of 26, `mosaic_text` 124 of 124, `mosaic_tools` 226 of 226 (`--lib`). **`mosaic_check`: 99 of 100. `golden` fails** in 10 cases, which are about the texts of messages, see *For others*. `cargo clippy -D warnings` is clean for `mosaic_font`, `mosaic_text` and `mosaic_tools`, and not for `mosaic_check`, see *For others*.
+- **Not tried:** a real program with a `.woff2` in a window, on a page or on another system; the playground with `mosaic_font` in it (the crate itself compiles for the browser); collections as WOFF2 from anybody else.
 
 | Inter, 592 kB | Font | WOFF2 |
 | --- | --- | --- |
@@ -75,10 +76,13 @@ The same walk says which families are used: those in a constant, or all if one i
 - In a tool they are about 1 MB each before the linker has made it smaller. `mosaic` as people get it wasn't measured.
 - **A package without the folder:** each time that a program is checked, shown or built, one attempt to open the folder, which takes less than 2 µs, for each package. No line of this branch is in a program, beside the order of equal fonts in `mosaic_text`. What `fonts-mac` does at the start of a native program, looking for `fonts/all.txt`, wasn't measured.
 
-## Questions
-1. The license OFL lets an author reserve the name of a font, and then a changed font must not have it. A font with fewer letters is probably a changed one, and I am no lawyer. I propose: leave out letters, unless the license beside the font reserves a name that is in the name of the family. Then the whole font goes along, and a note says why. None of the fonts of Mosaic and of the site is like that: that of STIX Two Math reserves "TM Math". Should it be like that?
-2. `docs/design/architecture.md` needs a row: `mosaic_font`, *Fonts that a package brings: WOFF2, and fewer letters. Only for tools*, on `mosaic_text`, `skera` and `brotli`.
+## Answered by the board
+1. **Letters are left out unless the license beside the font reserves a name that is in the name of the family**, and a note says why. b and c do that, with `FontFile::license`. None of the fonts of Mosaic and of the site is like that: that of STIX Two Math reserves "TM Math".
+2. The row for `mosaic_font` is in architecture.md.
+3. Tools get a profile with `unwind` when the first release is made. Until then a font that makes `skera` panic would end `mosaic`.
 
 ## For others
-- **`panic = "abort"` in the release profile also ends tools.** `skera` panics for about one of eight damaged fonts. `mosaic_font` looks for what makes it do so before, and 160,000 damaged files find nothing any more, but only a profile with `unwind` for `mosaic` could catch what nobody has found.
+- **`skera` panics for about one of eight damaged fonts.** `mosaic_font` looks for what makes it do so before, and 160,000 damaged files find nothing any more. Whoever takes a newer `skera` runs `FILES=150000 SEED=5 cargo test -p mosaic_font --test damaged` once.
 - Changed outside of the paths that my task names: `mosaic_text` (`FaceInfo` and `faces` are public; of fonts that fit equally well, those of Mosaic come last) and `Project::fonts`.
+- **At `749328904`, `golden` of `mosaic_check` is red**: the messages have new texts there, and `tests/cases` expects the old ones. This branch only changes `assets.rs` in that crate, but I didn't run the test without it. In the shared branch these files have changed since then.
+- At the same commit, clippy says of `mosaic_check/src/body/css.rs:219` that the error is very large. That isn't from here.
