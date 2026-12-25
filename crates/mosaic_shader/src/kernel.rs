@@ -53,6 +53,8 @@ pub struct Kernel {
     pub result: Type,
     /// Whether it has no floating-point numbers. Then results are the same as on the processor, to the last bit.
     pub exact: bool,
+    /// Whether [results with CUDA](crate::is_exact_with_cuda) are the same as on the processor, to the last bit. It can have a `float32` then.
+    pub exact_with_cuda: bool,
     module: Module,
 }
 
@@ -196,6 +198,7 @@ impl Kernel {
             params,
             result,
             exact,
+            exact_with_cuda: exact || is_exact_with_cuda(program, func),
             module,
         })
     }

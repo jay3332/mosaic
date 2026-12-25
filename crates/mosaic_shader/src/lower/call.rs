@@ -4,7 +4,7 @@ use mosaic_ir::{Expr, FuncBody, FuncId, IntTy, intrinsics};
 
 use super::What;
 use super::body::{Body, Known, Val};
-use super::expr::with_all_digits;
+use super::expr::{known_float, with_all_digits};
 use crate::shape::Shape;
 
 /// Functions of the standard library that are written for 64 bits. Graphics cards have their own.
@@ -82,7 +82,7 @@ impl<'a> Body<'a, '_> {
         {
             // The exponent is a `float`, which has more digits on the processor.
             if *native == "mo_pow_float32"
-                && let Some(exponent) = self.known_float(&given[1])
+                && let Some(exponent) = known_float(program, &given[1])
             {
                 args[1] = with_all_digits(exponent);
             }

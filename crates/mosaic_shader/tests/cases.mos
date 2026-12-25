@@ -126,6 +126,10 @@ export func greatest(a: float, b: float) -> float = max(a, b)
 export func clamp_float(a: float, b: float, c: float) -> float = a.clamp(b, c)
 export func constants(a: float32) -> float32 = if a < 0.0 { huge.to_float32() } else if a < 1.0 { -0.0 } else if a < 2.0 { 0.1 } else if a < 3.0 { 1e-20 } else { 3.4e38 }
 export func infinite(a: float) -> bool = a < huge && a > -float.infinity
+export func clamp_f32(a: float32, b: float32, c: float32) -> (float32, float32, float32) = (a.clamp(b, c), min(a, b), max(a, b))
+export func near_parts_f32(a: float32) -> (float32, float32, float32) = (a.abs(), a.floored(), a.sqrt())
+export func small_near_lerp_f32(a: float32, b: float32, t: float32) -> float32 = a.lerp(b, t)
+export func round_f32(a: float32) -> (bool, int) = (a.is_nan(), float(a).round())
 
 // Drivers turn comparisons around when they are negated, which is wrong for NaN, or compute them with 16 bits then.
 

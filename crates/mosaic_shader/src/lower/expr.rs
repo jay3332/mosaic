@@ -1,7 +1,9 @@
 //! Expressions.
 
 use mosaic_base::Span;
-use mosaic_ir::{BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Ty, TyId, UnaryOp};
+use mosaic_ir::{
+    BinaryOp, Const, Conversion, Expr, ExprKind, IntTy, Program, Ty, TyId, UnaryOp,
+};
 
 use super::What;
 use super::body::{Body, Known, Val};
@@ -43,6 +45,27 @@ pub(super) fn with_all_digits(value: f64) -> Val {
         },
         ..short
     }
+}
+
+/// What a `float` made of constants is on the processor.
+pub(crate) fn known_float(program: &Program, e: &Expr) -> Option<f64> {
+    let known = |e: &Expr| known_float(program, e);
+    Some(match &e.kind {
+        ExprKind::Const(Const::Float(value)) => *value,
+        ExprKind::Global(id) => known(&program.globals[*id].value.expr)?,
+        ExprKind::Unary(UnaryOp::Neg, a) => -known(a)?,
+        ExprKind::Binary(op, a, b) => {
+            let (a, b) = (known(a)?, known(b)?);
+            match op {
+                BinaryOp::Add => a + b,
+                BinaryOp::Sub => a - b,
+                BinaryOp::Mul => a * b,
+                BinaryOp::Div => a / b,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// An integer as a constant.
@@ -209,26 +232,6 @@ impl<'a> Body<'a, '_> {
             (Const::Color(value), _) => Val::new(format!("{value}u"), shape),
             _ => Val::error(),
         }
-    }
-
-    /// What a `float` made of constants is on the processor.
-    pub fn known_float(&self, e: &Expr) -> Option<f64> {
-        Some(match &e.kind {
-            ExprKind::Const(Const::Float(value)) => *value,
-            ExprKind::Global(id) => self.known_float(&self.cx.program.globals[*id].value.expr)?,
-            ExprKind::Unary(UnaryOp::Neg, a) => -self.known_float(a)?,
-            ExprKind::Binary(op, a, b) => {
-                let (a, b) = (self.known_float(a)?, self.known_float(b)?);
-                match op {
-                    BinaryOp::Add => a + b,
-                    BinaryOp::Sub => a - b,
-                    BinaryOp::Mul => a * b,
-                    BinaryOp::Div => a / b,
-                    _ => return None,
-                }
-            }
-            _ => return None,
-        })
     }
 
     fn input(&mut self, source: Source) -> Val {

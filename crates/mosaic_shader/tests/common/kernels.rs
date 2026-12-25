@@ -324,6 +324,7 @@ fn made(source: &str, tests: Vec<(&str, Vec<Arg>)>) -> Kernels {
                 name: name.into(),
                 func,
                 alike: super::Alike::Exactly,
+                exact_with_cuda: true,
                 kinds: Vec::new(),
                 expected: expected.collect(),
                 inputs: (0..count).map(|item| vec![item as u32]).collect(),

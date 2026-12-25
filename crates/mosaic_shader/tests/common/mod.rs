@@ -20,7 +20,7 @@ use mosaic_interp::{Options, Runtime, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::{FuncBody, FuncId, IntTy, Kernel, Program, Verify};
-use mosaic_shader::{Language, Module, Stop, Type, translate};
+use mosaic_shader::{Language, Module, Stop, Type, is_exact_with_cuda, translate};
 
 /// xorshift64*
 pub struct Rng(u64);
@@ -98,6 +98,8 @@ pub struct Case {
     pub name: String,
     pub func: FuncId,
     pub alike: Alike,
+    /// Whether CUDA promises the same bits as on the processor.
+    pub exact_with_cuda: bool,
     /// The type of each word of the arguments.
     pub kinds: Vec<Type>,
     /// Words of each set of arguments.
@@ -473,6 +475,7 @@ fn run_with(program: Program, names: &[&str], choose: Choose) -> (Program, Vec<C
                 Some(("color", _)) => Alike::Color,
                 _ => Alike::Exactly,
             },
+            exact_with_cuda: is_exact_with_cuda(&program, func),
             kinds: function.params.iter().flat_map(kinds).collect(),
             inputs: Vec::new(),
             expected: Vec::new(),
@@ -697,10 +700,9 @@ impl Judge {
 
     /// How alike the results of a function have to be.
     fn alike(&self, case: &Case) -> Alike {
-        // `float32` has functions of its own only in the text for CUDA.
         let is_exact = match case.name.as_str() {
             "near_div_f32" | "near_sqrt" | "near_exact_logarithms" => true,
-            name => name.ends_with("_f32") && self.language.starts_with("CUDA"),
+            _ => case.exact_with_cuda && self.language.starts_with("CUDA"),
         };
         if self.exact && is_exact {
             return Alike::Exactly;
@@ -831,7 +833,10 @@ fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
     let compares =
         results.contains(&Type::Bool) && !matches!(case.name.as_str(), "is_nan" | "is_itself");
     // These choose by comparing. Mesa makes the machine's minimum of it, which gives NaN if one of both is that.
-    let chooses = matches!(case.name.as_str(), "smallest" | "greatest" | "clamp_float");
+    let chooses = matches!(
+        case.name.as_str(),
+        "smallest" | "greatest" | "clamp_float" | "clamp_f32"
+    );
     // So do colors, and there infinity becomes NaN on the way.
     let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
     near || mixes || (compares || chooses) && has(&|x| x.is_nan())
