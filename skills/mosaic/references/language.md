@@ -121,7 +121,7 @@ func describe(step: Step, track: Track) -> string = match step {
 - `match` must cover every case.
 - `match` on an optional enum uses the plain cases and `none`: `case top => …`, `case none => …`.
 - Prefer one enum over several flags: a `Step` can't be "loading" and "failed" at once.
-- `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait.
+- `extend Track { func shout() -> string = title.upper() }` adds to any type. `extend Track: Comparable { func compare(other: Track) -> Order = id.compare(other.id) }` implements a trait. A trait that you give to `float` can't have functions called `times`, `plus` or `scaled`: the library has these names, and `pow` then gives wrong numbers without a message.
 - An enum without values in its cases has a list of them, `Weekday.cases`, and `day.name`.
 - `type Percent = int where self >= 0 && self <= 100` is checked when compiling. `Percent.from(x)` gives `Percent?`.
 

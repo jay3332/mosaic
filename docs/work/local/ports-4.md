@@ -1,7 +1,7 @@
 # Programs translated to Mosaic, the fourth four
 
 Status: working
-Updated: 2026-12-25 03:22 UTC
+Updated: 2026-12-25 03:39 UTC
 Paths: as on the board: `examples/ports/` and `skills/mosaic-port/`, and in a commit of its own `skills/mosaic/references/`
 
 On [the sixth machine](machine-6.md). It goes on from [the third report](ports-3.md).
@@ -13,8 +13,8 @@ Four programs, each in `examples/ports/<name>/` with its license, its tests and 
 | Port | From | Lines of the original | Lines here | Tests |
 | --- | --- | --: | --: | --: |
 | `fluid` | JavaScript with WebGL | 1,559 | 835 | 53 |
-| `piano_roll` | TypeScript with React and WebGL | 26,397 | 7,128 | 297 |
-| `drawing_board` | TypeScript with React | 77,681 | 9,989 | 247 |
+| `piano_roll` | TypeScript with React and WebGL | 26,397 | 7,150 | 298 |
+| `drawing_board` | TypeScript with React | 77,681 | 9,989 | 252 |
 | `uptime` | JavaScript with Vue | 22,820 | 9,294 with its tests | 141 |
 
 Lines without comments and blank lines, and without tests where nothing else is said. The files of the originals also do much that was left out here. The READMEs say what, so the numbers compare with care.
@@ -24,10 +24,23 @@ Lines without comments and blank lines, and without tests where nothing else is 
 - `drawing_board` is a board for sketches whose shapes look as if drawn by hand, with the original's numbers and its file format.
 - `uptime` watches servers and pages, and shows it to others on public pages.
 
-## Left to do
+The skills have 24 new lines from these programs, in `skills/mosaic-port/SKILL.md` and `skills/mosaic/references/`.
 
-- The tests that render a view, which can run since the shared branch has a runner for them.
-- The names and looks of `local/look`, and then the lines for the skills that these four programs have taught.
+## How it was tested
+
+With tools that were built from this branch, which has taken in `local/look` and with it the shared branch at 2a2d88f4.
+
+- `mosaic check` has no problems and no warnings in the four programs, and `mosaic fmt` changes nothing.
+- All tests pass, also those that render a view: `fluid` 53, `piano_roll` 298, `drawing_board` 252, `uptime` 141.
+- `piano_roll`, `drawing_board` and `uptime` were painted at 1200 and 390px and looked at. The list of problems is empty but for one thing: nothing shows that the board of `drawing_board` has the focus. It is the whole window, and what is chosen on it is framed.
+- `fluid` wasn't painted again: two seconds of its smoke at 1200px take the interpreter longer than 200 seconds. Its picture was looked at before, on 25 December, and only names have changed since.
+- The small programs in *Findings* were all tried again after the shared branch was taken in, and each still shows what is said about it.
+- `python3 skills/check.py`: 34 examples in 17 files, no problems.
+- Not tested: the programs in a browser or a window of their own, because nothing builds these yet.
+
+## For others
+
+This branch contains `local/look`, so that one has to be merged first. By itself it changes only `examples/ports/`, `skills/mosaic-port/`, `skills/mosaic/references/` and this report.
 
 ## Questions
 
@@ -528,7 +541,7 @@ At a width of 105px on black, the pixels at 10, 31, 52, 73 and 94 have a gray of
 | site 41, a high `TextInput` | piano_roll | Two fields in a bar without an outline. One line should stand in the middle, unless `multiline` |
 | site 47, 63, `theme:` on a part | uptime | It is still painted in the theme around it, and nothing says so. The choice between light and dark can't be seen because of it. `use` with a gesture does nothing either |
 | site 52, `[.enter, .space].contains(k.named)` | drawing_board | |
-| additions 1, keys go to the field first | piano_roll, drawing_board | What is typed into a field is also a shortcut: "140" for the tempo became "7640", because `1` chose the pencil. New: after Enter, the keyboard has to go back to the page. The port has a counter for it that the page watches (`done_typing` in `src/desk.mos`) |
+| additions 1, keys go to the field first | piano_roll, drawing_board | What is typed into a field is also a shortcut: "140" for the tempo became "7640", because `1` chose the pencil. New: after Enter, the keyboard has to go back to the page. The port has a counter for it that the page watches (`done_typing` in `src/desk.mos`). Enter and Space are in the same plan, and just as needed: the piano roll plays with Space and stops with Enter, so no button in it could be pressed with the keyboard. A test found it. It asks now where the keyboard is (`Part` in `src/desk.mos`) |
 | additions 14, `on key_up` | drawing_board | Two more uses: Space moves the board while it is held, and Shift, Control and Alt should count at once and not with the next movement |
 
 Met again without anything new: 11, 12, 32, 119, 123 and 125. And what is planned: `UnsavedChanges` ("What is still missing" 3, piano_roll and uptime), the selection of a field (9, drawing_board: Tab can't move a line), a field for a color (21, fluid), and texts that are sorted as people sort them (`sort_key` in the plan for languages, uptime).
