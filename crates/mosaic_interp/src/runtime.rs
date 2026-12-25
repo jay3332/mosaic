@@ -136,6 +136,8 @@ pub struct Runtime {
     is_in_turn: bool,
     /// Rounds that this turn may still have.
     rounds_left: u32,
+    /// What the program has begun by itself last, for saying what doesn't come to an end.
+    begun: Option<turns::Begun>,
     /// How many passes over the views there have been.
     pass: u32,
     has_worked: bool,
@@ -334,6 +336,7 @@ impl Runtime {
             is_terminal: platform.name() == "terminal",
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
+            begun: None,
             pass: 0,
             has_worked: false,
             ready: VecDeque::new(),
