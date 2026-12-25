@@ -203,6 +203,7 @@ pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
         // changed what it watches, and it drops results.
         "layout.overflow"
         | "statement.lost_change"
+        | "event.unheard"
         | "statement.lost_error"
         | "watch.never_starts"
         | "watch.stops_itself" => true,

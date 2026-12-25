@@ -69,6 +69,7 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     // the like, and a mistake can make more of them.
     let is_usual = |said: &Said| {
         let usual = [
+            "event.unheard",
             "name.unused",
             "needs.unused",
             "statement.lost_change",
@@ -115,9 +116,13 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
         );
     }
     let group = code.split('.').next().unwrap_or_default();
-    let is_right =
+    let is_free =
         |s: &&Said| s.code == code || mistake.is_free && s.code.split('.').next() == Some(group);
-    let Some(found) = wrong.iter().find(is_right) else {
+    let is_other = |s: &&Said| mistake.others.contains(&s.code);
+    let Some(found) = wrong.iter().find(is_free) else {
+        if wrong.iter().any(|s| is_other(&s)) && wrong.iter().all(|s| is_other(&s)) {
+            return None;
+        }
         let kind = wrong
             .first()
             .map_or("nothing is said".to_string(), |first| {
@@ -139,14 +144,14 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
             &mistake.wrong,
         );
     }
-    if let Some(other) = wrong.iter().find(|s| !is_right(s)) {
+    if let Some(other) = wrong.iter().find(|s| !is_free(s) && !is_other(s)) {
         return finding(
             format!("mistake {code}: also {}", other.code),
             wrong,
             &mistake.wrong,
         );
     }
-    (wrong.len() > 1)
+    (wrong.iter().filter(is_free).count() > 1)
         .then(|| {
             finding(
                 format!("mistake {code}: more than once"),
