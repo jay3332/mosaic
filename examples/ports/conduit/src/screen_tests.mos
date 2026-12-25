@@ -1,4 +1,4 @@
-//! The screens with the demo server behind them. These tests wait for views, so they can't run before there is something that shows them.
+//! The screens with the demo server behind them.
 
 import accounts.{SignInScreen}
 import article.{ArticleScreen}
@@ -46,6 +46,36 @@ service Way for router {
   func back() { let _ = history.pop() }
 }
 
+/// Remembers what the window is called.
+service Named for window {
+  state name: string = ""
+  func set_title(title: string) { name = title }
+}
+
+test "every address leads to its screen" {
+  let storage = Memory(store: ana)
+  for (path, title) in [
+    ("/", "Home"),
+    ("/login", "Login"),
+    ("/settings", "Settings"),
+    ("/profile/ruth", "Profile — ruth"),
+    ("/register", "Register"),
+    ("/article/how-to-read-a-tide-table", "How to read a tide table"),
+    ("/editor", "New Article"),
+    ("/editor/how-to-read-a-tide-table", "Edit Article - how-to-read-a-tide-table"),
+    ("/profile/In%C3%AAs%20Duarte", "Profile — Inês Duarte"),
+    ("/nowhere", "Page Not Found"),
+    // The last one, because it signs out.
+    ("/logout", "Home"),
+  ] {
+    let window = Named()
+    let router = Way(start: path)
+    let _ = render Router() with { clock: TestClock(), http: Server(), storage, router, window }
+    expect window.name == "$title - Commonplace"
+  }
+  expect storage.texts["store"] == none
+}
+
 test "strangers see all articles and no hearts" {
   let clock = TestClock()
   let view = render Home() with { clock, http: Server(), storage: Memory() }
@@ -78,8 +108,11 @@ test "a heart shows at once and stays" {
 
 test "a heart that the server refuses goes back" {
   let clock = TestClock()
-  let server = Server(refuses: true, delay: 1s)
-  let view = render ArticleScreen(tides) with { clock, http: server, storage: Memory(store: ana) }
+  let view = render ArticleScreen(tides) with {
+    clock,
+    http: Server(refuses: true, delay: 1s),
+    storage: Memory(store: ana),
+  }
   clock.advance(1s)
   view.find_all(.button).find(b => b.label == "Favorite Article (33)")?.click()
   expect view.text.contains("Unfavorite Article (34)")

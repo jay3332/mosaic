@@ -17,7 +17,7 @@ Every file in `src/` was translated and changed, or written for this translation
 | Original, tests | `AppTest.kt` | 63 | 33 |
 | Mosaic, app | 22 files in `src/` | 1,936 | 1,534 |
 | Mosaic, drawings | `pictures.mos`, `sweet_pictures.mos`, `salty_pictures.mos`, `fruit_pictures.mos`, `shapes.mos` | 919 | 834 |
-| Mosaic, tests | `tests.mos`, `app_tests.mos` | 333 | 276 |
+| Mosaic, tests | `tests.mos`, `app_tests.mos` | 412 | 347 |
 
 A line counts if something other than a comment stands on it. The 4,966 lines of the original include 891 imports and about 300 lines of previews, which the port doesn't have. The drawings have no counterpart there, because it has photographs. The icons and texts of the original are in XML files, which aren't counted.
 
@@ -77,11 +77,12 @@ Worse than in the original: a picture that goes back to its card is cut off by t
 
 ## How it was tested
 
-- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into tests, themes, `use` and `app` yet.
-- There are 28 tests. **21 have run and pass**: prices, collections, gradients, the header at each scroll position, swiping, the cart, addresses and the way between the sections, filters and the search.
-- **7 haven't run, because they render, and nothing can run those yet.** Three of them are all tests of the original, with their names.
-- Every page was looked at with a tool that draws the program in one state after the other: light and dark, 320, 360, 390 and 1280 pixels wide, from right to left, and with the focus of the keyboard. The original's pictures in `screenshots/` lay beside them. The steps of the 7 tests were done there one by one, too, and each showed what the test expects.
-- **Motion hasn't been seen.** The tool shows where things end up. So the springs, the parts that go from a card to its page and back, and the slow colors of the header are written by the specification only. Swiping was seen in a copy in which `on drag` takes the place of the gesture, because the tool doesn't know gestures yet.
+- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into gestures yet.
+- There are 33 tests, and 32 pass. 21 only call functions: prices, collections, gradients, the header at each scroll position, swiping, the cart, addresses and the way between the sections, filters and the search.
+- 12 render the whole shop and use it: the way through the sections, to a snack and back, the search, the cart and its messages, the filters, and a small window. Three of them are all tests of the original, with their names.
+- **Swiping doesn't work yet.** Mosaic leaves gestures out of a program, so a row that is pushed aside stays where it is. "a row leaves the cart if it is pushed far enough" doesn't pass for this reason. In a copy in which `on drag` takes the place of the gesture, all 33 tests pass.
+- Every page was looked at with a tool that draws the program in one state after the other: light and dark, 320, 360, 390 and 1280 pixels wide, from right to left, and with the focus of the keyboard. The original's pictures in `screenshots/` lay beside them.
+- **Motion hasn't been seen.** The tool shows where things end up. So the springs, the parts that go from a card to its page and back, and the slow colors of the header are written by the specification only. Swiping was seen in the copy with `on drag`.
 
 ## Worth reading
 

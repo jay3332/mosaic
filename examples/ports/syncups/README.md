@@ -67,10 +67,10 @@ Kept, although it surprises: only a new sync-up loses the attendees without a na
 
 ## How it was tested
 
-- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing. The checker doesn't look into tests, themes, `use` and `app` yet.
-- There are 58 tests. **15 have run and pass:** the rules of a meeting, themes and their contrast, attendees, reading and writing.
-- **43 haven't run, because they render, and Mosaic can't run such tests yet.** 23 of them are all tests of the original, with their names: 18 from `SyncUpsTests` and 5 from `SyncUpsUITests`. Names and types in them were checked in a copy where each test is a function, except for what only a fake has, such as `advance` of the test clock.
-- The app was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 1280 and 390 px, light and dark: the list, a sync-up, the form, a meeting that runs, all questions, a past meeting, and a disk that is full. Two things don't work there yet, both in the engine: the form opens without the cursor in "Title", and the cursor doesn't go to a new attendee.
+- `mosaic check` finds no problems, and `mosaic fmt --check` changes nothing.
+- There are 58 tests, and 54 pass. 15 only call functions: the rules of a meeting, themes and their contrast, attendees, reading and writing. The other 43 render a component or the whole app, and move its clock. 23 of them are all tests of the original, with their names: 18 from `SyncUpsTests` and 5 from `SyncUpsUITests`.
+- **4 don't pass:** `testDelete`, `testEdit`, `testRecord` and `testRecord_Discard`. They press the card of a sync-up. It is a link, and in a test of Mosaic a press on a link doesn't lead anywhere yet. In a copy where the cards and the past meetings also call `router.push`, all 58 pass.
+- The app was painted and used with a small program around Mosaic's own engine, until `mosaic run` and `mosaic render` are there, at 1280 and 390 px, light and dark: the list, a sync-up, the form, a meeting that runs, all questions, a past meeting, and a disk that is full. All of it works, links too.
 
 ## Worth reading
 
