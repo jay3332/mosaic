@@ -434,6 +434,7 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
         }],
         libraries: cx.libraries(&pieces.foreign),
         problems: pieces.problems,
+        header: None,
     }
 }
 
@@ -513,6 +514,7 @@ fn assemble_parts(
         files,
         libraries: cx.libraries(&foreign),
         problems,
+        header: None,
     }
 }
 
