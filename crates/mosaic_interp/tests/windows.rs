@@ -280,6 +280,8 @@ fn a_terminal_has_only_the_first_window() {
     let mut shown = Shown::on("terminal", THREE, common::options());
     assert_eq!(shown.rt.windows().collect::<Vec<_>>(), [0]);
     assert_eq!(shown.printed(), "first begins");
+}
+
 /// `window` means the window in which the code runs that calls it, also through a service. A service that calls by itself means the first one.
 #[test]
 fn a_window_closes_itself() {
