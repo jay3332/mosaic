@@ -325,6 +325,12 @@ struct Media {
     file: File,
     rate: u32,
     channels: u8,
+    /// Whether the file says where in it each time is.
+    has_places: bool,
+    /// Whether the next part is the first of the file.
+    is_at_start: bool,
+    /// What was read to know the time of the part before it.
+    ahead: Option<Part>,
 }
 
 pub(super) fn open(input: Box<dyn Input>) -> Result<Stream, Error> {
@@ -399,6 +405,9 @@ impl Media {
                 file,
                 rate,
                 channels,
+                has_places: kind != Some(RAW),
+                is_at_start: true,
+                ahead: None,
             })
         }
     }
@@ -429,13 +438,16 @@ impl Media {
     }
 }
 
+/// AAC without a file around it.
+const RAW: &str = "audio/aac";
+
 /// The name of a kind of file, as in the web.
 fn kind(start: &[u8]) -> Option<&'static str> {
     const ASF: [u8; 4] = [0x30, 0x26, 0xb2, 0x75];
     const EBML: [u8; 4] = [0x1a, 0x45, 0xdf, 0xa3];
     Some(match start {
         [_, _, _, _, b'f', b't', b'y', b'p', ..] => "audio/mp4",
-        [0xff, second, ..] if second & 0xf6 == 0xf0 => "audio/aac",
+        [0xff, second, ..] if second & 0xf6 == 0xf0 => RAW,
         _ if start.starts_with(&EBML) => "audio/webm",
         _ if start.starts_with(&ASF) => "audio/x-ms-wma",
         _ if start.starts_with(b"#!AMR") => "audio/amr",
@@ -449,8 +461,8 @@ fn problem(file: &File) -> Option<Error> {
     place.problem.take().map(Error::Input)
 }
 
-impl Parts for Media {
-    fn pull(&mut self) -> Result<Option<Part>, Error> {
+impl Media {
+    fn read(&mut self) -> Result<Option<Part>, Error> {
         /// How often it may say nothing at all.
         const PATIENCE: u32 = 10_000;
         for _ in 0..PATIENCE {
@@ -486,8 +498,34 @@ impl Parts for Media {
         }
         Err(Error::Unsupported)
     }
+}
+
+impl Parts for Media {
+    fn pull(&mut self) -> Result<Option<Part>, Error> {
+        if let Some(part) = self.ahead.take() {
+            return Ok(Some(part));
+        }
+        let mut part = self.read()?;
+        if std::mem::take(&mut self.is_at_start)
+            && let Some(first) = &mut part
+        {
+            // What the encoder put before the sound has the time of the sound itself, because no time is below 0.
+            self.ahead = self.read()?;
+            let count = (first.samples.len() / usize::from(self.channels)) as i64;
+            if let Some(next) = &self.ahead
+                && next.frame < first.frame + count / 2
+            {
+                first.frame = next.frame - count;
+            }
+        }
+        Ok(part)
+    }
 
     fn jump(&mut self, frame: i64) -> Result<(), Error> {
+        // Without a table of its places, Windows guesses where to go in a file, and says that it is where it should be.
+        let frame = if self.has_places { frame } else { 0 };
+        self.ahead = None;
+        self.is_at_start = frame == 0;
         // Rounded up, because just before it is still the frame before.
         let rate = i128::from(self.rate);
         let time = (i128::from(frame) * i128::from(SECOND) + rate - 1) / rate;
@@ -502,104 +540,5 @@ impl Parts for Media {
             return Err(problem(&self.file).unwrap_or(Error::Unsupported));
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod trial {
-    use super::*;
-
-    /// Where in `all` the best match for `part` is, by the sum of the differences.
-    fn place(all: &[f32], part: &[f32]) -> (usize, f32) {
-        let mut best = (usize::MAX, f32::MAX);
-        for at in 0..all.len().saturating_sub(part.len()) {
-            let far = all[at..].iter().zip(part).step_by(7);
-            let far: f32 = far.map(|(a, b)| (a - b).abs()).sum();
-            if far < best.1 {
-                best = (at, far);
-            }
-        }
-        (best.0, best.1 * 7.0 / part.len().max(1) as f32)
-    }
-
-    #[test]
-    fn what_windows_says() {
-        let Some(folder) = std::env::var_os("MEDIA_TRIAL") else {
-            return;
-        };
-        for entry in std::fs::read_dir(folder).expect("a folder").flatten() {
-            println!("== {}", entry.path().display());
-            let open = || {
-                let file = std::fs::File::open(entry.path()).expect("a file");
-                Media::new(Box::new(file))
-            };
-            let mut media = match open() {
-                Ok(media) => media,
-                Err(error) => {
-                    println!("{error}");
-                    continue;
-                }
-            };
-            let channels = usize::from(media.channels);
-            let pull = |media: &mut Media, most: usize| {
-                let mut parts = Vec::new();
-                while parts.len() < most
-                    && let Ok(Some(part)) = media.pull()
-                {
-                    parts.push(part);
-                }
-                parts
-            };
-            let parts = pull(&mut media, usize::MAX);
-            let all: Vec<f32> = parts
-                .iter()
-                .flat_map(|part| &part.samples)
-                .copied()
-                .collect();
-            let first = parts.first().map_or(0, |part| part.frame);
-            println!(
-                "rate {} channels {channels} parts {} frames {}",
-                media.rate,
-                parts.len(),
-                all.len() / channels
-            );
-            for part in parts.iter().take(4).chain(parts.iter().rev().take(2).rev()) {
-                println!(
-                    "  time {} count {}",
-                    part.frame,
-                    part.samples.len() / channels
-                );
-            }
-            for to in [0, 1, 1023, 1024, 1025, 1800, 5000, 9000, 9999, 15000, 1800] {
-                for fresh in [false, true] {
-                    if fresh {
-                        media = open().unwrap_or_else(|error| panic!("{error}"));
-                    }
-                    if let Err(error) = media.jump(to) {
-                        println!("  to {to}: {error}");
-                        continue;
-                    }
-                    let rest = pull(&mut media, usize::MAX);
-                    let count: usize = rest.iter().map(|part| part.samples.len() / channels).sum();
-                    let labels: Vec<_> = rest
-                        .iter()
-                        .take(4)
-                        .map(|part| {
-                            let (at, far) = place(&all, &part.samples);
-                            (
-                                part.frame,
-                                part.samples.len() / channels,
-                                (at / channels) as i64 + first,
-                                far,
-                            )
-                        })
-                        .collect();
-                    println!(
-                        "  to {to} fresh {fresh}: {} parts, {count} frames, (time, count, true time, far) {labels:?}",
-                        rest.len()
-                    );
-                }
-            }
-        }
     }
 }

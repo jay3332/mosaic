@@ -7,18 +7,4 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: choco install ffmpeg -y --no-progress
-      - shell: bash
-        run: |
-          mkdir trial && cp crates/mosaic_media/tests/files/tone.m4a trial/ && cd trial
-          f() { ffmpeg -v error -y -f lavfi -i "aevalsrc=0.4*sin(2*PI*t*(300+200*t)):d=$1:s=$2" "${@:3}" || true; }
-          f 1 44100 -ac 2 -c:a aac -b:a 128k stereo.m4a
-          f 1 48000 -c:a aac -f adts raw.aac
-          f 1 44100 -c:a wmav2 -b:a 96k sound.wma
-          f 1 48000 -c:a libopus sound.webm
-          f 1 48000 -c:a alac sound.m4a
-          f 2 48000 -ac 6 -c:a aac six.m4a
-          f 1 8000 -c:a libopencore_amrnb -ar 8000 -ac 1 sound.amr
-          ls -l
-      - shell: bash
-        run: MEDIA_TRIAL="$PWD/trial" cargo test -p mosaic_media --lib what_windows_says -- --nocapture
+      - run: cargo test -p mosaic_media --no-fail-fast

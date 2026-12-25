@@ -68,12 +68,43 @@ fn a_tone_is_heard() {
     assert!(purity > 0.99, "{purity}");
 }
 
+/// The same tone without a file around it: each packet with a header of its own.
+fn bare() -> Vec<u8> {
+    let number = |at: usize| u32::from_be_bytes(TONE[at..at + 4].try_into().expect("4 bytes"));
+    let table = |name: &[u8]| {
+        let found = TONE.windows(4).position(|part| part == name);
+        found.expect("it is in the file") + 4
+    };
+    let (sizes, mut at) = (table(b"stsz"), number(table(b"stco") + 8) as usize);
+    let mut bare = Vec::new();
+    for packet in 0..number(sizes + 8) as usize {
+        let size = number(sizes + 12 + packet * 4) as usize;
+        let all = size + 7;
+        // AAC-LC with 32000 Hz and one channel.
+        bare.extend([0xff, 0xf1, 0x54, 0x40 | (all >> 11) as u8]);
+        bare.extend([(all >> 3) as u8, (all << 5) as u8 | 0x1f, 0xfc]);
+        bare.extend(&TONE[at..at + size]);
+        at += size;
+    }
+    bare
+}
+
 #[test]
 fn every_place_can_be_reached() {
-    let Some(mut decoder) = open(TONE) else {
+    reach_places(open(TONE));
+}
+
+#[test]
+fn every_place_without_a_table_of_them_can_be_reached() {
+    reach_places(open(Arc::<[u8]>::from(bare())));
+}
+
+fn reach_places(decoder: Option<Decoder>) {
+    let Some(mut decoder) = decoder else {
         return;
     };
     let samples = all(&mut decoder);
+    assert!(samples.len() >= 16000, "{}", samples.len());
     for at in [0, 1, 5000, 9999, 15999, 0, 12000] {
         decoder.seek(at).expect("memory can be read");
         assert_eq!(decoder.position(), at);
