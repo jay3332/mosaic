@@ -5,7 +5,7 @@ use mosaic_abi::{Align, Extent};
 use mosaic_layout::{Edges, Layout, LayoutStyle, Rect, Size};
 
 mod common;
-use common::{Arena, Choices, Rng, random_node, random_tree, random_words};
+use common::{Arena, Choices, Rng, random_node, random_tree_by_size, random_words};
 
 const FILL: Extent = Extent::Fill(1.0);
 const WINDOW: Size = Size {
@@ -346,7 +346,7 @@ fn change_content(arena: &mut Arena, id: u32, rng: &mut Rng) {
 fn what_it_shows_changes_nothing_around_it() {
     let mut looked_at = 0;
     for seed in 0..6000 {
-        let mut arena = random_tree(seed, CHOICES);
+        let mut arena = random_tree_by_size(seed, CHOICES);
         let mut rng = Rng(seed ^ 0x0_51CE);
         // The baseline of a view is that of what it shows, and says where its line stands.
         let lines_up = seed % 2 == 0;

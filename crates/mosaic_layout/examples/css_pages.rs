@@ -1294,7 +1294,7 @@ fn tree(seed: u64) -> Arena {
         programs: false,
         layers: false,
     };
-    let mut arena = common::random_tree(seed, choices);
+    let mut arena = common::random_tree_by_size(seed, choices);
     if seed % 2 == 1 {
         add_sticky(&mut arena, &mut Rng(!seed));
     }

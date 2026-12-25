@@ -35,7 +35,7 @@ fn main() {
         .map(|s| s.parse().unwrap())
         .collect();
     for seed in a[0]..a[0] + a[1] {
-        let arena = random_tree(
+        let arena = random_tree_by_size(
             seed,
             Choices {
                 depth: 6,

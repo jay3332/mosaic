@@ -598,6 +598,12 @@ pub fn random_tree(seed: u64, choices: Choices) -> Arena {
             node.program = Program::Whole;
         }
     }
+    arena
+}
+
+/// The same tree, but some of its views go by their own size, and some pictures aren't there yet.
+pub fn random_tree_by_size(seed: u64, choices: Choices) -> Arena {
+    let mut arena = random_tree(seed, choices);
     let mut rng = Rng(seed ^ 0x51_2E);
     for node in &mut arena.nodes {
         node.uses_width = rng.chance(6);
@@ -606,8 +612,7 @@ pub fn random_tree(seed: u64, choices: Choices) -> Arena {
     let mut rng = Rng(seed ^ 0x1_4AD);
     for node in &mut arena.nodes {
         if node.kind == Some(NodeKind::Image) && rng.chance(15) {
-            // It isn't there yet.
-            node.picture = Size::new(0.0, 0.0);
+            node.picture = Size::default();
         }
     }
     arena
