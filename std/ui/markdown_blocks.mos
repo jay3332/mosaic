@@ -25,15 +25,17 @@ export struct Source {
   starts: List<int>
   /// How much of it was definitions, in which no link can stand.
   from: int = 0
+  /// The line of the last place that somebody asked for, and where it begins in `text`.
+  line: int = 0
+  offset: int = 0
 
-  /// Where the character `at` of the text stands in the whole one.
-  func place(at: int) -> int {
-    var left = at
-    for (i, line) in lines.enumerated() {
-      if left <= line.count { return starts[i] + left }
-      left -= line.count + 1
+  /// Where the character `at` of the text stands in the whole one. Whoever asks for several goes from the start to the end, so that no line is counted twice.
+  mutating func place(at: int) -> int {
+    while line + 1 < lines.count && at > offset + lines[line].count {
+      offset += lines[line].count + 1
+      line += 1
     }
-    return starts[starts.count - 1] + left
+    return starts[line] + at - offset
   }
 }
 
@@ -234,13 +236,13 @@ struct Reader {
           if is_space_at(at) { skip(1) }
         }
         case item(width) {
-          if is_blank {
-            // An item can begin with one empty line, and not with two.
-            let is_empty = depth == opened.count - 1 && opened[depth].blocks.is_empty && leaf is .nothing
-            if is_empty { return depth }
-            pass(0)
-          } else if indent >= width {
+          // An item can begin with one empty line, and not with two.
+          let is_empty = depth == opened.count - 1 && opened[depth].blocks.is_empty && leaf is .nothing
+          if is_blank && is_empty { return depth }
+          if indent >= width {
             skip(width)
+          } else if is_blank {
+            pass(0)
           } else {
             return depth
           }
@@ -478,7 +480,8 @@ struct Reader {
   mutating func table() -> bool {
     let c = chars[next]
     if indent >= 4 || c != '|' && c != ':' && c != '-' { return false }
-    let head = lines[lines.count - 1]
+    // There is none if all lines so far were definitions.
+    let head = lines.last else { return false }
     if !line.contains("|") && !head.contains("|") { return false }
     let columns = columns() else { return false }
     let names = cells(head, start: starts[starts.count - 1])
@@ -660,12 +663,14 @@ struct Reader {
     if text == "" { return }
     let i = opened.count - 1
     if opened[i].kind is .item && opened[i].blocks.is_empty && text.starts_with("[") {
-      opened[i].done = match text.slice(0, 4) {
-        case "[ ] " | "[ ]\t" => false
-        case "[x] " | "[X] " | "[x]\t" | "[X]\t" => true
+      opened[i].done = match text.slice(0, 4).trim() {
+        case "[ ]" => false
+        case "[x]" | "[X]" => true
         case _ => none
       }
       if opened[i].done != none { text = text.slice(4) }
+      // Only a box, as while somebody is still writing.
+      if text == "" { return }
     }
     put(.paragraph([Piece(text)]))
   }
@@ -674,7 +679,7 @@ struct Reader {
 
   /// Takes the definitions from the start of a paragraph, and gives what is left.
   mutating func define(text: string) -> string {
-    let source = Source(text, lines, starts)
+    var source = Source(text, lines, starts)
     let chars = if text.starts_with("[") { text.chars() } else { [] }
     var at = 0
     while let found = definition_at(chars, at) {

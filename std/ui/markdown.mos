@@ -156,11 +156,13 @@ struct Finisher {
   mutating func id_of(title: string) -> string {
     let name = slug(title)
     var id = name
-    while let count = ids[id] {
-      ids[name] = count + 1
-      id = "$name-${count + 1}"
+    var count = ids[name] ?? 0
+    while ids.contains(id) {
+      count += 1
+      id = "$name-$count"
     }
     ids[id] = 0
+    ids[name] = count
     return id
   }
 }
@@ -256,6 +258,7 @@ export func with_links(text: string, link: (string) -> string) -> string {
   let found = draft(lines, starts)
   var places = found.addresses
   for source in found.sources {
+    var source = source
     for (from, to) in address_places(source.text.slice(source.from), found.references) {
       places.push((source.place(source.from + from), source.place(source.from + to)))
     }
@@ -339,6 +342,7 @@ test "headings have the ids of GitHub" {
   expect drawn("# Cooking the *rice*\n## What's next?")
     == "h1#cooking-the-rice(Cooking the _rice_) h2#whats-next(What's next?)"
   expect drawn("# A\n# A\n# A-1\n# A") == "h1#a(A) h1#a-1(A) h1#a-1-1(A-1) h1#a-2(A)"
+  expect drawn("# A-1\n# A\n# A\n# A") == "h1#a-1(A-1) h1#a(A) h1#a-2(A) h1#a-3(A)"
   expect drawn("Title\n===\n\nSmaller\n---") == "h1#title(Title) h2#smaller(Smaller)"
   expect drawn("# C#\n#5 is no heading\n### Closed ###") == "h1#c(C#) p(#5 is no heading) h3#closed(Closed)"
 }
@@ -363,6 +367,7 @@ test "links" {
   expect drawn("[a](/b) and [**c** d](/e \"Title\")") == "p([a](/b) and [*c*](/e)[ d](/e))"
   expect drawn("[a][b], [B] and [c]\n\n[b]: https://b.example")
     == "p([a](https://b.example), [B](https://b.example) and [c])"
+  expect drawn("[b]: c\n--") == "p(--)"
   expect drawn("[a](<b c>) [a](b(c)) [a](b c)") == "p([a](b c) [a](b(c)) [a](b c))"
   expect drawn("[a [b](/c) d](/e)") == "p([a [b](/c) d](/e))"
   // Where it leads is a question for the program: this one leads nowhere.
@@ -374,6 +379,8 @@ test "addresses without brackets" {
     == "p(See [https://a.example/b_c_d](https://a.example/b_c_d), or [www.b.example](https://www.b.example).)"
   expect drawn("<https://a.example> me@a.example")
     == "p([https://a.example](https://a.example) [me@a.example](mailto:me@a.example))"
+  expect drawn("'a.b+c@d.example' or a/b@c.example")
+    == "p('[a.b+c@d.example](mailto:a.b+c@d.example)' or a/[b@c.example](mailto:b@c.example))"
   expect drawn("(https://a.example/b_(c))") == "p(([https://a.example/b_(c)](https://a.example/b_(c))))"
   expect drawn("[https://a.example](/b)") == "p([https://a.example](/b))"
   expect drawn("`https://a.example` 10:30 a@b") == "p(`https://a.example` 10:30 a@b)"
@@ -395,6 +402,7 @@ test "lists" {
   expect drawn("a\n- b") == "p(a) ul(item(p(b)))"
   expect drawn("- a\nb") == "ul(item(p(a b)))"
   expect drawn("- [ ] a\n- [x] b\n- [c] d") == "ul(-item(p(a)) +item(p(b)) item(p([c] d)))"
+  expect drawn("- [ ]\n- [x] \n- [x]y") == "ul(-item() +item() item(p([x]y)))"
 }
 
 test "quotes and notes" {

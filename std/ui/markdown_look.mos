@@ -23,6 +23,9 @@ export struct Style {
     case 3 => font.subheading
     case _ => font.label.semibold
   })
+
+  /// Of thin lines, beside a quote or around a table. On a ground with a color they are the color of the words, only weaker.
+  func line(usual: Color) -> Color = if let ink = ink { ink.faded(35%) } else { usual }
 }
 
 /// The color of the words in a note, for its links, too. The accent would be lost on its ground.
@@ -64,9 +67,9 @@ export component Blocks {
   } else {
     style
   }
-  Column(width: .fill) {
+  Column {
     for (i, block) in blocks.enumerated() key i {
-      Column(pad_top: if let before = blocks.get(i - 1) { room(before, block, tight) } else { 0px }) {
+      Column(pad_top: if let before = blocks.get(i - 1) { room(before, block, tight, depth) } else { 0px }) {
         worn.show(block, One(block, style: worn, depth: depth))
       }
     }
@@ -74,7 +77,7 @@ export component Blocks {
 }
 
 /// A heading belongs to what follows it, so there is more room in front of it than behind.
-func room(before: Block, block: Block, tight: bool) -> px {
+func room(before: Block, block: Block, tight: bool, depth: int) -> px {
   let is_behind = before is .heading(_, _, _)
   if let .heading(level, _, _) = block {
     return if is_behind { space.md } else if level <= 2 { space.xxl } else { space.xl }
@@ -86,7 +89,8 @@ func room(before: Block, block: Block, tight: bool) -> px {
   if tight {
     return if is_flat(before) && is_flat(block) { space.xs } else { space.sm }
   }
-  return space.lg
+  // In a list as much as between its items, so that nobody takes the second paragraph of one for a part of the next.
+  return if depth > 0 { space.md } else { space.lg }
 }
 
 /// Whether it is only lines of words, which can stand close to others.
@@ -108,7 +112,7 @@ component One {
       blocks,
       style: style,
       pad_start: space.lg,
-      border_start: Border(color.line_strong.faded(50%), 3px),
+      border_start: Border(style.line(color.line_strong.faded(50%)), 3px),
       when style.ink == none { set color = color.text_muted },
     )
     case code(_, text) => Code(text, block: true)
@@ -121,7 +125,7 @@ component One {
       // At its own size, or as wide as there is room.
       align_self: .start,
     )
-    case line => Divider()
+    case line => Box(height: 1px, background: style.line(color.line), role: .separator)
     case tag(_, _, blocks) => Blocks(blocks, style: style)
   }
 }
@@ -180,7 +184,7 @@ component Items {
       Row(role: .list_item, align: .start, gap: style.face.size * 0.5) {
         Box(width: margin, align: if first == none { .start } else { .end }) {
           if let done = item.done {
-            Done(done, pad_top: (style.face.line - 16px) / 2)
+            Done(done, style: style)
           } else if let first = first {
             Text("${first + i}.", font: style.face.numeric)
           } else {
@@ -196,22 +200,26 @@ component Items {
 /// The box in front of something to do. It only shows how far that is: a text can't be changed by a press.
 component Done {
   property done: bool
+  property style: Style
+  /// Not larger than the words, whose margin it stands in.
+  computed size = min(16px, style.face.size)
   Box(
     align: .start,
+    pad_top: (style.face.line - size) / 2,
     role: .checkbox,
     checked: done,
     disabled: true,
     label: if done { "Done" } else { "To do" },
   ) {
     Box(
-      size: 16px,
+      size: size,
       align: .center,
       radius: min(radius.xs, 4px),
-      color: color.on_accent,
-      background: if done { color.accent } else { .clear },
-      border: Border(if done { color.accent } else { color.line_strong }),
+      color: style.ink ?? color.on_accent,
+      background: if done && style.ink == none { color.accent } else { .clear },
+      border: Border(style.ink ?? if done { color.accent } else { color.line_strong }),
     ) {
-      if done { Icon(.check, size: 12px, stroke_width: 3.0) }
+      if done { Icon(.check, size: size * 0.75, stroke_width: 3.0) }
     }
   }
 }
@@ -235,7 +243,7 @@ component Cells {
   /// A long text can have more lines instead. Where there is less room than this, the table scrolls sideways.
   computed least = around(widths.map(width => min(width, style.face.size * 12)))
   /// A small table isn't pulled apart in a wide window.
-  computed widest = around(widths) * 1.6
+  computed widest = around(widths) * 1.25
 
   func around(widths: List<px>) -> px =
     widths.fold(space.md * 2 - space.lg, (sum, width) => sum + width + space.lg)
@@ -246,7 +254,7 @@ component Cells {
         role: if is_head { .column_header } else { .cell },
         fill: 1fr * (widths[i] / 1px),
         min_width: min(widths[i], style.face.size * 12),
-        align: match columns[i] { case end => .end  case center => .center  case _ => .start },
+        // The words are as wide as the cell, so that one that is too long for it breaks.
         text_align: match columns[i] { case end => .end  case center => .center  case _ => .start },
       ) {
         Words(
@@ -263,7 +271,7 @@ component Cells {
     width: .fill,
     max_width: widest,
     align_self: .start,
-    border: color.line,
+    border: style.line(color.line),
     radius: radius.md,
   ) {
     Column(role: .table, min_width: least, width: .fill) {
@@ -277,7 +285,7 @@ component Cells {
           gap: space.lg,
           pad_x: space.md,
           pad_y: raw 7px,
-          border_top: color.line,
+          border_top: style.line(color.line),
         ) { line(row, is_head: false) }
       }
     }

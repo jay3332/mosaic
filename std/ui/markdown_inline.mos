@@ -566,7 +566,7 @@ struct Scanner {
     if has_scheme(inner) {
       add_link(from: at, to: end + 1, address: inner, text: inner)
     } else if let at_sign = inner.index_of("@"),
-        mail_start(at + 1 + at_sign, from: at + 1) == at + 1,
+        mail_start(at + 1 + at_sign, from: at + 1, signs: ".!#$%&'*+/=?^_`{|}~-") == at + 1,
         mail_end(at + 1 + at_sign) == end {
       add_link(from: at, to: end + 1, address: "mailto:$inner", text: inner)
     } else {
@@ -633,8 +633,9 @@ struct Scanner {
 
   mutating func www() {
     let is_start = at == 0 || !is_plain(chars[at - 1]) && !"/.@:-".contains("${chars[at - 1]}")
-    let end = address_end(at + 4)
-    if !is_start || end <= at + 4 || !text_of(at + 4, end).contains(".") {
+    // Looks only as far as it has to: there can be many of them in one word.
+    let end = if is_start { address_end(at + 4) } else { at }
+    if end <= at + 4 || !text_of(at + 4, end).contains(".") {
       at += 4
       return
     }
@@ -678,9 +679,9 @@ struct Scanner {
     return end
   }
 
-  /// At the `@` of `name@example.com`.
+  /// At the `@` of `name@example.com`. Quotes and slashes in front of the name aren't a part of it, though they could be.
   mutating func mail() {
-    let from = mail_start(at, from: start)
+    let from = mail_start(at, from: start, signs: ".-_+")
     if from < at, let end = mail_end(at) {
       let address = text_of(from, end)
       add_link(from: from, to: end, address: "mailto:$address", text: address)
@@ -689,11 +690,9 @@ struct Scanner {
     }
   }
 
-  func mail_start(at: int, from: int) -> int {
+  func mail_start(at: int, from: int, signs: string) -> int {
     var i = at
-    while i > from && (is_plain(chars[i - 1]) || ".!#$%&'*+/=?^_`{|}~-".contains("${chars[i - 1]}")) {
-      i -= 1
-    }
+    while i > from && (is_plain(chars[i - 1]) || signs.contains("${chars[i - 1]}")) { i -= 1 }
     return i
   }
 
