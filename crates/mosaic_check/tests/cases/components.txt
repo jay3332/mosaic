@@ -871,3 +871,17 @@ component Other {
   func render() -> View = Text("$count")
 }
 component Two { mount { print("a") }  "a"  "b" }
+
+## several views with something between them
+component A {
+  "a"
+  state n = 0
+  watch n { print("n") }
+  "$n"
+}
+component B {
+  "a"
+  // the second one
+  let n = 1
+  "$n"
+}

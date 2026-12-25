@@ -85,7 +85,6 @@ unsafe extern "C" {
     fn mos_test_go_on() -> bool;
     fn mos_test_clock_of(window: *const Frame) -> *const Inst;
     fn mos_test_leave();
-    fn mos_window_closed(window: *mut Frame);
     fn mos_stop(code: *const c_char, message: *const c_char, bytes: usize, at: At) -> !;
 }
 
@@ -321,7 +320,7 @@ fn give_answer() -> bool {
 fn answer_wishes() {
     for wish in services::wishes() {
         let (ticket, answer) = match wish {
-            Wish::Title(_) | Wish::Close | Wish::OpenUrl(_) => continue,
+            Wish::Title(..) | Wish::Close(_) | Wish::OpenUrl(_) => continue,
             Wish::Copy(text) => {
                 state(|state| state.clipboard = Some(text));
                 continue;
@@ -388,11 +387,7 @@ fn run(app: &'static App, tests: &'static Tests, test: &'static Test) {
     }
     state(|state| state.is_busy = true);
     for window in (0..with(|rt| rt.windows.len())).rev() {
-        let frame =
-            with(|rt| std::mem::replace(&mut rt.windows[window].frame, std::ptr::null_mut()));
-        // SAFETY: the window is open, and no turn runs. The last call of the program is that of `mos_end`.
-        unsafe { mos_window_closed(frame) };
-        crate::host::turn_is_over();
+        crate::turns::close(window);
     }
     // SAFETY: as before.
     unsafe {

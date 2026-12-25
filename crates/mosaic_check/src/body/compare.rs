@@ -107,6 +107,9 @@ impl<'a> Body<'_, 'a> {
 
     fn not_alike(&mut self, op: Op, left: &Expr, right: &Expr, a: &ast::Expr, b: &ast::Expr) {
         let (x, y) = (self.show(left.ty), self.show(right.ty));
+        if self.is_there_twice(&x, &y) {
+            return;
+        }
         let span = a.span.to(b.span);
         let mut diagnostic = Diagnostic::error(
             "type.operator",

@@ -71,6 +71,7 @@ use mosaic_ir::style::{Slot, Style};
 use mosaic_ir::{CompId, Expr, Program, ThemeId};
 
 pub use form::Form;
+pub use motion::may_go_with_parent;
 pub use page::{Static, page};
 pub use slot::{Format, Part, Reading, Test, each_result};
 pub use value::Longer;

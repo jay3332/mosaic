@@ -281,16 +281,28 @@ export const itemsIn = root => {
   for (const el of root.children) look(el, 0, false);
   return all;
 };
-/** The one view that there has to be. */
-export const only = (found, what, view) => {
-  if (found.length === 1) return found[0];
-  const items = itemsIn(view._el), lines = items.slice(0, 100).map(i => '\n' + '  '.repeat(i._depth + 1) + i._role + (i._label && ' ' + JSON.stringify(i._label)));
-  stop('test.not_found', (found.length ? `there are ${found.length} views where one ${what} is meant` : `there is no ${what}`)
-    + (lines.length ? '. On the screen are:' + lines.join('') : '. Nothing is on the screen') + (items.length > 100 ? `\n  and ${items.length - 100} more` : ''));
+/** Those inside of a view as they are in its window, without itself. The outermost have the depth 0. */
+export const itemsWithin = el => {
+  const items = itemsIn(nearest(viewOf(el), n => n.parentNode === document.body)).filter(i => i._el !== el && el.contains(i._el)), least = Math.min(...items.map(i => i._depth));
+  items.forEach(i => { i._depth -= least });
+  return items;
 };
-export const withRole = (view, role, label) => itemsIn(using(view)).filter(i => i._role === ROLES[role] && (!label || i._label === label)).map(i => i._el);
-export const findOne = (view, role, label) => only(withRole(view, role, label), ROLES[role] + (label && ' ' + JSON.stringify(label)), view);
+export const calledAs = (role, label) => role + (label && ' ' + JSON.stringify(label));
+/** The one view that there has to be in a window, or in the view `el`. */
+export const only = (found, what, view, el) => {
+  if (found.length === 1) return found[0];
+  const items = el ? itemsWithin(el) : itemsIn(view._el), lines = items.slice(0, 100).map(i => '\n' + '  '.repeat(i._depth + 1) + calledAs(i._role, i._label));
+  const around = el && describe(el), where = around ? ` in this ${calledAs(around._role === 'generic' ? 'view' : around._role, around._label)}` : '';
+  stop('test.not_found', (found.length ? `there are ${found.length} views where one ${what} is meant` : `there is no ${what}`) + where
+    + (lines.length ? (el ? '. In it are:' : '. On the screen are:') + lines.join('') : el ? '. Nothing is in it' : '. Nothing is on the screen')
+    + (items.length > 100 ? `\n  and ${items.length - 100} more` : ''));
+};
+export const fitting = (items, role, label) => items.filter(i => i._role === ROLES[role] && (!label || i._label === label)).map(i => i._el);
+export const withRole = (view, role, label) => fitting(itemsIn(using(view)), role, label);
+export const findOne = (view, role, label) => only(withRole(view, role, label), calledAs(ROLES[role], label), view);
 export const findAll = withRole;
+export const findWithin = (el, role, label) => only(fitting(itemsWithin(el), role, label), calledAs(ROLES[role], label), undefined, el);
+export const findAllWithin = (el, role) => fitting(itemsWithin(el), role);
 export const isThere = (view, role, label) => withRole(view, role, label).length > 0;
 export const findById = (view, id) => only([...using(view).querySelectorAll('[id]')].filter(el => el.id === id), `view with the id ${JSON.stringify(id)}`, view);
 export const eventsOf = view => {
@@ -331,7 +343,7 @@ export const labelOf = el => describe(viewOf(el))._label;
 export const valueOf = el => describe(viewOf(el))._value;
 export const isChecked = el => describe(viewOf(el))._checked === 'true';
 export const isSelected = el => describe(viewOf(el))._selected;
-export const isOff = el => isDisabled(viewOf(el));
+export const isOff = el => !!isDisabled(viewOf(el));
 export const isFocused = el => document.activeElement === viewOf(el);
 export const boundsOf = el => {
   if (!isShown(viewOf(el))) stop('test.gone', "this view isn't shown, so it has no bounds");

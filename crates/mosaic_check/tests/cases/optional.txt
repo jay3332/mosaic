@@ -466,3 +466,10 @@ component Shown {
     match value { case none => Button(on click => value = "a") { "a" }  case _ => Text(value.upper()) }
   }
 }
+
+## a lambda that gives an optional on the right of `??`
+func main() {
+  let first: List<int?> = [none, 2]
+  let found = first.min_by(_ => 4) ?? ["a"].min_by(_ => 4).map(_ => [1].find_index(_ => false)) else { return }
+  print("${found ?? 0}")
+}

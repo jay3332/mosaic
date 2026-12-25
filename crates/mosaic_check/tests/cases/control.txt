@@ -773,3 +773,13 @@ func main() {
 }
 >> type.missing_else 2:15 `(if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } })`: without `else`, this `if` has no value when its condition is false
 >>   note: add `else { … }` with the value for that case
+
+## a condition after `let` that is joined with `&&`
+enum Load2 { case ready(int)  case failed }
+func main() {
+  let items = [1.0]
+  if let x = items.first && x > 0.5 && items.count > 1 { print("$x") }
+  if let .ready(n) = Load2.ready(1) && n > 0 { print("$n") }
+  let (a, b) = (true, false)
+  if let c = a && b { print("$c") }
+}
