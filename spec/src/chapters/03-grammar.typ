@@ -306,10 +306,11 @@ Extern      = "extern" <same-line> name string ExternOption* "{"
 ExternOption = name (string | number | "true" | "false")
 ExternType  = "type" <same-line> name ("=" string)? (<same-line> "close" ":" name)?
 ExternConst = "const" <same-line> name TypeNote
-ExternFunc  = Modifier* "func" <same-line> word <same-line> ExternParams Result?
+ExternFunc  = Modifier* "func" <same-line> word <same-line> ExternParams (Result ExternGiven*)?
                 Needs? ("=" string)?
 ExternParams = "(" (ExternParam ("," ExternParam)* ","?)? ")"
-ExternParam = ("out" &name)? Param
+ExternParam = "out" name ":" Type ExternGiven* | Param
+ExternGiven = <same-line> ("count" ":" Expr | "free" ":" string)
 
 Kernel      = "kernel" <same-line> name <same-line> Params Result "{"
                 (";" | Reference | Impl | Verify | Keep)* "}"

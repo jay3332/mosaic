@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus};
 
 use super::Parser;
 use super::naming::Case;
-use crate::ast::{Func, FuncBody, Ident, Param};
+use crate::ast::{Func, FuncBody, Given, Ident, Param};
 use crate::token::TokenKind as T;
 
 /// Words before `func`, `type`, `component` and `computed`.
@@ -191,6 +191,7 @@ impl Parser<'_> {
         } else {
             None
         };
+        let given = ret.as_ref().and_then(|_| self.given());
         if self.at(T::Needs) {
             let start = self.tok.span.start;
             let more = self.needs();
@@ -242,6 +243,7 @@ impl Parser<'_> {
             generics,
             params,
             ret,
+            given,
             needs,
             needs_span,
             body,
@@ -323,6 +325,7 @@ impl Parser<'_> {
                 kind: crate::ast::TypeKind::Optional(Box::new(inner)),
             });
         }
+        let given = is_out.then(|| self.given()).flatten();
         let default = self
             .eat(T::Eq)
             .then(|| self.beside(|p| p.expr_after("`=`")));
@@ -331,6 +334,46 @@ impl Parser<'_> {
             name,
             ty,
             default,
+            given,
         }
+    }
+
+    /// `count: size free: "pack_free"`, behind the type of something that a foreign function gives.
+    fn given(&mut self) -> Option<Box<Given>> {
+        let start = self.tok.span.start;
+        let mut given = Given {
+            count: None,
+            free: None,
+            span: self.tok.span,
+        };
+        let mut is_there = false;
+        while self.is_foreign && self.same_line() && self.nth(1) == T::Colon {
+            let word = self.tok.span;
+            let is_again = match self.slice(word) {
+                "count" => {
+                    self.bump();
+                    self.bump();
+                    let count = self.beside(|p| p.expr_after("`count:`"));
+                    given.count.replace(count).is_some()
+                }
+                "free" => {
+                    self.bump();
+                    self.bump();
+                    let free = self.str_lit("the name of a function in C, in quotes");
+                    given.free.replace(free).is_some()
+                }
+                _ => break,
+            };
+            is_there = true;
+            if is_again {
+                self.report(Diagnostic::error(
+                    "syntax.duplicate",
+                    word,
+                    format!("`{}` is given twice", self.slice(word)),
+                ));
+            }
+        }
+        given.span = self.span_from(start);
+        is_there.then(|| Box::new(given))
     }
 }

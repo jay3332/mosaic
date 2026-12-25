@@ -924,6 +924,30 @@ extern js "marked" version "18" { }
     (func async g))
   (extern js "marked" (option version "18")))
 
+=== memory from C
+extern c "pack.h" {
+  func pack(data: Bytes, out size: int) -> Bytes count: size * 2 free: "pack_free" needs { } = "pack2"
+  func name(out text: string? free: "pack_free", count: int) -> int
+}
+---
+(module
+  (extern
+    c
+    "pack.h"
+    (func
+      needs
+      pack
+      (params (param data (: Bytes)) (param out size (: int)))
+      (-> Bytes)
+      (given (given (count (* size 2)) (free "pack_free")))
+      (= "pack2"))
+    (func
+      name
+      (params
+        (param out text (: (? string)) (given (given (free "pack_free"))))
+        (param count (: int)))
+      (-> int))))
+
 === intrinsics
 intrinsic func a(x: int) -> int
 async intrinsic func b()

@@ -937,6 +937,15 @@ extern js "marked" version "18" {
   pure func parse(markdown: string) -> string
 }
 
+=== memory from C
+extern c "pack.h" { func pack(data:Bytes,out size:int)->Bytes   count:size   free:"pack_free"  needs { }
+ func name(out text:string free:"pack_free", out all:List<float> free : "f"  count : size/2)->int="pack_name" }
+---
+extern c "pack.h" {
+  func pack(data: Bytes, out size: int) -> Bytes count: size free: "pack_free" needs { }
+  func name(out text: string free: "pack_free", out all: List<float> free: "f" count: size / 2) -> int = "pack_name"
+}
+
 === explore
 explore Card { vary width in [320px,640px]  across theme in [Light, Dark]
   judge title&&balance }

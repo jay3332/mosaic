@@ -2,7 +2,9 @@
 
 use super::doc::AssignStyle;
 use super::walk::Walker;
-use crate::ast::{Func, FuncBody, Generic, Ident, Param, Pattern, PatternKind, Type, TypeKind};
+use crate::ast::{
+    Func, FuncBody, Generic, Given, Ident, Param, Pattern, PatternKind, Type, TypeKind,
+};
 use crate::token::TokenKind as T;
 
 impl<'a> Walker<'a> {
@@ -213,6 +215,7 @@ impl<'a> Walker<'a> {
         }
         self.any();
         self.type_note(param.ty.as_ref());
+        self.given(param.given.as_deref());
         if let Some(default) = &param.default {
             self.space();
             self.tok(T::Eq);
@@ -264,11 +267,31 @@ impl<'a> Walker<'a> {
         self.any();
         self.generics(&func.generics);
         self.params(&func.params);
-        self.result(func.ret.as_ref(), &func.needs);
+        self.result(func.ret.as_ref(), func.given.as_deref(), &func.needs);
+    }
+
+    /// ` count: size free: "pack_free"`, as it is written.
+    fn given(&mut self, given: Option<&'a Given>) {
+        let Some(given) = given else { return };
+        while !self.lost && self.start_of(0) < given.span.end {
+            let is_count = self.src[self.start_of(0) as usize..].starts_with("count");
+            self.space();
+            self.any();
+            self.tok(T::Colon);
+            self.space();
+            match &given.count {
+                Some(count) if is_count => {
+                    self.expr(count);
+                }
+                _ => {
+                    self.plain_string();
+                }
+            }
+        }
     }
 
     /// `-> T needs { a, b }`, in this order.
-    fn result(&mut self, ret: Option<&'a Type>, mut needs: &'a [Ident]) {
+    fn result(&mut self, ret: Option<&'a Type>, given: Option<&'a Given>, mut needs: &'a [Ident]) {
         if self.next() == T::Needs
             && let Some(ret) = ret
         {
@@ -281,6 +304,7 @@ impl<'a> Walker<'a> {
             if !self.has_comment_before(ret.span.end) && self.tokens[arrow].kind == T::Arrow {
                 self.at = arrow;
                 self.result_type(ret);
+                self.given(given);
                 let (after, prev_end) = (self.at, self.prev_end);
                 self.at = first;
                 let rest = self.needs(needs);
@@ -290,9 +314,11 @@ impl<'a> Walker<'a> {
             } else {
                 needs = self.needs(needs);
                 self.result_type(ret);
+                self.given(given);
             }
         } else if let Some(ret) = ret {
             self.result_type(ret);
+            self.given(given);
         }
         while self.next() == T::Needs {
             needs = self.needs(needs);

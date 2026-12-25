@@ -119,6 +119,7 @@ impl Parser<'_> {
                     name,
                     ty,
                     default: None,
+                    given: None,
                 })
             })
         } else {
@@ -129,6 +130,7 @@ impl Parser<'_> {
                 name,
                 ty: None,
                 default: None,
+                given: None,
             }]
         };
         self.expect(T::FatArrow);
@@ -312,6 +314,7 @@ fn lambda_params(expr: &Expr, out: &mut Vec<Param>) -> bool {
                 },
                 ty: None,
                 default: None,
+                given: None,
             });
             true
         }
