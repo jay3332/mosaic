@@ -479,6 +479,22 @@ fn first_screens() {
     assert_eq!(found, wanted, "{folder}");
 }
 
+/// The runtime finds out what pressed, and tells of a full storage, only in programs that ask.
+#[test]
+fn a_page_has_only_what_it_asks_for() {
+    for (path, asks) in [
+        ("examples/todo.mos", false),
+        ("crates/mosaic_js/tests/programs/asks.mos", true),
+    ] {
+        let app = build(path, &Entry::App, true);
+        let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
+        assert!(script.contains("localStorage"), "{path}");
+        for part in ["e._kind = ", "setContext(keeping"] {
+            assert_eq!(script.contains(part), asks, "{path}: {part}");
+        }
+    }
+}
+
 /// The files in a folder, given from the folder of the project.
 fn files_in(folder: &str) -> Vec<String> {
     let files = std::fs::read_dir(repository().join(folder)).expect("a folder");

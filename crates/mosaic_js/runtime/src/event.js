@@ -51,7 +51,7 @@ export const onClick = e => {
     || isLink(n)                                                //?LINK
   );
   // A click by a key or by assistive technology has no `detail`. Here is what `pointer` says of it.
-  if (!e.detail) e._kind = press._key === e.target ? 3 : 4, press._key = undefined;
+  if (!e.detail) e._kind = press._key === e.target ? 3 : 4, press._key = undefined;   //?KIND
   if (press._over && e.detail) return e.preventDefault();       //?PRESS
   const link = e.target.closest?.('a,[role=link][href]');       //?LINK
   // With a modifier the browser opens a link in another tab or window.
@@ -85,7 +85,7 @@ export const onContextMenu = e => {
 export const first = (nodes, listens) => nodes.filter(listens).slice(0, 1);
 /** For `keydown` in programs without `onKeyDown`: a key that is held clicks a button once. */
 export const onRepeat = e => {
-  noteKey(e);
+  noteKey(e);                                                  //?KIND
   if (e.repeat && e.key === 'Enter' && e.target.localName !== 'textarea') e.preventDefault();
 };
 
