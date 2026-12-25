@@ -1,0 +1,142 @@
+// Translated from Jetsnack, `ui/components/Snacks.kt` and `ui/SnackSharedElementKey.kt`, and changed.
+// Copyright 2020-2024 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! A title and a row of snacks to scroll through.
+
+import controls.{Round}
+import paints.{part_of}
+import pictures.{SnackPicture}
+import places.{address_of}
+import snacks.{Snack, SnackCollection}
+
+/// The width of a highlighted card, and the gap after it.
+const card_width = 170px
+const card_step = card_width + 16px
+
+/// The part of a snack that moves between its card and its page. Both places give it the same name.
+export func shared_name(part: string, address: string) -> string = "$part of $address"
+
+export component SnackCollectionRow {
+  property collection: SnackCollection
+  /// The place among the collections of the page, which decides on the colors.
+  property index: int = 0
+  /// Large cards, if the collection is meant for them.
+  property highlight: bool = true
+
+  Column {
+    Row(min_height: 56px, pad_start: space.xl, pad_end: space.xs) {
+      Heading(collection.name, color: color.brand, fill: true, overflow: .ellipsis)
+      // It leads nowhere yet, as in the original
+      IconButton(use Round, icon: .arrow_right, label: "All of ${collection.name}", on click {})
+    }
+    if highlight && collection.kind is .highlight {
+      HighlightedSnacks(
+        collection: collection,
+        colors: if index / 2 % 2 == 0 { blend.ocean } else { blend.rose },
+      )
+    } else {
+      Scroll(axis: .horizontal, role: .list, label: collection.name) {
+        Row(pad_x: space.lg, pad_y: space.xs, gap: space.sm, align: .start) {
+          for snack in collection.snacks key snack.id { SnackItem(snack: snack, origin: collection.id) }
+        }
+      }
+    }
+  }
+}
+
+component HighlightedSnacks {
+  property collection: SnackCollection
+  property colors: List<Color>
+  state scrolled = 0px
+
+  Scroll(axis: .horizontal, role: .list, label: collection.name, on scroll(to) => scrolled = to.offset.x) {
+    Row(pad_x: space.xl, pad_top: space.xs, pad_bottom: space.lg, gap: card_step - card_width) {
+      for (i, snack) in collection.snacks.enumerated() key snack.id {
+        // The colors go over six cards, and scroll more slowly than these
+        HighlightSnackItem(
+          snack: snack,
+          origin: collection.id,
+          sky: part_of(colors, span: card_step * 6, from: card_step * i - scrolled / 3, width: card_width),
+        )
+      }
+    }
+  }
+}
+
+component HighlightSnackItem {
+  property snack: Snack
+  property origin: string
+  property sky: Paint
+  consume router
+  computed address = address_of(snack.id, origin: origin)
+
+  Box(
+    role: .button,
+    label: snack.name,
+    width: card_width,
+    height: 250px,
+    radius: radius.card,
+    cursor: .pointer,
+    on click => router.push(address),
+  ) {
+    // While the page of the snack is open, its parts are there and not here. So they move from one place to the other.
+    if router.path != address {
+      Box(
+        size: 100%,
+        radius: radius.card,
+        background: color.surface,
+        border: color.line,
+        shared: shared_name("card", address),
+      )
+      Column(size: 100%) {
+        Box(height: 160px, align: .top) {
+          Box(
+            height: 100px,
+            width: .fill,
+            radius: .top(radius.card),
+            background: sky,
+            shared: shared_name("sky", address),
+          )
+          SnackPicture(snack.name, size: 120px, align_self: .bottom, shared: shared_name("picture", address))
+        }
+        Column(pad_x: space.lg, pad_top: space.sm, gap: space.xs, align: .start) {
+          Text(snack.name, font: font.heading, overflow: .ellipsis, shared: shared_name("name", address))
+          Text(
+            snack.tagline,
+            font: font.body.with(line: 20px),
+            color: color.text_muted,
+            max_lines: 2,
+            overflow: .ellipsis,
+            shared: shared_name("tagline", address),
+          )
+        }
+      }
+    }
+  }
+}
+
+component SnackItem {
+  property snack: Snack
+  property origin: string
+  consume router
+  computed address = address_of(snack.id, origin: origin)
+
+  Box(
+    role: .button,
+    label: snack.name,
+    pad: space.sm,
+    radius: radius.card,
+    cursor: .pointer,
+    animate: motion.quick,
+    when hovered { set background = color.hover },
+    when pressed { set background = color.press },
+    on click => router.push(address),
+  ) {
+    Column(min_width: 120px, min_height: 152px, gap: space.sm, align: .center) {
+      if router.path != address {
+        SnackPicture(snack.name, size: 120px, shared: shared_name("picture", address))
+        Text(snack.name, font: font.name, shared: shared_name("name", address))
+      }
+    }
+  }
+}

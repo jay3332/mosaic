@@ -1,0 +1,303 @@
+//! Whole games as text, with every move, in the file format of the original: its saved games open
+//! here, and the ones from here open there.
+
+import frame.midend.{Midend, MoveKind, Turn, opened}
+import frame.puzzle.{Params, Puzzle}
+import frame.random.{bytes_of, hash}
+import frame.reading.{number_in}
+
+const magic: string = "Simon Tatham's Portable Puzzle Collection"
+
+export enum SaveError {
+  case not_a_save
+  case wrong_format
+  case forbidden_characters
+  case ended_early
+  case other_version
+  case other_game
+  case two_counts
+  case bad_count
+  case no_count
+  case no_position
+  case no_params
+  case bad_params
+  case no_current
+  case bad_current
+  case no_desc
+  case bad_desc
+  case bad_position
+  case bad_move
+  case bad_restart
+
+  computed message: string = match self {
+    case not_a_save => "Data does not appear to be a saved game file"
+    case wrong_format => "Data was incorrectly formatted for a saved game file"
+    case forbidden_characters => "Forbidden characters in saved game file"
+    case ended_early => "Saved data ended unexpectedly"
+    case other_version => "Cannot handle this version of the saved game file format"
+    case other_game => "Save file is from a different game"
+    case two_counts => "Two state counts provided in save file"
+    case bad_count => "Number of states in save file was negative"
+    case no_count => "No state count provided in save file"
+    case no_position => "No game position provided in save file"
+    case no_params => "Long-term parameters in save file are missing"
+    case bad_params => "Long-term parameters in save file are invalid"
+    case no_current => "Short-term parameters in save file are missing"
+    case bad_current => "Short-term parameters in save file are invalid"
+    case no_desc => "Game description in save file is missing"
+    case bad_desc => "Game description in save file is invalid"
+    case bad_position => "Game position in save file is out of range"
+    case bad_move => "Save file contained an invalid move"
+    case bad_restart => "Save file contained an invalid restart move"
+  }
+}
+
+/// What stands in a file, before a game has looked at it.
+struct Saved {
+  params: string? = none
+  current: string? = none
+  seed: string? = none
+  desc: string? = none
+  solution: string? = none
+  hand: string? = none
+  count: int = 0
+  position: int = -1
+  moves: List<(MoveKind, string)> = []
+}
+
+/// A length from here on has no room for another digit.
+const largest_length: int = 214748363
+
+/// Reads `KEY     :length:value` line by line. The length says where a value ends, so it may hold
+/// anything.
+struct Lines {
+  bytes: List<int>
+  at: int = 0
+
+  mutating func next() -> Result<(string, List<int>), SaveError>? {
+    while at < bytes.count && (bytes[at] == 10 || bytes[at] == 13) { at += 1 }
+    if at + 9 > bytes.count { return none }
+    if bytes[at + 8] != 58 { return .error(.wrong_format) }
+    let key = ascii(bytes.slice(at, at + 8).take_while(b => b != 58 && b != 32))
+    at += 9
+    var length = 0
+    while at < bytes.count && bytes[at] != 58 {
+      let digit = bytes[at] - 48
+      if digit < 0 || digit > 9 || length >= largest_length { return .error(.wrong_format) }
+      length = length * 10 + digit
+      at += 1
+    }
+    at += 1
+    if at > bytes.count || length > bytes.count - at { return none }
+    let value = bytes.slice(at, at + length)
+    at += length
+    return .ok((key, value))
+  }
+}
+
+func ascii(bytes: List<int>) -> string = string.from_chars(bytes.map(b => char.from_code(b) ?? '?'))
+
+/// Reads the file of `game` up to the last move that it announces.
+func parsed(text: string, game: string) -> Result<Saved, SaveError> {
+  var lines = Lines(bytes: bytes_of(text))
+  var out = Saved()
+  var is_started = false
+  while !is_started || out.count <= 0 || out.position < 0 || out.moves.count < out.count - 1 {
+    let line = lines.next() else {
+      return .error(if is_started { .ended_early } else { .not_a_save })
+    }
+    let (key, bytes) = match line {
+      case ok(pair) => pair
+      case error(e) => return .error(if is_started { e } else { .not_a_save })
+    }
+    if key != "SEED" && bytes.any(b => b < 32 || b >= 127) { return .error(.forbidden_characters) }
+    let value = if key == "SEED" { text_of(bytes) ?? "" } else { ascii(bytes) }
+    if !is_started {
+      if key != "SAVEFILE" || value != magic { return .error(.not_a_save) }
+      is_started = true
+      continue
+    }
+    match key {
+      case "VERSION" if value != "1" => return .error(.other_version)
+      case "GAME" if value != game => return .error(.other_game)
+      case "PARAMS" => out.params = value
+      case "CPARAMS" => out.current = value
+      case "SEED" => out.seed = value
+      case "HEXSEED" => out.seed = text_of(bytes_of_hex(value))
+      case "DESC" => out.desc = value
+      case "AUXINFO" => out.solution = ascii(scrambled(bytes_of_hex(value), back: true))
+      case "UI" => out.hand = value
+      case "NSTATES" {
+        if out.count != 0 { return .error(.two_counts) }
+        out.count = number_in(value)
+        if out.count <= 0 { return .error(.bad_count) }
+      }
+      case "STATEPOS" => out.position = number_in(value)
+      case "MOVE" | "SOLVE" | "RESTART" {
+        if out.count == 0 { return .error(.no_count) }
+        if out.position < 0 { return .error(.no_position) }
+        let kind: MoveKind = match key {
+          case "MOVE" => .move
+          case "SOLVE" => .solve
+          case _ => .restart
+        }
+        out.moves.push((kind, value))
+      }
+      case _ {}
+    }
+  }
+  return .ok(out)
+}
+
+/// The game with all its moves as a file.
+export func save_text<P: Params, S: Puzzle<P, U>, U>(game: Midend<P, S, U>) -> string {
+  var out = ""
+  let add = (key: string, value: string) => "${key.pad_end(8)}:${value.to_bytes().count}:$value\n"
+  out += add("SAVEFILE", magic)
+  out += add("VERSION", "1")
+  out += add("GAME", S.about().name)
+  out += add("PARAMS", game.params.encoded(true))
+  out += add("CPARAMS", game.current.encoded(true))
+  if let seed = game.seed {
+    let bytes = bytes_of(seed)
+    out += if bytes.any(b => b < 32 || b >= 127) { add("HEXSEED", hex(bytes)) } else { add("SEED", seed) }
+  }
+  out += add("DESC", game.desc)
+  // Not to be read by accident, since people look into files.
+  if let known = game.solution { out += add("AUXINFO", hex(scrambled(bytes_of(known)))) }
+  if let text = game.position.hand_text(game.hand) { out += add("UI", text) }
+  out += add("NSTATES", "${game.turns.count}")
+  out += add("STATEPOS", "${game.at + 1}")
+  for turn in game.turns.drop(1) {
+    let key = match turn.kind {
+      case solve => "SOLVE"
+      case restart => "RESTART"
+      case _ => "MOVE"
+    }
+    out += add(key, turn.move)
+  }
+  return out
+}
+
+/// The game in a file, with every position on the way. Nothing is taken from a file with a mistake.
+export func game_from<P: Params, S: Puzzle<P, U>, U>(text: string) -> Result<Midend<P, S, U>, SaveError> {
+  let saved = parsed(text, S.about().name)?
+  let long = saved.params else { return .error(.no_params) }
+  let params = P.standard().decoded(long)
+  // The original also asks whether a puzzle can be made with them. But a game that came from a
+  // description has to open again, and `new_game` asks.
+  if params.fault(false) != none { return .error(.bad_params) }
+  let short = saved.current else { return .error(.no_current) }
+  let current = P.standard().decoded(short)
+  if current.fault(false) != none { return .error(.bad_current) }
+  let desc = saved.desc else { return .error(.no_desc) }
+  if S.desc_fault(current, desc) != none { return .error(.bad_desc) }
+  if saved.position < 1 || saved.position > saved.count { return .error(.bad_position) }
+
+  var game: Midend<P, S, U> = opened(params, current, desc)
+  var position = game.position
+  for (kind, move) in saved.moves {
+    if kind == .restart {
+      if S.desc_fault(current, move) != none { return .error(.bad_restart) }
+      position = S.start(current, move)
+    } else {
+      let next = position.after(move) else { return .error(.bad_move) }
+      position = next
+    }
+    game.turns.push(Turn(position: position, kind: kind, move: move))
+  }
+  game.at = saved.position - 1
+  // A seed that this version can't use is no reason to refuse the rest.
+  if current.fault(true) == none { game.seed = saved.seed }
+  game.solution = saved.solution
+  game.hand = game.new_hand(saved.hand)
+  return .ok(game)
+}
+
+// ---- bytes
+
+func hex(bytes: List<int>) -> string {
+  let digits = "0123456789abcdef".chars()
+  return string.from_chars(bytes.flat_map(b => [digits[b >> 4], digits[b & 15]]))
+}
+
+func bytes_of_hex(text: string) -> List<int> {
+  let values = text.chars().map(c => hex_digit(c) ?? 0)
+  return (0..<values.count / 2).map(i => values[2 * i] * 16 + values[2 * i + 1])
+}
+
+/// What a hexadecimal digit stands for.
+export func hex_digit(c: char) -> int? = if c.is_digit() {
+  c.code - '0'.code
+} else if c >= 'a' && c <= 'f' {
+  c.code - 'a'.code + 10
+} else if c >= 'A' && c <= 'F' {
+  c.code - 'A'.code + 10
+} else {
+  none
+}
+
+func text_of(bytes: List<int>) -> string? = string.from_bytes(bytes.compact_map(b => uint8.from(int64(b))))
+
+/// Hides a text from a reader, and `back` shows it again: each half is mixed with the hashes of the
+/// other one.
+func scrambled(bytes: List<int>, back: bool = false) -> List<int> {
+  let middle = bytes.count / 2
+  var first = bytes.take(middle)
+  var second = bytes.drop(middle)
+  if back {
+    second = masked(second, first)
+    first = masked(first, second)
+  } else {
+    first = masked(first, second)
+    second = masked(second, first)
+  }
+  return first.concat(second)
+}
+
+func masked(bytes: List<int>, seed: List<int>) -> List<int> {
+  var out = bytes
+  var digest = hash([])
+  for i in bytes.indices {
+    if i % 20 == 0 { digest = hash(seed.concat(bytes_of("${i / 20}"))) }
+    out[i] = bytes[i] ^ digest.byte(i % 20)
+  }
+  return out
+}
+
+test "scrambling goes back" {
+  let text = "S;P0:1,2/2;P1:3,4/2"
+  let hidden = scrambled(bytes_of(text))
+  expect ascii(hidden) != text
+  expect ascii(scrambled(hidden, back: true)) == text
+  expect scrambled(scrambled([7]), back: true) == [7]
+  expect scrambled([]) == []
+}
+
+test "hexadecimal goes back" {
+  expect hex([0, 255, 16]) == "00ff10"
+  expect bytes_of_hex("00FF10a") == [0, 255, 16]
+}
+
+test "a file says why it can't be read" {
+  let head = "SAVEFILE:41:$magic\n"
+  expect parsed("", "Net") == .error(.not_a_save)
+  expect parsed("<html>nothing to see here</html>", "Net") == .error(.not_a_save)
+  expect parsed("SAVEFILE:3:abc\n", "Net") == .error(.not_a_save)
+  expect parsed(head, "Net") == .error(.ended_early)
+  expect parsed("${head}VERSION :1:2\n", "Net") == .error(.other_version)
+  expect parsed("${head}VERSION  :1:2\n", "Net") == .error(.wrong_format)
+  expect parsed("${head}VERSION :x:2\n", "Net") == .error(.wrong_format)
+  expect parsed("${head}DESC    :1:\u{7}\n", "Net") == .error(.forbidden_characters)
+  expect parsed("${head}NSTATES :1:1\nNSTATES :1:1\n", "Net") == .error(.two_counts)
+  expect parsed("${head}NSTATES :1:0\n", "Net") == .error(.bad_count)
+  expect parsed("${head}MOVE    :1:0\n", "Net") == .error(.no_count)
+  expect parsed("${head}NSTATES :1:3\nMOVE    :1:0\n", "Net") == .error(.no_position)
+  expect parsed("${head}GAME    :99:Net\n", "Net") == .error(.ended_early)
+  expect parsed("${head}GAME    :5:Tents\n", "Net") == .error(.other_game)
+}
+
+test "line ends may be of any kind" {
+  let text = "SAVEFILE:41:$magic\r\nVERSION :1:1\r\nGAME    :3:Net\r\nNSTATES :1:1\r\nSTATEPOS:1:1\r\n"
+  expect parsed(text, "Net") == .ok(Saved(count: 1, position: 1))
+}

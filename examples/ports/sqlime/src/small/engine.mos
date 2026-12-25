@@ -1,0 +1,332 @@
+//! A very small SQL database in memory, for tests, for pictures, and wherever the library isn't there.
+//! It knows `create table`, `drop table`, `insert`, `update`, `delete`, transactions, and `select` from one table.
+
+import small.parser.{Parser}
+import small.trees.{Column, Expr, Query, Source, Statement, Term}
+import small.values.{affinity_of, compare_cells, converted, truth}
+import small.work.{Shape, Work, all_work, work}
+import sqlite.{Cell, Content, Rows, sqlite}
+
+/// The small engine in the place of the library.
+export service SmallSqlite for sqlite {
+  state engine = Engine()
+
+  func version() -> string = "small engine"
+
+  async func open(content: Content) -> Result<void, string> {
+    var next = Engine()
+    match content {
+      case empty {}
+      case file(data) => if !data.is_empty {
+        return .error("the small engine can't read files of SQLite")
+      }
+      case script(sql) { next.run(sql)? }
+    }
+    engine = next
+    return .ok
+  }
+
+  async func run(sql: string) -> Result<Rows, string> = engine.run(sql)
+}
+
+export struct Table {
+  name: string
+  columns: List<Column>
+  /// The statement that made it.
+  sql: string
+  rows: List<List<Cell>> = []
+
+  /// A table that isn't stored, but tells something.
+  static func telling(name: string, columns: List<string>, rows: List<List<Cell>>) -> Table =
+    Table(name, columns.map(c => Column(c)), sql: "", rows: rows)
+
+  computed shape: Shape = Shape(name, columns.map(c => c.name), columns.map(c => affinity_of(c.kind)))
+
+  /// The place of a column that is an `integer primary key`. It is the number of the row, and counts by itself.
+  func number_place() -> int? {
+    let keys = columns.indices.filter(i => columns[i].key > 0)
+    return if keys.count == 1 && columns[keys[0]].kind == "INTEGER" { keys[0] } else { none }
+  }
+
+  /// Rows with a number are kept in its order.
+  func ordered(rows: List<List<Cell>>) -> List<List<Cell>> {
+    let i = number_place() else { return rows }
+    let is_right = rows.zip(rows.drop(1)).all(pair => compare_cells(pair.0[i], pair.1[i]) is .less)
+    return if is_right { rows } else { rows.sorted_with((a, b) => compare_cells(a[i], b[i])) }
+  }
+
+  /// The row as it is stored, or the rule that it breaks. `others` are all other rows.
+  func checked(row: List<Cell>, others: List<List<Cell>>) -> Result<List<Cell>, string> {
+    var out = row.zip(columns).map(p => converted(p.0, to: affinity_of(p.1.kind)))
+    let keys = columns.indices.filter(i => columns[i].key > 0)
+    for (i, column) in columns.enumerated() {
+      if number_place() == i {
+        if out[i] is .empty {
+          out[i] = .integer(
+            others.fold(int64(0), (most, r) => if let .integer(n) = r[i], n > most { n } else { most }) + 1,
+          )
+        }
+        if !(out[i] is .integer(_)) { return .error("datatype mismatch") }
+      }
+      if column.is_required && out[i] is .empty {
+        return .error("NOT NULL constraint failed: $name.${column.name}")
+      }
+    }
+    let new = out
+    if !keys.is_empty
+        && others.any(r => keys.all(i => compare_cells(r[i], new[i]) is .equal && !(new[i] is .empty))) {
+      return .error("UNIQUE constraint failed: ${keys.map(i => "$name.${columns[i].name}").join(", ")}")
+    }
+    return .ok(out)
+  }
+}
+
+export struct Engine {
+  tables: List<Table> = []
+  /// The tables as they were when the transaction began.
+  before: List<Table>? = none
+
+  /// Runs all statements, and gives the rows of the first one that is a query.
+  mutating func run(sql: string) -> Result<Rows, string> {
+    var parser = Parser.of(sql)
+    var rows: Rows? = none
+    while let statement = parser.statement()? {
+      let given = perform(statement)?
+      rows = rows ?? given
+    }
+    return .ok(rows ?? Rows())
+  }
+
+  func index_of(name: string) -> Result<int, string> =
+    tables.find_index(t => t.name.lower() == name.lower()).ok_or("no such table: $name")
+
+  mutating func perform(statement: Statement) -> Result<Rows?, string> {
+    match statement {
+      case select(query) => return .ok(select(query)?)
+      case create(name, columns, sql, if_missing) {
+        if index_of(name) is .ok(_) {
+          if if_missing { return .ok(none) }
+          return .error("table $name already exists")
+        }
+        tables.push(Table(name, columns, sql))
+      }
+      case drop(name, if_there) {
+        let found = index_of(name)
+        if if_there && found is .error(_) { return .ok(none) }
+        tables.remove(at: found?)
+      }
+      case insert(table, columns, rows) => insert(table, columns, rows)?
+      case update(table, changes, filter) => update(table, changes, filter)?
+      case delete(name, filter) {
+        let i = index_of(name)?
+        let test = test_of(filter, tables[i].shape)?
+        tables[i].rows.remove_where(test)
+      }
+      case begin {
+        if before != none {
+          return .error("cannot start a transaction within a transaction")
+        }
+        before = tables
+      }
+      case commit {
+        if before == none { return .error("cannot commit - no transaction is active") }
+        before = none
+      }
+      case rollback {
+        tables = before.ok_or("cannot rollback - no transaction is active")?
+        before = none
+      }
+      case nothing {}
+    }
+    return .ok(none)
+  }
+
+  mutating func insert(name: string, columns: List<string>, rows: List<List<Expr>>) -> Result<void, string> {
+    let index = index_of(name)?
+    let table = tables[index]
+    var places: List<int> = []
+    for column in columns {
+      let i = table.columns.find_index(c => c.name.lower() == column.lower())
+      places.push(i.ok_or("table ${table.name} has no column named $column")?)
+    }
+    if places.is_empty { places = table.columns.indices }
+    var stored = table.rows
+    for row in rows {
+      if row.count != rows[0].count {
+        return .error("all VALUES must have the same number of terms")
+      }
+      if row.count != places.count {
+        let (has, wants) = (row.count, places.count)
+        return .error(if columns.is_empty {
+          "table ${table.name} has $wants columns but $has values were supplied"
+        } else {
+          "$has values for $wants columns"
+        })
+      }
+      let values = all_work(row, Shape())?
+      var new: List<Cell> = List.filled(table.columns.count, .empty)
+      for (value, place) in values.zip(places) { new[place] = value.rule([], []) }
+      stored.push(table.checked(new, others: stored)?)
+    }
+    // Only now: a statement does all of its work or nothing.
+    tables[index].rows = table.ordered(stored)
+    return .ok
+  }
+
+  mutating func update(name: string, changes: List<(string, Expr)>, filter: Expr?) -> Result<void, string> {
+    let index = index_of(name)?
+    let table = tables[index]
+    let test = test_of(filter, table.shape)?
+    let values = all_work(changes.map(c => c.1), table.shape)?
+    var places: List<int> = []
+    for (column, _) in changes {
+      places.push(
+        table.columns.find_index(c => c.name.lower() == column.lower()).ok_or("no such column: $column")?,
+      )
+    }
+    var stored = table.rows
+    for (i, row) in table.rows.enumerated() {
+      if !test(row) { continue }
+      var new = row
+      for (value, place) in values.zip(places) { new[place] = value.rule(row, []) }
+      stored[i] = table.checked(new, others: stored.slice(0, i).concat(stored.slice(i + 1)))?
+    }
+    tables[index].rows = table.ordered(stored)
+    return .ok
+  }
+
+  /// The table behind a name, or one of those that tell about tables.
+  func table_for(source: Source) -> Result<Table, string> {
+    var rows: List<List<Cell>> = []
+    let name = source.name.lower()
+    if let argument = source.argument {
+      if name != "pragma_table_info" { return .error("no such table: ${source.name}") }
+      let columns = if let .ok(i) = index_of(argument) { tables[i].columns } else { [] }
+      for (i, c) in columns.enumerated() {
+        let is_required: Cell = .integer(if c.is_required { 1 } else { 0 })
+        rows.push([.integer(i), .text(c.name), .text(c.kind), is_required, .empty, .integer(c.key)])
+      }
+      return .ok(Table.telling(name, ["cid", "name", "type", "notnull", "dflt_value", "pk"], rows))
+    }
+    if name == "sqlite_schema" || name == "sqlite_master" {
+      for (i, t) in tables.enumerated() {
+        rows.push([.text("table"), .text(t.name), .text(t.name), .integer(i + 2), .text(t.sql)])
+      }
+      return .ok(Table.telling(name, ["type", "name", "tbl_name", "rootpage", "sql"], rows))
+    }
+    return .ok(tables[index_of(source.name)?])
+  }
+
+  func select(query: Query) -> Result<Rows, string> {
+    // Without a table, the answer is one row that is worked out from nothing.
+    let table = if let source = query.source { table_for(source)? } else { Table.telling("", [], [[]]) }
+    let shape = table.shape.with(name: query.source?.alias ?? table.name)
+    let test = test_of(query.filter, shape)?
+    var names: List<string> = []
+    var choices: List<Work> = []
+    for choice in query.choices {
+      if choice.expr is .star {
+        if query.source == none { return .error("no tables specified") }
+        for name in shape.columns {
+          names.push(name)
+          choices.push(work(.column("", name), shape)?)
+        }
+      } else {
+        names.push(choice.name(shape.columns))
+        choices.push(work(choice.expr, shape)?)
+      }
+    }
+    let keys = terms_of(query.groups.map(g => Term(g, is_descending: false)), query, shape)?
+    let order = terms_of(query.order, query, shape)?
+    let limit = count_of(query.limit)?
+    let skipped = max(count_of(query.offset)? ?? 0, 0)
+
+    let kept = table.rows.filter(test)
+    var answers: List<Answer> = []
+    if !keys.is_empty {
+      let sorted =
+        kept.map(r => (r, keys.map(k => k.work.rule(r, [])))).sorted_with((a, b) => compared(a.1, b.1, keys))
+      var from = 0
+      for i in 1..sorted.count {
+        if i < sorted.count && compared(sorted[i].1, sorted[from].1, keys) is .equal { continue }
+        if from < i {
+          answers.push(Answer(sorted[from].0, sorted.slice(from, i).map(s => s.0)))
+        }
+        from = i
+      }
+    } else if choices.concat(order.map(o => o.work)).any(w => w.is_total) {
+      answers.push(Answer(kept.first ?? [], kept))
+    } else {
+      answers = kept.map(r => Answer(r, []))
+    }
+    if !order.is_empty {
+      answers = answers
+        .map(a => (a, order.map(o => o.work.rule(a.row, a.group))))
+        .sorted_with((a, b) => compared(a.1, b.1, order))
+        .map(a => a.0)
+    }
+    answers = answers.drop(skipped)
+    if let limit = limit, limit >= 0 { answers = answers.take(limit) }
+    return .ok(Rows(names, answers.map(a => choices.map(c => c.rule(a.row, a.group)))))
+  }
+}
+
+/// One row of an answer: the row that it is about, and all of its group.
+struct Answer {
+  row: List<Cell>
+  group: List<List<Cell>>
+}
+
+/// What rows are sorted by.
+struct Key {
+  work: Work
+  is_descending: bool
+}
+
+/// `order by 2` and `order by name` can mean a column of the answer.
+func terms_of(terms: List<Term>, query: Query, shape: Shape) -> Result<List<Key>, string> {
+  var out: List<Key> = []
+  for (i, term) in terms.enumerated() {
+    var expr = term.expr
+    if let .value(.integer(n)) = expr {
+      let count = int64(query.choices.count)
+      if n < 1 || n > count {
+        let which = ["1st", "2nd", "3rd"].get(i) ?? "${i + 1}th"
+        return .error("$which ORDER BY term out of range - should be between 1 and $count")
+      }
+      expr = query.choices[(n - 1).to_int() ?? 0].expr
+    } else if let .column("", name) = expr,
+        let choice = query.choices.find(c => c.alias?.lower() == name.lower()) {
+      expr = choice.expr
+    }
+    out.push(Key(work(expr, shape)?, term.is_descending))
+  }
+  return .ok(out)
+}
+
+func compared(a: List<Cell>, b: List<Cell>, keys: List<Key>) -> Order {
+  for (i, key) in keys.enumerated() {
+    let order = if key.is_descending { compare_cells(b[i], a[i]) } else { compare_cells(a[i], b[i]) }
+    if !(order is .equal) { return order }
+  }
+  return .equal
+}
+
+/// A limit. It can't name a column.
+func count_of(expr: Expr?) -> Result<int?, string> {
+  let expr = expr else { return .ok(none) }
+  let value = converted((work(expr, Shape())?).rule([], []), to: .number)
+  return if let .integer(n) = value {
+    .ok(max(min(n, 2147483647), -1).to_int())
+  } else {
+    .error("datatype mismatch")
+  }
+}
+
+/// Whether a row fits a condition. Without one, all do.
+func test_of(filter: Expr?, shape: Shape) -> Result<(List<Cell>) -> bool, string> {
+  let expr = filter else { return .ok(_ => true) }
+  let test = work(expr, shape)?
+  if test.is_total { return .error("misuse of aggregate function") }
+  return .ok(row => truth(test.rule(row, [])) ?? false)
+}

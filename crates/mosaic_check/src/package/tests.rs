@@ -392,6 +392,99 @@ fn files_that_are_not_text() {
 }
 
 #[test]
+fn languages_are_those_of_the_files() {
+    let folder = Folder::new("languages");
+    let languages = |loaded: &Loaded| -> Vec<String> {
+        let program = crate::check(&loaded.project).program;
+        program
+            .languages
+            .iter()
+            .map(|tag| tag.to_string())
+            .collect()
+    };
+    folder.package("app", "1.0.0", "");
+    assert_eq!(languages(&folder.load("app")), [""; 0]);
+    folder.write("app/languages/de.toml", "\"Save\" = \"Sichern\"\n");
+    folder.write("app/languages/en.toml", "");
+    folder.write("app/languages/de-AT.toml", "");
+    folder.write("app/languages/fr.po", "");
+    folder.write("app/languages/old/it.toml", "");
+    let loaded = folder.load("app");
+    assert_eq!(codes(&loaded), []);
+    assert_eq!(languages(&loaded), ["en", "de", "de-AT"]);
+    assert_eq!(modules(&loaded.project), ["app.mos"]);
+    let shown: Vec<_> = (loaded.project.translations())
+        .map(|file| &loaded.project.sources().file(file).path)
+        .collect();
+    assert!(
+        shown
+            .iter()
+            .all(|path| path.contains("languages/") && path.ends_with(".toml")),
+        "{shown:?}"
+    );
+
+    // A program can be written in another language, and can have only that one.
+    folder.package("app", "1.0.0", "language = \"de\"");
+    assert_eq!(languages(&folder.load("app")), ["de", "de-AT", "en"]);
+    fs::remove_dir_all(folder.at("app/languages")).unwrap();
+    assert_eq!(languages(&folder.load("app")), ["de"]);
+    folder.package("app", "1.0.0", "language = \"german\"");
+    let checked = crate::check(&folder.load("app").project);
+    let problem = &checked.diagnostics[0];
+    assert_eq!(
+        (problem.code, &*problem.message),
+        ("language.unknown", "`german` isn't a language")
+    );
+    assert_eq!(problem.fixes[0].edits[0].text, "\"de\"");
+}
+
+#[test]
+fn translations_of_packages_are_checked() {
+    let folder = Folder::new("translations");
+    folder.package("cards", "1.0.0", "");
+    folder.package(
+        "app",
+        "1.0.0",
+        "dependencies.cards = { path = \"../cards\" }",
+    );
+    folder.write(
+        "cards/languages/de.toml",
+        "\"Hello $name\" = \"Hallo $nmae\"\n",
+    );
+    folder.write("app/languages/de_AT.toml", "");
+    folder.write("app/languages/fr.toml", "\"Save\" = \n");
+    let loaded = folder.load("app");
+    let checked = crate::check(&loaded.project);
+    // The language of a package that it uses isn't one of the program.
+    assert_eq!(
+        checked
+            .program
+            .languages
+            .iter()
+            .map(|tag| tag.as_str())
+            .collect::<Vec<_>>(),
+        ["en", "fr"]
+    );
+    let found = checked.diagnostics.iter().map(|problem| {
+        let path = &loaded.project.sources().file(problem.span.file).path;
+        (path.rsplit('/').next().unwrap(), problem.code)
+    });
+    let mut found: Vec<_> = found.collect();
+    found.sort_unstable();
+    assert_eq!(
+        found,
+        [
+            ("de.toml", "language.hole"),
+            ("de_AT.toml", "language.unknown"),
+            ("fr.toml", "package.file"),
+        ]
+    );
+    // What isn't text is a problem of the loader, and the rest goes on.
+    fs::write(folder.at("app/languages/fr.toml"), b"\"Save\" = \"\xff\"").unwrap();
+    assert_eq!(folder.load("app").diagnostics[0].code, "syntax.encoding");
+}
+
+#[test]
 fn a_missing_source_folder() {
     let folder = Folder::new("source");
     folder.write("app/mosaic.toml", "name = \"app\"\nversion = \"1.0.0\"\n");

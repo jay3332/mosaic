@@ -10,6 +10,8 @@ canvas.shadow(&card, &shadow);
 canvas.fill_rrect(&card, &Color::WHITE.into());
 ```
 
+A `Target` stands for any other memory, such as that of a window: with blue first (`Order::Bgra`), and with rows that are longer than the picture is wide.
+
 `ParallelRenderer` does the same with several threads. The feature `png` reads and writes PNG files. There are no other dependencies.
 
 ## How it paints
@@ -19,6 +21,8 @@ canvas.fill_rrect(&card, &Color::WHITE.into());
 - Outlines are computed in 64 bits and cut where they leave what can be painted, so a line keeps its direction however far it goes.
 - `Compose` (`compose.rs`) mixes colors, gradients and pictures into the pixels, through masks if there are clips. `kernels` does that for whole rows, with
   AVX2, SSE2, NEON, SIMD of WebAssembly or without any.
+- The order of the colors is chosen once, when the canvas is made. Colors, gradients and layers have it from the start, and all kernels treat red and blue
+  alike. Only the rows of pictures are turned around, after they were sampled.
 - Shadows of upright shapes are computed, not blurred: a gaussian over a box is a product of two integrals, and rounded corners are cut into slices.
   A few are kept.
 - Pixels that a function computes (`Painter::computed`) are computed in bands, one for each thread. An effect gets a copy of what is behind it.
@@ -84,7 +88,8 @@ kernels:
 
 ## Tests
 
-`cargo test -p mosaic_paint --features png` runs them all.
+`cargo test -p mosaic_paint --features png` runs them all. `tests/orders` paints every picture twice, with red and with blue first, and both have to be the
+same.
 
 | Test | What it does |
 | --- | --- |

@@ -1,0 +1,243 @@
+//! Where to go, when, and with how many.
+
+import date_picker.{DateRangePicker}
+import dates.{DateRange, bookable}
+import itinerary.{itinerary}
+import languages.{texts}
+import pieces.{Loaded, Margins, Page, TopLine, narrow, page, shade}
+import places.{go}
+import scenery.{Picture, scene_of_continent}
+import trips.{trips}
+
+export component Search {
+  consume itinerary, router, texts, trips
+  async computed continents = trips.continents()
+  /// What was searched for before stays filled in.
+  state form = itinerary.plan
+
+  func search() {
+    itinerary.search(form)
+    go(.results)
+  }
+
+  Page {
+    Margins {
+      TopLine {
+        Heading(texts.search_destination, level: 1, font: font.title, fill: true)
+      }
+    }
+    Loaded(
+      continents.value,
+      failed: continents is .failed,
+      trouble: texts.error_loading_continents,
+      way_out: texts.try_again,
+      on leave => continents.reload(),
+      view: names => Continents(names, chosen: form.continent, on choose(name) => form = form.toggling(name)),
+    )
+    let wide = self.width >= 760px
+    let when = When(form.dates, wide: wide, on change(dates) => form.dates = dates)
+    let who = Who(form.guests, on change(guests) => form = form.with_guests(guests))
+    let submit = SearchButton(enabled: form.can_search, on click => search())
+    Margins {
+      if wide {
+        Row(gap: space.md) {
+          when
+          who
+          submit
+        }
+      } else {
+        Column(gap: space.md) {
+          when
+          who
+          submit
+        }
+      }
+    }
+  }
+}
+
+/// Side by side. Where there is no room for all of them, they scroll, and go up to the sides of the window.
+component Continents {
+  property names: List<string>
+  property chosen: string?
+  event choose(name: string)
+
+  Scroll(axis: .horizontal, width: .fill) {
+    // Where the rest of the screen begins and ends
+    let margin = if self.width < narrow { space.gutter } else { space.group }
+    let side = max(self.width - page, 0px) / 2.0 + margin
+    let least = if self.width < narrow { 140px } else { 120px }
+    Row(
+      width: max(self.width, (least + space.sm) * names.count - space.sm + side * 2),
+      gap: space.sm,
+      pad_x: side,
+      pad_y: space.xs,
+      focus_group: .horizontal,
+    ) {
+      for name in names key name {
+        Tile(
+          name,
+          fill: true,
+          tall: self.width >= 900px,
+          chosen: chosen == name,
+          faded: chosen != none && chosen != name,
+          on click => choose(name),
+        )
+      }
+    }
+  }
+}
+
+component Tile {
+  property name: string
+  property chosen: bool
+  /// Another one is chosen.
+  property faded: bool
+  property tall: bool
+  event click()
+  state over = false
+
+  Box(
+    role: .button,
+    label: name,
+    selected: chosen,
+    aspect: if tall { 0.75 } else { 1.0 },
+    radius: radius.xl,
+    clip: true,
+    cursor: .pointer,
+    background: raw #000000,
+    on hover(inside) => over = inside,
+    on click => click(),
+  ) {
+    Picture(
+      scene_of_continent(name),
+      width: .fill,
+      height: .fill,
+      // Not the name, which has to stay readable
+      opacity: if !faded { 100% } else if over { 65% } else { 40% },
+      animate: motion.settle,
+    )
+    Column(width: .fill, height: .fill, justify: .end, background: raw shade) {
+      Text(name, font: font.place, color: raw #ffffff, pad: space.md)
+    }
+    if chosen {
+      Icon(
+        .circle_check,
+        size: 22px,
+        color: raw #ffffff,
+        align_self: .top_end,
+        offset_x: -space.sm,
+        offset_y: space.sm,
+      )
+    }
+  }
+}
+
+/// A row of the form: its name, and what is chosen.
+component FormRow {
+  property name: string
+  property children: View
+  Row(
+    width: .fill,
+    height: 64px,
+    pad_x: space.lg,
+    gap: space.md,
+    radius: radius.xl,
+    border: color.line,
+    background: color.surface_raised,
+  ) {
+    // What it belongs to has it as its label
+    Text(name, font: font.label, color: color.text_muted, fill: true, hidden: true)
+    children
+  }
+}
+
+component When {
+  property dates: DateRange?
+  property wide: bool
+  event change(dates: DateRange)
+  consume clock, texts
+  /// What the calendar offers while it is open.
+  state possible: DateRange? = none
+
+  func show() {
+    let now = clock.now()
+    possible = bookable(Date.at(now, offset: clock.utc_offset(now)))
+  }
+
+  let words = dates.map(texts.date_range)
+  Box(width: .fill) {
+    FormRow(
+      name: texts.when,
+      role: .button,
+      label: "${texts.when}: ${words ?? texts.add_dates}",
+      expanded: possible != none,
+      cursor: .pointer,
+      animate: motion.quick,
+      when hovered { set background = color.surface_raised.covered(color.hover) },
+      on click => show(),
+    ) {
+      Text(words ?? texts.add_dates, color: if words == none { color.text_muted } else { color.text })
+    }
+    if let range = possible {
+      DateRangePicker(
+        dates,
+        possible: range,
+        wide: wide,
+        on save(chosen) {
+          possible = none
+          change(chosen)
+        },
+        on close => possible = none,
+      )
+    }
+  }
+}
+
+component Who {
+  property guests: int
+  event change(guests: int)
+  consume texts
+
+  FormRow(name: texts.who) {
+    Row(
+      role: .stepper,
+      label: texts.who,
+      value_text: "$guests",
+      value_now: float(guests),
+      gap: space.xs,
+      on increment => change(guests + 1),
+      on decrement => change(guests - 1),
+    ) {
+      IconButton(
+        icon: .minus,
+        label: texts.fewer_guests,
+        disabled: guests == 0,
+        on click => change(guests - 1),
+      )
+      Text(
+        "$guests",
+        min_width: 32px,
+        text_align: .center,
+        font: font.body.numeric,
+        color: if guests == 0 { color.text_muted } else { color.text },
+      )
+      IconButton(icon: .plus, label: texts.more_guests, on click => change(guests + 1))
+    }
+  }
+}
+
+component SearchButton {
+  property enabled: bool
+  event click()
+  consume texts
+  Button(
+    use Primary,
+    use Large,
+    height: 64px,
+    radius: radius.xl,
+    icon: .search,
+    disabled: !enabled,
+    on click => click(),
+  ) { texts.search }
+}

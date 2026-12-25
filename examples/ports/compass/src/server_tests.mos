@@ -1,0 +1,188 @@
+//! The questions of `api.mos` with the answers of the demo server: the whole way to a server and back, without a network.
+
+import api
+import api.{Ask, Login}
+import dates.{DateRange}
+import demo_server.{DemoServer}
+import json
+import local_trips.{all_destinations}
+import models.{Activity, Booking, Destination}
+import server_trips.{joined}
+import wire.{BookingEntry, read_destinations, to_server}
+
+const token = "demo-token"
+const winter: DateRange = DateRange(Date(2024, 1, 1), end: Date(2024, 2, 2))
+const somewhere: Destination = Destination(
+  "REF",
+  name: "DESTINATION",
+  country: "COUNTRY",
+  continent: "CONTINENT",
+  known_for: "KNOWN_FOR",
+  tags: ["TAG"],
+)
+const trip: Booking = Booking(winter, destination: somewhere, activities: ["ACT1", "ACT2"].map(act))
+
+func act(ref: string) -> Activity = Activity(
+  ref,
+  name: "NAME",
+  description: "DESCRIPTION",
+  location_name: "LOCATION",
+  duration: 3.0,
+  time_of_day: .afternoon,
+  family_friendly: true,
+  price: 3,
+  destination_ref: "REF",
+)
+
+/// What a new server says.
+func ask<T>(question: Ask<T>) -> T? {
+  var server = DemoServer.sample()
+  return question.understand(server.answer(question.request)).value
+}
+
+/// The number that stands for how a request went, or 0 if there is none.
+func status(answer: Result<Response, HttpError>) -> int = match answer {
+  case ok(response) => response.status
+  case error(.status(code, _)) => code
+  case _ => 0
+}
+
+/// How the first request to a new server goes.
+func first(request: Request) -> int {
+  var server = DemoServer.sample()
+  return status(server.answer(request))
+}
+
+// The names of these come from the tests of the server.
+
+test "Get Continent end-point" {
+  let continents = ask(api.continents(token)) ?? []
+  expect continents.count == 7
+  expect continents.first == "Europe"
+}
+
+test "Get Destination end-point" {
+  let destinations = ask(api.destinations(token)) ?? []
+  expect destinations == all_destinations
+  expect destinations.first?.name == "Alaska"
+}
+
+test "Get Activities end-point" {
+  let activities = ask(api.activities("alaska", token: token)) ?? []
+  expect activities.count == 8
+  expect activities.first?.name == "Glacier Trekking and Ice Climbing"
+}
+
+test "Get bookings end-point" {
+  let bookings = ask(api.bookings(token)) ?? []
+  expect bookings.map(b => b.id) == [0]
+  expect bookings.first?.name == "Alaska, North America"
+  expect bookings.first?.dates == DateRange(Date(2024, 7, 20), end: Date(2024, 8, 15))
+}
+
+test "Get booking with id 0" {
+  let entry = ask(api.booking(0, token: token))
+  expect entry?.id == 0
+  expect entry?.activities_ref.count == 8
+}
+
+test "Store a booking" {
+  let request = api.create_booking(trip, token: token).request
+  expect request.body
+    == "{\"name\":\"DESTINATION, CONTINENT\",\"startDate\":\"2024-01-01T00:00:00.000\",\"endDate\":\"2024-02-02T00:00:00.000\",\"destinationRef\":\"REF\",\"activitiesRef\":[\"ACT1\",\"ACT2\"]}"
+  var server = DemoServer.sample()
+  expect status(server.answer(request)) == 201
+  let answer = server.answer(api.bookings(token).request)
+  let stored = api.bookings(token).understand(answer).value ?? []
+  expect stored.map(b => b.id) == [0, 1]
+  expect stored.last?.name == trip.name
+  expect stored.last?.dates == winter
+}
+
+test "Delete a booking" {
+  var server = DemoServer.sample()
+  expect status(server.answer(api.create_booking(trip, token: token).request)) == 201
+  expect status(server.answer(api.delete_booking(1, token: token).request)) == 204
+  expect status(server.answer(api.booking(1, token: token).request)) == 404
+  expect status(server.answer(api.booking(0, token: token).request)) == 200
+}
+
+test "Delete a booking is not found" {
+  expect first(api.delete_booking(42, token: token).request) == 404
+}
+
+test "Get user" { expect ask(api.user(token))?.name == "Sofie" }
+
+test "404" {
+  let headers = ["authorization": "Bearer $token"]
+  expect first(Request("http://localhost:8080/foobar", headers: headers)) == 404
+}
+
+test "Login with valid credentials" {
+  let pass = ask(api.login(Login("email@example.com", password: "password")))
+  expect pass?.token == token
+  expect pass?.user_id == "123"
+}
+
+test "Login with wrong credentials" {
+  expect first(api.login(Login("INVALID", password: "INVALID")).request) == 401
+}
+
+test "Unauthorized request" {
+  expect first(api.continents(none).request) == 401
+  expect first(api.continents("another").request) == 401
+}
+
+// And these are new.
+
+test "a booking with a number can't be stored again" {
+  let entry =
+    "{\"id\":7,\"name\":\"\",\"startDate\":\"\",\"endDate\":\"\",\"destinationRef\":\"\",\"activitiesRef\":[]}"
+  expect first(api.create_booking(trip, token: token).request.with(body: entry)) == 400
+  expect first(api.create_booking(trip, token: token).request.with(body: "soon")) == 400
+}
+
+test "the parts of a booking are put together again" {
+  let entry = BookingEntry(
+    id: 4,
+    name: trip.name,
+    start_date: "2024-01-01T00:00:00.000",
+    end_date: "2024-02-02T00:00:00.000",
+    destination_ref: "REF",
+    activities_ref: ["ACT2", "ACT1", "GONE"],
+  )
+  let activities = ["ACT1", "ACT3", "ACT2"].map(act)
+  expect joined(entry, destinations: [somewhere], activities: activities).value == trip
+  expect joined(entry, destinations: [], activities: activities) is .error
+  expect joined(entry.with(end_date: "soon"), destinations: [somewhere], activities: activities) is .error
+}
+
+test "an answer that can't be understood is an error" {
+  let question = api.bookings(token)
+  let said = (text: string) => question.understand(.ok(Response(200, headers: [:], body: text)))
+  expect said("[]").value == []
+  let entry =
+    "{\"id\":1,\"name\":\"\",\"startDate\":\"2024-01-01\",\"endDate\":\"soon\",\"destinationRef\":\"\",\"activitiesRef\":[]}"
+  for bad in ["", "<h1>Bad gateway</h1>", "{}", "[{}]", "[$entry]"] { expect said(bad) is .error }
+  expect said("[${entry.replace("soon", with: "2024-01-02")}]").value?.count == 1
+}
+
+test "the log gets the reason and the address" {
+  let question = api.login(Login("INVALID", password: "INVALID"))
+  let why = (answer: Result<Response, HttpError>) => match question.understand(answer) {
+    case ok(_) => ""
+    case error(trouble) => trouble.why
+  }
+  expect why(.error(.status(401, body: "")))
+    == "The server answered with an error (401): http://localhost:8080/login"
+  expect why(.error(.offline)) == "No internet connection: http://localhost:8080/login"
+  expect why(.ok(Response(200, headers: [:], body: "hello")))
+    == "Invalid response to http://localhost:8080/login"
+}
+
+test "words in a text are never taken for names" {
+  let tricky = somewhere.with(known_for: "says \"timeOfDay\": and \"known_for\": \\")
+  let sent = to_server(json.encode([tricky]))
+  expect sent.contains("\"knownFor\":\"says")
+  expect read_destinations(sent) == [tricky]
+}

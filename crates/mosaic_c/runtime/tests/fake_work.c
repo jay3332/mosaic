@@ -1,0 +1,112 @@
+// What `mos_work` needs, for fake_scene.c: real threads where there are pthreads, so that a sanitizer can watch them.
+typedef struct fake_work {
+  mos_op *op; // null when nobody waits
+  mos_work *work;
+  enum { WAITING, RUNNING, RAN } state;
+  uint64_t ended; // rises with every one that has run
+  struct fake_work *next;
+} fake_work;
+static fake_work *works; // in the order in which they were started
+static uint64_t works_ended;
+
+#if defined(__unix__) || defined(__APPLE__)
+#include <pthread.h>
+static pthread_mutex_t works_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t works_change = PTHREAD_COND_INITIALIZER;
+static void lock_works(void) { pthread_mutex_lock(&works_lock); }
+static void unlock_works(void) { pthread_mutex_unlock(&works_lock); }
+static void await_works(void) { pthread_cond_wait(&works_change, &works_lock); }
+static void tell_works(void) { pthread_cond_broadcast(&works_change); }
+#else
+static void lock_works(void) {}
+static void unlock_works(void) {}
+static void await_works(void) { wrong("a work that never ends", 0); }
+static void tell_works(void) {}
+#endif
+
+static bool has_line(const fake_work *w, uint64_t line) {
+  for (uint32_t i = 0; i < w->work->line_count; i++)
+    if (w->work->lines[i] == line) return true;
+  return false;
+}
+static bool must_wait(const fake_work *w) {
+  for (const fake_work *before = works; before != w; before = before->next)
+    for (uint32_t i = 0; before->state != RAN && i < w->work->line_count; i++)
+      if (has_line(before, w->work->lines[i])) return true;
+  return false;
+}
+
+static void run_works(void);
+#if defined(__unix__) || defined(__APPLE__)
+static void *run_work(void *of) {
+  fake_work *w = of;
+  w->work->run(w->work);
+  lock_works();
+  w->state = RAN, w->ended = ++works_ended;
+  run_works();
+  tell_works();
+  unlock_works();
+  return NULL;
+}
+static void begin_work(fake_work *w) {
+  pthread_t thread;
+  if (pthread_create(&thread, NULL, run_work, w)) wrong("no thread", 0);
+  pthread_detach(thread);
+}
+#else
+static void begin_work(fake_work *w) { w->work->run(w->work), w->state = RAN, w->ended = ++works_ended; }
+#endif
+// Starts those that needn't wait. The lock is held.
+static void run_works(void) {
+  for (fake_work *w = works; w; w = w->next)
+    if (w->state == WAITING && !must_wait(w)) w->state = RUNNING, begin_work(w);
+}
+
+static void add_work(mos_op *op, mos_work *work, bool has_run) {
+  fake_work *w = more(NULL, sizeof *w);
+  lock_works();
+  *w = (fake_work){op, work, has_run ? RAN : WAITING, has_run ? ++works_ended : 0, NULL};
+  fake_work **last = &works;
+  while (*last) last = &(*last)->next;
+  *last = w;
+  run_works();
+  tell_works();
+  unlock_works();
+}
+void mos_work_start(mos_op *op, mos_work *work) { add_work(op, work, false); }
+void mos_work_post(mos_work *work) { add_work(NULL, work, true); }
+void mos_work_wait(uint64_t line) {
+  lock_works();
+  for (fake_work *w = works; w; w = w->next)
+    while (w->state != RAN && has_line(w, line)) await_works();
+  unlock_works();
+}
+static bool drop_work(const mos_op *op) {
+  bool found = false;
+  lock_works();
+  for (fake_work *w = works; w; w = w->next)
+    if (w->op == op) w->op = NULL, found = true;
+  unlock_works();
+  return found;
+}
+
+// Waits until a work has run, and gives the program its result: a turn. False when there is none.
+bool fake_work_ends(void) {
+  lock_works();
+  while (works) {
+    fake_work **first = NULL;
+    for (fake_work **p = &works; *p; p = &(*p)->next)
+      if ((*p)->state == RAN && (!first || (*p)->ended < (*first)->ended)) first = p;
+    if (first) {
+      fake_work *w = *first;
+      *first = w->next;
+      unlock_works();
+      w->work->done(w->work, w->op);
+      free(w);
+      return true;
+    }
+    await_works();
+  }
+  unlock_works();
+  return false;
+}

@@ -8,6 +8,7 @@ use super::lines::{Arms, DOUBLE, DOWN, LEFT, RIGHT, THICK, THIN, UP};
 use super::{Drawer, common, contains};
 use crate::color::{brightness, is_near};
 use crate::grid::{Cell, attr};
+use crate::screen::{CELL_HEIGHT, CELL_WIDTH};
 
 /// From this thickness in px on, lines are made of blocks.
 pub(super) const BLOCKS: f32 = 4.0;
@@ -85,7 +86,9 @@ impl Drawer<'_> {
         // A thick line at one side only is a mark rather than a frame.
         let is_mark = !top && !bottom && sides == 1;
         let thickest = lines.widths.iter().fold(0.0, |a: f32, b| a.max(*b));
-        let in_blocks = thickest >= if is_mark { BLOCKS - 1.0 } else { BLOCKS };
+        if thickest >= if is_mark { BLOCKS - 1.0 } else { BLOCKS } {
+            return self.draw_blocks(area, lines, color, has);
+        }
         let mut cell = |x: i32, y: i32| {
             let on = [
                 top && y == e.top,
@@ -93,10 +96,6 @@ impl Drawer<'_> {
                 bottom && y == e.bottom - 1,
                 left && x == e.left,
             ];
-            if in_blocks {
-                let letter = block(on);
-                return self.put(x, y, letter as u32, color, area.opacity);
-            }
             let (arms, letter) = part_of(on, area, lines);
             self.put_line(x, y, arms, letter, color, area.opacity);
         };
@@ -111,6 +110,44 @@ impl Drawer<'_> {
         for (on, x) in [(left, e.left), (right, e.right - 1)] {
             if on && x >= part.left && x < part.right {
                 (from..to).for_each(|y| cell(x, y));
+            }
+        }
+    }
+
+    /// A thick border, of blocks: as many halves of cells as it is thick, but no more cells than the layout has given it.
+    fn draw_blocks(&mut self, area: &CellsBox, lines: &CellsLines, color: u32, has: [bool; 4]) {
+        let e = area.edges;
+        let part = common(&e, &area.clip, self.grid.bounds());
+        let halves = |side: usize| {
+            let unit = if side % 2 == 0 {
+                CELL_HEIGHT
+            } else {
+                CELL_WIDTH
+            };
+            let cells = |px: f32| ((px / unit + 0.5).floor() as i32).max(1);
+            match has[side] {
+                true => cells(lines.widths[side] * 2.0).min(cells(lines.widths[side]) * 2),
+                false => 0,
+            }
+        };
+        // Up to here, and from here on, in halves of cells.
+        let (top, bottom) = (
+            e.top * 2 + halves(TOP_SIDE),
+            e.bottom * 2 - halves(BOTTOM_SIDE),
+        );
+        let (left, right) = (
+            e.left * 2 + halves(LEFT_SIDE),
+            e.right * 2 - halves(RIGHT_SIDE),
+        );
+        for y in part.top..part.bottom {
+            let rows = [y * 2, y * 2 + 1].map(|y| y < top || y >= bottom);
+            for x in part.left..part.right {
+                let columns = [x * 2, x * 2 + 1].map(|x| x < left || x >= right);
+                let on = |row: usize, column: usize| rows[row] || columns[column];
+                let letter = block([[on(0, 0), on(0, 1)], [on(1, 0), on(1, 1)]]);
+                if letter != ' ' {
+                    self.put(x, y, letter as u32, color, area.opacity);
+                }
             }
         }
     }
@@ -278,17 +315,24 @@ fn part_of(on: [bool; 4], area: &CellsBox, lines: &CellsLines) -> (Arms, u32) {
     (arms, letter)
 }
 
-/// A part of a frame made of blocks: top, right, bottom, left.
-fn block(on: [bool; 4]) -> char {
+/// The quarters of a cell: the upper row and the lower one.
+fn block(on: [[bool; 2]; 2]) -> char {
     match on {
-        [true, _, _, true] => '▛',
-        [true, true, ..] => '▜',
-        [_, _, true, true] => '▙',
-        [_, true, true, _] => '▟',
-        [true, ..] => '▀',
-        [_, _, true, _] => '▄',
-        [_, true, ..] => '▐',
-        [.., true] => '▌',
-        _ => ' ',
+        [[true, true], [true, true]] => '█',
+        [[true, true], [true, false]] => '▛',
+        [[true, true], [false, true]] => '▜',
+        [[true, false], [true, true]] => '▙',
+        [[false, true], [true, true]] => '▟',
+        [[true, true], [false, false]] => '▀',
+        [[false, false], [true, true]] => '▄',
+        [[true, false], [true, false]] => '▌',
+        [[false, true], [false, true]] => '▐',
+        [[true, false], [false, true]] => '▚',
+        [[false, true], [true, false]] => '▞',
+        [[true, false], [false, false]] => '▘',
+        [[false, true], [false, false]] => '▝',
+        [[false, false], [true, false]] => '▖',
+        [[false, false], [false, true]] => '▗',
+        [[false, false], [false, false]] => ' ',
     }
 }

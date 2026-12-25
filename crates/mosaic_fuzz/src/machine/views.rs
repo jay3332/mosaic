@@ -589,8 +589,8 @@ impl<'p> Eval<'p> {
         all
     }
 
-    /// "Updating the views": one walk over the tree, each thing before what is in it. What is made on
-    /// the way isn't gone through.
+    /// "Updating the views": one walk over the tree, each thing before what is in it. What is made
+    /// on the way isn't gone through.
     pub(super) fn update(&mut self, x: Content) -> Result<(), Exit> {
         let [places, nodes, spots] = self.screen.there;
         let is_new = match x {

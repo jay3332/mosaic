@@ -18,6 +18,8 @@ pub enum Reply {
         /// The column.
         column: u32,
     },
+    /// It has seen everything that was sent before the question (`ESC [ 5 n`).
+    Ready,
     /// The color of letters (10) or what is behind them (11), `0xRRGGBBff`.
     Color(u32, u32),
     /// Its name and version.
@@ -43,6 +45,7 @@ pub(super) fn sequence(found: &Sequence<'_>) -> Option<Reply> {
         (b'?', b"$", b'y') => Some(Reply::Mode(found.number(0), found.number(1))),
         (b'?', b"", b'u') => Some(Reply::Keyboard(found.number(0))),
         (b'?', b"", b'n') if found.number(0) == 997 => Some(Reply::Dark(found.number(1) == 1)),
+        (0, b"", b'n') if found.count() == 1 && found.number(0) == 0 => Some(Reply::Ready),
         (0, b"", b't') if found.number(0) == 6 => {
             Some(Reply::Cell(found.number(2), found.number(1)))
         }

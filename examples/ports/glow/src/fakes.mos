@@ -1,0 +1,60 @@
+//! A disk and a web in memory, for tests and for trying the program without a folder.
+
+/// Files by their paths. A folder is there when a file in it is.
+export service FakeFiles for files {
+  property start: Map<string, string> = [
+    "README.md": "# The start\n\nSee [the plan](docs/plan.md).",
+    "docs/plan.md": "# Plan\n\n- one\n- two",
+    "docs/deep/Old Notes.markdown": "Only text",
+    "docs/built.tmp.md": "# Built",
+    "docs/main.go": "package main",
+    "node_modules/x/README.md": "# Not mine",
+    ".secret/a.md": "# Hidden",
+    ".gitignore": "*.tmp.md\n/other/",
+    "other/b.md": "# Other",
+  ]
+  property is_locked: bool = false
+  state texts = start
+
+  async func read(path: string) -> Result<string, FileError> =
+    if let text = texts[path] { .ok(text) } else { .error(.not_found) }
+
+  async func write(path: string, text: string) -> Result<void, FileError> {
+    if is_locked { return .error(.denied) }
+    texts[path] = text
+    return .ok
+  }
+
+  async func list(folder: string) -> Result<List<string>, FileError> {
+    let first = if folder == "." { "" } else { "${folder.trim_suffix("/")}/" }
+    let inside =
+      texts.keys.filter(path => path.starts_with(first)).map(path => path.slice(first.count).split("/")[0])
+    return if inside.is_empty { .error(.not_found) } else { .ok(inside.unique()) }
+  }
+
+  async func choose(types: List<string> = [], many: bool = false) -> List<DropItem> =
+    [.file(name: "chosen.md", data: "# Chosen".to_bytes())]
+
+  /// As another program would.
+  func change(path: string, text: string?) {
+    if let text = text { texts[path] = text } else { let _ = texts.remove(path) }
+  }
+}
+
+/// The answers of a few addresses.
+export service FakeWeb for http {
+  state pages: Map<string, string> = [
+    "https://a.b/notes/one.md": "# One\n\n[Two](two.md)",
+    "https://api.github.com/repos/owner/name/readme": "{\"name\": \"README.md\", \"download_url\": \"https://raw.a.b/README.md\"}",
+    "https://raw.a.b/README.md": "# From GitHub",
+    "https://gitlab.com/api/v4/projects/owner%2Fname": "{\"readme_url\": \"https://gitlab.com/owner/name/-/blob/main/README.md\"}",
+    "https://gitlab.com/owner/name/-/raw/main/README.md": "# From GitLab",
+    "https://github.com/owner/name/wiki/Home.md": "# A wiki",
+  ]
+
+  async func send(request: Request) -> Result<Response, HttpError> = if let body = pages[request.url] {
+    .ok(Response(status: 200, headers: [:], body: body))
+  } else {
+    .error(.status(404, ""))
+  }
+}

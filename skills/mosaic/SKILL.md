@@ -80,6 +80,7 @@ test "adds an item" {
 | `useEffect` on change | `watch query { … }` |
 | `null`, `undefined`, `nil` | `none`, and `T?`: `x ?? y`, `if let v = x { … }` |
 | `'text'` | `"text"`. Single quotes are one character |
+| `"€$price"`, `toLocaleString`, date formatters | `price.money("EUR")`, `n.text()`, `day.text(.long)`, `names.listed()`, which know the person's language |
 | `#3b82f6`, `16px` for a gap | `color.accent`, `space.lg`. `raw #3b82f6` is a deliberate exception |
 | `setTimeout` | `await clock.sleep(300ms)` with `consume clock`, so that tests control time |
 

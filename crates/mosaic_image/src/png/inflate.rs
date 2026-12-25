@@ -21,6 +21,10 @@ pub(crate) struct Inflate<'a> {
     last_block: bool,
     lengths: Table,
     distances: Table,
+    /// The tables hold the fixed codes. Making them again for each of many empty blocks would take very long.
+    fixed: bool,
+    /// What is wrong behind the data that is still there.
+    failed: Option<Error>,
     /// The window, followed by new data. What is after `end` is not valid yet.
     out: Vec<u8>,
     taken: usize,
@@ -56,6 +60,8 @@ impl<'a> Inflate<'a> {
             last_block: false,
             lengths: Table::new(LENGTHS.ilog2()),
             distances: Table::new(DISTANCES.ilog2()),
+            fixed: false,
+            failed: None,
             out: Vec::new(),
             taken: 0,
             end: 0,
@@ -103,25 +109,35 @@ impl<'a> Inflate<'a> {
             self.end = WINDOW;
             self.taken = WINDOW;
         }
-        while self.state != State::Done && self.end < WINDOW + PIECE {
-            match self.state {
-                State::Block => self.block_header()?,
-                State::Stored(left) => {
-                    let n = left.min(WINDOW + PIECE - self.end);
-                    self.bits
-                        .copy_bytes(&mut self.out[self.end..self.end + n])?;
-                    self.end += n;
-                    self.state = if n < left {
-                        State::Stored(left - n)
-                    } else {
-                        self.after_block()
-                    };
-                }
-                State::Codes => self.codes()?,
-                State::Done => {}
-            }
+        while self.state != State::Done && self.end < WINDOW + PIECE && self.failed.is_none() {
+            self.failed = self.step().err();
         }
-        Ok(())
+        match self.failed {
+            // The caller may need no more than what came before.
+            Some(error) if self.end == self.taken => Err(error),
+            _ => Ok(()),
+        }
+    }
+
+    /// Goes on with the header of a block or its content.
+    fn step(&mut self) -> Result<(), Error> {
+        match self.state {
+            State::Block => self.block_header(),
+            State::Stored(left) => {
+                let n = left.min(WINDOW + PIECE - self.end);
+                self.bits
+                    .copy_bytes(&mut self.out[self.end..self.end + n])?;
+                self.end += n;
+                self.state = if n < left {
+                    State::Stored(left - n)
+                } else {
+                    self.after_block()
+                };
+                Ok(())
+            }
+            State::Codes => self.codes(),
+            State::Done => Ok(()),
+        }
     }
 
     fn after_block(&self) -> State {
@@ -151,15 +167,19 @@ impl<'a> Inflate<'a> {
                 }
             }
             1 => {
-                let mut lens = [8u8; 288];
-                lens[144..256].fill(9);
-                lens[256..280].fill(7);
-                self.lengths.build(&lens, length_entry)?;
-                self.distances.build(&[5; 32], distance_entry)?;
-                pair_literals(&mut self.lengths);
+                if !self.fixed {
+                    let mut lens = [8u8; 288];
+                    lens[144..256].fill(9);
+                    lens[256..280].fill(7);
+                    self.lengths.build(&lens, length_entry)?;
+                    self.distances.build(&[5; 32], distance_entry)?;
+                    pair_literals(&mut self.lengths);
+                    self.fixed = true;
+                }
                 State::Codes
             }
             2 => {
+                self.fixed = false;
                 self.dynamic_codes()?;
                 State::Codes
             }
@@ -224,8 +244,21 @@ impl<'a> Inflate<'a> {
             return Err(Error::Truncated);
         };
         let mut end = self.end;
+        let mut result = Ok(());
+        // Ends the loop with a mistake, so that what was written before it still counts.
+        macro_rules! ok {
+            ($step:expr) => {
+                match $step {
+                    Ok(value) => value,
+                    Err(error) => {
+                        result = Err(error);
+                        break;
+                    }
+                }
+            };
+        }
         while end < WINDOW + PIECE {
-            bits.refill()?;
+            ok!(bits.refill());
             // There are enough bits for three short literals or pairs. They are collected here and written at once.
             let mut values = 0u64;
             let mut count = 0;
@@ -244,8 +277,8 @@ impl<'a> Inflate<'a> {
             if entry & LITERAL != 0 {
                 continue;
             }
-            bits.refill()?;
-            entry = lengths.longer(entry, bits.peek())?;
+            ok!(bits.refill());
+            entry = ok!(lengths.longer(entry, bits.peek()));
             bits.skip(entry);
             if entry & LITERAL != 0 {
                 out[end] = (entry >> VALUE) as u8;
@@ -257,20 +290,21 @@ impl<'a> Inflate<'a> {
                 break;
             }
             let len = ((entry >> VALUE) + bits.take(entry >> EXTRA & 31)) as usize;
-            let entry = distances.longer(distances.first(bits.peek()), bits.peek())?;
+            let entry = ok!(distances.longer(distances.first(bits.peek()), bits.peek()));
             bits.skip(entry);
             let distance = (entry >> VALUE) as usize + bits.take(entry >> EXTRA & 31) as usize;
             if distance > end {
-                return Err(Error::Corrupt(
+                result = Err(Error::Corrupt(
                     "the compressed data refers to what is before its start",
                 ));
+                break;
             }
             copy_back(out, end, distance, len);
             end += len;
         }
         self.bits = bits;
         self.end = end;
-        Ok(())
+        result
     }
 }
 

@@ -51,7 +51,7 @@ export component SyncUpForm {
         value: (draft.duration / 1min).floored(),
         low: 5.0,
         high: 30.0,
-        name: _ => draft.duration.in_units,
+        name: _ => draft.duration.text(units: 3),
         on change(minutes) => draft.duration = 1min * minutes,
       )
       ThemePicker(value: bind draft.theme)

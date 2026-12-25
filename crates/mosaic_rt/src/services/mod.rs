@@ -17,6 +17,8 @@ pub(crate) mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 pub(crate) mod dl;
 
+use mosaic_abi::Address;
+
 use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_new, keep};
@@ -101,14 +103,6 @@ pub(crate) fn refuse(wish: &Wish) {
     }
 }
 
-/// Whether a program may open this address: only what a browser, a mail program or a phone does.
-pub(crate) fn is_harmless(url: &str) -> bool {
-    url.split_once(':').is_some_and(|(scheme, rest)| {
-        let known = ["http", "https", "mailto", "tel"];
-        !rest.is_empty() && known.iter().any(|other| scheme.eq_ignore_ascii_case(other))
-    })
-}
-
 // The functions of mosaic.h. Those that borrow strings are only called with strings of the program.
 
 /// A line for developers.
@@ -161,7 +155,7 @@ pub extern "C" fn mos_window_close() {
 pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
     // SAFETY: the caller promises it.
     let url = unsafe { borrow(url) };
-    if is_harmless(url) {
+    if Address::is_outside(url) {
         wish(Wish::OpenUrl(url.to_owned()));
     }
 }
@@ -269,15 +263,6 @@ pub unsafe extern "C" fn mos_share_send(op: *mut Op, text: TextRef, title: TextR
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_harmless_addresses() {
-        assert!(is_harmless("https://example.org"));
-        assert!(is_harmless("MAILTO:a@example.org"));
-        for bad in ["file:///etc/passwd", "sms:1", "javascript:x", "https:", "x"] {
-            assert!(!is_harmless(bad), "{bad}");
-        }
-    }
 
     #[test]
     fn text_that_is_shared() {

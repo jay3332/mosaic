@@ -99,7 +99,7 @@ pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box
         return Err(error);
     }
     let mut new = m.finish();
-    locale::resolve(&mut new);
+    locale::resolve(&mut new, options.keep_all);
     text::record(&mut new);
     effects::compute(&mut new);
     Ok(new)
@@ -588,7 +588,7 @@ impl<'a> Mono<'a> {
             reference: old.reference,
             impls: Vec::new(),
             verify: old.verify,
-            keep: old.keep,
+            keep: None,
         });
         self.kernels.insert(id, new);
         self.todo.push(Work::Kernel(id, new, func));
@@ -682,8 +682,9 @@ impl<'a> Mono<'a> {
                     .into_iter()
                     .map(|(target, f)| (target, self.func_id(f, &none, span)))
                     .collect();
+                let keep = kernel.keep.map(|f| self.func_id(f, &none, span));
                 let new = &mut self.new.kernels[new];
-                (new.reference, new.impls) = (reference, impls);
+                (new.reference, new.impls, new.keep) = (reference, impls, keep);
             }
         }
     }

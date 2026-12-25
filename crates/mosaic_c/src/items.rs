@@ -3,7 +3,7 @@
 //! Generating the text for something adds the [`Item`]s to a [`Needs`] that this text uses. A file has its functions, and everything
 //! that follows from their needs, and nothing else.
 
-use std::collections::HashSet;
+use crate::maps::HashSet;
 
 use mosaic_base::Symbol;
 use mosaic_ir::{EnumId, FuncId, GlobalId, KernelId, OpaqueId, RefinedId, StructId, TyId};
@@ -91,6 +91,8 @@ pub enum Item {
     Cases(EnumId),
     /// A string that is written in the program.
     Text(Symbol),
+    /// The tables of the program's languages.
+    Languages,
     /// A function.
     Func(FuncId),
     /// A function as a value without captures.
@@ -109,6 +111,8 @@ pub enum Item {
     Accepts(RefinedId),
     /// The function that calls a foreign one.
     Extern(FuncId),
+    /// The function that foreign code calls for function values of this type.
+    Callback(TyId),
     /// The function that closes a handle of a library in Rust or JavaScript.
     Close(OpaqueId),
     /// The kind of an operation of the platform that gives this type.
@@ -143,12 +147,6 @@ impl Needs {
     /// Whether something needs `item` already.
     pub fn has(&self, item: Item) -> bool {
         self.seen.contains(&item)
-    }
-    /// Takes back what [`Self::add`] did.
-    pub fn remove(&mut self, item: Item) {
-        if self.seen.remove(&item) {
-            self.list.retain(|i| *i != item);
-        }
     }
     /// Every item once.
     pub fn iter(&self) -> impl Iterator<Item = Item> + '_ {

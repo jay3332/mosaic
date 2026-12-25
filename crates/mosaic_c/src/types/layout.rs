@@ -1,6 +1,6 @@
 //! How each type looks in C.
 
-use std::collections::HashMap;
+use crate::maps::HashMap;
 
 use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::{Case, Dim, EnumId, IntTy, OpaqueId, Program, StructId, Ty, TyId, TypeTable};
@@ -184,7 +184,7 @@ impl Layouts {
         let (mut of, mut boxes) = (maker.of, maker.boxes);
         boxes.sort();
         boxes.dedup();
-        let mut named = HashMap::new();
+        let mut named = HashMap::default();
         for id in boxes {
             let name = of[id].as_ref().map_or("", |l| l.name.as_str());
             named.insert(id, names.unique(format!("Box_{name}")));
@@ -394,8 +394,8 @@ impl Maker<'_> {
 
     /// Optionals that share a type of the core.
     fn twins(&mut self) -> HashMap<TyId, (TyId, String)> {
-        let mut first: HashMap<String, TyId> = HashMap::new();
-        let mut out = HashMap::new();
+        let mut first: HashMap<String, TyId> = HashMap::default();
+        let mut out = HashMap::default();
         for (id, ty) in self.program.types.iter() {
             let (Ty::Optional(of), name) = (ty, self.layout(id).name) else {
                 continue;

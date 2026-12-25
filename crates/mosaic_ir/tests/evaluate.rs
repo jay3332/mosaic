@@ -3,7 +3,11 @@
 use mosaic_base::Span;
 use mosaic_ir::{
     builder::*,
-    opt::{OptOptions, opt},
+    opt::{
+        OptOptions,
+        evaluate::{Evaluator, Outcome},
+        opt,
+    },
     validate::{Stage, assert_valid},
     *,
 };
@@ -305,4 +309,23 @@ fn functions() {
         });
         make(ExprKind::Call(f, vec![], vec![]), T::INT)
     });
+}
+
+#[test]
+fn a_condition_can_be_asked_about_a_value_with_names_inside() {
+    let mut b = Builder::new();
+    let small = b.func("small", &[("n", T::INT)], T::BOOL, |f| {
+        lt(f.param(0), int(6))
+    });
+    let value = |b: &mut Builder, n: i32| {
+        b.code(|f| {
+            let (x, set) = f.bind("x", int(n));
+            block(vec![set], add(f.get(x), int(1)))
+        })
+    };
+    let (yes, no) = (value(&mut b, 4), value(&mut b, 5));
+    let program = b.finish();
+    let mut evaluator = Evaluator::new(&program, 1000);
+    assert_eq!(evaluator.holds(small, &yes.expr), (Outcome::Done, true));
+    assert_eq!(evaluator.holds(small, &no.expr), (Outcome::Done, false));
 }

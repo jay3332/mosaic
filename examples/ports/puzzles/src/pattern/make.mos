@@ -1,0 +1,104 @@
+//! Makes the pictures of Pattern, and solves them line by line.
+
+import frame.puzzle.{Invented}
+import frame.random.{Random}
+import pattern.lines.{Shade, concluded, runs}
+
+/// The size of a picture. Its squares are numbered row by row. Its lines are numbered, too: first
+/// the columns, then the rows.
+export struct Sheet {
+  w: int
+  h: int
+
+  computed count: int = w * h
+  computed line_count: int = w + h
+
+  func line(i: int) -> List<int> =
+    if i < w { (0..<h).map(y => y * w + i) } else { (0..<w).map(x => (i - w) * w + x) }
+
+  func shades(line: int, of: List<Shade>) -> List<Shade> = self.line(line).map(at => of[at])
+
+  /// The numbers of a picture without unknown squares.
+  func clues(of: List<Shade>) -> List<List<int>> = (0..<line_count).map(i => runs(shades(i, of)) ?? [])
+}
+
+/// How many tiles the numbers get beside a picture of this size.
+export func room(size: int) -> int = size / 5 + 2
+
+/// Draws conclusions from one line at a time, until none is left. A picture that this completes
+/// has no other solution.
+export func completed(sheet: Sheet, start: List<Shade>, clues: List<List<int>>) -> List<Shade> {
+  var out = start
+  var is_waiting = List.filled(sheet.line_count, true)
+  while true {
+    var is_done = true
+    for i in 0..<sheet.line_count {
+      if !is_waiting[i] { continue }
+      is_waiting[i] = false
+      is_done = false
+      let line = sheet.line(i)
+      let shades = concluded(sheet.shades(i, out), clues[i])
+      for (j, at) in line.enumerated() {
+        if out[at] == shades[j] { continue }
+        out[at] = shades[j]
+        // The line that crosses this one has something new.
+        is_waiting[if i < sheet.w { sheet.w + j } else { j }] = true
+      }
+    }
+    if is_done { return out }
+  }
+}
+
+/// Half black and half white, by chance. Every square is the average of those around it, so that
+/// there are some larger areas and still fine details.
+func painted(sheet: Sheet, random: Random) -> (List<Shade>, Random) {
+  var chance = random
+  var noise: List<float32> = []
+  for _ in 0..<sheet.count {
+    noise.push(float(chance.upto(100000000)).to_float32() / 100000000.0)
+  }
+  // Across only two squares the average would make both the same.
+  let rows = if sheet.h == 2 { [0] } else { [-1, 0, 1] }
+  let columns = if sheet.w == 2 { [0] } else { [-1, 0, 1] }
+  let soft = (0..<sheet.count).map(at => {
+    var sum: float32 = 0.0
+    var count = 0
+    for dy in rows {
+      for dx in columns {
+        let x = at % sheet.w + dx
+        let y = at / sheet.w + dy
+        if x < 0 || y < 0 || x >= sheet.w || y >= sheet.h { continue }
+        sum += noise[y * sheet.w + x]
+        count += 1
+      }
+    }
+    return sum / float(count).to_float32()
+  })
+  let sorted = soft.sorted(by: s => s)
+  var middle = sheet.count / 2
+  if sheet.w & sheet.h & 1 == 1 { middle += chance.upto(2) }
+  let limit = sorted.get(middle) ?? sorted[sheet.count - 1] + 1.0
+  return (soft.map(s => if s >= limit { Shade.black } else { .white }), chance)
+}
+
+/// Paints pictures until one can be found again from its numbers. A line of one color would be too
+/// easy, but in a very small picture there is no way round it.
+export func nonogram(sheet: Sheet, random: Random) -> Invented {
+  var chance = random
+  while true {
+    let (picture, next) = painted(sheet, chance)
+    chance = next
+    let is_dull = (0..<sheet.line_count).any(i => {
+      let line = sheet.shades(i, picture)
+      return line.count > 2 && line.all(s => s == line[0])
+    })
+    if is_dull { continue }
+    let clues = sheet.clues(picture)
+    if completed(sheet, List.filled(sheet.count, .unknown), clues) != picture { continue }
+    return Invented(desc: clues.map(c => c.map(n => "$n").join(".")).join("/"), solution: solution(picture))
+  }
+}
+
+/// The move that paints this whole picture.
+export func solution(picture: List<Shade>) -> string =
+  "S${picture.map(s => if s == .black { "1" } else { "0" }).join("")}"

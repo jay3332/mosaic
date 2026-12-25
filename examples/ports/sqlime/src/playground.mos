@@ -1,0 +1,343 @@
+//! What the playground does: opens databases, runs queries, shows tables, and shares.
+
+import dump.{Item, schema_query, script, text_at}
+import editor.code.{Code}
+import gists.{Draft, gist_address, github}
+import path.{DatabasePath}
+import queries.{columns_query, contents_query, tables_query}
+import samples.{sample}
+import sqlite.{Rows, sqlite}
+
+const default_name = "new.db"
+
+/// What the line above the result says.
+export enum Status {
+  case info(string)
+  case success(string)
+  case error(string)
+  case welcome(can_share: bool)
+  case tables(count: int)
+  case table(name: string)
+  /// Everything is in the gist with this page.
+  case saved(page: string)
+}
+
+/// What is below it.
+export enum Shown {
+  case nothing
+  case rows(Rows)
+  case tables(List<string>)
+}
+
+/// What is known about the open database, beside what is in it.
+export struct Database {
+  name: string = default_name
+  path: DatabasePath = .empty
+  /// The query that belongs to it.
+  query: string = ""
+  /// The gist that it is saved in, and whose that is.
+  id: string? = none
+  owner: string = ""
+  /// What is in the gist.
+  saved: Draft? = none
+
+  computed has_name: bool = name != default_name
+
+  /// The name that it is saved with: its own, or one after its first table or its id.
+  func name_for(tables: List<string>) -> string {
+    if has_name { return name }
+    if let table = tables.first { return "$table.db" }
+    return if let id = id { "${id.slice(0, 6)}.db" } else { name }
+  }
+}
+
+/// Whether a place in the app is the playground itself. What it shows is behind the `#`.
+export func is_home(place: string) -> bool = place == "/" || place.starts_with("/#")
+
+func query_key(name: string) -> string = "sqlime.query.$name"
+
+/// The only place that changes the database and the text of the query. Views call its functions, and show its states.
+export service playground {
+  consume clock
+  consume files
+  consume github
+  consume http
+  consume router
+  consume sqlite
+  consume storage
+
+  state database = Database()
+  /// False until the first database is there. It has no name before.
+  state is_ready = false
+  state code = Code()
+  state status: Status = .info("Loading database...")
+  state shown: Shown = .nothing
+  /// Whether there is something to run: a database was loaded, or something was typed.
+  state can_run = false
+  /// Something is going on. SQLite does one thing at a time.
+  state is_busy = false
+  /// Whether the dialog for an address is there.
+  state is_asking = false
+  /// How many databases were opened.
+  state opened = 0
+  /// How many queries were run. Views show with it that there is a new answer, even if it says the same.
+  state runs = 0
+  /// The place in the app that is shown, and the one that was asked for last.
+  state place = ""
+  state wanted = ""
+
+  func edit(new: Code) {
+    if new.text != code.text { can_run = true }
+    code = new
+  }
+
+  /// Does one thing. What an address asks for meanwhile comes after it.
+  async func alone(work: async () -> void) {
+    if is_busy { return }
+    is_busy = true
+    defer is_busy = false
+    await work()
+    while wanted != place {
+      place = wanted
+      await start(.of_place(place), move: false)
+    }
+  }
+
+  /// Follows the address: a link, or the way back. Other screens have places without `#`, and leave everything as it is.
+  func visit(to: string) {
+    if !is_home(to) { return }
+    wanted = to
+    alone(async () => {})
+  }
+
+  func open(path: DatabasePath) { alone(() => start(path, move: true)) }
+
+  /// What a person has typed.
+  func open_url(url: string) {
+    let text = url.trim()
+    if text == "" { return }
+    is_asking = false
+    open(.of(text))
+  }
+
+  func ask_url() { is_asking = true }
+  func ask_no_more() { is_asking = false }
+
+  async func choose_file() {
+    for item in await files.choose() {
+      if let .file(name, data) = item { open(.of_file(name, data)) }
+    }
+  }
+
+  /// A new, empty database. What was typed into the last one is forgotten.
+  func reset() {
+    storage.remove(query_key(default_name))
+    open(.empty)
+  }
+
+  /// Opens a database and shows what is in it. `move` changes the address when that went well.
+  async func start(path: DatabasePath, move: bool) {
+    shown = .nothing
+    status = .info("Loading database...")
+    match await load(path) {
+      case ok(loaded) => database = loaded
+      case error(reason) {
+        status = .error("Failed to load database from ${path.shown()}${if reason == "" { "" } else { ": $reason" }}")
+        is_ready = true
+        return
+      }
+    }
+    if move { go(path.place()) }
+    is_ready = true
+    opened += 1
+    if database.query == "" {
+      database.query = storage.get(query_key(database.name)) ?? ""
+    }
+    code = Code.of(database.query)
+    let tables = await tables()
+    can_run = database.query != "" || !tables.is_empty
+    if database.query != "" {
+      await execute(database.query)
+    } else if let table = tables.first {
+      code = Code.of(contents_query(table))
+      await execute(code.text)
+    } else {
+      status = .welcome(can_share: github.account() != none)
+    }
+  }
+
+  /// The address says where the database is from, without loading it again.
+  func go(to: string) {
+    place = to
+    wanted = to
+    if router.path != to { router.push(to) }
+  }
+
+  /// If it fails, the database before stays open.
+  async func load(path: DatabasePath) -> Result<Database, string> {
+    let new = Database(name: if path.name() == "" { default_name } else { path.name() }, path: path)
+    match path {
+      case empty => await sqlite.open(.empty)?
+      case binary(_, data) => await sqlite.open(.file(data))?
+      case script(_, sql) => await open_script(sql)?
+      case local(name) {
+        let sql = sample(name) else { return .error("") }
+        await sqlite.open(.script(sql))?
+      }
+      case remote(url) => await open_script(await fetched(url)?)?
+      case id(address) {
+        let gist = await github.load(address)? else { return .error("") }
+        await sqlite.open(.script(gist.schema))?
+        let name = if gist.name == "" { default_name } else { gist.name }
+        var it = Database(name, path: path, query: gist.query, id: gist.id, owner: gist.owner)
+        it.name = it.name_for(await tables())
+        it.saved = Draft(it.name, schema: gist.schema, query: gist.query)
+        return .ok(it)
+      }
+    }
+    return .ok(new)
+  }
+
+  /// An empty file counts as one that couldn't be read.
+  async func open_script(sql: string) -> Result<void, string> =
+    if sql == "" { .error("") } else { await sqlite.open(.script(sql)) }
+
+  /// A script from the web. A file of SQLite isn't a text, and `http` only gives texts.
+  async func fetched(url: string) -> Result<string, string> {
+    if !url.split("?")[0].ends_with(".sql") {
+      return .error("only scripts can be loaded from the web, and their names end with .sql")
+    }
+    return match await http.get(url) {
+      case ok(response) => .ok(response.body)
+      case error(.status(code, _)) => .error("got $code status code")
+      case error(e) => .error(e.message)
+    }
+  }
+
+  async func tables() -> List<string> = names_in(await sqlite.run(tables_query))
+
+  /// Runs the selected part of the text, or all of it.
+  func run() { alone(() => execute(code.query())) }
+
+  async func execute(text: string) {
+    let sql = text.trim()
+    remember(sql)
+    if sql == "" {
+      status = .info("Run SQL query to see the results")
+      shown = .nothing
+      return
+    }
+    status = .info("Executing query...")
+    runs += 1
+    let started = clock.now()
+    let answer = await sqlite.run(sql)
+    let took = (clock.now().since(started) / 1ms).round()
+    database.query = sql
+    match answer {
+      case ok(rows) {
+        shown = if rows.values.is_empty { .nothing } else { .rows(rows) }
+        status = .success("${counted(rows.values.count, "row")}, took $took ms")
+      }
+      case error(message) => fail(message)
+    }
+  }
+
+  func fail(message: string) {
+    shown = .nothing
+    status = .error(message.lines()[0])
+  }
+
+  func remember(query: string) {
+    let key = query_key(database.name)
+    if query == "" { storage.remove(key) } else { storage.set(key, query) }
+  }
+
+  func show_tables() {
+    alone(async () => {
+      let names = await tables()
+      if names.is_empty {
+        status = .info("Database is empty")
+      } else {
+        status = .tables(names.count)
+        shown = .tables(names)
+      }
+    })
+  }
+
+  func show_table(name: string) {
+    alone(async () => {
+      match await sqlite.run(columns_query(name)) {
+        case ok(rows) {
+          status = .table(name)
+          shown = .rows(rows)
+        }
+        case error(message) => fail(message)
+      }
+    })
+  }
+
+  func rename(name: string) {
+    let new = if name.trim() == "" { default_name } else { name.trim() }
+    if new == database.name { return }
+    storage.remove(query_key(database.name))
+    database.name = new
+    remember(database.query)
+  }
+
+  /// Saves the database and the query as a gist, or goes to the settings if it isn't known whose.
+  func save() {
+    let query = code.text.trim()
+    remember(query)
+    let account = github.account() else { return router.push("/settings") }
+    alone(async () => {
+      status = .info("Saving...")
+      shown = .nothing
+      database.query = query
+      match await saved(account.username) {
+        case ok(id) => status = .saved(github.page(id))
+        case error(reason) => fail("Failed to save database to GitHub${if reason == "" { "" } else { ": $reason" }}")
+      }
+    })
+  }
+
+  /// The id of the gist that has everything.
+  async func saved(username: string) -> Result<string, string> {
+    let tables = await tables()
+    if tables.is_empty && database.query == "" { return .error("") }
+    let draft = Draft(database.name_for(tables), schema: await schema()?, query: database.query)
+    let own = if database.owner == username { database.id } else { none }
+    if let id = own, database.saved == draft { return .ok(id) }
+    let gist = await github.save(draft, id: own)? else { return .error("") }
+    database.id = gist.id
+    database.owner = gist.owner
+    database.path = .id(gist_address(gist.id))
+    rename(database.name_for(tables))
+    database.saved = draft.with(name: database.name)
+    go(database.path.place())
+    return .ok(gist.id)
+  }
+
+  /// The database as a script.
+  async func schema() -> Result<string, string> {
+    let items = Item.all(await sqlite.run(schema_query)?)
+    var contents: List<Rows> = []
+    for item in items.filter(i => i.has_contents) {
+      let columns = await sqlite.run(item.columns_query())?
+      contents.push(await sqlite.run(item.contents_query(columns))?)
+    }
+    return .ok(script(items, contents))
+  }
+}
+
+/// The names in the first column.
+func names_in(answer: Result<Rows, string>) -> List<string> =
+  (answer.value ?? Rows()).values.map(row => text_at(row, 0))
+
+export func counted(count: int, thing: string) -> string = "$count $thing${if count == 1 { "" } else { "s" }}"
+
+test "a database without a name is saved under that of its first table, or its id" {
+  expect Database("my.db", id: "424242131313").name_for(["a"]) == "my.db"
+  expect Database(id: "424242131313").name_for(["a", "b"]) == "a.db"
+  expect Database(id: "424242131313").name_for([]) == "424242.db"
+  expect Database().name_for([]) == "new.db"
+}

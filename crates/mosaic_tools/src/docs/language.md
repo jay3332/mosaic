@@ -875,3 +875,70 @@ struct Task { text: string, done: bool = false }
 
 func all_done(tasks: List<Task>) -> List<Task> = tasks.map(t => t.with(done: true))
 ```
+
+## children
+
+What stands in braces after a view. A component takes it with `property children: View`, and shows it where it says `children`. Other properties of the type `View` are given as arguments, and one such as `row: (T) -> View` gets a value to show.
+
+```mosaic
+component Panel {
+  property title: string
+  property actions: View
+  property children: View
+  Column(gap: space.md) {
+    Row {
+      Heading(title, fill: true)
+      actions
+    }
+    children
+  }
+}
+
+component Shelf {
+  Panel(title: "Books", actions: Badge("New")) { Text("Emma") }
+}
+```
+
+## self.width, self.height
+
+The size that a component has right now, to show something else where there is less room. It can be read when it doesn't depend on what is inside, so the outermost view fills or has a length. To change only an argument, `when self.width < 480px { … }` is enough.
+
+```mosaic
+component Halves {
+  property children: View
+  if self.width >= 640px {
+    Row(width: .fill, gap: space.xl, align: .start) { children }
+  } else {
+    Column(width: .fill, gap: space.lg) { children }
+  }
+}
+```
+
+# argument
+
+## pad, gap
+
+`pad` is the space inside the edge of a view, and `gap` that between the children of a container: views have no margin. What is around a view is up to the one that holds it. `pad_x`, `pad_y`, `pad_top` and others are for some sides.
+
+```mosaic
+component Quote {
+  Column(pad: space.lg, gap: space.sm) {
+    Text("There was a wall. It did not look important.")
+    Text("Ursula K. Le Guin", pad_start: space.lg, color: color.text_muted)
+  }
+}
+```
+
+## align, justify
+
+Where a container puts its children. `align` is across: `.start`, `.center`, `.end`, `.stretch`, `.baseline`, and in a `Box` also corners such as `.top_end`. `justify` shares out what is left along the way: `.center`, `.end`, `.between`. One child can have its own `align_self`.
+
+```mosaic
+component Bar {
+  event save()
+  Row(justify: .between, align: .center, width: .fill) {
+    Heading("Notes")
+    Button(on click => save()) { "Save" }
+  }
+}
+```

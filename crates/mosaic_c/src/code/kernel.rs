@@ -307,15 +307,16 @@ impl Cx<'_> {
         text
     }
 
-    /// The type of lists of a type.
+    /// The type of lists of a type. Lists of `Weight` and of `int` are different types in C, so a list of just this type
+    /// comes first, and then one of a type that is stored in the same way.
     fn list_of(&self, item: TyId) -> TyId {
+        let find = |is_it: &dyn Fn(TyId) -> bool| {
+            let mut ids = self.program.types.iter().map(|(id, _)| id);
+            ids.find(|id| matches!(self.layouts.get(*id).repr, Repr::List(of) if is_it(of)))
+        };
         let base = self.layouts.base(item);
-        let is_it = |id: TyId| matches!(self.layouts.get(id).repr, Repr::List(of) if self.layouts.base(of) == base);
-        self.program
-            .types
-            .iter()
-            .map(|(id, _)| id)
-            .find(|id| is_it(*id))
+        find(&|of| of == item)
+            .or_else(|| find(&|of| self.layouts.base(of) == base))
             .map_or(item, |id| self.layouts.base(id))
     }
 }

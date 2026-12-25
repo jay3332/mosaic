@@ -1,0 +1,43 @@
+// Translated from Jetsnack, `model/Filter.kt`, and changed.
+// Copyright 2020-2021 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! What people can filter by. Nothing in the shop follows the filters yet, as in the original.
+
+export struct FilterGroup {
+  name: string
+  choices: List<string>
+}
+
+export const quick =
+  FilterGroup(name: "Filters", choices: ["Organic", "Gluten-free", "Dairy-free", "Sweet", "Savory"])
+export const price = FilterGroup(name: "Price", choices: ["\$", "\$\$", "\$\$\$", "\$\$\$\$"])
+export const category =
+  FilterGroup(name: "Category", choices: ["Chips & crackers", "Fruit snacks", "Desserts", "Nuts"])
+export const lifestyle = FilterGroup(name: "Lifestyle", choices: quick.choices)
+
+export enum Sorting {
+  case favorite
+  case rating
+  case alphabetical
+
+  computed text: string = match self {
+    case favorite => "Our favorite (default)"
+    case rating => "Rating"
+    case alphabetical => "Alphabetical"
+  }
+  computed icon: IconData = match self {
+    case favorite => .heart
+    case rating => .star
+    case alphabetical => .arrow_down_a_z
+  }
+}
+
+/// Which filters are on. They stay on while the shop is open, whichever screen is shown.
+export service filters {
+  state on: Set<string> = []
+
+  /// The same word in two groups means two filters.
+  func key(group: FilterGroup, choice: string) -> string = "${group.name}/$choice"
+  func has(group: FilterGroup, choice: string) -> bool = on.contains(key(group, choice))
+  func toggle(group: FilterGroup, choice: string) { on.toggle(key(group, choice)) }
+}

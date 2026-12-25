@@ -1,0 +1,68 @@
+//! How much room text takes in a terminal, and how it is cut and wrapped.
+
+/// Cells for a text.
+export func cells(text: string) -> int = text.graphemes().fold(0, (sum, part) => sum + cells_of(part))
+
+/// Cells for what people see as one character. Its first character decides for all of it.
+export func cells_of(cluster: string) -> int =
+  if cluster.count == 0 { 0 } else { char_cells(cluster.chars()[0]) }
+
+/// The start of a text that fits into `room` cells, with `…` at its end when something is missing.
+export func truncated(text: string, room: int) -> string {
+  if cells(text) <= room { return text }
+  var kept = ""
+  var left = room - 1
+  for part in text.graphemes() {
+    left -= cells_of(part)
+    if left < 0 { break }
+    kept += part
+  }
+  return "$kept…"
+}
+
+/// Cells for a character: two for Chinese, Japanese, Korean and most emoji, and none for marks on the character before.
+/// This is East Asian Width in short.
+func char_cells(c: char) -> int = if c < '\u{300}' {
+  1
+} else {
+  match c {
+    case '\u{300}'..'\u{36F}' | '\u{200B}'..'\u{200F}' | '\u{20D0}'..'\u{20F0}' => 0
+    case '\u{FE00}'..'\u{FE0F}' | '\u{FE20}'..'\u{FE2F}' | '\u{FEFF}' => 0
+    case '\u{1100}'..'\u{115F}' | '\u{2E80}'..'\u{303E}' | '\u{3041}'..'\u{A4CF}' | '\u{A960}'..'\u{A97F}' =>
+      2
+    case '\u{AC00}'..'\u{D7A3}' | '\u{F900}'..'\u{FAFF}' | '\u{FE30}'..'\u{FE6F}' => 2
+    case '\u{FF00}'..'\u{FF60}' | '\u{FFE0}'..'\u{FFE6}' | '\u{20000}'..'\u{3FFFD}' => 2
+    case '⌚' | '⌛' | '⏩'..'⏬' | '⏰' | '⏳' | '◽' | '◾' | '☔' | '☕' | '♈'..'♓' | '♿' | '⚓' | '⚡' | '⚪' | '⚫' =>
+      2
+    case '⚽' | '⚾' | '⛄' | '⛅' | '⛎' | '⛔' | '⛪' | '⛲' | '⛳' | '⛵' | '⛺' | '⛽' | '✅' | '✊' | '✋' | '✨' => 2
+    case '❌' | '❎' | '❓'..'❕' | '❗' | '➕'..'➗' | '➰' | '➿' | '⬛' | '⬜' | '⭐' | '⭕' => 2
+    case '\u{1F004}' | '\u{1F0CF}' | '\u{1F18E}' | '\u{1F191}'..'\u{1F19A}' | '\u{1F1E6}'..'\u{1F320}' => 2
+    case '\u{1F32D}'..'\u{1F335}' | '\u{1F337}'..'\u{1F37C}' | '\u{1F37E}'..'\u{1F393}' => 2
+    case '\u{1F3A0}'..'\u{1F3CA}' | '\u{1F3CF}'..'\u{1F3D3}' | '\u{1F3E0}'..'\u{1F3F0}' | '\u{1F3F4}' => 2
+    case '\u{1F3F8}'..'\u{1F43E}' | '\u{1F440}' | '\u{1F442}'..'\u{1F4FC}' | '\u{1F4FF}'..'\u{1F53D}' => 2
+    case '\u{1F54B}'..'\u{1F54E}' | '\u{1F550}'..'\u{1F567}' | '\u{1F57A}' | '\u{1F595}' | '\u{1F596}' => 2
+    case '\u{1F5A4}' | '\u{1F5FB}'..'\u{1F64F}' | '\u{1F680}'..'\u{1F6C5}' | '\u{1F6CC}' => 2
+    case '\u{1F6D0}'..'\u{1F6D7}' | '\u{1F6DC}'..'\u{1F6DF}' | '\u{1F6EB}' | '\u{1F6EC}' => 2
+    case '\u{1F6F4}'..'\u{1F6FC}' | '\u{1F7E0}'..'\u{1F7F0}' | '\u{1F90C}'..'\u{1F93A}' => 2
+    case '\u{1F93C}'..'\u{1F945}' | '\u{1F947}'..'\u{1F9FF}' | '\u{1FA70}'..'\u{1FAFF}' => 2
+    case _ => 1
+  }
+}
+
+test "cells" {
+  expect cells("") == 0
+  expect cells("aé漢🦀") == 6
+  // An accent of its own, a family and a flag.
+  expect cells("e\u{301}") == 1
+  expect cells("👩\u{200D}👩\u{200D}👧") == 2
+  expect cells("🇩🇪") == 2
+}
+
+test "a cut text ends with a sign" {
+  expect truncated("README.md", 9) == "README.md"
+  expect truncated("README.md", 8) == "README.…"
+  expect truncated("漢字漢字", 6) == "漢字…"
+  expect truncated("漢字漢字", 5) == "漢字…"
+  expect truncated("漢字漢字", 4) == "漢…"
+  expect truncated("a", 0) == "…"
+}

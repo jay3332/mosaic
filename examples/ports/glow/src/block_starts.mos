@@ -1,0 +1,281 @@
+//! What the first characters of a line of Markdown say about it.
+
+import blocks.{Block, Side, Target, reference_name}
+import escapes.{unescaped}
+
+export func is_blank(line: string) -> bool = line.trim() == ""
+
+/// How many spaces a line begins with. Tabs are spaces by now.
+export func indent(line: string) -> int {
+  let first = line.trim().slice(0, 1)
+  return if first == "" { line.count } else { line.index_of(first) ?? 0 }
+}
+
+/// Without the spaces at its start.
+export func outdented(line: string) -> string = line.slice(indent(line))
+
+/// Lines of a paragraph as one text. Spaces at the end of a line can mean a line break, except at the last.
+export func joined(lines: List<string>) -> string = outdented("x${lines.join("\n")}".trim().slice(1))
+
+/// A tab goes to the next column that can be divided by 4.
+export func without_tabs(line: string) -> string {
+  if !line.contains("\t") { return line }
+  var text = ""
+  for (i, part) in line.split("\t").enumerated() {
+    if i > 0 { text += " ".repeated(4 - text.count % 4) }
+    text += part
+  }
+  return text
+}
+
+/// The first line of a block of code: `` ```go ``.
+export struct Fence {
+  sign: string
+  /// Spaces before it. The code in it loses as many.
+  margin: int
+  language: string
+
+  func is_closed_by(line: string) -> bool {
+    let text = line.trim()
+    return indent(line) < 4 && text.starts_with(sign) && text.replace(sign.slice(0, 1), with: "") == ""
+  }
+}
+
+export func fence_of(line: string) -> Fence? {
+  if indent(line) >= 4 { return none }
+  let text = line.trim()
+  let mark = text.slice(0, 1)
+  if mark != "`" && mark != "~" { return none }
+  let count = run(text, mark)
+  let info = text.slice(count).trim()
+  if count < 3 || mark == "`" && info.contains("`") { return none }
+  return Fence(
+    sign: mark.repeated(count),
+    margin: indent(line),
+    language: unescaped(info.words().first ?? ""),
+  )
+}
+
+/// How many times a character stands at the start of a text.
+func run(text: string, mark: string) -> int {
+  var count = 0
+  for c in text.chars() {
+    if "$c" != mark { break }
+    count += 1
+  }
+  return count
+}
+
+/// `## Name`, or `## Name ##`.
+export func heading_of(line: string) -> Block? {
+  let text = line.trim()
+  let level = run(text, "#")
+  if indent(line) >= 4 || level < 1 || level > 6 { return none }
+  let name = text.slice(level)
+  if name != "" && !name.starts_with(" ") { return none }
+  var end = name.count
+  while end > 0 && name.slice(end - 1, end) == "#" { end -= 1 }
+  let is_closed = end == 0 || name.slice(end - 1, end) == " "
+  return .heading(level: level, text: (if is_closed { name.slice(0, end) } else { name }).trim())
+}
+
+/// The line below a heading: 1 for `===`, and 2 for `---`.
+export func underline_level(line: string) -> int? {
+  let text = line.trim()
+  if indent(line) >= 4 || text == "" { return none }
+  if text.replace("=", with: "") == "" { return 1 }
+  if text.replace("-", with: "") == "" { return 2 }
+  return none
+}
+
+/// `---`, `* * *` and the like.
+export func is_rule(line: string) -> bool {
+  let text = line.replace(" ", with: "")
+  let mark = text.slice(0, 1)
+  return indent(line) < 4 && text.count >= 3 && "-_*".contains(mark) && text.replace(mark, with: "") == ""
+}
+
+export func is_quote(line: string) -> bool = indent(line) < 4 && line.trim().starts_with(">")
+
+/// `: what the word above means`
+export func is_description(line: string) -> bool = indent(line) < 4 && line.trim().starts_with(": ")
+
+/// The start of an item of a list.
+export struct Marker {
+  /// `-`, `+` and `*`, or `.` and `)` for those with numbers. Another one starts another list.
+  sign: string
+  number: int?
+  /// Where the text of the item begins.
+  width: int
+  has_text: bool
+}
+
+export func marker_of(line: string) -> Marker? {
+  let start = indent(line)
+  if start >= 4 { return none }
+  let text = line.slice(start)
+  let digits = run_of_digits(text)
+  let sign = text.slice(digits, digits + 1)
+  if digits > 9 || !(if digits == 0 { "-+*" } else { ".)" }).contains(sign) || sign == "" { return none }
+  let rest = text.slice(digits + 1)
+  if rest != "" && !rest.starts_with(" ") { return none }
+  let spaces = indent(rest)
+  // More than 4 spaces are one, and a block of code behind it.
+  let gap = if is_blank(rest) || spaces > 4 { 1 } else { spaces }
+  return Marker(
+    sign,
+    number: if digits == 0 { none } else { int.parse(text.slice(0, digits)) },
+    width: start + digits + 1 + gap,
+    has_text: !is_blank(rest),
+  )
+}
+
+func run_of_digits(text: string) -> int {
+  var count = 0
+  for c in text.chars() {
+    if !c.is_digit() { break }
+    count += 1
+  }
+  return count
+}
+
+/// For `[x] text` whether it is done. Nothing for a text without a box.
+export func done_of(line: string) -> bool? = match line.trim().slice(0, 4) {
+  case "[ ] " => false
+  case "[x] " | "[X] " => true
+  case _ => none
+}
+
+/// True when a line ends the paragraph before it.
+export func starts_block(line: string) -> bool {
+  if is_blank(line) || indent(line) >= 4 { return false }
+  if fence_of(line) != none || heading_of(line) != none || is_quote(line) || is_rule(line) { return true }
+  if html_end(line, in_paragraph: true) != none { return true }
+  let marker = marker_of(line) else { return false }
+  // A number at the start of a line is most often a part of the sentence.
+  return marker.has_text && (marker.number ?? 1) == 1
+}
+
+/// True when a line without `>` or without its indent still belongs to the paragraph of the lines before it.
+export func goes_on(lines: List<string>, line: string) -> bool {
+  let last = lines.last ?? ""
+  if is_blank(line) || is_blank(last) || starts_block(line) { return false }
+  // Outside of the paragraph every number starts a list, not only 1.
+  if marker_of(line) != none || html_end(line, in_paragraph: false) != none { return false }
+  if heading_of(last) != none || is_rule(last) { return false }
+  var fence: Fence? = none
+  for line in lines {
+    if let open = fence {
+      if open.is_closed_by(line) { fence = none }
+    } else {
+      fence = fence_of(line)
+    }
+  }
+  return fence == none && fence_of(last) == none
+}
+
+const html_blocks: Set<string> = [
+  "address", "article", "aside", "base", "basefont", "blockquote", "body", "caption", "center", "col",
+  "colgroup", "dd", "details", "dialog", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure",
+  "footer", "form", "frame", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "head", "header", "hr", "html",
+  "iframe", "legend", "li", "link", "main", "menu", "menuitem", "nav", "noframes", "ol", "optgroup", "option",
+  "p", "param", "search", "section", "summary", "table", "tbody", "td", "tfoot", "th", "thead", "title", "tr",
+  "track", "ul",
+]
+
+/// For a line that starts HTML what ends it. Nothing in the text means an empty line.
+export func html_end(line: string, in_paragraph: bool) -> string? {
+  let text = line.trim().lower()
+  if indent(line) >= 4 || !text.starts_with("<") { return none }
+  for (start, end) in [("<!--", "-->"), ("<?", "?>"), ("<![cdata[", "]]>"), ("<!", ">")] {
+    if text.starts_with(start) { return end }
+  }
+  let name = tag_name(text)
+  if name == "" { return none }
+  if ["script", "pre", "style", "textarea"].contains(name) && !text.starts_with("</") { return "</$name>" }
+  if html_blocks.contains(name) { return "" }
+  // Any other tag only when it is alone in its line.
+  let is_alone = text.index_of(">") == text.count - 1 && !text.contains("://")
+  return if !in_paragraph && is_alone { "" } else { none }
+}
+
+/// `div` for `<div class="a">` and for `</div>`.
+export func tag_name(text: string) -> string {
+  let start = if text.starts_with("</") { 2 } else { 1 }
+  let chars = text.slice(start, start + 24).chars()
+  let end = chars.find_index(c => !c.is_letter() && !c.is_digit() && c != '-') ?? chars.count
+  if end == 0 || !chars[0].is_letter() { return "" }
+  let after = chars.get(end) ?? ' '
+  return if " />\n".contains("$after") { string.from_chars(chars.slice(0, end)) } else { "" }
+}
+
+/// `:--`, `:-:`, `--:` or `---` for each column of a table.
+export func sides_of(line: string) -> List<Side>? {
+  if !line.contains("-")
+      || line.replace("|", with: "").replace(":", with: "").replace("-", with: "").trim() != "" {
+    return none
+  }
+  var sides: List<Side> = []
+  for cell in row_of(line) {
+    let line = cell.trim_prefix(":").trim_suffix(":")
+    if line == "" || line.replace("-", with: "") != "" { return none }
+    sides.push(if !cell.ends_with(":") { .start } else if cell.starts_with(":") { .middle } else { .end })
+  }
+  return sides
+}
+
+/// The cells of a row. `\|` doesn't end a cell.
+export func row_of(line: string) -> List<string> {
+  let mark = "\u{0}"
+  let text = line.trim().replace("\\|", with: mark).trim_prefix("|").trim_suffix("|")
+  return text.split("|").map(cell => cell.trim().replace(mark, with: "|"))
+}
+
+export struct Definition {
+  name: string
+  target: Target
+  lines: int
+}
+
+/// `[name]: https://example.com "Title"` at the start of the lines. The address and the title may stand in lines of
+/// their own.
+export func definition_of(lines: List<string>) -> Definition? {
+  let line = lines.first ?? ""
+  let text = line.trim()
+  if indent(line) >= 4 || !text.starts_with("[") { return none }
+  let end = text.index_of("]:") else { return none }
+  let label = text.slice(1, end)
+  if is_blank(label) || label.contains("[") || label.contains("]") { return none }
+  let rest = text.slice(end + 2).trim()
+  if rest == "" {
+    let address = lines.get(1) ?? ""
+    if is_blank(address) { return none }
+    let whole = definition_of(["$text ${address.trim()}"].concat(lines.slice(2))) else { return none }
+    return whole.with(lines: whole.lines + 1)
+  }
+  let next = lines.get(1) ?? ""
+  let url_end = rest.index_of(if rest.starts_with("<") { ">" } else { " " }) ?? rest.count
+  let url = rest.slice(0, url_end).trim_prefix("<")
+  let after = rest.slice(url_end).trim_prefix(">").trim()
+  let name = reference_name(label)
+  if after != "" {
+    let title = title_of(after) else { return none }
+    return Definition(name, target: Target(unescaped(url), title: title), lines: 1)
+  }
+  if let title = title_of(next.trim()) {
+    return Definition(name, target: Target(unescaped(url), title: title), lines: 2)
+  }
+  return Definition(name, target: Target(unescaped(url)), lines: 1)
+}
+
+/// The text of `"title"`, `'title'` or `(title)`.
+export func title_of(text: string) -> string? {
+  if text.count < 2 { return none }
+  let end = match text.slice(0, 1) {
+    case "\"" => "\""
+    case "'" => "'"
+    case "(" => ")"
+    case _ => return none
+  }
+  return if text.ends_with(end) { unescaped(text.slice(1, text.count - 1)) } else { none }
+}

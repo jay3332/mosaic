@@ -36,6 +36,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 pub mod toml;
+pub mod toml_places;
 mod tree;
 mod version;
 

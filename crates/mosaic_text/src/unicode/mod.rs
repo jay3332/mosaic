@@ -33,6 +33,8 @@ const RESERVED_PICT: u32 = 1 << 26;
 const EMOJI: u32 = 1 << 27;
 const IGNORABLE: u32 = 1 << 28;
 const MARK: u32 = 1 << 29;
+const OPENING: u32 = 1 << 30;
+const CLOSING: u32 = 1 << 31;
 
 impl Props {
     /// Looks a character up.
@@ -94,6 +96,14 @@ impl Props {
     /// A combining mark.
     pub const fn is_mark(self) -> bool {
         self.has(MARK)
+    }
+    /// A bracket that opens, or a quotation mark of that shape.
+    pub const fn is_opening(self) -> bool {
+        self.has(OPENING)
+    }
+    /// A bracket that closes, or a quotation mark of that shape.
+    pub const fn is_closing(self) -> bool {
+        self.has(CLOSING)
     }
     /// A space that hangs at the end of a line instead of taking part in its width.
     pub const fn is_space(self) -> bool {

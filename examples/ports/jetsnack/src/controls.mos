@@ -1,0 +1,96 @@
+// Translated from Jetsnack, `ui/components/{Button,GradientTintedIconButton,QuantitySelector}.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Controls with colors that go over into each other.
+
+import paints.{diagonal, part_of}
+
+/// An icon in the color of the shop, large enough for a finger.
+export template Round for IconButton {
+  set size = 48px
+  set radius = radius.full
+  set color = color.brand
+}
+
+/// Above a part of a page.
+export template Above for Heading {
+  set color = color.brand
+  set pad_x = space.xl
+  set pad_y = space.lg
+  set overflow = .ellipsis
+}
+
+/// The main action of a page.
+export template Gradient for Button {
+  set height = 40px
+  set pad_x = space.xl
+  set radius = radius.full
+  set border = .off
+  set shadow = .off
+  set background = blend.primary
+  set color = blend.on_primary
+  set font = font.button
+  when hovered { set background = .layers([.solid(color.hover), blend.primary]) }
+  when pressed { set background = .layers([.solid(color.press), blend.primary]) }
+}
+
+/// A round button whose ring and icon have the same colors.
+export component RingButton {
+  property icon: IconData
+  property label: string
+  event click()
+  // The inside follows it, and `when pressed` is only for the view itself
+  state held = false
+
+  Box(
+    role: .button,
+    label: label,
+    size: 24px,
+    pad: raw 2px,
+    radius: radius.full,
+    background: diagonal(blend.secondary),
+    cursor: .pointer,
+    when hovered { set scale = 1.1 },
+    animate: motion.blend,
+    on pointer_down => held = true,
+    on pointer_up => held = false,
+    on pointer_cancel => held = false,
+    on click => click(),
+  ) {
+    Box(size: 100%, radius: radius.full, background: color.surface, clip: true, align: .center) {
+      if held {
+        Box(size: 100%, background: part_of(blend.secondary, span: 76px, from: 0px, width: 20px))
+        Icon(icon, size: 16px, color: color.on_brand_secondary)
+      } else {
+        // An icon has one color. So it is black, and each point takes the lighter one of what is there and the colors above it. That
+        // leaves the white around the icon as it is. In the dark it is the other way round.
+        Icon(icon, size: 16px, color: if look.dark { .white } else { .black })
+        Box(size: 100%, background: diagonal(blend.ink), blend: if look.dark { .darken } else { .lighten })
+      }
+    }
+    Tooltip(label)
+  }
+}
+
+export component QuantitySelector {
+  property count: int
+  event increase()
+  event decrease()
+
+  Row(align: .center) {
+    Text("Qty", font: font.name.with(weight: 400), pad_end: raw 18px)
+    RingButton(icon: .minus, label: "Decrease", on click => decrease())
+    Box(min_width: 24px, align: .center, live: .polite) {
+      for n in [count] key n {
+        Text(
+          "$n",
+          font: font.body.bold.with(size: 18px).numeric,
+          color: color.brand,
+          enter: .fade,
+          exit: .fade,
+        )
+      }
+    }
+    RingButton(icon: .plus, label: "Increase", on click => increase())
+  }
+}

@@ -50,7 +50,11 @@ impl<'a> Body<'_, 'a> {
                         ));
                     }
                 }
-                _ => self.unknown_type(span, "the items of `[]`", "`let names: List<string> = []`"),
+                _ => self.unknown_type(
+                    span,
+                    "the items of `[]` have",
+                    "`let names: List<string> = []`",
+                ),
             }
             return self.error(span);
         }
@@ -140,7 +144,7 @@ impl<'a> Body<'_, 'a> {
                 }
                 _ => self.unknown_type(
                     span,
-                    "the entries of `[:]`",
+                    "the entries of `[:]` have",
                     "`let ages: Map<string, int> = [:]`",
                 ),
             }

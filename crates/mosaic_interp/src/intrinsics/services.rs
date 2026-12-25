@@ -135,13 +135,20 @@ fn send(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Wait> {
     const METHODS: [&str; 6] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"];
     let request = args[0].as_struct();
     let headers = request[2].as_map().iter();
+    let mut headers: Vec<(Str, Str)> = headers
+        .map(|(name, value)| (name.as_str().clone(), value.as_str().clone()))
+        .collect();
+    let body = request[3].as_str().clone();
+    let has_type = |h: &(Str, Str)| h.0.eq_ignore_ascii_case("content-type");
+    if !body.is_empty() && !headers.iter().any(has_type) {
+        let text = "text/plain;charset=UTF-8";
+        headers.push((Str::new("content-type"), Str::new(text)));
+    }
     let request = Request::Http {
         method: METHODS[request[1].as_case() as usize],
         url: request[0].as_str().clone(),
-        headers: headers
-            .map(|(name, value)| (name.as_str().clone(), value.as_str().clone()))
-            .collect(),
-        body: request[3].as_str().clone(),
+        headers,
+        body,
         timeout: request[4].as_float(),
     };
     wait(request, |_, answer| match answer {

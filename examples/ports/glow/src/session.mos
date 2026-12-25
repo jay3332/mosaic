@@ -1,0 +1,128 @@
+//! Everything that is on the screen, as plain values: the list, a document, a line that asks, and an editor.
+
+import actions.{Action}
+import documents.{Document}
+import options.{Options}
+import pager.{Pager}
+import stash.{Stash}
+
+/// A file in the editor of this program.
+export struct Draft {
+  document: Document
+  text: string
+  /// Why it could not be written.
+  problem: string = ""
+}
+
+export struct Session {
+  options: Options = Options()
+  /// The folder whose documents are listed.
+  folder: string = "."
+  stash: Stash = Stash()
+  /// The document on the screen, or nothing for the list.
+  pager: Pager? = none
+  /// True while a line like that of the shell is typed.
+  is_asking: bool = false
+  /// What was wrong with that line.
+  answer_problem: string = ""
+  draft: Draft? = none
+  width: int = 80
+  height: int = 24
+
+  /// The document that is read again when its file changes.
+  computed watched: string? = if draft == none { pager?.document.path } else { none }
+
+  mutating func resize(width: int, height: int) {
+    self.width = width
+    self.height = height
+    stash.resize(width, height)
+    if let pager = pager {
+      var next = pager
+      next.resize(width, height)
+      self.pager = next
+    }
+  }
+
+  /// Tab and Enter, where they mean nothing: with them one goes to a link or a button and presses it.
+  func leaves(key: string) -> bool {
+    if stash.shows_error && pager == none { return false }
+    return match key {
+      case "tab" | "shift+tab" => pager != none || stash.sections.count == 1
+      case "enter" => pager != none || !stash.is_typing && stash.opening == none && stash.chosen == none
+      case _ => false
+    }
+  }
+
+  /// What a key does.
+  mutating func press(key: string) -> Action? {
+    match key {
+      case "ctrl+c" => return .quit
+      case "q" {
+        if !stash.is_typing { return .quit }
+      }
+      case "o" {
+        if !stash.is_typing && !stash.shows_error && stash.opening == none { return .ask }
+      }
+      case _ {}
+    }
+    if let pager = pager {
+      var next = pager
+      let action = next.press(key)
+      self.pager = if action == .close { none } else { next }
+      return action
+    }
+    if stash.opening != none {
+      // The document may still come, and is not wanted any more.
+      if key == "esc" { stash.opening = none }
+      return none
+    }
+    return if stash.is_typing { press_in_filter(key) } else { stash.press(key) }
+  }
+
+  /// Keys that end the filter. All others are letters for it.
+  mutating func press_in_filter(key: string) -> Action? {
+    if key == "esc" {
+      stash.clear_filter()
+      return none
+    }
+    return stash.finish_filter()
+  }
+
+  /// Shows a document. The place in it stays when it was on the screen already.
+  mutating func show(document: Document, body: string) {
+    // The guide and files that were dropped have no path.
+    let is_same = pager?.document.path == document.path && pager?.document.name == document.name
+    var next = if is_same { pager ?? Pager(document, body, options) } else { Pager(document, body, options) }
+    next.document = document
+    next.body = body
+    next.options = options
+    next.width = width
+    next.height = height
+    next.lay_out()
+    pager = next
+    stash.opening = none
+  }
+
+  /// A document of the list could not be read. The original keeps on waiting for it, and shows the error only after
+  /// `esc` and `!`.
+  mutating func fail(why: string) {
+    stash.opening = none
+    stash.error = why
+    stash.shows_error = true
+  }
+
+  mutating func set_options(options: Options) {
+    let has_changed = options != self.options
+    // Another choice of files needs a new list.
+    if options.shows_all != self.options.shows_all { stash = Stash(width: width, height: height) }
+    self.options = options
+    if has_changed, let pager = pager { show(pager.document, pager.body) }
+  }
+
+  /// Empties the list for another folder.
+  mutating func start_search(folder: string) {
+    if folder != self.folder { stash = Stash(width: width, height: height) }
+    self.folder = folder
+    stash.is_loaded = false
+  }
+}

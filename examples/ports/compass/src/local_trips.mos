@@ -1,0 +1,93 @@
+//! Trips without a server: places and activities lie in the app, and bookings last as long as it runs.
+
+import activity_data.{activity_data}
+import dates.{DateRange}
+import destination_data.{destination_data}
+import models.{Activity, Booking, BookingSummary, Destination, Trouble, User}
+import trips.{trips}
+import wire.{read_activities, read_destinations}
+
+export const all_continents =
+  ["Europe", "Asia", "South America", "Africa", "North America", "Oceania", "Australia"]
+export const all_destinations: List<Destination> =
+  read_destinations(destination_data) ?? panic("destination_data.mos is broken")
+const all_activities: List<Activity> = read_activities(activity_data) ?? panic("activity_data.mos is broken")
+
+export func activities_of(destination: string) -> List<Activity> =
+  all_activities.filter(a => a.destination_ref == destination)
+
+/// Bookings and their numbers, which count up.
+struct Shelf {
+  next_id: int = 0
+  bookings: List<(int, Booking)> = []
+
+  /// There is one trip from the start, so that the first screen has something to show.
+  static func sample() -> Shelf {
+    var shelf = Shelf()
+    let alaska = all_destinations[0]
+    shelf.add(Booking(
+      dates: DateRange(Date(2024, 1, 1), end: Date(2024, 2, 1)),
+      destination: alaska,
+      activities: activities_of(alaska.ref).take(4),
+    ))
+    return shelf
+  }
+
+  mutating func add(booking: Booking) -> int {
+    let id = next_id
+    next_id += 1
+    bookings.push((id, booking))
+    return id
+  }
+
+  mutating func remove(id: int) { bookings.remove_where(b => b.0 == id) }
+
+  func find(id: int) -> Result<Booking, Trouble> =
+    bookings.find(b => b.0 == id).map(b => b.1).ok_or(Trouble("Booking not found"))
+
+  computed summaries: List<BookingSummary> =
+    bookings.map(b => BookingSummary(b.0, name: b.1.name, dates: b.1.dates))
+}
+
+export service LocalTrips for trips {
+  state shelf = Shelf.sample()
+
+  async func user() -> Result<User, Trouble> = .ok(User("Sofie"))
+  async func continents() -> Result<List<string>, Trouble> = .ok(all_continents)
+  async func destinations() -> Result<List<Destination>, Trouble> = .ok(all_destinations)
+  async func activities(destination: string) -> Result<List<Activity>, Trouble> =
+    .ok(activities_of(destination))
+  async func bookings() -> Result<List<BookingSummary>, Trouble> = .ok(shelf.summaries)
+  async func booking(id: int) -> Result<Booking, Trouble> = shelf.find(id)
+  async func create(booking: Booking) -> Result<int, Trouble> = .ok(shelf.add(booking))
+  async func delete(id: int) -> Result<void, Trouble> {
+    shelf.remove(id)
+    return .ok()
+  }
+}
+
+test "a number is never given twice" {
+  var shelf = Shelf.sample()
+  let trip = shelf.bookings[0].1
+  expect shelf.add(trip) == 1
+  shelf.remove(1)
+  expect shelf.add(trip) == 2
+  expect shelf.summaries.map(b => b.id) == [0, 2]
+  for id in [1, 3, -1] { expect shelf.find(id) is .error }
+  // Nothing happens to the others when nobody knows the number
+  shelf.remove(7)
+  expect shelf.bookings.count == 2
+}
+
+test "should get by destination ref" {
+  let alaska = activities_of("alaska")
+  expect alaska.count == 8
+  expect alaska.first?.name == "Glacier Trekking and Ice Climbing"
+}
+
+test "should load and parse" {
+  expect all_destinations.count == 17
+  let alaska = all_destinations[0]
+  expect alaska.name == "Alaska"
+  expect alaska.known_for.starts_with("Alaska is a haven for outdoor enthusiasts")
+}
