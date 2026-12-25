@@ -242,11 +242,14 @@ impl<'a, 'p> Web<'a, 'p> {
     }
 
     /// Says that no right rules can be written for a view.
+    #[track_caller]
     pub fn give_up(&self, view: ViewId) {
+        eprintln!("XXX give up {view:?} {}", std::panic::Location::caller());
         self.too_much.borrow_mut().insert(view);
     }
 
     /// The same if a condition had too many ways to hold since this was asked last.
+    #[track_caller]
     pub fn give_up_if_lost(&self, view: ViewId) {
         if take_lost() {
             self.give_up(view);

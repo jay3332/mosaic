@@ -1,15 +1,16 @@
 //! What is written for a few small pages, word for word.
 
-use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
+use mosaic_abi::{Extent, Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::Symbol;
 use mosaic_ir::builder::{boolean, color, float, int, make, string};
-use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue};
+use mosaic_ir::style::{Cond, Slot, Source, Style, StyleRule, StyleValue, Widths};
 use mosaic_ir::{
-    CellId, Code, Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
+    CellId, Code, CompId, Expr, ExprKind, Program, Theme, ThemeId, Token, TokenId, Ty, TypeTable,
 };
-use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, Target, ViewCss};
+use mosaic_js::css::{Count, Css, Meaning, Options, Played, Sheet, Target, ViewCss, ViewId};
 
-use super::style::{structure, value, variant};
+use super::browser;
+use super::style::{extent, structure, value, variant};
 
 /// The rules for views and tokens, without the layout style sheet.
 fn own(sheet: &Sheet) -> &str {
@@ -469,25 +470,138 @@ fn a_ring_that_cant_be_seen_stays_with_its_view() {
     );
 }
 
-/// Each theme says for itself whether its ring can be seen.
+/// Each theme says for itself whether its ring can be seen. Where it can't, what is inside has the one from around the view.
 #[test]
 fn a_ring_can_be_clear_in_one_theme_only() {
     let two = program(&[
         ("color.text", colors([0x1122_33ff, 0xffff_ffff])),
+        ("color.outer", colors([0x0000_ffff, 0x00ff_00ff])),
         ("color.ring", colors([0xff00_00ff, 0])),
     ]);
-    let ring = vec![(PropId::FocusRing, StyleValue::Token(TokenId(1)))];
-    let style = Style {
-        base: ring,
-        rules: Vec::new(),
+    let mut css = Css::new(&two, Options::default());
+    css.element("button");
+    let mut column = |token| {
+        let style = Style {
+            base: vec![(PropId::FocusRing, StyleValue::Token(TokenId(token)))],
+            rules: Vec::new(),
+        };
+        let kind = (NodeKind::Column, (&style, &[][..]));
+        css.view(kind.0, kind.1, None, Meaning::default(), "view")
     };
-    let text = sheet(&two, Options::default(), &[(NodeKind::Column, style)]);
-    let (light, dark) = own(&text).split_once(".a{").expect("a rule of the view");
-    assert!(!light.contains("--ring"), "{light}");
-    assert!(dark.starts_with("--ring:red}"), "{dark}");
-    assert!(dark.contains("prefers-color-scheme:dark"), "{dark}");
-    assert!(
-        dark.contains(".a{outline-color:#0000;--ring:inherit}"),
-        "{dark}"
+    let (outer, inner) = (column(1), column(2));
+    css.put_in_window(outer);
+    css.put(outer, inner, Count::One);
+    let sheet = css.finish();
+    let class = |view: ViewId| &sheet.views[view].classes[0];
+    let html = format!(
+        "<!doctype html><meta charset=utf-8><style>{}</style><body class=C><div class=\"{}\"><button id=around>around</button><div class=\"{}\">\
+         <button id=inside>inside</button></div></div>",
+        sheet.text,
+        class(outer),
+        class(inner)
     );
+    let ring = |selector: &str, is_dark: bool, color: &str| {
+        format!(
+            r##"[{{"dark":{is_dark},"focus":"{selector}"}},{{"{selector} outline-color":"{color}","{selector} outline-style":"solid"}}]"##
+        )
+    };
+    let states = [
+        ring("#around", false, "rgb(0, 0, 255)"),
+        ring("#inside", false, "rgb(255, 0, 0)"),
+        ring("#around", true, "rgb(0, 255, 0)"),
+        ring("#inside", true, "rgb(0, 255, 0)"),
+    ];
+    seen("clear-ring", &html, &states);
+}
+
+/// Opens a page in a browser and compares what it shows, as `seen.js` says.
+fn seen(name: &str, html: &str, states: &[String]) {
+    if !browser::is_there() {
+        return;
+    }
+    let folder = browser::folder(name);
+    let states = states.join(",");
+    let html = format!("{html}<script type=\"application/json\" id=expected>[{states}]</script>\n");
+    std::fs::write(folder.join("page.html"), html).expect("a page");
+    browser::run(&folder, "seen.js");
+}
+
+fn below(width: f32) -> Cond {
+    let from = f32::NEG_INFINITY;
+    Cond::SelfWidth(Widths { from, below: width })
+}
+
+/// What a view does can depend on the width of the component around it and on that of the component that it is given to.
+#[test]
+fn a_rule_can_ask_for_the_widths_of_two_components() {
+    let program = Program::default();
+    let mut css = Css::new(&program, Options::default());
+    let no_style = Style::default();
+    let mut view = |css: &mut Css<'_>, kind, style: &Style, comp| {
+        css.view(kind, (style, &[]), Some(comp), Meaning::default(), "view")
+    };
+    let (outer, inner) = (CompId(0), CompId(1));
+    let sideways = value(&variant(1, vec![]));
+    let scroll = Style {
+        base: Vec::new(),
+        rules: vec![when(below(300.0), vec![(PropId::Axis, sideways)])],
+    };
+    let filling = Style {
+        base: Vec::new(),
+        rules: vec![when(
+            below(700.0),
+            vec![(PropId::Height, value(&extent(Extent::Fill(1.0))))],
+        )],
+    };
+    let around = view(&mut css, NodeKind::Column, &no_style, outer);
+    let root = view(&mut css, NodeKind::Column, &no_style, inner);
+    let scroll = view(&mut css, NodeKind::Scroll, &scroll, inner);
+    let filling = view(&mut css, NodeKind::Box, &filling, outer);
+    css.put_in_window(around);
+    css.put(around, root, Count::One);
+    css.put(root, scroll, Count::One);
+    css.put(scroll, filling, Count::One);
+    css.root(outer, around);
+    css.root(inner, root);
+    let sheet = css.finish();
+    assert_eq!(own(&sheet), "");
+}
+
+/// A view of which every part of its size depends on conditions of its own has more cases than there can be rules. Nobody gets a wrong sheet then.
+#[test]
+fn too_many_conditions_are_told() {
+    let program = Program::default();
+    let sizes = [Extent::Fill(1.0), Extent::Px(10.0), Extent::Hug].map(|of| value(&extent(of)));
+    let style = |count: usize| Style {
+        base: Vec::new(),
+        rules: (0..count)
+            .map(|i| {
+                let prop = [PropId::Width, PropId::Height][i % 2];
+                when(Cond::Slot(i as u8), vec![(prop, sizes[i / 2 % 3].clone())])
+            })
+            .collect(),
+    };
+    let told = |count: usize| {
+        let mut css = Css::new(&program, Options::default());
+        let around = css.view(
+            NodeKind::Column,
+            (&Style::default(), &[]),
+            None,
+            Meaning::default(),
+            "view",
+        );
+        let view = css.view(
+            NodeKind::Box,
+            (&style(count), &[]),
+            None,
+            Meaning::default(),
+            "view",
+        );
+        css.put_in_window(around);
+        css.put(around, view, Count::One);
+        css.finish().too_much
+    };
+    assert_eq!(told(8), []);
+    assert_eq!(told(40), []);
+    assert_eq!(told(200), [ViewId(1)]);
 }

@@ -201,6 +201,7 @@ impl When {
             return;
         }
         if self.0.len() >= MOST {
+            if !LOST.get() { eprintln!("XXX lost {}", std::backtrace::Backtrace::force_capture().to_string().lines().filter(|l| l.contains("css/")).take(8).collect::<Vec<_>>().join(" <- ")); }
             LOST.set(true);
             return;
         }

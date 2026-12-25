@@ -355,24 +355,31 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
             }
         }
         let whens: Vec<When> = same.iter().map(|(.., when)| when.clone()).collect();
+        let hides = |j: usize, i: usize| i < j && same[i].1.iter().all(|s| same[j].1.contains(s));
         let mut rows = sets(&whens, &|_, _| true);
-        if is_cut(&rows) {
-            self.web.give_up(parent);
+        let is_many = is_cut(&rows);
+        if is_many {
+            rows = self.shown(parent, &whens, &|_, _| true, &hides);
+        } else {
+            // Later ones win, so more conditions come after fewer.
+            rows.sort_by_key(|set| set.on.len());
         }
-        // Later ones win, so more conditions come after fewer.
-        rows.sort_by_key(|set| set.on.len());
         let usual = place(&|_| false);
         let mut kept: Vec<(Vec<usize>, Place)> = vec![(Vec::new(), usual)];
         let mut changes = Vec::new();
         for Set { on, from } in rows {
             let is_on = |block: &Block| on.iter().any(|i| std::ptr::eq(block, &blocks[same[*i].0]));
             let place = place(&is_on);
-            let wins = |(some, _): &&(Vec<usize>, Place)| some.iter().all(|i| on.contains(i));
-            if kept
-                .iter()
-                .rfind(wins)
-                .is_some_and(|(_, old)| *old == place)
-            {
+            let is_known = if is_many {
+                // Any of those that hold may be the last one.
+                let may_win = |(some, _): &&(Vec<usize>, Place)| can_be_with(some, &on, &hides);
+                kept.iter().filter(may_win).all(|(_, old)| *old == place)
+            } else {
+                let wins = |(some, _): &&(Vec<usize>, Place)| some.iter().all(|i| on.contains(i));
+                let last = kept.iter().rfind(wins);
+                last.is_some_and(|(_, old)| *old == place)
+            };
+            if is_known {
                 continue;
             }
             let from = from.iter();
@@ -409,7 +416,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let inherited = rules.len();
         let mut blocking = C::NONE;
 
-        for Set { on, from } in self.combinations(view, &blocks) {
+        let (combinations, hidden) = self.combinations(view, &blocks, &of_context);
+        for Set { on, from } in combinations {
             let mut own_contexts = on.iter().filter_map(|i| of_context.get(i));
             let own_context = own_contexts.next();
             if own_contexts.any(|other| Some(other) != own_context) {
@@ -435,21 +443,42 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     .unwrap_or(context.place);
                 let mut place_now = context.classes;
                 for (element, look) in looks.iter().enumerate() {
-                    let applies = |rule: &&Rule| {
+                    let is_here = |rule: &&Rule| {
                         rule.element == element
-                            && rule.blocks.iter().all(|block| on.contains(block))
                             && rule
                                 .contexts
                                 .as_ref()
                                 .is_none_or(|all| all.contains(&number))
                     };
+                    let applies = |rule: &&Rule| {
+                        is_here(rule) && rule.blocks.iter().all(|block| on.contains(block))
+                    };
                     let now = self.layered(classes[element], place_now);
                     let target = self.layered(look.classes, place);
-                    let given = rules.iter().filter(applies).flat_map(|rule| &rule.values);
-                    let given = Given::new(&now, given.map(|(n, v)| (n.as_str(), v.as_str())));
                     let wanted = look.values.iter().map(|(n, v)| (*n, v.as_str()));
                     let wanted = Given::new(&target, wanted);
-                    let values = difference(&given, &wanted, look.classes == classes[element]);
+                    let is_same = look.classes == classes[element];
+                    let left = |more: Option<&Rule>| {
+                        let given = rules.iter().filter(applies).chain(more);
+                        let given = given.flat_map(|rule| &rule.values);
+                        let given = Given::new(&now, given.map(|(n, v)| (n.as_str(), v.as_str())));
+                        difference(&given, &wanted, is_same)
+                    };
+                    let mut values = left(None);
+                    // What rules may do of which nobody has looked whether they apply too.
+                    let hides = |j: usize, i: usize| hidden.contains(&(i, j));
+                    let may_apply = |rule: &&Rule| {
+                        is_here(rule) && !applies(rule) && can_be_with(&rule.blocks, &on, &hides)
+                    };
+                    if !hidden.is_empty() {
+                        for rule in rules.iter().filter(may_apply) {
+                            for decl in left(Some(rule)) {
+                                if !values.iter().any(|(name, _)| *name == decl.0) {
+                                    values.push(decl);
+                                }
+                            }
+                        }
+                    }
                     let is_blocked =
                         |(name, _): &(String, String)| now.get(name).is_some_and(|v| v.1);
                     if values.iter().any(is_blocked) {
@@ -509,17 +538,33 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
     }
 
     /// Sets of blocks that can apply together and depend on each other, and when that is, in the order in which their rules have to be written.
-    fn combinations(&self, view: ViewId, blocks: &[Block]) -> Vec<Set> {
+    ///
+    /// Of very many blocks not every set is there, only those of blocks that all say something. Then there are also pairs of a block and a later one that
+    /// hides it: the first can apply too in every set with the second one.
+    fn combinations(
+        &self,
+        view: ViewId,
+        blocks: &[Block],
+        of_context: &HashMap<usize, usize>,
+    ) -> (Vec<Set>, HashSet<(usize, usize)>) {
         let joint = joint(self.web.kind(view), self.web.form(view), blocks);
         let some: Vec<usize> = (0..blocks.len())
             .filter(|i| !blocks[*i].is_always())
             .collect();
         let whens: Vec<When> = some.iter().map(|i| blocks[*i].when()).collect();
-        let mut all = sets(&whens, &|on, i| {
-            on.iter().any(|j| joint[some[i]] & joint[some[*j]] != 0)
-        });
-        if is_cut(&all) {
-            self.web.give_up(view);
+        let is_near =
+            |on: &[usize], i: usize| on.iter().any(|j| joint[some[i]] & joint[some[*j]] != 0);
+        let mut all = sets(&whens, &is_near);
+        let mut hidden = HashSet::new();
+        let is_many = is_cut(&all);
+        if is_many {
+            let hides = |j: usize, i: usize| {
+                i < j && of_context.get(&i) == of_context.get(&j) && blocks[j].hides(&blocks[i])
+            };
+            all = self.shown(view, &whens, &is_near, &|j, i| hides(some[j], some[i]));
+            for j in &some {
+                hidden.extend(some.iter().filter(|i| hides(*j, **i)).map(|i| (*i, *j)));
+            }
         }
         for i in all
             .iter_mut()
@@ -527,11 +572,40 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         {
             *i = some[*i];
         }
-        all.sort_by(|Set { on: a, .. }, Set { on: b, .. }| {
-            (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b))
-        });
+        if !is_many {
+            all.sort_by(|Set { on: a, .. }, Set { on: b, .. }| {
+                (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b))
+            });
+        }
+        (all, hidden)
+    }
+
+    /// The sets of conditions that can hold together without one that hides another: `hides(j, i)` says that `i` makes no difference when the later `j` holds.
+    /// Twenty that change the same property are only twenty sets, where [`sets`] has a million.
+    ///
+    /// They are in such an order that a set comes after all others that can hold at the same time and in which something is hidden by this one: the last
+    /// condition in which two of them differ decides.
+    fn shown(
+        &self,
+        view: ViewId,
+        whens: &[When],
+        is_next: &dyn Fn(&[usize], usize) -> bool,
+        hides: &dyn Fn(usize, usize) -> bool,
+    ) -> Vec<Set> {
+        let is_hidden = |on: &[usize], i: usize| on.iter().any(|j| hides(*j, i) || hides(i, *j));
+        let mut all = sets(whens, &|on, i| is_next(on, i) && !is_hidden(on, i));
+        if is_cut(&all) {
+            self.web.give_up(view);
+        }
+        all.sort_by(|a, b| a.on.iter().rev().cmp(b.on.iter().rev()));
         all
     }
+}
+
+/// Whether some blocks can apply at the same time as those of a set: each is one of them or hidden by one.
+fn can_be_with(some: &[usize], on: &[usize], hides: &dyn Fn(usize, usize) -> bool) -> bool {
+    some.iter()
+        .all(|i| on.contains(i) || on.iter().any(|j| hides(*j, *i)))
 }
 
 /// For each block the groups of properties that it changes, as bits. The CSS of properties in a group depends on all of them.
