@@ -154,6 +154,18 @@ component Handle {
 }
 "#;
 
+/// A field without a ring has none, though another element in it has the focus.
+const RINGS: &str = r##"
+component Main {
+  state text = ""
+  Column(focus_ring: #ff0000) {
+    TextInput(value: bind text, label: "with")
+    TextInput(value: bind text, label: "without", focus_ring: .clear)
+    TextInput(value: bind text, label: "focused", when focused { set focus_ring = .clear })
+  }
+}
+"##;
+
 /// In a `Box`, a later child covers an earlier one, whatever CSS paints late.
 const COVERS: &str = r#"
 component Main {
@@ -203,6 +215,7 @@ fn rules_between_the_parts() {
         ("themes", THEMES),
         ("sizes", SIZES),
         ("ids", IDS),
+        ("rings", RINGS),
         ("covers", COVERS),
         ("fingers", FINGERS),
         ("links", LINKS),

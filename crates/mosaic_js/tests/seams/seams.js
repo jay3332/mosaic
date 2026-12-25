@@ -52,6 +52,11 @@ const checks = {
     await press('Go'), await focused('narrow');
     await press('Other'), await press('Go'), await focused('wide');
   },
+  async rings(page) {
+    const ring = () => page.evaluate(() => getComputedStyle(document.activeElement).outlineColor), seen = [];
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab'), seen.push(await ring());
+    same(seen, ['rgb(255, 0, 0)', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)']);
+  },
   async covers(page) {
     // What a press would find is what is painted last.
     const found = await page.evaluate(() => [...document.querySelectorAll('[aria-label=over], #last')].map(el => {
