@@ -164,6 +164,7 @@ impl Play {
         let done = FixReport {
             fixes,
             rest: rest.clone(),
+            limit: usize::MAX,
         };
         let mut answer = done.json();
         if let Some(list) = field(&mut answer, "diagnostics") {

@@ -8,9 +8,9 @@ What agents need that people don't is in the design from the start: answers that
 
 | Command | Does |
 |---|---|
-| `mosaic new <name> [--template app\|site\|terminal\|library]` | Makes a package that runs |
+| `mosaic new <name> [--template app\|site\|terminal\|library]` | Makes a package that runs, and says the next command. Its name for imports is made from that of the folder: `Mein Café` gives `mein_cafe` |
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
-| `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely |
+| `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely, `--limit` as for `check` |
 | `mosaic fmt [path]` | Formats. `--check` only reports |
 | `mosaic add <place> [--name …]` | Adds a dependency: a folder, or a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1` |
 | `mosaic remove <name>…` | Removes dependencies |
@@ -41,7 +41,7 @@ What agents need that people don't is in the design from the start: answers that
 
 `<what>` is `file.mos`, `file.mos:Component`, or `Component` when the name is unique. Where nothing is named, it is the app.
 
-**Common options.** `--json` gives one JSON value on standard output. `--props '{"count": 3}'` sets properties, `--size 390x844`, `--dark`, `--theme Name`, `--scale 2`, `--locale de`, `--rtl`, `--text-scale 1.5`, `--with service=Fake` change the surroundings. `--color never` and non-terminal output have no color codes.
+**Common options.** `--json` gives one JSON value on standard output. `--props '{"count": 3}'` sets properties, `--size 390x844`, `--dark`, `--theme Name`, `--scale 2`, `--locale de`, `--rtl`, `--text-scale 1.5`, `--touch` for fingers, `--reduced-motion` for people who want less motion, `--time 2026-05-15T10:30` for what clocks show, `--with service=Fake` change the surroundings. `--color never` and non-terminal output have no color codes.
 
 **Exit codes.** 0 is fine, 1 is a problem in the program, 2 is a wrong use of the tool, 3 is a failure of the tool itself. A search that finds nothing ends with 2.
 
@@ -55,11 +55,11 @@ What agents need that people don't is in the design from the start: answers that
  "fixes": [{"title": "Write 320px", "certain": true, "edits": [{"file": "src/app.mos", "start": 211, "end": 214, "text": "320px"}]}]}
 ```
 
-`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
+`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. `mosaic fix --json` lists as many under `"fixed"`, with `"fixed_omitted"`. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
 
 ## Dependencies: `add`, `remove` and `update`
 
-They change `mosaic.toml` and `mosaic.lock` of the package around the current folder, or of the one that `--in <folder>` names. Everything else in `mosaic.toml` stays as somebody wrote it. If the new packages can't be found or have a mistake, nothing changes. What they did is one line for each package, also for those that only other packages need, because they become part of the program too:
+They change `mosaic.toml` and `mosaic.lock` of the package around the current folder, or of the one that `--in <folder>` names. Everything else in `mosaic.toml` stays as somebody wrote it. If the new packages can't be found or have a mistake, nothing changes. Several of these commands at once wait for each other, so none undoes what another did. What they did is one line for each package, also for those that only other packages need, because they become part of the program too:
 
 ```
 updated charts 2.0.0 to 2.1.0. There is 3.0.0, which isn't compatible: mosaic update charts --newest
@@ -90,6 +90,8 @@ InviteRow 390x64
     Button button "Invite" 286,10 88x44  on click
 problems: none
 ```
+
+With `--source`, each line also ends with the place of the view in the source, such as `at src/invite_row.mos:12:5`.
 
 Problems it reports by itself: content outside its container or the window, overlapping text, text cut without an ellipsis, controls smaller than 24px (44px for touch), contrast below 4.5:1 as actually painted, controls without a label, things that can't be reached by keyboard, empty containers with a size.
 
@@ -174,7 +176,7 @@ Ranking is by measurable things only: contrast, alignment (how few different edg
 ## Servers
 
 - `mosaic mcp` has the tools `check`, `fix`, `render` (returns an image), `tree`, `try`, `apps`, `state`, `log`, `diff`, `why`, `explore`, `docs`, `outline`, `icons`, `test`, `prove`, and the skills as resources. `render`, `tree`, `try` and `why` also take [a program that is running](#a-program-that-is-running). Descriptions are short, because they are in every request.
-- `mosaic lsp` has diagnostics while typing, fixes, completion (including `.implied` members, arguments, tokens with color swatches, icons with pictures), hover, signatures, definitions, references, rename, symbols, semantic colors, inlay hints for types, folding, formatting, and a live preview.
+- `mosaic lsp` has diagnostics while typing, fixes, completion (including `.implied` members, arguments, tokens with color swatches, icons with pictures), hover (also on the words of the language), signatures, definitions, references, rename, symbols, semantic colors, inlay hints for types, folding, formatting, and a live preview.
 - Both keep the program checked in memory, so an answer after an edit takes milliseconds.
 
 ## Skills
