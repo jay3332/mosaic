@@ -10,7 +10,7 @@ use crate::checker::Checker;
 use crate::decl::{Def, Entry, ModuleId};
 use crate::hash::Map;
 use crate::index::DefinitionId;
-use crate::suggest::{Foreign, Use, foreign};
+use crate::suggest::{Foreign, ONLY_CALLED, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
 
@@ -126,7 +126,10 @@ impl<'a> Checker<'a> {
                 || text.starts_with(char::is_uppercase)
                 || is_shown && is_tag(text)
         };
-        let known = foreign(text, used).filter(is_meant);
+        let is_called = next.starts_with('(');
+        let known = foreign(text, used)
+            .filter(is_meant)
+            .filter(|_| is_called || !ONLY_CALLED.contains(&text));
         let known = match next.chars().next() {
             Some('.') => number.or(known),
             Some('(') => known.or(number),
