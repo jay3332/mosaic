@@ -291,7 +291,8 @@ impl Loader<'_> {
             let count = list(from, "primitives")
                 .first()
                 .map_or(0, |p| list(p, "targets").len());
-            self.data.spend(count, size_of::<f32>())?;
+            // Once for the node, and once for how it is at some time.
+            self.data.spend(count, 2 * size_of::<f32>())?;
             let shares = [j, from].map(|j| list(j, "weights"));
             let shares = if shares[0].is_empty() {
                 shares[1]
@@ -619,6 +620,27 @@ mod tests {
         // Each time 12 kB for the positions, 32 to find those that are used, and a bit for the triangle.
         assert_eq!(read(200_000), Err(Error::TooLarge("a model")));
         assert_eq!(read(600_000), Ok(()));
+    }
+
+    /// Each node has its shares of the other forms of a mesh, and another list of them for every moment.
+    #[test]
+    fn many_forms_in_many_nodes() {
+        let forms = ["{}"; 1000].join(",");
+        let nodes = [r#"{"mesh":0}"#; 10].join(",");
+        let json = format!(
+            r#"{{"meshes":[{{"primitives":[{{"attributes":{{}},"targets":[{forms}]}}]}}],"nodes":[{nodes}]}}"#
+        );
+        let json = Json::parse(&json).unwrap();
+        let mut loader = Loader {
+            data: Data::new(&json, None, &mut |_| None, 0).unwrap(),
+            surfaces: Surfaces::new(&json),
+            meshes: vec![None],
+        };
+        let model = loader.model().unwrap();
+        let of_stance = model.stance(&[]).forms;
+        assert!(of_stance.iter().all(|forms| forms.len() == 1000));
+        let took = MOST - loader.data.left;
+        assert!(took >= 10 * 1000 * 4 * 2, "{took}");
     }
 
     /// Files can have one list of vertices for many meshes. Each keeps only its own.
