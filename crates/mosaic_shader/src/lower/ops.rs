@@ -13,10 +13,10 @@ impl Body<'_, '_> {
             // Compilers may think that a number is always itself.
             return format!("(!mo_is_nan({}))", a.text);
         }
-        if [a, b].iter().any(|v| self.cx.shapes.has_buffer(v.shape)) {
+        if [a, b].iter().any(|v| self.cx.shapes.has_reference(v.shape)) {
             self.unsupported(
-                "comparing lists of any length",
-                "A loop that compares their items can.",
+                "comparing pictures, or lists of any length,",
+                "It only knows where they are.",
             );
             return "false".into();
         }

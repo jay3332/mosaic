@@ -280,6 +280,9 @@ impl<'a> Canvas<'a> {
     /// Paints all of the drawing with a function.
     pub fn pixels(&mut self, pixels: Pixels) {
         let Size { width, height } = self.drawing.size;
+        for image in pixels.pictures.iter() {
+            self.pictures.want(*image);
+        }
         self.covers(PxRect::new(0.0, 0.0, width, height));
         self.step(Step::Pixels(pixels));
     }
@@ -426,7 +429,12 @@ impl Replay<'_> {
                 Step::Pixels(pixels) => {
                     let Size { width, height } = drawing.size;
                     let area = PxRect::new(0.0, 0.0, width, height);
-                    pixels.paint(self.painter, area, self.filler.opacity);
+                    pixels.paint(
+                        self.painter,
+                        self.filler.pictures,
+                        area,
+                        self.filler.opacity,
+                    );
                 }
                 Step::Save => {
                     self.painter.save();
@@ -589,6 +597,7 @@ impl Drawing {
                 | Step::FillCircle(_, _, paint)
                 | Step::FillPath(_, _, paint) => fill::each_image(paint, f),
                 Step::Image(image, _) => f(*image),
+                Step::Pixels(pixels) => pixels.pictures.iter().for_each(|image| f(*image)),
                 _ => {}
             }
         }
@@ -601,6 +610,7 @@ impl Drawing {
             | Step::FillCircle(_, _, paint)
             | Step::FillPath(_, _, paint) => fill::paint_shows(paint, image),
             Step::Image(own, _) => *own == image,
+            Step::Pixels(pixels) => pixels.pictures.contains(&image),
             _ => false,
         })
     }

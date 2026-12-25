@@ -497,6 +497,10 @@ impl Scene {
                 self.mark_paint(ix, Flags::REPAINT);
             }
         }
+        // Pictures that the host has at hand are in this frame. Otherwise a drawing with a new one for each frame would never show any.
+        for image in std::mem::take(&mut self.pictures.wanted) {
+            host.image_wanted(self, image);
+        }
     }
 }
 

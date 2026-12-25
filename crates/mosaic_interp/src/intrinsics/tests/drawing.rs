@@ -458,7 +458,7 @@ fn what_is_behind_only_while_an_effect_paints() {
     let behind = mosaic_paint::Backdrop::NONE;
     let color = call_with(
         &mut no_library(),
-        Outside::Behind(&behind),
+        Outside::Pixel(&behind, &[]),
         "layer.at",
         args.clone(),
     );

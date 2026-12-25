@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::{
     Answer, FileFailure, OperationId, Platform, Request, Sharing, decode_picture, picture_from,
+    picture_of_values,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Str, Trap};
@@ -429,6 +430,7 @@ impl Platform for World {
         let place = match source {
             Image::Bytes(bytes) => return decode_picture(&bytes.to_bytes()),
             Image::Pixels(width, colors) => return picture_from(*width, &colors.to_bytes()),
+            Image::Values(width, values) => return picture_of_values(*width, values),
             Image::Asset(name) => self.assets.get(name.as_str())?.clone(),
             Image::Url(url) if http::is_web(url) => {
                 let url = url.as_str().to_owned();

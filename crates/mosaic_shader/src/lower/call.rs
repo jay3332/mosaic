@@ -155,6 +155,16 @@ impl<'a> Body<'a, '_> {
                 let text = format!("mo_behind(RUN, {0}.{x}, {0}.{y})", at.text);
                 self.pin(Val::new(text, Shape::Color))
             }
+            ("image.at", [picture, x, y, smooth]) => {
+                let args = [picture, x, y, smooth].map(|arg| arg.text.as_str());
+                let text = format!("mo_picture(RUN, {})", args.join(", "));
+                self.pin(Val::new(text, Shape::Color))
+            }
+            ("image.value", [picture, x, y, smooth]) => {
+                let args = [picture, x, y, smooth].map(|arg| arg.text.as_str());
+                let text = format!("mo_value(RUN, {})", args.join(", "));
+                self.pin(Val::new(text, Shape::Float))
+            }
             ("list.at", [list, position]) => self.item(list.clone(), position),
             ("list.count", [list]) if let Shape::Buffer(number) = list.shape => {
                 Val::new(format!("int(run.mo_n{number})"), INT)

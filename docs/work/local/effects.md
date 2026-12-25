@@ -1,7 +1,7 @@
 # Effects: `pixel` in the program, the scene, the interpreter and both painters
 Status: working
-Updated: 2026-12-25 08:00 UTC
-Paths: `mosaic_ir` (views), `mosaic_check/src/shaders.rs` and its cases, `mosaic_scene` (painting), `mosaic_interp` (pixels, frames, drawing), `mosaic_paint`, `mosaic_gpu`, chapter 11, `gpu.md`, `examples/glass.mos`
+Updated: 2026-12-25 05:30 UTC
+Paths: `mosaic_ir` (views), `mosaic_check/src/shaders.rs` and its cases, `mosaic_scene` (painting), `mosaic_interp` (pixels, frames, drawing), `mosaic_paint`, `mosaic_gpu`, `mosaic_shader`, `mosaic_compute`, chapters 11 and 17, `gpu.md`, `examples/glass.mos`
 
 ## Done
 - **The program**: `Component::pixel` beside `CompKind::Draw`, with the function and whether it sees what is behind. `mono` and `opt` keep it, the validator knows its type, and the printer shows it.
@@ -11,6 +11,12 @@ Paths: `mosaic_ir` (views), `mosaic_check/src/shaders.rs` and its cases, `mosaic
 - **Mathematics**: for pixels, `sin`, `pow` and the like run as `mosaic_ir::math`, which gives the same bits as `math.mos`: `sin` takes 0.15 µs instead of 1.6. Everything else still runs the library.
 - **The specification**: chapter 11 has `pixel`, effects, `gpu.unsupported`, what is behind and the groups, and the sentence about views that fill a line. `language.md` and `gpu.md` follow.
 - **The example**: `examples/glass.mos`, a radio in the evening. A round glass bends the picture behind it, and is moved by dragging or with the arrow keys. The controls stand on glass as well.
+
+And from additions 20:
+- **Pictures in `pixel`** (149): `picture.at(x, y)` and `picture.value(x, y)`, with parts of the width and the height, smooth between the pixels or with `smooth: false` in cells. `image.values(numbers, width: …)` makes a picture with one `float32` for each pixel, which is gray where it is shown. A shader reads up to 4 pictures, also in structs, tuples and lists, and can choose between them. The four nearest pixels are mixed in the shader itself, so the card and the processor give the same. Anything else than `pixel` and what it calls gets `gpu.unsupported`.
+- **A picture that a drawing asks for is in the same frame** if the program has it in memory. It was there one frame later, so a drawing with a new `image.pixels` in each frame never showed any.
+- **Lists for all items in kernels** (148): in `blurred.over(places, field)` each item reads `field[at - 1]`, goes through `field` with `for`, and asks for its `count`. An index outside stops the program for the first such item. `mosaic_shader::Kernel` makes a buffer of such a parameter, for Metal, GLSL 4.30 and WGSL, and `mosaic_compute` has `Arg::Whole`. WebGL 2 has no such buffers, so its text is empty and the processor computes. The interpreter said "void instead of list", because the call in `over` lost a copy of the list.
+- **Clips and holes** (172): `canvas.clip` takes a `Rect` or a `Path`, and with `fill_rule: .even_odd` a second outline is a hole, there and in `fill_path`.
 
 ## Time for a frame
 `cargo run --release -p mosaic_gpu --example effect`: the example at 1920×1080, on an Apple M1 Max.
@@ -25,6 +31,31 @@ Paths: `mosaic_ir` (views), `mosaic_check/src/shaders.rs` and its cases, `mosaic
 
 The processor's times are those of the interpreter, on one thread. A picture that is computed as a whole is far too slow there, a small effect is bearable. `gpu.md` speaks of parallel bands: the interpreter doesn't have them, because its values can't go to other threads.
 
+## How it was tested
+On an Apple M1 Max, after the shared branch of 05:23 UTC was taken in:
+
+| | passed | failed |
+|---|---|---|
+| `mosaic_shader` | 26 | 0 |
+| `mosaic_compute` | 27 | 0 |
+| `mosaic_paint` | 134 | 0 |
+| `mosaic_scene` | 479 | 6 |
+| `mosaic_ir` | 169 | 0 |
+| `mosaic_interp` (`--lib`, `pixels`, `library`) | 147 | 1 |
+| `mosaic_gpu` | 67 | 0 |
+
+- The six of `mosaic_scene` fail in the same way on the shared branch without this: `a_field_glides_on`, `alignment_in_the_middle_goes_to_a_cell`, `parts_of_a_whole_have_no_gaps`, `keys_without_a_focus`, `items_stay_while_they_are_needed`, and the example in `lib.rs`. The one of `mosaic_interp` is `seams`: its program gives `NavItem` a `to`, which is called `href` now.
+- **Both painters**: 20 pictures with shaders are compared, also turned, clipped, in layers and with pictures that are read. No channel is off by more than 2 of 255.
+- **Kernels** with whole lists run on Metal against the interpreter. Their GLSL and WGSL were only read by `naga`, and ran on no driver. `clipPath` in JavaScript was only checked for its syntax.
+- **Not yet**: `mosaic_check`, `mosaic_lsp`, `mosaic_tui`, `mosaic_tools` and the generators at this state.
+
 ## Questions
-None.
+1. 149 says that `image.pixels` also takes a `List<float32>`. I made `image.values(numbers, width: …)` of it: in `image.pixels([255, 0, 0, 255], width: 1)` nothing would say which of the two lists is meant. Is that right?
+
+## For others
+- **Generators** (`mosaic_js`, `mosaic_c`): `Component.pixel` has the function for `mosaic_shader::Pixel`. They don't know these intrinsics yet: `layer.at`, `image.at`, `image.value` and `image.values`. The scene's `Pixels` has `pictures`, the function gets them with `Backdrop::picture`, and `Picture::of_numbers` makes one of numbers.
+- **Interface in C**: `mos_canvas_clip_rect` and `mos_canvas_clip_path` stand for `mos_canvas_clip`, and `mos_canvas_fill_path` has the rule. In JavaScript `fillPath` has it as well, and there is `clipPath`.
+- **Windows with the interpreter**: give `Options.shaders = Some(&mosaic_gpu::SHADERS)`, and `Renderer::stops()` to `Runtime::shader_stopped`.
+- A `theme:` on a view or a component changes nothing in the IR.
+- One of 20,000 random pictures (seed 12143) is different on the card, because of a strong `backdrop_blur` that was there before.
 
