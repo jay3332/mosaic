@@ -125,6 +125,8 @@ test "searches when nobody types any more" {
 
 `TestClock` is a clock that you move by hand. `with { clock }` gives it to the component in place of the real one. That works because time is a [service](10-shared-state.md), like everything that comes from outside.
 
+`clock.advance(1h)` lets an hour pass as it does while somebody watches: whatever happens every minute happens sixty times. `clock.skip(1h)` is what a program notices of a computer that has slept: an hour has passed at once, and whatever slept goes on a single time. Try your timer with both.
+
 ## Without a network
 
 In the same way you put something else in the place of a server. A service that stands in for another is declared with `for`:
@@ -171,6 +173,36 @@ test "says when there is no connection" {
 `FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough.
 
 You need this for what is outside of the program. Storage, files and the clipboard are empty at the beginning of each test, and nothing of them stays, so a test never touches those of your computer.
+
+Three stand-ins come with Mosaic, because real ones don't refuse when you want them to: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`. They also show what the program did, as in `expect notifications.shown == ["Tea: It is ready"]`.
+
+## Closing and opening again
+
+Does your program remember what it should? `view.restart()` closes it and opens it again. Every `state` begins anew, and what is in `storage` and `files` is still there:
+
+```mosaic
+component Notepad {
+  consume storage
+  state text = storage.get("note") ?? ""
+  TextInput(
+    label: "Note",
+    value: text,
+    on change(new) {
+      text = new
+      storage.set("note", new)
+    },
+  )
+}
+
+test "the note is still there" {
+  let view = render Notepad()
+  view.find(.text_field, "Note").type("Buy milk")
+  view.restart()
+  expect view.find(.text_field, "Note").value == "Buy milk"
+}
+```
+
+A view that you have found before is gone after it. Find it again.
 
 Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
 

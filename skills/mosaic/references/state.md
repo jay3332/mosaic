@@ -153,3 +153,6 @@ component ProductScreen {
 ## The system
 
 These are services too: `files.choose(types: ["png"])` and `files.save_as(name, data)` open the system's dialogs, `storage` keeps small texts, and `clipboard`, `notifications` and `share` do what they say.
+
+- `await clipboard.write_text(text)` and `await notifications.ask()` give a `bool`. Browsers allow both only right after a press, so nothing else may be awaited before them in the handler. Say "Copied" only after a `true`.
+- `storage.problem` is `none`, `.full` or `.refused`. A program whose texts matter shows it: `if storage.problem != none { Text("Your changes can't be saved on this device.") }`.

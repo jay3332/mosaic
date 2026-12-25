@@ -38,7 +38,10 @@ pub(crate) enum Wish {
     /// The first window closes.
     Close,
     OpenUrl(String),
-    Copy(String),
+    Copy {
+        ticket: Ticket,
+        text: String,
+    },
     Paste(Ticket),
     /// The user chooses files with one of these endings.
     Choose {
@@ -51,6 +54,8 @@ pub(crate) enum Wish {
         name: String,
         data: Vec<u8>,
     },
+    /// The user says whether messages may be shown.
+    AskToNotify(Ticket),
     Notify {
         ticket: Ticket,
         title: String,
@@ -96,10 +101,14 @@ pub(crate) fn refuse(wish: &Wish) {
     match wish {
         Wish::Paste(ticket) => finish(*ticket, &Answer::Text(None)),
         Wish::Choose { ticket, .. } => finish(*ticket, &Answer::Files(Vec::new())),
-        Wish::SaveAs { ticket, .. } | Wish::Notify { ticket, .. } | Wish::Share { ticket, .. } => {
+        Wish::Copy { ticket, .. }
+        | Wish::SaveAs { ticket, .. }
+        | Wish::AskToNotify(ticket)
+        | Wish::Notify { ticket, .. }
+        | Wish::Share { ticket, .. } => {
             finish(*ticket, &Answer::Done(false));
         }
-        Wish::Title(_) | Wish::Close | Wish::OpenUrl(_) | Wish::Copy(_) => {}
+        Wish::Title(_) | Wish::Close | Wish::OpenUrl(_) => {}
     }
 }
 
@@ -126,9 +135,10 @@ pub extern "C" fn mos_clipboard_read_text(op: *mut Op) {
 /// # Safety
 /// `text` is a string of the program.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_clipboard_write_text(text: TextRef) {
+pub unsafe extern "C" fn mos_clipboard_write_text(op: *mut Op, text: TextRef) {
     // SAFETY: the caller promises it.
-    wish(Wish::Copy(unsafe { borrow(text) }.to_owned()));
+    let text = unsafe { borrow(text) }.to_owned();
+    wish_for(op, |ticket| Wish::Copy { ticket, text });
 }
 
 /// `window.set_title`
@@ -227,6 +237,12 @@ pub unsafe extern "C" fn mos_files_save_as(op: *mut Op, name: TextRef, data: *co
     // SAFETY: the caller promises it.
     let (name, data) = unsafe { (borrow(name).to_owned(), List::items(data).to_vec()) };
     wish_for(op, |ticket| Wish::SaveAs { ticket, name, data });
+}
+
+/// `notifications.ask`
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_notifications_ask(op: *mut Op) {
+    wish_for(op, Wish::AskToNotify);
 }
 
 /// `notifications.show`

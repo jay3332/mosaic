@@ -31,7 +31,8 @@ test "searches once after typing stops" {
 
 - `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
 - `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds`.
-- Time stands still: `clock.advance(1s)` runs all that would happen in that second.
+- Time stands still: `clock.advance(1s)` runs all that would happen in that second. `clock.skip(1h)` is a computer that has slept: an hour passes at once, and a loop with `sleep(1min)` goes on once, not sixty times. Test timers with both.
+- `view.restart()` closes the program and opens it again. What it keeps in `storage` is still there, every `state` is new, and what you have found before is gone.
 - What waits for `clock.frame()`, such as something that glides in, needs `clock.advance(16ms)` before it can be pressed.
 - `find(role, name)` fails when two views match. Two rows with the same name are a mistake for a screen reader too.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
@@ -41,6 +42,26 @@ test "searches once after typing stops" {
 service FakeHttp for http {
   property body: string
   async func send(request: Request) -> Result<Response, HttpError> = .ok(Response(status: 200, headers: [:], body: body))
+}
+```
+
+Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`.
+
+```mosaic
+component CopyLink {
+  property link: string
+  consume clipboard
+  state said = ""
+  Column(gap: space.sm) {
+    Button(on click => said = if await clipboard.write_text(link) { "Copied" } else { "Copy it by hand: $link" }) { "Copy" }
+    Text(said, live: .polite)
+  }
+}
+
+test "says when the clipboard refuses" {
+  let view = render CopyLink(link: "example.com/28") with { clipboard: TestClipboard(allowed: false) }
+  view.find(.button, "Copy").click()
+  expect view.text.contains("by hand")
 }
 ```
 

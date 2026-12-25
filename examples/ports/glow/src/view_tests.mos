@@ -5,11 +5,6 @@ import fakes.{FakeFiles, FakeWeb}
 import library.{library}
 import main.{Main}
 
-service FakeClipboard for clipboard {
-  state text = ""
-  func write_text(text: string) { self.text = text }
-}
-
 service FakeWindow for window {
   state is_open = true
   func close() { is_open = false }
@@ -85,7 +80,7 @@ test "help in the pager" {
 }
 
 test "copies, and says so for three seconds" {
-  let clipboard = FakeClipboard()
+  let clipboard = TestClipboard()
   let clock = TestClock()
   let view = render Main() with { files: FakeFiles(), clipboard, clock }
   view.press(.enter)

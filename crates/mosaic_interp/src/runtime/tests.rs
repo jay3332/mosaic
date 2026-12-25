@@ -1,8 +1,9 @@
 //! Running tests: what they render, their clock, and going on until nothing is left to do.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
-use mosaic_ir::{CompId, FuncId, ServiceId};
+use mosaic_ir::{CellId, CompId, FuncId, ServiceId};
 use mosaic_scene::Size;
 
 use super::time::TestTime;
@@ -22,6 +23,15 @@ const USUAL: Size = Size::new(1280.0, 800.0);
 
 /// What test programs have in place of built-in services: the name of the service and of the implementation.
 const STAND_INS: [(&str, &str); 2] = [("clock", "TestClock"), ("random", "TestRandom")];
+
+/// What `render` was given, for a `restart`.
+pub(super) struct Rendered {
+    comp: CompId,
+    props: Vec<(CellId, Value)>,
+    level: Rc<Level>,
+    look: Look,
+    theme: Option<Theme>,
+}
 
 impl Runtime {
     /// Runs one of the tests of the program, which needs a new runtime for each. The platform should be one like
@@ -157,7 +167,7 @@ impl Runtime {
         let (mut frames, mut answers) = (0, 0);
         loop {
             self.leave_test()?;
-            let answered = self.go_on_with_known() || {
+            let answered = self.notice_storage() || self.go_on_with_known() || {
                 let finished = self.platform.finished();
                 finished.is_some_and(|(id, answer)| {
                     self.finished(id, answer);
@@ -280,34 +290,95 @@ impl Runtime {
         } else {
             Level::outermost(Some(around), entries)
         };
-        let window = self.new_window(size, look, theme);
+        let rendered = Rc::new(Rendered {
+            comp: plan.comp,
+            props,
+            level,
+            look,
+            theme,
+        });
+        let window = self.new_rendered_window(size, &rendered);
+        self.start_rendered(window, &rendered);
+        self.run_until_idle()?;
+        Ok(Value::Handle(Rc::new(Handle::TestView(window.into()))))
+    }
+
+    /// `view.restart()`: closes the program and opens it again. The new window is as large as the old one was.
+    pub(crate) fn restart(&mut self, view: &Cell<u32>) -> Result<(), Trap> {
+        self.run_until_idle()?;
+        let old = &self.windows[view.get() as usize];
+        let size = Size::new(old.around.width as f32, old.around.height as f32);
+        let rendered = old.rendered.clone().expect("a test has rendered it");
+        self.close_window(view.get());
+        self.windows[view.get() as usize].heard = None;
+        self.end_own_services(&rendered.level);
+        self.stopped.clone().map_or(Ok(()), Err)?;
+        view.set(self.new_rendered_window(size, &rendered));
+        self.start_rendered(view.get(), &rendered);
+        self.run_until_idle()
+    }
+
+    /// Removes the services that the program has for itself and that nothing on another screen uses, the last made first. What the test has given
+    /// belongs to the test, and so do the clock and the random numbers.
+    fn end_own_services(&mut self, level: &Rc<Level>) {
+        let (_, defaults) = level.defaults();
+        for service in self.services.clone().into_iter().rev() {
+            let at = defaults.borrow().iter().position(|entry| match entry {
+                Entry::Service(of, provided) => {
+                    let is_it = provided.instance.get();
+                    is_it.is_some_and(|instance| Rc::ptr_eq(instance, &service))
+                        && self.stand_ins.iter().all(|(stand_in, _)| stand_in != of)
+                }
+                Entry::Context(..) => false,
+            });
+            let Some(at) = at else { continue };
+            let is_used = !service.inst().users.living().is_empty();
+            if self.stopped.is_none() && !is_used {
+                defaults.borrow_mut().remove(at);
+                self.end_service(&service);
+            }
+        }
+    }
+
+    fn new_rendered_window(&mut self, size: Size, rendered: &Rc<Rendered>) -> u32 {
+        let window = self.new_window(size, rendered.look, rendered.theme);
+        self.windows[window as usize].rendered = Some(rendered.clone());
         let resize = mosaic_scene::Input::Resize {
             size,
             scale: 1.0,
             insets: [0.0; 4],
         };
         self.with_host(window, |scene, host| scene.input(resize, host));
-        self.start_rendered(window, plan.comp, &props, level);
-        self.run_until_idle()?;
-        Ok(Value::Handle(Rc::new(Handle::TestView(window))))
+        window
     }
 
-    fn start_rendered(
-        &mut self,
-        window: u32,
-        comp: CompId,
-        props: &[(mosaic_ir::CellId, Value)],
-        level: Rc<Level>,
-    ) {
+    fn start_rendered(&mut self, window: u32, rendered: &Rendered) {
         self.turn("the start", |rt| {
-            rt.fill_window(window, comp, props, level, true)
+            let level = rendered.level.clone();
+            rt.fill_window(window, rendered.comp, &rendered.props, level, true)
         });
     }
 
     /// Lets time pass on a `TestClock`, and runs everything that was waiting for it, in order.
     pub(crate) fn advance(&mut self, clock: &Rc<Scope>, by: f64) -> Result<(), Trap> {
         self.run_until_idle()?;
-        let target = self.time_of(Some(clock)) + if by.is_nan() { 0.0 } else { by.max(0.0) };
+        let target = self.later(clock, by);
+        self.go_on_until(clock, target)
+    }
+
+    /// Lets time pass on a `TestClock` in one step, as after a computer has slept. What was waiting goes on after it.
+    pub(crate) fn skip(&mut self, clock: &Rc<Scope>, by: f64) -> Result<(), Trap> {
+        self.run_until_idle()?;
+        let target = self.later(clock, by);
+        self.set_time(clock, target);
+        self.go_on_until(clock, target)
+    }
+
+    fn later(&self, clock: &Rc<Scope>, by: f64) -> f64 {
+        self.time_of(Some(clock)) + if by.is_nan() { 0.0 } else { by.max(0.0) }
+    }
+
+    fn go_on_until(&mut self, clock: &Rc<Scope>, target: f64) -> Result<(), Trap> {
         let mut moments = 0;
         loop {
             let now = self.time_of(Some(clock));
