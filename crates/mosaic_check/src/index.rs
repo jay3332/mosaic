@@ -253,6 +253,16 @@ impl SemanticIndex {
         self.open = Open::default();
     }
 
+    /// Everything that the name that begins at a position means.
+    pub fn definitions_at(&self, file: FileId, start: u32) -> impl Iterator<Item = DefinitionId> {
+        let after = self
+            .references
+            .partition_point(|(s, _)| (s.file, s.start) < (file, start));
+        let here = self.references[after..].iter();
+        let here = here.take_while(move |(s, _)| (s.file, s.start) == (file, start));
+        here.map(|(_, id)| *id)
+    }
+
     /// The definition that the name at a position refers to or declares.
     pub fn definition_at(&self, file: FileId, offset: u32) -> Option<DefinitionId> {
         let after = self

@@ -100,11 +100,18 @@ fn files_with(question: &Question, word: &str) -> Vec<FileId> {
 }
 
 /// Whether a text has a word, and not just as a part of another one.
-fn has_word(text: &str, word: &str) -> bool {
+pub fn has_word(text: &str, word: &str) -> bool {
+    words(text, word).next().is_some()
+}
+
+/// Where a word is in a text.
+pub fn words(text: &str, word: &str) -> impl Iterator<Item = u32> {
     let is_part = |c: char| c == '_' || c.is_alphanumeric();
-    text.match_indices(word).any(|(at, _)| {
-        !text[..at].ends_with(is_part) && !text[at + word.len()..].starts_with(is_part)
-    })
+    let all = text.match_indices(word).map(|(at, _)| at);
+    let whole = all.filter(move |at| {
+        !text[..*at].ends_with(is_part) && !text[at + word.len()..].starts_with(is_part)
+    });
+    whole.map(|at| at as u32)
 }
 
 #[cfg(test)]

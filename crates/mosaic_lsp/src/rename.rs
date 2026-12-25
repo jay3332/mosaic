@@ -1,11 +1,15 @@
 //! Giving something another name, everywhere.
+//!
+//! The change must not break anything, nor let a name mean something else. A new name that stands nowhere yet can't do that, so most changes
+//! need no check. Every other one is made in memory, and the files with either name are checked again.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{FileId, Severity, Span, obj};
-use mosaic_check::{DefinitionId, DefinitionKind};
+use mosaic_check::{DefinitionId, DefinitionKind, Project};
+use mosaic_syntax::ast::{Item, ItemKind};
 use mosaic_syntax::parse;
 use mosaic_syntax::token::TokenKind;
 
@@ -13,7 +17,7 @@ use crate::analysis::Analysis;
 use crate::hover::name_at;
 use crate::protocol::{Problem, Reply, range};
 use crate::question::Question;
-use crate::references::everywhere;
+use crate::references::{everywhere, has_word, words};
 
 /// Answers `textDocument/prepareRename`.
 pub fn prepare(question: &Question, analysis: &Arc<Analysis>) -> Reply {
@@ -59,8 +63,82 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
             "`{old}` is also in `{file}`, which isn't yours to change"
         ));
     }
-    check(question, &before, &places, new)?;
+    if !is_certain(&question.project, &before, id, &places, new) {
+        check(question, &before, &places, new)?;
+    }
     edits(question, &places, new)
+}
+
+/// Whether nothing can break or mean something else: nobody finds the definition by its name alone, everything that has the old name is
+/// known, and nothing has the new one, neither here nor in the library.
+fn is_certain(
+    project: &Project,
+    before: &Analysis,
+    id: DefinitionId,
+    places: &[Span],
+    new: &str,
+) -> bool {
+    if TokenKind::of_word(new) != TokenKind::Ident || is_looked_for(project, before, id) {
+        return false;
+    }
+    let sources = project.sources();
+    let old = before.definition(id).name.as_str();
+    project.files().all(|file| {
+        let text = &sources.file(file).text;
+        let is_known = |at| is_known(project, before, id, places, Span::new(file, at, at));
+        !has_word(text, new) && (project.is_std(file) || words(text, old).all(is_known))
+    })
+}
+
+/// Whether it is known what a word means, and it isn't both what gets another name and something else.
+fn is_known(
+    project: &Project,
+    before: &Analysis,
+    id: DefinitionId,
+    places: &[Span],
+    at: Span,
+) -> bool {
+    let tokens = &project.parsed(at.file).tokens;
+    let next = tokens.partition_point(|token| token.span.end <= at.start);
+    let token = tokens.get(next).filter(|t| t.span.start <= at.start);
+    let is_name = |kind: TokenKind| kind.is_word() || kind == TokenKind::StrName;
+    if !token.is_some_and(|token| is_name(token.kind)) {
+        // In a comment or a text it means nothing.
+        return true;
+    }
+    let mut meanings = before.index().definitions_at(at.file, at.start).peekable();
+    let is_place = places
+        .iter()
+        .any(|place| place.start == at.start && place.file == at.file);
+    meanings.peek().is_some() && meanings.all(|meaning| (meaning == id) == is_place)
+}
+
+/// Whether something else can look for a definition by its name: a trait for the functions of a type, a service for its members, or the
+/// library for `arrange` in a layout.
+fn is_looked_for(project: &Project, before: &Analysis, id: DefinitionId) -> bool {
+    use DefinitionKind as Kind;
+    let definition = before.definition(id);
+    if matches!(definition.kind, Kind::Let | Kind::Var | Kind::TypeParam) {
+        return false;
+    }
+    let is_inside = |item: &&Item| {
+        let (item, name) = (item.span, definition.span);
+        item.start <= name.start && name.end <= item.end
+    };
+    let mut items = project.tree(definition.span.file).items.iter();
+    let Some(item) = items.find(is_inside) else {
+        return true;
+    };
+    match &item.kind {
+        ItemKind::Const(_) | ItemKind::Func(_) | ItemKind::Component(_) => false,
+        ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::Alias(_) | ItemKind::Extend(_) => {
+            let is_of_trait = |id: DefinitionId| before.definition(id).kind == Kind::Trait;
+            let mut all = before.index().definitions.iter();
+            definition.kind == Kind::Param
+                || all.any(|d| d.name == definition.name && d.parent.is_some_and(is_of_trait))
+        }
+        _ => true,
+    }
 }
 
 fn refuse<T>(message: String) -> Result<T, Problem> {
@@ -157,10 +235,13 @@ fn check(
             files.push(file);
         }
     }
-    let changed = Analysis::among(Arc::new(project), &files, question.stop);
-    let changed = changed.ok_or(Problem::Canceled)?;
-    let old = Analysis::among(question.project.clone(), &files, question.stop);
-    let old = old.ok_or(Problem::Canceled)?;
+    let look = |project| Analysis::among(project, &files, question.stop);
+    let changed = look(Arc::new(project)).ok_or(Problem::Canceled)?;
+    let full = question.package().full();
+    let old = match full.filter(|full| Arc::ptr_eq(full, before)) {
+        Some(full) => full.clone(),
+        None => Arc::new(look(question.project.clone()).ok_or(Problem::Canceled)?),
+    };
     let moved = |span: Span| moved(by_file.get(&span.file), span, new);
     // Everything has to refer to the same places as before.
     let means = |analysis: &Analysis, moved: &dyn Fn(Span) -> Span| {
@@ -174,8 +255,10 @@ fn check(
         all
     };
     let (was, is) = (means(&old, &moved), means(&changed, &|span| span));
+    // A look at some files finds only what is wrong with their code by itself.
     let errors = |analysis: &Analysis| {
         let all = analysis.checked.diagnostics.iter();
+        let all = all.filter(|d| d.is_early && files.contains(&d.span.file));
         all.filter(|d| d.severity == Severity::Error).count()
     };
     if was == is && errors(&changed) <= errors(&old) {
