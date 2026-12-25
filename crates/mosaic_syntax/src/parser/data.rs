@@ -61,9 +61,9 @@ impl Parser<'_> {
                 && (p.nth_token(1).newline_before || matches!(p.nth(1), T::RBrace | T::Eq))
             {
                 fields.push(p.untyped_field(is_private));
+                p.field_end();
             }
         });
-                p.field_end();
         Struct {
             name,
             generics,
@@ -78,8 +78,6 @@ impl Parser<'_> {
         next.kind.is_name() && !next.newline_before
     }
 
-    /// `name: T = e`
-    fn field(&mut self, docs: Option<String>, is_private: bool) -> Option<Field> {
     fn field_end(&mut self) {
         if self.at(T::Comma) {
             self.thousands();
@@ -87,6 +85,8 @@ impl Parser<'_> {
         }
     }
 
+    /// `name: T = e`
+    fn field(&mut self, docs: Option<String>, is_private: bool) -> Option<Field> {
         let name = if self.tok.kind.is_name() {
             let name = self.ident();
             self.declare(name, Case::Snake, "field");

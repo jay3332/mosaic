@@ -164,10 +164,10 @@ impl Parser<'_> {
         if self.tok.newline_before || matches!(self.tok.kind, T::Semi | T::RBrace) {
             return;
         }
-        if self
         if self.at(T::Comma) && self.thousands() {
             return self.end_stmt();
         }
+        if self
             .recovery
             .let_again
             .is_some_and(|(at, _)| at == self.pos)
@@ -617,6 +617,11 @@ impl Parser<'_> {
             } else {
                 first
             }
+        } else if self.at(T::LBrace)
+            && here
+            && let Some(stmt) = self.fields_apart(start, word, mutable)
+        {
+            return stmt;
         } else if self.tok.kind.is_keyword() && here {
             let name = self.reserved_name();
             crate::ast::Pattern {
@@ -629,11 +634,6 @@ impl Parser<'_> {
         };
         if let Some(name) = Self::bound_name(&pattern) {
             let span = pattern.span;
-        } else if self.at(T::LBrace)
-            && here
-            && let Some(stmt) = self.fields_apart(start, word, mutable)
-        {
-            return stmt;
             self.declare(crate::ast::Ident { name, span }, Case::Snake, "variable");
         }
         let ty = if self.at(T::Colon) && self.nth(1) != T::Eq {
@@ -670,6 +670,7 @@ impl Parser<'_> {
             && self.same_line()
             && !(self.ctx.free || self.ctx.head)
             && !matches!(self.nth(1), T::Case | T::RBrace)
+            && !self.thousands()
         {
             self.second_let(start, word, mutable);
         }
@@ -679,7 +680,6 @@ impl Parser<'_> {
                 mutable,
                 pattern,
                 ty,
-            && !self.thousands()
                 value,
                 or_else,
             },

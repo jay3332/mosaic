@@ -361,9 +361,6 @@ impl Lexer<'_> {
         let digits = &self.text[start..digits_end];
         let suffix = &self.text[digits_end..self.pos];
         let span = self.span(digits_end, self.pos);
-        let hex = digits.starts_with("0x") || (digits == "0" && suffix.starts_with('x'));
-        if hex || digits.starts_with("0b") || (digits == "0" && suffix.starts_with('b')) {
-            let kind = if hex {
         if digits == "0"
             && let Some((status, message, text)) = in_another_base(suffix)
         {
@@ -374,6 +371,9 @@ impl Lexer<'_> {
             );
             return;
         }
+        let hex = digits.starts_with("0x") || (digits == "0" && suffix.starts_with('x'));
+        if hex || digits.starts_with("0b") || (digits == "0" && suffix.starts_with('b')) {
+            let kind = if hex {
                 "a hexadecimal number"
             } else {
                 "a binary number: it has only 0 and 1"

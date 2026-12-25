@@ -220,6 +220,7 @@ impl Parser<'_> {
             kind: ExprKind::Tuple(names),
         })
     }
+
     /// `let { id, name: other } = p`, from JavaScript, at the `{`: one declaration for each field.
     #[cold]
     pub(in super::super) fn fields_apart(
@@ -380,7 +381,6 @@ impl Parser<'_> {
         (pattern, Expr { span, kind })
     }
 
-
     /// `{ x in x + 1 }` and `{ x -> x + 1 }`, from Swift and Kotlin, as a value.
     #[cold]
     pub(in super::super) fn closure_value(&mut self) -> Option<Expr> {
@@ -459,6 +459,7 @@ impl Parser<'_> {
         }
         self.report(diagnostic);
     }
+
     /// At an identifier in an operand's place: reads words that mean something in other languages.
     pub(in super::super) fn foreign_operand(&mut self) -> Option<Expr> {
         let word = self.word();

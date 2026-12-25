@@ -344,6 +344,7 @@ impl Parser<'_> {
         range
     }
 
+    /// How a value is written beside an operator: in parentheses if what is in it binds less than `least`.
     pub(super) fn operand(&self, expr: &Expr, least: u8) -> String {
         let text = self.slice(expr.span);
         let strength = match &expr.kind {
@@ -367,6 +368,9 @@ impl Parser<'_> {
 
     /// `range(n)` and `enumerate(xs)` after `in`, from Python.
     pub(in super::super) fn foreign_range(&mut self, iter: Expr) -> Expr {
+        if self.at(T::Ident) {
+            return self.head(|p| p.words_of_ranges(iter));
+        }
         let ExprKind::Call(call) = &iter.kind else {
             return iter;
         };
@@ -387,9 +391,6 @@ impl Parser<'_> {
                 _ => None,
             })
             .collect();
-        if self.at(T::Ident) {
-            return self.head(|p| p.words_of_ranges(iter));
-        }
         if values.len() != args.len() {
             return iter;
         }

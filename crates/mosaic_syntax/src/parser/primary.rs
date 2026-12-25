@@ -304,10 +304,10 @@ impl Parser<'_> {
         } else {
             self.beside(|p| p.within(super::Ctx::PAREN, Self::expr))
         };
-        if !self.at(T::StrClose) && !self.at(T::Eof) {
         if self.at(T::Colon) {
             self.format_of_value(&expr);
         }
+        if !self.at(T::StrClose) && !self.at(T::Eof) {
             self.expected("`}` after the value");
             while !matches!(self.tok.kind, T::StrClose | T::Eof) {
                 self.skip_one();
@@ -478,10 +478,10 @@ impl Parser<'_> {
         if let Some(fields) = self.object_pattern() {
             return fields;
         }
-        let open = self.tok.span;
         if let Some(closure) = self.closure_value() {
             return closure;
         }
+        let open = self.tok.span;
         let first = self.nth(1);
         let is_key = first.is_name() || matches!(first, T::Str | T::Number | T::Char | T::Color);
         if first == T::RBrace || is_key && self.nth(2) == T::Colon {
@@ -800,6 +800,13 @@ impl Parser<'_> {
             self.pattern()
         } else if self.at(T::Else) && self.same_line() {
             self.arm_without_case(group)?
+        } else if self.same_line()
+            && matches!(
+                self.tok.kind,
+                T::Lt | T::Le | T::Gt | T::Ge | T::EqEq | T::NotEq
+            )
+        {
+            self.comparing_pattern()
         } else {
             self.expected("a pattern after `case`");
             self.missing_pattern()
@@ -863,13 +870,6 @@ impl Parser<'_> {
         })
     }
 
-        } else if self.same_line()
-            && matches!(
-                self.tok.kind,
-                T::Lt | T::Le | T::Gt | T::Ge | T::EqEq | T::NotEq
-            )
-        {
-            self.comparing_pattern()
     /// What follows `=>` in a match arm or handler: `s` as a block with one statement, or a block. The second result
     /// is false for `=> { … }`, which means the same as leaving out the arrow.
     pub(super) fn arrow_body(&mut self) -> (Block, bool) {

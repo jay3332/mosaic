@@ -126,10 +126,6 @@ pub fn decode(file: FileId, bytes: &[u8]) -> Result<&str, Box<Diagnostic>> {
     })
 }
 
-/// ASCII bytes that continue a word.
-static WORD: [bool; 256] = {
-    let mut table = [false; 256];
-    let mut i = 0;
 /// `...numbers: int[]`, `numbers: int...` and `numbers ...int`, where a parameter stands for any number of values.
 #[cold]
 pub(crate) fn any_number(dots: Span) -> Diagnostic {
@@ -138,6 +134,10 @@ pub(crate) fn any_number(dots: Span) -> Diagnostic {
         .note("The call writes the list: `f([1, 2])`.")
 }
 
+/// ASCII bytes that continue a word.
+static WORD: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut i = 0;
     while i < 128 {
         let b = i as u8;
         table[i] = b.is_ascii_alphanumeric() || b == b'_';
@@ -359,10 +359,6 @@ impl Lexer<'_> {
             .tokens
             .last()
             .is_some_and(|t| matches!(t.kind, T::LParen | T::LBracket | T::LBrace | T::Comma));
-        if third == b'.' && after_open {
-            self.report(
-                Diagnostic::error("syntax.spread", span, "there is no spread operator")
-                    .note("Join lists with `a.concat(b)`; change parts of a struct with `a.with(name: value)`."),
         let name = &self.text[self.pos + 3..];
         let after = name.trim_start_matches(|c: char| c == '_' || c.is_alphanumeric());
         if third == b'.' && after_open && after.len() < name.len() && after.starts_with(':') {
@@ -370,6 +366,10 @@ impl Lexer<'_> {
             self.report(any_number(span).fix(FixStatus::Likely, "remove `...`", span, ""));
             return self.emit(T::Error, 3);
         }
+        if third == b'.' && after_open {
+            self.report(
+                Diagnostic::error("syntax.spread", span, "there is no spread operator")
+                    .note("Join lists with `a.concat(b)`; change parts of a struct with `a.with(name: value)`."),
             );
             return self.emit(T::Error, 3);
         }
@@ -466,6 +466,9 @@ impl Lexer<'_> {
         }
         self.comment(CommentKind::Block, start);
         if self.bytes[start..self.pos].contains(&b'\n') {
+            if !self.strings.is_empty() {
+                self.break_strings();
+            }
             self.newline = true;
         }
     }
@@ -485,9 +488,6 @@ impl Lexer<'_> {
         if !hex || !matches!(digits.len(), 6 | 8) {
             let span = self.span(start, self.pos);
             let mut diagnostic = Diagnostic::error(
-            if !self.strings.is_empty() {
-                self.break_strings();
-            }
                 "syntax.color",
                 span,
                 format!("`#{digits}` is not a color; colors are `#rrggbb` or `#rrggbbaa`"),
@@ -621,6 +621,11 @@ impl Lexer<'_> {
         } else {
             format!("`{c}` has no meaning here")
         };
+        // `~n`, from C
+        let flips = c == '~'
+            && self.pos == start + 1
+            && self.text[self.pos..]
+                .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '('));
         let mut diagnostic = Diagnostic::error("syntax.character", span, message);
         let better = match c {
             '‘' | '’' => Some("'"),
@@ -640,11 +645,6 @@ impl Lexer<'_> {
             '）' => Some(")"),
             _ if hidden::is_ignorable(c) => Some(""),
             _ if invisible => Some(" "),
-        // `~n`, from C
-        let flips = c == '~'
-            && self.pos == start + 1
-            && self.text[self.pos..]
-                .starts_with(|c: char| c.is_alphanumeric() || matches!(c, '_' | '('));
             _ => None,
         };
         if let Some(better) = better {
@@ -656,6 +656,8 @@ impl Lexer<'_> {
             diagnostic = diagnostic.fix(FixStatus::Certain, title, span, better);
         } else if elision {
             // Only the author knows what was left out.
+        } else if flips {
+            diagnostic = diagnostic.fix(FixStatus::Certain, "write `!`", span, "!");
         } else if c == '~' {
             diagnostic = diagnostic.note("`!x` flips every bit of a whole number `x`.");
         } else if c == '\\' {
@@ -675,8 +677,6 @@ impl Lexer<'_> {
 
 /// Position of the next line break at or after `from`, or the end.
 fn memchr_newline(bytes: &[u8], from: usize) -> usize {
-        } else if flips {
-            diagnostic = diagnostic.fix(FixStatus::Certain, "write `!`", span, "!");
     bytes[from..]
         .iter()
         .position(|b| *b == b'\n')

@@ -475,13 +475,13 @@ impl Parser<'_> {
         {
             return false;
         }
-        // This looks for all brackets.
-        let _ = self.pair(self.pos);
         self.some_brace_is_missing()
     }
 
     /// Whether some `}` of the file closes nothing.
     pub(super) fn some_brace_is_missing(&mut self) -> bool {
+        // This looks for all brackets.
+        let _ = self.pair(self.pos);
         self.recovery.stray_brace
     }
 
@@ -853,8 +853,6 @@ impl Parser<'_> {
         }
     }
 
-    /// Puts what the lexer reported in the order of the source, to find it there.
-    pub(super) fn expect_lexed(&mut self) {
     /// Makes the fix of the diagnostic with this group and code one that somebody has to look at.
     #[cold]
     pub(super) fn only_likely(&mut self, group: usize, code: &str) {
@@ -868,6 +866,8 @@ impl Parser<'_> {
         }
     }
 
+    /// Puts what the lexer reported in the order of the source, to find it there.
+    pub(super) fn expect_lexed(&mut self) {
         self.diagnostics.sort_by_key(|d| d.span.start);
         self.recovery.lexed = self.diagnostics.len();
     }

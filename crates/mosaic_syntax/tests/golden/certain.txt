@@ -327,13 +327,10 @@ func f() {
     fix (Certain): add braces
 4:7 error syntax.for at `(`: a counting loop is written `for i in a..<b { … }`
     fix (Certain): write `for i in 0..<10`
-4:32 error syntax.expected at `g`: expected `{`, but found `g`
 5:7 error syntax.for at `(`: a counting loop is written `for i in a..<b { … }`
     fix (Certain): write `for i in 0..<10`
-5:32 error syntax.expected at `g`: expected `{`, but found `g`
 6:7 error syntax.for at `(`: a loop is written `for x in xs { … }`, without parentheses
     fix (Certain): write `for … in`
-6:23 error syntax.expected at `g`: expected `{`, but found `g`
 8:19 error syntax.expected at `xs`: expected `in`, but found `xs`
 9:10 error syntax.missing_comma at `b`: a comma is missing before `b`
     fix (Likely): add the comma
@@ -1399,10 +1396,6 @@ func f() {
   func g(x: int) -> int { return x }
 }
 struct A { get b(x: int) { 1 } }
-3:10 error syntax.same_line at `f`: expected an operator or a new line, but found `f`
-    fix (Likely): separate the statements
-3:15 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `f`
-    note: A statement starts with `if`, `for`, `while` or `match` to have a body.
 4:3 error syntax.local_function at `func`: a function inside a function is a value: `let f = (x) => …`
     fix (Certain): make it a value
 6:12 error syntax.expected at `get`: expected a field, a function or `}`, but found `get`
@@ -2216,25 +2209,6 @@ const d = [(a): b => c]
 3:12 error syntax.reserved at `in`: `in` is a keyword and can't be a name
     fix (Likely): write `in_`
 
-=== formats of values in strings
-func f(price: float, n: int) -> string {
-  let a = "${price:.2f} and ${price + 1:.1}"
-  let b = "${n:04d}"
-  let c = "${n:}"
-  return "${f(price: 1.5, n: 2)}"
-}
----
-2:19 error syntax.interpolation at `:.2f`: a value has no format after `:`
-    note: Functions make the text, as in `${x.fixed(2)}`.
-    fix (Likely): write `price.fixed(2)`
-2:40 error syntax.interpolation at `:.1`: a value has no format after `:`
-    note: Functions make the text, as in `${x.fixed(2)}`.
-    fix (Likely): write `(price + 1).fixed(1)`
-3:15 error syntax.interpolation at `:04d`: a value has no format after `:`
-    note: Functions make the text, as in `${x.fixed(2)}`.
-4:15 error syntax.interpolation at `:`: a value has no format after `:`
-    note: Functions make the text, as in `${x.fixed(2)}`.
-
 === parts of a value from Kotlin, C++ and JavaScript
 func f(p: Point) -> int {
   val (a, b) = pair()
@@ -2454,48 +2428,6 @@ const f = List<>()
 6:17 error syntax.expected at `()`: `()` is not a value; an expression is missing
     note: A function without parameters is written `() => …`.
 
-=== `when` with arrows, from Kotlin
-func f(n: int, s: Load) -> int {
-  when n { 1 -> return 2  else -> return 3 }
-  when (s) {
-    .idle -> g()
-    else -> h()
-  }
-  when n > 1 { return 4 }
-  return 5
-}
----
-2:3 error syntax.keyword at `when`: `when` is written `match`
-    fix (Certain): write `match`
-2:12 error syntax.arm at `1`: each arm of a `match` starts with `case`
-    fix (Certain): add `case`
-2:14 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
-    fix (Certain): write `=>`
-2:27 error syntax.arm at `else`: `else` is written `case _`
-    fix (Certain): write `case _`
-3:3 error syntax.keyword at `when`: `when` is written `match`
-    fix (Certain): write `match`
-4:5 error syntax.arm at `.`: each arm of a `match` starts with `case`
-    fix (Certain): add `case`
-4:11 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
-    fix (Certain): write `=>`
-5:5 error syntax.arm at `else`: `else` is written `case _`
-    fix (Certain): write `case _`
-7:3 error syntax.keyword at `when`: `when` is written `if`
-    fix (Certain): write `if`
----
-func f(n: int, s: Load) -> int {
-  match n { case 1 => return 2  case _ => return 3 }
-  match (s) {
-    case .idle => g()
-    case _ => h()
-  }
-  if n > 1 { return 4 }
-  return 5
-}
-3:9 warning syntax.parens at `(`: the value of a `match` needs no parentheses
-    fix (Certain): remove them
-
 === bodies without braces, from C
 func f(n: int, xs: List<int>) -> int {
   if (n < 2) return n;
@@ -2660,6 +2592,48 @@ func f(n: int, xs: List<int>) {
 6:34 error syntax.range at `step`: a range takes every number, so it has no `step`
     note: Every second number is `(0..<5).map(i => i * 2)`. Other steps are written with `while`.
 
+=== `when` with arrows, from Kotlin
+func f(n: int, s: Load) -> int {
+  when n { 1 -> return 2  else -> return 3 }
+  when (s) {
+    .idle -> g()
+    else -> h()
+  }
+  when n > 1 { return 4 }
+  return 5
+}
+---
+2:3 error syntax.keyword at `when`: `when` is written `match`
+    fix (Certain): write `match`
+2:12 error syntax.arm at `1`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+2:14 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
+    fix (Certain): write `=>`
+2:27 error syntax.arm at `else`: `else` is written `case _`
+    fix (Certain): write `case _`
+3:3 error syntax.keyword at `when`: `when` is written `match`
+    fix (Certain): write `match`
+4:5 error syntax.arm at `.`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+4:11 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
+    fix (Certain): write `=>`
+5:5 error syntax.arm at `else`: `else` is written `case _`
+    fix (Certain): write `case _`
+7:3 error syntax.keyword at `when`: `when` is written `if`
+    fix (Certain): write `if`
+---
+func f(n: int, s: Load) -> int {
+  match n { case 1 => return 2  case _ => return 3 }
+  match (s) {
+    case .idle => g()
+    case _ => h()
+  }
+  if n > 1 { return 4 }
+  return 5
+}
+3:9 warning syntax.parens at `(`: the value of a `match` needs no parentheses
+    fix (Certain): remove them
+
 === closures as values, from Swift and Kotlin
 func f(xs: List<int>) -> List<int> {
   let twice = { x in x * 2 }
@@ -2721,6 +2695,25 @@ func f(n: int, limit: int) -> int = match n {
 6:12 error syntax.pattern at `limit - 1`: both ends of a range in a pattern are written as numbers or characters
     note: A guard can compare with any value: `case x if x in 0..limit`.
 
+=== formats of values in strings
+func f(price: float, n: int) -> string {
+  let a = "${price:.2f} and ${price + 1:.1}"
+  let b = "${n:04d}"
+  let c = "${n:}"
+  return "${f(price: 1.5, n: 2)}"
+}
+---
+2:19 error syntax.interpolation at `:.2f`: a value has no format after `:`
+    note: Functions make the text, as in `${x.fixed(2)}`.
+    fix (Likely): write `price.fixed(2)`
+2:40 error syntax.interpolation at `:.1`: a value has no format after `:`
+    note: Functions make the text, as in `${x.fixed(2)}`.
+    fix (Likely): write `(price + 1).fixed(1)`
+3:15 error syntax.interpolation at `:04d`: a value has no format after `:`
+    note: Functions make the text, as in `${x.fixed(2)}`.
+4:15 error syntax.interpolation at `:`: a value has no format after `:`
+    note: Functions make the text, as in `${x.fixed(2)}`.
+
 === any number of values
 func sum(numbers: int...) -> int = numbers.sum()
 func all(numbers ...int) -> int = 1
@@ -2740,20 +2733,6 @@ func with(first: int, rest: string...) { }
     note: The call writes the list: `f([1, 2])`.
     fix (Likely): write `List<string>`
 
-=== labels of loops, from Java
-func f(xs: List<int>) -> int {
-  rows: for x in xs {
-    while x > 1 {
-      if x == 2 { continue rows; }
-      break rows
-    }
-  }
-  return 1
-}
----
-2:3 error syntax.unexpected at `rows`: loops have no labels
-    note: `break` and `continue` are for the innermost loop. A function leaves all of its loops with `return`.
-
 === labels of loops
 func f(xs: List<int>) -> int {
   'rows: for x in xs {
@@ -2766,6 +2745,20 @@ func f(xs: List<int>) -> int {
 }
 ---
 2:3 error syntax.unexpected at `'rows`: loops have no labels
+    note: `break` and `continue` are for the innermost loop. A function leaves all of its loops with `return`.
+
+=== labels of loops, from Java
+func f(xs: List<int>) -> int {
+  rows: for x in xs {
+    while x > 1 {
+      if x == 2 { continue rows; }
+      break rows
+    }
+  }
+  return 1
+}
+---
+2:3 error syntax.unexpected at `rows`: loops have no labels
     note: `break` and `continue` are for the innermost loop. A function leaves all of its loops with `return`.
 
 === constructors
