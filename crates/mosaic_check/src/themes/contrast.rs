@@ -151,7 +151,7 @@ impl<'a> Checker<'a> {
                     is_line: false,
                 });
             }
-            let is_line = *name == "line_strong";
+            let is_line = matches!(*name, "line_strong" | "focus");
             if is_line || is_of(name, "text") {
                 pairs.extend(surfaces.iter().map(|behind| Pair {
                     front,
