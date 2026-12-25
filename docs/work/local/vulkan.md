@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 11:12 UTC
+Updated: 2026-12-25 11:18 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -15,6 +15,7 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
 - **Lists get to the card without a copy** where the processor reaches all of its memory, as here. 40 MB need 2.3 ms instead of 3.5, and memory for them is there after 1 ms instead of 14 to 25. The card computes as fast with it.
 - **Results are copied once instead of twice** on their way from the card to the program, with every place for kernels: `Answer` has them as programs get them.
 - **A stopped program doesn't lose its card.** Only the time in which somebody waits counts for the ten seconds, and at most a second between two questions. On lavapipe, the random functions of seed 3 failed once with `the graphics card doesn't answer any more`. The ten seeds had been paused for 20 s in that run, which is probably why, but nobody saw when. The same seed passed three times afterwards.
+- **HLSL can be tried on a card now.** `crates/mosaic_compute/tests/hlsl.rs` gives the functions that `mosaic_shader` writes for it to `dxc`, which makes SPIR-V of them, and runs that with Vulkan. By hand, `dxc` 1.10.0.5607 read all 158 functions of `processor.rs` without an error. The test itself hasn't run yet.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
 
 ## How it was tested
@@ -50,13 +51,13 @@ From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR
 
 **Nobody has tried yet:** any window; Windows, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
 
-**Not compiled yet**, as of 11:12 UTC: the last commits, from "Share what is open of a card" on. They are the devices that are shared, lists that get to the card without a copy, results that are copied once, and how a silent card is counted. The build waits in a queue. Everything below was run with what was there before.
+**Not compiled yet**, as of 11:12 UTC: the last commits, from "Share what is open of a card" on. They are the devices that are shared, lists that get to the card without a copy, results that are copied once, how a silent card is counted, and the tests for HLSL and for the choice of memory. The build waits in a queue. Everything below was run with what was there before.
 
 **Kernels**, with the validation layer 1.4.370 and its checks of synchronization, which said nothing. The programs of `cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute --no-run`, through `small`, with
 
 ```sh
 SDK=~/mosaic-work/dl/vulkansdk/1.4.370.0/x86_64; ICD=/usr/share/vulkan/icd.d
-export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib SPIRV_VAL=$SDK/bin/spirv-val VK_ICD_FILENAMES=$ICD/nvidia_icd.json:$ICD/lvp_icd.x86_64.json
+export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib SPIRV_VAL=$SDK/bin/spirv-val DXC=$SDK/bin/dxc VK_ICD_FILENAMES=$ICD/nvidia_icd.json:$ICD/lvp_icd.x86_64.json
 ```
 
 | What | What came out |
@@ -73,7 +74,6 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 **Step 1, kernels**, is there. What is open:
 - Nobody has lost a real card. The tests imitate it: `lose`, a submission that is never done, and work that somebody forgets.
 - Windows is only compiled. Android, and cards of AMD and Intel: not tried.
-- `dxc -spirv` could make modules of the HLSL that `mosaic_shader` writes, which has never run.
 
 What the next steps can use:
 - `Device::open(&card, vk::QUEUE_GRAPHICS_BIT)` is a device for painting, which all windows share. `Shared::queue` gives its queue, also for showing pictures, while nobody else has it.
