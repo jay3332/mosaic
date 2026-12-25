@@ -32,6 +32,7 @@ connect to an address, and prints it: `http://127.0.0.1:8000/` with a random wor
 | `server` | What each request gives, and the thread that does the work of the tools |
 | `stdio`, `http` | How messages come and go |
 | `tools` | The tools: descriptions, parameters, and which function of `mosaic_tools` does it |
+| `seeing` | What `tree` and `render` show, on a stage of `mosaic_tools` |
 | `problems` | What `check` answers |
 | `project` | Open packages, and the folder that nothing leaves |
 | `skills` | The guides in `skills/`, which `build.rs` puts into the program |
@@ -48,8 +49,8 @@ after `fix` has to see what `fix` has written. Everything else is answered at on
 open. Before each call it is looked which files have changed.
 
 **Words are expensive.** The descriptions of all tools are in every request that an agent makes, so they say only what a model can't guess:
-450 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
-30 percent less. No answer has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
+800 tokens with the instructions. The answers are those of the commands, except for `check`, which leaves out frames and marks and so needs
+30 percent less. No text has more than 32,000 bytes. `npm run tokens` in `tests/client` counts all of it.
 
 **Nothing from outside of the project** gets into an answer. An agent often may read less than the programs that it starts, and with HTTP
 everybody who has the address can ask. So paths, links, and folders that a `mosaic.toml` names have to stay in the folder of the server;
@@ -61,14 +62,17 @@ Like `mosaic check`, a call can fetch those, and write `mosaic.lock`.
 doesn't tell how much of the key was right. With it, the server also wants its own name in `Host`, and refuses requests from pages in a
 browser (`Origin`). Other people on the computer can often see the command lines of all programs, and so a key that comes with `--key`.
 
+**Pictures** have at most 2000 pixels on a side. A larger window gets fewer pixels for each px, and the answer says so, and that a part of
+it, as a `component` of its own, can be seen better. Before each picture is a text with its name, its problems, and what was made up.
+
 **Mistakes in calls** are answers and not errors of the protocol, because only answers reach the model, which can then correct them.
 Parameters that don't exist are such a mistake, too: who writes `limits` believes that it does something.
 
 ## Adding a tool
 
-Write its function and its entry in `TOOLS`. The places for those that show something, `tree`, `render` and `try`, are the same: a tool
-gives a list of blocks, and a picture is one of them, `{"type": "image", "mimeType": "image/png", "data": "…"}`. Then run `npm run tokens`,
-and shorten the description.
+Write its function and its entry in `TOOLS`. A tool gives a list of blocks: `text` makes one, and for a picture see `render`. One that runs
+the program, such as `try`, belongs into `seeing`, which has the parameters for what is around it. Then run `npm run tokens`, and shorten
+the description.
 
 ## Tests
 

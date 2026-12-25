@@ -12,6 +12,7 @@ pub mod install;
 mod problems;
 mod project;
 mod protocol;
+mod seeing;
 mod server;
 mod skills;
 mod stdio;
