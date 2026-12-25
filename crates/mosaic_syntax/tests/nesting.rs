@@ -511,3 +511,81 @@ fn trees_grow_with_their_source() {
     }
     assert!(grown.is_empty(), "{}", grown.join("\n"));
 }
+
+/// What goes on and on: the beginning, what is repeated, and the end.
+const CHAINS: &[(&str, &str, &str)] = &[
+    ("func f() { provide a = 1", ", a = 1", " { b } }"),
+    (
+        "func f() { provide a = 1",
+        ", a = 1",
+        " { if a { if b { c } } } }",
+    ),
+    ("const a = b", " + b", ""),
+    ("const a = b", " ** b", ""),
+    ("const a = b", " ?? b", ""),
+    ("const a = b", " and b", ""),
+    ("const a = b", " as b", ""),
+    ("const a = b", " is b", ""),
+    ("const a = b", " ? b : b", ""),
+    ("const a = b", ".b", ""),
+    ("const a = b", "?.b(1)", ""),
+    ("const a = b", "->b", ""),
+    ("const a = b", "::b", ""),
+    ("const a = b", ".await", ""),
+    ("const a = b", "!", ""),
+    ("const a = b", "?", ""),
+    ("const a = b", "[0]", ""),
+    ("const a = b", "(0)", ""),
+    ("const a = b", " { x in c }", ""),
+    ("const a = b", " with { c: 1 }", ""),
+    ("const a: b", "?", " = c"),
+    ("const a: b", "[]", " = c"),
+    ("const a: b", " | none", " = c"),
+    ("const a: ", "(b) -> ", "c = d"),
+    ("func f() { if a { b }", " else if a { b }", " }"),
+    ("func f() { if a { b }", " elif a { b }", " }"),
+    ("func f() { a", " = a", " }"),
+    ("func f() { let a = 1", ", a = 1", " }"),
+    ("func f() { match a { case b", " | b", " => c } }"),
+    ("component A { B()", " { b: 1 }", " }"),
+    ("component A { B()", "\n{ b }", " }"),
+    ("component A { ", "watch a => ", "b }"),
+];
+
+/// How many nodes are inside one another.
+fn depth(tree: &Tree) -> usize {
+    1 + tree.children.iter().map(depth).max().unwrap_or(0)
+}
+
+/// Whoever goes through a tree relies on the limit, because a stack that overflows can't be caught.
+#[test]
+fn long_chains_are_no_deeper_than_the_limit() {
+    // One level of nesting is up to four nodes of the printed tree.
+    let deepest = MAX_DEPTH as usize * 4 + 16;
+    let around = AROUND.iter().map(|(open, close)| {
+        let count = MAX_DEPTH as usize * 2;
+        format!(
+            "func f() {{ {}a{} }}",
+            open.repeat(count),
+            close.repeat(count)
+        )
+    });
+    let chains = CHAINS
+        .iter()
+        .map(|(start, piece, end)| format!("{start}{}{end}", piece.repeat(3_000)));
+    let texts: Vec<String> = chains.chain(around).collect();
+    let walk = move || {
+        for text in &texts {
+            let shown = &text[..text.len().min(60)];
+            let parsed = parse_text(text);
+            check_invariants(text, &parsed).unwrap_or_else(|e| panic!("{shown}: {e}"));
+            let tree = Tree::from(&parsed.module);
+            let depth = depth(&tree);
+            assert!(depth <= deepest, "{shown}: {depth} levels");
+            let copy = parsed.module.clone();
+            assert!(!format!("{copy:?}{tree}").is_empty());
+        }
+    };
+    let thread = std::thread::Builder::new().stack_size(8 << 20);
+    thread.spawn(walk).unwrap().join().unwrap();
+}

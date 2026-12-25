@@ -714,7 +714,13 @@ impl Parser<'_> {
         let comma = self.tok.span;
         let mut provided = Vec::new();
         let mut edits = Vec::new();
+        let depth = self.depth;
         while self.at(T::Comma) && self.same_line_name(1) {
+            if self.depth >= super::MAX_DEPTH {
+                self.too_deep();
+                break;
+            }
+            self.depth += 1;
             let start = self.tok.span;
             edits.push(self.edit(start.start, start.end, " { provide"));
             self.bump();
@@ -722,6 +728,8 @@ impl Parser<'_> {
             provided.push((start.start, name, value));
         }
         let mut block = self.beside(Self::block);
+        self.height += self.depth - depth;
+        self.depth = depth;
         let end = self.prev.span.end;
         edits.push(self.edit(end, end, " }".repeat(provided.len())));
         self.report(
