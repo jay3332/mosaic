@@ -593,7 +593,7 @@ double mos_child_natural_width(mos_child child) { return MOS_UNUSED(child), 100;
 
 typedef struct waiting {
   mos_op *op;
-  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES } what;
+  enum { HTTP, FRAME, CLIPBOARD, FILE_TEXT, FILE_BYTES, FILE_WRITE, FILE_REMOVE, FILE_LIST, FILE_CHOOSE, YES, SHARED, THERE, CHANGED } what;
   mos_str a, b;
   struct waiting *next;
 } waiting;
@@ -692,6 +692,17 @@ static void finish_one(waiting **p) {
       finish(p, &yes);
       break;
     }
+    case CHANGED: finish(p, NULL); break;
+    case SHARED: {
+      uint8_t how = 0;
+      finish(p, &how);
+      break;
+    }
+    case THERE: {
+      mos_file_done r = {.tag = 1, .as.error.tag = 3};
+      finish(p, &r);
+      break;
+    }
     case HTTP: break;
   }
 }
@@ -761,18 +772,20 @@ void mos_http_send(mos_op *op, const mos_request *r) {
 }
 void mos_files_read(mos_op *op, mos_str path) { later(op, FILE_TEXT, path, NULL); }
 void mos_files_read_bytes(mos_op *op, mos_str path) { later(op, FILE_BYTES, path, NULL); }
-void mos_files_write(mos_op *op, mos_str path, mos_str text) { dict(&files), later(op, FILE_WRITE, path, text); }
-void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data) {
+void mos_files_write(mos_op *op, mos_str path, mos_str text, bool overwrite) { dict(&files), later(op, overwrite || !mos_dict_get(files, path) ? FILE_WRITE : THERE, path, text); }
+void mos_files_write_bytes(mos_op *op, mos_str path, mos_bytes data, bool overwrite) {
   mos_str text = mos_str_from_bytes(data);
-  dict(&files), later(op, FILE_WRITE, path, text ? text : MOS_EMPTY);
+  mos_files_write(op, path, text ? text : MOS_EMPTY, overwrite);
   mos_str_drop_some(text);
 }
 void mos_files_remove(mos_op *op, mos_str path) { later(op, FILE_REMOVE, path, NULL); }
+void mos_files_changed(mos_op *op, mos_str path) { MOS_UNUSED(path), later(op, CHANGED, NULL, NULL); }
+void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, CHANGED, NULL, NULL); }
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
-void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, YES, NULL, NULL); }
+void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 
 // Unicode: enough for the texts that tests use. The library has the whole tables.
 static mos_char cased(mos_char c, bool upper) {
@@ -808,6 +821,7 @@ static mos_str map_case(mos_str s, bool upper) {
 mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
 mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
 bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000) || c == 0xFB01); }
+int32_t mos_unicode_cells(mos_str s) { return (int32_t)s->chars; }
 mos_strs mos_unicode_graphemes(mos_str s) {
   mos_strs out = mos_strs_new(0);
   const char *p = s->text, *end = p + s->bytes, *start = p;

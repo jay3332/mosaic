@@ -653,9 +653,11 @@ impl<'a> Body<'_, 'a> {
             span: value.map_or(span, |v| v.span),
         };
         let mut is_flexible = false;
+        let mut is_float_literal = false;
         let mut can_be_none = false;
         let result = value.map(|e| {
             is_flexible = self.is_flexible(e);
+            is_float_literal = super::flexible::is_float_literal(e);
             can_be_none = super::expr::can_be_none(e);
             if super::expr::is_only_none(e) {
                 part.ty = TypeTable::ERROR;
@@ -669,6 +671,7 @@ impl<'a> Body<'_, 'a> {
             open.push(super::Returned {
                 part,
                 is_flexible,
+                is_float_literal,
                 can_be_none,
                 has_type: value.is_none_or(|e| !super::expr::is_only_none(e)),
             });

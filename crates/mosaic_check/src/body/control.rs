@@ -7,7 +7,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::expr::{can_be_none, lacks_else};
-use super::flexible::{is_flexible, is_int_arithmetic};
+use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
 use super::proof::is_constant;
 use super::{Body, LocalName, Part, VarKind, Want};
@@ -269,9 +269,14 @@ impl<'a> Body<'_, 'a> {
         let mut found: Vec<Option<Expr>> = vec![None; branches.len()];
         let mut ends: Vec<End> = vec![None; branches.len()];
         let mut parts = Vec::new();
-        for (i, branch) in branches.iter().enumerate() {
+        let is_float = |b: &Branch<'a>| last_value(b.block).is_some_and(is_float_literal);
+        // Float literals come after the others, because they could be `float32`s.
+        let mut order: Vec<usize> = (0..branches.len()).collect();
+        order.sort_by_key(|i| is_float(&branches[*i]));
+        for i in order {
+            let branch = &branches[i];
             let is_flexible = last_value(branch.block).is_some_and(is_flexible);
-            if is_flexible {
+            if is_flexible || is_float(branch) && self.is_all_float32(&parts) {
                 continue;
             }
             let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
@@ -282,6 +287,7 @@ impl<'a> Body<'_, 'a> {
             found[i] = Some(value);
             ends[i] = end;
         }
+        parts.sort_by_key(|p| p.span.start);
         // Only flexible ones: the first that has a type by itself decides.
         if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
             let own = branches.iter().enumerate().find(|(i, b)| {

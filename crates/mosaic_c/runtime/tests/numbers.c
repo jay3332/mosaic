@@ -134,7 +134,7 @@ static void checked(void) {
     a >>= 33, b >>= 33;
     CHECK(mos_mul_i64(a, b, 0) == a * b, "64-bit product");
     CHECK(mos_add_i64(a, b, 0) == a + b && mos_sub_i64(a, b, 0) == a - b, "64-bit sum");
-    see_number((uint64_t)mos_wrapping_mul(x, y)), see_number((uint64_t)mos_saturating_add(x, y)), see_number((uint64_t)mos_saturating_sub(x, y));
+    see_number((uint64_t)mos_wrapping_mul_i32(x, y)), see_number((uint64_t)mos_saturating_add_i32(x, y)), see_number((uint64_t)mos_saturating_sub_i32(x, y));
   }
   CHECK(mos_mul_i64(INT64_MIN, 1, 0) == INT64_MIN && mos_mul_i64(-1, INT64_MAX, 0) == -INT64_MAX && mos_rem_i64(INT64_MIN, -1, 0) == 0, "limits");
   CHECK(mos_mul_i64(INT64_MIN / 2, 2, 0) == INT64_MIN && mos_mul_i64(0, INT64_MIN, 0) == 0, "limits");

@@ -369,7 +369,10 @@ impl<'p> Gen<'p> {
             }
             ExprKind::Json(op, a) => {
                 let value = self.value(a, Want::Read);
-                self.json(*op, value, a.ty, e.ty, None, at)
+                match op {
+                    mosaic_ir::JsonOp::Encode => self.encode(value, a.ty, None, None, at),
+                    mosaic_ir::JsonOp::Decode => self.decode(value, e.ty, None, at),
+                }
             }
             ExprKind::ViewBlock(_) | ExprKind::MakeView(_) => self.view_value(e),
             ExprKind::MakeService(comp, props) => self.make_service(*comp, props),

@@ -236,6 +236,7 @@ struct Returned {
     part: Part,
     /// Its value takes on the type of the others.
     is_flexible: bool,
+    is_float_literal: bool,
     /// It is `none`, or could be.
     can_be_none: bool,
     /// False for `none`, `[]` and `.name`, which weren't looked at.

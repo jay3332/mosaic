@@ -49,16 +49,43 @@ export async function start(canvas, source) {
     }
   };
 
+  /** What the program knows of the storage. */
+  const known = new Map();
+  const look = (key) => {
+    const found = storage((all) => all.getItem(key));
+    known.set(key, found);
+    return found;
+  };
+
   const imports = {
     say: (at, length) => console.log(text(at, length)),
     language: () => keep(navigator.language || "en"),
     stored: (at, length) => {
-      const found = storage((all) => all.getItem(text(at, length)));
+      const found = look(text(at, length));
       return found === null ? -1 : keep(found);
     },
     read: (to) => bytes(to, kept.length).set(kept),
-    store: (key, keyLength, at, length) => storage((all) => all.setItem(text(key, keyLength), text(at, length))),
-    forget: (at, length) => storage((all) => all.removeItem(text(at, length))),
+    store: (key, keyLength, at, length) => {
+      storage((all) => all.setItem(text(key, keyLength), text(at, length)));
+      look(text(key, keyLength));
+    },
+    forget: (at, length) => {
+      storage((all) => all.removeItem(text(at, length)));
+      look(text(at, length));
+    },
+    wait_stored: (request, at, length) => {
+      const key = text(at, length);
+      const before = known.get(key);
+      const tell = () => (look(key), wasm.mos_page_done(request, true));
+      // What another page has written since the program looked. Not at once: the program is in the middle of something.
+      if (known.has(key) && look(key) !== before) return queueMicrotask(tell);
+      const heard = (event) => {
+        if (event.storageArea !== localStorage || (event.key !== key && event.key !== null)) return;
+        removeEventListener("storage", heard);
+        tell();
+      };
+      addEventListener("storage", heard);
+    },
     random_bits: () => crypto.getRandomValues(new Uint32Array(1))[0],
     now: () => performance.now(),
     epoch: () => Date.now(),
@@ -105,14 +132,14 @@ export async function start(canvas, source) {
     },
     share: async (request, at, length) => {
       const [title, message, url] = words(at, length);
-      let done = true;
+      let how = navigator.share ? 0 : 1;
       try {
         if (navigator.share) await navigator.share({ ...(title && { title }), ...(message && { text: message }), ...(url && { url }) });
         else await navigator.clipboard.writeText([message, url].filter(Boolean).join("\n"));
       } catch {
-        done = false;
+        how = 2;
       }
-      wasm.mos_page_done(request, done);
+      wasm.mos_page_shared(request, how);
     },
     choose: (request, at, length, many) => {
       const input = document.createElement("input");

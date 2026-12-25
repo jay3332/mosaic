@@ -63,6 +63,13 @@ const MAKES_BIG: &[&str] = &[
     "table",
 ];
 
+/// Whether both say that a text is no JSON, which every browser does in its own words.
+fn is_no_json(call: &str, found: &End, wanted: &End) -> bool {
+    let is_error = |end: &End| matches!(end, End::Value(text) if text.starts_with(".1("));
+    let words = |end: &End| matches!(end, End::Value(text) if text.contains(":unexpected '") || text.contains(":the text ends too early"));
+    call.starts_with("decode") && is_error(found) && is_error(wanted) && words(wanted)
+}
+
 /// The functions that ask for something of a theme, themselves or through others. Those belong to views.
 fn themed(program: &Program) -> BitSet {
     #[derive(Default)]
@@ -233,7 +240,7 @@ fn compare(name: &str, original: &Program) {
                         }
                         (a, b) => {
                             values += 1;
-                            a == b
+                            a == b || is_no_json(shown, a, b)
                         }
                     };
                 if !is_same {

@@ -4,7 +4,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
 
-use super::flexible::{is_flexible, is_int_arithmetic};
+use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::{Body, Part, Want};
 use crate::comps::CodeRole;
 use crate::text::is_inside;
@@ -463,6 +463,17 @@ impl<'a> Body<'_, 'a> {
         result.unwrap_or(TypeTable::NEVER)
     }
 
+    /// Whether there are `float32`s and nothing else, so that a float literal beside them is one as well.
+    pub(super) fn is_all_float32(&self, parts: &[Part]) -> bool {
+        let mut types = parts
+            .iter()
+            .map(|p| p.ty)
+            .filter(|ty| *ty != TypeTable::NEVER)
+            .peekable();
+        types.peek().is_some()
+            && types.all(|ty| self.c.underlying(self.c.below_optionals(ty)) == TypeTable::FLOAT32)
+    }
+
     /// Whether a number literal can become a value of a type, or the literal decides the type.
     pub(super) fn takes_numbers(&mut self, ty: TyId) -> bool {
         let below = self.c.below_optionals(ty);
@@ -510,7 +521,7 @@ impl<'a> Body<'_, 'a> {
         let mut found: Vec<Option<Expr>> = Vec::with_capacity(values.len());
         let mut parts = Vec::new();
         for value in values {
-            if is_flexible(value) {
+            if is_flexible(value) || is_float_literal(value) {
                 found.push(None);
                 continue;
             }
@@ -520,6 +531,19 @@ impl<'a> Body<'_, 'a> {
                 span: value.span,
             });
             found.push(Some(expr));
+        }
+        if !self.is_all_float32(&parts) {
+            for (value, found) in values.iter().zip(&mut found) {
+                if is_float_literal(value) {
+                    let expr = self.value(value, None);
+                    parts.push(Part {
+                        ty: expr.ty,
+                        span: value.span,
+                    });
+                    *found = Some(expr);
+                }
+            }
+            parts.sort_by_key(|p| p.span.start);
         }
         let mut ty = self.join(&parts);
         if !self.takes_numbers(ty) && values.iter().any(|v| is_int_arithmetic(v)) {

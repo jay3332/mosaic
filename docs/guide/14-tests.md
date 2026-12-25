@@ -49,7 +49,7 @@ Since a test looks for things by their role and name, it goes on working when yo
 | `text`, everything that can be read | `text`, `value`, `label` |
 | `press(.enter)`, `type("…")`, `shortcut("s")` | `checked`, `selected`, `disabled`, `focused` |
 | `spoken`, what is read aloud | `bounds`, where it is |
-| `events`, what it told its parent | |
+| `events`, what it told its parent | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
 
 ## What a component says
 

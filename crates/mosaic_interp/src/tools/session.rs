@@ -739,7 +739,7 @@ fn given(runtime: &mut Runtime, ty: TyId, value: &Given) -> Result<Value, Wrong>
                 func: mosaic_ir::FuncId(0),
                 span: Default::default(),
             };
-            let read = crate::json::decode(&mut cx, ty, &json.to_string());
+            let read = crate::json::decode(&mut cx, ty, &json.to_string(), Default::default());
             match read.map_err(|trap| Wrong(trap.message().to_owned()))? {
                 Value::Enum(0, parts) => Ok(parts.as_slice()[0].clone()),
                 Value::Enum(_, parts) => Err(Wrong(json_error(parts.as_slice()))),

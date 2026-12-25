@@ -9,7 +9,7 @@ use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
-use super::flexible::is_flexible;
+use super::flexible::{is_flexible, is_float_literal};
 use super::{Body, Direct, Part, Passing, Want};
 use crate::checker::Checker;
 use crate::decl::{DefaultOf, Sig};
@@ -418,7 +418,14 @@ impl<'a> Body<'_, 'a> {
         failed: &mut bool,
     ) {
         let mut notes: Vec<Vec<Part>> = vec![Vec::new(); known.len()];
-        for arg in args.iter_mut().filter(|a| a.class == Class::Plain) {
+        // Float literals come after the others, because they could be `float32`s.
+        let mut order: Vec<usize> = (0..args.len()).collect();
+        order.sort_by_key(|i| is_float_literal(args[*i].value));
+        for i in order {
+            let arg = &mut args[i];
+            if arg.class != Class::Plain {
+                continue;
+            }
             let Some(param) = arg.param else {
                 arg.found = Some(self.value(arg.value, None));
                 continue;
@@ -444,6 +451,14 @@ impl<'a> Body<'_, 'a> {
                 Ty::Infer(i) => Some(*i),
                 _ => None,
             };
+            if let Some(i) = unknown
+                && is_float_literal(arg.value)
+                && self.is_all_float32(&notes[i as usize])
+            {
+                self.passing = None;
+                arg.class = Class::Flexible;
+                continue;
+            }
             // The name of a function can be generic itself, so it needs to see what is expected.
             let found = match found {
                 Some(found) => found,
@@ -463,8 +478,9 @@ impl<'a> Body<'_, 'a> {
             }
             arg.found = Some(found);
         }
-        for (slot, notes) in known.iter_mut().zip(notes) {
+        for (slot, mut notes) in known.iter_mut().zip(notes) {
             if slot.is_none() && !notes.is_empty() {
+                notes.sort_by_key(|p| p.span.start);
                 let joined = self.join(&notes);
                 *failed |= joined == TypeTable::ERROR;
                 *slot = Some(joined);

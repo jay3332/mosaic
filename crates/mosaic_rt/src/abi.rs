@@ -624,7 +624,7 @@ pub union HttpValue {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FileError {
-    /// Not found, denied, failed.
+    /// Not found, denied, failed, already exists.
     pub tag: u8,
     /// Why, for tag 2.
     pub failed: TextRef,

@@ -29,6 +29,7 @@ pub mod const_intrinsics;
 pub mod effects;
 pub mod expr;
 pub mod intrinsics;
+pub mod json;
 pub mod locale;
 pub mod math;
 pub mod mono;
