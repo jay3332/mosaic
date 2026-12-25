@@ -1,6 +1,6 @@
 # Tests
 
-Tests stand in the same file as what they test. They find views by role and name, so they keep working when the layout changes. No command runs them: `mosaic check` finds mistakes in them, but not whether they pass. So read each one again, and don't say that it passes.
+Tests stand in the same file as what they test. They find views by role and name, so they keep working when the layout changes. `mosaic test` runs them, each in a program of its own without a window.
 
 ```mosaic
 component Search {

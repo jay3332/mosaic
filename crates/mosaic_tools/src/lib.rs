@@ -29,6 +29,7 @@ pub mod run;
 mod search;
 pub mod stage;
 pub mod style;
+pub mod test;
 #[cfg(test)]
 mod testing;
 pub mod watch;

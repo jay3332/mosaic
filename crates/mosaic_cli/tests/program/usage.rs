@@ -11,6 +11,7 @@ fn help_and_version() {
     for name in [
         "new",
         "check",
+        "test",
         "fix",
         "fmt",
         "tree",

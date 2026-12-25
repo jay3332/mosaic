@@ -17,11 +17,13 @@
 use mosaic_base::FixStatus;
 
 mod looks;
+mod testing;
 mod types;
 mod values;
 mod views;
 
 pub use looks::{font_weight, look_group, look_token, look_value};
+pub(crate) use testing::TIME;
 pub(crate) use values::OWN_THEME;
 pub(crate) use views::SHOWN;
 
@@ -45,6 +47,8 @@ pub enum Use {
     Member,
     /// A name after a type and a `.`: `int.max`.
     Constant,
+    /// A name after a `.` behind something that only a test has: `view.getByText("Save")`, `button.tap()`.
+    Tested,
 }
 
 /// What a name from elsewhere is called in Mosaic.
@@ -109,6 +113,7 @@ pub fn foreign(name: &str, used: Use) -> Option<&'static Foreign> {
         Use::Value => &[values::VALUES],
         Use::Member => &[values::MEMBERS],
         Use::Constant => &[values::CONSTANTS, values::MEMBERS],
+        Use::Tested => &[testing::MEMBERS, values::MEMBERS],
     };
     let mut entries = tables.iter().copied().flatten();
     entries.find(|entry| same_words(entry.name, name))
