@@ -144,9 +144,9 @@ component Tour {
 test "the wishes of a handler come true after it, in their order" {
   let view = render Tour()
   view.find(.button, "all at once").click()
-  expect view.contains("/ /a /d: still / false, now /d")
+  expect view.text.contains("/ /a /d: still / false, now /d")
   view.find(.button, "three back").click()
-  expect view.contains("/: still / false, now /d, now /")
+  expect view.text.contains("/: still / false, now /d, now /")
 }
 
 test "a test sees where it has gone" {
