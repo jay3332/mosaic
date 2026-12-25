@@ -2,6 +2,7 @@
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
+use mosaic_interp::value::{Difference, Differs};
 
 use super::{Changes, Happened, Moved, Step, Tried, ViewChange};
 use crate::answer::{Answer, Exit};
@@ -12,6 +13,9 @@ const LINES: usize = 40;
 
 /// Views that only moved, each with its place, at most. Of more, only their number is told.
 const MOVED: usize = 3;
+
+/// Differences of one state after one action, at most.
+const PARTS: usize = 6;
 
 /// The longest value of a state that is shown whole.
 const LONG: usize = 90;
@@ -70,8 +74,16 @@ impl Step {
             ));
         }
         for state in &self.states {
-            let (from, to) = (short(&state.from), short(&state.to));
-            line(&printable(&format!("{}: {from} -> {to}", state.name)));
+            for part in state.parts.iter().take(PARTS) {
+                line(&printable(&format!("{}{}", state.name, difference(part))));
+            }
+            if state.parts.len() > PARTS {
+                let more = state.parts.len() - PARTS;
+                line(&format!(
+                    "{} is different in {more} more places",
+                    state.name
+                ));
+            }
         }
         for sent in &self.sent {
             let before = match sent.before {
@@ -79,7 +91,7 @@ impl Step {
                 1 => ", and one before it".to_owned(),
                 count => format!(", and {count} before it"),
             };
-            let event = format!("{} sent {}{before}", sent.path, short(&sent.event));
+            let event = format!("{} sent {}{before}", sent.name, short(&sent.event));
             line(&printable(&event));
         }
         outside(&self.outside, style, &mut line);
@@ -91,7 +103,9 @@ impl Step {
             }
         }
         if self.is_without_effect() {
-            line(&style.warning("nothing changed"));
+            let why = self.why.as_ref().map(|why| format!(": {why}"));
+            let text = format!("nothing changed{}", why.unwrap_or_default());
+            line(&style.warning(&printable(&text)));
         }
         for problem in &self.problems {
             line(&tried.problem(problem, style));
@@ -102,6 +116,26 @@ impl Step {
         if let Some(stop) = &self.stop {
             out.push_str(&stop.text(&tried.notes.sources, style));
         }
+    }
+}
+
+/// What is different about a value: `.name: "" -> "Ana"`.
+fn difference(Differs { at, kind }: &Differs) -> String {
+    let some = |items: &[String], count: usize| {
+        let mut text = items
+            .iter()
+            .map(|item| short(item))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if count > items.len() {
+            text.push_str(&format!(" and {} more", count - items.len()));
+        }
+        text
+    };
+    match kind {
+        Difference::Other { from, to } => format!("{at}: {} -> {}", short(from), short(to)),
+        Difference::New { items, count } => format!("{at}: + {}", some(items, *count)),
+        Difference::Gone { items, count } => format!("{at}: - {}", some(items, *count)),
     }
 }
 
@@ -159,8 +193,17 @@ fn views(changes: &Changes, style: Style, line: &mut dyn FnMut(&str)) {
     }
     match &changes.moved[..] {
         [] => {}
-        few if few.len() <= MOVED => few.iter().for_each(|moved| line(&moved.text())),
-        many => line(&format!("{} views moved or changed their size", many.len())),
+        few if few.len() <= MOVED && changes.views.is_empty() => {
+            few.iter().for_each(|moved| line(&moved.text()));
+        }
+        many => {
+            let names = many.iter().take(MOVED).map(|moved| moved.name.as_str());
+            let mut text = format!("moved or resized: {}", names.collect::<Vec<_>>().join(", "));
+            if many.len() > MOVED {
+                text.push_str(&format!(" and {} more", many.len() - MOVED));
+            }
+            line(&style.dim(&printable(&text)));
+        }
     }
 }
 
@@ -283,11 +326,43 @@ impl Answer for Tried {
             Json::Arr(all.collect())
         };
         let steps = self.steps.iter().map(|step| {
-            let states = step.states.iter().map(|state| {
-                obj! { "name" => state.name.as_str(), "from" => state.from.as_str(), "to" => state.to.as_str() }
+            let states = step.states.iter().flat_map(|state| {
+                state.parts.iter().map(|part| {
+                    let mut fields = vec![
+                        (
+                            "name".to_owned(),
+                            Json::from(format!("{}{}", state.name, part.at)),
+                        ),
+                        ("path".into(), state.path.as_str().into()),
+                    ];
+                    let mut add = |name: &str, value: Json| fields.push((name.to_owned(), value));
+                    let texts = |all: &[String]| {
+                        Json::Arr(all.iter().map(|text| text.as_str().into()).collect())
+                    };
+                    match &part.kind {
+                        Difference::Other { from, to } => {
+                            add("from", from.as_str().into());
+                            add("to", to.as_str().into());
+                        }
+                        Difference::New { items, count } => {
+                            add("new", texts(items));
+                            add("count", (*count as u32).into());
+                        }
+                        Difference::Gone { items, count } => {
+                            add("gone", texts(items));
+                            add("count", (*count as u32).into());
+                        }
+                    }
+                    Json::Obj(fields)
+                })
             });
             let sent = step.sent.iter().map(|sent| {
-                obj! { "from" => sent.path.as_str(), "event" => sent.event.as_str(), "before" => sent.before as u32 }
+                obj! {
+                    "name" => sent.name.as_str(),
+                    "path" => sent.path.as_str(),
+                    "event" => sent.event.as_str(),
+                    "before" => sent.before as u32,
+                }
             });
             let mut fields = vec![
                 ("action".to_owned(), Json::from(step.action.as_str())),
@@ -303,6 +378,7 @@ impl Answer for Tried {
             };
             add("error", step.refused.as_deref().map(Json::from));
             add("focus", step.focus.as_deref().map(Json::from));
+            add("why", step.why.as_deref().map(Json::from));
             add("goes_on_after_ms", step.goes_on.map(Json::from));
             add("stopped", step.stop.as_ref().map(|stop| stop.json(sources)));
             Json::Obj(fields)
