@@ -16,7 +16,7 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 
 use super::about::about;
 use super::folder::Folder;
-use super::fonts::native_files;
+use super::native_fonts::native_files;
 use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
 use crate::files::{describe, shown};

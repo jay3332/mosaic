@@ -11,8 +11,8 @@ use mosaic_check::Checked;
 use mosaic_check::package::Loader;
 
 use super::folder::Folder;
-use super::fonts::native_files;
 use super::native::{NOTICES, links, notices, runtime, take_along, unwritable, wrong};
+use super::native_fonts::native_files;
 use super::{Content, Options, Said, level};
 use crate::answer::Failure;
 use crate::workspace::Workspace;
