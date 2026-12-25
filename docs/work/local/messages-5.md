@@ -22,7 +22,7 @@ None.
 
 ## For others
 
-- `crates/mosaic_interp/tests/library/seams.mos` had buttons of 20px, which `messages-4` refuses since 09:21. So `--test library` was red on the shared branch. They have 24px now.
+- `crates/mosaic_interp/tests/library/seams.mos` had buttons of 20px, which `messages-4` refuses since 09:21. So `--test library` was red on the shared branch. They have 28px now: with less, their words make them higher than the test counts on.
 - `examples/ports/jless/src/view.mos` and `skills/mosaic/references/targets.md`: one place in each, as above.
 
 ## To go on
