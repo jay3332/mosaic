@@ -2,11 +2,13 @@
 
 component Links {
   consume router
+  // As if somebody had written it into a field.
+  state address = "javascript:alert(1)"
   Column {
     Box(id: "next", href: "/next", height: 20px) { "next" }
     Box(id: "home", href: " / ", height: 20px) { "home" }
-    Box(id: "away", href: "javascript:alert(1)", height: 20px) { "away" }
-    NavItem("Books", to: "/books")
+    Box(id: "away", href: address, height: 20px) { "away" }
+    NavItem("Books", href: "/books")
     Text("at ${router.path} after ${router.history.count}")
   }
 }

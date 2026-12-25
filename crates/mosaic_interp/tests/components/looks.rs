@@ -161,6 +161,7 @@ theme Day: Base {
 theme Warm: Day { color { text = if look.dark { #ffeedd } else { #331100 } } }
 app Main {
   theme = Day
+  dark_theme = Day
   window Main() { App() }
 }
 component Card {

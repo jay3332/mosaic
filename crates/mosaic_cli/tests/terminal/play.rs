@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::common::{Folder, MOSAIC};
 use super::emulator::Emulator;
 use super::picture::{self, DARK, LIGHT};
-use super::session::Session;
+use super::session::{PROMPT, Session};
 
 /// What is there before a program starts.
 const PROMPT: &str = "$ ls\na  b  c\n$ program";
