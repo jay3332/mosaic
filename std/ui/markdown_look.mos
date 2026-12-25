@@ -66,7 +66,7 @@ export component Blocks {
   }
   Column {
     for (i, block) in blocks.enumerated() key i {
-      Column(pad_top: if let before = blocks.get(i - 1) { room(before, block, tight) } else { 0px }) {
+      Column(pad_top: if let before = blocks.get(i - 1) { room(before, block, tight, depth) } else { 0px }) {
         worn.show(block, One(block, style: worn, depth: depth))
       }
     }
@@ -74,7 +74,7 @@ export component Blocks {
 }
 
 /// A heading belongs to what follows it, so there is more room in front of it than behind.
-func room(before: Block, block: Block, tight: bool) -> px {
+func room(before: Block, block: Block, tight: bool, depth: int) -> px {
   let is_behind = before is .heading(_, _, _)
   if let .heading(level, _, _) = block {
     return if is_behind { space.md } else if level <= 2 { space.xxl } else { space.xl }
@@ -86,7 +86,8 @@ func room(before: Block, block: Block, tight: bool) -> px {
   if tight {
     return if is_flat(before) && is_flat(block) { space.xs } else { space.sm }
   }
-  return space.lg
+  // In a list as much as between its items, so that nobody takes the second paragraph of one for a part of the next.
+  return if depth > 0 { space.md } else { space.lg }
 }
 
 /// Whether it is only lines of words, which can stand close to others.
