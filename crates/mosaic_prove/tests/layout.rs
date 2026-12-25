@@ -337,6 +337,7 @@ fn known_trees_are_contained() {
         nodes: 24,
         programs: true,
         layers: true,
+        grids: false,
     };
     run(seeds(1500), choices, false);
 }
@@ -348,6 +349,7 @@ fn trees_with_unknown_texts_and_window_are_contained() {
         nodes: 12,
         programs: true,
         layers: true,
+        grids: false,
     };
     run(seeds(600), choices, true);
 }

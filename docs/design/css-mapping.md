@@ -48,7 +48,7 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 
 /* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
 .limit { display: grid; grid-template: 100% / 100%; }
-.limit > :empty { display: none; }
+.limit:has(> :empty) { contain: layout; }
 .cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
 
 /* What is inside of `.cut`: text, and fields, which cover its padding. */
@@ -74,7 +74,10 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 .R > .as { align-self: var(--ay); }
 .C > .as { align-self: var(--ax); }
 .B > .as { align-self: var(--ay); justify-self: var(--ax); }
-.B > .am { align-self: center; }
+.box > .am { align-self: center; }
+.grid > .ac { justify-self: stretch; }
+.grid > .ac.wr { justify-self: start; }
+.grid > img.ratio.ac:not(.w, .hx, .fx) { width: auto; }
 
 /* Widths. */
 .R > .m { flex: 0 1 auto; }
@@ -136,7 +139,7 @@ img.ratio { width: fit-content; }
 .rel { position: relative; }
 canvas { display: block; contain: size; }
 .over { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; padding: inherit; }
-.B:not(.al) > canvas:not(.hy, .as) { align-self: stretch; }
+.B:not(.al, .av) > canvas:not(.hy, .as) { align-self: stretch; }
 
 /* The width of a picture with a height in px follows from that, in Safari only with `auto`. A cell has room for it only with `min-width: auto`. */
 .wr { width: auto; }
