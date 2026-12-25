@@ -1209,7 +1209,7 @@ func plain_of(part: Part, sets: List<CharSet>) -> RegexPlain? {
   return RegexPlain(if has_both { text.lower() } else { text }, has_both)
 }
 
-/// Whether these ranges, which begin with a letter of ASCII, have its other case and nothing else of ASCII.
+/// Whether these ranges, which begin with a letter of ASCII, have its other case and no other letter of ASCII.
 func has_only_cases(ranges: List<int>) -> bool {
   let other = ranges[0] ^ 32
   var is_there = false
@@ -1217,7 +1217,7 @@ func has_only_cases(ranges: List<int>) -> bool {
     let (first, last) = (ranges[2 * i], ranges[2 * i + 1])
     if first == other && last == other {
       is_there = true
-    } else if first < 128 {
+    } else if first < 128 && (first != ranges[0] || last != first) {
       return false
     }
   }
