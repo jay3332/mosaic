@@ -1,6 +1,6 @@
 //! Conditions in a form that selectors and queries can express: one of several lists of facts, all of which hold.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Deref;
@@ -136,6 +136,16 @@ pub(crate) struct When(pub Vec<All>);
 /// More alternatives than anybody writes.
 const MOST: usize = 256;
 
+thread_local! {
+    /// An alternative was left out, because there were too many.
+    static LOST: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether a condition isn't right because it has too many alternatives. Says it once.
+pub(crate) fn take_lost() -> bool {
+    LOST.replace(false)
+}
+
 impl When {
     pub const fn never() -> Self {
         Self(Vec::new())
@@ -187,7 +197,11 @@ impl When {
     /// Adds an alternative, unless another one says it already.
     fn add(&mut self, all: All) {
         let covers = |a: &All, b: &All| a.iter().all(|term| b.contains(term));
-        if self.0.len() >= MOST || self.0.iter().any(|other| covers(other, &all)) {
+        if self.0.iter().any(|other| covers(other, &all)) {
+            return;
+        }
+        if self.0.len() >= MOST {
+            LOST.set(true);
             return;
         }
         self.0.retain(|other| !covers(&all, other));
@@ -215,8 +229,13 @@ impl When {
         }
     }
 
+    /// Whether there is room for the alternatives of another one.
+    pub const fn can_take(&self, other: &Self) -> bool {
+        self.0.len() + other.0.len() <= MOST
+    }
+
     /// Conditions that all hold exactly when this one doesn't.
-    fn denials(&self) -> Vec<Self> {
+    pub fn denials(&self) -> Vec<Self> {
         let deny = |all: &All| Self(all.iter().map(|term| vec![term.not()]).collect());
         self.0.iter().map(deny).collect()
     }
@@ -306,6 +325,11 @@ fn split(all: &All, has_theme: bool) -> (All, All) {
 
 /// More sets of conditions than this aren't looked at.
 const MOST_SETS: usize = 1500;
+
+/// Whether there are more sets than [`sets`] has found.
+pub(crate) const fn is_cut(sets: &[Set]) -> bool {
+    sets.len() >= MOST_SETS
+}
 
 /// Conditions that hold together.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

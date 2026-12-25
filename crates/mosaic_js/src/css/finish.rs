@@ -22,7 +22,8 @@ use super::symbol::{Owner, Symbol, Symbols};
 use super::theme::{Place, named_token};
 use super::value::bare;
 use super::view::{Blocks, ViewId};
-use super::web::{AsksItself, Web};
+use super::web::{AsksItself, Child, Count, Web};
+use super::when::take_lost;
 use super::{Css, Leaf, Played, Sheet, Target, Toggle, Value, ViewCss};
 
 const RESET: &str = include_str!("../../runtime/reset.css");
@@ -31,7 +32,11 @@ const RESET: &str = include_str!("../../runtime/reset.css");
 const ICON: &str = ".icon{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}";
 /// The picture fills its place, and what is too much of it is cut.
 const IMAGE: &str = "img{object-fit:cover}";
+/// A text without letters is as high as one line.
 const EMPTY: &str = ".e:empty::before{content:\"\\200b\"}";
+/// The same for one with other elements in it, which are empty too. If it is the element of a gradient, there can be letters beside it, and no line may end
+/// between them and this character.
+const EMPTY_PARTS: &str = ".es:not(:has(>:not(:empty)))::before{content:\"\\2060\"}";
 /// The element for a gradient that goes outward, which can be asked for its size.
 const GRADIENT: &str = ".g{position:absolute;inset:0;z-index:-1;border-radius:inherit;overflow:clip;container-type:size}\
 .g::before{content:\"\";position:absolute;inset:0;background:var(--paint)}";
@@ -42,6 +47,8 @@ const EDGES: &str = ".g{inset-block:var(--edge-y);inset-inline:var(--edge-x)}";
 pub(super) fn finish(css: &Css<'_>) -> Sheet {
     let none = |_: CompId| None;
     let mut web = web(css, &none);
+    // Something else may have lost some before.
+    take_lost();
     // Without queries nobody asks for the own width.
     let _ = web.find_content();
     let mut queries = queries(css, &web);
@@ -174,7 +181,34 @@ impl Page<'_, '_, '_> {
             .map(|(i, early)| self.view(ViewId(i as u32), early, needed, &names))
             .collect();
         let text = self.text(&used, &defaults, &names, views.iter().any(asks_direction));
-        Sheet { text, views }
+        let too_much = self.web.too_much.borrow().iter().copied().collect();
+        Sheet {
+            text,
+            views,
+            too_much,
+        }
+    }
+
+    /// The class of a text that can be without letters, for the element that holds them. Most texts are never empty, and need none.
+    fn empty(&self, id: ViewId) -> Option<&'static str> {
+        let view = &self.css.views[id];
+        if view.kind != NodeKind::Text || view.base.is_some() || view.own.has_letters {
+            return None;
+        }
+        let parts = self.web.children_of(id);
+        let has_letters = |part: &Child| self.css.views[part.view].own.has_letters;
+        if parts
+            .iter()
+            .any(|part| part.count == Count::One && has_letters(part))
+        {
+            return None;
+        }
+        let has_gradient = self.settings[&id].has_helper && self.web.form(id).content() == 0;
+        Some(if has_gradient || !parts.iter().all(has_letters) {
+            "es"
+        } else {
+            "e"
+        })
     }
 
     fn marked(&self, text: &str) -> String {
@@ -320,6 +354,9 @@ impl Page<'_, '_, '_> {
             if i == 0 {
                 names_of.extend(names.entries.get(&entry_id).cloned());
                 names_of.extend(names.views.get(&id).cloned());
+            }
+            if i == self.web.form(id).content() {
+                names_of.extend(self.empty(id).map(str::to_string));
             }
             classes.push(names_of.join(" "));
         }
@@ -480,7 +517,14 @@ impl Page<'_, '_, '_> {
         };
         more(ICON, has_kind(NodeKind::Icon));
         more(IMAGE, has_kind(NodeKind::Image));
-        more(EMPTY, has("e"));
+        let is_there = |class| {
+            self.css
+                .views
+                .indices()
+                .any(|id| self.empty(id) == Some(class))
+        };
+        more(EMPTY, is_there("e"));
+        more(EMPTY_PARTS, is_there("es"));
         more(
             GRADIENT,
             self.settings.values().any(|setting| setting.has_helper),
@@ -524,8 +568,8 @@ impl Page<'_, '_, '_> {
                     if !selector.media.is_empty() {
                         queries.push(format!("@media{}", spaced(&selector.media)));
                     }
-                    if !selector.container.is_empty() {
-                        let text = names.text(&selector.container, self.symbols, id);
+                    for query in &selector.containers {
+                        let text = names.text(query, self.symbols, id);
                         queries.push(format!("@container{}", spaced(&text)));
                     }
                     let text = names.text(&selector.text(entry.weak[i]), self.symbols, id);
