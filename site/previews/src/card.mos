@@ -1,0 +1,17 @@
+//! paint 354 fit
+
+export component Preview {
+  state leaking = true
+  Card {
+    Row(gap: space.sm) {
+      Heading("Kitchen sink", level: 3, fill: true)
+      if leaking { Badge("Leaking", tone: .warning, icon: .droplet) }
+    }
+    Text(
+      "It drips from the pipe below, mostly at night. The valve is behind the left door.",
+      font: font.small,
+      color: color.text_muted,
+    )
+    Button(align_self: .start, disabled: !leaking, on click => leaking = false) { "Mark as fixed" }
+  }
+}

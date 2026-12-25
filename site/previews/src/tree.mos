@@ -1,0 +1,35 @@
+//! paint 300 fit
+
+const papers = [
+  TreeItem(
+    "roof",
+    "Roof",
+    icon: .folder,
+    children: [
+      TreeItem(
+        "offers",
+        "Offers",
+        icon: .folder,
+        children: [
+          TreeItem("slate", "Slate.pdf", icon: .file_text),
+          TreeItem("tiles", "Clay tiles.pdf", icon: .file_text),
+        ],
+      ),
+      TreeItem("storm", "After the storm.jpg", icon: .file_image),
+    ],
+  ),
+  TreeItem("kitchen", "Kitchen", icon: .folder, children: [TreeItem("plan", "Plan.pdf", icon: .file_text)]),
+  TreeItem("garden", "Garden", icon: .folder, children: [TreeItem("pond", "Pond.jpg", icon: .file_image)]),
+  TreeItem("costs", "Costs.csv", icon: .file_spreadsheet),
+]
+
+export component Preview {
+  state chosen = "slate"
+  Tree(
+    label: "Papers of the house",
+    items: papers,
+    open: ["roof", "offers"],
+    selected: chosen,
+    on select(id) => chosen = id,
+  )
+}

@@ -13,6 +13,7 @@ fn help_and_version() {
         "check",
         "fix",
         "fmt",
+        "tree",
         "add",
         "remove",
         "update",

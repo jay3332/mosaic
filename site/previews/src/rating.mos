@@ -1,0 +1,15 @@
+//! paint 316 fit
+
+export component Preview {
+  state stars = 4
+  Column(gap: space.md, pad: space.sm) {
+    Row(justify: .between) {
+      Text("Your rating")
+      Rating(label: "Your rating", value: bind stars)
+    }
+    Row(justify: .between) {
+      Text("All 86 readers", color: color.text_muted)
+      Rating(label: "Rating of all readers", value: 3, read_only: true)
+    }
+  }
+}

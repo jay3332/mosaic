@@ -10,11 +10,12 @@ export component Tooltip {
   property keys: string = ""
   Layer(
     anchor: .above_center,
-    gap: space.sm,
     hover_only: true,
     hidden: true,
+    // The distance to the view, and to the edges of the window.
+    pad: space.sm,
     max_width: 280px,
-    enter: Transition(opacity: 0%, offset_y: 4px, motion: motion.quick),
+    enter: Transition(opacity: 0%, scale: 0.97, motion: motion.quick),
     exit: Transition(opacity: 0%, motion: motion.quick),
   ) {
     Row(
@@ -25,6 +26,7 @@ export component Tooltip {
       background: color.text,
       color: color.surface,
       font: font.caption,
+      text_align: .start,
       shadow: shadow.md,
     ) {
       Text(text)
@@ -37,37 +39,158 @@ export component Tooltip {
 export component Popover {
   property children: View
   event close()
-  Layer(anchor: .below, gap: space.sm, role: .dialog, on dismiss => close(), enter: .grow, exit: .fade) {
-    Column(
-      pad: space.lg,
-      gap: space.md,
+  Layer(
+    role: .dialog,
+    anchor: .below,
+    gap: space.xs,
+    width: .hug,
+    max_width: 400px,
+    pad_end: space.sm,
+    transform_origin: .top_start,
+    enter: Transition(opacity: 0%, scale: 0.97),
+    exit: .fade,
+    on dismiss => close(),
+  ) {
+    Scroll(
+      max_height: window.height - 2 * space.sm,
       background: color.surface_raised,
       border: color.line,
       radius: radius.lg,
       shadow: shadow.lg,
-      min_width: 200px,
-    ) { children }
+    ) {
+      // A layer takes over how texts look where it is written, such as in a `Primary` button.
+      Column(
+        pad: space.lg,
+        gap: space.md,
+        min_width: 240px,
+        font: font.small,
+        color: color.text,
+        text_align: .start,
+      ) {
+        // Lists reach out as they do in a `Card`.
+        provide card_pad = space.lg { children }
+      }
+    }
   }
 }
 
-/// Lets items of a menu close it.
-context close_menu: () -> void = () => {}
+/// What a menu knows of one of its entries.
+struct MenuEntry {
+  text: () -> string
+  is_disabled: () -> bool
+  has_icon: bool
+  has_check: bool
+  /// Moves the keyboard to it.
+  mark: () -> void
+}
 
-/// Commands attached to the view it is written in. Show it with `if`, or use `MenuButton`.
+/// What the entries of a menu get from it. They remember nothing themselves, so a `for` over them needs no `key`.
+struct MenuHost {
+  /// One of them has an icon, so the words of the others begin where those of that one do.
+  has_icons: bool = false
+  /// One of them can be checked, so all of them keep that place free.
+  has_checks: bool = false
+  /// The pointer has marked the one with the keyboard, which needs no ring then.
+  is_by_pointer: bool = false
+  close: () -> void = () => {}
+  enter: (MenuEntry) -> void = _ => {}
+  leave: (string) -> void = _ => {}
+  /// Tells which one has the keyboard: its text, or nothing.
+  marked: (string) -> void = _ => {}
+  pointed: () -> void = () => {}
+}
+context menu: MenuHost = MenuHost()
+
+/// Commands attached to the view it is written in: `MenuItem`s, with a `MenuLine` between groups. Show it with `if`, or use
+/// `MenuButton`. For fields and other controls there is `Popover`.
 export component Menu {
   property label: Words = "Menu"
   property children: View
   event close()
-  Layer(anchor: .below, gap: space.xs, on dismiss => close(), enter: .grow, exit: .fade) {
+  consume clock, focus
+  state entries: List<MenuEntry> = []
+  state marked = ""
+  state is_by_pointer = false
+  state typed = ""
+  state typed_at = Instant(0.0)
+
+  /// Goes to the next entry that begins with what was typed.
+  func seek(letter: string) {
+    let now = clock.now()
+    typed = if now.since(typed_at) < 1s { typed + letter } else { letter }
+    typed_at = now
+    // The same letter again and again goes from one to the next.
+    let is_same = typed.chars().all(c => "$c" == letter)
+    let words = if is_same { letter } else { typed }
+    let here = entries.find_index(e => e.text() == marked)
+    let from = here.map(i => if is_same { i + 1 } else { i }) ?? 0
+    for i in 0..<entries.count {
+      let entry = entries[(from + i) % entries.count]
+      if !entry.is_disabled() && entry.text().lower().starts_with(words) {
+        entry.mark()
+        return
+      }
+    }
+  }
+
+  Layer(
+    anchor: .below,
+    gap: space.xs,
+    width: .hug,
+    max_width: 400px,
+    pad_end: space.sm,
+    modal: true,
+    focus_group: .vertical,
+    transform_origin: .top_start,
+    enter: Transition(opacity: 0%, scale: 0.97),
+    exit: .fade,
+    on dismiss => close(),
+  ) {
     Scroll(
-      max_height: 420px,
+      // Half an entry at the end shows that there are more.
+      max_height: min(space.xs + 12.5 * control.entry, window.height - 2 * space.sm),
       background: color.surface_raised,
       border: color.line,
-      radius: radius.md,
+      radius: radius.lg,
       shadow: shadow.lg,
     ) {
-      Column(role: .menu, label: label, pad: space.xs, min_width: 200px, focus_group: .vertical) {
-        provide close_menu = () => close() { children }
+      Column(
+        id: "menu",
+        role: .menu,
+        label: label,
+        pad: space.xs,
+        min_width: 200px,
+        // It has the keyboard until somebody goes to an entry, and shows that by being there.
+        focusable: true,
+        autofocus: true,
+        tab_index: -1,
+        when focus_visible { set focus_ring = .clear },
+        on hover(inside) => if !inside { focus.to("menu") },
+        on key(k) {
+          is_by_pointer = false
+          if k.named is .tab {
+            close()
+            return true
+          }
+          if k.is(.character) {
+            seek(k.text.lower())
+            return true
+          }
+          return false
+        },
+      ) {
+        provide menu = MenuHost(
+          has_icons: entries.any(e => e.has_icon),
+          has_checks: entries.any(e => e.has_check),
+          close: () => close(),
+          is_by_pointer: is_by_pointer,
+          enter: entry => entries.push(entry),
+          leave: text => entries.remove_where(e => e.text() == text),
+          marked: text => marked = text,
+          pointed: () => is_by_pointer = true,
+        ) {
+          children
+        }
       }
     }
   }
@@ -81,57 +204,147 @@ export component MenuItem {
   property keys: string = ""
   /// Destroys something.
   property danger: bool = false
-  property checked: bool = false
+  /// For what can be switched on and off, or is one of several to choose from. `none` for everything else.
+  property checked: bool? = none
+  property disabled: bool = false
   event click()
-  consume close_menu
-
+  consume menu, focus
   Row(
+    id: "entry",
     role: .menu_item,
     label: text,
+    disabled: disabled,
+    checked: checked.map(on => if on { Tristate.on } else { .off }) ?? .unset,
     height: control.entry,
     pad_x: space.sm,
     gap: space.sm,
-    radius: radius.sm,
+    radius: radius.md,
     font: font.small,
     cursor: .pointer,
     color: if danger { color.text_danger } else { color.text },
-    when hovered || focused { set background = if danger { color.danger_soft } else { color.hover } },
-    when disabled { set opacity = 45%  set cursor = .not_allowed },
+    when focused { set background = if danger { color.danger_soft } else { color.hover } },
+    when pressed {
+      set background = if danger { color.danger_soft.covered(color.press) } else { color.press }
+    },
+    focus_ring: color.focus_edge,
+    when focus_visible { set shadow = shadow.focus },
+    when focus_visible && menu.is_by_pointer { set focus_ring = .clear  set shadow = .off },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
+    on appear => menu.enter(MenuEntry(
+      text: () => text,
+      is_disabled: () => disabled,
+      has_icon: icon != none,
+      has_check: checked != none,
+      mark: () => focus.to("entry"),
+    )),
+    on disappear => menu.leave(text),
+    on focus => menu.marked(text),
+    on blur => menu.marked(""),
+    // The keyboard follows the pointer, so that only one entry is marked and the arrow keys go on from there.
+    on pointer_move(p) {
+      if !disabled && !(p.kind is .touch) {
+        menu.pointed()
+        focus.to("entry")
+      }
+    },
     on click {
-      close_menu()
+      menu.close()
       click()
     },
   ) {
-    if let mark = icon { Icon(mark, size: control.icon) }
-    Text(text, fill: true, overflow: .ellipsis)
-    if checked { Icon(.check, size: control.icon) }
+    if let mark = icon {
+      Icon(mark, size: control.icon, color: if danger { color.text_danger } else { color.text_muted })
+    } else if menu.has_icons {
+      Box(size: control.icon)
+    }
+    Text(text, overflow: .ellipsis)
+    Spacer()
     if keys != "" {
-      Text(keys, font: font.caption, color: color.text_muted, hidden: true)
+      Text(keys, pad_start: space.sm, font: font.caption, color: color.text_muted, hidden: true)
+    }
+    if menu.has_checks {
+      Box(size: control.icon) {
+        if checked == true { Icon(.check, size: control.icon, color: color.text_accent) }
+      }
     }
   }
 }
 
 /// A line between groups of a `Menu`.
 export component MenuLine {
-  Box(pad_y: space.xs) { Divider() }
+  Box(pad_y: space.xs, pad_x: space.sm) { Divider() }
 }
 
-/// A `Button` that opens a menu with its children.
+/// A `Button` that opens a menu with its children. It takes the looks of a `Button`, but for `Danger`.
+///
+/// `MenuButton(icon: .ellipsis, label: "More", hide_label: true) { MenuItem("Rename", on click => rename()) }`
 export component MenuButton {
+  /// What it says. With `shows`, only assistive technology says it.
   property label: Words
   property icon: IconData? = none
+  /// Shows only the icon, for toolbars and rows.
+  property hide_label: bool = false
+  /// Stands in it instead of the label, such as the picture of a person.
+  property shows: View? = none
+  /// `use Small` and `use Large` set it.
+  property height: px = control.height
+  /// `use Small` and `use Large` set it.
+  property icon_size: px = control.icon
+  /// As in a `Button`. `use Small` and `use Large` set it.
+  property room: px = space.lg
   property children: View
   state open = false
-  Button(icon: icon, expanded: open, on click => open = !open) {
-    label
-    Icon(.chevron_down, size: control.icon, color: color.text_muted)
-    if open {
-      Menu(label: label, on close => open = false) { children }
+  state width = 0px
+
+  func open_by_key(k: Key) -> bool {
+    if open || !k.is(.down) { return false }
+    open = true
+    return true
+  }
+
+  if hide_label {
+    Box(on key(k) => open_by_key(k)) {
+      IconButton(
+        icon: icon ?? .ellipsis,
+        label: label,
+        size: height,
+        // One that is alone is a little larger than one beside words.
+        icon_size: if height < control.height { icon_size } else { icon_size + 2px },
+        expanded: open,
+        when open { set background = color.hover  set color = color.text },
+        on click => open = !open,
+      )
+      if open {
+        Menu(label: label, on close => open = false) { children }
+      }
+    }
+  } else {
+    Button(
+      icon: icon,
+      icon_end: .chevron_down,
+      height: height,
+      icon_size: icon_size,
+      room: room,
+      label: if shows == none { "" } else { label },
+      expanded: open,
+      when open { set background = color.surface_raised.covered(color.hover) },
+      on click => open = !open,
+      on key(k) => open_by_key(k),
+      on resize(size) => width = size.width,
+    ) {
+      if let view = shows { view } else { label }
+      if open {
+        // What the menu keeps free at its end comes on top.
+        Menu(label: label, min_width: width + space.sm, on close => open = false) { children }
+      }
     }
   }
 }
 
 /// A question or a small task that must be finished first. Show it with `if`.
+///
+/// It is 440px wide, or as wide as you say with `width`, and never wider or higher than the window. Between its children is `space.lg`, and
+/// they scroll while the title and the buttons stay.
 ///
 /// ```mosaic
 /// if deleting {
@@ -143,7 +356,8 @@ export component MenuButton {
 export component Dialog {
   property title: Words
   property children: View
-  /// Buttons at the end, the main one last. A way to cancel is added before them.
+  /// Buttons at the end, the main one last. A way to cancel is added before them. Several go into a `Row`, or into a function that returns
+  /// them, and then they stand below each other where the window is too narrow. Without any, there is a cross beside the title.
   property actions: View? = none
   /// The words on the button that closes it.
   property cancel: Words = "Cancel"
@@ -157,79 +371,177 @@ export component Dialog {
     scrim: color.scrim,
     gap: space.lg,
     width: 440px,
-    enter: Transition(opacity: 0%, scale: 0.97, offset_y: 8px),
+    when focus_visible { set focus_ring = .clear },
+    enter: Transition(opacity: 0%, scale: 0.97),
     exit: .fade,
     on dismiss => close(),
   ) {
-    Column(
-      background: color.surface_raised,
+    Panel(
+      title: title,
+      actions: actions,
+      cancel: cancel,
+      has_cross: actions == none,
       border: color.line,
       radius: radius.xl,
-      shadow: shadow.lg,
-      clip: true,
-    ) {
-      Heading(title, level: 2, pad_x: space.xl, pad_top: space.xl, pad_bottom: space.sm)
-      Scroll(pad_x: space.xl, pad_bottom: space.xl) {
-        Column(gap: space.lg, font: font.small, color: color.text_muted) { children }
+      on close => close(),
+    ) { children }
+  }
+}
+
+/// What a `Dialog` and a `Sheet` are inside: a title and buttons that stay, and what is between them scrolls, with a line where some of it
+/// is out of sight.
+component Panel {
+  property title: Words
+  property children: View
+  property actions: View?
+  /// Empty when no button is needed that closes it.
+  property cancel: Words = ""
+  property has_cross: bool
+  /// It is as high as the window, with the buttons at the bottom of it.
+  property is_tall: bool = false
+  /// The keyboard begins at the cross, and not in a field, which would cover half of a phone with keys.
+  property starts_at_cross: bool = false
+  event close()
+  /// How far it is scrolled, how much there is room for, and how much there is.
+  state offset = 0px
+  state room = 0px
+  state length = 0px
+
+  Box(background: color.surface_raised, shadow: shadow.lg, clip: true) {
+    // As in a `Popover`.
+    Column(color: color.text, text_align: .start) {
+      Heading(
+        title,
+        level: 2,
+        pad_top: space.xl,
+        pad_bottom: space.sm,
+        pad_start: space.xl,
+        pad_end: if has_cross { space.lg + control.height } else { space.xl },
+        when offset > 0px { set border_bottom = color.line },
+      )
+      Scroll(
+        height: if is_tall { .fill } else { .auto },
+        on scroll(position) => offset = position.offset.y,
+        on resize(size) => room = size.height,
+      ) {
+        Column(
+          pad_x: space.xl,
+          pad_top: space.xs,
+          pad_bottom: if actions == none { space.xl } else { space.sm },
+          gap: space.lg,
+          font: font.small,
+          on resize(size) => length = size.height,
+        ) {
+          // Lists reach out as they do in a `Card`.
+          provide card_pad = space.xl { children }
+        }
       }
       if let buttons = actions {
-        Flow(pad_x: space.xl, pad_bottom: space.xl, gap: space.sm, justify: .end) {
-          Button(on click => close()) { cancel }
+        Endings(
+          gap: space.sm,
+          pad_x: space.xl,
+          pad_top: space.lg,
+          pad_bottom: space.xl,
+          when offset + room + 1px < length { set border_top = color.line },
+        ) {
+          if cancel != "" {
+            Button(on click => close()) { cancel }
+          }
           buttons
         }
+      }
+    }
+    // Its picture ends where the content does.
+    if has_cross {
+      Box(
+        align_self: .top_end,
+        pad_top: space.xl + (font.heading.line - control.height) / 2,
+        pad_end: space.xl - (control.height - 18px) / 2,
+      ) {
+        IconButton(
+          icon: .x,
+          label: "Close",
+          tab_index: if starts_at_cross { 1 } else { 0 },
+          on click => close(),
+        )
       }
     }
   }
 }
 
-/// A panel that slides in from an edge, for details and longer tasks. Show it with `if`.
+/// Buttons side by side at the end. Where they have no room for that they stand below each other, the main one first. From three on they are
+/// as wide as the dialog then. One of two can be a `Row` of several, which wouldn't look good like that.
+layout Endings(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var width = gap * (children.count - 1)
+    for child in children { width += child.natural_width }
+    if width <= limits.width {
+      var x = limits.width - width
+      var height = 0px
+      for child in children {
+        child.place(x: x, y: 0px)
+        x += child.width + gap
+        height = max(height, child.height)
+      }
+      return Size(limits.width, height)
+    }
+    var y = 0px
+    for i in 0..<children.count {
+      let child = children[children.count - 1 - i]
+      let width = if children.count > 2 { limits.width } else { min(child.natural_width, limits.width) }
+      child.place(x: limits.width - width, y: y, width: width)
+      y += child.height + gap
+    }
+    return Size(limits.width, y - gap)
+  }
+}
+
+/// A panel that slides in from an edge, for details and longer tasks. Show it with `if`. For details that stand beside the content where
+/// there is room, use a `DetailLayout`.
+///
+/// It is 420px wide, or as wide as you say with `width`, and leaves some of the window free. Between its children is `space.lg`, and they
+/// scroll while the title and the buttons stay.
 export component Sheet {
   property title: Words
   property children: View
-  /// `.window_end`, `.window_start` or `.window_bottom`.
-  property edge: Anchor = .window_end
+  /// `.window_end`, `.window_start` or `.window_bottom`. Unless it is given, a sheet comes from the end, and from below where the window is
+  /// too narrow for something beside it.
+  property edge: Anchor? = none
+  /// Buttons at the end, the main one last.
   property actions: View? = none
   event close()
 
-  computed from_bottom = edge is .window_bottom
+  computed at: Anchor = edge ?? if window.width < 600px { .window_bottom } else { .window_end }
+  computed from_bottom = at is .window_bottom
+  computed hidden_at = Transition(
+    offset_x: match at { case window_end => 420px  case window_start => -420px  case _ => 0px },
+    offset_y: if from_bottom { 420px } else { 0px },
+  )
   Layer(
     role: .dialog,
     label: title,
-    anchor: edge,
+    anchor: at,
     modal: true,
     scrim: color.scrim,
     width: if from_bottom { 100% } else { 420px },
     height: if from_bottom { .hug } else { 100% },
-    enter: Transition(
-      offset_x: match edge { case window_end => 420px  case window_start => -420px  case _ => 0px },
-      offset_y: if from_bottom { 320px } else { 0px },
-      motion: motion.settle,
-    ),
-    exit: Transition(
-      offset_x: match edge { case window_end => 420px  case window_start => -420px  case _ => 0px },
-      offset_y: if from_bottom { 320px } else { 0px },
-      motion: motion.exit,
-    ),
+    // Some of what is behind it stays free, because a press there closes it.
+    max_width: if from_bottom { 640px } else { window.width - space.group },
+    max_height: if from_bottom { window.height - space.group } else { window.height },
+    when focus_visible { set focus_ring = .clear },
+    enter: hidden_at.with(motion: motion.settle),
+    exit: hidden_at.with(motion: motion.exit),
     on dismiss => close(),
   ) {
-    Column(
-      background: color.surface_raised,
-      shadow: shadow.lg,
+    Panel(
+      title: title,
+      actions: actions,
+      has_cross: true,
+      is_tall: !from_bottom,
+      starts_at_cross: true,
       radius: if from_bottom { Corners.top(radius.xl) } else { 0px },
-    ) {
-      Row(pad_x: space.xl, pad_y: space.lg, gap: space.md) {
-        Heading(title, level: 2, fill: true)
-        IconButton(icon: .x, label: "Close", on click => close())
-      }
-      Scroll(fill: true, pad_x: space.xl, pad_bottom: space.xl) {
-        Column(gap: space.lg) { children }
-      }
-      if let buttons = actions {
-        Row(pad_x: space.xl, pad_y: space.lg, gap: space.sm, justify: .end, border_top: color.line) {
-          buttons
-        }
-      }
-    }
+      on close => close(),
+    ) { children }
   }
 }
 
@@ -241,77 +553,113 @@ export struct Toast {
   /// A button that undoes it or leads further.
   action: Words = ""
   run: () -> void = () => {}
+
+  /// It stays for longer than a moment, so there is a cross.
+  computed stays: bool = action != "" || tone is .warning | .danger
 }
 
 /// Shows messages from anywhere: `toasts.show("Saved")`. The app needs one `Toasts()` view.
 export service toasts {
   state shown: List<Toast> = []
   state next_id = 1
+  /// Somebody is at them, so none goes away.
+  state held = false
   consume clock
 
-  /// Shows a message for a few seconds.
+  /// Shows a message for a few seconds: longer when it has an action, says that something is wrong, or has many words, and as long as
+  /// the pointer or the keyboard is there.
   func show(text: Words, tone: Tone = .neutral, action: Words = "", run: () -> void = () => {}) {
     let toast = Toast(id: next_id, text: text, tone: tone, action: action, run: run)
     next_id += 1
     shown.push(toast)
-    expire(toast.id, after: if action == "" { 4s } else { 8s })
+    expire(toast.id, after: max(if toast.stays { 8s } else { 4s }, 60ms * text.count))
   }
   /// Takes a message away.
-  func close(id: int) { shown.remove_where(t => t.id == id) }
+  func close(id: int) {
+    shown.remove_where(t => t.id == id)
+    if shown.is_empty { held = false }
+  }
+  /// Keeps all messages until it is called with `false`.
+  func hold(on: bool) { held = on }
   async func expire(id: int, after: Duration) {
     await clock.sleep(after)
+    while held { await clock.sleep(1s) }
     close(id)
   }
 }
 
-/// Where messages from the `toasts` service appear. Put it once in the main view.
+/// Where messages from the `toasts` service appear. Put it once in the main view. Where the main button of an app stands at the bottom,
+/// `Toasts(offset_y: -(control.large + space.xl))` keeps its place free.
 export component Toasts {
   consume toasts
   if !toasts.shown.is_empty {
-    Layer(anchor: .window_bottom, gap: space.lg) {
-      Column(gap: space.sm, align: .center, live: .polite) {
-        for toast in toasts.shown key toast.id {
-          Row(
-            role: .status,
-            height: control.large,
-            pad_start: space.lg,
-            pad_end: if toast.action == "" { space.lg } else { space.xs },
-            gap: space.sm,
-            radius: radius.lg,
-            background: color.text,
-            color: color.surface,
-            font: font.small,
-            shadow: shadow.lg,
-            animate: motion.settle,
-            enter: Transition(opacity: 0%, offset_y: 16px, scale: 0.96, motion: motion.settle),
-            exit: Transition(opacity: 0%, scale: 0.96),
-          ) {
-            match toast.tone {
-              case success => Icon(.circle_check, size: 18px)
-              case warning | danger => Icon(.circle_exclamation_point, size: 18px)
-              case _ {}
-            }
-            Text(toast.text, overflow: .ellipsis)
-            if toast.action != "" {
-              Box(
-                role: .button,
-                pad_x: space.md,
-                height: control.height,
-                align: .center,
-                radius: radius.md,
-                font: font.label.semibold,
-                cursor: .pointer,
-                focus_ring: color.surface,
-                when hovered { set background = color.surface.faded(15%) },
-                on click {
-                  toasts.close(toast.id)
-                  toast.run()
-                },
-              ) { Text(toast.action) }
-            }
-          }
-        }
+    Layer(
+      anchor: .window_bottom,
+      gap: space.lg,
+      width: .hug,
+      max_width: min(440px, window.width - 2 * space.lg),
+    ) {
+      // All are as wide as the widest, and no more than four are there at a time.
+      Column(
+        gap: space.sm,
+        live: .polite,
+        on hover(inside) => toasts.hold(inside),
+        on focus => toasts.hold(true),
+        on blur => toasts.hold(false),
+      ) {
+        for toast in toasts.shown.drop(toasts.shown.count - 4) key toast.id { ToastCard(toast: toast) }
       }
+    }
+  }
+}
+
+component ToastCard {
+  property toast: Toast
+  consume toasts
+  /// The first line and its icon are at the height of the buttons.
+  computed icon_offset = (control.small - control.icon) / 2
+  Row(
+    role: if toast.tone is .danger { .alert } else { .status },
+    align: .start,
+    pad_y: space.sm,
+    pad_start: space.lg,
+    pad_end: if toast.stays { space.sm } else { space.lg },
+    gap: space.sm,
+    radius: radius.lg,
+    background: color.surface_raised,
+    border: color.line,
+    color: color.text,
+    text_align: .start,
+    font: font.small,
+    shadow: shadow.lg,
+    animate: motion.settle,
+    enter: Transition(opacity: 0%, offset_y: 16px, scale: 0.97, motion: motion.settle),
+    exit: Transition(opacity: 0%, scale: 0.97),
+  ) {
+    match toast.tone {
+      case success =>
+        Icon(.circle_check, size: control.icon, offset_y: icon_offset, color: color.text_success)
+      case warning =>
+        Icon(.circle_exclamation_point, size: control.icon, offset_y: icon_offset, color: color.text_warning)
+      case danger =>
+        Icon(.circle_exclamation_point, size: control.icon, offset_y: icon_offset, color: color.text_danger)
+      case _ {}
+    }
+    // An action that has no room behind the words goes below them.
+    Flow(fill: true, gap: space.md, line_gap: space.xs, justify: .between) {
+      Text(toast.text, pad_y: (control.small - font.small.line) / 2, overflow: .ellipsis, max_lines: 3)
+      if toast.action != "" {
+        Button(
+          use Small,
+          on click {
+            toasts.close(toast.id)
+            toast.run()
+          },
+        ) { toast.action }
+      }
+    }
+    if toast.stays {
+      IconButton(use Small, icon: .x, label: "Close", on click => toasts.close(toast.id))
     }
   }
 }

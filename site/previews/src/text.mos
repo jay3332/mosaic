@@ -1,0 +1,13 @@
+//! paint 354 fit
+
+export component Preview {
+  Column(gap: space.sm) {
+    Text("Kingfisher", font: font.title)
+    Text("Alcedo atthis, 16 to 17 cm", font: font.small.slanted, color: color.text_muted)
+    Text(
+      "Sits on a branch above clear, slow water and dives for small fish. Most people only see a blue line above the water, and hear one high whistle before it is gone.",
+      max_lines: 3,
+      overflow: .ellipsis,
+    )
+  }
+}

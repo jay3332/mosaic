@@ -29,6 +29,10 @@ pub struct Painter {
     shadows_id: Option<u64>,
 }
 
+/// How many triangles and things of shadows are kept before they are painted. With many lights, all of them would take
+/// much more memory than the scene.
+const MANY: usize = 1 << 21;
+
 /// Where a triangle comes from.
 #[derive(Clone, Copy)]
 struct Origin {
@@ -59,6 +63,13 @@ impl Bins {
         }
     }
 
+    /// Takes everything out, but keeps the memory.
+    fn clear(&mut self) {
+        self.triangles.clear();
+        self.origins.clear();
+        self.parts.iter_mut().for_each(Vec::clear);
+    }
+
     /// Puts all triangles from the one with this number on where they belong.
     fn sort(&mut self, from: usize, within: Area) {
         for (i, t) in self.triangles.iter().enumerate().skip(from) {
@@ -73,6 +84,13 @@ impl Bins {
             }
         }
     }
+}
+
+/// Something that casts a shadow, and on which part of the texture.
+struct Caster<'a> {
+    draw: &'a Draw<'a>,
+    screen: Screen,
+    to_tile: Projection,
 }
 
 impl Draw<'_> {
@@ -123,9 +141,10 @@ impl Painter {
         if frame.shadows.is_empty() {
             return;
         }
+        self.depths.clear();
         self.depths.resize(size * size, 1.0);
         let mut bins = Bins::new(size, size, (size, TILE));
-        let mut draws = Vec::new();
+        let mut draws: Vec<Caster> = Vec::new();
         for (shadow, casters) in frame.shadows.iter().zip(&frame.casters) {
             if casters.is_empty() {
                 continue;
@@ -139,7 +158,13 @@ impl Painter {
             };
             let screen = Screen::new(area);
             let to_tile = shadow.projection();
-            for draw in casters {
+            for &i in casters {
+                if bins.triangles.len() + draws.len() > MANY {
+                    self.cast(&bins, &draws, size, threads);
+                    bins.clear();
+                    draws.clear();
+                }
+                let draw = &frame.all[i as usize];
                 let from = bins.triangles.len();
                 let mirrored = draw.world.determinant() < 0.0;
                 // Of something closed only the sides away from the light are needed. Then sides towards it can't get its
@@ -151,10 +176,18 @@ impl Painter {
                 };
                 add(&mut bins, draw, draws.len() as u32, &screen, &to_tile, side);
                 bins.sort(from, area);
-                draws.push((draw, screen, to_tile));
+                draws.push(Caster {
+                    draw,
+                    screen,
+                    to_tile,
+                });
             }
         }
-        let bins = &bins;
+        self.cast(&bins, &draws, size, threads);
+    }
+
+    /// Paints some of what lights see over what is there already.
+    fn cast(&mut self, bins: &Bins, draws: &[Caster], size: usize, threads: usize) {
         let bands: Vec<Mutex<&mut [f32]>> = self
             .depths
             .chunks_mut(size * TILE)
@@ -162,11 +195,14 @@ impl Painter {
             .collect();
         share(bands.len(), threads, |i| {
             let mut band = bands[i].lock().unwrap_or_else(|e| e.into_inner());
-            band.fill(1.0);
             let y0 = (i * TILE) as i32;
             for &t in &bins.parts[i] {
                 let (triangle, origin) = (&bins.triangles[t as usize], bins.origins[t as usize]);
-                let (draw, screen, to_tile) = &draws[origin.draw as usize];
+                let Caster {
+                    draw,
+                    screen,
+                    to_tile,
+                } = &draws[origin.draw as usize];
                 let area = screen.area.and(Area {
                     x0: 0,
                     y0,

@@ -227,6 +227,8 @@ pub(crate) struct Checker<'a> {
     pub partial: Set<ModuleId>,
     /// Mistakes in how files are written.
     pub broken: Broken,
+    /// What the program uses of the library, where that decides what is checked.
+    pub used: crate::used::Used,
     flags: Vec<Flags>,
 }
 
@@ -323,6 +325,7 @@ impl<'a> Checker<'a> {
             mutating: Set::default(),
             partial: Set::default(),
             broken: Broken::default(),
+            used: crate::used::Used::default(),
             flags: Vec::new(),
         }
     }
@@ -339,8 +342,10 @@ impl<'a> Checker<'a> {
         self.declare_theme_uses();
         self.bodies();
         self.theme_values();
+        self.used_code();
         self.component_bodies();
         self.apps_and_tests();
+        self.used_code();
         if self.is_stopped() {
             return None;
         }

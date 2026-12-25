@@ -8,6 +8,7 @@ mod edit;
 mod find;
 mod languages;
 mod lsp;
+mod seeing;
 mod shells;
 mod usage;
 mod watch;

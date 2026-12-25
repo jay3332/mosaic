@@ -72,6 +72,7 @@ impl<'a> Checker<'a> {
                                 self.no_private(ty, &scope, &[]);
                             }
                         }
+                        ast::MemberKind::Open { ty, .. } => self.no_private(ty, &scope, &[]),
                         _ => {}
                     }
                 }

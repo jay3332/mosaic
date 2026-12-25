@@ -288,6 +288,7 @@ fn members(members: &[Member], is_service: bool, out: &mut Vec<Span>) {
             MemberKind::State(of) | MemberKind::Computed { decl: of, .. } if is_service => {
                 constant(of, out);
             }
+            MemberKind::Open { .. } => {}
             MemberKind::Func(of) if is_service => func(of, out),
             _ => out.push(member.span),
         }

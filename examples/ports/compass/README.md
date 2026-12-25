@@ -28,10 +28,10 @@ A line counts if something other than a comment stands on it. The 4,485 lines in
 
 ## Try it
 
-There are two apps in this folder, as the original has two ways to start.
+There are two ways to start it, as in the original.
 
 - `src/main.mos` needs nothing. The places lie in the app, somebody is signed in, and there is one trip.
-- `src/server.mos` begins with the login, whose fields are filled in. It asks a server. `provide http = DemoHttp()` puts a server into the app that answers from the same places. Without that line it talks to `localhost:8080`, where the server of the original listens. That hasn't been tried.
+- With `Online()` of `src/server.mos` in the place of `Router()` in `main.mos` it begins with the login, whose fields are filled in, and asks a server. `provide http = DemoHttp()` puts a server into the app that answers from the same places. Without that line it talks to `localhost:8080`, where the server of the original listens. That hasn't been tried.
 
 ## What became what
 
@@ -114,6 +114,6 @@ Not good yet:
 
 ## Worth reading
 
-- `trips.mos` with `local_trips.mos` and `server_trips.mos`: one interface, two ways to answer, and the two lines in `main.mos` and `server.mos` that choose.
+- `trips.mos` with `local_trips.mos` and `server_trips.mos`: one interface, two ways to answer, and the two lines in `main.mos` or `server.mos` that choose.
 - `remote_tests.mos`: how the memory of `ServerTrips` is tested through a screen, with a server that counts.
 - `places.mos` and `frame.mos`: addresses as an enum, and who may see which.

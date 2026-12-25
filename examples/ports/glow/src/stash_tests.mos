@@ -1,8 +1,7 @@
 //! Tests for the list: moving over pages, sections, the filter, and the help.
 
-import actions.{Action}
 import documents.{Document}
-import help.{Entry, help_groups, help_height, short_help}
+import help.{help_groups, help_height, short_help}
 import stash.{Stash}
 
 func listed(names: List<string>, height: int = 24) -> Stash {

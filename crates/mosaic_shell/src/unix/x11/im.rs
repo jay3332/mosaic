@@ -33,8 +33,9 @@ struct Preedit {
 struct Context {
     window: Window,
     context: Xic,
-    /// Attributes for text shown in place, which also take the position for the candidate window.
-    in_place: bool,
+    /// The server shows something that belongs next to the caret: its suggestions, or the composition, too, as fcitx does unless it is told
+    /// otherwise.
+    has_spot: bool,
 }
 
 pub(super) struct InputMethod {
@@ -232,7 +233,7 @@ impl InputMethod {
             self.contexts.push(Context {
                 window,
                 context,
-                in_place,
+                has_spot: style & XIMPreeditNone == 0,
             });
         }
         self.contexts.last()
@@ -275,7 +276,7 @@ impl InputMethod {
             if is_new {
                 (c.x.XSetICFocus)(context.context);
             }
-            if context.in_place {
+            if context.has_spot {
                 let null = std::ptr::null_mut::<c_void>();
                 let list =
                     (c.x.XVaCreateNestedList)(0, c"spotLocation".as_ptr(), &raw mut spot, null);

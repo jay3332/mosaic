@@ -16,7 +16,7 @@ export component Reader {
           words,
           role: .heading,
           level: level,
-          font: if level == 1 { font.title } else if level == 2 { font.heading } else { font.body.semibold },
+          whole: if level == 1 { font.title } else if level == 2 { font.heading } else { font.body.semibold },
           pad_top: if level == 1 { 0px } else { space.md },
         )
         case paragraph(words) => Words(words)
@@ -30,8 +30,8 @@ export component Reader {
           words,
           pad_start: space.lg,
           border_start: Border(color.accent, 3px),
-          color: color.text_muted,
-          font: font.body.slanted,
+          tint: color.text_muted,
+          whole: font.body.slanted,
         )
         case code(lines) => Code(lines, block: true)
         case rule => Divider()
@@ -43,10 +43,12 @@ export component Reader {
 /// A line of text with its looks, and marks on what was searched for.
 export component Words {
   property text: string
+  /// The font and the color of words without a look of their own.
   property whole: Font = font.body
+  property tint: Color = color.text
   consume searched
 
-  Text {
+  Text(font: whole) {
     for piece in pieces(text) {
       for (part, hit) in split(piece.text, searched) {
         Span(
@@ -57,7 +59,7 @@ export component Words {
             case slanted => whole.slanted
             case code => font.code
           },
-          color: if hit || piece.look is .link { color.text_accent } else { color.text },
+          color: if hit || piece.look is .link { color.text_accent } else { tint },
           underline: hit || piece.look is .link,
           href: if let .link(to) = piece.look { to } else { "" },
         )

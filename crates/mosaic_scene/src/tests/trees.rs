@@ -200,7 +200,7 @@ fn ids_that_are_gone() {
         assert_eq!(s.add_layer(gone, style), 0);
         s.set(gone, 0, 0, Value::Bool(true));
         s.listen(gone, EventId::Click);
-        s.watch_size(gone);
+        s.watch_size(gone, true, true);
         s.insert(gone, other, None);
         s.insert(other, gone, None);
         s.insert(s.root(), other, Some(gone));

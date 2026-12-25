@@ -724,6 +724,14 @@ const k = true && none == x
 const l = forall a, b in c where d > 1 { a == b }
 const m = exists a in c { a }
 
+=== functions are no table
+const forbidden_answer = refused(403, "{\"status\":\"error\",\"message\":\"forbidden, and this text is long\"}")
+func forbidden() -> Result<Response, HttpError> = refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+---
+const forbidden_answer = refused(403, "{\"status\":\"error\",\"message\":\"forbidden, and this text is long\"}")
+func forbidden() -> Result<Response, HttpError> =
+  refused(403, "{\"status\":\"error\",\"message\":\"forbidden\"}")
+
 === render
 test "a" {
   let v = render Counter(start:1) with{a:b(),c} at(320px,200px,)

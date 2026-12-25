@@ -11,7 +11,8 @@ import models.{Itinerary}
 import results.{Results}
 import search.{Search}
 import server_trips.{ServerTrips}
-import session.{ServerSession}
+import session.{ServerSession, session}
+import trips.{trips}
 
 /// What the demo server wants to see.
 const token = "demo-token"
@@ -104,23 +105,21 @@ test "should delete booking" {
 
 // What seldom changes. The same trips behind two screens, one after the other.
 
-test "should get activities for destination" {
+test "should get activities for destination" with { session: FakeSession(start: token) } {
   let http = Counting()
   let trips = ServerTrips()
-  let session = FakeSession(start: token)
-  let view = render Planned(to_alaska, children: Activities()) with { http, trips, session }
+  let view = render Planned(to_alaska, children: Activities()) with { http, trips }
   expect view.find_all(.checkbox).count == activities_of("alaska").count
   expect view.text.contains("Glacier Trekking and Ice Climbing")
   // Only one request happened
   expect http.asked.count == 1
 }
 
-test "should get activities from cache" {
+test "should get activities from cache" with { session: FakeSession(start: token) } {
   let http = Counting()
   let trips = ServerTrips()
-  let session = FakeSession(start: token)
-  let first = render Planned(to_alaska, children: Activities()) with { http, trips, session }
-  let second = render Planned(to_alaska, children: Activities()) with { http, trips, session }
+  let first = render Planned(to_alaska, children: Activities()) with { http, trips }
+  let second = render Planned(to_alaska, children: Activities()) with { http, trips }
   expect first.has(.checkbox) && second.has(.checkbox)
   expect http.asked.count == 1
 }
@@ -134,12 +133,11 @@ test "should get continents" {
   expect http.asked.count == 1
 }
 
-test "should get continents from cache" {
+test "should get continents from cache" with { session: FakeSession(start: token) } {
   let http = Counting()
   let trips = ServerTrips()
-  let session = FakeSession(start: token)
-  let first = render Search() with { http, trips, session }
-  let second = render Search() with { http, trips, session }
+  let first = render Search() with { http, trips }
+  let second = render Search() with { http, trips }
   expect first.has(.button, "Asia") && second.has(.button, "Asia")
   expect http.asked.count == 1
 }
@@ -152,12 +150,11 @@ test "should get destinations" {
   expect http.asked.count == 1
 }
 
-test "should get destinations from cache" {
+test "should get destinations from cache" with { session: FakeSession(start: token) } {
   let http = Counting()
   let trips = ServerTrips()
-  let session = FakeSession(start: token)
-  let first = render Planned(to_alaska, children: Results()) with { http, trips, session }
-  let second = render Planned(to_alaska, children: Results()) with { http, trips, session }
+  let first = render Planned(to_alaska, children: Results()) with { http, trips }
+  let second = render Planned(to_alaska, children: Results()) with { http, trips }
   expect first.text.contains("ALASKA") && second.text.contains("ALASKA")
   expect http.asked.count == 1
 }

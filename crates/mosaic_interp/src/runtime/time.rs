@@ -71,6 +71,11 @@ impl Timers {
         self.list.remove(&(Order::of(due), number))
     }
 
+    /// All of them, in order.
+    pub(super) fn all(&self) -> impl Iterator<Item = &Timer> {
+        self.list.values()
+    }
+
     /// When the first timer of a clock is due, unless that is never.
     pub(super) fn first(&self, clock: Option<&Rc<Scope>>) -> Option<f64> {
         self.list

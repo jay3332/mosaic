@@ -343,6 +343,15 @@ pub enum MemberKind {
         /// Name, optional type and expression.
         decl: Const,
     },
+    /// `state s: T` and `computed c: T` in a service, which leaves the value to its implementations.
+    Open {
+        /// `computed`
+        is_computed: bool,
+        /// Its name.
+        name: Ident,
+        /// Its type.
+        ty: Type,
+    },
     /// `consume locale, cart`
     Consume(Vec<Ident>),
     /// `watch e needs { … } { … }` or `watch e needs { … } => s`
@@ -516,7 +525,7 @@ pub struct Service {
     pub name: Ident,
     /// The service implemented.
     pub implements: Option<Path>,
-    /// Properties, state, computed, consume, functions. Functions without a body are the interface.
+    /// Properties, state, computed, consume, functions. What has no body or value is left to implementations.
     pub members: Vec<Member>,
 }
 

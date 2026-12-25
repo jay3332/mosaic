@@ -352,6 +352,12 @@ fn words() {
     check("words", &project);
 }
 
+#[test]
+fn drawing() {
+    let source = include_str!(library!("drawing.mos"));
+    check("drawing", &Project::single("drawing.mos", source));
+}
+
 /// Functions that use the generic ones of the library with all kinds of types.
 #[test]
 fn generic() {

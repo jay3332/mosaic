@@ -6,10 +6,12 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
+use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_interp::{Options, Runtime, Trap, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{FuncId, Program, math};
+use mosaic_scene::Size;
 
 /// Compiles a project, which must have no mistakes.
 fn compile(project: &Project, options: &MonoOptions) -> Program {
@@ -163,6 +165,93 @@ fn collections() {
 }
 
 #[test]
+fn drawing() {
+    check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
+}
+
+/// A component of a program in a window without a display.
+fn session(source: &str, width: f32, height: f32) -> Session {
+    let program = compile(&Project::single("app.mos", source), &MonoOptions::app());
+    let setup = Setup {
+        component: Some("App".to_owned()),
+        size: Size::new(width, height),
+        ..Setup::default()
+    };
+    let platform = Box::new(Memory::default());
+    let session = Session::start(Rc::new(program), platform, setup, Options::default());
+    let session = session.expect("the setup is right");
+    assert_eq!(session.stopped(), None);
+    session
+}
+
+/// The same numbers as the picture of an `Image`, behind a view, and in a `draw`.
+#[test]
+fn pictures_from_numbers_are_painted() {
+    let mut session = session(
+        r"
+draw Painted(source: image) {
+  func paint(canvas: Canvas, size: Size) { canvas.image(source, Rect(0px, 0px, size.width, size.height)) }
+}
+export component App {
+  // Red, half of a blue one, nothing and green.
+  computed colors: Bytes = [255, 0, 0, 255, 0, 0, 255, 128, 255, 255, 255, 0, 0, 255, 0, 255]
+  computed picture = image.pixels(colors, width: 2)
+  Row(size: .hug, background: #ffffff) {
+    Image(picture, label: .decorative, size: 20px, fit: .fill)
+    Box(size: 20px, background: .picture(picture)) {}
+    Painted(source: picture, size: 20px)
+    Image(image.pixels(colors.slice(1), width: 2), label: .decorative, size: 20px)
+  }
+}
+",
+        80.0,
+        20.0,
+    );
+    let picture = session.picture();
+    if let Ok(folder) = std::env::var("MOSAIC_KEEP") {
+        let file = std::path::Path::new(&folder).join("pixels.png");
+        std::fs::write(file, session.png()).expect("a folder for the picture");
+    }
+    let (red, blue, white, green) = (0xff00_00ff, 0xffff_7f7f, 0xffff_ffff, 0xff00_ff00);
+    // Far from the middle, where the four colors mix.
+    for left in [0, 20, 40] {
+        let at = |x, y| picture.get(left + x, y);
+        assert_eq!(
+            [at(1, 1), at(18, 1), at(1, 18), at(18, 18)],
+            [red, blue, white, green],
+            "at {left}"
+        );
+    }
+    // The last one has a byte too few.
+    assert!((60..80).all(|x| (0..20).all(|y| picture.get(x, y) == white)));
+}
+
+/// A video: each frame is a new picture, and what nobody shows any more is forgotten.
+#[test]
+fn a_new_picture_in_every_frame() {
+    let mut session = session(
+        r#"
+export component App {
+  state n = 0
+  computed here: Bytes = [uint8.clamped(n), 0, 0, 255]
+  Column {
+    Image(image.pixels(List.filled(1048576, uint8.clamped(n)).concat(here), width: 1), label: "Video", width: 1px, height: 10px, fit: .natural)
+    Image(image.pixels(here, width: 1), label: "Now", size: 10px)
+    Button(on click => n += 1) { "Next" }
+  }
+}
+"#,
+        100.0,
+        100.0,
+    );
+    for n in 0..100 {
+        assert_eq!(session.picture().get(5, 15), 0xff00_0000 | n);
+        let click = Action::parse_all("click \"Next\"").expect("an action");
+        assert!(click.iter().all(|action| session.act(action).is_ok()));
+    }
+}
+
+#[test]
 fn positions() {
     check_functions("positions.mos", include_str!("library/positions.mos"), "");
 }
@@ -214,6 +303,12 @@ const VIEWS: &str = "A form, heading level 1\nName, text field, Ada!\nSure, chec
 fn optional_views() {
     let source = include_str!("library/optional_views.mos");
     check("optional_views.mos", source, "text\nline\ntext\nline");
+}
+
+#[test]
+fn open_services() {
+    let source = include_str!("library/open_services.mos");
+    check("open_services.mos", source, "");
 }
 
 #[test]
@@ -371,4 +466,221 @@ fn math_has_the_same_bits_as_the_compiler() {
             }
         }
     }
+}
+
+/// Signs that the font for code would join, in a text and in a `draw`: as they come, without ligatures, in `font.code`, and each
+/// character on its own.
+#[test]
+fn ligatures_can_be_off() {
+    let mut session = session(
+        r##"
+draw Drawn(text: string, kind: Font) {
+  func paint(canvas: Canvas, size: Size) { canvas.text(text, Point(0px, 24px), font: kind, color: #000000) }
+}
+component Signs {
+  property kind: Font
+  Row(size: .hug) {
+    Text("a != b, a -> b, a <= b, --help", font: kind, width: 560px)
+    Drawn("a != b, a -> b, a <= b, --help", kind: kind, width: 560px, height: 30px)
+  }
+}
+export component App {
+  computed joined = Font("system_mono", size: 20px, line: 30px)
+  Column(size: .hug, background: color.surface, color: color.text) {
+    Signs(kind: joined)
+    Signs(kind: joined.with(ligatures: false))
+    Signs(kind: font.code.with(size: 20px, line: 30px))
+    Row(size: .hug) {
+      for c in "a != b, a -> b, a <= b, --help" { Text("$c", font: joined, width: 12px, overflow: .clip) }
+    }
+  }
+}
+"##,
+        1120.0,
+        120.0,
+    );
+    let picture = session.picture();
+    if let Ok(folder) = std::env::var("MOSAIC_KEEP") {
+        let file = std::path::Path::new(&folder).join("ligatures.png");
+        std::fs::write(file, session.png()).expect("a folder for the picture");
+    }
+    let row = |left: u32, n: u32| -> Vec<u32> {
+        (0..30)
+            .flat_map(|y| (0..560).map(move |x| (left + x, 30 * n + y)))
+            .map(|(x, y)| picture.get(x as _, y as _))
+            .collect()
+    };
+    for left in [0, 560] {
+        assert!(row(left, 0) != row(left, 1), "joined at {left}");
+        assert!(row(left, 1) == row(left, 2), "`font.code` at {left}");
+    }
+    assert!(row(0, 1) == row(0, 3), "every character on its own");
+}
+
+/// `Path.parse` and the reader of icons in `mosaic_paint` know the same shapes: those of all icons, and texts made of pieces.
+#[test]
+fn paths_are_read_as_icons_are() {
+    let source = "
+export func numbers(text: string) -> List<float>? {
+  var out: List<float> = []
+  let path = Path.parse(text)?
+  for command in path.commands {
+    match command {
+      case .move(p) => { out = out.concat([0.0, p.x / 1px, p.y / 1px]) }
+      case .line(p) => { out = out.concat([1.0, p.x / 1px, p.y / 1px]) }
+      case .quad(a, p) => { out = out.concat([2.0, a.x / 1px, a.y / 1px, p.x / 1px, p.y / 1px]) }
+      case .cubic(a, b, p) => {
+        out = out.concat([3.0, a.x / 1px, a.y / 1px, b.x / 1px, b.y / 1px, p.x / 1px, p.y / 1px])
+      }
+      case .close => { out.push(4.0) }
+    }
+  }
+  return out
+}
+";
+    let project = Project::single("paths.mos", source);
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = compile(&project, &options);
+    let func = find(&program, project.find("paths.mos").unwrap(), "numbers");
+    let (_, mut runtime) = runtimes(&program).last().expect("two of them");
+    let mut read = |text: &str| -> Option<Vec<f64>> {
+        let found = runtime.call(func, &mut [Value::from(text)]).unwrap();
+        found
+            .into_option()
+            .map(|list| list.as_list().iter().map(|x| x.as_float()).collect())
+    };
+
+    let icons = include_str!("../../../std/icons/lucide.mos");
+    let mut texts: Vec<String> = icons
+        .split("path: \"")
+        .skip(1)
+        .map(|rest| rest[..rest.find('"').unwrap()].to_owned())
+        .collect();
+    assert!(texts.len() > 1000);
+    let pieces: Vec<&str> =
+        "M m L l H h V v C c S s Q q T t A a Z z 0 1 01 11 2 3.5 -4 .5 -.25 1e1 2e-1 9. , - e x"
+            .split(' ')
+            .collect();
+    let mut state = 7_u64;
+    let mut next = |below: usize| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 33) as usize % below
+    };
+    for n in 0..4000 {
+        let mut text = "M1 2".to_owned();
+        for _ in 0..next(1 + n % 12) {
+            // Mostly numbers, of which commands need up to seven.
+            let piece = if next(4) == 0 {
+                next(pieces.len())
+            } else {
+                20 + next(12)
+            };
+            text += pieces[piece];
+            text += ["", " ", ","][next(3)];
+        }
+        texts.push(text);
+    }
+
+    let (mut wrong, mut rounded) = (0, 0);
+    for text in &texts {
+        let right = mosaic_paint::Path::from_svg(text);
+        let ours = read(text);
+        // Such as `1e1013`, which has no place in a picture.
+        let is_endless = |path: &mosaic_paint::Path| {
+            let shown = format!("{path:?}");
+            shown.contains("inf") || shown.contains("NaN")
+        };
+        if right.as_ref().is_some_and(is_endless) {
+            continue;
+        }
+        assert_eq!(right.is_some(), ours.is_some(), "{text}");
+        let (Some(right), Some(ours)) = (right, ours) else {
+            wrong += 1;
+            continue;
+        };
+        let mut path = mosaic_paint::Path::new();
+        let mut rest = ours.iter().map(|x| *x as f32);
+        while let Some(kind) = rest.next() {
+            let mut point = || mosaic_paint::Point::new(rest.next().unwrap(), rest.next().unwrap());
+            match kind as i32 {
+                0 => path.move_to(point()),
+                1 => path.line_to(point()),
+                2 => path.quad_to(point(), point()),
+                3 => path.cubic_to(point(), point(), point()),
+                _ => path.close(),
+            }
+        }
+        let shown = [&right, &path].map(|path| format!("{path:?}"));
+        let [(verbs, points), (our_verbs, our_points)] = shown
+            .each_ref()
+            .map(|shown| shown.split_once("points").unwrap());
+        if verbs != our_verbs {
+            // The other one has less precise numbers, so half of a circle can become five curves instead of four.
+            let without = |verbs: &str| verbs.replace("Cubic, ", "").replace("Cubic", "");
+            assert_eq!(without(verbs), without(our_verbs), "{text}");
+            rounded += 1;
+            continue;
+        }
+        let numbers = |text: &str| -> Vec<f32> {
+            text.split(|c: char| !(c.is_ascii_digit() || ".-+e".contains(c)))
+                .filter_map(|word| word.parse().ok())
+                .collect()
+        };
+        let (points, our_points) = (numbers(points), numbers(our_points));
+        assert_eq!(points.len(), our_points.len(), "{text}");
+        for (a, b) in points.iter().zip(&our_points) {
+            assert!(
+                (a - b).abs() <= 2e-4 * a.abs().max(1.0),
+                "{a} is {b} in {text}"
+            );
+        }
+    }
+    println!(
+        "{} texts, {wrong} of them no paths, {rounded} with other pieces",
+        texts.len()
+    );
+    assert!(wrong < texts.len() / 2 && rounded < 50);
+}
+
+/// The shape of an icon, painted by a `draw`, next to the icon itself.
+#[test]
+fn a_path_from_svg_is_painted() {
+    let mut session = session(
+        r##"
+const shape = "M10 13H6M10 15v-4a2 2 0 0 0-4 0v4M14 14.5a.5.5 0 0 0 .5.5h1a2.5 2.5 0 0 0 2.5-2.5v-1A2.5 2.5 0 0 0 15.5 9h-1a.5.5 0 0 0-.5.5zM4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-16a2 2 0 0 1-2-2v-10a2 2 0 0 1 2-2z"
+draw Shape(tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.scale(by: 5.0)
+    canvas.stroke_path(Path.parse(shape) ?? Path(), Stroke(2px, tint, cap: .round))
+  }
+}
+export component App {
+  Row(size: .hug, background: color.surface, color: color.text) {
+    Shape(tint: color.text, size: 120px)
+    Icon(IconData("ad", path: shape), size: 120px)
+  }
+}
+"##,
+        240.0,
+        120.0,
+    );
+    let picture = session.picture();
+    if let Ok(folder) = std::env::var("MOSAIC_KEEP") {
+        let file = std::path::Path::new(&folder).join("path.png");
+        std::fs::write(file, session.png()).expect("a folder for the picture");
+    }
+    let red = |x, y| i64::from(picture.get(x, y) & 0xff);
+    let all = (0..120).flat_map(|y| (0..120).map(move |x| (x, y)));
+    let (mut dark, mut other) = (0, 0);
+    for (x, y) in all {
+        dark += usize::from(red(x, y) < 128);
+        other += usize::from((red(x, y) - red(120 + x, y)).abs() > 48);
+    }
+    // Only the ends of lines and corners may differ, as icons have round ones.
+    assert!(dark > 1500 && other < 60, "{dark} px, {other} differ");
 }

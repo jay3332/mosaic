@@ -14,7 +14,7 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 pub use memory::{Files, Memory};
-pub use pictures::{compare_picture, decode_picture};
+pub use pictures::{compare_picture, decode_picture, picture_from};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -105,11 +105,13 @@ pub trait Platform: Any {
     }
 
     /// A picture that is on the screen, or close to it. Give it here if it is at hand, or later to
-    /// [`Runtime::set_picture`](crate::Runtime::set_picture). This decodes files that the program has in memory.
+    /// [`Runtime::set_picture`](crate::Runtime::set_picture). This makes those that the
+    /// program has in memory.
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         let _ = image;
         match source {
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
+            Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
             Image::Url(_) | Image::Asset(_) => None,
         }
     }

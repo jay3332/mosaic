@@ -4,6 +4,7 @@
 //! - A [`Workspace`] is a package that is open and checked in memory, with what editors have changed in it.
 //! - Every command gives an [`Answer`]: plain data with a form for people, one for programs, and the number that a program ends
 //!   with. When there is none, it gives a [`Failure`], which says what to do.
+//! - A [`stage`] shows a component or a whole app without a window, for everything that looks at programs or uses them.
 //! - Text for people is written with a [`Style`], which knows whether there are colors and how much fits in a line.
 
 #![forbid(unsafe_code)]
@@ -24,6 +25,7 @@ pub mod outline;
 pub mod position;
 pub mod report;
 mod search;
+pub mod stage;
 pub mod style;
 #[cfg(test)]
 mod testing;

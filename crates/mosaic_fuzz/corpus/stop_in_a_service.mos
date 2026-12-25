@@ -1,0 +1,20 @@
+// Chapter 5, "Shifts": an amount that is too large stops the program. The optimizer may not leave out what could stop it, also if
+// nobody uses the result.
+
+service sizes {
+  state one = 1
+  computed far = one << 64
+}
+
+component App {
+  consume sizes
+  Text("x")
+  mount {
+    print("before")
+    let text = "${sizes.far}"
+    print("after")
+  }
+}
+
+// prints "before"
+// stops with int.shift

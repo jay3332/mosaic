@@ -1423,10 +1423,22 @@ template A: Button { background: red  set color: blue }
     fix (Certain): write `for`
 1:22 error syntax.set at `background`: a style sets a property with `set background = …`
     fix (Certain): add `set`
-1:32 error syntax.colon_equals at `:`: styles are written `set name = value`
+1:48 error syntax.colon_equals at `:`: styles are written `set name = value`
     fix (Certain): write `=`
 ---
 template A for Button { set background = red  set color = blue }
+
+=== style without set
+template A for Row { gap: 2px
+  pad:1px
+  width = 3px }
+---
+1:22 error syntax.set at `gap`: a style sets a property with `set gap = …`
+    fix (Certain): add `set`
+---
+template A for Row { set gap = 2px
+  set pad = 1px
+  set width = 3px }
 
 === template with if
 template A for Button { if hovered { set color = red } }

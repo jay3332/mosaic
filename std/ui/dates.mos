@@ -1,10 +1,11 @@
 //! Choosing dates and times.
 
-/// One month, for choosing a day.
+/// One month, for choosing a day. Its title leads to other months and years.
 export component Calendar {
   property label: Words = "Date"
   property value: Date?
-  /// Days before and after these can't be chosen.
+  /// Days before and after these can't be chosen. Where all of them are long ago or go back many years,
+  /// as with a date of birth, it begins with the years as long as there is no value.
   property earliest: Date? = none
   property latest: Date? = none
   /// The day in the first column. Without it, the one that weeks begin with where the person lives.
@@ -12,34 +13,171 @@ export component Calendar {
   /// Marks days, for example those with events.
   property marked: (Date) -> bool = _ => false
   event change(value: Date)
+
+  MonthView(
+    label: label,
+    value: value,
+    earliest: earliest,
+    latest: latest,
+    week_starts: week_starts,
+    marked: marked,
+    on change(day) => change(day),
+  )
+}
+
+/// A day has room for two digits, also where controls are low. With its gap it is four cells of a terminal.
+const least_day = 28px
+/// How many years or months stand in a line.
+const across = 4
+
+/// The month itself. `takes_focus` is for one that opens: the keyboard goes to its day.
+component MonthView {
+  property label: Words
+  property value: Date?
+  property earliest: Date?
+  property latest: Date?
+  /// The day in the first column. Without it, the one that weeks begin with where the person lives.
+  property week_starts: Weekday? = none
+  property marked: (Date) -> bool = _ => false
+  property takes_focus: bool = false
+  event change(value: Date)
+  /// Tab goes on to what comes after the calendar.
+  event leave?()
   consume clock, focus
 
   state today: Date = Date.at(clock.now(), clock.utc_offset(clock.now()))
-  state month: Date = (value ?? today).first_of_month
-  /// The day the arrow keys start from.
-  state cursor: Date = value ?? today
+  state place: Date = value ?? today
+  /// The day the arrow keys start from. Tab reaches it, so it is always one that can be chosen.
+  computed cursor = nearest(place)
+  computed month = cursor.first_of_month
+  computed title = if needs_year { "Choose a year" } else { month.text(.month) }
   computed first_weekday: Weekday = week_starts ?? Locale.current().first_weekday
   computed first_shown = month.plus_days(-(month.weekday.number - first_weekday.number).modulo(7))
 
-  func possible(day: Date) -> bool =
-    (earliest == none || day >= (earliest ?? day)) && (latest == none || day <= (latest ?? day))
+  /// Years and months are there in place of the days.
+  state shows_years: bool = value == none && is_far_back()
+  /// It began with the years, and nobody has chosen one yet.
+  state needs_year: bool = shows_years && has_years
+  /// What appears next takes the keyboard. `focus.to` would draw a ring after a click, too.
+  state brings_focus: bool = takes_focus
+  /// The digits that were typed last.
+  state typed = ""
+  state page_start: int = cursor.year - page + across + 1
+
+  computed is_low = control.height < least_day
+  computed least_year = earliest?.year ?? 1
+  computed most_year = latest?.year ?? 9999
+  computed has_years = least_year < most_year
+  computed has_months = has_years || earliest?.month != latest?.month || earliest == none
+  /// How many years are shown at once. In a terminal a line less, so that all of it is as high as the days.
+  computed page = across * if is_low { 3 } else { 4 }
+  computed first_year = max(min(page_start, most_year - page + 1), least_year)
+  computed last_year = min(first_year + page - 1, most_year)
+  /// The year that Tab reaches: the chosen one, if it is there.
+  computed year_at = clamp(cursor.year, first_year, last_year)
+
+  /// Years and months are as high as the names of the days and six weeks, however many lines there are.
+  computed high = if is_low {
+    7 * control.height
+  } else {
+    font.caption.line + 2 * space.xxs + 6 * (control.height + space.xs)
+  }
+  /// Months alone stand in four lines of three.
+  computed months_across = if has_years { across } else { 3 }
+  computed lines = if has_years { 3 + (last_year - first_year + across) / across } else { 4 }
+  /// What the lines and the gaps in the years and in the months have.
+  computed room = high - if has_years { 2 * space.sm } else { 0px }
+  computed gaps = lines - if has_years { 2 } else { 1 }
+  computed cell_height = clamp((room - gaps * space.xs) / lines, control.entry, control.large).rounded()
+  computed line_gap = max((room - lines * cell_height) / gaps, 0px).rounded()
+
+  func nearest(day: Date) -> Date {
+    if let first = earliest {
+      if day < first { return first }
+    }
+    if let last = latest {
+      if day > last { return last }
+    }
+    return day
+  }
+  /// Nobody looks for a day around today, as in a date of birth.
+  func is_far_back() -> bool {
+    let last = latest else { return false }
+    return last < today.plus_months(-12)
+      || last.year <= today.year && (earliest ?? last) < today.plus_months(-120)
+  }
   func turn(months: int) {
-    month = month.plus_months(months)
-    cursor = cursor.plus_months(months)
+    brings_focus = false
+    place = cursor.plus_months(months)
   }
   func go(day: Date) {
-    cursor = day
-    month = day.first_of_month
-    focus.to(day.iso)
+    place = day
+    focus.to(cursor.iso)
+  }
+  func choose(day: Date) {
+    place = day
+    change(day)
+  }
+
+  /// Between the days and the years.
+  func flip() {
+    brings_focus = true
+    shows_years = !shows_years
+    needs_year = false
+    show_year()
+  }
+  /// A few years to come, and more that have been.
+  func show_year() {
+    if cursor.year < first_year || cursor.year >= first_year + page {
+      page_start = cursor.year - page + across + 1
+    }
+  }
+  func turn_page(years: int) {
+    brings_focus = false
+    page_start = first_year + years
+  }
+  func choose_year(year: int) {
+    place = cursor.plus_months((clamp(year, least_year, most_year) - cursor.year) * 12)
+    needs_year = false
+    show_year()
+  }
+  func go_year(year: int) {
+    choose_year(year)
+    focus.to("${cursor.year}")
+  }
+  func go_month(months: int) {
+    place = cursor.plus_months(months)
+    show_year()
+    focus.to("month ${cursor.month}")
+  }
+  /// The last four digits, so that a wrong one before them does no harm.
+  func type_year(digit: string) {
+    let all = typed + digit
+    typed = all.slice(max(all.count - 4, 0))
+    if let year = int.parse(typed) {
+      if year >= max(least_year, 1000) && year <= most_year { go_year(year) }
+    }
+  }
+
+  watch value {
+    if let day = value {
+      place = day
+      shows_years = false
+    }
   }
 
   Column(
     role: .group,
     label: label,
-    width: 280px,
+    width: (max(control.height, least_day) + space.xs) * 7,
     gap: space.sm,
     on key(k) {
-      if k.is(.left) {
+      let months = if k.modifiers.shift { 12 } else { 1 }
+      if shows_years {
+        // Where it began with them, there is nothing to go back to.
+        if !k.is(.escape) || needs_year { return false }
+        flip()
+      } else if k.is(.left) {
         go(cursor.plus_days(-1))
       } else if k.is(.right) {
         go(cursor.plus_days(1))
@@ -47,67 +185,249 @@ export component Calendar {
         go(cursor.plus_days(-7))
       } else if k.is(.down) {
         go(cursor.plus_days(7))
+      } else if k.is(.home) {
+        go(cursor.plus_days(-(cursor.weekday.number - first_weekday.number).modulo(7)))
+      } else if k.is(.end) {
+        go(cursor.plus_days(6 - (cursor.weekday.number - first_weekday.number).modulo(7)))
       } else if k.is(.page_up) {
-        go(cursor.plus_months(-1))
+        go(cursor.plus_months(-months))
       } else if k.is(.page_down) {
-        go(cursor.plus_months(1))
+        go(cursor.plus_months(months))
       } else {
         return false
       }
       return true
     },
   ) {
-    Row(gap: space.xs) {
-      Text(month.text(.month), font: font.label.semibold, fill: true, pad_start: space.sm, live: .polite)
-      IconButton(icon: .chevron_left, label: "Previous month", on click => turn(-1))
-      IconButton(icon: .chevron_right, label: "Next month", on click => turn(1))
-    }
-    Grid(columns: 7, gap: 0px, line_gap: space.xxs) {
-      for i in 0..<7 {
-        let weekday = Weekday.cases[(first_weekday.number + i) % 7]
-        Text(
-          weekday.text(.narrow),
-          label: weekday.text(),
-          font: font.caption,
-          color: color.text_muted,
-          text_align: .center,
-          pad_y: space.xs,
+    // The arrows stand above the last two days of a week.
+    Row(gap: space.xs, pad_end: space.xxs) {
+      if has_months {
+        Row(
+          role: .button,
+          hint: "Shows months and years",
+          expanded: shows_years,
+          height: control.height,
+          pad_x: space.sm,
+          gap: space.xs,
+          radius: radius.md,
+          cursor: .pointer,
+          animate: motion.quick,
+          when hovered && !disabled { set background = color.hover },
+          when pressed && !disabled { set background = color.press },
+          when disabled { set opacity = 50%  set cursor = .not_allowed },
+          on click => flip(),
+        ) {
+          Text(title, font: font.label.semibold, overflow: .ellipsis, live: .polite)
+          Icon(
+            .chevron_down,
+            size: 14px,
+            color: color.text_muted,
+            rotate: if shows_years { 180deg } else { 0deg },
+            animate: motion.quick,
+          )
+        }
+      } else {
+        Text(title, font: font.label.semibold, pad_x: space.sm)
+      }
+      Spacer()
+      if !shows_years {
+        IconButton(
+          icon: .chevron_left,
+          label: "Previous month",
+          disabled: month <= (earliest ?? month.plus_days(-1)),
+          on click => turn(-1),
+        )
+        IconButton(
+          icon: .chevron_right,
+          label: "Next month",
+          disabled: month.plus_months(1) > (latest ?? month.plus_months(1)),
+          on click => turn(1),
+        )
+      } else if most_year - least_year >= page {
+        IconButton(
+          icon: .chevron_left,
+          label: "Earlier years",
+          disabled: first_year == least_year,
+          on click => turn_page(-page),
+        )
+        IconButton(
+          icon: .chevron_right,
+          label: "Later years",
+          disabled: first_year + page > most_year,
+          on click => turn_page(page),
         )
       }
-      for i in 0..<42 {
-        let day = first_shown.plus_days(i)
-        DayCell(
-          day: day,
-          chosen: value == day,
-          today: today == day,
-          current: cursor == day,
-          outside: day.month != month.month,
-          marked: marked(day),
-          disabled: !possible(day),
-          on choose {
-            cursor = day
-            change(day)
+    }
+    if shows_years {
+      Column(height: high, justify: .between, enter: Transition(opacity: 0%, motion: motion.quick)) {
+        if has_years {
+          Grid(
+            role: .radio_group,
+            label: "Year",
+            columns: across,
+            gap: space.xs,
+            line_gap: line_gap,
+            on key(k) {
+              if k.is(.left) {
+                go_year(year_at - 1)
+              } else if k.is(.right) {
+                go_year(year_at + 1)
+              } else if k.is(.up) {
+                go_year(year_at - across)
+              } else if k.is(.down) {
+                go_year(year_at + across)
+              } else if k.is(.home) {
+                go_year(first_year)
+              } else if k.is(.end) {
+                go_year(last_year)
+              } else if k.is(.page_up) {
+                go_year(year_at - page)
+              } else if k.is(.page_down) {
+                go_year(year_at + page)
+              } else if k.is(.enter) || k.is(.space) {
+                choose_year(year_at)
+                focus.to("month ${cursor.month}")
+              } else if k.is(.character) {
+                type_year(k.text)
+              } else {
+                // Without a year there are no months to go to.
+                if k.is(.tab) && !k.modifiers.shift && needs_year { leave() }
+                return false
+              }
+              return true
+            },
+          ) {
+            for year in first_year..last_year key year {
+              Box(id: "$year") {
+                DateCell(
+                  role: .radio,
+                  text: Date(year, 1, 1).text(.year),
+                  label: Date(year, 1, 1).text(.year),
+                  height: cell_height,
+                  checked: !needs_year && year == cursor.year,
+                  chosen: !needs_year && year == cursor.year,
+                  today: year == today.year,
+                  current: year == year_at,
+                  takes_focus: brings_focus && year == year_at,
+                  on choose => choose_year(year),
+                )
+              }
+            }
+          }
+          Divider()
+        }
+        Grid(
+          role: .group,
+          label: "Month",
+          columns: months_across,
+          gap: space.xs,
+          line_gap: line_gap,
+          on key(k) {
+            if k.is(.left) {
+              go_month(-1)
+            } else if k.is(.right) {
+              go_month(1)
+            } else if k.is(.up) {
+              go_month(-months_across)
+            } else if k.is(.down) {
+              go_month(months_across)
+            } else if k.is(.home) {
+              go_month(1 - cursor.month)
+            } else if k.is(.end) {
+              go_month(12 - cursor.month)
+            } else if k.is(.page_up) {
+              go_month(-12)
+            } else if k.is(.page_down) {
+              go_month(12)
+            } else {
+              if k.is(.tab) && !k.modifiers.shift { leave() }
+              return false
+            }
+            return true
           },
-        )
+        ) {
+          for i in 1..12 {
+            let first = Date(cursor.year, i, 1)
+            Box(id: "month ${first.month}") {
+              DateCell(
+                text: Date.month_name(i, length: .short),
+                label: Date.month_name(i),
+                height: cell_height,
+                chosen: value?.first_of_month == first,
+                today: !needs_year && today.first_of_month == first,
+                current: month == first,
+                takes_focus: brings_focus && !has_years && month == first,
+                disabled: needs_year || nearest(first).first_of_month != first,
+                on choose {
+                  place = cursor.plus_months(first.month - cursor.month)
+                  flip()
+                },
+              )
+            }
+          }
+        }
+      }
+    } else {
+      Grid(
+        columns: 7,
+        gap: 0px,
+        line_gap: space.xs,
+        align: .center,
+        enter: Transition(opacity: 0%, motion: motion.quick),
+        on key(k) {
+          if k.is(.tab) && !k.modifiers.shift { leave() }
+          return false
+        },
+      ) {
+        for i in 0..<7 {
+          let weekday = Weekday.cases[(first_weekday.number + i) % 7]
+          Text(
+            weekday.text(.narrow),
+            label: weekday.text(),
+            font: font.caption,
+            color: color.text_muted,
+            pad_y: space.xxs,
+          )
+        }
+        for day in (0..<42).map(i => first_shown.plus_days(i)) key day.iso {
+          // Its name is written here, because the focus finds only what belongs to the calendar itself.
+          Box(id: day.iso, width: 100%, max_width: max(control.height, least_day)) {
+            DateCell(
+              text: "${day.day}",
+              label: day.text(.full),
+              chosen: value == day,
+              today: today == day,
+              current: cursor == day,
+              takes_focus: brings_focus && cursor == day,
+              outside: day.month != month.month,
+              marked: marked(day),
+              disabled: day != nearest(day),
+              on choose => choose(day),
+            )
+          }
+        }
       }
     }
   }
 }
 
-component DayCell {
-  property day: Date
+/// A day, a month or a year.
+component DateCell {
+  property text: Words
+  property label: Words
   property chosen: bool
+  /// Today is in it.
   property today: bool
   /// The one that Tab reaches.
   property current: bool
+  property takes_focus: bool = false
   /// Belongs to the month before or after.
-  property outside: bool
-  property marked: bool
+  property outside: bool = false
+  property marked: bool = false
   event choose()
   Box(
-    id: day.iso,
     role: .button,
-    label: day.text(.full),
+    label: label,
     selected: chosen,
     height: control.height,
     align: .center,
@@ -115,31 +435,47 @@ component DayCell {
     cursor: .pointer,
     tab_index: if current { 0 } else { -1 },
     focusable: true,
-    font: if today || chosen { font.small.semibold } else { font.small },
+    autofocus: takes_focus,
+    font: if today || chosen { font.small.semibold.numeric } else { font.small.numeric },
     background: if chosen { color.accent } else { .clear },
+    border: if today && !chosen { Border(color.line_strong) } else { .off },
     color: if chosen {
       color.on_accent
-    } else if outside {
-      color.text_muted
     } else if today {
       color.text_accent
+    } else if outside {
+      color.text_muted
     } else {
       color.text
     },
-    when hovered && !chosen { set background = color.hover },
-    when disabled { set opacity = 35%  set cursor = .not_allowed },
+    when hovered && !disabled { set background = if chosen { color.accent_strong } else { color.hover } },
+    when pressed && !disabled { set background = if chosen { color.accent_strong } else { color.press } },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => choose(),
   ) {
-    Text("${day.day}")
+    Text(text)
     if marked {
       Box(
         size: 4px,
         radius: radius.full,
-        align_self: .bottom,
-        offset_y: -4px,
+        // Where a day is one line high, as in a terminal, it stands beside the number.
+        align_self: if control.height < least_day { .end } else { .bottom },
+        offset_y: if control.height < least_day { 0px } else { -4px },
         background: if chosen { color.on_accent } else { color.accent },
       )
     }
+  }
+}
+
+/// What a field shows of its value. A narrow one gives up the icon before it cuts the text: what
+/// wraps to a second line isn't seen.
+component Shown {
+  property text: Words
+  property icon: IconData
+  property empty: bool
+  Flow(fill: true, height: font.small.line, clip: true, gap: space.sm, align: .center, justify: .between) {
+    Text(text, overflow: .ellipsis, color: if empty { color.text_muted } else { color.text })
+    Icon(icon, size: control.icon, color: color.text_muted)
   }
 }
 
@@ -147,42 +483,56 @@ component DayCell {
 export component DateField {
   property label: Words
   property value: Date?
+  /// As in a `Calendar`. With both of them a date of birth begins with the years.
   property earliest: Date? = none
   property latest: Date? = none
+  /// The day in the first column. Without it, the one that weeks begin with where the person lives.
+  property week_starts: Weekday? = none
+  property placeholder: Words = "Choose"
   property hint: Words = ""
   property error: Words = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
   event change(value: Date)
+  consume focus
   state open = false
 
-  Field(label: label, hint: hint, error: error) {
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    on label_click => focus.to("choice"),
+  ) {
     Row(
-      role: .button,
-      label: label,
-      value_text: value.map(d => d.text()) ?? "No date",
-      expanded: open,
+      id: "choice",
+      use Outline(wrong: error != "", opens: true, open: open),
       height: control.height,
       pad_x: space.md,
       gap: space.sm,
-      cursor: .pointer,
-      background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }),
-      radius: radius.md,
+      role: .button,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      value_text: value.map(d => d.text()) ?? "No date",
+      expanded: open,
       on click => open = !open,
+      on key(k) {
+        if !k.is(.down) || open { return false }
+        open = true
+        return true
+      },
     ) {
-      Text(
-        value.map(d => d.text()) ?? "Choose a date",
-        fill: true,
-        font: font.small,
-        color: if value == none { color.text_muted } else { color.text },
-      )
-      Icon(.calendar, size: control.icon, color: color.text_muted)
+      Shown(value.map(d => d.text()) ?? placeholder, icon: .calendar, empty: value == none)
       if open {
         Popover(on close => open = false) {
-          Calendar(
+          MonthView(
             label: label,
             value: value,
             earliest: earliest,
             latest: latest,
+            week_starts: week_starts,
+            takes_focus: true,
+            on leave => open = false,
             on change(day) {
               change(day)
               open = false
@@ -203,9 +553,13 @@ export component TimeField {
   property latest: Time? = none
   /// How far the minutes to choose from are apart.
   property step: Duration = 5min
+  property placeholder: Words = "Choose"
   property hint: Words = ""
   property error: Words = ""
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
   event change(value: Time)
+  consume focus
   state open = false
   computed every = max((step / 1min).round(), 1)
 
@@ -215,31 +569,47 @@ export component TimeField {
   func in_hour(hour: int) -> Time =
     clamp(Time(hour, value?.minute ?? 0), earliest ?? Time(0), latest ?? Time(23, 59, 59))
 
-  Field(label: label, hint: hint, error: error) {
+  Field(
+    label: if hide_label { "" } else { label },
+    hint: hint,
+    error: error,
+    named: true,
+    on label_click => focus.to("choice"),
+  ) {
     Row(
-      role: .button,
-      label: label,
-      value_text: value.map(t => t.text()) ?? "No time",
-      expanded: open,
+      id: "choice",
+      use Outline(wrong: error != "", opens: true, open: open),
       height: control.height,
       pad_x: space.md,
       gap: space.sm,
-      cursor: .pointer,
-      background: color.surface_raised,
-      border: Border(if error == "" { color.line_strong } else { color.danger }),
-      radius: radius.md,
+      role: .button,
+      label: label,
+      hint: if error == "" { hint } else { error },
+      value_text: value.map(t => t.text()) ?? "No time",
+      expanded: open,
       on click => open = !open,
+      on key(k) {
+        if !k.is(.down) || open { return false }
+        open = true
+        return true
+      },
     ) {
-      Text(
-        value.map(t => t.text()) ?? "Choose a time",
-        fill: true,
-        font: font.small,
-        color: if value == none { color.text_muted } else { color.text },
+      Shown(
+        value.map(t => t.text()) ?? placeholder,
+        icon: .clock,
+        empty: value == none,
+        font: font.small.numeric,
       )
-      Icon(.clock, size: control.icon, color: color.text_muted)
       if open {
         Popover(on close => open = false) {
-          TimeCells(label: "Hour") {
+          TimeCells(
+            label: "Hour",
+            // Without an hour there are no minutes to go to.
+            on key(k) {
+              if k.is(.tab) && !k.modifiers.shift && value == none { open = false }
+              return false
+            },
+          ) {
             for hour in 0..<24 {
               TimeCell(
                 text: hour.padded(2),
@@ -250,7 +620,13 @@ export component TimeField {
               )
             }
           }
-          TimeCells(label: "Minutes") {
+          TimeCells(
+            label: "Minutes",
+            on key(k) {
+              if k.is(.tab) && !k.modifiers.shift { open = false }
+              return false
+            },
+          ) {
             for i in 0..(59 / every) {
               let time = Time(value?.hour ?? 0, i * every)
               TimeCell(
@@ -274,8 +650,11 @@ export component TimeField {
 component TimeCells {
   property label: Words
   property children: View
-  Grid(role: .radio_group, label: label, columns: 6, gap: space.xxs, width: 264px, focus_group: .both) {
-    children
+  Column(gap: space.xs) {
+    Text(label, font: font.caption, color: color.text_muted, pad_start: space.md, hidden: true)
+    Grid(role: .radio_group, label: label, columns: 6, gap: space.xs, width: 264px, focus_group: .both) {
+      children
+    }
   }
 }
 
@@ -287,15 +666,16 @@ component TimeCell {
     role: .radio,
     label: text,
     checked: chosen,
-    height: control.height,
+    height: control.entry,
     align: .center,
     radius: radius.md,
     cursor: .pointer,
-    font: if chosen { font.small.semibold } else { font.small },
+    font: if chosen { font.small.semibold.numeric } else { font.small.numeric },
     background: if chosen { color.accent } else { .clear },
     color: if chosen { color.on_accent } else { color.text },
-    when hovered && !chosen { set background = color.hover },
-    when disabled { set opacity = 35%  set cursor = .not_allowed },
+    when hovered && !disabled { set background = if chosen { color.accent_strong } else { color.hover } },
+    when pressed && !disabled { set background = if chosen { color.accent_strong } else { color.press } },
+    when disabled { set opacity = 50%  set cursor = .not_allowed },
     on click => choose(),
   ) { text }
 }
@@ -308,6 +688,18 @@ test "keys and buttons move through the calendar" {
   expect view.text.contains("February 2026")
   view.find(.button, "Saturday, February 28, 2026").click()
   expect view.events == [.change(Date(2026, 2, 28))]
+}
+
+test "the arrow keys go through the days, but not beyond the latest" {
+  let clock = TestClock(at: Date(2026, 1, 31).start())
+  let view = render Calendar(value: Date(2026, 1, 30), latest: Date(2026, 2, 3)) with { clock }
+  view.find(.button, "Friday, January 30, 2026").focus()
+  view.press(.right)
+  view.press(.down)
+  expect view.text.contains("February 2026") && view.find(.button, "Tuesday, February 3, 2026").focused
+  expect view.find(.button, "Next month").disabled
+  view.press(.enter)
+  expect view.events == [.change(Date(2026, 2, 3))]
 }
 
 test "a time has an hour first, and then minutes" {
@@ -326,4 +718,59 @@ test "minutes need an hour" {
   let view = render TimeField(label: "From", value: none, step: 15min)
   view.find(.button, "From").click()
   expect view.find_all(.radio).count == 28 && view.find(.radio, ":45").disabled
+}
+
+test "the title leads to other months and years" {
+  let clock = TestClock(at: Date(2026, 12, 24).start())
+  let view = render Calendar(value: Date(2026, 12, 24)) with { clock }
+  view.find(.button, "December 2026").click()
+  expect view.find(.radio, "2026").checked && !view.has(.button, "Thursday, December 24, 2026")
+  view.find(.button, "Earlier years").click()
+  view.find(.radio, "2001").click()
+  view.find(.button, "March").click()
+  view.find(.button, "Saturday, March 17, 2001").click()
+  expect view.events == [.change(Date(2001, 3, 17))]
+}
+
+test "a date of birth begins with the years, and has no others" {
+  let clock = TestClock(at: Date(2026, 12, 24).start())
+  let view = render DateField(
+    label: "Date of birth",
+    value: none,
+    earliest: Date(2010, 6, 1),
+    latest: Date(2020, 12, 31),
+  ) with { clock }
+  view.find(.button, "Date of birth").click()
+  expect view.find_all(.radio).count == 11 && view.find(.button, "June").disabled
+  view.find(.radio, "2010").click()
+  expect view.find(.button, "May").disabled
+  view.find(.button, "June").click()
+  view.find(.button, "Thursday, June 17, 2010").click()
+  expect view.events == [.change(Date(2010, 6, 17))]
+}
+
+test "the keys go through the years, and Escape goes back to the days first" {
+  let clock = TestClock(at: Date(2026, 12, 24).start())
+  let view = render DateField(label: "Day", value: Date(2026, 12, 24)) with { clock }
+  view.find(.button, "Day").focus()
+  view.press(.down)
+  view.find(.button, "December 2026").focus()
+  view.press(.enter)
+  expect view.find(.radio, "2026").focused
+  view.press(.up)
+  view.press(.left)
+  view.press(.enter)
+  expect view.find(.button, "December").focused
+  view.press(.home)
+  view.press(.escape)
+  expect view.find(.button, "Sunday, January 24, 2021").focused
+  view.press(.escape)
+  expect !view.has(.button, "Sunday, January 24, 2021") && view.find(.button, "Day").focused
+}
+
+test "a calendar of one month has nothing to open" {
+  let clock = TestClock(at: Date(2026, 12, 24).start())
+  let view =
+    render Calendar(value: none, earliest: Date(2027, 5, 3), latest: Date(2027, 5, 28)) with { clock }
+  expect view.text.contains("May 2027") && !view.has(.button, "May 2027")
 }

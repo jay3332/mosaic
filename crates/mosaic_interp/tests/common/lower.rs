@@ -170,7 +170,7 @@ impl Lower {
         let byte = self.b.ty(Ty::Int(mosaic_ir::IntTy::U8));
         let bytes = self.b.list(byte);
         self.types.insert("Bytes".into(), bytes);
-        for name in ["image", "Theme", "Found", "Canvas", "Child"] {
+        for name in ["image", "Theme", "Found", "Canvas", "Child", "Layer"] {
             let id = self.b.program.opaques.push(mosaic_ir::Opaque {
                 name: name.into(),
                 foreign: None,

@@ -562,6 +562,18 @@ impl Source<'_> {
                     }
                     part(PartKind::Computed, decl.name, text, docs).with_value(Some(&decl.value))
                 }
+                MemberKind::Open {
+                    is_computed,
+                    name,
+                    ty,
+                } => {
+                    let (kind, word) = match is_computed {
+                        true => (PartKind::Computed, "computed"),
+                        false => (PartKind::State, "state"),
+                    };
+                    let text = format!("{word} {}: {}", name.name, self.text(ty.span));
+                    part(kind, *name, text, docs)
+                }
                 MemberKind::Func(f) => {
                     let mut part = self.func_part(f);
                     if part.docs.is_empty() {

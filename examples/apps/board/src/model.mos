@@ -9,7 +9,7 @@ export enum Stage {
 
   computed title: string = match self {
     case ideas => "Ideas"
-    case doing => "In progress"
+    case doing => "Doing"
     case review => "Review"
     case done => "Done"
   }
@@ -72,8 +72,9 @@ export const team = ["Ana de Vries", "Ben Okafor", "Chloé Martin", "Dmitri Soko
 export service board {
   consume storage
   consume random
+  consume clock
 
-  state tasks: List<Task> = saved() ?? samples
+  state tasks: List<Task> = saved() ?? samples(Date.at(clock.now(), offset: clock.utc_offset(clock.now())))
   /// What the board looked like before the last change, for "Undo".
   state before: List<Task>? = none
 
@@ -132,7 +133,8 @@ export func placed(tasks: List<Task>, task: Task, stage: Stage, at: int) -> List
   return rest
 }
 
-const samples = [
+/// Cards for the first start. Their dates are near today, so that one of them is always late.
+func samples(today: Date) -> List<Task> = [
   Task(
     id: "a1",
     title: "Ask five people how they plan a trip",
@@ -150,7 +152,7 @@ const samples = [
     stage: .doing,
     area: .design,
     owner: "Chloé Martin",
-    due: Date(2026, 6, 12),
+    due: today.plus_days(2),
     steps: [Step("Sketch", done: true), Step("Try it on a phone", done: true), Step("Dark colors")],
   ),
   Task(
@@ -159,7 +161,7 @@ const samples = [
     stage: .doing,
     area: .code,
     owner: "Ben Okafor",
-    due: Date(2026, 6, 19),
+    due: today.plus_days(9),
   ),
   Task(
     id: "c1",
@@ -167,7 +169,7 @@ const samples = [
     stage: .review,
     area: .words,
     owner: "Dmitri Sokolov",
-    due: Date(2026, 6, 5),
+    due: today.plus_days(-5),
   ),
   Task(id: "d1", title: "Pick the date", stage: .done, area: .launch, owner: "Ana de Vries"),
   Task(id: "d2", title: "Pictures for the store", stage: .done, area: .launch, owner: "Chloé Martin"),

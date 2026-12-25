@@ -1,6 +1,6 @@
 //! The buttons for authors and articles. They show what they are given, and say when somebody presses them.
 
-import models.{Article, Author, Bond}
+import models.{Article, Author}
 
 export component HeartButton {
   property article: Article

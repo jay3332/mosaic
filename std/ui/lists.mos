@@ -1,129 +1,543 @@
 //! Lists and tables.
 
-/// Rows with lines between them, on one surface.
+/// Whether something stands straight in a `RowGroup`, and so is one of its rows: from edge to edge, with the room that a `ListRow` has, and
+/// with a line above it, which the group hides for the first. `Switch` asks for it, and components of your own can, too.
+export context in_row_group: bool = false
+
+/// What a list or a table is on: a surface of its own, or the one of the `Card` around it.
+component ListSurface {
+  property children: View
+  consume card_pad
+  if let pad = card_pad {
+    // The words begin where the others in the card begin, and the lines reach out of it, usually from edge to edge.
+    ReachOut(by: min(pad, space.lg)) {
+      provide card_pad = none { children }
+    }
+  } else {
+    Box(background: color.surface_raised, border: color.line, radius: radius.lg, clip: true) { children }
+  }
+}
+
+/// Wider than its place, by the same at both sides.
+layout ReachOut(by: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = if limits.width == px.unlimited { children[0].natural_width } else { limits.width + by * 2 }
+    children[0].place(x: -by, y: 0px, width: width)
+    return Size(width - by * 2, children[0].height)
+  }
+}
+
+/// How rows answer to the pointer and the keyboard. The ring is inside, because a list cuts off what is outside of it, and round, so that
+/// it fits into the corners of the list, too.
+template RowLook(pressable: bool, chosen: bool) for View {
+  set background = if chosen { color.accent_soft } else { .clear }
+  set cursor = if pressable { .pointer } else { .auto }
+  when hovered && pressable && !disabled {
+    set background = if chosen { color.accent_soft.covered(color.hover) } else { color.hover }
+  }
+  when pressed && pressable && !disabled {
+    set background = if chosen { color.accent_soft.covered(color.press) } else { color.press }
+  }
+  when focus_visible {
+    set focus_ring = color.focus_edge
+    set shadow = shadow.focus
+    set radius = max(radius.lg - 1px, 0px)
+  }
+  // What stands in a row gets paler by itself, so that the lines stay as they are.
+  when disabled { set cursor = .not_allowed }
+}
+
+/// Things of one kind, each in a row of its own, with lines between them on one surface. Rows that come and go make room and close it
+/// again gradually. For rows that are written one by one, use a `RowGroup`.
+///
+/// It doesn't scroll by itself, and makes all rows at once. For more than a thousand, show pages with `Pagination`.
 export component RowList<T> {
   property items: List<T>
   property key: (T) -> string
+  /// What stands in a row, usually a `ListRow`. The list adds no padding, so a row of your own brings it:
+  /// `Row(pad_x: space.lg, pad_y: space.row) { … }`.
   property row: (T) -> View
-  /// Shown when there are no items.
+  /// Shown when there are no items, usually an `EmptyState`.
   property empty: View? = none
-  Column(role: .list, background: color.surface_raised, border: color.line, radius: radius.lg, clip: true) {
-    if items.is_empty {
-      if let nothing = empty { nothing }
-    }
-    for (i, item) in items.enumerated() key key(item) {
-      Column(role: .list_item) {
-        if i > 0 && look.ruled { Divider() }
-        row(item)
+  /// Makes rows pressable, and sends `select`. A button in a row still does only what it does.
+  property selectable: bool = false
+  /// The key of the chosen row, which stands out.
+  property selected: string = ""
+  event select?(item: T)
+
+  ListSurface(
+    role: if selectable { .list_box } else { .list },
+    focus_group: if selectable { .vertical } else { none },
+  ) {
+    Column {
+      if items.is_empty { Nothing(shown: empty) }
+      for (i, item) in items.enumerated() key key(item) {
+        // The same motion for both, so that the list keeps its height when some rows take the place of others.
+        Column(
+          role: if selectable { .generic } else { .list_item },
+          enter: Transition(opacity: 0%, collapse: true, motion: motion.settle),
+          exit: Transition(opacity: 0%, collapse: true, motion: motion.settle),
+          animate: motion.settle,
+          border_top: if i > 0 && look.ruled { Border(color.line) } else { .off },
+        ) {
+          provide in_row_group = false {
+            if selectable {
+              Box(
+                use RowLook(pressable: true, chosen: key(item) == selected),
+                role: .option,
+                selected: key(item) == selected,
+                // The arrow keys go from row to row, and Tab to the buttons in one.
+                focus_group: .horizontal,
+                on click => select(item),
+              ) { row(item) }
+            } else {
+              row(item)
+            }
+          }
+        }
       }
+    }
+  }
+}
+
+/// Rows that are written one by one, such as those on a page of settings or of a bill, with lines between them on one surface.
+///
+/// ```mosaic
+/// RowGroup {
+///   ListRow(title: "Language", href: "/language") { "English" }
+///   Switch(label: "Sounds", hint: "Only while the app is open", value: bind sounds)
+///   ListRow(title: "Total") { Text(total, font: font.label.semibold.numeric, color: color.text) }
+/// }
+/// ```
+export component RowGroup {
+  /// `ListRow`s, and each `Switch` and `Checkbox` as it is, with its label and its hint. A row of your own brings its padding and the line
+  /// above it: `Row(pad_x: space.lg, pad_y: space.row, border_top: Border(color.line)) { … }`.
+  property children: View
+  ListSurface(role: .group) {
+    provide in_row_group = true {
+      RowStack(line: if look.ruled { 1px } else { 0px }, clip: true) { children }
+    }
+  }
+}
+
+/// One below the other, where the line of the first is cut off.
+layout RowStack(line: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var end = -line
+    for child in children {
+      child.place(x: 0px, y: end, width: limits.width)
+      end += child.height
+    }
+    return Size(limits.width, max(end, 0px))
+  }
+}
+
+component Nothing {
+  property shown: View?
+  Column {
+    if let view = shown {
+      view
+    } else {
+      Text(
+        "Nothing here",
+        pad_x: space.lg,
+        pad_y: space.xl,
+        text_align: .center,
+        font: font.small,
+        color: color.text_muted,
+      )
     }
   }
 }
 
 /// One thing in a list: a picture or icon, a title, more about it, and something at the end.
+///
+/// Rows that can be pressed have an `href`, or stand in a `RowList` with `selectable`. Then they answer to the pointer, too. A row
+/// brings its own padding.
 export component ListRow {
   property title: Words
   property text: Words = ""
-  /// At the start, such as an `Avatar` or `Icon`.
+  /// At the start, such as an `Avatar` or `Icon(.globe, size: control.icon)`.
   property lead: View? = none
-  /// At the end: a `Badge`, a time, buttons.
-  property children: View
-  Row(pad_x: space.lg, pad_y: space.row, gap: space.md) {
-    if let start = lead { start }
-    Column(fill: true, gap: space.xxs) {
-      Text(title, font: font.label, overflow: .ellipsis)
-      if text != "" {
-        Text(text, font: font.small, color: color.text_muted, overflow: .ellipsis)
+  /// Where it leads: a route of the app such as `/settings`, or a web address. It is a link then, with an arrow at the end.
+  property href: string = ""
+  /// How many lines the title may have, and the text as many again. What is longer ends with "…". 1 keeps all rows equally high, and 0 is
+  /// unlimited.
+  property max_lines: int = 2
+  /// At the end: a value, a `Badge`, a `Select`, buttons. A long value wraps, unless it is a `Text` with `overflow: .ellipsis`. Controls
+  /// whose name is the title have `hide_label: true`. A `Switch` needs no `ListRow` around it in a `RowGroup`.
+  property children: View? = none
+  consume in_row_group, card_pad
+  computed leads = href != ""
+
+  if let pad = card_pad {
+    ReachOut(by: min(pad, space.lg)) { line() }
+  } else {
+    line()
+  }
+
+  func line() -> View =
+    Row(
+      use RowLook(pressable: leads, chosen: false),
+      role: if leads { .link } else { .generic },
+      href: href,
+      pad_x: space.lg,
+      border_top: if in_row_group && look.ruled { Border(color.line) } else { .off },
+    ) {
+      // What stands in a row is no row itself.
+      provide in_row_group = false {
+        // The words decide how high a row is. What stands beside them needs less room, so that rows with a button or a switch are as high
+        // as the others.
+        RowParts(gap: space.md, end_top: max(space.row - space.xs, 0px), fill: true, min_width: 0px) {
+          Box(when disabled { set opacity = 50% }) {
+            if let start = lead {
+              Box(pad_y: space.sm, color: color.text_muted) { start }
+            }
+          }
+          Column(
+            // A text that is never cut breaks its longest word only in a width that is given.
+            align: if max_lines == 0 { .stretch } else { .start },
+            gap: space.xxs,
+            pad_y: space.row,
+            min_width: 0px,
+            text_align: .start,
+            when disabled { set opacity = 50% },
+          ) {
+            Text(
+              title,
+              font: font.label,
+              overflow: if max_lines == 0 { .wrap } else { .ellipsis },
+              max_lines: max_lines,
+            )
+            if text != "" {
+              Text(
+                text,
+                font: font.small,
+                color: color.text_muted,
+                overflow: if max_lines == 0 { .wrap } else { .ellipsis },
+                max_lines: max_lines,
+              )
+            }
+          }
+          if leads || children != none {
+            SideBySide(
+              gap: space.sm,
+              pad_y: space.xs,
+              font: font.small.numeric,
+              color: color.text_muted,
+              text_align: .end,
+              // Controls get paler by themselves, so only the words and icons do it here.
+              when disabled { set color = color.text_muted.faded(50%) },
+            ) {
+              if let end = children { end }
+              if leads { Icon(.chevron_right, size: control.icon) }
+            }
+          }
+        }
       }
     }
-    children
+}
+
+/// What is at the start, the words, and what is at the end.
+///
+/// The end is as wide as it wants to be, and the words get the rest. Where both don't fit, a short title stays whole, and a long one
+/// keeps a part that can be recognized: a third, or about eight letters where that is not more than half.
+///
+/// All share the middle that they have as long as nothing wraps. What wraps and gets higher than that begins at the top, so that the first
+/// lines stand side by side, and the icons and buttons of all rows at the same place.
+layout RowParts(gap: px, end_top: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let start = children[0]
+    let words = children[1]
+    let begin = if start.natural_width > 0px { start.natural_width + gap } else { 0px }
+    let ends = children.count > 2 && children[2].natural_width > 0px
+    let between = if ends { gap } else { 0px }
+    let wish = if ends { children[2].natural_width } else { 0px }
+    let room = min(limits.width - begin, words.natural_width + between + wish) - between
+    let least = min(words.natural_width, max(room / 3, min(80px, room / 2)))
+    let taken = max(min(wish, room - least), 0px)
+    let rest =
+      if limits.width == px.unlimited { room - taken } else { limits.width - begin - between - taken }
+
+    let start_height = start.measure(width: start.natural_width).height
+    let words_height = words.measure(width: rest).height
+    let end_height = if ends { children[2].measure(width: taken).height } else { 0px }
+    let unwrapped = max(
+      start_height,
+      max(
+        words.measure(width: words.natural_width).height,
+        if ends { children[2].measure(width: wish).height } else { 0px },
+      ),
+    )
+    if begin > 0px {
+      start.place(x: 0px, y: (unwrapped - start_height) / 2, width: start.natural_width)
+    }
+    words.place(x: begin, y: max((unwrapped - words_height) / 2, 0px), width: min(words.natural_width, rest))
+    var height = max(unwrapped, words_height)
+    if ends {
+      let top = if end_height > unwrapped { end_top } else { (unwrapped - end_height) / 2 }
+      children[2].place(x: begin + rest + between, y: top, width: taken)
+      if end_height > unwrapped { height = max(height, end_height + end_top * 2) }
+    }
+    return Size(begin + rest + between + taken, height)
+  }
+}
+
+/// Where there isn't enough room, the widest one gets less: it is the text.
+layout SideBySide(gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    var widths = children.map(child => child.natural_width)
+    var over = gap * (children.count - 1) - limits.width
+    var widest = 0
+    for (i, width) in widths.enumerated() {
+      over += width
+      if width > widths[widest] { widest = i }
+    }
+    if over > 0px { widths[widest] = max(widths[widest] - over, 0px) }
+    var height = 0px
+    for (i, child) in children.enumerated() {
+      height = max(height, child.measure(width: widths[i]).height)
+    }
+    var x = 0px
+    for (i, child) in children.enumerated() {
+      child.place(x: x, y: (height - child.measure(width: widths[i]).height) / 2, width: widths[i])
+      x += widths[i] + gap
+    }
+    return Size(max(x - gap, 0px), height)
   }
 }
 
 /// A column of a `Table`.
 export struct TableColumn<T> {
+  /// Above the column. `sorted_by` and `sort` of the `Table` call it by this name.
   title: Words
   /// `.fill` or `2fr` for a share of the width, or a fixed size.
   width: Extent = .fill
+  /// `.end` for numbers: their digits are equally wide then and stand below each other, so that they can be compared.
   align: TextAlign = .start
-  /// The words in a cell.
+  /// The words in a cell. They have one line, and end with "…" where there is no more room.
   text: (T) -> Words
-  /// Something else than words in a cell.
+  /// Something else than words in a cell, such as a `Badge`. A `Text` in it wraps, and makes the row higher. `text` is still said to
+  /// assistive technology for rows that can be pressed.
   view: ((T) -> View)? = none
-  /// Lets people sort by this column.
+  /// Lets people sort by this column, with a press on its title: `(a, b) => a.name.compare(b.name)`.
   order: ((T, T) -> Order)? = none
 }
 
-/// Things with the same facts, compared line by line.
+/// Things with the same facts, compared line by line. Its cells have their padding, and all rows are made at once.
+///
+/// It sorts the rows that it was given. With `Pagination` these are one page, so when somebody presses a title, sort the whole list, too:
+///
+/// ```mosaic
+/// Table(
+///   rows: invoices.slice((page - 1) * 25, page * 25),
+///   on sort(_, _, order) {
+///     invoices = invoices.sorted_with(order)
+///     page = 1
+///   },
+///   …
+/// )
+/// Pagination(page: bind page, count: (invoices.count + 24) / 25)
+/// ```
 export component Table<T> {
   property label: Words
   property rows: List<T>
   property key: (T) -> string
   property columns: List<TableColumn<T>>
-  /// Least width before it scrolls sideways.
-  property least_width: px = 560px
-  /// Makes rows pressable.
+  /// Where there is less room than this, it scrolls sideways, or becomes a list if there is a `row`.
+  property least_width: px = 112px * columns.count
+  /// How one of the rows looks where there is less room than `least_width`, as on a phone: usually a `ListRow`. The table is a `RowList` of
+  /// these then, in the same order. There are no titles to press in it, so if the order matters, offer a `Select` that sets `sorted_by`.
+  property row: ((T) -> View)? = none
+  /// Shown when there are no rows, usually an `EmptyState`.
+  property empty: View? = none
+  /// Makes rows pressable, and sends `select`. A button in a row still does only what it does.
   property selectable: bool = false
+  /// The key of the chosen row, which stands out.
+  property selected: string = ""
+  /// The title of the column by which it is sorted at first. When this changes, the table is sorted anew.
+  property sorted_by: string = ""
+  /// Whether `sorted_by` begins with the greatest.
+  property descending: bool = false
   event select?(row: T)
-  state sorted_by: int? = none
-  state descending = false
+  /// The title of a column was pressed. The table has sorted its rows already. This is for a list that has more of them, here or on a
+  /// server. `order` is what `sorted_with` takes, and goes in the right direction.
+  event sort?(column: string, descending: bool, order: (T, T) -> Order)
+  consume card_pad
+  /// The last one counts most. Those before it decide where that one makes no difference.
+  state orders: List<Sorting> = [Sorting(sorted_by, descending: descending)]
 
-  computed shown: List<T> = run(() => {
-    let index = sorted_by else { return rows }
-    let order = columns[index].order else { return rows }
-    return rows.sorted_with((a, b) => if descending { order(b, a) } else { order(a, b) })
-  })
+  watch (sorted_by, descending) { put(Sorting(sorted_by, descending: descending)) }
 
-  func sort(index: int) {
-    if sorted_by == index { descending = !descending } else { descending = false }
-    sorted_by = index
+  computed shown: List<T> = orders.fold(
+    rows,
+    (list, by) => run(() => {
+      let order = order_of(by) else { return list }
+      return list.sorted_with(order)
+    }),
+  )
+
+  func order_of(by: Sorting) -> ((T, T) -> Order)? {
+    let order = columns.find(c => c.title == by.column)?.order else { return none }
+    return if by.descending { (a, b) => order(b, a) } else { order }
   }
 
-  Scroll(axis: .horizontal, background: color.surface_raised, border: color.line, radius: radius.lg) {
-    Column(role: .table, label: label, min_width: least_width, width: .fill, font: font.small) {
-      Row(
-        role: .table_row,
-        height: control.line,
-        pad_x: space.lg,
-        gap: space.lg,
-        border_bottom: color.line,
-        color: color.text_muted,
-        font: font.caption.medium,
-      ) {
-        for (i, column) in columns.enumerated() {
-          if column.order == none {
-            Text(
-              column.title,
-              role: .column_header,
+  func direction(column: string) -> Direction? {
+    if orders.last?.column != column { return none }
+    return if orders.last?.descending == true { .descending } else { .ascending }
+  }
+
+  func put(by: Sorting) {
+    if orders.last != by {
+      orders = orders.filter(o => o.column != by.column).concat([by])
+    }
+  }
+
+  func press(column: string) {
+    let by = Sorting(column, descending: orders.last == Sorting(column, descending: false))
+    let order = order_of(by) else { return }
+    put(by)
+    sort(column, by.descending, order)
+  }
+
+  if let row = row {
+    ByWidth(
+      // The surface has an edge, or reaches out of a card.
+      least: if let pad = card_pad { least_width - min(pad, space.lg) * 2 } else { least_width + 2px },
+      narrow: RowList(
+        label: label,
+        items: shown,
+        key: key,
+        row: row,
+        empty: empty,
+        selectable: selectable,
+        selected: selected,
+        on select(item) => select(item),
+      ),
+    ) { table() }
+  } else {
+    table()
+  }
+
+  func table() -> View = ListSurface {
+    Scroll(axis: .horizontal) {
+      Column(role: .table, label: label, min_width: least_width, width: .fill, font: font.small) {
+        Row(
+          role: .table_row,
+          height: control.line,
+          pad_x: space.lg,
+          gap: space.lg,
+          border_bottom: color.line,
+          focus_group: .horizontal,
+        ) {
+          for (i, column) in columns.enumerated() key i {
+            TableHead(
+              title: column.title,
               width: column.width,
-              text_align: column.align,
-              overflow: .ellipsis,
+              align: column.align,
+              sortable: column.order != none,
+              sorted: direction(column.title),
+              pad_start: more_room(columns, i),
+              on sort => press(column.title),
             )
-          } else {
-            Row(
-              role: .column_header,
-              label: column.title,
-              width: column.width,
-              gap: space.xs,
-              cursor: .pointer,
-              radius: radius.xs,
-              justify: if column.align is .end { .end } else { .start },
-              when hovered { set color = color.text },
-              on click => sort(i),
-            ) {
-              Text(column.title, overflow: .ellipsis)
-              if sorted_by == i {
-                Icon(if descending { .arrow_down } else { .arrow_up }, size: 12px)
-              }
-            }
+          }
+        }
+        if rows.is_empty { Nothing(shown: empty) }
+        Column(focus_group: .vertical) {
+          for (i, item) in shown.enumerated() key key(item) {
+            TableLine(
+              item: item,
+              columns: columns,
+              line: i > 0,
+              pressable: selectable,
+              chosen: key(item) == selected,
+              on press => select(item),
+            )
           }
         }
       }
-      for (i, item) in shown.enumerated() key key(item) {
-        TableLine(item: item, columns: columns, line: i > 0, pressable: selectable, on press => select(item))
-      }
     }
   }
+}
+
+/// Between a column that ends with its numbers and one whose words begin right after them. A column with a fixed width keeps all of it.
+func more_room<T>(columns: List<TableColumn<T>>, at: int) -> px {
+  if at == 0 || !(columns[at - 1].align is .end) || !(columns[at].align is .start) { return 0px }
+  return if columns[at].width is .weight(_) { space.md } else { 0px }
+}
+
+struct Sorting { column: string, descending: bool }
+
+/// Asks for its own width, which is that of what is around it, so that neither of the two can change the answer.
+component ByWidth {
+  property least: px
+  property narrow: View
+  property children: View
+  Box(width: .fill) {
+    if self.width < least { narrow } else { children }
+  }
+}
+
+enum Direction { case ascending  case descending }
+
+component TableHead {
+  property title: Words
+  property align: TextAlign
+  property sortable: bool
+  property sorted: Direction?
+  event sort()
+  /// The arrow shows up before it is needed, so that people find it.
+  state near = false
+
+  if !sortable {
+    Row(
+      role: .column_header,
+      min_width: 0px,
+      justify: end_of(align),
+      font: font.caption.medium,
+      color: color.text_muted,
+      when disabled { set opacity = 50% },
+    ) { Text(title, overflow: .ellipsis) }
+  } else {
+    Row(
+      role: .column_header,
+      label: title,
+      value_text: match sorted {
+        case none => "not sorted"
+        case ascending => "ascending"
+        case descending => "descending"
+      },
+      min_width: 0px,
+      min_height: control.target,
+      gap: space.xxs,
+      cursor: .pointer,
+      radius: radius.xs,
+      font: font.caption.medium,
+      color: if sorted == none { color.text_muted } else { color.text },
+      justify: end_of(align),
+      when hovered && !disabled { set color = color.text },
+      when disabled { set opacity = 50%  set cursor = .not_allowed },
+      on hover(inside) => near = inside,
+      on click => sort(),
+    ) {
+      // On the side where the title has room, so that it stays above its column.
+      if align is .end { arrow() }
+      Text(title, overflow: .ellipsis)
+      if !(align is .end) { arrow() }
+    }
+  }
+
+  func end_of(align: TextAlign) -> Justify = match align {
+    case end => .end
+    case center => .center
+    case _ => .start
+  }
+
+  func arrow() -> View = Icon(
+    if sorted == .descending { .arrow_down } else { .arrow_up },
+    size: 12px,
+    opacity: if sorted != none { 100% } else if near { 50% } else { 0% },
+  )
 }
 
 component TableLine<T> {
@@ -131,31 +545,64 @@ component TableLine<T> {
   property columns: List<TableColumn<T>>
   property line: bool
   property pressable: bool
+  property chosen: bool
   event press()
-  Row(
-    role: .table_row,
-    focusable: pressable,
-    min_height: control.line + 4px,
-    pad_x: space.lg,
-    pad_y: space.sm,
-    gap: space.lg,
-    border_top: if line && look.ruled { Border(color.line) } else { .off },
-    when hovered && pressable { set background = color.hover  set cursor = .pointer },
-    on click => if pressable { press() },
-  ) {
-    for column in columns key column.title {
-      Box(role: .cell, width: column.width) {
+
+  func cells() -> View {
+    for (i, column) in columns.enumerated() key i {
+      Box(
+        role: .cell,
+        width: column.width,
+        min_width: 0px,
+        pad_start: more_room(columns, i),
+        align: match column.align {
+          case end => .end
+          case center => .center
+          // Words begin where their column begins, from right to left too.
+          case _ => if column.view == none { .start } else { .stretch }
+        },
+        text_align: column.align,
+        // The first cell says what the row is about.
+        font: if column.align is .end {
+          font.small.numeric
+        } else if i == 0 {
+          font.label
+        } else {
+          font.small
+        },
+        when disabled { set opacity = 50% },
+      ) {
         if let view = column.view {
           view(item)
         } else {
-          Text(
-            column.text(item),
-            text_align: column.align,
-            overflow: .ellipsis,
-            font: if column.align is .end { font.small.numeric } else { font.small },
-          )
+          Text(column.text(item), overflow: .ellipsis)
         }
       }
     }
   }
+  if pressable {
+    Row(
+      use TableLineLook(line: line),
+      use RowLook(pressable: true, chosen: chosen),
+      label: columns.map(column => column.text(item)).filter(words => words != "").join(", "),
+      selected: chosen,
+      // The arrow keys go from row to row, and Tab to the buttons in one.
+      focus_group: .horizontal,
+      on click => press(),
+    ) { cells() }
+  } else {
+    Row(use TableLineLook(line: line), use RowLook(pressable: false, chosen: chosen), selected: chosen) {
+      cells()
+    }
+  }
+}
+
+template TableLineLook(line: bool) for Row {
+  set role = .table_row
+  // Its line comes on top, so that all rows are the same, and their texts at the same place.
+  set min_height = control.line + if line && look.ruled { 5px } else { 4px }
+  set pad_x = space.lg
+  set pad_y = space.sm
+  set gap = space.lg
+  set border_top = if line && look.ruled { Border(color.line) } else { .off }
 }

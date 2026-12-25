@@ -104,13 +104,20 @@ impl<'a> Walker<'a> {
     /// The value after `=` or `=>`, which may go on the next line as a whole.
     pub fn value(&mut self, value: &'a Expr) {
         let style = match &value.kind {
-            ExprKind::Binary(..) => AssignStyle::Parts,
-            ExprKind::Match(_) => AssignStyle::Braces,
             ExprKind::Call(call) if call.args.as_deref().is_some_and(is_row_of_data) => {
                 AssignStyle::Row
             }
-            _ => AssignStyle::Start,
+            _ => style_of(value),
         };
+        self.value_as(style, value);
+    }
+
+    /// The value of a function after `=`. That is never a row of a table.
+    pub fn func_value(&mut self, value: &'a Expr) {
+        self.value_as(style_of(value), value);
+    }
+
+    fn value_as(&mut self, style: AssignStyle, value: &'a Expr) {
         let assign = self.assign(style);
         let hug = self.expr_indented(value, u8::from(style != AssignStyle::Parts));
         self.doc.assigned(assign, hug.map(|hug| hug.at));
@@ -682,6 +689,14 @@ fn is_sum_in_parens(expr: &Expr) -> bool {
         inner.kind,
         ExprKind::Binary(BinaryOp::Add | BinaryOp::Sub, ..)
     )
+}
+
+fn style_of(value: &Expr) -> AssignStyle {
+    match &value.kind {
+        ExprKind::Binary(..) => AssignStyle::Parts,
+        ExprKind::Match(_) => AssignStyle::Braces,
+        _ => AssignStyle::Start,
+    }
 }
 
 /// True for `("name", "a long text")`: at most two literals, the last of them a long string. It stays on one line, and
