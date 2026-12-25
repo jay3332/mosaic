@@ -11,7 +11,7 @@ use super::labels::roots;
 use super::sizes::{Axis, Layer, call_layer, cond_needs_size, fills, leads_to, needs_size};
 use super::walk::{Look, blocks_of, parts};
 use crate::checker::Checker;
-use crate::hash::Set;
+use crate::hash::{Map, Set};
 
 /// What makes the content of a view wider, besides its children and its limits.
 const WIDENS: [PropId; 9] = [
@@ -225,6 +225,8 @@ impl Content<'_> {
 /// Finds the components that stand in a row.
 struct Rows<'p> {
     program: &'p Program,
+    /// The calls of each component, with the component that each is in.
+    calls: Map<CompId, Vec<(CompId, &'p CompUse)>>,
     found: Vec<(&'p Component, &'p CompUse)>,
     slots: Set<(CompId, CellId)>,
 }
@@ -252,17 +254,13 @@ impl<'p> Rows<'p> {
     /// The views that calls of a component pass for one of its properties.
     fn given(&mut self, id: CompId, cell: CellId) {
         let program = self.program;
-        for (user, comp) in program.comps.iter_enumerated() {
-            let blocks: Vec<_> = comp.blocks.indices().collect();
-            for usage in parts(comp, &blocks).comps {
-                let of_cell = |(of, _): &&(CellId, Code)| usage.comp == id && *of == cell;
-                for (_, code) in usage.props.iter().filter(of_cell) {
-                    let mut look = Look::new(program);
-                    look.view(&code.expr);
-                    for block in look.blocks {
-                        if let Some(block) = comp.blocks.get(block) {
-                            self.children(user, &block.views);
-                        }
+        for (user, usage) in self.calls.get(&id).cloned().unwrap_or_default() {
+            for (_, code) in usage.props.iter().filter(|(of, _)| *of == cell) {
+                let mut look = Look::new(program);
+                look.view(&code.expr);
+                for block in look.blocks {
+                    if let Some(block) = program.comps[user].blocks.get(block) {
+                        self.children(user, &block.views);
                     }
                 }
             }
@@ -370,15 +368,22 @@ impl Checker<'_> {
         let program = &self.program;
         let mut rows = Rows {
             program,
+            calls: Map::default(),
             found: Vec::new(),
             slots: Set::default(),
         };
+        let mut nodes = Vec::new();
         for (id, comp) in program.comps.iter_enumerated() {
             let blocks: Vec<_> = comp.blocks.indices().collect();
-            for node in parts(comp, &blocks).nodes {
-                if matches!(node.kind, NodeKind::Row | NodeKind::Flow) {
-                    rows.children(id, &node.children);
-                }
+            let parts = parts(comp, &blocks);
+            for usage in parts.comps {
+                rows.calls.entry(usage.comp).or_default().push((id, usage));
+            }
+            nodes.extend(parts.nodes.into_iter().map(|node| (id, node)));
+        }
+        for (id, node) in nodes {
+            if matches!(node.kind, NodeKind::Row | NodeKind::Flow) {
+                rows.children(id, &node.children);
             }
         }
         let mut found = Vec::new();

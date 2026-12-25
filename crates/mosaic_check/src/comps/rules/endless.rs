@@ -31,12 +31,35 @@ fn always(comp: &Component) -> Vec<(CompId, Span)> {
     found
 }
 
+/// For each component whether showing it could go on without end. Nearly always that is none, and nobody has to look for a way back.
+fn could_be_endless(shows: &[Vec<(CompId, Span)>]) -> Vec<bool> {
+    let mut shown_by = vec![Vec::new(); shows.len()];
+    for (user, shown) in shows.iter().enumerate() {
+        for (comp, _) in shown {
+            shown_by[comp.0 as usize].push(user);
+        }
+    }
+    // One ends if everything that it shows does.
+    let mut open: Vec<usize> = shows.iter().map(Vec::len).collect();
+    let mut ends: Vec<usize> = (0..shows.len()).filter(|i| open[*i] == 0).collect();
+    while let Some(comp) = ends.pop() {
+        for user in &shown_by[comp] {
+            open[*user] -= 1;
+            if open[*user] == 0 {
+                ends.push(*user);
+            }
+        }
+    }
+    open.into_iter().map(|left| left > 0).collect()
+}
+
 impl Checker<'_> {
     pub(super) fn endless_views(&mut self) {
         let shows: Vec<Vec<(CompId, Span)>> = self.program.comps.iter().map(always).collect();
+        let could_be = could_be_endless(&shows);
         let mut reported = vec![false; shows.len()];
         for start in 0..shows.len() {
-            if reported[start] {
+            if reported[start] || !could_be[start] {
                 continue;
             }
             // The shortest way back.

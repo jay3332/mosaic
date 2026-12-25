@@ -198,8 +198,7 @@ impl SemanticIndex {
     /// implementations take over is defined for each of them.
     fn merge(&mut self, first: &Map<Span, DefinitionId>) {
         let definitions = &self.definitions;
-        let merged = |id: DefinitionId| {
-            let d = &definitions[id];
+        let merged = |(id, d): (DefinitionId, &Definition)| {
             let first = first.get(&d.span).copied().unwrap_or(id);
             let same = (definitions[first].name, definitions[first].kind) == (d.name, d.kind);
             if same && !d.span.is_empty() {
@@ -208,8 +207,9 @@ impl SemanticIndex {
                 id
             }
         };
+        let merged: Vec<_> = definitions.iter_enumerated().map(merged).collect();
         for (_, id) in self.references.iter_mut().chain(&mut self.arguments) {
-            *id = merged(*id);
+            *id = merged[id.0 as usize];
         }
     }
 
@@ -218,7 +218,8 @@ impl SemanticIndex {
         self.arguments();
         sort_by_place(&mut self.references);
         // Only names that mean several things are still out of order.
-        self.references.sort_by_key(|(s, id)| (order(*s), *id));
+        let same_place = self.references.chunk_by_mut(|a, b| a.0 == b.0);
+        same_place.for_each(|names| names.sort_unstable_by_key(|(_, id)| *id));
         self.references.dedup();
         sort_by_place(&mut self.types);
         self.types.dedup_by_key(|(span, _)| *span);
@@ -312,15 +313,19 @@ fn order(span: Span) -> u128 {
 }
 
 /// Sorts by [`order`], and keeps the order of what is at the same place. There is an entry for every expression of a
-/// project, and plain numbers sort several times as fast as the entries themselves.
+/// project, so each file is sorted by itself, and plain numbers instead of the entries.
 fn sort_by_place<T: Copy>(entries: &mut Vec<(Span, T)>) {
-    let numbered = entries.iter().enumerate();
-    let mut keys: Vec<u128> = numbered
-        .map(|(i, (span, _))| order(*span) << 32 | i as u128)
-        .collect();
-    keys.sort_unstable();
-    let sorted = keys.iter().map(|key| entries[*key as u32 as usize]);
-    *entries = sorted.collect();
+    let mut by_file: Vec<Vec<u128>> = Vec::new();
+    for (i, (span, _)) in entries.iter().enumerate() {
+        let file = span.file.0 as usize;
+        if by_file.len() <= file {
+            by_file.resize(file + 1, Vec::new());
+        }
+        by_file[file].push(order(*span) << 32 | i as u128);
+    }
+    by_file.iter_mut().for_each(|keys| keys.sort_unstable());
+    let sorted = by_file.iter().flatten();
+    *entries = sorted.map(|key| entries[*key as u32 as usize]).collect();
 }
 
 /// `async func f<T: Comparable>(a: T, b: int) -> List<T>`, without `self`.

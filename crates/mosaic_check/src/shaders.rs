@@ -9,8 +9,8 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    BlockId, CompId, CompKind, Expr, ExprKind, Func, FuncBody, FuncId, Local, Program, TyId,
-    TypeTable,
+    BlockId, CompId, CompKind, Component, Expr, ExprKind, Func, FuncBody, FuncId, Local, Program,
+    TyId, TypeTable,
 };
 use mosaic_shader::{OnStop, Pixel};
 use mosaic_syntax::ast::{self, ItemKind};
@@ -269,23 +269,21 @@ impl<'a> Checker<'a> {
                 break;
             }
         }
-        // All code that isn't in a function, and the functions that something else than a call starts.
+        // All code that isn't in a function, and the functions that something else than a call starts. The functions of components
+        // that are called are found where that is, so they are away meanwhile.
+        let comps = self.program.comps.raw.iter_mut();
+        let called: Vec<_> = comps
+            .map(|comp| (std::mem::take(&mut comp.funcs), comp.pixel.take()))
+            .collect();
         let mut reads = Reads {
             program: &self.program,
             readers,
             entered: HashSet::new(),
             found: Vec::new(),
         };
-        for comp in comps {
-            if self.project.is_std(comp.span.file) {
-                continue;
-            }
-            let mut comp = comp.clone();
-            // Those that are called are found where that is.
-            comp.funcs.clear();
-            comp.pixel = None;
-            reads.component(&comp);
-        }
+        let own = |comp: &&Component| !self.project.is_std(comp.span.file);
+        let comps = self.program.comps.iter().filter(own);
+        comps.for_each(|comp| reads.component(comp));
         self.program
             .globals
             .iter()
@@ -306,7 +304,11 @@ impl<'a> Checker<'a> {
             .tests
             .iter()
             .for_each(|test| reads.func_id(&test.func, None));
-        for span in reads.found {
+        let found = reads.found;
+        for (comp, (funcs, pixel)) in self.program.comps.raw.iter_mut().zip(called) {
+            (comp.funcs, comp.pixel) = (funcs, pixel);
+        }
+        for span in found {
             self.report(
                 Diagnostic::error("gpu.unsupported", span, "pictures can only be read in `pixel`").note(
                     "`at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls",
