@@ -256,8 +256,8 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-A module of the library whose names are too common for that, such as `markdown` with its `parse`, is imported like `json`, and its parts, such as `ui.markdown_blocks`, can't be.
-Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Modules may import each other in cycles; constants may not depend on each other in cycles.
+A module of the library whose names are too common for that, `code` with its `parts` and `markdown` with its `parse`, has to be imported, and its parts, such as `ui.markdown_blocks`, can't be.
+Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 
@@ -342,7 +342,7 @@ component TrackList {
 - **`bind`** `value: bind query` passes the value and accepts changes back. A property `p` is bindable when the component declares
   `event change(p: T)` or `event p_change(…: T)`, and `T` fits the target. The target is a path into this component's state, or a bindable property of its own (which forwards the event).
 - Handlers and functions always see current state; they run as part of the component, not as copies of it.
-- Within a component, `name` finds locals, then members, then module names. The token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, and
+- Within a component, `name` finds locals, then members, then module names. The token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, `code`, and
   groups an app adds) win over members with the same name; use `self.color` for such a member.
 - Component generics: `component Picker<T: Equatable> { property options: List<T> … }`.
 - A pure function returning `View` is a component without state: `func dot(tint: Color) -> View = Box(width: 8px, height: 8px, radius: 4px, background: tint)`.

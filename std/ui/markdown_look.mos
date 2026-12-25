@@ -105,8 +105,8 @@ component One {
   property depth: int
   match block {
     case heading(level, id, text) =>
-      Words(text, face: style.of_heading(level), style: style, id: id, role: .heading, level: level)
-    case paragraph(text) => Words(text, face: style.face, style: style)
+      Sentence(text, face: style.of_heading(level), style: style, id: id, role: .heading, level: level)
+    case paragraph(text) => Sentence(text, face: style.face, style: style)
     case list(items, first) => Items(items, first: first, style: style, depth: depth)
     case quote(blocks) => Blocks(
       blocks,
@@ -115,7 +115,8 @@ component One {
       border_start: Border(style.line(color.line_strong.faded(50%)), 3px),
       when style.ink == none { set color = color.text_muted },
     )
-    case code(_, text) => Code(text, block: true)
+    // On a ground with a color, those of the code couldn't be read.
+    case code(language, text) => Code(text, block: true, language: if style.ink == none { language } else { "" })
     case table(columns, head, rows) => Cells(columns, head: head, rows: rows, style: style)
     case picture(picture, label) => Image(
       picture,
@@ -131,13 +132,13 @@ component One {
 }
 
 /// A sentence. Its color comes from what it stands in.
-component Words {
+component Sentence {
   property pieces: List<Piece>
   property face: Font
   property style: Style
   // Code is wider than the words around it, so it is a little smaller. Letters of another font stand higher or lower in their line: with a lower line of
   // their own they don't push the lines of the words apart.
-  computed code = face.with(
+  computed mono = face.with(
     family: font.code.family,
     size: face.size * 0.9,
     line: face.line * 0.85,
@@ -146,7 +147,7 @@ component Words {
   )
 
   func font_of(piece: Piece) -> Font {
-    let base = if piece.code { code } else { face }
+    let base = if piece.code { mono } else { face }
     let bold = if piece.bold { base.with(weight: max(base.weight, 650)) } else { base }
     return if piece.italic { bold.slanted } else { bold }
   }
@@ -269,7 +270,7 @@ component Cells {
         // The words are as wide as the cell, so that one that is too long for it breaks.
         text_align: match columns[i] { case end => .end  case center => .center  case _ => .start },
       ) {
-        Words(
+        Sentence(
           cell,
           face: if is_head { style.scaled(font.label.semibold) } else { style.scaled(font.small) },
           style: style,

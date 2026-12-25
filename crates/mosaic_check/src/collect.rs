@@ -570,7 +570,10 @@ impl<'a> Checker<'a> {
         {
             return find(*on, if path.len() == 1 { path } else { &path[1..] });
         }
-        if path.len() == 1 && first == sym().json {
+        if path.len() > 1 {
+            return None;
+        }
+        if first == sym().json {
             return match self.prelude.get(&first)?.def {
                 Def::Module(id) => Some(id),
                 _ => None,
@@ -580,7 +583,7 @@ impl<'a> Checker<'a> {
         let wanted = Reach::Import(first.as_str());
         let mut modules = self.modules.iter_enumerated();
         let found = modules.find(|(_, m)| m.is_std && reach(&m.path) == wanted);
-        found.filter(|_| path.len() == 1).map(|(id, _)| id)
+        found.map(|(id, _)| id)
     }
 
     fn unknown_module(

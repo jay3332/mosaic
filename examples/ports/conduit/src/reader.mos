@@ -45,7 +45,7 @@ component Blocks {
             }
           }
         }
-        case code(text) => Code(text, block: true)
+        case code(text, language) => Code(text, block: true, language: language)
         case rule => Divider()
       }
     }

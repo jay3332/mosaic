@@ -1,7 +1,7 @@
 //! Which modules of the standard library a program has to import.
 
 /// Modules whose names are too common to be known everywhere, such as `parse`.
-const IMPORTED: [&str; 1] = ["ui.markdown"];
+const IMPORTED: [&str; 2] = ["ui.code", "ui.markdown"];
 
 /// How a program gets at what a module of the library exports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -257,6 +257,16 @@ func f(n: int) -> string = json.encode(n)
 ## json without import
 func f(n: int) -> string = json.encode(n)
 
+## importing code, whose name is also that of a group of tokens
+import code
+func f(text: string) -> int = code.parts(text, "sh").count
+func g() -> Color = code.word
+component A { Text("${code.parts("ls", "sh").count}", color: code.word) }
+
+## importing items of code
+import code.{CodePart, parts}
+func f(text: string) -> List<CodePart> = parts(text, "sh")
+
 ## types used as values
 struct A { }
 enum B { case a }

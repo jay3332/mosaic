@@ -33,7 +33,7 @@ export component Reader {
           tint: color.text_muted,
           whole: font.body.slanted,
         )
-        case code(lines) => Code(lines, block: true)
+        case code(lines, language) => Code(lines, block: true, language: language)
         case rule => Divider()
       }
     }
