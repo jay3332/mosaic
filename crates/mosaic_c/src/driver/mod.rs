@@ -345,27 +345,30 @@ impl Build<'_> {
         .then(|| kept.with_extension("lib"));
         let is_there = kept.exists() && for_linker.as_ref().is_none_or(|file| file.exists());
         if !is_there {
-            let made = cache.temporary("program");
+            let mut made = cache.temporary("program");
+            // Windows writes the name under which a library is linked into it, and into the file for its linker.
+            let own = cache.temporary("exports");
             let done = match self.options.library {
                 Some(Linked::Static) => self.archive(compiler, cache, objects, rust, &made)?,
                 Some(Linked::Shared) => {
-                    let files = cache.temporary("exports");
-                    std::fs::create_dir_all(&files).map_err(|e| Error::file(&files, &e))?;
-                    self.share(compiler, &files, &made, &mut args)?;
-                    let done = output(&mut link_command(compiler, objects, &made, &args));
-                    _ = std::fs::remove_dir_all(&files);
-                    done?
+                    std::fs::create_dir_all(&own).map_err(|e| Error::file(&own, &e))?;
+                    made = own.join(self.program.file_name().unwrap_or_default());
+                    self.share(compiler, &own, &made, &mut args)?;
+                    output(&mut link_command(compiler, objects, &made, &args))?
                 }
                 None => output(&mut link_command(compiler, objects, &made, &args))?,
             };
+            if done.is_fine {
+                if let Some(file) = &for_linker {
+                    cache::take(&made.with_extension("lib"), file)?;
+                }
+                cache::take(&made, &kept)?;
+            }
+            _ = std::fs::remove_file(&made);
+            _ = std::fs::remove_dir_all(&own);
             if !done.is_fine {
-                _ = std::fs::remove_file(&made);
                 return Err(Error::Link { message: done.text });
             }
-            if let Some(file) = &for_linker {
-                cache::take(&made.with_extension("lib"), file)?;
-            }
-            cache::take(&made, &kept)?;
         }
         cache::touch(&kept);
         if let Some(folder) = self.program.parent() {
