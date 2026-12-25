@@ -31,6 +31,24 @@ And from additions 20:
 
 The processor's times are those of the interpreter, on one thread. A picture that is computed as a whole is far too slow there, a small effect is bearable. `gpu.md` speaks of parallel bands: the interpreter doesn't have them, because its values can't go to other threads.
 
+## How it was tested
+On an Apple M1 Max, after the shared branch of 05:23 UTC was taken in:
+
+| | passed | failed |
+|---|---|---|
+| `mosaic_shader` | 26 | 0 |
+| `mosaic_compute` | 27 | 0 |
+| `mosaic_paint` | 134 | 0 |
+| `mosaic_scene` | 479 | 6 |
+| `mosaic_ir` | 169 | 0 |
+| `mosaic_interp` (`--lib`, `pixels`, `library`) | 147 | 1 |
+| `mosaic_gpu` | 67 | 0 |
+
+- The six of `mosaic_scene` fail in the same way on the shared branch without this: `a_field_glides_on`, `alignment_in_the_middle_goes_to_a_cell`, `parts_of_a_whole_have_no_gaps`, `keys_without_a_focus`, `items_stay_while_they_are_needed`, and the example in `lib.rs`. The one of `mosaic_interp` is `seams`: its program gives `NavItem` a `to`, which is called `href` now.
+- **Both painters**: 20 pictures with shaders are compared, also turned, clipped, in layers and with pictures that are read. No channel is off by more than 2 of 255.
+- **Kernels** with whole lists run on Metal against the interpreter. Their GLSL and WGSL were only read by `naga`, and ran on no driver. `clipPath` in JavaScript was only checked for its syntax.
+- **Not yet**: `mosaic_check`, `mosaic_lsp`, `mosaic_tui`, `mosaic_tools` and the generators at this state.
+
 ## Questions
 1. 149 says that `image.pixels` also takes a `List<float32>`. I made `image.values(numbers, width: …)` of it: in `image.pixels([255, 0, 0, 255], width: 1)` nothing would say which of the two lists is meant. Is that right?
 
