@@ -82,7 +82,16 @@ impl Fonts {
         fonts
     }
 
-    /// Adds them to those that a scene has. They are used before those of the system.
+    /// Those of the program and those of Mosaic, for text that looks the same on every machine. A family that both have is the program's.
+    pub fn bundled(&self) -> FontDb {
+        let mut db = FontDb::new();
+        // Of two that fit equally well, the first is taken.
+        self.register(&mut db);
+        db.add_bundled();
+        db
+    }
+
+    /// Adds them to those that a scene has. They are used before those of the system. For the fonts of Mosaic, see [`bundled`](Self::bundled).
     pub fn register(&self, db: &mut FontDb) {
         let mut at = 0;
         while let Some(font) = self.all.get(at) {
@@ -204,8 +213,7 @@ mod tests {
         assert_eq!(licenses[0].1, ["JetBrains Mono", "STIX Two Math"]);
         assert_eq!(fonts.family("stix two MATH ").count(), 1);
 
-        let mut db = FontDb::new();
-        fonts.register(&mut db);
+        let mut db = fonts.bundled();
         let family = db.family("STIX Two Math");
         let style = TextStyle {
             family,
@@ -213,5 +221,28 @@ mod tests {
         };
         let id = db.find(&style);
         assert!(db.exists(family) && db.font(id).has('∀'));
+    }
+
+    #[test]
+    fn a_family_that_mosaic_has_too() {
+        let letters = "Mosaic".chars().collect();
+        let keep = mosaic_font::Keep {
+            letters: Some(&letters),
+            hints: false,
+        };
+        let own = mosaic_font::smaller(&font("assets/fonts/Inter.ttf"), keep).expect("a font");
+        let folder = TestFolder::package(MAIN);
+        folder.write("fonts/Inter.ttf", own);
+        let workspace = Workspace::open(folder.path()).expect("a package");
+        let mut db = Fonts::of(&workspace).bundled();
+        for (name, is_whole) in [("Inter", false), ("JetBrains Mono", true)] {
+            let family = db.family(name);
+            let id = db.find(&TextStyle {
+                family,
+                ..TextStyle::default()
+            });
+            assert!(db.font(id).has('M'));
+            assert_eq!(db.font(id).has('Q'), is_whole, "{name}");
+        }
     }
 }

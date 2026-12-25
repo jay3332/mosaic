@@ -34,7 +34,7 @@ The families in the folder `fonts` beside `mosaic.toml` are there in the interpr
 
 | Where | Today | With fonts |
 | --- | --- | --- |
-| Interpreter: `test`, `render`, `tree`, `try` | `Options::fonts` of the runtime, which is `FontDb::bundled` | The same, and `register` |
+| Interpreter: `test`, `render`, `tree`, `try` | `Options::fonts` of the runtime, which is `FontDb::bundled` | `Fonts::bundled`, in which the program's own come before those of Mosaic |
 | `mosaic run`, window | `Around::fonts` in `mosaic_preview/src/window.rs`, `FontDb::system` for each window | `Loaded` brings `Fonts` through the channel (it is `Send`), the window makes its `FontDb` with them, and `Preview::set_fonts` changes them |
 | `mosaic run`, terminal; terminal programs | `FontDb::cells` | Nothing: a terminal has one font |
 | `mosaic run --target web`, `mosaic build` for pages | `build::page` gives files; pictures are in `assets/` under their names | `Fonts` goes into `mosaic_js::Options` as plain descriptions (family, weight, italic, address, ranges), and files come beside, named by content |

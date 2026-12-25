@@ -279,8 +279,11 @@ const VIRAMAS: [u32; 10] = [
     0x94D, 0x9CD, 0xA4D, 0xACD, 0xB4D, 0xBCD, 0xC4D, 0xCCD, 0xD4D, 0xDCA,
 ];
 
+/// The first and the last of some letters.
+type Reach = (u32, u32);
+
 /// Scripts whose letters are looked for in other places too: the first and the last letter, and where else.
-const ELSEWHERE: [(u32, u32, &[(u32, u32)]); 6] = [
+const ELSEWHERE: [(u32, u32, &[Reach]); 6] = [
     // Hebrew letters with points. The first letter says whether the font is one for Hebrew.
     (0x591, 0x5F4, &[(0x5D0, 0x5D0), (0xFB1D, 0xFB4F)]),
     // What old fonts for Thai and Lao have in the private area.
