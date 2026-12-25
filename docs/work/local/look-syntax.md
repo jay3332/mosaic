@@ -108,7 +108,25 @@ About half of what the lexer needs more is the look for characters that nobody s
 
 ## How it was tested
 
-@TESTS@
+`cargo fmt -p mosaic_syntax --check`, `cargo clippy -p mosaic_syntax --all-targets --no-deps -- -D warnings` and `cargo test -p mosaic_syntax` pass, on the state with the shared branch of @SHARED@ in it.
+
+Every source of the three lists was tried once more at the end, on the state with the shared branch in it: the large ones for time and memory, the others for what the parser, the certain fixes and the formatter make of them. About 100 forms at 2 and 8 MB: none takes more than six times the time for four times the length. That found the last part of A2.
+
+The random tests of the crate ran for longer than usual: `MUTATIONS=1000000 cargo test -p mosaic_syntax --test mutations` (a million damaged programs and a million texts made of mistakes, each parsed, corrected and parsed again) and `FORMAT_ROUNDS=15 cargo test -p mosaic_syntax --test format`. The first found `try` without a value and the comma after a `let`, which are corrected, and then passed.
+
+**The crates that use the syntax**, on this branch and on the shared branch alone (`abdc710d`), one after the other on the same machine:
+
+| `cargo test -p` | This branch | The shared branch alone |
+|---|---|---|
+| `mosaic_syntax` | 61 pass | 59 pass, 1 fails |
+| `mosaic_check` | 133 pass, 6 fail | 133 pass, the same 6 fail |
+| `mosaic_tools` | 145 pass, 3 fail | 145 pass, the same 3 fail |
+| `mosaic_lsp` | 96 pass, 2 fail | 96 pass, the same 2 fail |
+| `mosaic_fuzz` | 38 pass, 6 fail | 38 pass, the same 6 fail |
+
+What fails in `mosaic_check` was compared word for word: it says the same, except that one case more fails without our branch (`tests, missing and wrong arguments`, corrected in `07de7a35`). None of it comes from the syntax: most of it is new messages and names of the checker whose expected texts were not stored yet.
+
+@LAST@
 
 **What was tried and held** by the three readers, before the corrections:
 
