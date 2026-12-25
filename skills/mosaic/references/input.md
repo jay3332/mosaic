@@ -57,6 +57,9 @@ component TaskCard {
 - `autofocus: true` is for the first field of a dialog or a search page.
 - `focus.to("name")` with `consume focus` moves it to the view with `id: "name"` in this component, such as the first field with a mistake.
 - Dialogs and sheets take the focus and give it back.
+- A page that scrolls and listens to keys: `on key` on the `Column`, and `focusable: true, autofocus: true` on the `Scroll` in it. Keys don't scroll what is inside of the view with the focus.
+- A button that turns itself off or goes away with its own press loses the focus, and then no handler of the page hears a key. Say where it goes, with `focus.to`.
+- `focus_ring: .clear` also takes the ring from everything inside. Set `focus_ring: color.focus` again there.
 
 ## Words
 

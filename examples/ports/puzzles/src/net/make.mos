@@ -1,0 +1,311 @@
+//! Makes the networks of Net: one that grows from the middle, is changed where it isn't certain,
+//! and is then turned at random.
+
+import frame.groups.{loops_in}
+import frame.puzzle.{Invented}
+import frame.random.{Random}
+import net.solver.{solved}
+import net.tiles.{Field, down, locked, right, to_back, to_left, to_right, turned, up, ways, wires}
+
+const digits: List<char> = "0123456789abcdef".chars()
+
+/// The ways of each tile whose wire is part of a loop. `sure_only` asks for loops of locked tiles.
+export func loops(field: Field, tiles: List<int>, barriers: List<int>, sure_only: bool) -> List<int> {
+  let joined = (tile: int, way: int) => {
+    let other = field.beside(tile, way)
+    return tiles[tile] & way != 0
+      && tiles[other] & to_back(way) != 0
+      && (barriers.is_empty || barriers[tile] & way == 0)
+      && (!sure_only || tiles[tile] & tiles[other] & locked != 0)
+  }
+  let found = loops_in(tiles.indices.map(
+    tile => ways.filter(way => joined(tile, way)).map(way => field.beside(tile, way)),
+  ))
+  return tiles.indices.map(
+    tile => ways.fold(0, (marks, way) => if joined(tile, way) && found.has(tile, field.beside(tile, way)) {
+      marks | way
+    } else {
+      marks
+    }),
+  )
+}
+
+/// Keeps a sorted list of numbers.
+struct Sorted {
+  items: List<int> = []
+
+  /// The place of the first item that isn't below `x`.
+  func place(of: int) -> int {
+    var low = 0
+    var high = items.count
+    while low < high {
+      let middle = (low + high) / 2
+      if items[middle] < of { low = middle + 1 } else { high = middle }
+    }
+    return low
+  }
+
+  mutating func add(x: int) {
+    let at = place(x)
+    if items.get(at) != x { items.insert(x, at: at) }
+  }
+
+  mutating func drop(x: int) {
+    let at = place(x)
+    if items.get(at) == x { items.remove(at: at) }
+  }
+}
+
+struct Maker {
+  field: Field
+  wrapping: bool
+  random: Random
+  tiles: List<int>
+
+  /// True when nothing can be joined in this way, because the field ends.
+  func ends(tile: int, way: int) -> bool = !wrapping && field.is_end(tile, way)
+
+  /// Grows a network from the middle until it reaches every tile. It never closes a loop, and never
+  /// makes a tile with four wires, which would look the same however it lies.
+  mutating func grow() {
+    tiles = List.filled(field.count, 0)
+    var chances = Sorted()
+    let middle = field.h / 2 * field.w + field.w / 2
+    for way in ways {
+      // The first tile doesn't grow over the end, also where the field goes on.
+      if field.is_end(middle, way) { continue }
+      chances.add(field.key(middle, way))
+    }
+    while !chances.items.is_empty {
+      let key = chances.items.remove(at: random.upto(chances.items.count))
+      let from = field.tile_of(key)
+      let way = field.way_of(key)
+      let to = field.beside(from, way)
+      tiles[from] = tiles[from] | way
+      tiles[to] = tiles[to] | to_back(way)
+      if wires(tiles[from]) == 3 { chances.drop(field.key(from, 15 ^ tiles[from])) }
+      // Nothing else may lead to the new tile.
+      for side in ways {
+        chances.drop(field.key(field.beside(to, side), to_back(side)))
+      }
+      for side in ways {
+        if side != to_back(way) && !ends(to, side) && tiles[field.beside(to, side)] == 0 {
+          chances.add(field.key(to, side))
+        }
+      }
+    }
+  }
+
+  /// Changes the network in the places that the solver leaves open, until none are left. Gives
+  /// `false` when that doesn't get better, and it's time for another network.
+  mutating func make_certain() -> bool {
+    var before: int? = none
+    while true {
+      let (verdict, seen) = solved(field, tiles, [], wrapping)
+      tiles = seen
+      if verdict == .solved { return true }
+      var changed = 0
+      for tile in 0..<field.count {
+        for way in [right, down] {
+          if field.is_end(tile, way) { continue }
+          let other = field.beside(tile, way)
+          if (tiles[tile] ^ tiles[other]) & locked == 0 { continue }
+          changed += 1
+          if tiles[tile] & locked != 0 {
+            perturb(other, to_back(way))
+          } else {
+            perturb(tile, way)
+          }
+        }
+      }
+      if let last = before {
+        if last <= changed { return false }
+      }
+      before = changed
+    }
+  }
+
+  /// Changes one open part. `start` is a tile of it, and its neighbor on the side `way` is certain.
+  mutating func perturb(start: int, way: int) {
+    let border = border_from(start, way)
+    let (tile, side) = join_new(border) else { return }
+    cut_loop(tile, side)
+    lock_inside(border)
+  }
+
+  /// Walks round an open part, with a hand on the certain tiles.
+  func border_from(start: int, way: int) -> List<(int, int)> {
+    var out: List<(int, int)> = []
+    var tile = start
+    var side = way
+    while true {
+      out.push((tile, side))
+      let next = to_left(side)
+      let beside = field.beside(tile, next)
+      if (!wrapping && field.jumps(tile, beside)) || tiles[beside] & locked != 0 {
+        side = next
+      } else {
+        tile = beside
+        let ahead = field.beside(tile, side)
+        if (wrapping || !field.jumps(tile, ahead)) && tiles[ahead] & locked == 0 {
+          tile = ahead
+          side = to_right(side)
+        }
+      }
+      if tile == start && side == way { return out }
+    }
+  }
+
+  /// Joins two tiles at the border that aren't joined yet.
+  mutating func join_new(border: List<(int, int)>) -> (int, int)? {
+    for (tile, side) in random.shuffled(border) {
+      let other = field.beside(tile, side)
+      if !wrapping && field.jumps(tile, other) { continue }
+      let one = tiles[tile] | side
+      let two = tiles[other] | to_back(side)
+      if tiles[tile] & side != 0 || one & 15 == 15 || two & 15 == 15 { continue }
+      tiles[tile] = one
+      tiles[other] = two
+      return (tile, side)
+    }
+    return none
+  }
+
+  /// The new wire closes a loop, so the loop is cut somewhere else. Two walks look for it, one
+  /// with the left hand on the wall and one with the right hand. The shorter one decides.
+  mutating func cut_loop(tile: int, side: int) {
+    var walks: List<List<(int, int)>> = [[], []]
+    var heads = [(tile, side), (tile, side)]
+    while true {
+      for hand in 0..<2 {
+        let (from, way) = heads[hand]
+        let to = field.beside(from, way)
+        // A step back takes the last one away.
+        if walks[hand].last == (to, to_back(way)) {
+          walks[hand].pop()
+        } else {
+          walks[hand].push((from, way))
+        }
+        var next = to_back(way)
+        for _ in 0..<4 {
+          next = if hand == 0 { to_left(next) } else { to_right(next) }
+          if tiles[to] & next != 0 { break }
+        }
+        heads[hand] = (to, next)
+        if walks[hand].first == heads[hand] {
+          let (a, cut) = walks[hand][random.upto(walks[hand].count - 1) + 1]
+          let b = field.beside(a, cut)
+          tiles[a] = tiles[a] & (cut ^ -1)
+          tiles[b] = tiles[b] & (to_back(cut) ^ -1)
+          return
+        }
+      }
+    }
+  }
+
+  /// Marks the whole part as done, so that it isn't changed twice: in each column, everything
+  /// between a border above and one below.
+  mutating func lock_inside(border: List<(int, int)>) {
+    var column = -1
+    var row = 0
+    for key in keys(border) {
+      let tile = field.tile_of(key)
+      let way = field.way_of(key)
+      if tile % field.w > column {
+        // No border below the last one: the part goes on to the end.
+        if column >= 0 { lock(column, row..<field.h) }
+        column = tile % field.w
+        row = 0
+      }
+      if way == up {
+        row = tile / field.w
+      } else if way == down {
+        lock(column, row..tile / field.w)
+        column = -1
+      }
+    }
+    if column >= 0 { lock(column, row..<field.h) }
+  }
+
+  func keys(border: List<(int, int)>) -> List<int> = border.map(b => field.key(b.0, b.1)).sorted(by: k => k)
+
+  mutating func lock(column: int, rows: List<int>) {
+    for y in rows {
+      tiles[y * field.w + column] = tiles[y * field.w + column] | locked
+    }
+  }
+
+  /// Turns every tile at random. Nothing may be right already by chance, and there are no loops yet:
+  /// they would be marked as a mistake before the player did anything.
+  mutating func mix() {
+    while true {
+      for tile in tiles.indices { tiles[tile] = turned(tiles[tile], random.upto(4)) }
+      if break_loops() && is_mixed() { return }
+    }
+  }
+
+  /// Turns the tiles in loops again, as long as they become fewer.
+  mutating func break_loops() -> bool {
+    var before = field.count + 1
+    while true {
+      let marks = loops(field, tiles, [], false)
+      var count = 0
+      for (tile, mark) in marks.enumerated() {
+        if mark != 0 {
+          tiles[tile] = turned(tiles[tile], random.upto(4))
+          count += 1
+        }
+      }
+      if count > before { return false }
+      if count == 0 { return true }
+      before = count
+    }
+  }
+
+  /// True when two neighbors don't fit. Those at opposite ends aren't looked at.
+  func is_mixed() -> bool = tiles.indices.any(
+    tile => [right, down].any(way => {
+      let other = field.beside(tile, way)
+      return !field.is_end(tile, way) && (tiles[tile] & way != 0) != (tiles[other] & to_back(way) != 0)
+    }),
+  )
+}
+
+/// Makes a puzzle. The barriers come last, so the same seed with more of them gives the same puzzle
+/// with hints.
+export func network(field: Field, wrapping: bool, is_unique: bool, share: float, random: Random) -> Invented {
+  var maker = Maker(field: field, wrapping: wrapping, random: random, tiles: [])
+  maker.grow()
+  if is_unique {
+    while !maker.make_certain() { maker.grow() }
+  }
+  var closed: List<int> = []
+  for tile in 0..<field.count {
+    for way in [right, down] {
+      if maker.tiles[tile] & way == 0 && !maker.ends(tile, way) { closed.push(field.key(tile, way)) }
+    }
+  }
+  closed = closed.sorted(by: k => k)
+  let solution = maker.tiles.map(t => digits[t & 15])
+  maker.tiles = maker.tiles.map(t => t & 15)
+  maker.mix()
+
+  // Counted with 32 bits, as the original does, so that rounding gives the same number.
+  let count = float(share.to_float32() * float(closed.count).to_float32()).truncate()
+  var marks = List.filled(field.count, 0)
+  for _ in 0..<count {
+    let key = closed.remove(at: maker.random.upto(closed.count))
+    let tile = field.tile_of(key)
+    marks[tile] = marks[tile] | field.way_of(key)
+  }
+  let desc = maker.tiles.enumerated().map(t => {
+    let (i, tile) = t
+    let beside = if marks[i] & right != 0 { "v" } else { "" }
+    let below = if marks[i] & down != 0 { "h" } else { "" }
+    return "${digits[tile]}$beside$below"
+  })
+  return Invented(desc: desc.join(""), solution: string.from_chars(solution))
+}
+
+/// The tile that a digit of a description stands for.
+export func tile_of_digit(c: char) -> int? = digits.find_index(d => d == c.lower())

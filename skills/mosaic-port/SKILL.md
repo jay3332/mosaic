@@ -32,7 +32,9 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 - **Large lists**: give a row its item and not the whole list, or every change makes all rows again.
 - **Numbers**: `a / b` of two `int`s cuts, also inside `float(a / b)`. Write `float(a) / float(b)`. Too large an `int` stops the program, so clamp what comes from people and files before you calculate with it.
 - **Files**: `json.decode` fills in fields that have a default. If all have one, any object can be read as this struct, so check that the names are there.
+- **JSON from a server**: a field has the name that stands in the text. Don't follow the advice to rename `tagList` to `tag_list`, or nothing is read any more.
 - **Texts**: walk over `text.chars()`. `slice` in a loop is slow.
+- **What comes from people**: escape a name before it goes into an address or a path. Give `href` only addresses that begin with `https://`, `http://` or `mailto:`. Try a name of 80 letters in each title, row and button.
 - **Names**: a state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. A field can't begin with `on_`.
 
 Go through the original once more at the end, file by file: each behavior is in the port, or in the README's list of what is different, with the reason.
@@ -67,6 +69,7 @@ Go through the original once more at the end, file by file: each behavior is in 
 | `padding: 16px 24px` | `px-6 py-4` | `pad_x: space.xl, pad_y: space.lg` |
 | `margin-top` between children | `space-y-4`, `mt-4` | `gap` of the container; an extra container where one gap differs |
 | `grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))` | | `Grid(columns: .fit(min: 240px))` |
+| `height: 100%`, `100vh` | `h-full`, `h-screen` | `height: .fill`. With `100%`, a page gets as high as its content and never scrolls |
 | `position: absolute; top; right` | `absolute top-2 right-2` | child of a `Box` with `align_self: .top_end`, `offset_x: -8px, offset_y: 8px` |
 | `position: sticky; top: 0` | `sticky top-0` | `sticky: .top` |
 | `position: fixed` | `fixed` | outside the `Scroll`, or a `Layer` |

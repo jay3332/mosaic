@@ -1,0 +1,95 @@
+//! The people of the demo, and what they say below its articles. Nobody here exists.
+
+import demo_server.{Person, Remark}
+
+export func demo_people() -> List<Person> = [
+  Person(
+    username: "ana",
+    email: "ana@example.com",
+    password: "tidepool",
+    bio: "New here. I write down what I find between the rocks.",
+    follows: ["Inês Duarte", "ruth"],
+  ),
+  Person(
+    username: "Inês Duarte",
+    email: "ines@example.com",
+    password: "lighthouse",
+    bio: "Teaches rowing on a river that has tides. Collects maps, and folds them back.",
+    follows: ["ruth"],
+  ),
+  Person(
+    username: "ruth",
+    email: "ruth@example.com",
+    password: "marginalia",
+    bio: "Bookbinder. Keeps too many notebooks.",
+  ),
+  Person(
+    username: "tomasz",
+    email: "tomasz@example.com",
+    password: "derailleur",
+    bio: "Repairs bicycles and asks why things break.",
+  ),
+  Person(
+    username: "mei",
+    email: "mei@example.com",
+    password: "sphagnum",
+    bio: "Walks slowly. Moss, birds, pencils.",
+  ),
+  Person(username: "kofi", email: "kofi@example.com", password: "sourdough"),
+]
+
+/// `days` before now.
+export func ago(now: Instant, days: float) -> Instant = now.plus(-24h * days)
+
+export func demo_remarks(now: Instant) -> List<Remark> = [
+  Remark(
+    7,
+    slug: "a-commonplace-book",
+    author: "ana",
+    body: "I started one last night. The first entry is this article.",
+    created: ago(now, 0.3),
+  ),
+  Remark(
+    6,
+    slug: "a-commonplace-book",
+    author: "tomasz",
+    body: "Mine has oil on most pages. I number them from the back, so that the index can grow at the front:\n\n- **12** chain wear\n- **15** a joke about spokes\n- **15** again, a better joke",
+    created: ago(now, 1.2),
+  ),
+  Remark(
+    5,
+    slug: "a-commonplace-book",
+    author: "mei",
+    body: "Do you copy with a pencil or a pen? With a pencil I write less, and look more.",
+    created: ago(now, 1.9),
+  ),
+  // Somebody always tries.
+  Remark(
+    4,
+    slug: "how-to-read-a-tide-table",
+    author: "kofi",
+    body: "Testing what this site lets me do: <script>alert('hello')</script> and [a free boat](javascript:alert('hello')).",
+    created: ago(now, 0.6),
+  ),
+  Remark(
+    3,
+    slug: "how-to-read-a-tide-table",
+    author: "ana",
+    body: "The rule of twelfths saved my shoes today. Thank you!",
+    created: ago(now, 0.9),
+  ),
+  Remark(
+    2,
+    slug: "how-to-read-a-tide-table",
+    author: "tomasz",
+    body: "Is it the *same* rule for a river, far from the sea?",
+    created: ago(now, 2.0),
+  ),
+  Remark(
+    1,
+    slug: "bread-on-a-day-without-time",
+    author: "ruth",
+    body: "It also works if you forget it for a whole night. I have tested this more often than I wanted.",
+    created: ago(now, 6.5),
+  ),
+]

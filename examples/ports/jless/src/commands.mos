@@ -1,0 +1,95 @@
+//! What one can type behind a `:`, and what `y` and `p` take from the focused line.
+
+import flatjson.{FlatJson}
+import paths.{PathKind, is_identifier}
+import unescape.{unescaped}
+import viewer.{Mode}
+
+export enum Command {
+  case quit
+  case help
+  /// `none` changes them from one to the other.
+  case numbers(shown: bool?)
+  case relative_numbers(shown: bool?)
+  case write(file: string, overwrites: bool)
+  case unknown
+}
+
+export func read_command(input: string) -> Command {
+  let words = input.split(" ").filter(word => word != "")
+  return match words.count {
+    case 1 => match words[0] {
+      case "h" | "help" => .help
+      case "q" | "quit" | "quit()" | "exit" | "exit()" => .quit
+      case _ => .unknown
+    }
+    case 2 => match (words[0], words[1]) {
+      case ("set", "number") => .numbers(true)
+      case ("set", "number!") => .numbers(none)
+      case ("set", "nonumber") => .numbers(false)
+      case ("set", "relativenumber") => .relative_numbers(true)
+      case ("set", "relativenumber!") => .relative_numbers(none)
+      case ("set", "norelativenumber") => .relative_numbers(false)
+      case ("w" | "write", file) => .write(file, overwrites: false)
+      case ("w!" | "write!", file) => .write(file, overwrites: true)
+      case _ => .unknown
+    }
+    case _ => .unknown
+  }
+}
+
+/// What can be copied of a line, or shown on a page of its own.
+export enum Copied {
+  case pretty
+  case one_line
+  case contents
+  case key
+  case path(PathKind)
+
+  /// The second key, behind `y` or `p`.
+  static func on_key(c: string, is_print: bool) -> Copied? = match c {
+    case "y" if !is_print => .pretty
+    case "p" => if is_print { .pretty } else { .path(.dot) }
+    case "P" if is_print => .path(.dot)
+    case "v" => .one_line
+    case "s" => .contents
+    case "k" => .key
+    case "b" => .path(.bracket)
+    case "q" => .path(.query)
+    case _ => none
+  }
+
+  func name(json: FlatJson, row: int) -> string = match self {
+    case pretty => if json.rows[row].is_container { "pretty-printed value" } else { "value" }
+    case one_line => "value"
+    case contents => "string contents"
+    case key => "key"
+    case path(kind) => match kind {
+      case bracket => "bracketed path"
+      case query => "query path"
+      case _ => "path"
+    }
+  }
+
+  /// The text, or why there is none.
+  func text(json: FlatJson, row: int, mode: Mode) -> Result<string, string> {
+    let place = json.rows[row]
+    match self {
+      case pretty => return .ok(json.pretty_printed(row))
+      case one_line => return .ok(json.text(json.rows[json.opening(row)].range))
+      case contents {
+        if !(place.value is .text) { return .error("Current value is not a string") }
+        return unescaped(json.text(place.inner_range))
+      }
+      case key {
+        let range = place.key_range else { return .error("No object key to copy") }
+        let name = json.text(range.inside)
+        return .ok(if mode == .data && is_identifier(name) { name } else { json.text(range) })
+      }
+      case path(kind) {
+        let path = json.path(kind, row) else { return .error("Cannot build path to top-level element") }
+        return .ok(path)
+      }
+    }
+  }
+}

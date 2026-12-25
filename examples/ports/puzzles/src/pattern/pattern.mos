@@ -1,0 +1,382 @@
+//! Pattern: find the picture whose black runs have the lengths at the edge.
+
+import frame.puzzle.{About, Input, Invented, Params, Puzzle, Reply, Scene, Spot, Way}
+import frame.random.{Random}
+import frame.reading.{Reader, number_in, size_at_front}
+import frame.settings.{Setting}
+import pattern.lines.{Shade, is_wrong}
+import pattern.make.{Sheet, completed, nonogram, room, solution}
+import pattern.picture.{Picture}
+
+export struct PatternParams { w: int, h: int }
+
+extend PatternParams: Params {
+  static func standard() -> PatternParams = PatternParams(w: 15, h: 15)
+  static func presets() -> List<PatternParams> = [10, 15, 20, 25, 30].map(n => PatternParams(w: n, h: n))
+  func title() -> string = "${w}x$h"
+
+  func decoded(text: string) -> PatternParams {
+    let (width, height, _) = size_at_front(text)
+    return PatternParams(w: width, h: height)
+  }
+
+  func encoded(full: bool) -> string = "${w}x$h"
+
+  func settings() -> List<Setting> =
+    [Setting(name: "Width", value: .text("$w")), Setting(name: "Height", value: .text("$h"))]
+  func with_settings(settings: List<Setting>) -> PatternParams =
+    PatternParams(w: number_in(settings[0].as_text), h: number_in(settings[1].as_text))
+
+  func fault(full: bool) -> string? = if w <= 0 || h <= 0 {
+    "Width and height must both be greater than zero"
+  } else if w > max_squares / h {
+    "Puzzle must not be unreasonably large"
+  } else if w * h < 2 {
+    "Grid must contain at least two squares"
+  } else if full && w * h > max_made {
+    "More than $max_made squares take too long to make"
+  } else {
+    none
+  }
+}
+
+const max_squares: int = 10000
+/// Making a picture of 40x40 already takes a few seconds, and the window stands still.
+const max_made: int = 1600
+
+export struct Pattern {
+  sheet: Sheet
+  /// The numbers of the columns, then of the rows.
+  clues: List<List<int>>
+  /// The squares that the description shows from the start. They can't be changed.
+  given: List<bool>
+  shades: List<Shade>
+  is_done: bool = false
+  is_helped: bool = false
+}
+
+/// A drag that paints a line, or a rectangle when it cleans up.
+export struct Stroke {
+  shade: Shade
+  from: (int, int)
+  to: (int, int)
+}
+
+export struct PatternHand {
+  stroke: Stroke? = none
+  cursor: (int, int) = (0, 0)
+  shows_cursor: bool = false
+}
+
+extend Pattern: Puzzle<PatternParams, PatternHand> {
+  static func about() -> About = About(
+    name: "Pattern",
+    word: "pattern",
+    short: "Find the picture from the lengths of its lines.",
+    goal: "Paint the squares black or white. The numbers are the lengths of the black runs in their row or column, in this order.",
+    controls: [
+      ("Click or drag", "paint black"),
+      ("Right click or drag", "paint white"),
+      ("Shift and drag", "clean up a rectangle"),
+      ("Finger", "tap to go through black, white and nothing, drag to paint more squares like it"),
+      ("Arrow keys", "go to a square"),
+      ("Enter and Space", "go through the colors, one way and the other"),
+      ("Control and arrow keys", "paint black on the way"),
+      ("Shift and arrow keys", "paint white on the way"),
+      ("Control, Shift and arrow keys", "clean up on the way"),
+    ],
+  )
+
+  static func invent(params: PatternParams, random: Random) -> Invented =
+    nonogram(Sheet(w: params.w, h: params.h), random)
+
+  static func desc_fault(params: PatternParams, desc: string) -> string? {
+    var reader = Reader.over(desc)
+    let lines = params.w + params.h
+    for i in 0..<lines {
+      var left = (if i < params.w { params.h } else { params.w }) + 1
+      while reader.next.is_digit() {
+        let n = reader.number()
+        if n <= 0 { return "all clues must be positive" }
+        if n == int.greatest { return "at least one clue is grossly excessive" }
+        if n >= left {
+          let kind = if i < params.w { "column" } else { "row" }
+          return "at least one $kind contains more numbers than will fit"
+        }
+        left -= n + 1
+        if !reader.take('.') { break }
+        // After a dot there has to be another number.
+        if !reader.next.is_digit() { return "all clues must be positive" }
+      }
+      let is_last = i + 1 == lines
+      if reader.is_done || reader.next == ',' {
+        if !is_last { return "too few row/column specifications" }
+      } else if reader.take('/') {
+        if is_last { return "too many row/column specifications" }
+      } else {
+        return "unrecognised character in game specification"
+      }
+    }
+    return if reader.take(',') { given_fault(params.w * params.h, reader) } else { none }
+  }
+
+  static func start(params: PatternParams, desc: string) -> Pattern {
+    let sheet = Sheet(w: params.w, h: params.h)
+    var clues: List<List<int>> = []
+    var reader = Reader.over(desc)
+    for _ in 0..<sheet.line_count {
+      var line: List<int> = []
+      while reader.next.is_digit() {
+        line.push(reader.number())
+        reader.take('.')
+      }
+      clues.push(line)
+      reader.take('/')
+    }
+    var shades: List<Shade> = List.filled(sheet.count, .unknown)
+    if reader.take(',') {
+      var at = 0
+      while !reader.is_done {
+        let run = reader.next.lower().code - 'a'.code
+        at += run
+        // A `z` is only a long gap.
+        if run < 25 && at < sheet.count {
+          shades[at] = if reader.next.lower() == reader.next { .white } else { .black }
+          at += 1
+        }
+        reader.skip()
+      }
+    }
+    return Pattern(sheet: sheet, clues: clues, given: shades.map(s => s != .unknown), shades: shades)
+  }
+
+  func solve(now: Pattern, known: string?) -> Result<string, string> {
+    if let text = known { return .ok(text) }
+    let found = completed(sheet, shades, clues)
+    if found.contains(.unknown) {
+      return .error("Solving algorithm cannot complete this puzzle")
+    }
+    return .ok(solution(found))
+  }
+
+  func after(move: string) -> Pattern? {
+    var next = self
+    var reader = Reader.over(move)
+    if reader.take('S') {
+      if reader.rest.count != sheet.count { return none }
+      next.shades = reader.rest.chars().map(c => if c == '1' { .black } else { Shade.white })
+      next.is_done = true
+      next.is_helped = true
+      return next
+    }
+    let shade: Shade = match reader.next {
+      case 'F' => .black
+      case 'E' => .white
+      case 'U' => .unknown
+      case _ => return none
+    }
+    reader.skip()
+    let (x, y) = reader.pair() else { return none }
+    if !reader.take(',') { return none }
+    let (w, h) = reader.pair() else { return none }
+    if min(min(x, y), min(w, h)) < 0 || x > sheet.w - w || y > sheet.h - h { return none }
+    next.shades = painted(x..<x + w, y..<y + h, shade)
+    next.is_done = is_done || sheet.clues(next.shades) == clues && !next.shades.contains(.unknown)
+    return next
+  }
+
+  func is_solved() -> bool = is_done
+  func was_helped() -> bool = is_helped
+
+  func hand(seed: string) -> PatternHand = PatternHand()
+
+  func press(hand: PatternHand, input: Input) -> (PatternHand, Reply) = match input {
+    case press(button, spot) {
+      let at = cell(spot)
+      let square = square_at(at) else { return (hand, .nothing) }
+      let shade: Shade = match button {
+        case primary => if spot.finger { after_black(shades[square]) } else { .black }
+        case secondary => if spot.finger { after_white(shades[square]) } else { .white }
+        case middle => .unknown
+      }
+      return (hand.with(stroke: Stroke(shade: shade, from: at, to: at), shows_cursor: false), .hand)
+    }
+    case drag(_, spot) {
+      var stroke = hand.stroke else { return (hand, .nothing) }
+      let at = cell(spot)
+      let (dx, dy) = (at.0 - stroke.from.0, at.1 - stroke.from.1)
+      // Nobody wants to paint a rectangle, but cleaning one up is useful.
+      let (x, y) = if stroke.shade == .unknown {
+        at
+      } else if dx.abs() > dy.abs() {
+        (at.0, stroke.from.1)
+      } else {
+        (stroke.from.0, at.1)
+      }
+      stroke.to = (x.clamp(0, sheet.w - 1), y.clamp(0, sheet.h - 1))
+      return (hand.with(stroke: stroke), .hand)
+    }
+    case release {
+      let next = hand.with(stroke: none)
+      let stroke = hand.stroke else { return (hand, .nothing) }
+      return (next, if stroked(stroke) == shades { .hand } else { paint(stroke) })
+    }
+    case arrow(way, shift, control) => walk(hand, way, shift, control)
+    case enter => key(hand, s => after_black(s))
+    case space => key(hand, s => after_white(s))
+    case _ => (hand, .unused)
+  }
+
+  func flash(to: Pattern) -> Duration =
+    if !is_done && to.is_done && !is_helped && !to.is_helped { 130ms } else { 0s }
+
+  /// Space for the numbers at the left and at the top, and a border.
+  func extent() -> (float, float) =
+    (float(sheet.w + room(sheet.w)) + 1.25, float(sheet.h + room(sheet.h)) + 1.25)
+
+  func picture(scene: Scene<Pattern, PatternHand>) -> View {
+    let hand = scene.hand
+    let third = (scene.flashed / 43.3ms).truncate()
+    let is_flipped = scene.flashed > 0s && third != 1
+    let shown = if let stroke = hand.stroke { stroked(stroke) } else { shades }
+    Picture(
+      sheet: sheet,
+      shades: if is_flipped { shown.map(s => flipped(s)) } else { shown },
+      clues: clues,
+      wrong: (0..<sheet.line_count).map(i => is_wrong(sheet.shades(i, shades), clues[i])),
+      cursor: if hand.shows_cursor { hand.cursor } else { none },
+      width: .fill,
+      height: .fill,
+    )
+  }
+
+  /// The numbers at the edge and the squares as `#` and `.`, in a frame.
+  func text() -> string? {
+    let longest = clues.take(sheet.w).flat_map(c => c).fold(1, (most, n) => max(most, "$n".count))
+    let wide = max(longest + 1, 3)
+    let rows = clues.drop(sheet.w).map(c => c.map(n => "$n").join(" "))
+    let left = rows.fold(0, (most, r) => max(most, r.count))
+    let top = clues.take(sheet.w).fold(0, (most, c) => max(most, c.count))
+    var out = ""
+    for line in 0..<top {
+      out += " ".repeated(left)
+      for column in clues.take(sheet.w) {
+        let i = line - (top - column.count)
+        out += (if i < 0 { "" } else { "${column[i]}" }).pad_start(wide)
+      }
+      out += " \n"
+    }
+    let border = "${" ".repeated(left)}${"+${"-".repeated(wide - 1)}".repeated(sheet.w)}+\n"
+    for (y, row) in rows.enumerated() {
+      out += border + row.pad_start(left)
+      for x in 0..<sheet.w {
+        out += "|" + mark(shades[y * sheet.w + x]).repeated(wide - 1)
+      }
+      out += "|\n"
+    }
+    return out + border
+  }
+}
+
+export extend Pattern {
+  func square_at(place: (int, int)) -> int? {
+    let (x, y) = place
+    return if x >= 0 && y >= 0 && x < sheet.w && y < sheet.h { y * sheet.w + x } else { none }
+  }
+
+  /// The column and row under the pointer, without the space for the numbers.
+  func cell(spot: Spot) -> (int, int) {
+    let (x, y) = spot.cell(spot.tile * 3 / 4)
+    return (x - room(sheet.w), y - room(sheet.h))
+  }
+
+  /// The squares with a part painted, but without a change to the given ones.
+  func painted(columns: List<int>, rows: List<int>, shade: Shade) -> List<Shade> {
+    var out = shades
+    for y in rows {
+      for x in columns {
+        let at = y * sheet.w + x
+        if !given[at] { out[at] = shade }
+      }
+    }
+    return out
+  }
+
+  func stroked(stroke: Stroke) -> List<Shade> {
+    let (a, b) = (stroke.from, stroke.to)
+    return painted(min(a.0, b.0)..max(a.0, b.0), min(a.1, b.1)..max(a.1, b.1), stroke.shade)
+  }
+
+  func paint(stroke: Stroke) -> Reply {
+    let (a, b) = (stroke.from, stroke.to)
+    let letter = match stroke.shade {
+      case black => "F"
+      case white => "E"
+      case unknown => "U"
+    }
+    let size = "${(a.0 - b.0).abs() + 1},${(a.1 - b.1).abs() + 1}"
+    return .move("$letter${min(a.0, b.0)},${min(a.1, b.1)},$size")
+  }
+
+  func key(hand: PatternHand, next: (Shade) -> Shade) -> (PatternHand, Reply) {
+    if !hand.shows_cursor { return (hand.with(shows_cursor: true), .hand) }
+    let at = hand.cursor
+    let shade = next(shades[at.1 * sheet.w + at.0])
+    return (hand, paint(Stroke(shade: shade, from: at, to: at)))
+  }
+
+  /// Moves the cursor. With Shift or Control it paints the square that it leaves and the one that
+  /// it reaches.
+  func walk(hand: PatternHand, way: Way, shift: bool, control: bool) -> (PatternHand, Reply) {
+    let from = hand.cursor
+    let to = ((from.0 + way.dx).clamp(0, sheet.w - 1), (from.1 + way.dy).clamp(0, sheet.h - 1))
+    let next = hand.with(cursor: to, shows_cursor: true)
+    let shade: Shade = if control && shift { .unknown } else if control { .black } else { .white }
+    let has_shade = [from, to].all(at => shades[at.1 * sheet.w + at.0] == shade)
+    if (shift || control) && !has_shade {
+      return (next, paint(Stroke(shade: shade, from: from, to: to)))
+    }
+    return (next, if next == hand { .nothing } else { .hand })
+  }
+}
+
+func after_black(shade: Shade) -> Shade = match shade {
+  case unknown => .black
+  case black => .white
+  case white => .unknown
+}
+
+func after_white(shade: Shade) -> Shade = match shade {
+  case unknown => .white
+  case white => .black
+  case black => .unknown
+}
+
+func flipped(shade: Shade) -> Shade = match shade {
+  case black => .white
+  case white => .black
+  case unknown => .unknown
+}
+
+func mark(shade: Shade) -> string = match shade {
+  case black => "#"
+  case white => "."
+  case unknown => " "
+}
+
+/// Checks the part of a description that shows some squares: letters for the gaps before them.
+func given_fault(count: int, from: Reader) -> string? {
+  var reader = from
+  var at = 0
+  while at < count {
+    if reader.is_done { return "too little data in clue-squares section" }
+    let c = reader.next.lower()
+    if c < 'a' || c > 'z' { return "unrecognised character in clue-squares section" }
+    let run = c.code - 'a'.code
+    at += run
+    if run < 25 && at < count { at += 1 }
+    if at > count { return "too much data in clue-squares section" }
+    reader.skip()
+  }
+  return if reader.is_done { none } else { "too much data in clue-squares section" }
+}

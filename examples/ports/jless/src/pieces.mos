@@ -1,0 +1,138 @@
+//! What a line is made of: pieces of text that each have a look, and marks for what was found in them.
+
+import flatjson.{Range}
+import search.{first_where}
+import truncated.{Part}
+
+/// Which colors a piece has. The view knows them.
+export enum Look {
+  case plain
+  case bold
+  case dimmed
+  case current_number
+  case key
+  case focused_key
+  case focused_index
+  case null
+  case boolean
+  case number
+  case text
+  /// `{}` and `[]`.
+  case empty
+  /// How many children a container has.
+  case count
+  case found
+  case found_in_preview
+  /// The match that the last jump went to.
+  case current_match
+
+  /// What it looks like where a search has found something.
+  computed when_found: Look = match self {
+    case dimmed => .found_in_preview
+    case focused_key => .current_match
+    case _ => .found
+  }
+}
+
+export struct Piece {
+  text: string
+  look: Look
+}
+
+/// Pieces side by side.
+export struct Strip {
+  pieces: List<Piece> = []
+  /// How many cells they take together.
+  cells: int = 0
+
+  computed is_empty: bool = cells == 0
+  computed text: string = pieces.map(p => p.text).join()
+
+  mutating func add(text: string, look: Look, cells: int) {
+    if text.is_empty { return }
+    self.cells += cells
+    // The fewer pieces there are, the fewer views a line needs.
+    if let last = pieces.last, last.look == look {
+      pieces[pieces.count - 1].text = last.text + text
+    } else {
+      pieces.push(Piece(text, look))
+    }
+  }
+
+  mutating func append(other: Strip) {
+    let before = cells
+    for piece in other.pieces { add(piece.text, piece.look, cells: 0) }
+    cells = before + other.cells
+  }
+}
+
+/// What stands around a name or a value.
+export enum Frame {
+  case nothing
+  case quotes
+  case brackets
+
+  computed open: string = match self {
+    case nothing => ""
+    case quotes => "\""
+    case brackets => "["
+  }
+  computed close: string = if self is .brackets { "]" } else { open }
+  /// For both sides.
+  computed cells: int = open.count * 2
+}
+
+/// What a search has found, in the order of the file.
+export struct Found {
+  ranges: List<Range> = []
+  current: Range? = none
+
+  /// The first range that ends behind a byte.
+  func first_behind(byte: int) -> int = first_where(ranges.count, i => ranges[i].end > byte)
+
+  /// A text that begins at a byte of the file, with marks. Without `at` it isn't from the file.
+  func marked(text: string, at: int?, look: Look, cells: int) -> Strip {
+    var strip = Strip()
+    let bytes = text.to_bytes()
+    let start = at ?? 0
+    let end = start + bytes.count
+    let part = (from: int, to: int) => string.from_bytes(bytes.slice(from - start, to - start)) ?? ""
+    var done = start
+    var next = if at == none { ranges.count } else { first_behind(start) }
+    while next < ranges.count && ranges[next].start < end {
+      let from = max(ranges[next].start, done)
+      let to = min(ranges[next].end, end)
+      strip.add(part(done, from), look, cells: 0)
+      strip.add(
+        part(from, to),
+        if ranges[next] == current { .current_match } else { look.when_found },
+        cells: 0,
+      )
+      done = max(done, to)
+      next += 1
+    }
+    strip.add(if done == start { text } else { part(done, end) }, look, cells: 0)
+    strip.cells = cells
+    return strip
+  }
+
+  /// The part of a name or a value that has room, in its frame. `range` is where all of it is in the file, with the frame.
+  func framed(part: Part, frame: Frame, range: Range?, look: Look) -> Strip {
+    let side = frame.open.count
+    var strip = marked(frame.open, range.map(r => r.start), look, cells: side)
+    if part.goes_on_left { strip.add("…", .dimmed, cells: 1) }
+    if part.has_replacement {
+      strip.add("�", look, cells: 1)
+    } else {
+      strip.append(marked(
+        part.middle,
+        range.map(r => r.start + side + part.bytes.start),
+        look,
+        cells: part.cells,
+      ))
+    }
+    if part.goes_on_right { strip.add("…", .dimmed, cells: 1) }
+    strip.append(marked(frame.close, range.map(r => r.end - side), look, cells: side))
+    return strip
+  }
+}

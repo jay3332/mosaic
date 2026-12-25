@@ -1,0 +1,71 @@
+//! What a screen shows while it doesn't have what it wants to show.
+
+/// Shows what is inside of it only after half a second. Most answers are here by then, and a sign that flashes up is worse than none.
+export component Slowly {
+  property children: View
+  consume clock
+  state late = false
+
+  mount {
+    await clock.sleep(500ms)
+    late = true
+  }
+
+  Box(width: .fill) {
+    if late { children }
+  }
+}
+
+/// Shows the result of a request, and what there is to say until it comes or when it doesn't.
+export component Loaded<T> {
+  /// The last one that came. It stays while another is loaded, so that the page doesn't jump.
+  property value: T?
+  property failed: bool
+  /// What is loaded, such as `article`, for messages.
+  property what: string
+  /// How many lines the gray form of it has.
+  property rows: int = 5
+  property view: (T) -> View
+  event retry()
+
+  Box(width: .fill) {
+    if let known = value, !failed {
+      view(known)
+    } else {
+      Waiting(failed: failed, what: what, rows: rows, on retry => retry())
+    }
+  }
+}
+
+/// What there is to say about something that isn't here.
+export component Waiting {
+  property failed: bool
+  property what: string
+  property rows: int = 5
+  event retry()
+
+  Box(width: .fill) {
+    if failed {
+      ErrorNote(message: "Error loading $what.", on retry => retry())
+    } else {
+      Slowly { Skeleton(rows: rows) }
+    }
+  }
+}
+
+test "a quick answer shows no sign of waiting" {
+  let clock = TestClock()
+  let view = render Slowly { Text("Loading") } with { clock }
+  clock.advance(499ms)
+  expect !view.text.contains("Loading")
+  clock.advance(1ms)
+  expect view.text.contains("Loading")
+}
+
+test "a failure can be tried again" {
+  let view = render Loaded<int>(value: 2, failed: true, what: "feed", view: n => Text("Page $n"))
+  expect view.text.contains("Error loading feed.")
+  expect !view.text.contains("Page 2")
+  view.find(.button, "Try again").click()
+  expect view.events == [.retry]
+}

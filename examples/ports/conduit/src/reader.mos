@@ -1,0 +1,140 @@
+//! The text of an article, for reading.
+
+import markdown.{read_markdown}
+import pieces.{Block, Piece, Style}
+
+/// Shows Markdown that anybody may have written. It becomes views of this file and nothing else: there is no HTML to be careful with.
+export component Reader {
+  property text: string
+  computed blocks: List<Block> = read_markdown(text)
+  Blocks(blocks)
+}
+
+component Blocks {
+  property blocks: List<Block>
+  property ink: Color = color.text
+  /// Inside of a list the lines are closer together.
+  property close: bool = false
+
+  Column(width: .fill, gap: if close { space.sm } else { space.xl }) {
+    for (i, block) in blocks.enumerated() key i {
+      match block {
+        // The title of the article is the first level, so the headings inside of it begin with the second.
+        case heading(level, pieces) => Words(
+          pieces,
+          role: .heading,
+          level: min(level + 1, 6),
+          whole: if level <= 2 { font.heading } else { font.lead.semibold },
+          pad_top: space.md,
+        )
+        case paragraph(pieces) => Words(pieces, ink: ink)
+        case quote(inside) => Box(pad_start: space.xl, border_start: Border(color.accent, 2px)) {
+          Blocks(inside, ink: color.text_muted, close: close)
+        }
+        case items(items, start) => Column(role: .list, gap: space.sm) {
+          for (n, item) in items.enumerated() key n {
+            Row(role: .list_item, align: .start, gap: space.sm) {
+              Text(
+                if let first = start { "${first + n}." } else { "•" },
+                min_width: 28px,
+                text_align: .end,
+                color: color.text_accent,
+                font: font.lead.numeric,
+              )
+              Blocks(item, ink: ink, close: true, fill: true, min_width: 0px)
+            }
+          }
+        }
+        case code(text) => Code(text, block: true)
+        case rule => Divider()
+      }
+    }
+  }
+}
+
+/// A picture stands on a line of its own, so it divides the words around it.
+component Words {
+  property pieces: List<Piece>
+  property whole: Font = font.lead
+  property ink: Color = color.text
+  let parts = divided(pieces)
+
+  Column(gap: space.md) {
+    for (i, part) in parts.enumerated() key i {
+      match part {
+        case picture(address, label) => Image(
+          image.url(address),
+          label: if label == "" { .decorative } else { .text(label) },
+          fit: .contain,
+          max_height: 480px,
+        )
+        case words(pieces) => Text(selectable: true) {
+          for piece in pieces {
+            if let .words(words, style) = piece {
+              Span(
+                words,
+                font: face(whole, style, code: font.code),
+                color: if style.link != "" { color.text_accent } else { ink },
+                underline: style.link != "",
+                strikethrough: style.struck,
+                href: style.link,
+              )
+            } else {
+              Span("\n")
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+enum Part {
+  case words(List<Piece>)
+  case picture(address: string, label: string)
+}
+
+func divided(pieces: List<Piece>) -> List<Part> {
+  var out: List<Part> = []
+  var words: List<Piece> = []
+  for piece in pieces {
+    if let .picture(address, label) = piece {
+      if !words.is_empty { out.push(.words(words)) }
+      words = []
+      out.push(.picture(address: address, label: label))
+    } else {
+      words.push(piece)
+    }
+  }
+  if !words.is_empty { out.push(.words(words)) }
+  return out
+}
+
+func face(whole: Font, style: Style, code: Font) -> Font {
+  // The letters of code are wider, so they are a little smaller to look the same.
+  var font = if style.code { code.with(size: whole.size * 0.86, line: whole.line) } else { whole }
+  if style.strong { font = font.bold }
+  if style.emphasis { font = font.slanted }
+  return font
+}
+
+test "a picture divides the words around it" {
+  let plain = (words: string) => Piece.words(words, style: Style())
+  let cat = Piece.picture(address: "https://x.y/z", label: "z")
+  expect divided([]) == []
+  expect divided([plain("a"), .line_break, plain("b")]) == [.words([plain("a"), .line_break, plain("b")])]
+  expect divided([plain("a"), cat, plain("b")])
+    == [.words([plain("a")]), .picture(address: "https://x.y/z", label: "z"), .words([plain("b")])]
+}
+
+test "a link of a stranger can't run anything" {
+  let view = render Reader(text: "[good](https://example.com) and [bad](javascript:alert(1)) <b>no</b>")
+  expect view.find_all(.link).count == 1
+  expect view.has(.link, "good")
+  expect view.text.contains("bad <b>no</b>")
+}
+
+test "the headings of an article begin below its title" {
+  let view = render Reader(text: "# One\n\n## Two")
+  expect view.find_all(.heading).count == 2
+}

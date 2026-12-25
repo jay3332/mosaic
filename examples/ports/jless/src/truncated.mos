@@ -1,0 +1,376 @@
+//! Showing a part of a text that is too long for its place, with `…` at the ends that go on.
+
+import cells.{Cluster, clusters, first_clusters}
+import flatjson.{Range}
+
+/// A text and the part of it that is shown. If there isn't even room for a `…`, there is no `Part`.
+///
+/// A wide character may not fit beside the `…`. If nothing else is shown, then `�` stands for it. Otherwise a cell stays empty.
+export struct Part {
+  clusters: List<Cluster>
+  /// How many cells there are.
+  room: int
+  /// The clusters from `start` up to but not including `end` are shown.
+  start: int
+  end: int
+  /// Cells of the clusters that are shown.
+  cells: int = 0
+  /// Bytes of the clusters before `start`. Adding them up for each picture would take long at the end of a very long text.
+  skipped: int = 0
+
+  /// The start of a text, only to show it: the end of a long text isn't there, so this can't be moved.
+  static func beginning(text: string, room: int) -> Part? = Part.first(first_clusters(text, room), room)
+
+  static func first(clusters: List<Cluster>, room: int) -> Part? {
+    // Most texts are short, and this is much faster than one character after the other.
+    let cells = clusters.fold(0, (n, c) => n + c.cells)
+    if cells <= room {
+      return Part(clusters, room, start: 0, end: clusters.count, cells: cells)
+    }
+    var part = Part.nothing_yet(clusters, room, at: 0)?
+    part.fill_right()
+    return part
+  }
+
+  static func last(clusters: List<Cluster>, room: int) -> Part? {
+    var part = Part.nothing_yet(clusters, room, at: clusters.count)?
+    part.fill_left()
+    return part
+  }
+
+  static func nothing_yet(clusters: List<Cluster>, room: int, at: int) -> Part? {
+    if room < 0 || room == 0 && !clusters.is_empty { return none }
+    return Part(
+      clusters,
+      room,
+      start: at,
+      end: at,
+      skipped: clusters.slice(0, at).fold(0, (n, c) => n + c.bytes),
+    )
+  }
+
+  // What it looks like
+
+  computed goes_on_left: bool = start > 0
+  computed goes_on_right: bool = end < clusters.count
+  computed has_replacement: bool = start == end && room > 1 && !clusters.is_empty
+  /// Nothing but a `…`.
+  computed is_only_dots: bool = start == end && used == 1
+
+  /// Cells with the dots, but without a `�`.
+  computed taken: int = cells + (if goes_on_left { 1 } else { 0 }) + (if goes_on_right { 1 } else { 0 })
+  /// Cells with everything.
+  computed used: int = if has_replacement { taken + 1 } else { taken }
+
+  /// What stands between the dots.
+  computed middle: string =
+    if has_replacement { "�" } else { clusters.slice(start, end).map(c => c.text).join() }
+  computed shown: string =
+    "${if goes_on_left { "…" } else { "" }}$middle${if goes_on_right { "…" } else { "" }}"
+
+  /// The bytes of the text that are shown.
+  computed bytes: Range = Range(skipped, clusters.slice(start, end).fold(skipped, (n, c) => n + c.bytes))
+
+  /// The cluster that a byte belongs to, or the end.
+  func cluster_at(byte: int) -> int {
+    var left = byte
+    for i in clusters.indices {
+      left -= clusters[i].bytes
+      if left < 0 { return i }
+    }
+    return clusters.count
+  }
+
+  // What one can do with it
+
+  /// Goes at least `count` characters further.
+  func scrolled_right(count: int) -> Part {
+    // There is no room for something between two dots.
+    if room <= 2 { return Part.last(clusters, room) ?? self }
+    var part = self
+    part.grow_right(min(count, clusters.count - end))
+    part.shrink_left()
+    // A wide character that went away leaves room for something else. But if nothing is left, that was the character to show next.
+    if part.start < part.end { part.fill_right() }
+    return part
+  }
+
+  func scrolled_left(count: int) -> Part {
+    if room <= 2 { return Part.first(clusters, room) ?? self }
+    var part = self
+    part.grow_left(min(count, start))
+    part.shrink_right()
+    if part.start < part.end { part.fill_left() }
+    return part
+  }
+
+  /// Shows the end, or the start if the end is shown already.
+  func at_other_end() -> Part =
+    (if goes_on_right { Part.last(clusters, room) } else { Part.first(clusters, room) }) ?? self
+
+  /// The same place in the text, with more or less room.
+  func resized(room: int) -> Part? {
+    if room == self.room { return self }
+    let is_at_end = goes_on_left && !goes_on_right
+    if room < min(self.room, 3) {
+      return if is_at_end { Part.last(clusters, room) } else { Part.first(clusters, room) }
+    }
+    var part = self.with(room: room)
+    if room < self.room {
+      if is_at_end { part.shrink_left() } else { part.shrink_right() }
+    } else {
+      part.fill_right()
+      // Only then: if a wide character is the next one, nothing is added on the other side.
+      if !part.goes_on_right { part.fill_left() }
+    }
+    return part
+  }
+
+  /// Shows some bytes in the middle, unless all of them are shown already.
+  func showing(range: Range) -> Part {
+    if room <= 2 { return self }
+    let from = cluster_at(range.start)
+    let to = if range.end > range.start { min(cluster_at(range.end - 1) + 1, clusters.count) } else { from }
+    if start <= from && to <= end { return self }
+    var part = Part.nothing_yet(clusters, room, at: from) ?? self
+    while part.end < to && part.taken < room { part.grow_right(1) }
+    // The last one may have been too wide.
+    part.shrink_right()
+    if part.start == part.end && to > from { return part }
+    part.fill_both()
+    return part
+  }
+
+  // Changing the part
+
+  mutating func grow_right(count: int) {
+    for _ in 0..<count {
+      cells += clusters[end].cells
+      end += 1
+    }
+  }
+
+  mutating func grow_left(count: int) {
+    for _ in 0..<count {
+      start -= 1
+      cells += clusters[start].cells
+      skipped -= clusters[start].bytes
+    }
+  }
+
+  mutating func shrink_right() {
+    while taken > room {
+      end -= 1
+      cells -= clusters[end].cells
+    }
+  }
+
+  mutating func shrink_left() {
+    while taken > room {
+      cells -= clusters[start].cells
+      skipped += clusters[start].bytes
+      start += 1
+    }
+  }
+
+  /// Adds one character if it fits. The last one takes the place of the `…`.
+  mutating func add_right() -> bool {
+    if !goes_on_right { return false }
+    let before = self
+    grow_right(1)
+    if taken > room { self = before }
+    return end > before.end
+  }
+
+  mutating func add_left() -> bool {
+    if !goes_on_left { return false }
+    let before = self
+    grow_left(1)
+    if taken > room { self = before }
+    return start < before.start
+  }
+
+  mutating func fill_right() { while add_right() {} }
+  mutating func fill_left() { while add_left() {} }
+
+  /// Adds characters on both sides, as evenly as their widths allow. When one side is full, the other one gets the rest.
+  mutating func fill_both() {
+    var left = 0
+    var right = 0
+    var is_left_full = false
+    var is_right_full = false
+    while !is_left_full || !is_right_full {
+      let before = taken
+      if !is_right_full && (is_left_full || right <= left) {
+        is_right_full = !add_right()
+        right += taken - before
+      } else {
+        is_left_full = !add_left()
+        left += taken - before
+      }
+    }
+  }
+}
+
+func start_of(text: string, room: int) -> Part = Part.first(clusters(text), room) ?? panic("no room")
+func end_of(text: string, room: int) -> Part = Part.last(clusters(text), room) ?? panic("no room")
+
+test "init start and init back" {
+  let cases: List<(string, int, string?, string?, int?)> = [
+    ("abcde", -1, none, none, none),
+    ("abcde", 0, none, none, none),
+    ("", 0, "", "", 0),
+    ("a", 1, "a", "a", 1),
+    ("abc", 1, "…", "…", 1),
+    // One cell, so there is no choice between `…` and `�`.
+    ("🦀", 1, "…", "…", 1),
+    ("abc", 2, "a…", "…c", 2),
+    ("ab", 2, "ab", "ab", 2),
+    ("🦀abc", 2, "�…", "…c", 2),
+    ("abc🦀", 2, "a…", "…�", 2),
+    ("abc", 3, "abc", "abc", 3),
+    ("abcd", 3, "ab…", "…cd", 3),
+    ("🦀🦀abc🦀🦀", 3, "🦀…", "…🦀", 3),
+    ("🦀🦀abc🦀🦀", 5, "🦀🦀…", "…🦀🦀", 5),
+  ]
+  for (text, room, start, end, used) in cases {
+    let first = Part.beginning(text, room)
+    let last = Part.last(clusters(text), room)
+    expect first?.shown == start && first?.used == used
+    expect last?.shown == end && last?.used == used
+  }
+  // Other characters are shown, so there is no `�`, and a cell stays empty.
+  expect start_of("a🦀bc", 3).shown == "a…" && start_of("a🦀bc", 3).used == 2
+  expect end_of("a🦀bc", 3).shown == "…bc" && end_of("a🦀bc", 3).used == 3
+  expect start_of("ab🦀c", 3).shown == "ab…" && start_of("ab🦀c", 3).used == 3
+  expect end_of("ab🦀c", 3).shown == "…c" && end_of("ab🦀c", 3).used == 2
+}
+
+test "scroll states" {
+  let cases: List<(string, int, List<string>)> = [
+    ("abcdef", 5, ["abcd…", "…cdef"]),
+    ("abcdefgh", 5, ["abcd…", "…cde…", "…def…", "…efgh"]),
+    ("🦀bcde", 5, ["🦀bc…", "…bcde"]),
+    ("🦀bcdef", 5, ["🦀bc…", "…bcd…", "…cdef"]),
+    ("abcd🦀efghi", 5, ["abcd…", "…d🦀…", "…🦀e…", "…efg…", "…fghi"]),
+    ("abc🦀def", 3, ["ab…", "…c…", "…�…", "…d…", "…ef"]),
+    ("🦀z", 2, ["�…", "…z"]),
+    ("a🦀", 2, ["a…", "…�"]),
+  ]
+  for (text, room, states) in cases {
+    var part = start_of(text, room)
+    for state in states {
+      expect part.shown == state
+      part = part.scrolled_right(1)
+    }
+    part = end_of(text, room)
+    for state in states.reversed() {
+      expect part.shown == state
+      part = part.scrolled_left(1)
+    }
+    expect start_of(text, room).at_other_end() == end_of(text, room)
+    expect end_of(text, room).at_other_end() == start_of(text, room)
+  }
+}
+
+/// True when the part looks like this, one after the other, while its room changes by `step`.
+func goes_through(part: Part, step: int, states: List<string>) -> bool {
+  var out = part
+  for state in states {
+    if out.shown != state { panic("${out.shown} instead of $state") }
+    out = out.resized(out.room + step) ?? out
+  }
+  return true
+}
+
+test "expand" {
+  let text = "abcdefghij"
+  expect goes_through(
+    start_of(text, 5),
+    1,
+    ["abcd…", "abcde…", "abcdef…", "abcdefg…", "abcdefgh…", "abcdefghij"],
+  )
+  expect goes_through(
+    start_of(text, 5).scrolled_right(2),
+    1,
+    ["…def…", "…defg…", "…defgh…", "…defghij", "…cdefghij", "abcdefghij"],
+  )
+  let wide = "a👍b👀c😱d"
+  expect goes_through(start_of(wide, 5), 1, ["a👍b…", "a👍b…", "a👍b👀…", "a👍b👀c…", "a👍b👀c…", "a👍b👀c😱d"])
+  expect goes_through(
+    start_of(wide, 5).scrolled_right(2),
+    1,
+    ["…👀c…", "…👀c…", "…👀c😱d", "…b👀c😱d", "…b👀c😱d", "a👍b👀c😱d"],
+  )
+}
+
+test "shrink" {
+  let text = "abcdefghij"
+  expect goes_through(
+    start_of(text, 10),
+    -1,
+    ["abcdefghij", "abcdefgh…", "abcdefg…", "abcdef…", "abcde…", "abcd…", "abc…", "ab…", "a…", "…"],
+  )
+  expect goes_through(
+    start_of(text, 9).scrolled_right(1),
+    -1,
+    ["…cdefghij", "…defghij", "…efghij", "…fghij", "…ghij", "…hij", "…ij", "…j", "…"],
+  )
+  expect goes_through(
+    start_of(text, 8).scrolled_right(1),
+    -1,
+    ["…cdefgh…", "…cdefg…", "…cdef…", "…cde…", "…cd…", "…c…", "a…"],
+  )
+  expect goes_through(
+    start_of("ab👍c👀d😱efg", 11).scrolled_right(1),
+    -1,
+    ["…👍c👀d😱e…", "…👍c👀d😱…", "…👍c👀d…", "…👍c👀d…", "…👍c👀…", "…👍c…", "…👍c…", "…👍…", "…�…", "a…"],
+  )
+  expect goes_through(start_of("🦀abc", 5), -1, ["🦀abc", "🦀a…", "🦀…", "�…", "…"])
+  expect goes_through(end_of("abc🦀", 4), -1, ["…c🦀", "…🦀", "…�", "…"])
+  expect start_of("a🦀", 2).resized(0) == none
+}
+
+test "focus" {
+  let whole = start_of("0123456789", 10)
+  for range in [Range(0, 1), Range(4, 7), Range(8, 12)] { expect whole.showing(range) == whole }
+
+  let middle = start_of("0123456789abc", 7).scrolled_right(2)
+  let cases: List<(Range, string)> = [
+    (Range(0, 1), "012345…"),
+    // All of it can be seen, so nothing moves.
+    (Range(3, 4), "…34567…"),
+    (Range(3, 8), "…34567…"),
+    (Range(7, 8), "…34567…"),
+    (Range(5, 5), "…34567…"),
+    // In the middle, or from its start if there is no room for all of it.
+    (Range(6, 9), "…56789…"),
+    (Range(2, 9), "…23456…"),
+    (Range(10, 15), "…789abc"),
+  ]
+  for (range, shown) in cases { expect middle.showing(range).shown == shown }
+}
+
+test "bytes that are shown" {
+  let part = start_of("aé漢b🦀c", 5)
+  expect part.shown == "aé漢…" && part.bytes == Range(0, 6)
+  let next = part.scrolled_right(1)
+  expect next.shown == "…漢b…" && next.bytes == Range(3, 7)
+  // The third byte of 漢.
+  expect start_of("aé漢b🦀c", 3).showing(Range(5, 6)).shown == "…�…"
+}
+
+test "nothing is ever wider than its room" {
+  let text = "ab👍c👀d😱efg漢字e\u{301}xyz🇩🇪"
+  let length = text.to_bytes().count
+  for room in 1..14 {
+    for start in 0..<length {
+      let part = start_of(text, room).showing(Range(start, start + 3))
+      for other in [part, part.scrolled_right(2), part.scrolled_left(3), part.resized(room + 1) ?? part] {
+        expect other.used <= other.room
+        expect other.cells == other.clusters.slice(other.start, other.end).fold(0, (n, c) => n + c.cells)
+        expect other.skipped == other.clusters.slice(0, other.start).fold(0, (n, c) => n + c.bytes)
+      }
+    }
+  }
+}

@@ -1,0 +1,220 @@
+//! Points with lines between them: whether two lines cross, and how a tangle is made that surely
+//! has a way out.
+
+import frame.puzzle.{Invented}
+import frame.random.{Random}
+
+/// A place as fractions with one denominator, counted in tiles. Whether lines cross must not depend
+/// on rounding, so nothing here is a `float`.
+export struct Place {
+  x: int
+  y: int
+  d: int
+
+  computed across: float = float(x) / float(d)
+  computed down: float = float(y) / float(d)
+}
+
+/// A line between two points, the lower number first.
+export struct Edge {
+  a: int
+  b: int
+
+  static func between(a: int, b: int) -> Edge = Edge(a: min(a, b), b: max(a, b))
+  func meets(other: Edge) -> bool = a == other.a || a == other.b || b == other.a || b == other.b
+}
+
+extend Edge: Comparable {
+  func compare(other: Edge) -> Order = (a, b).compare((other.a, other.b))
+}
+
+/// The largest number in a place. It keeps `crossing` below 2 to the 63rd.
+export const far: int = 30000
+
+/// Side of the square that `count` points lie in. They fill about a third of it.
+export func side(count: int) -> int = float(count * 3).sqrt().floor()
+
+/// The vector from `from` to `to`, multiplied by both denominators: only its direction counts.
+func vector(from: Place, to: Place) -> (int64, int64) = (
+  int64(to.x) * int64(from.d) - int64(from.x) * int64(to.d),
+  int64(to.y) * int64(from.d) - int64(from.y) * int64(to.d),
+)
+
+func dot(a: (int64, int64), b: (int64, int64)) -> int64 = a.0 * b.0 + a.1 * b.1
+
+/// True when both points are on the same side of the line through `a1` and `a2`.
+func on_one_side(a1: Place, a2: Place, b1: Place, b2: Place) -> bool {
+  let (x, y) = vector(from: a1, to: a2)
+  let across = (-y, x)
+  let one = dot(vector(from: a1, to: b1), across)
+  let two = dot(vector(from: a1, to: b2), across)
+  return (one > 0 && two > 0) || (one < 0 && two < 0)
+}
+
+/// Whether two lines cross. They do as well when an end of one lies on the other.
+export func crossing(a1: Place, a2: Place, b1: Place, b2: Place) -> bool {
+  if on_one_side(a1, a2, b1, b2) { return false }
+  let along = vector(from: a1, to: a2)
+  let first = vector(from: a1, to: b1)
+  let second = vector(from: a1, to: b2)
+  let across = (-along.1, along.0)
+  if dot(first, across) == 0 && dot(second, across) == 0 {
+    // All four lie on one line, so what counts is whether the pieces overlap.
+    let one = dot(first, along)
+    let two = dot(second, along)
+    let length = dot(along, along)
+    if (one < 0 && two < 0) || (one > length && two > length) { return false }
+  }
+  return !on_one_side(b1, b2, a1, a2)
+}
+
+/// Which lines cross another one.
+export func crossings(places: List<Place>, edges: List<Edge>) -> List<bool> {
+  var out = List.filled(edges.count, false)
+  for i in edges.indices {
+    let e = edges[i]
+    for j in i + 1..<edges.count {
+      let other = edges[j]
+      if (!out[i] || !out[j])
+          && !e.meets(other)
+          && crossing(places[other.a], places[other.b], places[e.a], places[e.b]) {
+        out[i] = true
+        out[j] = true
+      }
+    }
+  }
+  return out
+}
+
+/// The points in a circle, with a little space around it.
+export func circle(count: int) -> List<Place> {
+  let d = 64
+  let middle = float(d * side(count) / 2)
+  let radius = float(d * side(count) * 3 / 7)
+  return (0..<count).map(i => {
+    let turn = float(i * 2) * float.pi / float(count)
+    return Place(
+      x: (middle + radius * turn.sin() + 0.5).truncate(),
+      y: (middle - radius * turn.cos() + 0.5).truncate(),
+      d: d,
+    )
+  })
+}
+
+const max_degree: int = 4
+
+/// Places points on a grid and joins near ones with lines that don't cross. Then the points are
+/// mixed and put in a circle, so that at least two lines do.
+export func tangle(count: int, chance: Random) -> Invented {
+  var random = chance
+  let w = side(count)
+  let places = random.shuffled((0..<w * w).map(i => i)).take(count).map(p => Place(x: p % w, y: p / w, d: 1))
+  let edges = plane_edges(places)
+
+  let round = circle(count)
+  var names = (0..<count).map(i => i)
+  while true {
+    names = random.shuffled(names)
+    let mixed = names
+    if crossings(names.map(n => round[n]), edges).any(c => c) {
+      let named = edges.map(e => Edge.between(mixed[e.a], mixed[e.b]))
+      return Invented(desc: edges_text(named), solution: solution_text(places, mixed))
+    }
+  }
+}
+
+/// Always gives the next line to the point that has the fewest, and to the nearest point that can
+/// take it. Among equals, the lower number comes first: the same seed has to give the same lines
+/// everywhere.
+func plane_edges(places: List<Place>) -> List<Edge> {
+  let count = places.count
+  var edges: List<Edge> = []
+  var degrees = List.filled(count, 0)
+  while true {
+    let now = degrees
+    let order = (0..<count).map(i => i).sorted(by: i => now[i])
+    let line = next_edge(places, edges, degrees, order) else { return edges }
+    edges.push(line)
+    degrees[line.a] += 1
+    degrees[line.b] += 1
+  }
+}
+
+func next_edge(places: List<Place>, edges: List<Edge>, degrees: List<int>, order: List<int>) -> Edge? {
+  for (n, from) in order.enumerated() {
+    if degrees[from] >= max_degree { return none }
+    let here = places[from]
+    // The points before `from` have tried all their lines already.
+    let near =
+      order
+        .drop(n + 1)
+        .filter(to => degrees[to] < max_degree && !edges.contains(Edge.between(from, to)))
+        .sorted(by: to => {
+          let (dx, dy) = (places[to].x - here.x, places[to].y - here.y)
+          return (dx * dx + dy * dy, to)
+        })
+    for to in near {
+      let there = places[to]
+      let hits_point =
+        (0..<places.count).any(p => p != from && p != to && crossing(there, here, places[p], places[p]))
+      let line = Edge.between(from, to)
+      if !hits_point && !edges.any(e => !e.meets(line) && crossing(there, here, places[e.a], places[e.b])) {
+        return line
+      }
+    }
+  }
+  return none
+}
+
+/// The lines as text: `0-1,0-5`.
+export func edges_text(edges: List<Edge>) -> string =
+  edges.sorted(by: e => e).map(e => "${e.a}-${e.b}").join(",")
+
+/// Where the points came from: the middles of their tiles.
+func solution_text(places: List<Place>, names: List<int>) -> string {
+  var out = List.filled(places.count, "")
+  for (i, p) in places.enumerated() {
+    out[names[i]] = ";P${names[i]}:${2 * p.x + 1},${2 * p.y + 1}/2"
+  }
+  return "S${out.join("")}"
+}
+
+const corners: List<Place> = [Place(x: 0, y: 0, d: 1), Place(x: 4, y: 4, d: 1)]
+
+test "lines cross, or they don't" {
+  let (a, b) = (corners[0], corners[1])
+  expect crossing(a, b, Place(x: 0, y: 4, d: 1), Place(x: 4, y: 0, d: 1))
+  expect !crossing(a, b, Place(x: 0, y: 4, d: 1), Place(x: 1, y: 2, d: 1))
+  expect !crossing(a, b, Place(x: 5, y: 4, d: 1), Place(x: 9, y: 0, d: 1))
+}
+
+test "an end that lies on the other line counts" {
+  let (a, b) = (corners[0], corners[1])
+  expect crossing(a, b, Place(x: 2, y: 2, d: 1), Place(x: 4, y: 0, d: 1))
+  // Exact also where a `float` isn't: a third is no `float`.
+  expect crossing(a, b, Place(x: 1, y: 1, d: 3), Place(x: 4, y: 0, d: 1))
+  expect !crossing(a, b, Place(x: 10001, y: 10000, d: 30000), Place(x: 4, y: 0, d: 1))
+}
+
+test "pieces of one line cross when they overlap" {
+  let (a, b) = (corners[0], corners[1])
+  expect crossing(a, b, Place(x: 2, y: 2, d: 1), Place(x: 6, y: 6, d: 1))
+  expect !crossing(a, b, Place(x: 5, y: 5, d: 1), Place(x: 6, y: 6, d: 1))
+  expect !crossing(a, b, Place(x: -2, y: -2, d: 1), Place(x: -1, y: -1, d: 1))
+  expect crossing(a, b, Place(x: 4, y: 4, d: 1), Place(x: 6, y: 6, d: 1))
+}
+
+test "the largest numbers don't overflow" {
+  let a = Place(x: -far, y: -far, d: 1)
+  let b = Place(x: far, y: far, d: 1)
+  let c = Place(x: -far, y: far, d: 1)
+  let d = Place(x: far, y: -far, d: 1)
+  expect crossing(a, b, c, d)
+}
+
+test "the points of a circle" {
+  let points = circle(10)
+  expect side(10) == 5
+  expect points[0] == Place(x: 160, y: 23, d: 64)
+  expect points.count == 10
+}

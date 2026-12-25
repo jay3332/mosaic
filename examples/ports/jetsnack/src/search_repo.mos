@@ -1,0 +1,71 @@
+// Translated from Jetsnack, `model/Search.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! What people can look for.
+
+import snacks.{Snack, snacks}
+
+export struct SearchCategory {
+  name: string
+  /// The snack in its picture.
+  snack: string
+}
+
+export struct SearchCategoryCollection {
+  name: string
+  categories: List<SearchCategory>
+}
+
+export struct SearchSuggestionGroup {
+  name: string
+  suggestions: List<string>
+}
+
+export const search_categories = [
+  SearchCategoryCollection(
+    name: "Categories",
+    categories: [
+      SearchCategory("Chips & crackers", snack: "Chips"),
+      SearchCategory("Fruit snacks", snack: "Mango"),
+      SearchCategory("Desserts", snack: "Cupcake"),
+      SearchCategory("Nuts", snack: "Almonds"),
+    ],
+  ),
+  SearchCategoryCollection(
+    name: "Lifestyles",
+    categories: [
+      SearchCategory("Organic", snack: "Kiwi"),
+      SearchCategory("Gluten Free", snack: "Popcorn"),
+      SearchCategory("Paleo", snack: "Apples"),
+      SearchCategory("Vegan", snack: "Grapes"),
+      SearchCategory("Vegetarian", snack: "Cheese"),
+      SearchCategory("Whole30", snack: "Smoothies"),
+    ],
+  ),
+]
+
+export const search_suggestions = [
+  SearchSuggestionGroup(name: "Recent searches", suggestions: ["Cheese", "Apple Sauce"]),
+  SearchSuggestionGroup(
+    name: "Popular searches",
+    suggestions: ["Organic", "Gluten Free", "Paleo", "Vegan", "Vegetarian", "Whole30"],
+  ),
+]
+
+/// The snacks whose name contains the words, in whatever case.
+export func matches(query: string) -> List<Snack> = snacks.filter(s => s.name.lower().contains(query.lower()))
+
+/// As if the shop asked a server.
+export async func search(query: string) -> List<Snack> needs { clock } {
+  await clock.sleep(200ms)
+  return matches(query)
+}
+
+export enum SearchDisplay { case categories  case suggestions  case results  case no_results }
+
+export func display_of(query: string, searching_here: bool, found: List<Snack>) -> SearchDisplay {
+  if query == "" {
+    return if searching_here { .suggestions } else { .categories }
+  }
+  return if found.is_empty { .no_results } else { .results }
+}
