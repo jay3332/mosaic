@@ -96,7 +96,7 @@ pub use trying::{
     Attempt, Changes, Happened, Moved, Part, SentEvent, StateChange, Step, Steps, Told, Tried,
     ViewChange,
 };
-pub(crate) use trying::{called, refusal};
+pub(crate) use trying::{called, parts, refusal};
 
 use crate::answer::{Answer, Failure};
 use crate::report::View;
@@ -285,6 +285,11 @@ impl Stage {
     /// What is on the window of the session.
     pub fn tree(&self) -> Tree {
         Tree::of(&self.session, &self.play)
+    }
+
+    /// The same with a line for each of several views in a row that are the same.
+    pub(crate) fn every_view(&self) -> Tree {
+        Tree::with_all(&self.session, &self.play)
     }
 
     /// What is wrong on that window, and what isn't as it would be outside.
