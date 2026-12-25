@@ -129,10 +129,13 @@ fn converts(project: &Project, fix: &Fix) -> bool {
         let words = new.split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '%' | '.'));
         let mut words = words.filter(|word| {
             let unit = word.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.');
-            let has_number = unit.len() < word.len() || old(project, edit).is_empty();
+            let has_number =
+                word.starts_with(|c: char| c.is_ascii_digit()) || old(project, edit).is_empty();
             has_number && units.contains(&unit)
         });
-        calls.any(|call| new.contains(call) && !before.contains(call))
+        // What stands in place of `int.from(ms)` converts as that does.
+        let has_from = before.contains(".from(");
+        calls.any(|call| new.contains(call) && !before.contains(call) && !has_from)
             || words.any(|word| !before.contains(word))
     })
 }

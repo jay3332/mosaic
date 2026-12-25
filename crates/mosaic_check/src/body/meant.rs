@@ -95,50 +95,42 @@ impl<'a> Body<'_, 'a> {
         true
     }
 
-    /// Adds `ms.to_int()` to the message about `int.from(ms)`, where `ms` at `span` is a whole number.
-    pub(super) fn from_whole(
+    /// For a whole number `ms` at `span` in `int.from(ms)`: the place of that call and what stands there instead, such as
+    /// `ms.to_int()`, or else why nothing has to.
+    pub(super) fn instead_of_from(
         &mut self,
-        diagnostic: Diagnostic,
         base: TyId,
         span: Span,
-    ) -> Result<Diagnostic, Diagnostic> {
+    ) -> Option<Result<(Span, String), String>> {
         let &Ty::Int(from) = self.c.kind(base) else {
-            return Err(diagnostic);
+            return None;
         };
         let text = &self.c.project.sources.file(span.file).text;
         let (before, after) = (&text[..span.start as usize], &text[span.end as usize..]);
-        let Some(head) = before
+        let head = before
             .strip_suffix(".from(")
-            .filter(|_| after.starts_with(')'))
-        else {
-            return Err(diagnostic);
-        };
+            .filter(|_| after.starts_with(')'))?;
         let is_name = |c: char| c.is_alphanumeric() || c == '_';
         let mut names = [("int64", IntTy::I64), ("int", IntTy::I32)].into_iter();
-        let Some((name, to)) = names.find(|(name, _)| {
+        let (name, to) = names.find(|(name, _)| {
             let rest = head.strip_suffix(name);
             rest.is_some_and(|rest| !rest.ends_with(is_name))
-        }) else {
-            return Err(diagnostic);
-        };
-        let diagnostic = diagnostic.note("`from` takes a number with a fraction");
+        })?;
         let value = self.shorten(span);
         if from == to {
-            return Ok(diagnostic.note(format!("`{value}` is an `{name}` already")));
+            return Some(Err(format!("`{value}` is an `{name}` already")));
         }
         if to == IntTy::I64 && from != IntTy::U64 {
             let from = from.name();
-            return Ok(diagnostic.note(format!(
+            return Some(Err(format!(
                 "each `{from}` fits, so `{name}({value})` is always a number"
             )));
         }
         let to = self.c.ty(Ty::Int(to));
-        let Some(new) = self.fallible(base, to, span) else {
-            return Ok(diagnostic);
-        };
+        let new = self.fallible(base, to, span)?;
         let start = head.len() - name.len();
         let call = Span::new(span.file, start as u32, span.end + 1);
-        Ok(diagnostic.fix(FixStatus::Certain, format!("use `{new}`"), call, new))
+        Some(Ok((call, new)))
     }
 
     /// `[a, b, c].min()` for `min(a, b, c)`.

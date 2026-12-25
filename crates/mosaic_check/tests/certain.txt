@@ -7,7 +7,9 @@ async.no_wait: remove `…`
 async.no_wait: write `…`, it goes on by itself
 async.operand: remove `…`
 budget.form: turn it around
+call.arguments: use `…`
 call.not_callable: remove the parentheses
+component.unknown_argument: name it `…`
 component.unknown_argument: use `…`
 context.not_consumed: add `…` to `…`
 context.not_consumed: let `…` use `…`
@@ -55,14 +57,18 @@ type.mismatch: leave out the type
 type.mismatch: put it into a text
 type.mismatch: put them in this order
 type.mismatch: remove the entry
+type.mismatch: use `…`
+type.mismatch: write `…`
 type.mismatch: write it without a fraction
 type.mismatch: write it without quotes
 type.not_optional: use `…`
 type.not_optional: use `…` alone
 type.not_optional: write `…`
 type.operator: start with `…`, which makes it a `…`
+type.operator: use `…`
 type.parameters: add `…` for what isn't used
 type.parameters: take one tuple
+type.unknown_member: call it: `…`
 type.unknown_member: use `…`
 type.unknown_member: write `…`
 view.type: call it
