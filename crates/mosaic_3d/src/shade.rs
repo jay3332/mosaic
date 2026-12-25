@@ -33,6 +33,22 @@ pub(crate) struct Surface {
     pub open: f32,
 }
 
+impl Surface {
+    /// The same, but of white paper.
+    pub fn as_paper(self) -> Self {
+        Self {
+            normal: self.smooth_normal,
+            color: Vec3::ONE,
+            roughness: 1.0,
+            metal: 0.0,
+            reflection: 0.0,
+            coat: 0.0,
+            open: 1.0,
+            ..self
+        }
+    }
+}
+
 /// What can be computed before the lights are known, for one layer of microfacets.
 #[derive(Clone, Copy)]
 struct Layer {

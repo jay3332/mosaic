@@ -3,8 +3,9 @@
 // strength, sine and cosine of its turn, and the exposure. u[6] is the number of samples of shadows, the number of lamps, 1 if
 // there is light from all around, and what scene.vert says. u[7] to u[12] say where three textures lie, in two rows each, and
 // use the second places if the fourth number of the first row is 1.
-// SHADOW is for what shows only shadows. FADING is for surfaces that are painted twice, because they belong to something that
-// isn't there completely: first only their distances, with less than 0 samples of shadows, and then those that are nearest.
+// SOLID is for what covers everything behind it. SHADOW is for what shows only shadows. FADING is for surfaces that are
+// painted twice, because they belong to something that isn't there completely: first only their distances, with less than 0
+// samples of shadows, and then those that are nearest.
 //
 // Values come from a place inside the triangle, which at its edges isn't the middle of the pixel. So those whose changes from
 // pixel to pixel are needed come from the middles too.
@@ -195,7 +196,7 @@ void main() {
         result.a = 1.0 - most;
 #endif
     }
-#ifndef TINT
+#if !defined(TINT) && !defined(SOLID)
     // How much of it is there.
     result *= v_coat.w;
 #endif

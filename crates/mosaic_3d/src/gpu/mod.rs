@@ -55,6 +55,7 @@ const SCENE: Text = shader!("scene");
 const CASTER: Text = shader!("caster");
 const BEHIND: Text = shader!("behind");
 const HOLES: &str = "#define HOLES\n";
+const SOLID: &str = "#define SOLID\n";
 const TINT: &str = "#define TINT\n";
 const SHADOW: &str = "#define SHADOW\n";
 const FADING: &str = "#define FADING\n";
@@ -1025,6 +1026,7 @@ impl GpuPainter {
             _ => "",
         };
         let more = match how.kind {
+            Kind::Solid { .. } => SOLID,
             Kind::Tint => TINT,
             Kind::Shadow => SHADOW,
             Kind::Fading { .. } => FADING,
