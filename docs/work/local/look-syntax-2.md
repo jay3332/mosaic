@@ -1,6 +1,6 @@
 # Corrections of the second look at the syntax
 Status: working
-Updated: 2026-12-25 16:49 UTC
+Updated: 2026-12-25 17:09 UTC
 Paths: `crates/mosaic_lsp/src/formatting.rs` and `closed.rs`, `crates/mosaic_check/src/comps/rules/labels.rs`, `crates/mosaic_base/src/render.rs`, and for the board's answers `crates/mosaic_syntax`, `crates/mosaic_fuzz/src/grammar`, `crates/mosaic_check/src/codes/syntax.rs`, chapters 2 and 3 of `spec`, `spec/check_grammar.py`, `docs/design/language.md` and `docs/guide/02-views.md`, their tests, and this report.
 
 What [`look-syntax.md`](look-syntax.md) names under *For others*, corrected. B1, B3 and C4 are the places in the lists there.
@@ -57,18 +57,19 @@ The answers to the six questions of [`look-syntax.md`](look-syntax.md), each in 
 
 **Tested**, with other builds running on the machine (load 18 to 30 on 4 cores):
 
-- After taking in the shared branch: `cargo test -p mosaic_syntax` (all pass), clippy with `-D warnings` and fmt, `spec/check_grammar.py` (635 of 635 files, no problems).
+- On the shared branch of 17:05: `cargo test -p mosaic_syntax` (all pass), clippy with `-D warnings` and fmt, `spec/check_grammar.py` (635 of 635 files, no problems), `spec/build.py --check` (clean).
 - Before that: `MUTATIONS=200000 cargo test -p mosaic_syntax --test mutations`, now also with turned text, accents of their own and letters of two scripts (all pass), and the `grammar` tests of `mosaic_fuzz` (all pass).
 - `mosaic check` and `mosaic fmt --check` with a program built from this branch before that: 628 files are formatted, the 40 examples and packages in `examples` have no message at all. The files of `std` can't be checked as a package. Checked one by one, they have no message of the lexer or parser but the one about `intrinsic`.
 - `composed()` against the Python package `unicodedata2` 18.0.0: 1,811,933 texts, none differs.
 - 380 names in `mail`, `notes`, `orca` and `puzzles` got an accent of their own, one at a time in one file. For 29 the fix was certain. After `mosaic fix` the package had no error in any of these cases.
 - Files with 80,000 odd names, uses of one, signs on one letter, or characters that turn text take `mosaic fmt --check` at most 0.12 seconds. A string with 80,000 pieces that aren't turned back takes 1.5, and one with 20,000 takes 0.36.
 - The bench of `mosaic_syntax` with 5,000 lines takes 4,118 million instructions instead of 4,108 (callgrind).
+- `cargo test -p mosaic_check --no-fail-fast --lib --test spec --test certain --test golden --test examples --test library`, on the shared branch of 15:51: **`certain` and `golden` fail**, the others pass. `certain.txt` lacks `name.not_a_value: write …`, and in `golden` seven cases have other messages than expected: `angles, a number is wanted`, `calls, arguments in the order of another language`, `effects, errors that nobody looks at`, `gestures, keys`, `specs, statements do nothing`, `tests, services for a component` and `types, a value in a struct of its own`. None of them is a message about syntax, and in `mosaic_check/src` this branch changes nothing but the explanation of `syntax.character`. So they should fail on the shared branch in the same way; nobody ran them there. They aren't corrected here.
 
 **Not tested**: the message in the editors, and the playground's page with the new module.
 
 **For others**
 
-- `python3 spec/build.py --check` fails on the shared branch: chapters 14 and 15 both have `#term[out of date]`. Without the shared branch, chapters 2 and 3 are clean.
+- `python3 spec/diagnostics.py --check` says since the shared branch of 17:05 that appendix C is out of date. It takes the name of a file in `docs/design/gpu.md`, `runtime.rs`, for the code of a message. That is left as it is, because writing the appendix anew would put it in.
 - 20,000 variables in one function take `mosaic check` 14 seconds, also with ordinary names. `mosaic fmt --check` reads the same file in 0.02.
 - `local/attack-fix-syntax` changes the same places. Taking it in conflicts in `tests/grammar/right.txt` and `wrong.txt`, `language.md` and `check_grammar.py`; both sides are cases or sentences to keep.

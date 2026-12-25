@@ -70,6 +70,27 @@ fn turned_text() {
         apply_fixes(character, &parse_text(character).diagnostics),
         "const a = '\\u{202e}'\n"
     );
+    // Behind a `\` that is no escape, the fix would write that one twice.
+    for (signs, better, status) in [
+        ("\\", "\\u{202e}", FixStatus::Likely),
+        ("\\\\", "\\\\\\u{202e}", FixStatus::Certain),
+    ] {
+        for quote in ["\"", "\"\"\"\n  ", "\"$b"] {
+            let end = quote.trim_end_matches("$b");
+            let text = format!("const a = {quote}{signs}\u{202e}{end}\n");
+            let parsed = parse_text(&text);
+            let found = parsed.diagnostics.iter();
+            let turned: Vec<_> = found
+                .filter(|d| d.message.contains("turns the text"))
+                .cloned()
+                .collect();
+            assert_eq!(turned[0].fixes[0].status, status, "{text:?}");
+            assert_eq!(
+                apply_fixes(&text, &turned),
+                format!("const a = {quote}{better}{end}\n")
+            );
+        }
+    }
     // Languages that are written from right to left need none of them.
     assert_eq!(
         warnings("// שלום\nconst a = \"مرحبا\"\n"),
@@ -168,6 +189,7 @@ fn names() {
         "a\u{115f}",
         "a\u{3164}b",
         "a\u{fe0f}",
+        "東京\u{fe00}",
         "a\u{34f}b",
         "a\u{200d}b",
         "\u{3164}",
@@ -178,7 +200,14 @@ fn names() {
         assert!(found[0].contains("which nobody sees"), "{found:?}");
     }
     // Between the letters of Persian and Hindi they are a part of the spelling.
-    for name in ["می\u{200c}خواهم", "क\u{94d}\u{200d}ष", "é", "名前"] {
+    for name in [
+        "می\u{200c}خواهم",
+        "क\u{94d}\u{200d}ष",
+        "\u{91c}\u{93c}मीन",
+        "tiếng_việt",
+        "é",
+        "名前",
+    ] {
         let text = format!("const {name} = 1\n");
         assert_eq!(warnings(&text), Vec::<String>::new());
     }
@@ -252,6 +281,7 @@ fn names_in_the_composed_form() {
     for text in [
         "const e\u{301} = 1\nconst é = 2\n",
         "const e\u{302}\u{323} = 1\nconst ê\u{323} = 2\n",
+        "const e\u{301} = 1\nimport a.{é}\n",
         "const \u{212a} = 1\nconst K = 2\n",
     ] {
         let found = fixes(text);
@@ -281,7 +311,15 @@ fn names_in_two_scripts() {
             [format!("this name has Latin letters and {script}")]
         );
     }
-    for name in ["цена_1", "λ", "ωμέγα", "名前_a", "µs", "naïve"] {
+    for name in [
+        "цена_1",
+        "цена\u{ff3f}",
+        "λ",
+        "ωμέγα",
+        "名前_a",
+        "µs",
+        "naïve",
+    ] {
         let text = format!("const {name} = 1\n");
         assert_eq!(warnings(&text), Vec::<String>::new(), "{name}");
     }
