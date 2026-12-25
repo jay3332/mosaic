@@ -12,6 +12,7 @@ use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Want};
 use crate::checker::Mention;
+use crate::comps::{Sort, ViewSig};
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;

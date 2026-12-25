@@ -250,6 +250,11 @@ impl<'a> Checker<'a> {
     ) -> bool {
         let extend = &self.extends[block];
         let (this, outer) = (extend.ty, extend.generics.len());
+        let around = Env {
+            module: extend.module,
+            generics: extend.generics.clone().into(),
+            this_trait: None,
+        };
         let (want, have) = (self.sig(wanted), self.sig(given));
         let own = want.generics.len() - args.len();
         // The function's own type parameters come after those of its block.
