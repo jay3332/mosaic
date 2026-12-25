@@ -1,7 +1,7 @@
 //! Everything with every card that there is, also with those that the processor imitates.
 
 use std::ptr::null;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::{Buffer, Card, Device, Error, Place, vk};
 
@@ -195,17 +195,17 @@ fn a_card_that_does_not_answer_is_lost() {
             device.submitted += 1;
             device.free(buffer);
             assert!(!device.is_done(1).unwrap(), "it still has time");
-            if asks {
-                let long_ago = Instant::now().checked_sub(Duration::from_secs(11));
-                let Some(long_ago) = long_ago else { continue };
-                device.asked = Some(long_ago);
-                assert!(matches!(device.is_done(1), Err(Error::Lost(_))));
+            device.patience = Duration::from_millis(20);
+            let lost = if asks {
+                loop {
+                    if let Err(error) = device.is_done(1) {
+                        break error;
+                    }
+                }
             } else {
-                assert!(matches!(
-                    device.look(Duration::from_millis(20)),
-                    Err(Error::Lost(_))
-                ));
-            }
+                device.wait(1).unwrap_err()
+            };
+            assert!(matches!(lost, Error::Lost(_)), "{lost:?}");
             // From now on everything says so at once, and nothing is touched any more.
             assert!(matches!(device.wait(1), Err(Error::Lost(_))));
             assert!(matches!(device.commands(), Err(Error::Lost(_))));

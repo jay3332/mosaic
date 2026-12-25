@@ -12,8 +12,9 @@ use crate::{Buffer, Card, Error, Place, vk};
 #[cfg(test)]
 mod tests;
 
-/// How long the oldest of all submissions may take. After that the card counts as lost, because some drivers never say so.
-const PATIENCE: Duration = Duration::from_secs(10);
+/// How long a thread that waits asks again and again before it sleeps. Waking it up takes 20 to 35 µs, in which a card does a small piece of work and
+/// says so (12 µs with the driver of NVIDIA).
+const AWAKE: Duration = Duration::from_micros(100);
 
 /// Commands that are started together.
 struct Batch {
@@ -44,6 +45,8 @@ pub struct Device {
     submitted: u64,
     /// When somebody asked for the oldest of these for the first time.
     asked: Option<Instant>,
+    /// How long it may take. After that the card counts as lost, because some drivers never say so.
+    patience: Duration,
     /// For later submissions.
     idle: Vec<Batch>,
     /// Buffers that go away when the submission with this number is done, in order.
@@ -111,6 +114,7 @@ impl Device {
             running: VecDeque::new(),
             submitted: 0,
             asked: None,
+            patience: Duration::from_secs(10),
             idle: Vec::new(),
             freed: VecDeque::new(),
             lost: None,
@@ -175,7 +179,7 @@ impl Device {
         if let Some(batch) = &self.open {
             return Ok(batch.commands);
         }
-        self.look(Duration::ZERO)?;
+        self.look()?;
         let batch = match self.idle.pop() {
             Some(batch) => batch,
             None => {
@@ -306,7 +310,7 @@ impl Device {
     /// If the card is lost.
     pub fn is_done(&mut self, number: u64) -> Result<bool, Error> {
         if self.done() < number {
-            self.look(Duration::ZERO)?;
+            self.look()?;
         }
         Ok(self.done() >= number)
     }
@@ -316,34 +320,55 @@ impl Device {
     /// # Errors
     /// If the card is lost, also if it is only suspected of that because something takes ten seconds.
     pub fn wait(&mut self, number: u64) -> Result<(), Error> {
+        let start = Instant::now();
         while self.done() < number.min(self.submitted) {
-            self.look(PATIENCE)?;
+            self.check()?;
+            if start.elapsed() < AWAKE {
+                self.ask(Duration::ZERO)?;
+            } else if !self.ask(self.patience)? {
+                return self.silent();
+            }
+        }
+        self.clean();
+        Ok(())
+    }
+
+    /// Looks which submissions are done.
+    fn look(&mut self) -> Result<(), Error> {
+        self.check()?;
+        while self.ask(Duration::ZERO)? {}
+        self.clean();
+        if self.running.is_empty() {
+            return Ok(());
+        }
+        let asked = self.asked.get_or_insert_with(Instant::now);
+        if asked.elapsed() > self.patience {
+            return self.silent();
         }
         Ok(())
     }
 
-    /// Looks which submissions are done, and waits so long for the first.
-    fn look(&mut self, mut wait: Duration) -> Result<(), Error> {
-        self.check()?;
-        while let Some(batch) = self.running.front() {
-            // SAFETY: the fence belongs to something that was submitted.
-            let result = unsafe {
-                let fence = &raw const batch.fence;
-                (self.vk.vkWaitForFences)(self.handle, 1, fence, 1, wait.as_nanos() as u64)
-            };
-            if self.note(Error::check(result))? == vk::TIMEOUT {
-                let asked = *self.asked.get_or_insert_with(Instant::now);
-                if !wait.is_zero() || asked.elapsed() > PATIENCE {
-                    let why = "the graphics card doesn't answer any more";
-                    return self.note(Err(Error::Lost(why.into())));
-                }
-                break;
-            }
-            (self.asked, wait) = (None, Duration::ZERO);
-            self.idle.extend(self.running.pop_front());
+    /// Whether the oldest submission is done, after waiting so long for it. No if there is none.
+    fn ask(&mut self, wait: Duration) -> Result<bool, Error> {
+        let Some(batch) = self.running.front() else {
+            return Ok(false);
+        };
+        let fence = &raw const batch.fence;
+        // SAFETY: the fence belongs to something that was submitted.
+        let result =
+            unsafe { (self.vk.vkWaitForFences)(self.handle, 1, fence, 1, wait.as_nanos() as u64) };
+        if self.note(Error::check(result))? == vk::TIMEOUT {
+            return Ok(false);
         }
-        self.clean();
-        Ok(())
+        self.idle.extend(self.running.pop_front());
+        self.asked = None;
+        Ok(true)
+    }
+
+    /// Gives up a card that says nothing.
+    fn silent(&mut self) -> Result<(), Error> {
+        let why = "the graphics card doesn't answer any more";
+        self.note(Err(Error::Lost(why.into())))
     }
 
     /// Waits for everything, and says whether what was made with this device can be destroyed now. If the card is lost, nobody knows what it still

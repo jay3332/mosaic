@@ -29,8 +29,8 @@ const REASON: usize = LEAST + 4;
 /// The number of the instruction in SPIR-V that asks for an ability, with its length.
 const CAPABILITY: u32 = 2 << 16 | 17;
 
-/// How long it takes to open a card, in nanoseconds: 170 ms with the driver of NVIDIA, and 30 ms with Mesa.
-pub(crate) const PRICE: f64 = 170_000_000.0;
+/// How long it takes to open a card, in nanoseconds: 160 to 260 ms with the driver of NVIDIA, and 30 to 45 ms with Mesa's for the processor.
+pub(crate) const PRICE: f64 = 200_000_000.0;
 
 /// Which cards may be used.
 pub(crate) type Choice = Arc<dyn Fn(&Found) -> bool + Send + Sync>;

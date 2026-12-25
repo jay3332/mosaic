@@ -30,7 +30,7 @@ let other = compute.over(&second, vec![Arg::Each(result)])?; // the result has s
 | System | With | Where |
 | --- | --- | --- |
 | macOS, iOS | Metal | `metal.rs` |
-| Linux, Windows, Android | Vulkan from 1.1 on, with the Cargo feature `vulkan`, without a window or a context. A thread opens the card when kernels have run for as long as that takes (0.17 s), and until it is ready they run on the processor. `with_vulkan` chooses among several cards | `vulkan.rs` |
+| Linux, Windows, Android | Vulkan from 1.1 on, with the Cargo feature `vulkan`, without a window or a context. A thread opens the card when kernels have run for as long as that takes (0.2 s), and until it is ready they run on the processor. `with_vulkan` chooses among several cards | `vulkan.rs` |
 | The same | Compute shaders of OpenGL 4.3 or OpenGL ES 3.1, in a context that the program gives to `with_opengl`: that of `mosaic_gpu` has `make_current` and `find` for it | `opengl.rs` |
 | Browsers | WebGPU, or else WebGL 2 by painting into textures, with `web/compute.js` in the page | `web.rs` |
 
