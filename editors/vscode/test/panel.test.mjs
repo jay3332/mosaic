@@ -145,6 +145,32 @@ test('it follows the cursor, or stays', options, async () => {
   assert.equal(await stay.getAttribute('aria-pressed'), 'true');
 });
 
+test('it stays with the app, wherever the cursor is', options, async () => {
+  page = await editor.open();
+  const app = `${COUNTER}\napp Small {\n  window Main { Counter() }\n}\n`;
+  await say(page, { 'main.mos': app }, { component: 'main.Other' });
+  await shows('main.Other');
+  await page.locator('#component').selectOption('');
+  await shows(null);
+  await say(page, { 'main.mos': `${app}\n` }, { component: 'main.Other', gone: [] });
+  await until(() => heard.filter(({ type }) => type === 'shown').length > 3);
+  assert.deepEqual((await heard('shown')).at(-1), { type: 'shown', component: null, stays: true });
+});
+
+test('what it stays with can be gone, also since the editor was closed', options, async () => {
+  page = await editor.open({ kept: { stays: 'main.Before' } });
+  await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
+  await page.locator('#empty button').waitFor();
+  assert.match(await page.locator('#empty').textContent(), /no component main\.Before/);
+  await page.locator('#empty button').click();
+  await shows('main.Counter');
+  await page.locator('#stay').click();
+  await say(page, { 'main.mos': COUNTER.replace('Counter', 'Count') }, { component: 'main.Count', gone: [] });
+  await line().locator('button').click();
+  await shows('main.Count');
+  assert.equal(await line().count(), 0);
+});
+
 test('a second panel stays with what it begins with, also after the editor was closed', options, async () => {
   page = await editor.open({ start: { stays: true } });
   await say(page, { 'main.mos': COUNTER }, { component: 'main.Counter' });
