@@ -6,7 +6,7 @@ use std::fmt::Write;
 use std::rc::{Rc, Weak};
 
 use mosaic_base::{Idx, Span, Symbol};
-use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind};
+use mosaic_ir::{BlockId, CellId, CellKind, CompId, CompKind, TyId};
 use mosaic_scene::{EventData, NodeId};
 
 use super::Runtime;
@@ -77,7 +77,11 @@ pub struct Change {
     pub comp: CompId,
     /// The state.
     pub cell: Symbol,
-    /// Its value before, as it would be written in the program.
+    /// Its type.
+    pub ty: TyId,
+    /// Its value before and its value now.
+    pub values: (Value, Value),
+    /// The value before, as it would be written in the program.
     pub from: String,
     /// Its value now.
     pub to: String,
@@ -290,8 +294,10 @@ impl Runtime {
             path: self.path_of(scope),
             comp: scope.plan.comp,
             cell: cell.name,
+            ty: cell.ty,
             from: show(&old),
             to: show(&new),
+            values: (old, new),
             by,
         })
     }

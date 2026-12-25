@@ -16,6 +16,7 @@
 //! | `Lanes<T>` | [`Value::List`] |
 
 mod compare;
+mod differs;
 mod fields;
 mod func;
 mod list;
@@ -30,6 +31,7 @@ use mosaic_scene::{NodeId, Str};
 
 pub(crate) use compare::same_image;
 pub use compare::{compare, equal, hash, identical, same_key, unchanged};
+pub use differs::{Difference, Differs, differs};
 pub use fields::Fields;
 pub use func::{Block, Callee, Closure, View};
 pub use list::{List, ListIter, MOST_BYTES, MOST_ITEMS, room_for};

@@ -4,6 +4,7 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_locale::Locale;
 
+use super::Steps;
 use crate::answer::Failure;
 
 /// What is around a program on a [`Stage`](super::Stage).
@@ -48,6 +49,8 @@ pub struct Surroundings {
     pub services: Vec<(String, String)>,
     /// What the clocks show at the start.
     pub time: Time,
+    /// What is done before anybody looks, as [`Steps`] read it: `hover button "Save"`. Empty for nothing.
+    pub after: String,
 }
 
 /// The size of a window in px.
@@ -107,6 +110,7 @@ impl Default for Surroundings {
             terminal: false,
             services: Vec::new(),
             time: Time::default(),
+            after: String::new(),
         }
     }
 }
@@ -189,8 +193,15 @@ impl Setting {
         "What the clocks show: `2026-05-15T10:30`",
     );
 
+    /// States that something can be in.
+    pub const AFTER: Self = setting(
+        "after",
+        Some("actions"),
+        "What to do first, as in `mosaic try`: `hover button \"Save\"`. Several times for one of each, and `''` for nothing",
+    );
+
     /// All of them, in the order of the help.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::PROPS,
         Self::SIZE,
         Self::DARK,
@@ -203,19 +214,21 @@ impl Setting {
         Self::TOUCH,
         Self::WITH,
         Self::TIME,
+        Self::AFTER,
     ];
 }
 
 impl Surroundings {
     /// Reads [`Setting`]s with their values, which are empty for those that take none. Where there are several of something, such as
     /// `390,1280` for the size, `both` for `dark` or `[{…}, {…}]` for properties, there is one for each combination. Sizes change with
-    /// each, and light and dark only after everything else.
+    /// each, and light and dark only after everything else. `after` has commas of its own, and is given several times instead.
     pub fn read<'a>(
         given: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<Vec<Self>, Failure> {
         let mut one = Self::default();
         let (mut sizes, mut texts, mut languages) = (vec![None], vec![1.0], Vec::new());
         let (mut themes, mut props, mut darks) = (vec![None], vec![Vec::new()], vec![false]);
+        let mut afters = Vec::new();
         for (name, value) in given {
             let several = || value.split(',').map(str::trim);
             match name {
@@ -237,6 +250,7 @@ impl Surroundings {
                 "touch" => one.touch = true,
                 "with" => one.services = services(value)?,
                 "time" => one.time = time(value)?,
+                "after" => afters.push(Steps::read(value)?.to_string()),
                 _ => {
                     let known = Setting::ALL.map(|setting| setting.name);
                     let mut failure =
@@ -250,6 +264,9 @@ impl Surroundings {
         }
         if languages.is_empty() {
             languages.push(one.language.clone());
+        }
+        if afters.is_empty() {
+            afters.push(String::new());
         }
         for size in sizes.iter().flatten() {
             let longest = size.width.max(size.height.unwrap_or(0.0));
@@ -266,6 +283,7 @@ impl Surroundings {
             themes.len(),
             props.len(),
             darks.len(),
+            afters.len(),
         ];
         let count = count
             .iter()
@@ -282,6 +300,7 @@ impl Surroundings {
             one.language.clone_from(language);
         });
         multiply(&mut all, &texts, |one, scale| one.text_scale = *scale);
+        multiply(&mut all, &afters, |one, after| one.after.clone_from(after));
         multiply(&mut all, &sizes, |one, size| one.size = *size);
         Ok(all)
     }
@@ -337,7 +356,14 @@ impl Surroundings {
                 .iter()
                 .map(|(service, by)| format!("{service}={by}")),
         );
+        parts.extend(self.described_after());
         parts.join(", ")
+    }
+
+    /// `after hover button "Save"`, if there is something to do first.
+    pub(crate) fn described_after(&self) -> Option<String> {
+        let is_there = !self.after.is_empty();
+        is_there.then(|| format!("after {}", shortened(&self.after)))
     }
 }
 
@@ -353,7 +379,7 @@ impl std::fmt::Display for Extent {
 
 /// A value for a label, which has little room.
 fn shortened(value: &str) -> String {
-    const MOST: usize = 40;
+    const MOST: usize = 60;
     match value.char_indices().nth(MOST) {
         Some((end, _)) => format!("{}…", &value[..end]),
         None => value.to_owned(),

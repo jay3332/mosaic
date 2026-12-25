@@ -35,6 +35,8 @@ pub struct File {
     pub is_smaller: bool,
     /// What is on it, by its number, and where.
     pub shots: Vec<(usize, IRect)>,
+    /// For each of these, from which height in px on there is nothing, if that part was left out.
+    pub empty_below: Vec<Option<f32>>,
 }
 
 impl File {
@@ -47,6 +49,7 @@ impl File {
             scale: picture.scale,
             is_smaller: picture.is_smaller,
             shots: (first..).zip(picture.places.iter().copied()).collect(),
+            empty_below: picture.empty_below.clone(),
         }
     }
 
@@ -80,27 +83,96 @@ impl Rendered {
         }
     }
 
-    /// Problems, once for all shots that have the same.
+    /// Each problem once, and which of the pictures have it if not all do.
     fn problems(&self, style: Style) -> String {
-        let mut kinds: Vec<(String, Vec<&Shot>)> = Vec::new();
-        for shot in &self.shots {
-            let text = shot.notes.problems_text(style);
-            match kinds.iter_mut().find(|(known, _)| *known == text) {
-                Some((_, shots)) => shots.push(shot),
-                None => kinds.push((text, vec![shot])),
+        if let [shot] = &self.shots[..] {
+            return shot.notes.problems_text(style);
+        }
+        let mut found = Vec::new();
+        for (at, shot) in self.shots.iter().enumerate() {
+            if let Some(stop) = &shot.notes.stop {
+                let text = stop.text(&shot.notes.sources, style);
+                Found::add(&mut found, &text, text.clone(), 0, at);
             }
         }
-        if let [(text, _)] = &kinds[..] {
-            return text.clone();
+        let mut out: String = found.iter().map(|one| one.text(&self.shots, style)).collect();
+        let has_stopped = !found.is_empty();
+        let mut found = Vec::new();
+        for (at, shot) in self.shots.iter().enumerate() {
+            let mut names: Vec<String> = Vec::new();
+            for problem in &shot.notes.problems {
+                // Another size makes other numbers of the same problem.
+                let text = shot.notes.problem_text(problem, style);
+                let name = problem.0.message.replace(|c: char| c.is_ascii_digit(), "");
+                let name = format!("{} {name} {:?}", problem.0.kind.name(), problem.1);
+                let before = names.iter().filter(|known| **known == name).count();
+                Found::add(&mut found, &name, text, before, at);
+                names.push(name);
+            }
         }
-        let mut out = String::new();
-        for (text, shots) in kinds {
-            let names: Vec<String> = shots.iter().map(|shot| shot.label.join(" ")).collect();
-            out.push_str(&style.bold(&names.join(", ")));
-            out.push_str(" has ");
-            out.push_str(&text);
+        match (&found[..], has_stopped) {
+            ([], true) => {}
+            ([], false) => out.push_str("problems: none\n"),
+            (found, _) => {
+                out.push_str("problems:\n");
+                out.extend(found.iter().map(|one| one.text(&self.shots, style)));
+            }
         }
         out
+    }
+}
+
+/// A problem that one picture has, or several.
+struct Found {
+    /// What it is about, and how many of the same come before it in a picture.
+    name: (String, usize),
+    /// Lines for the first picture that has it.
+    text: String,
+    /// The numbers of the pictures that have it in the same words, and of those where only numbers are different.
+    same: Vec<usize>,
+    similar: Vec<usize>,
+}
+
+impl Found {
+    fn add(all: &mut Vec<Self>, name: &str, text: String, before: usize, shot: usize) {
+        let known = all.iter_mut().find(|one| one.name.0 == name && one.name.1 == before);
+        match known {
+            Some(one) if one.text == text => one.same.push(shot),
+            Some(one) => one.similar.push(shot),
+            None => all.push(Self {
+                name: (name.into(), before),
+                text,
+                same: vec![shot],
+                similar: Vec::new(),
+            }),
+        }
+    }
+
+    fn text(&self, shots: &[Shot], style: Style) -> String {
+        if self.same.len() == shots.len() {
+            return self.text.clone();
+        }
+        let mut place = format!("in {}", names(&self.same, shots));
+        if !self.similar.is_empty() {
+            let similar = names(&self.similar, shots);
+            place.push_str(&format!(", and with other numbers in {similar}"));
+        }
+        format!("{}    {}\n", self.text, style.dim(&place))
+    }
+}
+
+/// `390x844 light and 390x844 dark`, or how many it are if there are more than anybody wants to read.
+fn names(some: &[usize], shots: &[Shot]) -> String {
+    const MOST: usize = 3;
+    let label = |shot: &usize| printable(&shots[*shot].label.join(" ")).into_owned();
+    let names: Vec<String> = some.iter().take(MOST).map(label).collect();
+    let rest = some.len() - names.len();
+    match (&names[..], rest) {
+        ([before @ .., last], 0) if !before.is_empty() => {
+            format!("{} and {last}", before.join(", "))
+        }
+        (names, 0) => names.concat(),
+        (names, rest) => format!("{} and {rest} more", names.join(", ")),
     }
 }
 
@@ -108,7 +180,12 @@ impl Answer for Rendered {
     fn text(&self, style: Style) -> String {
         let mut out: String = self.files.iter().map(|file| file.text(style)).collect();
         if self.files.len() == 1 && self.shots.len() > 1 {
-            out.push_str(&format!("{} in it\n", count(self.shots.len(), "picture")));
+            let empty = match self.files[0].empty_below.iter().any(Option::is_some) {
+                true => ". What is empty below the last view is left out, unless there is a `--scale`",
+                false => "",
+            };
+            let pictures = count(self.shots.len(), "picture");
+            out.push_str(&format!("{pictures} in it{empty}\n"));
         }
         out.push_str(&self.problems(style));
         let mut rests: Vec<String> = Vec::new();
@@ -125,7 +202,8 @@ impl Answer for Rendered {
     fn json(&self) -> Json {
         let number = |number: f32| Json::from((f64::from(number) * 1000.0).round() / 1000.0);
         let views = |file: &File| {
-            let views = file.shots.iter().map(|(shot, place)| {
+            let views = file.shots.iter().zip(&file.empty_below);
+            let views = views.map(|((shot, place), empty_below)| {
                 let shot = &self.shots[*shot];
                 let sides = [
                     place.left,
@@ -142,6 +220,7 @@ impl Answer for Rendered {
                     ("height".into(), number(shot.size.height)),
                     ("place".into(), Json::Arr(sides.to_vec())),
                 ];
+                fields.extend(empty_below.map(|from| ("empty_below".into(), number(from))));
                 fields.extend(shot.notes.json());
                 Json::Obj(fields)
             });

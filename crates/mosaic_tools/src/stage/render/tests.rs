@@ -103,7 +103,8 @@ fn there_is_room_for_everything() {
                 group,
             };
             let room = Room {
-                side: SIDE,
+                width: SIDE,
+                height: SIDE,
                 pixels: f32::INFINITY,
             };
             let plan = sheet.plan(1.0, room);

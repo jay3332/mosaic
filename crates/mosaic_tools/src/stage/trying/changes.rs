@@ -9,11 +9,9 @@ use mosaic_scene::{Line, NodeId, Place, Point, Size};
 
 use super::super::tree::{Tree, TreeLine};
 
-/// States that only follow the mouse. Whatever a program does about them can be seen in something else.
-const PASSING: [&str; 2] = ["hovered", "pressed"];
-
-/// The focus is told once for the window, and not at two views.
-const FOCUSED: &str = "focused";
+/// States that say nothing about a view by itself: where the mouse is, and what a dialog does to everything behind it. The focus is told
+/// once for the window, and not at two views.
+const PASSING: [&str; 4] = ["hovered", "pressed", "behind", "focused"];
 
 /// What happened to the views of a window, in the order of the screen.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -31,7 +29,7 @@ pub enum ViewChange {
     New(Tree),
     /// It isn't there any more.
     Gone {
-        /// What it was: `Button button "Save"`.
+        /// What it was: `button "Save"`.
         name: String,
         /// How many views were inside of it.
         inside: usize,
@@ -61,7 +59,7 @@ pub struct Part {
 /// A view that has another place or size.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Moved {
-    /// `Button button "Save"`
+    /// `button "Save"`
     pub name: String,
     /// Its place and size before.
     pub from: (Point, Size),
@@ -110,7 +108,11 @@ impl Changes {
             }
             let Some(was) = old.get(&view.node).copied() else {
                 let end = end(&after.lines, at);
-                let part = Tree::part(&after.lines[at..end]);
+                let mut part = Tree::part(&after.lines[at..end]);
+                for line in &mut part.lines {
+                    let states = &mut line.view.states;
+                    states.retain(|state| !matches!(*state, "hovered" | "pressed"));
+                }
                 changes.views.push(ViewChange::New(part));
                 at = end;
                 continue;
@@ -132,7 +134,7 @@ impl Changes {
                 let (_, with, scrolled) = around.last().copied().unwrap_or_default();
                 let off = (by.x - with.x).abs().max((by.y - with.y).abs());
                 // Places are whole numbers here, so there can be a difference of one.
-                if off > 1.0 && !scrolled || small != large {
+                if off > 1.0 && !scrolled && from != to || small != large {
                     changes.moved.push(Moved {
                         name: called(view),
                         from: (from, small),
@@ -145,6 +147,17 @@ impl Changes {
         }
         gone(before.lines.len(), &mut changes, &mut told);
         changes
+    }
+
+    /// Forgets that these views were scrolled, which happens to show the view that an action is about.
+    pub(super) fn without_scrolls(&mut self, of: &[NodeId]) {
+        self.views.retain_mut(|change| match change {
+            ViewChange::Other { view, parts, .. } if of.contains(&view.view.node) => {
+                parts.retain(|part| part.name != "scrolled");
+                !parts.is_empty()
+            }
+            _ => true,
+        });
     }
 
     /// Whether everything is as it was.
@@ -190,13 +203,12 @@ fn end(lines: &[TreeLine], at: usize) -> usize {
     at + 1 + inside.take_while(|line| line.view.depth > depth).count()
 }
 
-/// What to call a view, without its place: `Button button #save "Save"`.
+/// What to call a view: `button #save "Save"`, as in an action. What has no role has the name of its component.
 pub fn called(view: &Line) -> String {
-    let mut name = view.name.to_string();
-    if view.role != Role::None {
-        name.push(' ');
-        name.push_str(view.role.name());
-    }
+    let mut name = match view.role {
+        Role::None => view.name.to_string(),
+        role => role.name().to_owned(),
+    };
     if !view.id.is_empty() {
         name.push_str(&format!(" #{}", view.id));
     }
@@ -228,7 +240,7 @@ fn parts(was: &Line, is: &Line) -> Vec<Part> {
         false => quoted(&view.label),
     };
     add("text", words(was), words(is));
-    if !was.label.is_empty() && !is.label.is_empty() && was.text != was.label {
+    if !was.label.is_empty() && was.label == is.label {
         add("text inside", quoted(&was.text), quoted(&is.text));
     }
     add("value", quoted(&was.value), quoted(&is.value));
@@ -239,9 +251,10 @@ fn parts(was: &Line, is: &Line) -> Vec<Part> {
     );
     add("hint", quoted(&was.hint), quoted(&is.hint));
     let states = |view: &Line, other: &Line| {
-        let states = view.states.iter().filter(|state| {
-            !PASSING.contains(state) && **state != FOCUSED && !other.states.contains(state)
-        });
+        let states = view
+            .states
+            .iter()
+            .filter(|state| !PASSING.contains(state) && !other.states.contains(state));
         states.copied().collect::<Vec<_>>().join(" ")
     };
     add("states", states(was, is), states(is, was));
@@ -264,10 +277,4 @@ fn parts(was: &Line, is: &Line) -> Vec<Part> {
     };
     add("items", items(was), items(is));
     parts
-}
-
-/// The view that has the focus.
-pub fn focused(tree: &Tree) -> Option<&Line> {
-    let mut lines = tree.lines.iter().map(|line| &line.view);
-    lines.find(|view| view.states.contains(&FOCUSED))
 }
