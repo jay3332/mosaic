@@ -132,6 +132,7 @@ impl<'p> Gen<'p> {
             asks_theme: Cell::default(),
             services: RefCell::default(),
             followed: RefCell::default(),
+            seen: RefCell::default(),
         };
         let body = Body {
             owner: Some(owner.into()),
