@@ -61,8 +61,7 @@ export theme Base {
       like_accent(
         if look.dark { plain(0.77, 0.93) } else { plain(0.49, 0.25) },
         if look.dark { 0.13 } else { 0.19 },
-      )
-        .readable_on([color.surface, color.surface_raised, color.surface_sunken])
+      ).readable_on([color.surface, color.surface_raised, color.surface_sunken])
     /// Hairlines between things.
     line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
     /// Outlines that show where a control is.
@@ -129,8 +128,10 @@ export theme Base {
 
     /// The ring around what has the keyboard focus.
     focus: Color =
-      like_accent(if look.dark { 0.72 } else { 0.58 }, if look.dark { 0.15 } else { 0.19 })
-        .readable_on([color.surface, color.surface_raised, color.surface_sunken], least: 3.0)
+      like_accent(if look.dark { 0.72 } else { 0.58 }, if look.dark { 0.15 } else { 0.19 }).readable_on(
+        [color.surface, color.surface_raised, color.surface_sunken],
+        least: 3.0,
+      )
     /// The ring of what touches an edge that would cut it off. None, because `shadow.focus` draws it inside.
     focus_edge: Color = .clear
     /// Behind selected text.
