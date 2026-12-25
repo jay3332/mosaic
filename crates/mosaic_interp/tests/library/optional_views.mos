@@ -1,0 +1,88 @@
+//! What is in an optional state changes, also while something is waited for.
+
+struct Draft {
+  text: string = ""
+  lines: List<string> = []
+  next: Draft? = none
+  mutating func add(line: string) -> int { lines.push(line); return lines.count }
+  func show() -> string = "$text ${lines.join(",")} ${next?.show() ?? "-"}"
+}
+
+service drafts {
+  state open: Draft? = Draft("shared")
+  func write(text: string) { open?.text = text; open?.add(text) }
+  func close() { open = none }
+}
+
+component Editor {
+  consume clock, drafts
+  state draft: Draft? = none
+  state last: int? = none
+  state position = 0
+  func said(what: string) -> string { print(what); return what }
+  func gone() -> string { draft = none; return "gone" }
+  func another() -> string { draft?.text = "another"; return "line" }
+  async func load() -> string { await clock.sleep(1s); return "loaded" }
+
+  Column {
+    Text("draft: ${draft?.show() ?? "none"}")
+    Text("last: ${last ?? -1}")
+    Text("shared: ${drafts.open?.show() ?? "none"}")
+    Button(on click => draft = Draft("a", next: Draft("b"))) { "new" }
+    Button(on click { draft?.text = said("text"); last = draft?.add(said("line")) }) { "both" }
+    Button(on click => draft?.next?.text += "!") { "next" }
+    Button(on click => draft?.text = await load()) { "load" }
+    Button(on click => last = draft?.add(await load()).clamp(100, 200)) { "add" }
+    Button(on click => last = draft?.add(gone())) { "gone" }
+    Button(on click => draft?.text = gone()) { "gone, too" }
+    Button(on click => draft?.add(another())) { "another" }
+    Button(on click => draft = none) { "close" }
+    Button(on click { drafts.write("w") }) { "write" }
+    Button(on click { drafts.close(); drafts.write("x") }) { "close all" }
+  }
+}
+
+test "what is in an optional state changes" {
+  let clock = TestClock()
+  let view = render Editor() with { clock }
+  let click = (name: string) => view.find(.button, name).click()
+  // Without a value, nothing is evaluated and nothing happens.
+  for name in ["both", "next", "add"] { click(name) }
+  clock.advance(2s)
+  expect view.text.contains("draft: none") && view.text.contains("last: -1")
+  for name in ["new", "both", "next"] { click(name) }
+  expect view.text.contains("draft: text line b!") && view.text.contains("last: 1")
+  // What changes while something is waited for stays.
+  for name in ["load", "add", "next"] { click(name) }
+  clock.advance(2s)
+  expect view.text.contains("draft: loaded line,loaded b!!") && view.text.contains("last: 100")
+  // An argument changes the same value first.
+  click("another")
+  expect view.text.contains("draft: another line,loaded,line b!!")
+}
+
+test "what is gone by then doesn't come back" {
+  let clock = TestClock()
+  let view = render Editor() with { clock }
+  let click = (name: string) => view.find(.button, name).click()
+  for name in ["new", "both", "gone"] { click(name) }
+  expect view.text.contains("draft: none") && view.text.contains("last: -1")
+  for name in ["new", "gone, too"] { click(name) }
+  expect view.text.contains("draft: none")
+  for name in ["new", "load", "add", "close"] { click(name) }
+  clock.advance(2s)
+  expect view.text.contains("draft: none")
+  for name in ["load", "new"] { click(name) }
+  clock.advance(2s)
+  expect view.text.contains("draft: a  b")
+}
+
+test "a service changes what is in its optional" {
+  let view = render Editor()
+  let click = (name: string) => view.find(.button, name).click()
+  expect view.text.contains("shared: shared")
+  click("write")
+  expect view.text.contains("shared: w w")
+  click("close all")
+  expect view.text.contains("shared: none")
+}

@@ -199,15 +199,23 @@ fn there_and_back() {
     }
     // While it is painting.
     session.type_in(b"a");
+    session.terminal.is_changing = true;
     for n in 0..40 {
         session.resize(80 - n % 7 * 9, 24 - n % 5 * 4);
         session.pump(Duration::from_millis(1));
     }
     session.resize(80, 24);
     session.type_in(b"a");
+    session.wait_for("x a a");
+    session.terminal.is_changing = false;
+    let shown = session.terminal.clone();
+    assert!(shown.text().starts_with(READY), "{}", shown.text());
+    // Everything is there, as it is if all of it is painted again.
     session.type_in(b"\x0c");
-    let text = session.terminal.text();
-    assert!(text.starts_with(READY), "{text}");
+    let line = |t: &super::emulator::Emulator, y| (y != 1).then(|| t.line(y));
+    for y in 0..24 {
+        assert_eq!(line(&shown, y), line(&session.terminal, y));
+    }
     session.type_in(b"q");
     assert!(session.end().success());
     session.is_clean();

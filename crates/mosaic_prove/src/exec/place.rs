@@ -109,6 +109,7 @@ impl Machine<'_> {
                         .unwrap_or(Value::Void);
                 }
                 let mut result = Value::Void;
+                self.steps += items.len() as u64;
                 for (i, item) in items.iter().enumerate().rev() {
                     let here = self.g.cx.eq(at, &(i as i64).into());
                     if !is_false(&here) {

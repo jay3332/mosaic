@@ -1,6 +1,6 @@
 //! Stack, a game of falling pieces: with keys, with swipes on a phone, and in a terminal.
 
-import game.{Game, Shape, new_game, shuffled}
+import game.{Game, new_game, shuffled}
 import well.{Preview, Well, heights, name}
 
 theme Arcade {

@@ -125,6 +125,16 @@ struct Cut {
     width: f32,
 }
 
+/// How far a block is broken into lines.
+#[derive(Default)]
+struct Progress {
+    /// Number of the segment that the next line starts in.
+    segment: usize,
+    /// More than what is left of that segment can get wider or narrower, once somebody asked. A long word can have
+    /// thousands of lines and as many styles, so they aren't gone through again for each.
+    spare: Option<f32>,
+}
+
 /// What to show after the text of a line.
 #[derive(Clone, Copy, PartialEq)]
 enum Tail {
@@ -350,7 +360,7 @@ impl Paragraph {
             self.shape(db, block);
             let len = self.blocks[block].len();
             let mut from = 0;
-            let mut segment = 0;
+            let mut progress = Progress::default();
             loop {
                 let first_fragment = self.fragments.len();
                 let last_line = self.lines.len() + 1 == limit;
@@ -363,9 +373,9 @@ impl Paragraph {
                 let cut = if let Some(cut) = kept {
                     cut
                 } else if last_line && ellipsis {
-                    self.cut_last(db, block, from, &mut segment, wrap, max, more)
+                    self.cut_last(db, block, from, &mut progress, wrap, max, more)
                 } else if wrap {
-                    self.cut_line(db, block, from, &mut segment, max)
+                    self.cut_line(db, block, from, &mut progress, max)
                 } else {
                     let ink = self.blocks[block].trim(from, len);
                     let width = self.place(db, block, from, ink, len, Tail::None);
@@ -447,14 +457,13 @@ impl Paragraph {
         })
     }
 
-    /// Finds how much of a block fits on a line, and puts it in place. `segment` is the number of the segment that
-    /// `from` is in or before; it moves along.
+    /// Finds how much of a block fits on a line, and puts it in place. `progress` moves along.
     fn cut_line(
         &mut self,
         db: &mut FontDb,
         block: usize,
         from: u32,
-        segment: &mut usize,
+        progress: &mut Progress,
         max: f32,
     ) -> Cut {
         let limit = max + TOLERANCE;
@@ -467,10 +476,21 @@ impl Paragraph {
             };
         }
         self.blocks[block].need_segments();
-        while self.shaped(block).segments[*segment].end <= from {
-            *segment += 1;
+        while self.shaped(block).segments[progress.segment].end <= from {
+            *progress = Progress {
+                segment: progress.segment + 1,
+                spare: None,
+            };
         }
-        let first = *segment;
+        let first = progress.segment;
+
+        // What is wider than this doesn't fit however its edges are shaped.
+        let end = self.shaped(block).segments[first].end;
+        let spare = progress
+            .spare
+            .unwrap_or_else(|| self.spare(block, from..end));
+        progress.spare = Some(spare);
+        let far = limit + spare;
 
         // Take what fits by the widths of the unbroken text.
         let mut at = 0.0;
@@ -479,7 +499,7 @@ impl Paragraph {
         let mut too_wide = 0.0;
         for (n, s) in self.shaped(block).segments.iter().enumerate().skip(first) {
             let width = if s.tabs || start == from && !self.starts_segment(block, n, from) {
-                self.advance(block, start..s.ink, at, limit).0
+                self.advance(block, start..s.ink, at, far).0
             } else {
                 at + s.width
             };
@@ -505,12 +525,10 @@ impl Paragraph {
         }
 
         // What is broken may be shaped differently, so check. That can also make the first segment fit.
-        let end = self.shaped(block).segments[first].end;
-        let close =
-            |p: &Self| too_wide < limit + p.spare(block, from..end) || !p.starts_glyphs(block, end);
+        let close = too_wide < far || !self.starts_glyphs(block, end);
         let mut n = match fits {
             Some(n) => n,
-            None if close(self) => first,
+            None if close => first,
             None => return self.cut_word(db, block, from, len, max, false),
         };
         loop {
@@ -520,7 +538,6 @@ impl Paragraph {
             let tail = self.tail(block, s.end);
             let width = self.place_in(db, block, from, ink, s.end, tail, limit);
             if width <= limit {
-                *segment = n;
                 return Cut {
                     end: s.end,
                     ink,
@@ -617,7 +634,7 @@ impl Paragraph {
         db: &mut FontDb,
         block: usize,
         from: u32,
-        segment: &mut usize,
+        progress: &mut Progress,
         wrap: bool,
         max: f32,
         more: bool,
@@ -625,7 +642,7 @@ impl Paragraph {
         let len = self.blocks[block].len();
         let (fragments, extra) = (self.fragments.len(), self.extra.len());
         let cut = if wrap {
-            self.cut_line(db, block, from, segment, max)
+            self.cut_line(db, block, from, progress, max)
         } else {
             let ink = self.blocks[block].trim(from, len);
             // Don't lay out a book to show its first words.
@@ -651,7 +668,7 @@ impl Paragraph {
     }
 
     /// Removes fragments that were placed to find out if they fit.
-    fn undo(&mut self, fragments: usize, extra: usize) {
+    pub(super) fn undo(&mut self, fragments: usize, extra: usize) {
         self.fragments.truncate(fragments);
         self.extra.truncate(extra);
     }

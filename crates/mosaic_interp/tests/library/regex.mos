@@ -1,0 +1,193 @@
+//! Patterns for texts.
+
+/// The positions of all matches: `2-4 7-9`.
+func places(pattern: string, text: string) -> string =
+  Regex.of(pattern).find_all(text).map(m => "${m.start}-${m.end}").join(" ")
+
+/// What each group of the first match has caught.
+func groups(pattern: string, text: string) -> string {
+  let found = Regex.of(pattern).find(text) else { return "nothing" }
+  return found.groups.map(g => g?.text ?? "none").join(",")
+}
+
+/// Where a pattern has a mistake, and what is said about it.
+func mistake(pattern: string) -> string = match Regex.parse(pattern) {
+  case ok(_) => "none"
+  case error(e) => "${e.start}-${e.end}: ${e.message}"
+}
+
+/// Whether a pattern is refused at this place, with a sentence that contains `part`.
+func refuses(pattern: string, start: int, end: int, part: string) -> bool {
+  let said = mistake(pattern)
+  if said.starts_with("$start-$end: ") && said.contains(part) { return true }
+  print("$pattern: $said")
+  return false
+}
+
+const day: Regex = Regex.of("(?<year>\\d{4})-(?<month>\\d\\d)")
+const name: Regex = Regex.of("(\\w+), (\\w+)")
+
+test "the examples of the documentation" {
+  expect Regex.of("\\d+").find("room 12")?.text == "12"
+  expect day.find("from 2026-12 on")?.named("year") == "2026"
+  expect Regex.escape("1+1") == "1\\+1"
+  expect !Regex.of("\\d{4}").matches("12345")
+  expect Regex.of("a*").find_all("baac").map(m => m.text) == ["", "aa", ""]
+  expect name.replace_each("King, Ada", m => "${m.group(2)} ${m.group(1)}") == "Ada King"
+  expect Regex.of("\\s*,\\s*").split("a , b,c") == ["a", "b", "c"]
+  expect Regex.of("a|(b)").find("a")?.group(1) == ""
+  expect groups("a|(b)", "a") == "a,none"
+}
+
+test "characters and sets" {
+  expect places("a.c", "abc a\nc aéc") == "0-3 8-11"
+  expect places("[a-cx]+", "abcdx-") == "0-3 4-5"
+  expect places("[^a-c]+", "abcd\nx") == "3-6"
+  expect places("[]a]+", "]a[") == "0-2"
+  expect places("[a-]+", "a-b") == "0-2"
+  expect places("[\\d.-]+", "v1.5-2") == "1-6"
+  expect places("[\\]\\\\]+", "a]\\b") == "1-3"
+  expect places("\\D+", "12ab3") == "2-4"
+  expect places("\\s+", "a \t\nb\u{a0}c") == "1-4 5-6"
+  expect places("\\x41\\u00e9\\u{1f600}", "Aé😀") == "0-3"
+  expect places("\\+\\.\\(\\-", "+.(-") == "0-4"
+  expect places("[+.*?(){}|^$]+", "a+.*?(){}|^$") == "1-12"
+}
+
+test "letters of all languages" {
+  expect places("\\w+", "Grüße, Κόσμε! 你好 _1") == "0-5 7-12 14-16 17-19"
+  // A digit is one that a number is read from. Those of other languages are still part of a word.
+  expect places("\\d", "1٣") == "0-1"
+  expect places("\\w", "1٣") == "0-1 1-2"
+  expect places("\\bé\\w*", "né été") == "3-6"
+  expect Regex.of("straße|ÉTÉ|κόσμος", ignore_case: true).find_all("STRAẞE été ΚΌΣΜΟΣ").count == 3
+  expect Regex.of("[α-ω]+", ignore_case: true).matches("ΑΒΓδ")
+  expect !Regex.of("[^a-z]", ignore_case: true).matches("Q")
+}
+
+test "repeated as often as possible or as few times" {
+  expect places("a*", "aab") == "0-2 3-3"
+  expect places("a+?", "aa") == "0-1 1-2"
+  expect groups("<(.+)>", "<a><b>") == "<a><b>,a><b"
+  expect groups("<(.+?)>", "<a><b>") == "<a>,a"
+  expect places("a{2}", "aaaaa") == "0-2 2-4"
+  expect places("a{2,}", "a aa aaa") == "2-4 5-8"
+  expect places("a{1,2}", "aaa") == "0-2 2-3"
+  expect places("a{1,2}?", "aa") == "0-1 1-2"
+  expect groups("(a??)(a*)", "aa") == "aa,,aa"
+  expect groups("(a){0}b", "ab") == "b,none"
+}
+
+test "alternatives take the first that leads to a match" {
+  expect places("a|ab", "ab") == "0-1"
+  expect places("(?:a|ab)c", "abc") == "0-3"
+  expect Regex.of("a|ab").matches("ab")
+  expect places("a||b", "ab") == "0-1 2-2"
+  expect groups("(a|ab)(c|bcd)(d*)", "abcd") == "abcd,a,bcd,"
+}
+
+test "groups" {
+  expect groups("(a)|(b)", "b") == "b,none,b"
+  expect groups("((a)(b)?)+", "aba") == "aba,a,a,b"
+  let found = Regex.of("(?<first>\\w+) (?P<last>\\w+)").find("– Ada King") ?? panic("nothing")
+  expect found.named("first") == "Ada" && found.named("last") == "King"
+  expect found.names == ["", "first", "last"]
+  expect found.groups[2] == RegexGroup("King", 6, 10)
+  expect found.start == 2 && found.end == 10
+}
+
+test "places" {
+  expect places("^a", "a\na") == "0-1"
+  expect places("a$", "a\na") == "2-3"
+  expect places("(?m)^a$", "a\na\nab") == "0-1 2-3"
+  expect places("(?m)^", "\n\n") == "0-0 1-1 2-2"
+  expect places("\\bcat\\b", "cat concat cat's") == "0-3 11-14"
+  expect places("\\Bcat", "cat concat") == "7-10"
+  expect places("(?m)\\Aa|a\\z", "a\na\na") == "0-1 4-5"
+}
+
+test "settings" {
+  expect Regex.of("a.b", ignore_case: true, dot_all: true).matches("A\nB")
+  expect Regex.of("^b", by_line: true).find("a\nb")?.start == 2
+  expect places("(?i)ab", "AB ab") == "0-2 3-5"
+  expect places("a(?i)b", "aB AB") == "0-2"
+  expect places("(?i:a)b", "Ab AB") == "0-2"
+  expect places("(a(?i)b)c", "aBc aBC") == "0-3"
+  expect places("(?i)a(?-i)b", "Ab AB") == "0-2"
+  expect places("(?s-i:.)", "\n") == "0-1"
+}
+
+test "looking from a position" {
+  let word = Regex.of("\\b\\w+")
+  expect word.find("ab cd", 1)?.text == "cd"
+  expect word.find("ab cd", 3)?.start == 3
+  expect word.find("ab cd", 5) == none
+  expect word.find("ab cd", 9) == none
+  expect word.find("ab cd", -3)?.text == "ab"
+  // What is in front of the position still counts.
+  expect Regex.of("^b").find("ab", 1) == none
+  expect Regex.of("").find("ab", 2)?.start == 2
+}
+
+test "replacing and splitting" {
+  expect Regex.of("\\d+").replace("a1b22", "$1") == "a$1b$1"
+  expect Regex.of("x*").replace("abc", "-") == "-a-b-c-"
+  expect Regex.of("\\d+").replace_each("1 + 22", m => "<${m.start}:${m.text}>") == "<0:1> + <4:22>"
+  expect Regex.of("a").replace("bcd", "x") == "bcd"
+  expect Regex.of(",").split("a,,b,") == ["a", "", "b", ""]
+  expect Regex.of(",").split("") == [""]
+  expect Regex.of("").split("abc") == ["a", "b", "c"]
+  expect Regex.of(Regex.escape("a.b*[c]-{d}^$|\\&")).matches("a.b*[c]-{d}^$|\\&")
+}
+
+test "mistakes say where and what" {
+  expect refuses("a(b", 1, 2, "never closed")
+  expect refuses("ab)", 2, 3, "no “(”")
+  expect refuses("[a", 0, 1, "never closed")
+  expect refuses("a|*", 2, 3, "nothing in front")
+  expect refuses("a**", 2, 3, "“(?:a*)” in front")
+  expect refuses("a{2}{3}", 4, 5, "“(?:a{2})” in front")
+  expect refuses("^*", 1, 2, "a place")
+  expect refuses("a{,2}", 1, 2, "{2,5}")
+  expect refuses("a{3,2}", 1, 6, "larger")
+  expect refuses("[z-a]", 1, 4, "a-z")
+  expect refuses("[a-\\d]", 1, 5, "one character to another")
+  expect refuses("[\\b]", 1, 3, "a place")
+  expect refuses("[[:alpha:]]", 1, 3, "a-zA-Z")
+  expect refuses("[a&&b]", 2, 4, "combine")
+  expect refuses("\\", 0, 1, "nothing behind")
+  expect refuses("\\y", 0, 2, "means nothing")
+  expect refuses("\\pL", 0, 2, "all languages")
+  expect refuses("\\x4", 0, 3, "\\x41")
+  expect refuses("\\u{d800}", 0, 8, "no character")
+  expect refuses("(?<1>a)", 3, 4, "begins with no digit")
+  expect refuses("(?<a>b)(?<a>c)", 10, 11, "two groups")
+  expect refuses("(?x)a", 2, 3, "(?i)")
+}
+
+test "what would need more than linear time isn't there" {
+  for pattern in ["(?=a)", "(?!a)", "(?<=a)", "(?<!a)"] {
+    expect mistake(pattern).contains("can't look ahead or back") && mistake(pattern).contains("time")
+  }
+  expect refuses("(a)\\1", 3, 5, "can't be used again")
+  expect refuses("(?<n>a)\\k<n>", 7, 9, "can't be used again")
+}
+
+test "patterns that are too large" {
+  expect refuses("(a{1000}){1000}", 9, 15, "1000 times")
+  expect refuses("a{99999999999999999999}", 1, 23, "too large")
+  expect refuses("(){1000000}", 2, 11, "too large")
+  expect refuses("(".repeated(300), 200, 201, "too many brackets")
+  expect Regex.of("(?:a{20}){20}").matches("a".repeated(400))
+}
+
+test "hostile patterns take no longer" {
+  let many = "a".repeated(2000)
+  for pattern in ["(a*)*b", "(a|a|a?)*b", "(?:a+)+\$c", "(|a|)*b", "((a{1,3}){1,3}){1,3}b"] {
+    expect Regex.of(pattern).find(many) == none
+    expect Regex.of(pattern).find_all(many).is_empty
+    expect !Regex.of(pattern).matches(many)
+  }
+  // A search that begins again behind each match would read the whole rest each time.
+  expect Regex.of(".*b|a").find_all(many).count == 2000
+}

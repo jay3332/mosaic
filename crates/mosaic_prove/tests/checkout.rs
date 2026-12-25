@@ -114,13 +114,17 @@ fn charging_from_the_wrong_state() {
         "Button(on click => pay())",
         1,
     );
+    let [pay, answer, done] = &steps[..] else {
+        panic!("{steps:?}");
+    };
     assert_eq!(
-        steps,
-        [
-            "click button \"Pay\"",
-            "payments.charge answers .ok(Order(number: \"a\"))",
-            "click button \"Done\"",
-        ]
+        [&**pay, done],
+        ["click button \"Pay\"", "click button \"Done\""]
+    );
+    // The number can be any text.
+    assert!(
+        answer.starts_with("payments.charge answers .ok(Order(number: "),
+        "{answer}"
     );
 }
 

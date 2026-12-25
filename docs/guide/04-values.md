@@ -103,7 +103,7 @@ There are four ways to deal with it:
 - `a ?? b` takes `b` if `a` is nothing: `titles.first ?? "missing"`.
 - `if let pages = … { … }` does something only if there is a value, and calls it `pages`.
 - `let pages = … else { return … }` leaves the function if there is none. After that, `pages` is certain.
-- `title?.count` asks further only if there is something, and gives nothing otherwise.
+- `title?.count` asks further only if there is something, and gives nothing otherwise. In the same way, `book?.pages += 1` changes a `var` or a state only if there is something in it.
 
 ## Things of your own
 

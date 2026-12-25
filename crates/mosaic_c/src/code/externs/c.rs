@@ -34,6 +34,8 @@ pub(super) struct Foreign<'p> {
     func: FuncId,
     /// Its name in the library.
     name: &'p str,
+    /// Whether it is a constant, which stands there without parentheses.
+    is_const: bool,
     /// The name of the function that calls it.
     pub link_name: String,
     /// Names, types and how they cross, in the order of the library. The flag says that it is an `out` parameter.
@@ -150,6 +152,7 @@ impl<'p> Cx<'p> {
         Some(Foreign {
             func: entry.func,
             name,
+            is_const: entry.is_const,
             link_name: format!(
                 "mos_foreign{}_{}",
                 library.0,
@@ -652,7 +655,10 @@ impl<'p> Cx<'p> {
                 _ => args.push(name.clone()),
             }
         }
-        let call = format!("{}({})", foreign.name, args.join(", "));
+        let call = match foreign.is_const {
+            true => foreign.name.to_owned(),
+            false => format!("{}({})", foreign.name, args.join(", ")),
+        };
         match &foreign.ret {
             None => _ = writeln!(text, "  {call};\n{}", after.trim_end()),
             Some((_, Wire::Struct(id))) => {

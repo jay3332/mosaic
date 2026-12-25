@@ -169,6 +169,47 @@ export component App {
 - `hide_label: true` doesn't show the label, but it is still there for people who can't see the screen.
 - `return` ends the function: a title of nothing but spaces isn't added.
 
+## Something for each
+
+How many books are on each shelf? A function that counts them for one shelf goes through all books, and with a hundred shelves that is done a hundred times. Go through them once, and keep the answers in a map:
+
+```mosaic
+struct Book {
+  id: int
+  title: string
+  shelf: string
+}
+
+const shelves = ["Classics", "Poetry", "Science fiction"]
+
+/// How many books are on each shelf.
+func count_by_shelf(books: List<Book>) -> Map<string, int> {
+  var counts: Map<string, int> = [:]
+  for book in books { counts[book.shelf] = (counts[book.shelf] ?? 0) + 1 }
+  return counts
+}
+
+export component App {
+  state books =
+    [Book(1, "Emma", "Classics"), Book(2, "Dune", "Science fiction"), Book(3, "Kindred", "Science fiction")]
+  computed counts = count_by_shelf(books)
+
+  Column(pad: space.xl, gap: space.md, max_width: 480px) {
+    for shelf in shelves {
+      Row(gap: space.md) {
+        Text(shelf, fill: true)
+        Text("${counts[shelf] ?? 0}", color: color.text_muted)
+      }
+    }
+    Button(on click => books.push(Book(books.count + 1, "Persuasion", "Classics"))) { "Add “Persuasion”" }
+  }
+}
+```
+
+![Three shelves with their numbers 1, 0 and 2, and a button below](book-counts.png)
+
+`counts` is worked out again when the books have changed, and not before. Each row only looks up its number. This is also the answer if you miss a `computed` with a parameter: a `computed` that is a map has a result for each key, and forgets them all at the right moment. If one answer needs others, as in a table that calculates, look them up in the map that you are filling.
+
 ## Long lists
 
 A list with ten thousand entries would be slow if all of them were made. In a `Scroll`, `Column(lazy: true)` only makes the ones near the visible part:

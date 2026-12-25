@@ -44,16 +44,24 @@ impl<'p> Fun<'_, 'p> {
         let rest = vals.split_off(count);
         let mut vals = vals.into_iter();
         let mut fx = Fx::NONE;
+        // What the steps before do when the place is followed, which has to come after all indexes.
+        let mut before = Fx::NONE;
         let mut steps = Vec::new();
         for step in &place.path {
             steps.push(match step {
                 PlaceStep::Field(i) => Step::Field(*i),
                 PlaceStep::Index(e) | PlaceStep::Key(e) => {
-                    let val = vals
+                    let mut val = vals
                         .next()
                         .unwrap_or_else(|| Val::constant("0", Own::Plain));
+                    if before.conflicts(val.fx) {
+                        val = self.spill(val, e.ty);
+                    }
                     fx = fx.and(val.fx);
                     if matches!(step, PlaceStep::Index(_)) {
+                        if !self.cx.proofs.is_index_safe(e) {
+                            before.stops = Stops::Any;
+                        }
                         Step::Index(val, e)
                     } else {
                         Step::Key(val, e.ty)

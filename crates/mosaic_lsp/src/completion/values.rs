@@ -38,7 +38,7 @@ impl List<'_> {
         let look = Look::of(&self.probe.project);
         let before = self.before_dot();
         for choice in &choices {
-            if self.is_wrong(choice) {
+            if self.is_wrong(&analysis, choice) {
                 continue;
             }
             let kind = Kind::of(choice.kind, choice.origin);
@@ -81,8 +81,21 @@ impl List<'_> {
     }
 
     /// Whether something that has a name in the place makes no sense there.
-    fn is_wrong(&self, choice: &Choice) -> bool {
+    fn is_wrong(&self, analysis: &Analysis, choice: &Choice) -> bool {
+        if choice.kind == ChoiceKind::Other {
+            // They have a name, but aren't values.
+            let item = choice.definition.and_then(|id| item_of(analysis, id));
+            if item
+                .is_some_and(|item| matches!(item.kind, ItemKind::App(_) | ItemKind::Template(_)))
+            {
+                return true;
+            }
+        }
+        let before = self.probe.around.before.map(|token| token.kind);
         match self.place {
+            Place::Value if before == Some(TokenKind::Render) => {
+                !matches!(choice.kind, ChoiceKind::Component | ChoiceKind::Module)
+            }
             Place::Service => !matches!(
                 choice.kind,
                 ChoiceKind::Service | ChoiceKind::Context | ChoiceKind::Module

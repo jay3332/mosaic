@@ -21,7 +21,7 @@ impl<'a> Checker<'a> {
         let mut once = Once::default();
         let mut found = Vec::with_capacity(app.windows.len());
         for window in &app.windows {
-            if let Err(twice) = once.add(window.name.name, window.name.span, "app.window") {
+            if let Some(twice) = once.add(window.name.name, window.name.span, "app.window") {
                 self.report(twice);
             }
             self.arguments_of_window(module, found.len(), &window.args);
@@ -65,7 +65,7 @@ impl<'a> Checker<'a> {
                     format!("a window has no argument `{}`", name.name),
                 );
                 self.report(or_similar(diagnostic, name, ARGUMENTS).note(arguments()));
-            } else if let Err(twice) = once.add(name.name, name.span, "app.window") {
+            } else if let Some(twice) = once.add(name.name, name.span, "app.window") {
                 self.report(twice);
                 continue;
             }

@@ -3,10 +3,16 @@
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+#[cfg(feature = "interp")]
+use super::check::Accepted;
 #[cfg(feature = "check")]
 use super::check::Checker;
-use super::{Backend, Ending, Finding, Outcome};
+#[cfg(feature = "interp")]
+use super::interp::Interpreter;
+use super::{Backend, Ending, Finding, Job, Outcome};
 use crate::make::Case;
+#[cfg(feature = "interp")]
+use crate::ui::Action;
 
 /// Everything that this build can compare programs with.
 #[derive(Default)]
@@ -36,6 +42,22 @@ impl fmt::Debug for Parts {
             .field("backends", &names)
             .finish_non_exhaustive()
     }
+}
+
+/// Does in windows what a test does, with input as a shell gives it. The program prints the same,
+/// and the optimizer changes nothing in the trees.
+#[cfg(feature = "interp")]
+fn windows(accepted: &Accepted, job: &Job, tested: &Outcome) -> Vec<Finding> {
+    let show = |program| Interpreter::show_program(program, accepted.file, job);
+    let plain = show(&accepted.program);
+    let fast = show(&accepted.fast);
+    let mut found = Vec::new();
+    // What only a test can do isn't done in a window.
+    if !job.script.iter().any(|a| matches!(a, Action::Raw(_))) {
+        found.extend(super::compare(tested, "window", &plain).err());
+    }
+    found.extend(super::compare(&plain, "window-opt", &fast).err());
+    found
 }
 
 /// How many programs are checked at once.
@@ -76,7 +98,7 @@ impl Parts {
     /// What a backend does is compared with what this crate knows about the program, or else with
     /// what the interpreter does.
     pub fn compare(&mut self, cases: &[Case]) -> Vec<Vec<Finding>> {
-        let jobs: Vec<super::Job> = cases.iter().map(super::Job::new).collect();
+        let jobs: Vec<Job> = cases.iter().map(Job::new).collect();
         let mut found: Vec<Vec<Finding>> = vec![Vec::new(); cases.len()];
         let mut right: Vec<Option<Outcome>> = cases.iter().map(super::expected).collect();
         #[cfg(feature = "syntax")]
@@ -86,20 +108,18 @@ impl Parts {
             }
         }
         #[cfg(feature = "check")]
-        if self.has("check") || self.has("interp") || self.has("opt") {
+        if ["check", "interp", "opt", "window"]
+            .iter()
+            .any(|name| self.has(name))
+        {
             let sources: Vec<&str> = jobs.iter().map(|job| job.source.as_str()).collect();
             let checked = self.checker.accepts(&sources);
             for (i, checked) in checked.into_iter().enumerate() {
                 match checked {
                     #[cfg(feature = "interp")]
-                    Ok(accepted) if self.has("interp") || self.has("opt") => {
-                        let run = |program| {
-                            super::interp::Interpreter::run_program(
-                                program,
-                                accepted.file,
-                                &jobs[i],
-                            )
-                        };
+                    Ok(accepted) if self.has("interp") || self.has("opt") || self.has("window") => {
+                        let run =
+                            |program| Interpreter::run_program(program, accepted.file, &jobs[i]);
                         let plain = run(&accepted.program);
                         if let Some(expected) = &right[i] {
                             found[i].extend(super::compare(expected, "interp", &plain).err());
@@ -109,6 +129,9 @@ impl Parts {
                         if self.has("opt") {
                             found[i]
                                 .extend(super::compare(&plain, "opt", &run(&accepted.fast)).err());
+                        }
+                        if self.has("window") && jobs[i].main.is_none() {
+                            found[i].extend(windows(&accepted, &jobs[i], &plain));
                         }
                         right[i].get_or_insert(plain);
                     }
@@ -144,7 +167,8 @@ impl Parts {
         let only: &[&str] = match part {
             "parse" | "format" => &["syntax"],
             "check" | "mono" => &["check"],
-            "interp" | "opt" => &[part],
+            "interp" | "opt" | "window" => &[part],
+            "window-opt" => &["window"],
             _ if !self.backends.iter().any(|b| b.name() == part) => &[],
             // Programs stay right while they become smaller, and something says what they do.
             _ if case.expected.is_some() => &["check", part],

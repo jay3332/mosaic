@@ -124,7 +124,7 @@ impl<'p> Reach<'p> {
                 for child in &node.children {
                     self.view(comp, child, provided, top, at);
                 }
-                if let Some(usage) = &node.comp {
+                for usage in node.comp.as_deref().into_iter().chain(&node.gestures) {
                     self.usage(comp, usage, provided, top, at);
                 }
             }
@@ -186,6 +186,9 @@ impl<'p> Reach<'p> {
         }
         for (_, code) in &usage.props {
             self.value(comp, code, &inside, top, at);
+        }
+        for gesture in &usage.outer_gestures {
+            self.usage(comp, gesture, provided, top, at);
         }
         let called = &self.program.comps[usage.comp];
         for prop in &called.props {
