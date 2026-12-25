@@ -29,6 +29,7 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic docs [words]` | Finds and shows documentation of the library and the package |
 | `mosaic outline [path]` | A package in as few words as possible: components with their properties and events, services, types, tokens |
 | `mosaic icons <words>` | Finds icons by meaning |
+| `mosaic languages [language]` | What is missing in each language, or everything that a translator needs for one. `--add de` makes the file or adds what it lacks, `--tidy` takes out what isn't used. [More](languages.md#9-tools-and-tests) |
 | `mosaic explain <code>` | What a diagnostic means, with a wrong and a right example |
 | `mosaic skills [--install <folder>]` | Guides for coding agents, for this version of the language |
 | `mosaic approve` | Accepts a weakened spec or a changed picture. Asks a person at the terminal, and refuses without one |
