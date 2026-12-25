@@ -255,6 +255,12 @@ const PARTS: &[&str] = &[
     "watch",
 ];
 
+/// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
+pub(super) const FACTS: usize = 8;
+
+/// The number of the theme among them.
+pub(super) const THEME: usize = 5;
+
 /// Where a fact about the window is.
 fn around(name: &str) -> How {
     match name {

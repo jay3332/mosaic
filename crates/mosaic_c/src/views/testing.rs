@@ -331,7 +331,10 @@ impl<'p> Views<'_, 'p> {
                 out.need(cx, Item::Inst(plan.id));
                 out.need(cx, Item::Frame(plan.id, 0));
                 let seed = self.own_value(out, plan, "seed", "", "int32_t", "1");
-                format!(", .test_random = &{}_kind, .random_seed = {seed}", plan.name)
+                format!(
+                    ", .test_random = &{}_kind, .random_seed = {seed}",
+                    plan.name
+                )
             });
         let all = if entries.is_empty() {
             "NULL"
