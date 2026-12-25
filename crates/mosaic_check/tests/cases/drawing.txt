@@ -302,10 +302,13 @@ test "a picture" { expect light(image.pixels([0, 0, 0, 255], width: 1)) == 0.0 }
 >> gpu.unsupported 4:102 `of.at(0.0, 0.0)`: pictures can only be read in `pixel`
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 9:20 `twice(sky)`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 12:55 `light(sky)`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 16:27 `light(image.pixels([0, 0, 0, 255], width: 1))`: pictures can only be read in `pixel`
+>>   1:40 `of.value(0.5, 0.5)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
 ## pictures through a trait
@@ -333,14 +336,19 @@ component Page {
   }
 }
 >> gpu.unsupported 11:52 `x.bright()`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 17:23 `any(sky)`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 17:35 `sky.twice()`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 17:50 `all([sky])`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 >> gpu.unsupported 18:16 `named.sorted()`: pictures can only be read in `pixel`
+>>   5:55 `self.value(0.1, 0.2)`: a picture is read here
 >>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
 
 ## what pictures can't do in a shader
