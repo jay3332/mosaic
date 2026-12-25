@@ -86,10 +86,19 @@ pub fn number_value(text: &str) -> Number {
         }
     }
     let (digits, suffix) = split(text);
-    Number {
+    let number = Number {
         value: digits_value(digits).unwrap_or(NumberValue::Int(0)),
         unit: unit(suffix),
+    };
+    if let (NumberValue::Float(_), Some(power)) = (number.value, number.unit.and_then(Unit::bytes))
+        && let Some(bytes) = whole(digits, power)
+    {
+        return Number {
+            value: NumberValue::Int(bytes),
+            unit: Some(Unit::B),
+        };
     }
+    number
 }
 
 /// `None` when out of range.
@@ -113,6 +122,33 @@ fn digits_value(digits: &str) -> Option<NumberValue> {
         .ok()
         .filter(|v: &f64| v.is_finite())
         .map(NumberValue::Float)
+}
+
+/// A decimal number times a power of ten, exactly. `None` if it isn't whole or too large.
+#[cold]
+fn whole(digits: &str, power: u32) -> Option<u64> {
+    let (mantissa, exponent) = digits.split_once(['e', 'E']).unwrap_or((digits, "0"));
+    let all = |text: &str| -> String { text.chars().filter(char::is_ascii_digit).collect() };
+    let mut number = all(mantissa);
+    if number.bytes().all(|digit| digit == b'0') {
+        return Some(0);
+    }
+    if !is_whole(digits, power) {
+        return None;
+    }
+    let places = mantissa.split_once('.').map_or(0, |(_, f)| all(f).len());
+    let exponent: i64 = exponent.replace('_', "").parse().ok()?;
+    let zeros = exponent.checked_add(i64::from(power) - places as i64)?;
+    if zeros < 0 {
+        // They are zeros, because it is whole.
+        let len = number.len() as i64 + zeros;
+        number.truncate(usize::try_from(len).ok()?);
+    } else if zeros < 20 {
+        number.extend(std::iter::repeat_n('0', zeros as usize));
+    } else {
+        return None;
+    }
+    number.parse().ok()
 }
 
 /// Whether a decimal number times a power of ten is whole. A `float` can't say it: `1.001 * 1e3` is a little less than
@@ -456,6 +492,33 @@ mod tests {
             let value = u64::from(text.as_bytes()[0] - b'0');
             assert_eq!(number_value(text), int(value, Some(unit)));
             assert_eq!(unit.text(), &text[1..]);
+        }
+    }
+
+    #[test]
+    fn bytes_are_exact() {
+        for (text, bytes) in [
+            ("9007199254740993.0b", 9_007_199_254_740_993),
+            ("9007199254.740993gb", 9_007_199_254_740_993_000),
+            ("1.001kb", 1001),
+            ("1_0.2_5kb", 10_250),
+            ("1200e-2b", 12),
+            ("1.5e3kb", 1_500_000),
+            ("0.0gb", 0),
+            ("0e99gb", 0),
+        ] {
+            assert_eq!(
+                number_value(text),
+                Number {
+                    value: NumberValue::Int(bytes),
+                    unit: Some(Unit::B)
+                },
+                "{text}"
+            );
+        }
+        // They are errors, or too large for the type.
+        for text in ["1.5b", "1e30kb"] {
+            assert!(matches!(number_value(text).value, NumberValue::Float(_)));
         }
     }
 

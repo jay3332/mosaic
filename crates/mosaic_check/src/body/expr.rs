@@ -313,7 +313,7 @@ impl<'a> Body<'_, 'a> {
         if let Some(unit) = number.unit {
             let (ty, one) = unit_of(unit);
             if ty == TypeTable::BYTES {
-                // Whole numbers are exact. The lexer has made sure that the others give whole bytes.
+                // The lexer gives whole numbers, except for what it has reported and what is too large.
                 let bytes = match number.value {
                     NumberValue::Int(n) => i128::from(n) * one as i128,
                     NumberValue::Float(f) => (f * one).round() as i128,
