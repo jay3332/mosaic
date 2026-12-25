@@ -13,7 +13,9 @@ use mosaic_ir::const_intrinsics::dimension_to_string;
 use mosaic_ir::intrinsics::normalized;
 use mosaic_ir::outside::FromOutside;
 use mosaic_ir::visit::Visitor;
-use mosaic_ir::visit::read::{walk_cell, walk_component, walk_expr, walk_node, walk_program, walk_stmt};
+use mosaic_ir::visit::read::{
+    walk_cell, walk_component, walk_expr, walk_node, walk_program, walk_stmt,
+};
 use mosaic_ir::{
     Attr, BlockId, Cell, CellKind, Code, CompKind, Component, Const, Conversion, Expr, ExprKind,
     FuncBody, FuncId, Handler, HandlerEvent, JsonOp, LocalId, Node, Pattern, PlaceStep, Program,
@@ -135,8 +137,6 @@ enum Gives {
     These(&'static str),
     /// What is in the tables for the languages, and digits.
     Language,
-    Upper,
-    Lower,
     /// Names from the program, and signs.
     Json,
     /// Anything.
@@ -146,8 +146,6 @@ enum Gives {
 /// What a function has in its result, for those whose result can have text. `None` if nobody has said it.
 fn gives(name: &str) -> Option<Gives> {
     Some(match name {
-        "string.lower" => Gives::Lower,
-        "string.upper" => Gives::Upper,
         "encode" | "json.encode" => Gives::Json,
         "color.hex" => Gives::These("#0123456789abcdef"),
         "date_iso" | "decimal" | "float.fixed" | "instant_iso" | "read_number" | "time_iso" => {
@@ -182,10 +180,13 @@ fn gives(name: &str) -> Option<Gives> {
         | "string.chars"
         | "string.from_chars"
         | "string.graphemes"
+        // `Look::functions` adds the other case.
+        | "string.lower"
         | "string.replace"
         | "string.slice"
         | "string.split"
-        | "string.trim" => Gives::Same,
+        | "string.trim"
+        | "string.upper" => Gives::Same,
         "char.from_code"
         | "clipboard.read_text"
         | "decode"
@@ -294,17 +295,26 @@ impl Look<'_> {
                 self.called.extend(asked.map(|(func, _)| *func));
             }
         }
+        // The functions of the library's own services are written there, too.
+        for (service, at) in &self.asked {
+            self.called
+                .extend(program.services[*service].methods.get(*at as usize));
+        }
         let mut called: Vec<FuncId> = self.called.iter().copied().collect();
         called.sort_unstable();
         let mut of_language = Vec::new();
         for id in called {
             let func = &program.funcs[id];
+            // Functions that get a function can call it with any text.
+            let mut locals = func
+                .locals
+                .iter()
+                .take((func.captures + func.params) as usize);
             match &func.body {
                 FuncBody::Extern(..) => {
                     let why = format!("`{}` is written in another language", func.name);
-                    let locals = func.locals.iter().take((func.captures + func.params) as usize);
-                    if locals.into_iter().any(|local| self.takes_text(local.ty)) {
-                        self.shown.outside(&why);
+                    if locals.any(|local| self.takes_text(local.ty)) {
+                        self.shown.outside(&*why);
                     }
                     self.comes(func.ret, &why);
                 }
@@ -312,7 +322,9 @@ impl Look<'_> {
                     let name = normalized(name.as_str());
                     if gives(&name) == Some(Gives::Language) {
                         of_language.push(name);
-                    } else if self.has_text(func.ret) {
+                    } else if self.has_text(func.ret)
+                        || locals.any(|local| self.takes_text(local.ty))
+                    {
                         self.library(&name);
                     }
                 }
@@ -348,7 +360,7 @@ impl Look<'_> {
 
     fn library(&mut self, name: &str) {
         match gives(name) {
-            Some(Gives::Same | Gives::Language | Gives::Upper | Gives::Lower) => {}
+            Some(Gives::Same | Gives::Language) => {}
             Some(Gives::These(letters)) => self.shown.add(letters),
             Some(Gives::Json) => self.json(),
             Some(Gives::Any) | None => {
@@ -367,7 +379,9 @@ impl Look<'_> {
             self.shown.add(&packed.rules);
         }
         for (_, table) in &packed.tables {
-            self.shown.letters.extend(table.chars().filter(|c| *c != '\n'));
+            self.shown
+                .letters
+                .extend(table.chars().filter(|c| *c != '\n'));
             // The digits of a language follow its zero, which is the fifth part of a line about numbers.
             let lines = table.lines().filter_map(|line| line.strip_prefix('n'));
             let zeros = lines.filter_map(|line| line.split('|').nth(4)?.chars().next());
@@ -386,7 +400,11 @@ impl Look<'_> {
         self.shown.letters.add_all(' '..='~');
         let mut names = Letters::new();
         for of in &self.program.structs {
-            names.extend(of.fields.iter().flat_map(|field| field.name.as_str().chars()));
+            names.extend(
+                of.fields
+                    .iter()
+                    .flat_map(|field| field.name.as_str().chars()),
+            );
         }
         for case in self.program.enums.iter().flat_map(|of| &of.cases) {
             names.extend(case.name.as_str().chars());
@@ -408,7 +426,10 @@ impl Look<'_> {
         for (_, title) in app.titles.iter().chain(of_windows) {
             self.shown.add(title);
         }
-        let comps = app.routes.iter().map(|(_, comp)| &self.program.comps[*comp]);
+        let comps = app
+            .routes
+            .iter()
+            .map(|(_, comp)| &self.program.comps[*comp]);
         let mut types = comps.flat_map(|c| c.props.iter().map(|prop| c.cells[prop.cell].ty));
         if types.any(|ty| self.has_text(ty)) || FromOutside::Push.find(self.program).is_some() {
             self.shown.outside("an address can have any text");
@@ -447,7 +468,9 @@ impl Look<'_> {
             }
             Ty::Color => self.shown.add("#0123456789abcdef"),
             Ty::Refined(id) => self.as_text(self.program.refined[*id].base),
-            _ => self.shown.outside("a value of the program has a text that isn't known"),
+            _ => self
+                .shown
+                .outside("a value of the program has a text that isn't known"),
         }
     }
 
@@ -679,44 +702,293 @@ impl Visitor for Look<'_> {
 mod tests {
     use std::path::Path;
 
-    use mosaic_base::Symbol;
-    use mosaic_ir::Optimize;
-    use mosaic_ir::mono::{MonoOptions, mono_with};
-    use mosaic_ir::opt::{OptOptions, opt};
+    use mosaic_ir::builder::{Builder, block, convert, make, string};
+    use mosaic_ir::{CompId, TypeTable, View};
 
     use super::*;
     use crate::testing::TestFolder;
     use crate::workspace::Workspace;
 
-    fn program(path: &Path, target: &str) -> Program {
-        let workspace = Workspace::open(path).expect("a package");
-        let mut checked = mosaic_check::check(workspace.project());
-        let wrong: Vec<_> = checked.diagnostics.iter().filter(|d| d.is_error()).collect();
-        assert!(wrong.is_empty(), "{wrong:?}");
-        mosaic_check::start(workspace.project(), &mut checked).expect("a program");
-        let only = MonoOptions {
-            target: Some(Symbol::new(target)),
-            ..MonoOptions::app()
-        };
-        let program = mono_with(checked.program, &only).expect("a program");
-        opt(program, &OptOptions::release(Optimize::Balanced))
+    /// A program that shows one text.
+    fn showing(b: &mut Builder, text: Expr) -> CompId {
+        let comp = b.component("Main");
+        b.state(comp, "text", text);
+        comp
     }
 
-    fn shown(source: &str) -> Shown {
-        let folder = TestFolder::package(source);
-        Shown::of(&program(folder.path(), "web"))
+    /// What a program shows that calls a function of the library with a text.
+    fn calling(name: &str, text: &str, languages: &[&str]) -> Shown {
+        let mut b = Builder::new();
+        let func = b.intrinsic(name, &[("text", TypeTable::STR)], TypeTable::STR);
+        let call = b.code(|b| b.call(func, vec![string(text)])).expr;
+        showing(&mut b, call);
+        b.program.languages = languages.iter().map(|tag| (*tag).into()).collect();
+        Shown::of(&b.finish())
     }
 
-    /// The letters of a program, beside those that are in every one.
-    fn text(source: &str) -> String {
-        let shown = shown(source);
-        assert_eq!(shown.others, None);
-        let nothing = self::shown("component Main { Text(\"\") }\n").letters;
-        shown.letters.iter().filter(|c| !nothing.has(*c)).collect()
+    fn text(letters: &Letters) -> String {
+        letters.iter().collect()
+    }
+
+    /// Types of the library in which there is no text.
+    const WITHOUT_TEXT: &[&str] = &[
+        "Bytes",
+        "Color",
+        "Duration",
+        "Instant",
+        "List",
+        "Map",
+        "Ratio",
+        "Rect",
+        "Result",
+        "Set",
+        "ShareResult",
+        "Size",
+        "Theme",
+        "bool",
+        "deg",
+        "float",
+        "float32",
+        "image",
+        "int",
+        "int16",
+        "int64",
+        "int8",
+        "never",
+        "px",
+        "uint16",
+        "uint32",
+        "uint64",
+        "uint8",
+        "void",
+    ];
+
+    /// Every function that the library has from the runtime gives something without text, or [`gives`] says which letters.
+    ///
+    /// If this fails for a new one: say it there, and `Gives::Any` is always right.
+    #[test]
+    fn every_function_of_the_library_is_known() {
+        let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../std/core");
+        let mut found = 0;
+        let mut unknown = Vec::new();
+        for entry in std::fs::read_dir(core).expect("the library") {
+            let source = std::fs::read_to_string(entry.expect("a file").path()).expect("a text");
+            let mut owner = String::new();
+            let mut at = 0;
+            for line in source.split_inclusive('\n') {
+                let start = at;
+                at += line.len();
+                if line.trim_end() == "}" {
+                    owner.clear();
+                }
+                let declaration = line.strip_prefix("export ").unwrap_or(line);
+                let mut words = ["extend", "service ", "struct "].into_iter();
+                if let Some(rest) = words.find_map(|word| declaration.strip_prefix(word)) {
+                    let generic = rest
+                        .strip_prefix('<')
+                        .and_then(|rest| rest.split_once("> "));
+                    let rest = generic.map_or(rest, |(_, rest)| rest).trim_start();
+                    owner = name_at(rest) + ".";
+                }
+                let Some(place) = line.find("intrinsic ") else {
+                    continue;
+                };
+                let rest = &source[start + place + "intrinsic ".len()..];
+                let (rest, is_func) = match rest.strip_prefix("func ") {
+                    Some(rest) => (rest, true),
+                    None => match rest.strip_prefix("computed ") {
+                        Some(rest) => (rest, false),
+                        None => continue,
+                    },
+                };
+                let name = format!("{owner}{}", name_at(rest));
+                // Nothing in a finished program can call these.
+                let of_tests = ["TestView.", "Found.", "TestClock.", "TestRandom."];
+                if of_tests.contains(&&*owner) {
+                    continue;
+                }
+                found += 1;
+                let line = if is_func { after_params(rest) } else { rest };
+                let line = line.lines().next().unwrap_or_default();
+                let result = line.split_once(if is_func { "->" } else { ":" });
+                let result = result.map_or("", |(_, result)| result);
+                // Lanes are only of numbers.
+                let is_plain = |word: &str| word.is_empty() || WITHOUT_TEXT.contains(&word);
+                let mut words = result.split(|c: char| !c.is_alphanumeric());
+                if owner != "Lanes." && !words.all(is_plain) && gives(&normalized(&name)).is_none()
+                {
+                    unknown.push(format!("{name} -> {}", result.trim()));
+                }
+            }
+        }
+        assert!(found > 200, "only {found} found");
+        assert!(unknown.is_empty(), "{unknown:#?}");
+    }
+
+    fn name_at(text: &str) -> String {
+        let is_part = |c: &char| c.is_alphanumeric() || *c == '_';
+        text.chars().take_while(is_part).collect()
+    }
+
+    /// What follows the parameters.
+    fn after_params(text: &str) -> &str {
+        let mut open = 0;
+        for (at, c) in text.char_indices() {
+            match c {
+                '(' => open += 1,
+                ')' if open == 1 => return &text[at + 1..],
+                ')' => open -= 1,
+                _ => {}
+            }
+        }
+        ""
     }
 
     #[test]
-    fn what_a_program_says_itself() {
-        assert_eq!(text("component Main { Text(\"öko\") }\n"), "köo");
+    fn constants_and_numbers() {
+        let mut b = Builder::new();
+        showing(&mut b, string("öko"));
+        let shown = Shown::of(&b.finish());
+        assert_eq!(shown.only().map(text).as_deref(), Some("koö"));
+        assert_eq!(shown.families, Some(BTreeSet::new()));
+
+        let mut b = Builder::new();
+        let number = make(ExprKind::Const(Const::Float(2.0)), TypeTable::FLOAT);
+        showing(
+            &mut b,
+            convert(Conversion::ToString, number, TypeTable::STR),
+        );
+        let letters = letters(&b.finish()).expect("they are known");
+        assert!("0123456789-.e+NaNInfinity".chars().all(|c| letters.has(c)));
+        assert!(!letters.has('z'));
+    }
+
+    #[test]
+    fn upper_and_lower_case() {
+        let letters = |name: &str, of: &str| text(&calling(name, of, &["en"]).letters);
+        assert_eq!(letters("string.upper", "straße"), "ARSTaerstß");
+        assert_eq!(letters("string.lower", "ΣΑ"), "ΑΣαςσ");
+        assert_eq!(letters("string.trim", "Ab"), "Ab");
+    }
+
+    #[test]
+    fn what_the_library_writes() {
+        let months = calling("month_text", "", &["de", "ar-EG"]);
+        assert_eq!(months.others, None);
+        for c in "März Dezember يناير ديسمبر 0123456789 ٠١٢٣٤٥٦٧٨٩".chars() {
+            assert!(months.letters.has(c), "{c}");
+        }
+        let german = calling("month_text", "", &["de"]).letters;
+        assert!(german.has('ä') && !german.has('ي') && !german.has('٣'));
+        // Every language, with everything that there is about it: only the letters of its table, and few others.
+        for language in data::languages() {
+            let shown = calling("number_text", "", &[language]);
+            assert!(
+                shown.others.is_none() && shown.letters.has('0'),
+                "{language}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_comes_from_outside() {
+        for name in [
+            "clipboard.read_text",
+            "storage.get",
+            "char.from_code",
+            "string.sing",
+        ] {
+            let shown = calling(name, "a", &["en"]);
+            assert!(shown.only().is_none(), "{name}");
+            assert_eq!(shown.others, Some(format!("`{name}` can give any text")));
+            // What the program says itself is known all the same.
+            assert!(shown.letters.has('a'));
+        }
+        let mut b = Builder::new();
+        let comp = showing(&mut b, string("a"));
+        let input = Node {
+            kind: NodeKind::TextInput,
+            comp: None,
+            attrs: Vec::new(),
+            rules: Vec::new(),
+            handlers: Vec::new(),
+            gestures: Vec::new(),
+            is_root: true,
+            children: Vec::new(),
+            span: mosaic_base::Span::default(),
+        };
+        b.view(comp, BlockId(0), View::Node(Box::new(input)));
+        let shown = Shown::of(&b.finish());
+        assert_eq!(shown.others.as_deref(), Some("people can type text"));
+    }
+
+    #[test]
+    fn families_that_are_asked_for() {
+        let families = |of: &dyn Fn(&mut Builder) -> Expr| {
+            let mut b = Builder::new();
+            let fields = [("family", TypeTable::STR), ("size", TypeTable::FLOAT)];
+            let font = b.strukt("Font", &[], &fields);
+            b.program.lang.structs.push(("Font".into(), font));
+            let ty = b.struct_ty(font);
+            let size = make(ExprKind::Const(Const::Float(16.0)), TypeTable::FLOAT);
+            let family = of(&mut b);
+            showing(&mut b, make(ExprKind::Struct(vec![family, size]), ty));
+            Shown::of(&b.finish())
+        };
+        let one = families(&|_| string("Lato"));
+        assert_eq!(one.families, Some(BTreeSet::from(["Lato".to_owned()])));
+        // Its name isn't shown.
+        assert!(one.letters.is_empty());
+        let computed = families(&|b| {
+            let func = b.intrinsic("string.trim", &[("text", TypeTable::STR)], TypeTable::STR);
+            b.code(|b| b.call(func, vec![string("Lato")])).expr
+        });
+        assert_eq!(computed.families, None);
+        let inside = families(&|_| block(Vec::new(), string("Lato")));
+        assert_eq!(inside.families, one.families);
+    }
+
+    #[test]
+    fn letters_of_languages() {
+        let german = usual(&["de"]);
+        assert!("aZäÖßẞ0?–“".chars().all(|c| german.has(c)));
+        assert!(!german.has('я') && usual(&["ru"]).has('Я'));
+        assert_eq!(usual(&["nothing"]), usual(&["en"]));
+    }
+
+    // From source, through the checker.
+
+    fn of_source(source: &str) -> Shown {
+        use mosaic_ir::Optimize;
+        use mosaic_ir::mono::{MonoOptions, mono_with};
+        use mosaic_ir::opt::{OptOptions, opt};
+
+        let folder = TestFolder::package(source);
+        let workspace = Workspace::open(folder.path()).expect("a package");
+        let mut checked = mosaic_check::check(workspace.project());
+        let wrong = checked.diagnostics.iter().filter(|d| d.is_error());
+        let wrong: Vec<_> = wrong.map(|d| &d.message).collect();
+        assert!(wrong.is_empty(), "{wrong:?}");
+        mosaic_check::start(workspace.project(), &mut checked).expect("a program");
+        let only = MonoOptions {
+            target: Some("web".into()),
+            ..MonoOptions::app()
+        };
+        let program = mono_with(checked.program, &only).expect("a program");
+        Shown::of(&opt(program, &OptOptions::release(Optimize::Balanced)))
+    }
+
+    #[test]
+    fn whole_programs() {
+        let shown = of_source("component Main { Text(\"öko\") }\n");
+        assert_eq!(shown.others, None);
+        assert!(
+            shown.letters.has('ö') && !shown.letters.has('ß'),
+            "{shown:?}"
+        );
+        let shown = of_source(
+            "component Main {\n  state text = \"\"\n  TextInput(value: bind text)\n  Text(text)\n}\n",
+        );
+        assert_eq!(shown.others.as_deref(), Some("people can type text"));
     }
 }
