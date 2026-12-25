@@ -525,7 +525,7 @@ With `stick_to_end: true` it follows new content while it is scrolled to the end
 
 **Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size. Next to its parent or the pointer it does so even if something in it fills; `width: .fill` makes it as wide as the window.
 Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
-The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. A layer inside of another one is never behind it. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
+The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. A layer inside of another counts with the highest `z` of its own and of those around it, so it is never behind them. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
 
 **Direction.** `start`/`end` follow the writing direction, which is that of the language that the program is shown in; rows mirror in right-to-left ones. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can. In a `draw`, which measures from the left, it says where the start is; for a key, `k.leads_on(direction)` is true for the arrow toward the end.
 

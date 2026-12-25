@@ -192,11 +192,9 @@ If no handler has used the key, the first line of this table that fits applies. 
   [plain arrows of its axis, Home, End in a focus group], [move the focus inside the group (#sec("input-focus"))],
   [plain Up, and the arrow to the end of a line], [run `increment` of the focused view, if it has a handler],
   [plain Down, and the arrow to the start of a line], [run `decrement`, likewise],
-  [plain arrows, Page Up, Page Down, Home, End, Space], [scroll the innermost `Scroll` around the focused view that can still move in this direction. If there is none, it is the first one inside of the focused view that can. If nothing has the focus, the view that was pressed last takes its place, or else the layer in front or the window. With Space it is one page],
+  [plain arrows, Page Up, Page Down, Home, End, Space], [scroll the innermost `Scroll` around the focused view that can still move in this direction. If there is none, it is the first one inside of the focused view that can. If nothing has the focus, the view that was pressed last takes its place, or else the layer in front or the window. An arrow scrolls by 40px. A page is the visible part less 40px, but at least half of it. Space scrolls by a page, and Shift Space goes back],
   [everything else], [what the platform does with it],
 )
-
-An arrow scrolls by 40px, a page by the visible part less 40px, but by at least half of it, and Shift Space goes back.
 
 A key can so do one thing only. Left and Right are those of the keyboard, and Right leads to the end of a line in a window from left to right. In a window from right to left, Left does: it goes to the next view of a focus group and runs `increment`.
 
