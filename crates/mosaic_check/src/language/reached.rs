@@ -89,7 +89,7 @@ impl Reached {
             self.provided(provided);
         }
         if let Some(func) = &app.on_stop {
-            reached.func_id(func, None);
+            self.func_id(func, None);
         }
         for title in &notes.titles {
             self.code(&title.code);
