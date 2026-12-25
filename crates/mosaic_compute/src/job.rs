@@ -71,7 +71,12 @@ impl Flight {
         self.pace.learn(items, items <= step, least, most);
         // The next items may be more expensive, so pieces get longer in steps.
         self.wish = (most * 8.0).clamp(GLANCE, PIECE);
-        let [least, most] = [least, most].map(|time| time / items as f64);
+        // What each item costs beyond the smallest piece. If that is hardly anything, it says nothing about the items of a long list.
+        let start = self.pace.start;
+        if items <= step || least < 1.25 * start {
+            return;
+        }
+        let [least, most] = [least, most].map(|time| (time - start) / (items - step) as f64);
         // What is between them is as good as what was known.
         if cost.card > most {
             learn(&mut cost.card, most);
@@ -270,7 +275,8 @@ impl Job {
             self.card = all.tries > 0;
             return Ok(false);
         };
-        if !forced && !cost.is_for_card(&load, latency, all.threads) {
+        let start = all.pace(self.kernel.key).map_or(0.0, |pace| pace.start);
+        if !forced && !cost.is_for_card(&load, latency, start, all.threads) {
             return Ok(false);
         }
         // Lists that a lost card had come first. This can't be in the middle of something, because then they would be here.
@@ -440,7 +446,8 @@ impl Job {
         let count = most.min(left);
         // As long as pieces grow, nobody knows how fast the card is, because a few items may take as long as many.
         if all.only.is_none() && cost.one > 0.0 && most <= last {
-            let is_slow = cost.card * left as f64 > MUCH * cost.processor(self.items, all.threads);
+            let rest = left as f64 * (cost.card + flight.pace.start / count as f64);
+            let is_slow = rest > MUCH * cost.processor(self.items, all.threads);
             // Somebody looks so rarely at a card without a clock that pieces can't get longer, and the processor does more in the same time.
             let is_stuck = silent > 0 && cost.processor(most, all.threads) < PIECE;
             if is_slow || is_stuck {

@@ -735,6 +735,48 @@ fn expensive_items_make_few_long_pieces() {
     }
 }
 
+/// Short lists say nothing about long ones, because the card does many items at the same time. Each goes where it is faster, whatever was before it.
+#[test]
+fn short_and_long_lists_go_where_they_are_faster() {
+    // Many items take 8 µs together, or 0.7 ms.
+    for each in [1.0, 140.0] {
+        let fate = Rc::new(Fate::default());
+        fate.width.set(5000);
+        fate.each.set(each);
+        let (mut compute, kernel) = (compute(&fate), kernel());
+        compute.threads(12);
+        let cost = crate::costs::Cost {
+            one: each * 100.0,
+            many: each * 10.0,
+            card: 0.0,
+        };
+        compute.costs.set(kernel.key, cost);
+        let short = |compute: &mut Compute, place| {
+            NOW.set(Some(1e9));
+            fate.busy.set(0.0);
+            compute.only(place);
+            let list = compute.list(1, vec![5; 150]);
+            let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+            let job = compute.over(&kernel, args).unwrap();
+            let runs = fate.runs.get();
+            compute.wait(job).unwrap();
+            compute.only(None);
+            fate.runs.get() > runs
+        };
+        for _ in 0..3 {
+            for _ in 0..200 {
+                assert!(short(&mut compute, Some(Place::Card)));
+            }
+            long_list(&fate, &mut compute, &kernel, 0.0);
+            let items: usize = fate.pieces.borrow().iter().map(|(items, _)| items).sum();
+            assert_eq!(items, MANY, "{each}, {:?}", compute.costs.get(kernel.key));
+            // The processor needs 0.27 ms at most.
+            assert!(!short(&mut compute, None), "{each}");
+        }
+        NOW.set(None);
+    }
+}
+
 /// A small list that is only on the card is computed there, because bringing it here takes as long. One that is here stays here.
 #[test]
 fn small_lists_stay_where_they_are() {
