@@ -21,6 +21,7 @@ const LONG_PATIENCE: Duration = Duration::from_secs(20);
 
 pub fn build(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     let options = Options {
+        keeps_state: false,
         target: call.value("target"),
         optimize: call.value("optimize"),
         out: call.value("out").map(PathBuf::from),

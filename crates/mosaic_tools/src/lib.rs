@@ -18,6 +18,7 @@ pub mod build;
 pub mod declarations;
 pub mod dependencies;
 pub mod docs;
+// It looks for programs that are installed, and a browser has none.
 #[cfg(not(target_family = "wasm"))]
 pub mod doctor;
 pub mod explain;

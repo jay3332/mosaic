@@ -44,6 +44,15 @@ impl Drawer<'_> {
         });
     }
 
+    /// What the cells that are painted now get when their groups are closed.
+    pub(super) fn faded(&self) -> u16 {
+        let is_faint = |group: &Group| group.blend == Blend::Normal && group.opacity <= FAINT;
+        match self.groups.iter().any(is_faint) {
+            true => attr::FADED,
+            false => 0,
+        }
+    }
+
     pub(super) fn close_group(&mut self) {
         let Some(group) = self.groups.pop() else {
             return;
