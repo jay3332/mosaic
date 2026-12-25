@@ -526,6 +526,8 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 | links and router | 350 |
 | `layout` | 580 |
 | canvas | 1,240 |
+| `draw` with `pixel` | 1,600 more than the canvas, with a small shader |
+| effects | 3,900 more than that |
 | platform services | 1,340 |
 | numbers | 870 |
 | colors | 1,590 |
@@ -535,7 +537,7 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 | calls of foreign functions | 660 |
 | tests | 380 |
 
-What several modules use counts for none of them. Everything together is 23.9 kB. Without the canvas, foreign functions, tests, and the functions of numbers, colors, styles, JSON, text and values it is 15.9 kB.
+What several modules use counts for none of them. Everything together is 23.9 kB, without shaders and effects. Without the canvas, foreign functions, tests, and the functions of numbers, colors, styles, JSON, text and values it is 15.9 kB.
 `hello` has no JavaScript, `counter` 550 bytes of it with the program itself, `rows` 2,360, `todo` 10,470.
 
 - The fastest update is one that finds nothing to do. `each` and `eachKeyed` compare every item by identity, which for 1,000 rows takes 2 µs, but 50 the first time, before the browser has compiled it.

@@ -1,6 +1,6 @@
 # Effects, part 2: `pixel` and effects in browsers
-Status: working
-Updated: 2026-12-25 09:40 UTC
+Status: ready
+Updated: 2026-12-25 09:59 UTC
 Paths: `mosaic_js/src/code/shaders.rs`, `mosaic_js/runtime/src/{shader,effect,canvas}.js`, `mosaic_js/tests/pixels.rs` with `tests/pixels` and `tests/browser/{pixels,behind}.mjs`; small changes in `mosaic_js/src/{output,runtime}.rs`, `mosaic_js/src/code`, `mosaic_ir` (`intrinsics.rs`, `opt`), `gpu.md` and the runtime's README
 
 ## Done
@@ -29,8 +29,19 @@ The example `examples/glass.mos` at 1920×1080, from `cargo run --release -p mos
 
 These are native. Browsers aren't measured.
 
+A small program with a `draw` has 1,631 bytes of JavaScript after compression, with `pixel` in the place of `paint` 3,238, and with an effect 7,124.
+
 ## How it was tested
-@TESTS@
+All in the headless Chromium of the page tests, on the Mac, while its load average was between 40 and 120.
+
+- `cargo test -p mosaic_js --test pixels`: 4 of 4.
+  - `drawings_look_the_same`: colors, pictures, values, stops, clips with a hole and effects in and over each other, in three states. With shaders and without, in development and release builds, each of the seven drawings is at most 1 of 255 away from the interpreter. This includes `clipPath`, which had never run in a browser.
+  - `glass_looks_the_same`: `examples/glass.mos` without shaders. All 32,400 pixels of the round glass are equal to the interpreter's.
+  - `effects_see_the_page`: an effect that changes nothing, over everything that can be behind it, against the browser's own picture of the page. At one pixel for each px, 0 and 50 of 201,600 pixels are off by more than 24 of 255, and at two 199 and 221 of 806,400: edges, by up to 57.
+  - `effects_follow`: over something that scrolls and in a dialog, no pixel is off by more than 24. Over something that pulses, the effect had changed in 8 of 8 looks.
+- Page tests: `platform` 31 of 31, normal and small, with a new one for `image.values`.
+- `mosaic_ir`: 27 of 27 in `opt` and 34 of 34 in the crate itself. `mosaic_shader`: 8 of 8 in the crate itself.
+- The other suites of `mosaic_js` pass, except for four tests that fail on the shared branch without this work too (`c5450fd`), named below. `leaving` failed once while everything ran, and passed by itself.
 
 **Not tried:**
 - WebGL on a graphics card. The browser of the page tests has none (`--disable-gpu`) and computes shaders itself.
@@ -40,7 +51,12 @@ These are native. Browsers aren't measured.
 - May I run the same headless browser once with the graphics card, for the first point above?
 
 ## For others
-@OTHERS@
+- **Red on the shared branch**, in `mosaic_js`: `first::html::tests::there_and_back`; and in `views`: `scenarios` (`a_root_that_is_replaced.mos` is now the error `layout.cyclic`), `test_blocks` (three tests of `apps/notes` and one of `apps/board`), and `shows_the_same` (`files`, `dashboard`, `apps/stack`).
+- **`mosaic_ir`**: `intrinsics::ON_CARDS` has the functions of the library that a graphics card has itself. The optimizer leaves their calls alone in programs with shaders or kernels, and a test in `mosaic_shader` keeps the list equal to `NATIVE`. A new entry there belongs into both.
+- **`mosaic_shader`** (eighth machine): only a comment and that test.
+- **Shaders without a graphics card**: SwiftShader, with which Chromium computes shaders itself, took more than 7 minutes to compile the sky of `glass.mos`, because it puts every call in its place, and the page stood still. The runtime therefore uses JavaScript there. Smaller helpers in `mosaic_shader` would help all compilers.
+- **The first screen as HTML**: a program with any `draw` has none, because `canvas.js` asks for `document.fonts` at once.
+- **The generator**: `Gen` has `sources` now, for places that people see. The runtime has `showPicture`, which shows a picture of numbers in the same frame, and the generator doesn't use it yet: an `Image` gets its address, which takes the browser a moment longer.
 
 ## To go on
 - The generator in C: `pixel`, `layer.at`, `image.at`, `image.value`, `image.values`, on `local/effects-3`.
