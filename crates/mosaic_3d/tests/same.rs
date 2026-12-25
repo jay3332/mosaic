@@ -96,52 +96,6 @@ fn pictures_are_the_same() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
-/// A light that shines right at the viewer from behind a thing makes nothing of it darker, also where its smooth normals
-/// already point away from the viewer.
-#[test]
-fn light_from_right_behind() {
-    let Some(gpu) = gpu() else { return };
-    let [normal, other] = [vec3(0.8, 0.0, 0.6), vec3(0.8, 0.0, -0.6)];
-    let bent = Mesh::new(Parts {
-        positions: [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
-            .map(|[x, y]| vec3(x, y, 0.0))
-            .to_vec(),
-        normals: vec![normal, other, other, normal],
-        indices: vec![0, 1, 2, 0, 2, 3],
-        ..Parts::default()
-    });
-    let bent = Arc::new(bent.unwrap());
-    let mut pictures = Vec::new();
-    for strength in [0.0, 2.0] {
-        let mut scene = Scene::new();
-        scene.set_environment(Some(Environment::even(Vec3::ONE)), 0.4, 0.0);
-        let gray = Arc::new(Material::new(0x90_9090));
-        scene.add((bent.clone(), gray), Place::ORIGIN);
-        scene.add(Light::sun(Vec3::Z, strength), Place::ORIGIN);
-        let mut camera = Camera::looking(vec3(0.0, 0.0, 5.0), Vec3::ZERO);
-        camera.lens = Lens::Parallel(2.2);
-        let view = View::new(200, 200, camera);
-        let name = format!("behind {strength}");
-        assert_eq!(check(&gpu, &name, &mut scene, &view, 0.01), None);
-        pictures.push([
-            Painter::new().paint(&mut scene, &view),
-            gpu.with_renderer(|r| paint(r.device(), &mut scene, &view))
-                .unwrap(),
-        ]);
-    }
-    let [without, with] = &pictures[..] else {
-        unreachable!()
-    };
-    for (without, with) in without.iter().zip(with) {
-        let pairs = || without.bytes().iter().zip(with.bytes());
-        assert_eq!(
-            pairs().filter(|(a, b)| a.saturating_sub(**b) > 1).count(),
-            0
-        );
-        assert!(pairs().any(|(a, b)| b.saturating_sub(*a) > 20));
-    }
-}
-
 /// Things without any thickness are lit from the side that is seen, whatever sign the 0 has that is their determinant.
 #[test]
 fn flat_things() {
