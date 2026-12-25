@@ -393,7 +393,7 @@ impl Session {
     pub fn restore(&mut self, snapshot: &Snapshot) -> Result<Restored, Wrong> {
         self.note(|| Step::Restore(Box::new(snapshot.clone())));
         let steps = self.steps.take();
-        let restored = self.go_on_with(self.program.clone(), snapshot, true);
+        let restored = self.go_on_with(self.program.clone(), self.setup.clone(), snapshot, true);
         self.steps = steps;
         restored
     }
@@ -404,13 +404,22 @@ impl Session {
     /// # Errors
     /// When the changed program doesn't have what the setup names. The session goes on with the old one then.
     pub fn reload(&mut self, program: Rc<Program>) -> Result<Restored, Wrong> {
+        self.reload_with(program, self.setup.clone())
+    }
+
+    /// The same with something else around the program: other properties, another theme.
+    ///
+    /// # Errors
+    /// As for [`reload`](Self::reload).
+    pub fn reload_with(&mut self, program: Rc<Program>, setup: Setup) -> Result<Restored, Wrong> {
         let snapshot = self.snapshot();
-        self.go_on_with(program, &snapshot, false)
+        self.go_on_with(program, setup, &snapshot, false)
     }
 
     fn go_on_with(
         &mut self,
         program: Rc<Program>,
+        setup: Setup,
         snapshot: &Snapshot,
         with_loads: bool,
     ) -> Result<Restored, Wrong> {
@@ -420,9 +429,9 @@ impl Session {
             Box::new(crate::platform::Nowhere::default()),
             self.options.clone(),
         );
-        surround(&mut trial, &program, &self.setup)?;
-        if let Some(name) = &self.setup.component {
-            properties(&mut trial, component(&program, name)?, &self.setup)?;
+        surround(&mut trial, &program, &setup)?;
+        if let Some(name) = &setup.component {
+            properties(&mut trial, component(&program, name)?, &setup)?;
         }
         drop(trial);
         let (window, now) = (self.window, self.runtime.time_now());
@@ -437,7 +446,7 @@ impl Session {
         let mut next = Self::begin(
             program,
             self.runtime.take_platform(),
-            self.setup.clone(),
+            setup,
             self.options.clone(),
             Some(&from),
         )?;
@@ -561,6 +570,25 @@ impl Session {
     /// Where the view of a node is in the source.
     pub fn source_of(&self, node: NodeId) -> Option<mosaic_base::Span> {
         self.runtime.span_of(self.window, node)
+    }
+
+    /// The properties of the component that is shown, each with its value as [`Given::Json`] takes it. The value is missing if JSON can't
+    /// say it, as for a function, or if nobody has needed the default yet.
+    pub fn properties(&self) -> Vec<(CellId, Option<Json>)> {
+        let Some(comp) = self.component() else {
+            return Vec::new();
+        };
+        let program = &self.program;
+        let props = program.comps[comp].props.iter().map(|prop| {
+            let ty = program.comps[comp].cells[prop.cell].ty;
+            let value = self.runtime.property_value(self.window, prop.cell);
+            let json = value.and_then(|value| {
+                let text = crate::json::text_of(program, ty, &value).ok()?;
+                Json::parse(&text).ok()
+            });
+            (prop.cell, json)
+        });
+        props.collect()
     }
 
     /// Every place that says something about the view of a node: where it is written, and if it is the root of a component, where that

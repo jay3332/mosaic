@@ -559,16 +559,19 @@ fn start(play: &Play) -> Result<Session, Failure> {
     session.map_err(|wrong| Failure::usage(wrong.to_string()))
 }
 
-/// How high the window has to be for what is in it. In front of it can be anything, which gets the usual height.
-fn height(session: &mut Session) -> f32 {
+/// How high the window has to be for what is in it, for an [`Extent`] without a height. In front of it can be anything, which gets the
+/// usual height. The window should have [`Setup::size`](mosaic_interp::tools::Setup::size) of the [`Play`] while this is asked: what
+/// fills it is as high as it is.
+pub fn height(session: &mut Session) -> f32 {
     match live::bottom(session) {
         Some(lowest) if lowest >= 1.0 => lowest.ceil(),
         _ => HIGH,
     }
 }
 
-/// The tokens for text and controls with larger sizes.
-fn larger_text(session: &mut Session, scale: f32) -> Vec<(String, Data)> {
+/// The tokens for text and controls with larger sizes, for [`Setup::tokens`](mosaic_interp::tools::Setup::tokens). The program has to
+/// have its own ones when this is asked.
+pub fn larger_text(session: &mut Session, scale: f32) -> Vec<(String, Data)> {
     let program = session.program().clone();
     let names = program.tokens.iter().map(|token| token.name.as_str());
     let scale = |value: &mut Data| {

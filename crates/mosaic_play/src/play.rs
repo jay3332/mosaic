@@ -1,6 +1,8 @@
 //! The program that somebody plays with, and what can be asked about it.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
+use std::path::PathBuf;
 
 use mosaic_base::json::Json;
 use mosaic_base::source::without_ending;
@@ -9,6 +11,7 @@ use mosaic_syntax::token::TokenKind;
 use mosaic_tools::files::{line_break, with_breaks};
 use mosaic_tools::fix::{Changed, FixReport, fix_in_memory};
 use mosaic_tools::report::LIMIT;
+use mosaic_tools::workspace::MemoryPackage;
 use mosaic_tools::{Answer, Failure, Report, View, Workspace, explain, outline};
 
 use crate::changes::changes;
@@ -35,6 +38,8 @@ const REQUESTS: &[&str] = &[
     "input",
     #[cfg(feature = "show")]
     "frame",
+    #[cfg(feature = "show")]
+    "at",
     "stop",
 ];
 
@@ -45,6 +50,10 @@ const MOST_BYTES: usize = 16 << 20;
 #[derive(Debug)]
 pub struct Play {
     pub(crate) workspace: Workspace,
+    /// What the program is made of, as somebody has said it.
+    packages: Json,
+    /// Counts the changes of the files.
+    pub(crate) version: u64,
     #[cfg(feature = "show")]
     pub(crate) shown: Option<crate::show::Shown>,
 }
@@ -63,6 +72,8 @@ impl Play {
     pub fn new() -> Self {
         Self {
             workspace: Workspace::in_memory("app"),
+            packages: Json::Null,
+            version: 0,
             #[cfg(feature = "show")]
             shown: None,
         }
@@ -88,7 +99,18 @@ impl Play {
         if !REQUESTS.contains(&what) {
             return Err(unknown(&format!("there is no request `{what}`")));
         }
-        if let Some(files) = optional(request, "files", Json::as_arr, "a list")? {
+        let files = optional(request, "files", Json::as_arr, "a list")?;
+        if let Some(packages) = optional(request, "packages", Some, "")? {
+            self.set_packages(packages)?;
+        }
+        if let Some(gone) = optional(request, "gone", Json::as_arr, "a list")? {
+            let gone = gone.iter().map(|path| Some(PathBuf::from(path.as_str()?)));
+            let gone = gone.collect::<Option<Vec<_>>>();
+            let gone = gone.ok_or_else(|| Failure::usage("`gone` has to be a list of paths"))?;
+            let changed = read_files(files.unwrap_or_default())?;
+            self.check_files(&changed)?;
+            self.version += u64::from(self.workspace.change_modules(&changed, &gone));
+        } else if let Some(files) = files {
             self.set_files(&read_files(files)?)?;
         }
         match what {
@@ -116,6 +138,8 @@ impl Play {
             }
             #[cfg(feature = "show")]
             "frame" => self.frame(needed(request, "now", Json::as_f64, "a number")?),
+            #[cfg(feature = "show")]
+            "at" => self.at(request),
             _ => panic!("somebody asked for it"),
         }
     }
@@ -125,16 +149,57 @@ impl Play {
     /// # Errors
     /// When a path isn't that of a module, or comes twice. Then everything stays as it was.
     pub fn set_files(&mut self, files: &[(&str, &str)]) -> Result<()> {
-        for (i, (path, text)) in files.iter().enumerate() {
-            check_path(path)?;
-            if files[..i].iter().any(|(other, _)| other == path) {
+        self.check_files(files)?;
+        self.version += u64::from(self.workspace.set_modules(files));
+        Ok(())
+    }
+
+    fn check_files(&self, files: &[(&str, &str)]) -> Result<()> {
+        let mut paths = BTreeSet::new();
+        for (path, text) in files {
+            // Whoever knows the packages has found the files on a disk, where they can be called anything.
+            if self.packages == Json::Null {
+                check_path(path)?;
+            }
+            if !paths.insert(path) {
                 return Err(Failure::usage(format!("`{path}` is there twice")));
             }
             if text.len() > MOST_BYTES {
                 return Err(Failure::usage(format!("`{path}` is too large")));
             }
         }
-        self.workspace.set_modules(files);
+        Ok(())
+    }
+
+    /// Says which packages the files are in, the first being the one that is opened. When that is somewhere else than before, there are no
+    /// files any more.
+    fn set_packages(&mut self, packages: &Json) -> Result<()> {
+        if self.packages == *packages {
+            return Ok(());
+        }
+        let all = packages.as_arr().filter(|all| !all.is_empty());
+        let all = all.and_then(|all| all.iter().map(read_package).collect::<Option<Vec<_>>>());
+        let all = all.ok_or_else(|| {
+            Failure::usage("`packages` has to be a list as the language server makes it")
+        })?;
+        let place = |packages: &Json| packages.as_arr()?.first()?.get("uri").cloned();
+        let is_other = place(&self.packages) != place(packages);
+        let mut workspace = Workspace::in_memory_with(&all);
+        if is_other {
+            // State that has the same name there means something else.
+            #[cfg(feature = "show")]
+            drop(self.shown.take());
+        } else {
+            let (project, sources) = (self.workspace.project(), self.workspace.sources());
+            let files = project.files().filter(|file| !project.is_std(*file));
+            let files = files.chain(project.translations());
+            let files = files.map(|file| sources.file(file));
+            let files: Vec<_> = files.map(|file| (&*file.path, &*file.text)).collect();
+            workspace.set_modules(&files);
+        }
+        self.workspace = workspace;
+        self.packages = packages.clone();
+        self.version += 1;
         Ok(())
     }
 
@@ -395,6 +460,32 @@ pub(crate) fn needed<'a, T>(
 ) -> Result<T> {
     optional(json, name, read, wanted)?
         .ok_or_else(|| Failure::usage(format!("`{name}` is missing, which has to be {wanted}")))
+}
+
+fn read_package(json: &Json) -> Option<MemoryPackage> {
+    let text = |name| json.get(name).and_then(Json::as_str).map(str::to_owned);
+    let uses = match json.get("uses") {
+        Some(Json::Obj(uses)) => &uses[..],
+        _ => &[],
+    };
+    let uses = uses
+        .iter()
+        .map(|(name, folder)| Some((name.clone(), folder.as_str()?.to_owned())));
+    let assets = json
+        .get("assets")
+        .and_then(Json::as_arr)
+        .unwrap_or_default()
+        .iter();
+    Some(MemoryPackage {
+        name: text("name")?,
+        folder: text("folder")?,
+        version: text("version"),
+        language: text("language"),
+        uses: uses.collect::<Option<_>>()?,
+        assets: assets
+            .filter_map(|path| path.as_str().map(str::to_owned))
+            .collect(),
+    })
 }
 
 fn read_files(files: &[Json]) -> Result<Vec<(&str, &str)>> {

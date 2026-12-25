@@ -70,7 +70,7 @@ mod unused;
 mod used;
 
 pub use apps::{Exports, exports, start};
-pub use assets::Asset;
+pub use assets::{Asset, is_picture};
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
 pub use library::{Reach, reach};
@@ -81,4 +81,4 @@ pub use look::{
 pub use package::load;
 pub use project::{PackageId, Project};
 pub use themes::list::{TokenEntry, TokenValue, token_values};
-pub use used::{check_for, diagnose};
+pub use used::{check_for, check_shown, diagnose};

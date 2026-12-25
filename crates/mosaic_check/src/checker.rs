@@ -392,6 +392,10 @@ impl<'a> Checker<'a> {
         self.theme_values();
         self.used_code();
         self.component_bodies();
+        if self.is_for_show() {
+            // Then it is known whether somebody shows the routes of the app.
+            self.used_code();
+        }
         self.apps_and_tests();
         self.used_code();
         if self.is_stopped() {
@@ -411,15 +415,20 @@ impl<'a> Checker<'a> {
             self.finish_sized();
             self.finish_apps();
             self.what_targets_have();
-            self.unused_imports();
+            if !self.is_for_show() {
+                self.unused_imports();
+            }
             self.drop_shapes();
             self.drop_template_shapes();
             mosaic_ir::effects::compute(&mut self.program);
-            self.stale_lambdas();
-            self.lost_changes();
+            if !self.is_for_show() {
+                // These only warn.
+                self.stale_lambdas();
+                self.lost_changes();
+                self.idle_watches();
+                self.unheard_events();
+            }
             self.check_themes();
-            self.idle_watches();
-            self.unheard_events();
             self.component_rules();
             self.primitives();
             self.shaders();
@@ -430,7 +439,7 @@ impl<'a> Checker<'a> {
         self.index.finish();
         self.leave_out_uses_of_misfits();
         self.consume_for_all();
-        if self.look.files.is_none() {
+        if self.look.files.is_none() && !self.is_for_show() {
             self.unused_declarations();
         }
         self.finish_diagnostics();
