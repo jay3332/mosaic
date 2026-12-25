@@ -60,10 +60,10 @@ func points(text: string) -> List<Point> {
   var all: List<Point> = []
   for command in (Path.parse(text) ?? Path()).commands {
     match command {
-      case .move(p) | .line(p) => { all.push(p) }
-      case .quad(a, p) => { all = all.concat([a, p]) }
-      case .cubic(a, b, p) => { all = all.concat([a, b, p]) }
-      case .close => {}
+      case .move(p) | .line(p) { all.push(p) }
+      case .quad(a, p) { all = all.concat([a, p]) }
+      case .cubic(a, b, p) { all = all.concat([a, b, p]) }
+      case .close {}
     }
   }
   return all
