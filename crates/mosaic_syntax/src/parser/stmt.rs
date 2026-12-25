@@ -15,8 +15,14 @@ impl Parser<'_> {
             if self.at(T::Colon) && self.same_line() {
                 return self.colon_block();
             }
-            self.expected("`{`");
-            return self.missing_block();
+            let before = self.missing();
+            let first = self.pool::<Stmt>().len();
+            self.no_brace("`{`", Self::stmt_line);
+            let stmts = self.take_from(first);
+            return Block {
+                span: before.to(self.prev.span),
+                stmts,
+            };
         }
         let start = self.tok.span.start;
         let open = self.pos;

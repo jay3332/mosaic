@@ -603,8 +603,10 @@ impl Parser<'_> {
         let arms = if self.at(T::LBrace) {
             self.deeper(Self::arms).unwrap_or_default()
         } else {
-            self.expected("`{` and the cases");
-            Vec::new()
+            let group = self.pos;
+            let start = self.pool::<Arm>().len();
+            self.no_brace("`{` and the cases", |p| p.arm_line(group));
+            self.take_from(start)
         };
         Expr {
             span: self.span_from(start),
@@ -649,26 +651,31 @@ impl Parser<'_> {
                 self.unclosed(open);
                 break;
             }
-            let before = self.pos;
-            if let Some(arm) = self.beside(|p| p.arm(open)) {
-                self.pool().push(arm);
-            }
-            let ends = matches!(self.tok.kind, T::Case | T::Comma | T::Semi | T::Else)
-                || is_closer(self.tok.kind)
-                || self.tok.newline_before
-                || (!self.quiet() && self.starts_pattern() && self.arm_follows());
-            if self.pos == before || !ends {
-                if !self.quiet() {
-                    self.expected("the next `case`");
-                }
-                self.skip_line();
-                if self.pos == before && !is_closer(self.tok.kind) {
-                    self.bump();
-                }
-            }
+            self.arm_line(open);
         }
         self.ctx = outer;
         self.take_from(start)
+    }
+
+    /// One arm and the end of its line, added to the pool of arms.
+    fn arm_line(&mut self, group: usize) {
+        let before = self.pos;
+        if let Some(arm) = self.beside(|p| p.arm(group)) {
+            self.pool().push(arm);
+        }
+        let ends = matches!(self.tok.kind, T::Case | T::Comma | T::Semi | T::Else)
+            || is_closer(self.tok.kind)
+            || self.tok.newline_before
+            || (!self.quiet() && self.starts_pattern() && self.arm_follows());
+        if self.pos == before || !ends {
+            if !self.quiet() {
+                self.expected("the next `case`");
+            }
+            self.skip_line();
+            if self.pos == before && !is_closer(self.tok.kind) {
+                self.bump();
+            }
+        }
     }
 
     /// `case p if g => s` or `case p { … }`
@@ -696,6 +703,11 @@ impl Parser<'_> {
         } else {
             None
         };
+        let is_sign = matches!(
+            self.tok.kind,
+            T::FatArrow | T::LBrace | T::Colon | T::Arrow | T::Eq
+        );
+        let lacks_brace = !is_sign && self.lacks_brace();
         let (body, arrow) = match self.tok.kind {
             T::FatArrow => {
                 self.bump();
@@ -703,6 +715,7 @@ impl Parser<'_> {
             }
             T::LBrace => (self.beside(Self::block), false),
             T::Colon | T::Arrow | T::Eq if self.same_line() => self.odd_arm_separator(group),
+            _ if lacks_brace => (self.block(), false),
             _ => {
                 self.structural(|p| {
                     let operator = p.operator().is_some() && p.same_line();

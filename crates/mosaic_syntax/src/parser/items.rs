@@ -28,6 +28,7 @@ impl Parser<'_> {
                 continue;
             }
             if is_closer(self.tok.kind) {
+                self.stray_brace();
                 if self
                     .recovery
                     .namespace_end
@@ -394,7 +395,15 @@ impl Parser<'_> {
                 self.colon_closes(base, false);
                 return;
             }
-            self.expected("`{`");
+            self.no_brace("`{`", |p| {
+                let before = p.pos;
+                p.beside(|p| member(p, before));
+                if p.pos == before {
+                    p.no_member(what);
+                    p.skip_one();
+                    p.skip_line();
+                }
+            });
             return;
         }
         let open = self.pos;

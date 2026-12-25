@@ -156,7 +156,7 @@ impl Parser<'_> {
         if self.at(T::Where) && self.same_line() {
             self.bounds_after(&mut generics);
         }
-        let body = match self.tok.kind {
+        let mut body = match self.tok.kind {
             T::Eq => {
                 self.bump();
                 if self.at(T::LBrace) && self.same_line() {
@@ -178,6 +178,9 @@ impl Parser<'_> {
             }
             _ => None,
         };
+        if body.is_none() && !modifiers.is_intrinsic && self.lacks_body() {
+            body = Some(FuncBody::Block(self.block()));
+        }
         Func {
             docs,
             span: self.span_from(start),
