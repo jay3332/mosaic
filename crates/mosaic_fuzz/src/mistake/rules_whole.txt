@@ -132,6 +132,9 @@ platform Alpha { property a: int; event ‹b¦a›(); impl web "./alpha.js" }
 === test.duplicate
 test "alpha" { expect true }
 test ‹"bravo"¦"alpha"› { expect true }
+=== test.motion
+component Alpha { "alpha" }
+test "alpha" { let view = render Alpha() with { ‹clock: TestClock(), ¦›motion: true }; expect view.text == "alpha" }
 === test.outside_test
 func alpha() { ‹print("a")¦expect true› }
 === test.outside_test

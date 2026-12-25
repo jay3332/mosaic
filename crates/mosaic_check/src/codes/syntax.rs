@@ -599,7 +599,7 @@ func double(n: int) -> int { return n * 2 }
     error(
         "syntax.unit",
         "The unit doesn't exist",
-        "The units are `px`, `fr`, `deg`, `ms`, `s`, `min`, `h`, `%`, `x`, `kb` and `mb`, right after the number. Sizes of text come from the `font` tokens of the theme.",
+        "The units are `px`, `fr`, `deg`, `ms`, `s`, `min`, `h`, `%`, `x`, `b`, `kb`, `mb` and `gb`, right after the number. Sizes of text come from the `font` tokens of the theme.",
         r#"
 const column: px = 15rem
 "#,

@@ -125,7 +125,7 @@ fn converts(project: &Project, fix: &Fix) -> bool {
             .iter()
             .chain(&[".to_float", ".to_int", ".round()"]);
         let units = [
-            "px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "kb", "mb",
+            "px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "b", "kb", "mb", "gb",
         ];
         let words = new.split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '%' | '.'));
         let mut words = words.filter(|word| {

@@ -105,7 +105,7 @@ td:first-child code{white-space:nowrap}
 .long table{table-layout:fixed}.long td code{white-space:normal!important;overflow-wrap:anywhere}
 .text .files{padding:18px var(--pad)}.text .files ul{columns:11em;column-gap:calc(var(--pad)*2);padding:0;margin:0;list-style:none;max-width:none;display:block}.text .files.long ul{columns:16em}.text .files li{color:var(--mute);line-height:1.9;margin:0;padding:0;display:flex;gap:10px;justify-content:space-between;break-inside:avoid;font-variant-numeric:tabular-nums}.text .files li:before{content:none}.text .files a{text-decoration:none}.text .files a:hover{text-decoration:underline}.text .files code{color:var(--ink);overflow-wrap:anywhere}.text .files [aria-current] code{font-weight:700}
 .end{text-align:end}.center{text-align:center}
-.members{display:grid;gap:var(--g);background:var(--j)}
+.members{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--g);background:var(--j)}
 .members>div{background:var(--t);padding:14px var(--pad)}
 .members dt code{font-size:var(--pre);color:var(--body);overflow-wrap:anywhere;font-weight:400}
 .members dt .a{color:var(--ink);font-weight:600}

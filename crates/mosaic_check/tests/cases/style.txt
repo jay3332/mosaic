@@ -36,7 +36,7 @@ component A {
 >> type.mismatch 13:15 `"10px"`: this is a `string`, and an `Extent` is expected
 >>   fix (certain): write it without quotes: 13:15 `"10px"` -> `10px`
 >> syntax.unit 14:18 `vw`: `vw` is not a unit
->>   note: Units are `px fr deg ms s min h % x kb mb`.
+>>   note: Units are `px fr deg ms s min h % x b kb mb gb`.
 >>   fix (likely): write `30%`: 14:18 `vw` -> `%`
 
 ## compound arguments
