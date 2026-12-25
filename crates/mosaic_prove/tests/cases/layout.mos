@@ -179,7 +179,7 @@ component FewCards {
 
 /// A head, something that scrolls, and a foot.
 component Screen {
-  property count: int where self >= 0
+  property count: int
   Grid(columns: [120px, 1fr], rows: [.hug, 1fr, .hug], width: .fill, height: .fill) {
     Box(height: 40px, column_span: .all)
     Box()
@@ -187,7 +187,8 @@ component Screen {
     Box(height: 30px, column_span: .all)
   }
   spec {
-    given self.width in 300px..2000px, self.height in 100px..2000px
+    given self.width in 300px..2000px
+    given self.height in 100px..2000px
     assert self.children[2].height == self.height - 70px  // proved
     assert self.children[3].bottom == self.height  // proved
     assert self.children[0].width == self.width  // proved
