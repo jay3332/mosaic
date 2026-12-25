@@ -436,6 +436,7 @@ impl<'a> Body<'_, 'a> {
             },
             Def::Const(global) => Target::Value(self.global(global, name.span)),
             Def::Type(def) => Target::Type(self.type_named(def)),
+            Def::Other(id) if self.c.others[id].is_gesture() => Target::NotAValue(entry.def),
             Def::Other(id) => Target::Other(id),
             Def::Service(_) => {
                 self.not_consumed(name, "service");
@@ -842,6 +843,9 @@ impl<'a> Body<'_, 'a> {
                 diagnostic =
                     diagnostic.note(format!("its functions are called as `{text}.name(…)`"));
             }
+            Def::Other(id) if self.c.others[id].is_gesture() => {
+                diagnostic = diagnostic.note(attaches(text));
+            }
             Def::Other(id) if self.c.others[id].is_view() && !self.is_constant => {
                 let sig = self.c.view_sig(id);
                 let is_enough = sig.is_some_and(|sig| {
@@ -857,6 +861,11 @@ impl<'a> Body<'_, 'a> {
         }
         self.report(diagnostic);
     }
+}
+
+/// How a gesture is used, for messages.
+pub(super) fn attaches(gesture: &str) -> String {
+    format!("`use {gesture}` among the arguments of a view attaches it")
 }
 
 /// What a rule can ask about a view, for a word that CSS or another library has for it.

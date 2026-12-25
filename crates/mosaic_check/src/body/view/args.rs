@@ -99,7 +99,7 @@ impl Use<'_> {
 impl<'a> Body<'_, 'a> {
     /// Finds out what each argument is for.
     pub(super) fn sorted(&mut self, sig: Rc<ViewSig>, given: Given<'a>) -> Use<'a> {
-        let every = self.c.every_view();
+        let every = self.c.every_of(&sig);
         let mut call = Use {
             types: sig.sig.params.iter().map(|p| p.ty).collect(),
             type_args: Vec::new(),
@@ -229,7 +229,14 @@ impl<'a> Body<'_, 'a> {
         let has_named = call.given.args[..place]
             .iter()
             .any(|a| !matches!(a.kind, ArgKind::Value { name: None, .. }));
-        let mut diagnostic = if params.is_empty() {
+        let is_gesture = matches!(call.sig.target, ViewTarget::Gesture(_));
+        let mut diagnostic = if params.is_empty() && is_gesture {
+            Diagnostic::error(
+                "component.unknown_argument",
+                span,
+                format!("the gesture `{of}` takes no values"),
+            )
+        } else if params.is_empty() {
             Diagnostic::error(
                 "component.unknown_argument",
                 span,
@@ -285,6 +292,10 @@ impl<'a> Body<'_, 'a> {
 
     /// Reports the name of an argument that nothing here takes. `args` are all arguments, if it is one.
     pub(super) fn unknown_property(&mut self, sig: &ViewSig, name: Ident, args: &[ast::Arg]) {
+        if let ViewTarget::Gesture(_) = sig.target {
+            self.unknown_parameter(sig, name, args);
+            return;
+        }
         let of = sig.sig.name;
         let text = name.name.as_str();
         let every = self.c.every_view();
@@ -358,6 +369,10 @@ impl<'a> Body<'_, 'a> {
     fn unknown_event(&mut self, call: &Use<'a>, handler: &'a ast::Handler) {
         let name = handler.event;
         if name.name == Symbol::EMPTY {
+            return;
+        }
+        if let ViewTarget::Gesture(_) = call.sig.target {
+            self.unknown_event_of_gesture(call, name);
             return;
         }
         let text = name.name.as_str();
@@ -441,7 +456,7 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// Whether an argument or handler with this name is among the arguments.
-fn is_given(sig: &ViewSig, args: &[ast::Arg], name: Symbol) -> bool {
+pub(super) fn is_given(sig: &ViewSig, args: &[ast::Arg], name: Symbol) -> bool {
     let first = sig.sig.params.first().map(|p| p.name);
     args.iter().enumerate().any(|(i, arg)| match &arg.kind {
         ArgKind::Value { name: None, .. } => i == 0 && first == Some(name),

@@ -213,7 +213,12 @@ fn code_of(item: &Item, out: &mut Vec<Span>) {
         ItemKind::Component(of) => members(&of.members, false, out),
         ItemKind::Platform(of) => members(&of.members, false, out),
         ItemKind::Service(of) => members(&of.members, true, out),
-        ItemKind::Gesture(of) => members(&of.members, false, out),
+        ItemKind::Gesture(of) => {
+            out.extend(of.params.iter().filter_map(default));
+            members(&of.members, false, out);
+            let handlers = of.phases.iter().flat_map(|phase| &phase.handlers);
+            out.extend(handlers.map(|handler| handler.span));
+        }
         ItemKind::Layout(of) | ItemKind::Draw(of) => {
             out.extend(of.funcs.iter().map(|f| f.span));
         }

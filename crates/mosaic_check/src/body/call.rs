@@ -306,6 +306,9 @@ impl<'a> Body<'_, 'a> {
                 span: given.name,
             });
         }
+        if self.c.lang.claim == Some(func) {
+            self.claims(given.name);
+        }
         let lang = &self.c.lang;
         let json = match () {
             () if lang.encode == Some(func) && called.given.get(1) != Some(&true) => {

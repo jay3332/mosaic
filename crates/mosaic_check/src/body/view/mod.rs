@@ -12,6 +12,7 @@ mod args;
 mod bind;
 mod block;
 mod call;
+mod gesture;
 mod handler;
 mod literal;
 mod native;

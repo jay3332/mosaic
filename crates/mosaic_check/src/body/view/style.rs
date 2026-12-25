@@ -244,6 +244,9 @@ impl<'a> Body<'_, 'a> {
         let mut ranked = Ranked::default();
         for style in styles {
             match &style.kind {
+                StyleKind::Use(template) if self.is_gesture(&template.name) => {
+                    self.gesture_in_rule(&template.name);
+                }
                 StyleKind::Use(template) => {
                     let template = self.template(of, template);
                     all.over(template, &self.c.program.types);
@@ -489,8 +492,7 @@ impl<'a> Body<'_, 'a> {
 
     /// What a template says about a view. Its values stand in the place where it is used, so they are lowered here.
     ///
-    /// Templates and gestures aren't checked yet, so nothing is known of what they say, and the module counts as
-    /// checked in part.
+    /// Templates aren't checked yet, so nothing is known of what they say, and the module counts as checked in part.
     pub(super) fn template(&mut self, _of: &Use<'a>, template: &'a ast::Use) -> Styling {
         for arg in template.args.iter().flatten() {
             if let ast::ArgKind::Value { value, .. } = &arg.kind {

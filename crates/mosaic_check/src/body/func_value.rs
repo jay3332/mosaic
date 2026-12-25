@@ -47,6 +47,9 @@ impl<'a> Body<'_, 'a> {
                 (self.c.program.services[*id].methods[*method as usize], None)
             }
         };
+        if self.c.lang.claim == Some(func) {
+            return self.claim_as_value(span, function);
+        }
         let sig = self.c.sig(func);
         self.mention(Mention::Func(func), span);
         known.resize(sig.generics.len(), None);

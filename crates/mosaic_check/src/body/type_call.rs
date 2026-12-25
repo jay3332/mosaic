@@ -6,6 +6,7 @@ use mosaic_syntax::ast;
 
 use super::call::unit_word;
 use super::infer::Given;
+use super::names::attaches;
 use super::{Body, Want};
 use crate::decl::Def;
 
@@ -119,11 +120,17 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn not_callable(&mut self, def: Def, given: Given<'a>) {
         let what = self.c.what(def);
         let text = self.shorten(given.name);
-        self.report(Diagnostic::error(
+        let mut diagnostic = Diagnostic::error(
             "call.not_callable",
             given.name,
             format!("`{text}` is {what}, so it can't be called"),
-        ));
+        );
+        if let Def::Other(id) = def
+            && self.c.others[id].is_gesture()
+        {
+            diagnostic = diagnostic.note(attaches(&text));
+        }
+        self.report(diagnostic);
     }
 
     /// The single argument of `float(x)` or `Percent.from(x)`.

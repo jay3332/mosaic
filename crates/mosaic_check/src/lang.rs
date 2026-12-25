@@ -22,6 +22,7 @@ pub(crate) struct Lang {
     pub image: Option<OpaqueDeclId>,
     pub panic: Option<FuncId>,
     pub print: Option<FuncId>,
+    pub claim: Option<FuncId>,
     pub encode: Option<FuncId>,
     pub decode: Option<FuncId>,
     pub min: Option<FuncId>,
@@ -57,6 +58,7 @@ impl Checker<'_> {
                     let slot = match name.as_str() {
                         "panic" => &mut lang.panic,
                         "print" => &mut lang.print,
+                        "claim" => &mut lang.claim,
                         "min" => &mut lang.min,
                         "max" => &mut lang.max,
                         "clamp" => &mut lang.clamp,

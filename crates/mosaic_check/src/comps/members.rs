@@ -81,6 +81,7 @@ impl<'a> Checker<'a> {
                 self.empty_slots(comp);
             }
             Sort::Service(_) => self.same_values(comp),
+            Sort::Gesture => self.phases(comp),
             Sort::Primitive | Sort::Made => {}
         }
     }

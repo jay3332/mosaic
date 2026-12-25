@@ -24,8 +24,10 @@ pub(crate) struct Effect {
 pub(crate) enum EffectKind {
     /// Gives a state a new value.
     Write(Symbol),
-    /// Tells the parent, or does something with a gesture.
+    /// Tells the parent.
     Emit(Symbol),
+    /// `claim()`
+    Claim,
     /// Calls a function. What that means is known when all code has been checked.
     Call(FuncId),
     /// Calls a function value whose type allows effects.
@@ -53,7 +55,7 @@ impl EffectKind {
     fn is_certain(self) -> bool {
         matches!(
             self,
-            Self::Write(_) | Self::Emit(_) | Self::Action | Self::Wait | Self::Start
+            Self::Write(_) | Self::Emit(_) | Self::Claim | Self::Action | Self::Wait | Self::Start
         )
     }
 
@@ -578,6 +580,7 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
     match kind {
         EffectKind::Write(_) => "changes a state",
         EffectKind::Emit(_) => "sends an event",
+        EffectKind::Claim => "claims a press",
         EffectKind::Action => "calls a function value that can have effects",
         EffectKind::Wait => "waits",
         EffectKind::Start => "starts a task",

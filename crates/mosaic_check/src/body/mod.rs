@@ -17,6 +17,7 @@ mod convert;
 mod expr;
 mod flexible;
 mod func_value;
+mod gesture;
 mod here;
 mod infer;
 mod instance;

@@ -220,6 +220,10 @@ impl<'a> Body<'_, 'a> {
 
     /// Whether code can wait here, reported if it can't.
     fn waits_here(&mut self, word: Span, name: &str) -> bool {
+        if name == "await" && self.in_phase() {
+            self.no_wait_in_phase(word);
+            return false;
+        }
         if self.can_wait() {
             return true;
         }
