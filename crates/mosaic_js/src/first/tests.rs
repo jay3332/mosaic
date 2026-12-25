@@ -23,6 +23,7 @@ const CASES: &[&str] = &[
     "[parseInt('ff0080ff', 16), parseInt('-0x1F'), parseInt('0x'), parseInt('102', 2), parseInt('zz', 36), parseInt('12', 1), parseInt('9', 0), parseInt('0x1f', 10)]",
     "(() => { try { throw Error('a') } catch (e) { return [e.message, e instanceof Error, TypeError('b') instanceof TypeError] } })()",
     "[12345678901234567890n * 3n, -7n / 2n, -7n % 2n, 1n << 70n, BigInt.asIntN(64, 1n << 63n), BigInt.asUintN(64, -1n), BigInt(12) === 12n, 2n > 1, Number(5n), 10n ** 20n + '']",
+    "[[1, 2][-1], [][0 - 1], 'ab'[-1], [1][0.5], [1][NaN], ({})[-1], 'ab'[5], 'ab'[1], [1, 2]['1']]",
     "'a,b,,c'.split(',').concat('héllo wörld'.split(' '), ''.split(''), 'x'.split(''))",
     "['abcabc'.indexOf('c'), 'abcabc'.indexOf('c', 3), 'abc'.indexOf('x'), 'abcabc'.lastIndexOf('b'), 'a'.padStart(3, '-+'), 'ab'.repeat(2), ' x\\n'.trim(), 'ß'.toUpperCase()]",
     "['hello'.slice(-3), 'hello'.slice(1, -1), 'hello'.substring(3, 1), 'hello'.at(-1), 'hello'[1], 'hello'[9], 'h😀'.length, 'h😀'.codePointAt(1), [...'h😀'].length]",

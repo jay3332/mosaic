@@ -6,11 +6,12 @@ use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
-use super::infer::{Called, Callee, Defaults, Given};
+use super::infer::{Called, Callee, Class, Defaults, Given};
 use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Ret, VarKind, Want};
+use crate::assets::Wanted;
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
@@ -380,6 +381,11 @@ impl<'a> Body<'_, 'a> {
             this: None,
             direct: Direct::To(func),
         };
+        let is_map = self.is_optional_map(func);
+        let want = match want {
+            Some(want) if is_map => self.want_of_map(want, given),
+            _ => want,
+        };
         let called = self.call_with(&callee, given, want);
         if !self.gets_components(func, u32::from(has_self), &called.values) {
             return Expr::new(ExprKind::Error, called.ret, given.span);
@@ -388,7 +394,29 @@ impl<'a> Body<'_, 'a> {
         if callee.sig.name == "types" {
             self.shortcut_given(called.ret, given);
         }
-        self.finish_call(func, this, called, &callee.sig, given)
+        let value = self.finish_call(func, this, called, &callee.sig, given);
+        if is_map {
+            self.joined_optional(value)
+        } else {
+            value
+        }
+    }
+
+    /// `map` of an optional, which never gives an optional of an optional.
+    fn is_optional_map(&self, func: FuncId) -> bool {
+        self.c.program.funcs[func].name == sym().optional_map
+            && self.c.modules[self.c.funcs[func].module].is_std
+    }
+
+    /// What is expected of `map` of an optional, before its two optionals become one. A lambda follows it. Any other function has a type of
+    /// its own, with or without a `?` in its result.
+    fn want_of_map(&mut self, want: TyId, given: Given<'a>) -> Want {
+        let is_lambda = given.args.iter().any(|arg| match &arg.kind {
+            ast::ArgKind::Value { value, .. } => self.class_of(value) == Class::Lambda,
+            _ => false,
+        });
+        let is_optional = matches!(self.c.kind(want), Ty::Optional(_));
+        (is_lambda && is_optional).then(|| self.c.optional(want))
     }
 
     fn finish_call(
@@ -406,8 +434,10 @@ impl<'a> Body<'_, 'a> {
             let expr = Expr::new(ExprKind::Panic(Box::new(message)), TypeTable::NEVER, span);
             return after(called.before, expr);
         }
-        if self.c.lang.asset == Some(func) {
-            return self.asset(func, called, given);
+        match self.takes_asset(func) {
+            Some(Wanted::Texts) => return self.text_files(func, called, given),
+            Some(wanted) => return self.asset(func, wanted, called, given),
+            None => {}
         }
         if self.c.lang.print == Some(func) {
             self.frame().effects.push(crate::effects::Effect {
@@ -483,20 +513,25 @@ impl<'a> Body<'_, 'a> {
         {
             return;
         }
+        let part = self.c.culprit(ty, Structural::Codable, &self.env);
+        self.not_codable(ty, part, given.name, "turned into JSON");
+    }
+
+    /// Reports that a value of a type can't become something, because the type or a part of it isn't `Codable`.
+    pub(super) fn not_codable(&mut self, ty: TyId, part: Option<TyId>, span: Span, what: &str) {
         let shown = self.show(ty);
         let mut diagnostic = Diagnostic::error(
             "generic.bound",
-            given.name,
-            format!("a `{shown}` can't be turned into JSON, because it isn't `Codable`"),
+            span,
+            format!("a `{shown}` can't be {what}, because it isn't `Codable`"),
         );
-        let part = self.c.culprit(ty, Structural::Codable, &self.env);
         if let Some(part) = part {
             diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
         }
         let part = part.unwrap_or(ty);
         diagnostic = match self.c.with_codable(diagnostic.clone(), part) {
             Some(diagnostic) => diagnostic,
-            None => self.c.with_bound(diagnostic, part, "Codable", given.name),
+            None => self.c.with_bound(diagnostic, part, "Codable", span),
         };
         self.report(diagnostic);
     }

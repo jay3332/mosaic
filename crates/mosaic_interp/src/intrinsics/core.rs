@@ -20,6 +20,7 @@ pub(super) const TABLE: &Table = &[
     ("testclock.advance", Now(advance)),
     ("testclock.frame", Later(|_, _| Ok(Wait::Frame))),
     ("testclock.now", Now(now)),
+    ("testclock.skip", Now(skip)),
     ("testclock.sleep", Later(sleep)),
     ("zone_offset", Now(zone_offset)),
 ];
@@ -53,6 +54,12 @@ fn zone_offset(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 fn advance(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let clock = cx.instance().clone();
     cx.runtime.advance(clock.instance(), args[0].as_float())?;
+    Ok(Value::Void)
+}
+
+fn skip(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let clock = cx.instance().clone();
+    cx.runtime.skip(clock.instance(), args[0].as_float())?;
     Ok(Value::Void)
 }
 

@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use mosaic_base::source::without_ending;
 use mosaic_base::{Diagnostic, FileId, Span};
-use mosaic_check::{Checked, Project, package::Loader};
+use mosaic_check::{Checked, Project, Seen, package::Loader};
 use mosaic_tools::Workspace;
 
 use crate::analysis::Analysis;
@@ -196,10 +196,24 @@ impl Package {
         self.workspace().map(|w| w.package().folder.as_path())
     }
 
+    /// The files besides the modules that the last check of everything has looked at.
+    pub fn seen(&self) -> &[Seen] {
+        self.last_full().map_or(&[], |full| &full.checked.seen)
+    }
+
+    /// Whether what is known about the program as it is now comes from files that are different by now, and that aren't modules. An editor
+    /// doesn't say so for all of them.
+    pub fn is_outdated(&self) -> bool {
+        let near = self.near.iter().map(|(_, near)| near);
+        let mut known = self.full().into_iter().chain(near);
+        known.any(|known| known.checked.seen.iter().any(Seen::has_changed))
+    }
+
     /// Reads everything from the disk again.
     pub fn refresh(&mut self) {
+        let is_outdated = self.is_outdated();
         if let Content::Disk(workspace) = &mut self.content
-            && matches!(workspace.refresh(), Ok(true))
+            && (matches!(workspace.refresh(), Ok(true)) || is_outdated)
         {
             self.is_other = true;
             self.changed();

@@ -339,8 +339,8 @@ component Card { property dark_one: bool = false; Image(asset(if dark_one { "a.p
 component Other { Image(if dark { asset("logo.png") } else { asset("pictures/Day.SVG") }, label: "Logo") }
 // file: logo.png
 // file: pictures/Day.SVG
->> asset.constant 1:63 `if dark_one { "a.png" } else { "a.png" }`: the path of an asset is written out, as in `asset("logo.png")`
->>   note: the file comes with the program, so it must be known while compiling; to choose between several, write each: `if dark { asset("night.png") } else { asset("day.png") }`
+>> asset.constant 1:66 `dark_one`: this path is only known when the program runs: `dark_one` is a property
+>>   note: files are read when the program is built; to choose between several, write each: `if … { asset("night.png") } else { asset("day.png") }`
 
 ## files that are used
 // file: main.mos
@@ -365,10 +365,10 @@ component Card { property name: string
 }
 >> asset.missing 3:17 `"logo.png"`: the package has no file `logo.png`
 >>   note: the path starts at the folder of `mosaic.toml`
->> asset.constant 4:17 `"$name.png"`: the path of an asset is written out, as in `asset("logo.png")`
->>   note: the file comes with the program, so it must be known while compiling; to choose between several, write each: `if dark { asset("night.png") } else { asset("day.png") }`
->> asset.constant 5:17 `name`: the path of an asset is written out, as in `asset("logo.png")`
->>   note: the file comes with the program, so it must be known while compiling; to choose between several, write each: `if dark { asset("night.png") } else { asset("day.png") }`
+>> asset.constant 4:19 `name`: this path is only known when the program runs: `name` is a property
+>>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
+>> asset.constant 5:17 `name`: this path is only known when the program runs: `name` is a property
+>>   note: files are read when the program is built; give the component the picture itself, with `asset(…)` where it is used
 >> asset.kind 6:17 `"song.wav"`: no kind of asset has the ending `.wav`
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
 >> asset.kind 7:17 `"logo"`: an asset has an ending that says what it is
@@ -467,6 +467,139 @@ app Small {
 >> component.root 4:28 `Router()`: `Router` has no root view of its own, and a component has one
 >>   fix (likely): put it all into a `Column`: 4:28 `Router()` -> `Column { Router() }`
 
+## texts and names of files
+// file: main.mos
+const terms = asset.text("texts/terms.md")
+const chapters = asset.names("texts")
+const all = asset.names("texts/old")
+component Terms { Column { Text(asset.text("texts/terms.md")); for name in chapters { Text(name) } } }
+func count() -> int = terms.count + all.count + (asset.text("empty.txt")).count
+// file: texts/terms.md
+Be *kind* to each "other"
+// file: texts/About.md
+// file: texts/old/terms.md
+// file: texts/.hidden
+// file: empty.txt
+
+## texts and names that aren't there
+// file: main.mos
+const a = asset.text("texts/tersm.md")
+const b = asset.text("terms.md")
+const c = asset.text("Texts/Terms.md")
+const d = asset.text("texts")
+const e = asset.text("")
+const f = asset.text("../terms.md")
+const g = asset.text("/etc/hosts")
+const h = asset.text("https://example.com/terms.md")
+const i = asset.text("./texts/terms.md")
+const j = asset.names("text")
+const k = asset.names("texts/")
+const l = asset.names("texts/terms.md")
+const m = asset.names("..")
+const n = asset.names("nowhere")
+const o = asset.name("texts")
+const p = asset.names("")
+// file: texts/terms.md
+>> asset.missing 1:22 `"texts/tersm.md"`: the package has no file `texts/tersm.md`
+>>   fix (likely): write `texts/terms.md`: 1:22 `"texts/tersm.md"` -> `"texts/terms.md"`
+>> asset.missing 2:22 `"terms.md"`: the package has no file `terms.md`
+>>   fix (likely): write `texts/terms.md`: 2:22 `"terms.md"` -> `"texts/terms.md"`
+>> asset.missing 3:22 `"Texts/Terms.md"`: the package has no file `Texts/Terms.md`
+>>   fix (likely): write `texts/terms.md`: 3:22 `"Texts/Terms.md"` -> `"texts/terms.md"`
+>> asset.missing 4:22 `"texts"`: `texts` is a folder, and not a file
+>>   note: `asset.names("texts")` are the files in it
+>> asset.missing 5:22 `""`: this names no file
+>> asset.missing 6:22 `"../terms.md"`: an asset is a file inside of the package
+>>   note: the path starts at the folder of `mosaic.toml`, and can't lead out of it
+>> asset.missing 7:22 `"/etc/hosts"`: the path starts at the folder of `mosaic.toml`, and has `/` between folders
+>>   note: it would be `etc/hosts`, but there is no such file
+>> asset.missing 8:22 `"https://example.com/terms.md"`: an asset is a file of the package, and this is an address
+>>   note: `http.get(…)` loads something from the web
+>> asset.missing 9:22 `"./texts/terms.md"`: the path starts at the folder of `mosaic.toml`, and has `/` between folders
+>>   fix (likely): write `texts/terms.md`: 9:22 `"./texts/terms.md"` -> `"texts/terms.md"`
+>> asset.missing 10:23 `"text"`: the package has no folder `text`
+>>   fix (likely): write `texts`: 10:23 `"text"` -> `"texts"`
+>> asset.missing 11:23 `"texts/"`: the path starts at the folder of `mosaic.toml`, and has `/` between folders
+>>   fix (likely): write `texts`: 11:23 `"texts/"` -> `"texts"`
+>> asset.missing 12:23 `"texts/terms.md"`: `texts/terms.md` is a file, and not a folder
+>>   note: `asset.text("texts/terms.md")` is its text
+>> asset.missing 13:23 `".."`: an asset is a folder inside of the package
+>>   note: the path starts at the folder of `mosaic.toml`, and can't lead out of it
+>> asset.missing 14:23 `"nowhere"`: the package has no folder `nowhere`
+>>   note: the path starts at the folder of `mosaic.toml`
+>> import.unknown_item 15:17 `name`: the module `asset` has no item `name`
+>>   fix (likely): use `names`: 15:17 `name` -> `names`
+>> asset.missing 16:23 `""`: this names no folder
+
+## bytes of files
+// file: main.mos
+const form = asset.bytes("form.pdf")
+const same = asset.bytes("form.pdf")
+const a = asset.bytes("from.pdf")
+const b = asset.bytes("texts")
+const c = asset.bytes("https://example.com/form.pdf")
+func d(path: string) -> Bytes = asset.bytes(path)
+const e = asset.bytes
+const f: string = asset.bytes("form.pdf")
+func size() -> int = form.count + same.count
+// file: form.pdf
+// file: texts/terms.md
+>> asset.missing 3:23 `"from.pdf"`: the package has no file `from.pdf`
+>>   fix (likely): write `form.pdf`: 3:23 `"from.pdf"` -> `"form.pdf"`
+>> asset.missing 4:23 `"texts"`: `texts` is a folder, and not a file
+>>   note: `asset.names("texts")` are the files in it
+>> asset.missing 5:23 `"https://example.com/form.pdf"`: an asset is a file of the package, and this is an address
+>>   note: `http.get(…)` loads something from the web
+>> asset.constant 7:11 `asset.bytes`: `asset.bytes` is called with a path, and can't be a value itself
+>> type.mismatch 8:19 `asset.bytes("form.pdf")`: this is a `List<uint8>`, and a `string` is expected
+
+## paths that are computed
+// file: main.mos
+const name = "terms"
+const a = asset.text("texts/$name.md")
+const b = asset.text(name)
+const c = asset.names(name)
+const d = asset.text(name + ".md")
+const e = ["texts/terms.md"].map(asset.text)
+const f = ["texts"].map(asset.names)
+const g = ["logo.png"].map(asset)
+const h = asset.text()
+const i = asset.text(3)
+// file: 3
+// file: texts/terms.md
+// file: logo.png
+>> asset.missing 3:22 `name`: the package has no file `terms`
+>>   note: the path starts at the folder of `mosaic.toml`
+>> asset.missing 4:23 `name`: the package has no folder `terms`
+>>   note: the path starts at the folder of `mosaic.toml`
+>> asset.missing 5:22 `name + ".md"`: the package has no file `terms.md`
+>>   note: there is `texts/terms.md`
+>> asset.constant 6:34 `asset.text`: `asset.text` is called with a path, and can't be a value itself
+>>   fix (likely): write `name => asset.text(name)`: 6:34 `asset.text` -> `name => asset.text(name)`
+>> asset.constant 7:25 `asset.names`: `asset.names` is called with a path, and can't be a value itself
+>>   fix (likely): write `name => asset.names(name)`: 7:25 `asset.names` -> `name => asset.names(name)`
+>> asset.constant 8:28 `asset`: `asset` is called with a path, and can't be a value itself
+>>   fix (likely): write `name => asset(name)`: 8:28 `asset` -> `name => asset(name)`
+>> call.arguments 9:22 `)`: `text` also needs `path: string`
+>>   asset.mos `path`: declared here
+>> type.mismatch 10:22 `3`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 10:22 `3` -> `"3"`
+
+## a picture that is a text
+// file: main.mos
+component Card { Column { Image(asset("notes.md"), label: "Notes"); Image(asset("folder.png"), label: "Notes") } }
+// file: notes.md
+// file: folder.png/logo.png
+>> asset.kind 1:39 `"notes.md"`: no kind of asset has the ending `.md`
+>>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
+>>   note: `asset.text("notes.md")` is the text of a file
+>> asset.missing 1:81 `"folder.png"`: `folder.png` is a folder, and not a file
+>>   note: `asset.names("folder.png")` are the files in it
+
+## something else with the name `asset`
+struct Asset { text: string, names: List<string> }
+component Card { property asset: Asset; Column { Text(asset.text); for name in asset.names { Text(name) } } }
+
 ## the last moment of an app
 service drafts {
   state text = ""
@@ -519,7 +652,7 @@ app Notes {
 >>   note: a component is shown by writing it among the views of another one
 >> service.missing 10:5 `cloud.save("a")`: this needs the service `cloud`, and nothing provides it
 >>   1:9 `cloud`: it has functions without a body, so it needs an implementation
->>   note: give it one: `with { cloud: FakeCloud() }`
+>>   note: write an implementation, `service MyCloud for cloud { … }`, and provide it in the app
 >> event.duplicate 12:6 `stop`: this app already has `on stop`
 >>   6:6 `stop`: the first one is here
 
@@ -694,3 +827,29 @@ app Hello {
   window C() { Few() }
   window D() { Side() }
 }
+
+## the last moment needs a service that nothing provides
+service log_of { func add(x: string) }
+component Page {
+  consume log_of
+  Button("a", on click => log_of.add("a"))
+}
+app Demo {
+  window Main { Page() }
+  on stop(problem) { log_of.add(problem.message) }
+}
+>> service.missing 6:5 `Demo`: `Page` needs the service `log_of`, and nothing provides it
+>>   3:11 `log_of`: it is needed here
+>>   1:9 `log_of`: it has functions without a body, so it needs an implementation
+>>   note: write an implementation, `service MyLogOf for log_of { … }`, and provide it in the app
+
+## only the last moment needs a service that nothing provides
+service log_of { func add(x: string) }
+service Printed for log_of { func add(x: string) { print(x) } }
+app Demo {
+  window Main { "a" }
+  on stop(problem) { log_of.add(problem.message) }
+}
+>> service.missing 5:22 `log_of.add(problem.message)`: this needs the service `log_of`, and nothing provides it
+>>   1:9 `log_of`: it has functions without a body, so it needs an implementation
+>>   fix (likely): provide `Printed` in the app: 3:11 `` -> `\n  provide log_of = Printed()`

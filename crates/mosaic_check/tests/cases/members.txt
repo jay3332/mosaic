@@ -487,20 +487,66 @@ func f(w: px, n: int, p: Point) -> px {
 
 ## members of a number, on a length
 func f(w: px, h: px, t: Duration) -> deg {
-  let whole = w.round()
-  let beats = (t * 2).floor()
+  let whole = w.sqrt()
+  let beats = (t * 2).truncate()
   print("$whole $beats")
   return h.atan2(w / 1px)
 }
->> type.unknown_member 2:17 `round`: `px` has no member `round`
->>   note: `round` is a function of a `float`, which a `px` gives divided by `1px`
+>> type.unknown_member 2:17 `sqrt`: `px` has no member `sqrt`
+>>   note: `sqrt` is a function of a `float`, which a `px` gives divided by `1px`
 >>   fix (likely): take its number of `px`: 2:15 `` -> `(`, 2:16 `` -> ` / 1px)`
->> type.unknown_member 3:23 `floor`: `Duration` has no member `floor`
->>   note: `floor` is a function of a `float`, which a `Duration` gives divided by `1ms`
+>> type.unknown_member 3:23 `truncate`: `Duration` has no member `truncate`
+>>   note: `truncate` is a function of a `float`, which a `Duration` gives divided by `1ms`
 >>   fix (likely): take its number of `ms`: 3:15 `` -> `(`, 3:22 `` -> ` / 1ms)`
 >> type.unknown_member 5:12 `atan2`: `px` has no member `atan2`
 >>   note: `atan2` is a function of a `float`, which a `px` gives divided by `1px`
 >>   fix (likely): take its number of `px`: 5:10 `` -> `(`, 5:11 `` -> ` / 1px)`
+
+## whole numbers of a length
+func f(w: px, t: Duration, x: fr) {
+  print("${w.round()} ${t.floored()} ${w.floor()} ${t.ceil(to: 5min)}")
+  print("${x.round()}")
+}
+>> type.unknown_member 2:14 `round`: `px` has no member `round`
+>>   fix (likely): use `rounded`, which gives a `px`: 2:14 `round` -> `rounded`
+>> type.unknown_member 2:27 `floored`: `Duration` has no member `floored`
+>>   fix (likely): use `floor`, which gives a `Duration`: 2:27 `floored` -> `floor`
+>> type.unknown_member 3:14 `round`: `fr` has no member `round`
+>>   note: `round` is a function of a `float`, which a `fr` gives divided by `1fr`
+>>   fix (likely): take its number of `fr`: 3:12 `` -> `(`, 3:13 `` -> ` / 1fr)`
+
+## names from elsewhere for optionals, sets, maps, bytes and addresses
+func a(text: string?) -> int? = text.and_then(int.parse)
+func b(text: string?) -> int? = text.flatMap(int.parse)
+func c(rows: List<List<int>>) -> List<int> = rows.flatMap(row => row)
+func d(x: Set<int>, y: Set<int>) -> Set<int> = x.difference(y)
+func e(pairs: List<(string, int)>) -> Map<string, int> = Map.from_entries(pairs)
+func f(pairs: List<(string, int)>) -> Map<string, int> = Map.fromm(pairs)
+func g(bytes: Bytes) -> string = bytes.toHex()
+func h(address: Url) -> string = "${address.hostname} ${address.searchParams} ${address.href}"
+func i(text: string) -> Url? = URL.parse(text)
+>> type.unknown_member 1:38 `and_then`: `string?` has no member `and_then`
+>>   note: The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.
+>> type.unknown_member 2:38 `flatMap`: `string?` has no member `flatMap`
+>>   note: The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.
+>> type.unknown_member 3:51 `flatMap`: `List<List<int>>` has no member `flatMap`
+>>   fix (certain): use `flat_map`: 3:51 `flatMap` -> `flat_map`
+>> type.unknown_member 4:50 `difference`: `Set<int>` has no member `difference`
+>>   fix (likely): use `minus`: 4:50 `difference` -> `minus`
+>> type.unknown_member 5:62 `from_entries`: `Map<K, V>` has no member `from_entries`
+>>   fix (likely): use `from`: 5:62 `from_entries` -> `from`
+>> type.unknown_member 6:62 `fromm`: `Map<K, V>` has no member `fromm`
+>>   fix (likely): use `from`: 6:62 `fromm` -> `from`
+>> type.unknown_member 7:40 `toHex`: `List<uint8>` has no member `toHex`
+>>   fix (certain): use `hex`: 7:40 `toHex` -> `hex`
+>> type.unknown_member 8:45 `hostname`: `Url` has no member `hostname`
+>>   note: in Mosaic, this is `host`
+>> type.unknown_member 8:65 `searchParams`: `Url` has no member `searchParams`
+>>   note: in Mosaic, this is `query`
+>> type.unknown_member 8:89 `href`: `Url` has no member `href`
+>>   note: in Mosaic, this is `text()`
+>> name.unknown 9:32 `URL`: there is no name `URL` here
+>>   note: `Url.parse(text)` takes an address apart. What only hands one on keeps it as a `string`.
 
 ## entries of a map that can be `none`
 func main() {

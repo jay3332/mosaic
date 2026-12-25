@@ -14,6 +14,7 @@ A seed gives the same program on every machine and in every build.
 | `mistakes` | A right program with one change that breaks one rule | The code of the diagnostic and the place where it must be reported, and that nothing else is reported |
 | `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs, expressions that read nothing as constants | That both do the same |
 | `grammar` | Texts from the productions of the chapters, also damaged | What the grammar says, as `spec/check_grammar.py` does |
+| `facts` | Values that a condition has tested, something that changes them behind it, and a refinement type that asks for them (`src/facts`) | No value of a refinement type breaks its condition: the interpreter looks again at each one that the checker has proved (`Options::checks_proofs`). What the section "What is known" of chapter 4 promises is accepted |
 
 Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). One of the latter is a constant that stops only if an expression of the program is evaluated right while compiling. `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither, and another if the checker doesn't find a change of the tables where it should. Changes with the word `open` behind their code are those that it doesn't find yet: `mosaic-fuzz rules` tries them all, and names those that it finds by now.
 
@@ -36,6 +37,16 @@ cargo run --release -p mosaic_fuzz -- hunt ui --from 1000000 --count 1000000 --m
 A mistake that random programs come upon all the time hides others. Until it is corrected, its feature can be left out with `--without`. What is known to be wrong is in `corpus/open`.
 
 `shrink` works on the tree of the program and finds out anew what each smaller one must print, so the result is a right program with a right expectation. `reduce file command` does it for any text and any command.
+
+## Refinement types
+
+```sh
+cargo test -p mosaic_fuzz --test facts                                          # a thousand programs, what is open, and what must stay accepted
+cargo run --profile quick -p mosaic_fuzz -- run facts --count 20000 --shrink    # more programs, and a small one for each kind of mistake
+cargo run --profile quick -p mosaic_fuzz -- show facts 42                       # one program, with what is known about each value in it
+```
+
+A finding is named after the ways in which the program has changed the value (`Ways` in `src/facts/mod.rs`), such as `wrong value: conditions`. `--only` and `--without` choose them. `tests/facts/open.txt` lists what the checker still gets wrong, and `tests/facts/refused.txt` right programs that it doesn't take yet. Whoever corrects one takes it out there.
 
 ## Parts
 

@@ -6,7 +6,7 @@ use std::io::ErrorKind;
 use std::rc::Rc;
 
 use mosaic_interp::platform::{
-    Answer, FileFailure, HttpFailure, Memory, OperationId, Platform, Request,
+    Answer, FileFailure, HttpFailure, Memory, OperationId, Platform, Request, Sharing,
 };
 use mosaic_interp::{Look, Options, Runtime, Str, Trap};
 use mosaic_ir::Program;
@@ -82,9 +82,8 @@ impl Platform for World {
         }
         let answer = match request {
             // Whoever is asked agrees.
-            Request::SaveAs(..) | Request::Notify { .. } | Request::Share { .. } => {
-                Some(Answer::Agreed(true))
-            }
+            Request::SaveAs(..) | Request::Notify { .. } => Some(Answer::Agreed(true)),
+            Request::Share { .. } => Some(Answer::Shared(Sharing::Shared)),
             _ => Self::on_disk(&request),
         };
         if let Some(answer) = answer {
@@ -110,8 +109,8 @@ impl Platform for World {
     fn store(&mut self, key: &str, value: Option<&Str>) {
         self.memory.store(key, value);
     }
-    fn copy_text(&mut self, text: &str) {
-        self.memory.copy_text(text);
+    fn copy_text(&mut self, text: &str) -> bool {
+        self.memory.copy_text(text)
     }
     fn set_title(&mut self, window: u32, title: &str) {
         self.memory.set_title(window, title);

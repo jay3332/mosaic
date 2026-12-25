@@ -30,20 +30,7 @@ impl Runtime {
             if self.windows[window].top.is_none() {
                 continue;
             }
-            let says = |by: &&Rc<Scope>| {
-                let inst = by.inst();
-                let waits = by.plan.title.as_ref().is_some_and(|title| title.waits);
-                inst.window as usize == window && !(waits && !inst.is_sized.get())
-            };
-            let mut here = titled.iter().filter(says);
-            let last = match (here.next(), here.next()) {
-                (one, None) => one,
-                (Some(one), Some(two)) => [one, two]
-                    .into_iter()
-                    .chain(here)
-                    .max_by_key(|by| place(by)),
-                (None, Some(_)) => None,
-            };
+            let last = last_in(&titled, window);
             match last {
                 Some(by) => self.say_title(window, by)?,
                 None => self.forget_title(window)?,
@@ -52,6 +39,19 @@ impl Runtime {
         // Those that are gone are needed once: when the last one goes, the window has its own title again.
         self.titled = titled.iter().map(Rc::downgrade).collect();
         Ok(())
+    }
+
+    /// The title that the components in a window say, or an empty text.
+    pub(crate) fn title(&mut self, window: u32) -> Result<Value, Trap> {
+        self.follow_test()?;
+        let titled: Vec<Rc<Scope>> = self.titled.iter().filter_map(Weak::upgrade).collect();
+        let titled: Vec<Rc<Scope>> = titled.into_iter().filter(|by| !by.gone.get()).collect();
+        let Some(by) = last_in(&titled, window as usize).cloned() else {
+            return Ok("".into());
+        };
+        let plan = by.plan.clone();
+        let title = plan.title.as_ref().expect("it says a title");
+        self.evaluate(&title.code, &by)
     }
 
     fn say_title(&mut self, window: usize, by: &Rc<Scope>) -> Result<(), Trap> {
@@ -109,6 +109,24 @@ impl Runtime {
         }
         let app = self.program.app.as_ref();
         Ok(app.map(|app| app.title.clone()).unwrap_or_default())
+    }
+}
+
+/// Of those that say a title, the last one in a window that knows its title.
+fn last_in(titled: &[Rc<Scope>], window: usize) -> Option<&Rc<Scope>> {
+    let says = |by: &&Rc<Scope>| {
+        let inst = by.inst();
+        let waits = by.plan.title.as_ref().is_some_and(|title| title.waits);
+        inst.window as usize == window && !(waits && !inst.is_sized.get())
+    };
+    let mut here = titled.iter().filter(says);
+    match (here.next(), here.next()) {
+        (one, None) => one,
+        (Some(one), Some(two)) => [one, two]
+            .into_iter()
+            .chain(here)
+            .max_by_key(|by| place(by)),
+        (None, Some(_)) => None,
     }
 }
 

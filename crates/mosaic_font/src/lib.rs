@@ -12,6 +12,7 @@ mod bytes;
 mod folder;
 mod glyf;
 mod letters;
+mod rights;
 mod sfnt;
 mod smaller;
 mod woff2;
@@ -25,6 +26,7 @@ pub use folder::{
 };
 pub use letters::Letters;
 pub use mosaic_text::FaceInfo;
+pub use rights::{Fixed, Rights};
 pub use smaller::{Keep, smaller};
 
 /// Most bytes of a file, packed and unpacked. The largest fonts with all Chinese characters have about 40 MB, and files with several of them 120.
@@ -96,28 +98,6 @@ impl fmt::Display for Problem {
 }
 
 impl std::error::Error for Problem {}
-
-/// What a font says about giving it away with a program. Free fonts allow all of it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Rights {
-    /// It may go along with a program or a page.
-    pub embed: bool,
-    /// Letters may be left out.
-    pub subset: bool,
-}
-
-impl Rights {
-    fn of(font: &[u8]) -> Self {
-        // `fsType` of `OS/2`. The lowest four bits are one after the other, and the most generous counts.
-        let tables = sfnt::Tables::read(font, 0);
-        let kind = tables.and_then(|tables| bytes::u16_at(tables.get(b"OS/2")?, 8));
-        let kind = kind.unwrap_or(0);
-        Self {
-            embed: kind & 0xE != 2,
-            subset: kind & 0x100 == 0,
-        }
-    }
-}
 
 /// Writes a font for browsers. `font` is a file as systems have it, such as [`FontFile::plain`] or [`smaller`] give it. It takes about a second for each MB.
 pub fn to_woff2(font: &[u8]) -> Option<Vec<u8>> {

@@ -62,6 +62,7 @@ pub mod json;
 pub mod kernel;
 mod plan;
 pub mod platform;
+mod proofs;
 mod random;
 mod runtime;
 mod stack;

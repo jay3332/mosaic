@@ -749,7 +749,7 @@ impl<'a> Comparison<'a> {
     fn size(&self) -> Option<(usize, usize)> {
         let size = |workspace: &Workspace| {
             workspace.checked().program.app.as_ref()?;
-            let files = build::page(workspace, &build::Options::default(), &mut Vec::new());
+            let files = build::page(workspace, &build::Options::default());
             let files = files.ok()?.ok()?.into_iter();
             let code = files.filter(|(name, _)| {
                 [".js", ".css", ".html"]

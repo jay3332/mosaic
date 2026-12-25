@@ -1,9 +1,9 @@
-//! What some kinds of views have besides what all have: fields, pictures, icons, scrolls and layers; the argument `theme`; and transitions.
+//! What some kinds of views have besides what all have: fields, pictures, icons, scrolls and layers; and the argument `theme`.
 
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::outside::FromOutside;
-use mosaic_ir::style::{Layer, Source, Style};
+use mosaic_ir::style::{Layer, Style};
 use mosaic_ir::{Attr, Conversion, Expr, ExprKind, Node};
 
 use super::attrs::{Found, Host};
@@ -13,9 +13,8 @@ use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
 use super::plan::UseIx;
 use crate::code::{Gen, Want};
-use crate::css::{Played, ViewCss, may_go_with_parent};
-use crate::js::tree::{Binary, Prop, StmtKind as Js};
-use crate::js::{self, Name, Stmt, Var, read, scope};
+use crate::js::tree::{Prop, StmtKind as Js};
+use crate::js::{self, Name, Stmt, Var};
 use crate::runtime::Part as Of;
 
 /// `inputmode` and `autocomplete` of the cases of `InputKind`.
@@ -512,158 +511,6 @@ impl<'p> Gen<'p> {
         }
         let var = self.var(name);
         stmts.push(Stmt::constant(var, value));
-        var.into()
-    }
-
-    // Motion
-
-    /// `enter`, `exit`, `animate` and `shared`.
-    pub(super) fn motions(&mut self, css: &ViewCss, style: &Style, layer: &Layer<'p>, host: &Host) {
-        let mut moves = false;
-        for (played, name) in [
-            (&css.enter, "_enter"),
-            (&css.exit, "_exit"),
-            (&css.animate, "_motion"),
-        ] {
-            let Some(played) = played else { continue };
-            moves |= name == "_motion";
-            self.uses(match name {
-                "_enter" => Of::ENTER,
-                "_exit" => Of::EXIT,
-                _ => Of::PLACES,
-            });
-            let n = self.node_var(&host.outer);
-            let to = Self::member(n.clone(), name);
-            match played {
-                Played::Script { text, with_parent } => {
-                    if text.contains("_spring:[") && name == "_motion" {
-                        self.views.listeners.insert(Listener::Springs);
-                    }
-                    let value = self.played(text, name);
-                    self.once(vec![Stmt::expr(js::Expr::assign(to, value))]);
-                    if *with_parent && name == "_exit" {
-                        self.goes_with_parent(n);
-                    }
-                }
-                Played::Slot(slot) => {
-                    if let (Source::Code { expr, .. }, "_exit") =
-                        (self.slot(layer, *slot).0.source, name)
-                        && may_go_with_parent(expr)
-                    {
-                        self.goes_with_parent(n.clone());
-                    }
-                    let usual = (name != "_motion").then(|| self.usual_motion(name));
-                    let (stmts, value, bits) = self.slot_with(layer, *slot);
-                    let (more, value) = self.apart(|g| g.stable("v", value));
-                    let is_none = js::Expr::binary(Binary::Eq, value.clone(), js::Expr::Undefined);
-                    let made = match usual {
-                        Some(usual) => {
-                            self.call("transitionOf", vec![value, usual], Span::default())
-                        }
-                        None => {
-                            self.views.listeners.insert(Listener::Springs);
-                            self.call("motionOf", vec![value], Span::default())
-                        }
-                    };
-                    let value = js::Expr::cond(is_none, js::Expr::Undefined, made);
-                    let mut stmts = stmts;
-                    stmts.extend(more);
-                    stmts.push(Stmt::expr(js::Expr::assign(to, value)));
-                    if name == "_exit" && bits != 0 {
-                        // The runtime does it once more when the view leaves, because no piece runs any more then.
-                        let goes = Self::member(n, "_goes");
-                        let work = js::Func::arrow(Vec::new(), stmts);
-                        self.once(vec![Stmt::expr(js::Expr::assign(
-                            goes.clone(),
-                            work.into(),
-                        ))]);
-                        let call = js::Expr::call(goes, Vec::new(), Span::default());
-                        stmts = vec![Stmt::expr(call)];
-                    }
-                    self.piece(bits, stmts);
-                }
-            }
-        }
-        if has(style, PropId::Shared) {
-            self.share_place(style, layer, host, moves);
-        }
-    }
-
-    /// The `exit` of a node can run together with what is around it.
-    fn goes_with_parent(&mut self, n: js::Expr) {
-        self.uses(Of::DEEP);
-        let args = vec![js::Expr::str("data-leave"), js::Expr::str("")];
-        let set = js::Expr::method(n, "setAttribute", args);
-        self.once(vec![Stmt::expr(set)]);
-    }
-
-    /// `shared: name`
-    fn share_place(&mut self, style: &Style, layer: &Layer<'p>, host: &Host, moves: bool) {
-        let Some(found) = self.found(style, layer, PropId::Shared) else {
-            return;
-        };
-        self.uses(Of::SHARED);
-        let n = self.node_var(&host.outer);
-        let motion = if moves {
-            Self::member(n.clone(), "_motion")
-        } else {
-            self.usual_motion("_enter")
-        };
-        self.frame().is_owner = true;
-        let owner = self.frame().owner;
-        let (mut stmts, name, bits) = found.parts();
-        let share = self.call("shareView", vec![n, name, motion], Span::default());
-        if bits == 0 {
-            let gone = self.call("gone", vec![owner.into(), share], Span::default());
-            stmts.push(Stmt::expr(gone));
-            self.once_owned(stmts);
-            return;
-        }
-        let end = self.changing_var("end");
-        self.make(Stmt::variable(end, None));
-        let stop = js::Expr::Call(Box::new(js::tree::Call {
-            callee: end.into(),
-            args: Vec::new(),
-            optional: true,
-            at: Span::default(),
-        }));
-        stmts.insert(0, Stmt::expr(stop));
-        stmts.push(Stmt::expr(js::Expr::assign(end.into(), share)));
-        self.piece(bits, stmts);
-        let call = js::Expr::call(end.into(), Vec::new(), Span::default());
-        let f = js::Func::arrow(Vec::new(), vec![Stmt::expr(call)]);
-        let gone = self.call("gone", vec![owner.into(), f.into()], Span::default());
-        self.once_owned(vec![Stmt::expr(gone)]);
-    }
-
-    /// The motion of the theme for transitions that don't say their own.
-    fn usual_motion(&mut self, name: &str) -> js::Expr {
-        let token = if name == "_exit" {
-            "motion.exit"
-        } else {
-            "motion.enter"
-        };
-        let program = self.program;
-        let value = crate::css::named_token(program, token)
-            .and_then(|token| program.themes.raw.first()?.values.get(token));
-        let text = match value {
-            Some(value) => crate::css::motion_script(value),
-            None => "{_ease:'linear',_ms:0,_wait:0,_spring:void 0}".to_owned(),
-        };
-        self.played(&text, "motion")
-    }
-
-    /// Something for the runtime, given as text, which equal ones share.
-    fn played(&mut self, text: &str, name: &str) -> js::Expr {
-        if let Some(var) = self.views.scripts.get(text) {
-            return (*var).into();
-        }
-        let var = self.var(name.trim_start_matches('_'));
-        self.views.scripts.insert(text.to_owned(), var);
-        let mut e = read::own_expression(text, &mut self.script.vars)
-            .unwrap_or_else(|(_, what)| panic!("{text}: {what}"));
-        scope::resolve(&mut e, &std::collections::HashMap::new(), &self.script.vars);
-        self.constant_item(var, e);
         var.into()
     }
 

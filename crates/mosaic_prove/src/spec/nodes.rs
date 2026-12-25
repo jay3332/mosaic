@@ -114,6 +114,10 @@ impl Machine<'_> {
     /// The nodes in a node at any depth.
     pub(super) fn descendants_of(&mut self, id: NodeId, which: Which) -> NodeList {
         let mut list = NodeList::default();
+        if which != Which::All {
+            // The smallest components are a text or a control themselves.
+            self.add(id, &Formula::TRUE, which, None, &mut list);
+        }
         self.collect(id, &Formula::TRUE, which, None, &mut list);
         list
     }

@@ -10,4 +10,4 @@ mod output;
 pub mod runtime;
 mod small;
 
-pub use output::{Entry, Fidelity, File, Options, Output, generate};
+pub use output::{Entry, Fidelity, File, Options, Output, asset_address, generate};

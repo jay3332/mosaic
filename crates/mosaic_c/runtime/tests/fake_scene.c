@@ -190,8 +190,10 @@ MOS_LIST(mos_extents, mos_extent, extent_type)
 static void put_tracks(const mos_tracks *t) {
   put("tracks(");
   if (t->tag == MOS_TRACKS_COUNT) put_number(t->as.count);
-  else if (t->tag == MOS_TRACKS_FIT) put("fit "), put_number(t->as.fit);
-  else MOS_EACH(mos_extent, e, t->as.list) put_number(e->value), put(e->tag == MOS_EXTENT_WEIGHT ? "fr " : " ");
+  else if (t->tag != MOS_TRACKS_LIST) {
+    put(t->tag == MOS_TRACKS_FILL ? "fill " : "fit "), put_number(t->as.fit.min);
+    if (t->as.fit.most > 0) put(" most "), put_number(t->as.fit.most);
+  } else MOS_EACH(mos_extent, e, t->as.list) put_number(e->value), put(e->tag == MOS_EXTENT_WEIGHT ? "fr " : " ");
   put(")");
 }
 static void put_icon(const mos_icon *i) { put("icon("), put_text(i->name), put(" "), put_number(i->size), put(")"); }
@@ -597,6 +599,16 @@ void mos_canvas_stroke_path(mos_canvas *c, mos_path_commands path, const mos_str
 void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *font, mos_color color, uint32_t align) {
   draws(c, "text", &p.x, 2), printf(" "), out_text(text), filled = 0, put_font(font), printf(" %s ", buffer), out_color(color), printf(" %s\n", text_align_names[align]);
 }
+// As in a terminal: letters are half as wide as they are high, lines break anywhere, and a width is the nearest one in whole letters.
+void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int32_t max_lines, mos_text_size *size) {
+  double letter = font->size / 2, whole = text->chars * letter;
+  int32_t in_line = width.has && width.value < whole ? (int32_t)(width.value / letter + 0.5) : (int32_t)text->chars;
+  if (in_line < 1) in_line = 1;
+  int32_t lines = ((int32_t)text->chars + in_line - 1) / in_line;
+  if (lines < 1) lines = 1;
+  if (max_lines > 0 && lines > max_lines) lines = max_lines;
+  *size = (mos_text_size){in_line < (int32_t)text->chars ? in_line * letter : whole, lines * font->line, lines};
+}
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font) { return MOS_UNUSED(c), text->chars * font->size / 2; }
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *r) { MOS_UNUSED(image), draws(c, "image", &r->x, 4), printf("\n"); }
 // Behind an effect, everything is as red as it is far to the right, and as green as it is far down. Pictures are there with the first pixel of
@@ -784,10 +796,10 @@ void mos_storage_remove(mos_str key) {
   if (dict(&storage) && mos_dict_remove(&storage, key, &old)) mos_str_drop(old);
 }
 void mos_clipboard_read_text(mos_op *op) { later(op, CLIPBOARD, NULL, NULL); }
-void mos_clipboard_write_text(mos_str text) {
+void mos_clipboard_write_text(mos_op *op, mos_str text) {
   mos_str_drop_some(clipboard);
   clipboard = mos_str_keep(text);
-  printf("  clipboard: %.*s\n", FAKE_TEXT(text));
+  printf("  clipboard: %.*s\n", FAKE_TEXT(text)), later(op, YES, NULL, NULL);
 }
 void mos_window_set_title(mos_node inside, mos_str title) { MOS_UNUSED(inside), printf("  title: %.*s\n", FAKE_TEXT(title)); }
 void mos_window_close(mos_node inside) { MOS_UNUSED(inside), printf("  the window closes\n"); }
@@ -835,7 +847,7 @@ uint32_t mos_image_hash(mos_image image) {
 }
 void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {
-  static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"};
+  static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"};
   printf("  http: %s %.*s %.*s\n", methods[r->method], FAKE_TEXT(r->url), FAKE_TEXT(r->body));
   later(op, HTTP, NULL, NULL);
 }
@@ -853,6 +865,7 @@ void mos_storage_changed(mos_op *op, mos_str key) { MOS_UNUSED(key), later(op, C
 void mos_files_list(mos_op *op, mos_str folder) { later(op, FILE_LIST, folder, NULL); }
 void mos_files_choose(mos_op *op, mos_strs types, bool many) { MOS_UNUSED(types), MOS_UNUSED(many), later(op, FILE_CHOOSE, NULL, NULL); }
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data) { printf("  saves %.*s: %u bytes\n", FAKE_TEXT(name), data->head.count), later(op, YES, NULL, NULL); }
+void mos_notifications_ask(mos_op *op) { printf("  may it show notifications?\n"), later(op, YES, NULL, NULL); }
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text) { printf("  notification: %.*s: %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text)), later(op, YES, NULL, NULL); }
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url) { printf("  shares %.*s %.*s %.*s\n", FAKE_TEXT(title), FAKE_TEXT(text), FAKE_TEXT(url)), later(op, SHARED, NULL, NULL); }
 
@@ -958,7 +971,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 // Turns ---------------------------------------------------------------------------------------------------------------
 
-static mos_surroundings around = {800, 600, false, false, false, 0, true};
+static mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE};
 
 // Everything is as large as it says, or as what it is in without its padding.
 static double number_of_prop(mos_node n, uint32_t prop) {
@@ -1238,7 +1251,7 @@ static bool run_line(char *line) {
     if (*what == 'a') {
       int status = atoi(word(&line));
       mos_str body = mos_str_utf8(line, strlen(line));
-      if (status == 200) r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), body};
+      if (status == 200) r.tag = 0, r.as.ok = (mos_response){status, mos_dict_new(0), body, MOS_EMPTY};
       else r.as.error.tag = 2, r.as.error.as.status.code = status, r.as.error.as.status.body = body;
     }
     finish(p, &r);

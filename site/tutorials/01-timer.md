@@ -777,6 +777,6 @@ Run `mosaic test` once more. More than a day goes by in it, and you wait for non
 
 ## Go on
 
-- **The time in the title of the window.** Then you see it in the tab of your browser while you read another page. The service `window` has the function `set_title`, and a `watch` on `left` calls it. See [Shared state](../../docs/guide/10-shared-state.md).
+- **The time in the title of the window.** Then you see it in the tab of your browser while you read another page. A component says it with `page(title: …)`, and it follows the state like everything else. See [Screens](../../docs/guide/12-screens.md).
 - **A long rest.** After every fourth round, the rest should take 15 minutes. `diary.day.rounds % 4` says when that is. Add a third case to `Phase`, and let `mosaic check` lead you to the places that have to know it. See [Values](../../docs/guide/04-values.md#things-of-your-own).
 - **What the rounds were for.** Add a `TextField` for what you want to do next. In `Day`, keep a list with this text and the time instead of a number. Below the timer you then read your day. See [Lists](../../docs/guide/06-lists.md) and [Input](../../docs/guide/09-input.md).

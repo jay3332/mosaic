@@ -69,40 +69,60 @@ pub(in crate::code) struct UsePlan<'p> {
     choices: u32,
 }
 
-/// How often a view is in what is around it, and in which cases.
+/// How often a view is in what is around it, and in which cases: see [`Item::ways`].
 #[derive(Clone, Debug)]
 struct There {
     count: Count,
-    choices: Vec<Choice>,
+    ways: Vec<Vec<Choice>>,
 }
+
+/// If a view can be there in more ways than this, only what is around its component counts.
+const MOST_WAYS: usize = 64;
 
 impl There {
     fn of(item: &Item) -> Self {
         Self {
             count: item.count,
-            choices: item.choices.clone(),
+            ways: item.ways.clone(),
         }
     }
 
     /// The same for the root of a component that an item calls, whose own choices get the numbers from `free` on.
     fn inside(&self, around: &Item, free: u32) -> Self {
+        let count = match (around.count, self.count) {
+            (Count::One, count) | (count, Count::One) => count,
+            (Count::Maybe, Count::Maybe) => Count::Maybe,
+            _ => Count::Many,
+        };
         // Each of many decides for itself.
-        let own = self.choices.iter().filter(|_| around.count != Count::Many);
-        let own = own.map(|(choice, case)| (free + choice, *case));
+        let is_known = around.count != Count::Many
+            && !self.ways.is_empty()
+            && around.ways.len() * self.ways.len() <= MOST_WAYS;
+        if !is_known {
+            let ways = around.ways.clone();
+            return Self { count, ways };
+        }
+        let own = |way: &Vec<Choice>| -> Vec<Choice> {
+            way.iter()
+                .map(|(choice, case)| (free + choice, *case))
+                .collect()
+        };
+        let own: Vec<_> = self.ways.iter().map(own).collect();
+        let each = |around: &Vec<Choice>| -> Vec<Vec<Choice>> {
+            own.iter()
+                .map(|own| [around.as_slice(), own].concat())
+                .collect()
+        };
         Self {
-            count: match (around.count, self.count) {
-                (Count::One, count) | (count, Count::One) => count,
-                (Count::Maybe, Count::Maybe) => Count::Maybe,
-                _ => Count::Many,
-            },
-            choices: around.choices.iter().copied().chain(own).collect(),
+            count,
+            ways: around.ways.iter().flat_map(each).collect(),
         }
     }
 }
 
 /// The first number that no choice of these items has.
 fn free_choice(items: &[Item]) -> u32 {
-    let choices = items.iter().flat_map(|item| &item.choices);
+    let choices = items.iter().flat_map(|item| item.ways.iter().flatten());
     choices.map(|(choice, _)| choice + 1).max().unwrap_or(0)
 }
 
@@ -515,7 +535,7 @@ impl<'p> Plan<'p> {
             let mut free = free_choice(&self.nodes[id].children);
             for item in &self.nodes[id].children {
                 for (view, there) in self.shown(item, &mut free) {
-                    sheet.put_where(parent, view, there.count, &there.choices);
+                    sheet.put_where(parent, view, there.count, &there.ways);
                 }
             }
         }
@@ -538,6 +558,9 @@ impl<'p> Plan<'p> {
             for name in of.element.names(of.node) {
                 sheet.element(name);
             }
+            if of.element.can_be_empty {
+                sheet.element("e");
+            }
             // What `announce` makes.
             if constant(&of.style, PropId::Live).and_then(case) > Some(0) {
                 sheet.element("away");
@@ -552,6 +575,7 @@ impl<'p> Plan<'p> {
         }
         if wanted.has_text {
             sheet.element("p");
+            sheet.element("e");
         }
         for name in &wanted.elements {
             sheet.element(name);

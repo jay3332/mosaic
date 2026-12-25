@@ -1,0 +1,40 @@
+//! A function as a value of a component that gets others too, and components that are values with something for their roots.
+
+component Shown {
+  property count: int
+  property row: (int) -> View
+  property name: (int) -> string = i => "number $i"
+  Column {
+    for i in 0..count key i { row(i) }
+    Text(name(count))
+  }
+}
+
+component Boxed {
+  property text: string
+  Box(role: .group, label: text) { Text(text) }
+}
+
+func boxed(i: int) -> View {
+  let twice = i * 2
+  Boxed("Box $twice", pad: 5px, width: 60px + px(i))
+}
+
+func tree(depth: int) -> View {
+  Text("Depth $depth")
+  if depth > 0 { tree(depth - 1) }
+}
+
+component App {
+  state count = 1
+  state other: (int) -> string = i => "other $i"
+  Column(gap: 4px) {
+    Shown(count: count, row: i => Text("Row $i"))
+    Shown(count: count, row: i => boxed(i), name: other)
+    tree(2)
+    Button("More", on click => {
+      count += 1
+      other = i => "now $i"
+    })
+  }
+}

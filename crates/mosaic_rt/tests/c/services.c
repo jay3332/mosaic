@@ -17,8 +17,9 @@ typedef struct App {
 // Strings that belong to nobody, as those of a program.
 #define T(text) (literal(sizeof(text) - 1, text))
 static mos_str literal(uint32_t bytes, const char *text) {
-  static struct { uint32_t owners, bytes, chars; char text[200]; } all[80];
+  static struct { uint32_t owners, bytes, chars; char text[200]; } all[120];
   static uint32_t used;
+  if (used == sizeof all / sizeof *all) abort(); // it has to be larger
   uint32_t chars = 0;
   for (uint32_t i = 0; i < bytes; i++) chars += (text[i] & 0xC0) != 0x80;
   all[used].owners = MOS_STATIC, all[used].bytes = bytes, all[used].chars = chars;
@@ -86,7 +87,7 @@ static void drop_names(void *at) {
 }
 static void drop_http(void *at) {
   mos_http_result *r = at;
-  if (r->tag == 0) mos_dict_drop(r->as.ok.headers), mos_str_drop(r->as.ok.body);
+  if (r->tag == 0) mos_dict_drop(r->as.ok.headers), mos_str_drop(r->as.ok.body), mos_str_drop(r->as.ok.url);
   else if (r->as.error.tag == 2) mos_str_drop(r->as.error.as.status.body);
   else if (r->as.error.tag == 3) mos_str_drop(r->as.error.as.failed);
 }
@@ -142,6 +143,11 @@ static void say_http(const char *what, mos_http_result *r, mos_str header) {
     const mos_str *value = mos_dict_get(r->as.ok.headers, header);
     say("  header", value ? *value : NULL);
     say("  body", r->as.ok.body);
+    // The port is another one each time.
+    size_t server = strlen(getenv("SERVER"));
+    bool here = r->as.ok.url->bytes >= server && !memcmp(r->as.ok.url->text, getenv("SERVER"), server);
+    if (here) printf("  from: %.*s\n", (int)(r->as.ok.url->bytes - server), r->as.ok.url->text + server);
+    else say("  from", r->as.ok.url);
   } else {
     printf("%s: %s", what, (const char *[]){"offline", "timeout", "status", "failed"}[r->as.error.tag]);
     if (r->as.error.tag == 2) printf(" %d: %.*s", r->as.error.as.status.code, (int)r->as.error.as.status.body->bytes, r->as.error.as.status.body->text);
@@ -151,17 +157,18 @@ static void say_http(const char *what, mos_http_result *r, mos_str header) {
   drop_http(r);
 }
 
-static mos_op *send(uint8_t method, const char *path, mos_str body, double timeout) {
+static mos_op *send_as(uint8_t method, const char *path, mos_str body, double timeout, bool redirects) {
   char url[200];
   snprintf(url, sizeof url, "%s%s", getenv("SERVER"), path);
   mos_dict headers = mos_dict_new(1);
   mos_dict_put(&headers, T("X-Sent"), T("b\xC3\xA4r"));
-  mos_request request = {literal((uint32_t)strlen(url), url), method, headers, body, timeout};
+  mos_request request = {literal((uint32_t)strlen(url), url), method, headers, body, timeout, redirects};
   mos_op *op = http_op();
   mos_http_send(op, &request);
   mos_dict_drop(headers);
   return op;
 }
+static mos_op *send(uint8_t method, const char *path, mos_str body, double timeout) { return send_as(method, path, body, timeout, true); }
 
 typedef struct {
   mos_task task;
@@ -280,9 +287,12 @@ static bool Mount_run(mos_task *task) {
       AWAIT(11, WITH(done_op, mos_files_remove(op, T("b.bin"))))
       say_done("remove again", &f->got.done);
 
-      mos_clipboard_write_text(T("copied"));
+      AWAIT(40, WITH(bool_op, mos_clipboard_write_text(op, T("copied"))))
+      printf("copied: %d\n", f->got.yes);
       AWAIT(12, WITH(str_op, mos_clipboard_read_text(op)))
       say("clipboard", f->got.str), drop_str(&f->got.str);
+      AWAIT(41, WITH(bool_op, mos_notifications_ask(op)))
+      printf("may notify: %d\n", f->got.yes);
       AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
       printf("notification: %d\n", f->got.yes);
       AWAIT(14, WITH(how_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
@@ -305,10 +315,21 @@ static bool Mount_run(mos_task *task) {
       say_http("slow", &f->got.http, NULL);
       AWAIT(21, send(0, "/moved", MOS_EMPTY, 20000))
       say_http("moved", &f->got.http, T("x-answer"));
-      AWAIT(22, WITH(http_op, mos_http_send(op, &(mos_request){T("http://127.0.0.1:1/"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000})))
+      AWAIT(22, WITH(http_op, mos_http_send(op, &(mos_request){T("http://127.0.0.1:1/"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000, true})))
       say_http("nobody there", &f->got.http, NULL);
-      AWAIT(23, WITH(http_op, mos_http_send(op, &(mos_request){T("file:///etc/passwd"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000})))
+      AWAIT(23, WITH(http_op, mos_http_send(op, &(mos_request){T("file:///etc/passwd"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000, true})))
       say_http("no web", &f->got.http, NULL);
+      // An answer that leads elsewhere is one when the program asks for it, and an error stays one.
+      AWAIT(32, send_as(0, "/moved?a=1#b", MOS_EMPTY, 20000, false))
+      say_http("not followed", &f->got.http, T("location"));
+      AWAIT(33, send_as(0, "/missing", MOS_EMPTY, 20000, false))
+      say_http("still missing", &f->got.http, NULL);
+      AWAIT(34, send(0, "/nowhere", MOS_EMPTY, 20000))
+      say_http("leads nowhere", &f->got.http, NULL);
+      AWAIT(35, send(6, "/echo", MOS_EMPTY, 20000))
+      say_http("options", &f->got.http, T("content-type"));
+      AWAIT(36, send(5, "/hello", MOS_EMPTY, 20000))
+      say_http("head", &f->got.http, T("x-answer"));
       // What nobody waits for any more is forgotten, also when it comes.
       mos_run_go(&f->self->run, &f->self->inst, send(0, "/slow", MOS_EMPTY, 20000), NULL);
       mos_run_stop(&f->self->run);

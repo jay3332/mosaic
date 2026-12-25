@@ -1,6 +1,6 @@
 # Icons
 
-All of these are part of the library. An icon is 24 px large and has the color of the text around it, unless you say otherwise. In your terminal, `mosaic icons delete` finds one by what it means.
+All of these are part of the library. An icon is 24 px large and has the color of the text around it, unless you say otherwise. In your terminal, `mosaic icons delete` finds one by what it means. A program that lets people choose one gets a list of all of them with `import std.icons.all.{icons}`.
 
 ```mosaic
 Icon(.trash)

@@ -12,13 +12,13 @@ use std::sync::LazyLock;
 use common::app::{
     App, Outcome, browser, build, compile, repository, run_tests, run_tests_in_node,
 };
-use mosaic_abi::Tristate;
+use mosaic_abi::{Role, Tristate};
 use mosaic_base::json::Json;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Session, Setup};
 use mosaic_interp::{Runtime, Trap};
 use mosaic_js::Entry;
-use mosaic_scene::Size;
+use mosaic_scene::{AccessNode, NodeId, Size};
 
 fn is_all() -> bool {
     std::env::var_os("MOSAIC_ALL").is_some_and(|value| value == "1")
@@ -90,6 +90,8 @@ fn check_scenarios(run: fn(&[App]) -> Vec<Vec<Outcome>>, without: &[&str]) {
 /// Examples and modules of the standard library whose `test` blocks are run.
 const TESTED: &[&str] = &[
     "crates/mosaic_js/tests/programs/views.mos",
+    "crates/mosaic_js/tests/programs/windows.mos",
+    "crates/mosaic_js/tests/programs/states.mos",
     "crates/mosaic_interp/tests/library/direction.mos",
     "crates/mosaic_interp/tests/library/own_sizes.mos",
     "crates/mosaic_js/tests/programs/defaults.mos",
@@ -99,6 +101,9 @@ const TESTED: &[&str] = &[
     "examples/apps/board",
     "examples/ports/seven_guis",
     "std/ui/pickers.mos",
+    "crates/mosaic_interp/tests/library/tests.mos",
+    "crates/mosaic_interp/tests/library/titles.mos",
+    "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 /// These ask where something is, which needs a browser.
 const PLACED: &[&str] = &["crates/mosaic_js/tests/programs/sizes.mos"];
@@ -132,6 +137,9 @@ const TESTED_TOO: &[&str] = &[
     "std",
 ];
 
+/// Tests about motion on its way, which only a browser has.
+const MOVING: &[&str] = &["motion for all of a test, unless a view has none"];
+
 /// `test` blocks end the same way and print the same as in the interpreter, whether they are right or not, in both kinds of builds.
 #[test]
 fn test_blocks() {
@@ -142,7 +150,7 @@ fn test_blocks() {
     let mut wrong = Vec::new();
     for path in TESTED.iter().chain(PLACED).chain(more) {
         for is_dev in [true, false] {
-            wrong.extend(differences(path, is_dev, run_tests));
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -156,7 +164,7 @@ fn test_blocks_of_a_file() {
     let mut wrong = Vec::new();
     for path in files.split(',') {
         for is_dev in [true, false] {
-            wrong.extend(differences(path, is_dev, run_tests));
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -178,12 +186,12 @@ const EXACT: &[&str] = &[
     "what is as high as its content gets nothing from what goes by its height",
 ];
 
-/// The same without a browser, where nothing has an exact place.
+/// The same without a browser, where nothing has an exact place and nothing moves.
 #[test]
 fn test_blocks_in_node() {
     let mut wrong = Vec::new();
     for path in TESTED {
-        wrong.extend(differences(path, true, run_tests_in_node));
+        wrong.extend(differences(path, true, run_tests_in_node, MOVING));
     }
     wrong.retain(|wrong| {
         !EXACT
@@ -193,8 +201,27 @@ fn test_blocks_in_node() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The tests of a program that end in another way than in the interpreter, or print something else.
-fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -> Vec<String> {
+/// Any other program, to look into something: `FILE=…`, or several with commas between them.
+#[test]
+#[ignore = "needs a file"]
+fn blocks_of_a_file() {
+    let files = std::env::var("FILE").expect("FILE is the path of a program");
+    let mut wrong = Vec::new();
+    for path in files.split(',') {
+        for is_dev in [true, false] {
+            wrong.extend(differences(path, is_dev, run_tests, &[]));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The tests of a program that end in another way than in the interpreter, or print something else. Without those that are `left_out`.
+fn differences(
+    path: &str,
+    is_dev: bool,
+    run: fn(&[App]) -> Vec<Vec<Outcome>>,
+    left_out: &[&str],
+) -> Vec<String> {
     let app = build(path, &Entry::Tests, is_dev);
     let program = Rc::clone(&app.program);
     let found = run(&[app]).remove(0);
@@ -202,6 +229,9 @@ fn differences(path: &str, is_dev: bool, run: fn(&[App]) -> Vec<Vec<Outcome>>) -
     assert_eq!(found.len(), program.tests.len(), "{path}: {error:?}");
     let mut wrong = Vec::new();
     for (i, found) in found.iter().enumerate() {
+        if left_out.contains(&found.name.as_str()) {
+            continue;
+        }
         let platform = Box::new(Memory::default());
         let mut runtime = Runtime::new(Rc::clone(&program), platform, Default::default());
         let end = runtime.run_test(i);
@@ -368,7 +398,8 @@ fn read(line: &Json) -> Vec<Item> {
             let found = found
                 .as_str()
                 .map_or_else(|| found.to_string(), str::to_owned);
-            let is_unset = found == "false" && matches!(name, "selected" | "disabled");
+            let is_unset =
+                found == "false" && matches!(name, "selected" | "disabled" | "multiselectable");
             (!is_unset && (name != "level" || role == "heading"))
                 .then(|| format!("{name}: {found}"))
         };
@@ -378,7 +409,13 @@ fn read(line: &Json) -> Vec<Item> {
             value: text(value),
             // A button that stays pressed is one that is checked.
             states: [
-                "checked", "disabled", "expanded", "level", "pressed", "selected",
+                "checked",
+                "disabled",
+                "expanded",
+                "level",
+                "multiselectable",
+                "pressed",
+                "selected",
             ]
             .into_iter()
             .filter_map(state)
@@ -400,6 +437,15 @@ fn shown(session: &mut Session) -> Vec<Item> {
         Tristate::On => Some(format!("{name}: true")),
         Tristate::Mixed => Some(format!("{name}: mixed")),
     };
+    // Tables of the web can't say it.
+    let says_several = |item: &&AccessNode| item.several && item.role != Role::Table;
+    let tree = session.scene().access_tree();
+    let lists: Vec<NodeId> = tree
+        .items
+        .iter()
+        .filter(says_several)
+        .map(|item| item.node)
+        .collect();
     let mut out = Vec::new();
     for item in session.items() {
         let (point, size) = session.scene().rect(item.node).unwrap_or_default();
@@ -411,6 +457,8 @@ fn shown(session: &mut Session) -> Vec<Item> {
             (item.level != 0 && item.role.name() == "heading")
                 .then(|| format!("level: {}", item.level)),
         );
+        let is_list = lists.contains(&item.node);
+        states.extend(is_list.then(|| "multiselectable: true".to_owned()));
         states.extend(item.selected.then(|| "selected: true".to_owned()));
         // Browsers have one place for both.
         let is_described = item.value.is_empty() && matches!(item.role.name(), "image" | "group");
@@ -447,11 +495,26 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     // Its messages stick to the end.
     ("examples/chat.mos", [900, 700], ""),
     ("examples/files.mos", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/programs/entries.mos",
+        [900, 700],
+        r#"click option "Plum" 1; click option "Apple" 2; click option "Plum" 2; click menu_item "Grid"; click tree_item "Letters""#,
+    ),
+    (
+        "crates/mosaic_c/tests/programs/cells.mos",
+        [700, 900],
+        r#"click button "Count 3"; click button "Count 4"; click button "Wide"; click button "Most 0"; click button "Most 1"; click button "Placed"; click button "Placed"; click button "Wide"; click button "Count 5"; click button "Count 6"; click button "Count 7""#,
+    ),
     ("examples/dashboard.mos", [900, 700], ""),
     (
         "crates/mosaic_js/tests/programs/values.mos",
         [900, 700],
         r#"click button "Next""#,
+    ),
+    (
+        "crates/mosaic_js/tests/programs/functions.mos",
+        [900, 700],
+        r#"click button "More"; click button "More""#,
     ),
     (
         "crates/mosaic_js/tests/from_the_right",
@@ -630,6 +693,29 @@ fn platform_views() {
     }
 }
 
+/// `on stop` of the app runs once, knows what has happened, and finds everything as the stop has left it. The page stays as it was.
+#[test]
+fn the_last_moment() {
+    if !common::has_browser() {
+        return;
+    }
+    for is_dev in [true, false] {
+        let path = "crates/mosaic_js/tests/programs/stop.mos";
+        let app = build(path, &Entry::App, is_dev);
+        let folder = app.folder.to_str().expect("a path that is text");
+        let found = browser("stop.mjs", &[folder]);
+        let what = "6 is outside of a list with 3 items";
+        let problem = format!("made late; list.index at true: {what}");
+        let wanted = [
+            Json::from("abcdef 1"),
+            Json::from(problem),
+            Json::from("abc"),
+            Json::Arr(vec![Json::from(format!("Error: list.index: {what}"))]),
+        ];
+        assert_eq!(found, [Json::Arr(wanted.to_vec())], "dev: {is_dev}");
+    }
+}
+
 /// What visitors of several kinds see before the script runs, and how much of it the script keeps.
 const PAGES: &str = include_str!("golden/pages.txt");
 
@@ -655,6 +741,22 @@ fn first_screens() {
         .map(|line| Json::parse(line).expect("a line of JSON"))
         .collect();
     assert_eq!(found, wanted, "{folder}");
+}
+
+/// The runtime finds out what pressed, and tells of a full storage, only in programs that ask.
+#[test]
+fn a_page_has_only_what_it_asks_for() {
+    for (path, asks) in [
+        ("examples/todo.mos", false),
+        ("crates/mosaic_js/tests/programs/asks.mos", true),
+    ] {
+        let app = build(path, &Entry::App, true);
+        let script = std::fs::read_to_string(app.folder.join("app.js")).expect("a script");
+        assert!(script.contains("localStorage"), "{path}");
+        for part in ["e._kind = ", "setContext(keeping"] {
+            assert_eq!(script.contains(part), asks, "{path}: {part}");
+        }
+    }
 }
 
 /// The files in a folder, given from the folder of the project.

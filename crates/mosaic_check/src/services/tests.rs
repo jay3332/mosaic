@@ -137,7 +137,7 @@ fn a_tree_that_shows_itself_ends() {
 fn what_is_taken_over_from_the_library_stays_its_own() {
     let project = Project::single(
         "main.mos",
-        "service Notes for clipboard { func write_text(text: string) { print(text) } }",
+        "service Notes for clipboard { async func write_text(text: string) -> bool { print(text); return true } }",
     );
     let checked = check(&project);
     assert!(checked.is_ok(), "{:?}", checked.diagnostics);

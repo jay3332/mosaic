@@ -65,6 +65,7 @@ impl Eval<'_> {
                 let old = self.target(place, &path, false, locals)?.clone();
                 let right = self.expr(value, locals)?;
                 let new = self.binary(*op, place.ty, &old, &right);
+                let new = self.or_skipped(new);
                 if let Err(Stop::Trap) = new {
                     self.trap.push(s.span);
                 }
@@ -95,8 +96,14 @@ impl Eval<'_> {
                 iter,
                 body,
             } => self.each(pattern, iter, body, locals)?,
+            // A test that fails ends there.
+            StmtKind::Expect(e) => {
+                if !self.truth(e, locals)? {
+                    return Err(Stop::Trap);
+                }
+            }
             // A block knows what to do with those that it defers.
-            StmtKind::Defer(_) | StmtKind::Expect(_) => return Err(Stop::Unknown),
+            StmtKind::Defer(_) => return Err(Stop::Unknown),
         }
         Ok(())
     }
@@ -144,16 +151,7 @@ impl Eval<'_> {
                 }
             }
             Iter::Value(value) => {
-                let items: Vec<Value> = match self.expr(value, locals)? {
-                    Value::List(items) => items.to_vec(),
-                    Value::Set(items) => items.iter().map(|(item, ())| item.clone()).collect(),
-                    Value::Str(s) => s.chars().map(Value::Char).collect(),
-                    Value::Map(map) => map
-                        .iter()
-                        .map(|(k, v)| Value::Parts(vec![k.clone(), v.clone()].into()))
-                        .collect(),
-                    _ => return Err(Stop::Unknown),
-                };
+                let items = self.expr(value, locals)?.items().ok_or(Stop::Unknown)?;
                 self.go_through(items.len())?;
                 for item in items {
                     if !run(self, item, locals)? {
@@ -174,7 +172,12 @@ impl Eval<'_> {
                 bind(locals, *id, value.clone());
                 true
             }
-            (Pattern::Bind(PatternVar::Cell(_)), _) => return Err(Stop::Unknown),
+            (Pattern::Bind(PatternVar::Cell(id)), value) => {
+                let bound = self.bound.as_mut().ok_or(Stop::Unknown)?;
+                bound.push((*id, value.clone()));
+                true
+            }
+            (Pattern::Const(_), Value::Skipped) => return Err(Stop::Unknown),
             (Pattern::Const(c), value) => {
                 let constant = pattern_const(c)?;
                 value.equals(&constant)
@@ -197,6 +200,11 @@ impl Eval<'_> {
             (Pattern::Some(part), Value::Some(value)) => self.pattern(part, value, locals)?,
             (Pattern::Tuple(parts), Value::Parts(values)) => {
                 self.patterns(parts, values, locals)?
+            }
+            // It always has these parts.
+            (Pattern::Tuple(parts), Value::Skipped) => {
+                let values = vec![Value::Skipped; parts.len()];
+                self.patterns(parts, &values, locals)?
             }
             (Pattern::Or(parts), value) => {
                 for part in parts {

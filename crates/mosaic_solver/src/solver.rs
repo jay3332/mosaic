@@ -115,6 +115,7 @@ pub struct Solver {
     pub(crate) fact_limit: usize,
     minimize_limit: u64,
     pub(crate) steps_taken: u64,
+    pub(crate) facts_read: u64,
     pub(crate) checks_proofs: bool,
 }
 
@@ -143,6 +144,7 @@ impl Solver {
             fact_limit: usize::MAX,
             minimize_limit: u64::MAX,
             steps_taken: 0,
+            facts_read: 0,
             checks_proofs: true,
         }
     }
@@ -162,6 +164,12 @@ impl Solver {
     /// How many steps all questions took together until now.
     pub fn steps_taken(&self) -> u64 {
         self.steps_taken
+    }
+
+    /// How many facts [`prove_near`](Self::prove_near) and [`prove_beside`](Self::prove_beside) have chosen so far, all questions together.
+    /// To read one takes as long as some hundred steps.
+    pub fn facts_read(&self) -> u64 {
+        self.facts_read
     }
 
     /// How many of these steps [`minimize`](Self::minimize) may take after it found a first solution, which is then the answer if it finds no

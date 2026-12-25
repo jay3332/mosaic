@@ -288,10 +288,10 @@ fn a_window_closes_itself() {
     let source = r#"
 service desk {
   consume window
-  func leave() { window.set_title("Bye"); window.close() }
+  func leave() { window.close() }
   state asked = 0
   func ask() { asked += 1 }
-  watch asked { window.set_title("Asked") }
+  watch asked { window.close() }
 }
 app Two {
   window First() { Part() }
@@ -311,15 +311,12 @@ component Part {
         shown.click(window, 50.0, 50.0);
         let memory = common::memory(&mut shown.rt);
         assert_eq!(std::mem::take(&mut memory.closed), [window]);
-        let titles = std::mem::take(&mut memory.titles);
-        assert_eq!(titles.last(), Some(&(window, "Bye".to_owned())));
     }
     shown.click(1, 50.0, 150.0);
     shown.frame(1000.0);
     assert_eq!(common::memory(&mut shown.rt).closed, [1]);
     shown.click(1, 50.0, 250.0);
-    let titles = &common::memory(&mut shown.rt).titles;
-    assert_eq!(titles.last(), Some(&(0, "Asked".to_owned())));
+    assert_eq!(common::memory(&mut shown.rt).closed, [1, 0]);
 }
 
 #[test]

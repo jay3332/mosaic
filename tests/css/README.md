@@ -20,6 +20,7 @@ It needs Rust, Node and [Playwright](https://playwright.dev) with Chromium.
 ```sh
 node tests/css/compare.js                  # 400 trees, a few seconds
 node tests/css/compare.js --trees 24000    # after changing the layout engine or the document
+node tests/css/compare.js --trees 12000 --grids 1    # and after changing what a `Grid` does
 node tests/css/other-views.js              # the parts of the document that the trees don't contain, a second
 node tests/css/speed.js --rows 100,1000    # a minute
 ```
@@ -56,6 +57,7 @@ Only Chromium has to agree in every tree. In version 159 it does in all from 100
 | `--jobs 2` | Pages open at the same time. `ios` and `safari` only have one |
 | `--show 5` | How many differing trees to print, smallest first |
 | `--browser chromium` | Or `firefox`, `webkit`, `wkwebview`, `ios`, `safari` |
+| `--grids 1` | Half of the containers are a `Grid`. Otherwise it is one of ten |
 | `--list 1` | Also prints the numbers of all differing trees |
 | `--workspace <directory>` | Where the Cargo workspace is |
 

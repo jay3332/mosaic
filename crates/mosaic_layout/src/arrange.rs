@@ -8,7 +8,9 @@ use crate::{
     flex,
     heights::{Line, column_item},
     tree::{Flags, at_least, if_so, positive},
-    wants::{Model, Place, Tall, align_of, up_and_down_in_cell},
+    wants::{
+        Model, Place, Tall, align_of, sideways, sideways_in_grid, up_and_down, up_and_down_in_box,
+    },
 };
 
 /// Where a line starts, and what it adds to each gap, when `free` is left over for views with this many gaps between them. What doesn't fit sticks
@@ -186,7 +188,9 @@ impl<I: Copy + Eq> Layout<I> {
                 let align = align_of(model, style);
                 let cell = Rect::new(0.0, 0.0, room.width, room.height);
                 for child in inside(tree, id) {
-                    self.place_in_cell(tree, &child, align, room, cell, 0.0);
+                    let own = child.align(align);
+                    let places = (sideways(own), up_and_down_in_box(own));
+                    self.place_in_cell(tree, &child, align, places, room, cell);
                 }
             }
             Model::Grid => self.place_grid(tree, id, room),
@@ -328,15 +332,16 @@ impl<I: Copy + Eq> Layout<I> {
         }
     }
 
-    /// Places a child in a box, or in a cell of a grid, given relative to the content box of the parent.
+    /// Places a child in a box, or in a cell of a grid, given relative to the content box of the parent. `places` is what `align` means there,
+    /// across and down.
     fn place_in_cell<T: Tree<Id = I>>(
         &mut self,
         tree: &T,
         child: &Child<'_, T>,
         align: Align,
+        (across, down): (Place, Place),
         room: Room,
         cell: Rect,
-        baseline_shift: f32,
     ) {
         let stretches = child.place_y(align) == Place::Stretch;
         let (height, given) = match child.wants.y() {
@@ -346,12 +351,12 @@ impl<I: Copy + Eq> Layout<I> {
         };
         let place = match child.wants.y() {
             Tall::Auto if stretches => Place::Start,
-            _ => up_and_down_in_cell(child.align(align)),
+            _ => down,
         };
         let taken = height * child.room();
-        let y = place.offset(cell.height - taken) + baseline_shift;
+        let y = place.offset(cell.height - taken);
         let width = child.cache.width.get();
-        let x = child.place_x(align).offset(cell.width - width);
+        let x = across.offset(cell.width - width);
         let rect = room.rect(cell.x + x, cell.y + y, width, taken);
         self.place(tree, child, rect, height, given);
     }
@@ -361,13 +366,15 @@ impl<I: Copy + Eq> Layout<I> {
         let align = align_of(Model::Grid, style);
         // Rows first: finding baselines may use the tracks for something else.
         self.size_rows(tree, id);
-        self.stretch_rows(style, align, room.height);
+        self.spread_rows(style, align, room.height);
         std::mem::swap(&mut self.tracks, &mut self.rows);
         self.size_columns(tree, id, Some(room.width), false);
         for child in inside(tree, id) {
-            let cell = self.cell_of(&child, style);
-            let shift = self.shift_to_baseline(tree, &child, align);
-            self.place_in_cell(tree, &child, align, room, cell, shift);
+            let mut cell = self.cell_of(&child, style);
+            cell.y += self.shift_to_baseline(tree, &child, align);
+            let own = child.align(align);
+            let places = (sideways_in_grid(own), up_and_down(own));
+            self.place_in_cell(tree, &child, align, places, room, cell);
         }
     }
 }

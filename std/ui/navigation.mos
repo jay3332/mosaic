@@ -110,7 +110,6 @@ export component NavItem {
     when pressed && !here && !disabled { set background = color.press  set color = color.text },
     when disabled { set opacity = 50%  set cursor = .not_allowed },
     when focus_visible { set shadow = shadow.focus },
-    on click => router.push(href),
   ) {
     if let mark = icon { Icon(mark, size: control.icon) }
     if let start = lead {
@@ -589,22 +588,23 @@ export component Page {
   /// Buttons beside the title.
   property actions: View? = none
   /// Of the page with the room at its sides, `space.xl` each: `960px` leaves 912px for what is in it. It stays in the middle. Forms and text
-  /// are easier to read in a narrower one, such as `720px`.
+  /// are easier to read in a narrower one, such as `720px`. It is never less than 320px, the width of a small phone.
   property max_width: px = 960px
   /// What stands on it, from top to bottom.
   property children: View
+  computed is_narrow = self.width < 600px
 
   Column(align: .center, width: .fill) {
     Column(
       width: 100%,
-      max_width: max_width,
-      pad_x: space.xl,
+      // Less than a phone has leaves no room for a title.
+      max_width: max(max_width, 320px),
       pad_y: space.xxl,
       gap: space.xl,
-      when self.width < 600px { set pad_x = space.lg  set pad_y = space.xl },
+      when is_narrow { set pad_y = space.xl },
     ) {
-      PageHead(title: title, subtitle: subtitle, back: back, actions: actions)
-      children
+      PageHead(title: title, subtitle: subtitle, back: back, actions: actions, is_narrow: is_narrow)
+      Column(pad_x: if is_narrow { space.lg } else { space.xl }, gap: space.xl) { children }
     }
   }
 }
@@ -614,33 +614,46 @@ component PageHead {
   property subtitle: Words
   property back: (() -> void)?
   property actions: View?
+  property is_narrow: bool
+  /// The room at the sides of the page.
+  computed side = if is_narrow { space.lg } else { space.xl }
+  // The arrow itself begins where the content begins, and the room around it reaches out.
+  computed reach = if back == none { 0px } else { space.md }
 
   // Brings the title and the buttons to one middle, whichever is higher. At most a quarter of a cell, where lines are cells.
   computed drop = min((font.title.line - control.height) / 2.0, 4px)
 
-  Flow(width: .fill, gap: space.lg, justify: .between, align: .start) {
+  Flow(
+    width: .fill,
+    pad_start: side - reach,
+    pad_end: side,
+    gap: space.lg - reach,
+    line_gap: space.lg,
+    justify: .between,
+    align: .start,
+  ) {
     // It needs as much as the longest word, or all there is, where a longer word breaks. Buttons that leave less go below.
-    Box(fill: true, max_width: self.width, align: .top_start) {
+    Box(fill: true, max_width: self.width - 2 * side + reach, align: .top_start) {
       // And at least this.
-      Box(width: if back == none { 120px } else { 192px })
+      Box(width: if back == none { 120px } else { 204px })
       Column(
         width: .fill,
         gap: space.xs,
         pad_top: max(-drop, 0px),
-        pad_start: if back == none { 0px } else { control.height - space.md + space.sm },
+        pad_start: if back == none { 0px } else { control.height + space.sm },
       ) {
         Heading(title, level: 1)
         if subtitle != "" { Text(subtitle, color: color.text_muted) }
       }
       if let go = back {
-        // The arrow itself begins where the content begins, and the room around it reaches out.
-        Box(pad_top: max(drop, 0px), offset_x: -space.md) {
+        Box(pad_top: max(drop, 0px)) {
           IconButton(icon: .arrow_back, label: "Back", on click => go())
         }
       }
     }
     if let buttons = actions {
-      Row(width: .hug, pad_top: max(drop, 0px), gap: space.sm) { buttons }
+      // Below the title they begin where the content begins.
+      Row(width: .hug, pad_start: reach, pad_top: max(drop, 0px), gap: space.sm) { buttons }
     }
   }
 }

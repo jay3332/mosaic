@@ -19,6 +19,14 @@ const AT_ONCE: usize = 2;
 const DEEP: u32 = 32;
 /// The last three bits of the reason when an item is too long for a card: `mosaic_shader::Stop::TooLong`.
 const TOO_LONG: u32 = 7;
+/// How long the first items of a list should take that show whether they are like those of the last list, in nanoseconds.
+const FIRST: f64 = 2000.0;
+/// What the clock doesn't notice, in nanoseconds. Browsers round to a tenth of a millisecond.
+const TICK: f64 = if cfg!(target_arch = "wasm32") {
+    100_000.0
+} else {
+    0.0
+};
 
 /// A kernel that runs for the items of lists: see [`Compute::over`]. Nothing happens but in [`Compute::poll`] and [`Compute::wait`].
 ///
@@ -40,6 +48,8 @@ enum Phase {
     Here {
         next: usize,
         words: Vec<u32>,
+        /// How many times as long the last items took as is known of this kernel.
+        times: f64,
     },
     There(Flight),
     /// The card says that this item stopped.
@@ -124,6 +134,17 @@ impl Job {
         }
     }
 
+    /// Whether it belongs to the `Compute` with this trash.
+    pub(crate) fn is_of(&self, trash: &Trash) -> bool {
+        Rc::ptr_eq(&self.trash, trash)
+    }
+
+    /// Whether it has given its result, or said why there is none.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn is_done(&self) -> bool {
+        matches!(self.phase, Phase::Done)
+    }
+
     /// Where it is being computed.
     pub fn place(&self) -> Place {
         match self.phase {
@@ -141,6 +162,7 @@ impl Job {
 
     /// Does the next piece of the work. The result, or nothing if there is more to do.
     pub(crate) fn step(&mut self, all: &mut Compute, wait: bool) -> Result<Option<Data>, Error> {
+        let began = clock();
         loop {
             match &mut self.phase {
                 Phase::Start => {
@@ -175,9 +197,13 @@ impl Job {
                     if self.try_card(all, left.1, wait)? {
                         continue;
                     }
-                    // The first pieces of a kernel are short, because they only show how long it takes, so they don't wait for the next call.
-                    let cost = all.costs.get(self.kernel.key);
-                    if !wait && cost.is_measured(left.1, all.threads) {
+                    // The first pieces of a kernel are short, because they only show how long it takes, so they don't wait for the next call. But one item
+                    // may already take longer than a piece should.
+                    let is_known = all
+                        .costs
+                        .get(self.kernel.key)
+                        .is_measured(left.1, all.threads);
+                    if !wait && (is_known || clock() - began > PIECE) {
                         return Ok(None);
                     }
                 }
@@ -240,6 +266,7 @@ impl Job {
         self.phase = Phase::Here {
             next: 0,
             words: vec![0; self.items * self.kernel.shader.result],
+            times: 1.0,
         };
     }
 
@@ -306,6 +333,12 @@ impl Job {
             // Now it is clear which card there is, and what is known about it.
             return self.try_card(all, left, wait);
         }
+        // A card that can't have the kernel needs no room for its result.
+        if let Err(trouble) = all.program(&self.kernel) {
+            all.trouble(trouble);
+            self.card = false;
+            return Ok(false);
+        }
         // Lists that a lost card had come first. This can't be in the middle of something, because then they would be here.
         for data in self.lists() {
             if !all.settle(data.node(), wait)? {
@@ -341,44 +374,42 @@ impl Job {
         }
     }
 
-    /// Computes a piece on the processor: the result if that was the last one, and otherwise how many items are left.
+    /// Computes items on the processor for a few milliseconds: the result if these were the last ones, and otherwise how many are left.
     fn compute_here(&mut self, all: &mut Compute) -> Result<(Option<Data>, usize), Error> {
-        let Phase::Here { next, words } = &mut self.phase else {
+        let Phase::Here { next, words, times } = &mut self.phase else {
             return Ok((None, 0));
         };
         let result = self.kernel.shader.result;
-        let left = self.items - *next;
         let mut cost = all.costs.get(self.kernel.key);
-        let one = cost.one.known;
-        let (count, threads) = if one == 0.0 {
-            // As many again as there were, until it takes long enough to be measured.
-            ((*next).max(16), 1)
-        } else if one * (left as f64) < WORTH_THREADS || all.threads == 1 {
-            ((PIECE / one) as usize, 1)
-        } else {
-            // How much more all threads do is found out with short pieces.
-            let time = if cost.many.known > 0.0 { PIECE } else { GLANCE };
-            ((time / cost.on_all(all.threads)) as usize, all.threads)
-        };
-        let count = count.clamp(1, left);
-        let before = clock();
-        let out = &mut words[*next * result..][..count * result];
-        let done = with_columns(&self.args, |columns| {
-            compute(
-                &*self.kernel.reference,
-                *next..*next + count,
-                columns,
-                out,
-                threads,
-            )
+        // When the last piece ended.
+        let start = clock();
+        let mut before = start;
+        let done: Result<(), (usize, u32)> = with_columns(&self.args, |columns| {
+            // Pieces that only show how long the items take are so short that a long one follows at once.
+            while *next < self.items && before - start < GLANCE {
+                let left = self.items - *next;
+                let (count, threads) = share(&cost, *times, *next, left, all.threads);
+                let count = count.clamp(1, left);
+                let out = &mut words[*next * result..][..count * result];
+                let items = *next..*next + count;
+                compute(&*self.kernel.reference, items, columns, out, threads)?;
+                let now = clock();
+                let time = now - before;
+                before = now;
+                cost.here(count, threads, time);
+                *times = if cost.one.known == 0.0 {
+                    1.0
+                } else {
+                    time.max(TICK) / cost.piece(count, threads)
+                };
+                *next += count;
+            }
+            Ok(())
         });
-        let time = clock() - before;
         if let Err((at, code)) = done {
             self.phase = Phase::Done;
             return Err(Error::Stopped { at, code });
         }
-        cost.here(count, threads, time);
-        *next += count;
         let left = self.items - *next;
         if left == 0 {
             cost.saved[0] += self.saves;
@@ -547,6 +578,31 @@ impl Job {
     }
 }
 
+/// How many items the processor computes next, and on how many threads, after `done` ones, the last of which took so many `times` as long as is known.
+fn share(cost: &Cost, times: f64, done: usize, left: usize, threads: usize) -> (usize, usize) {
+    let one = cost.one.known;
+    if one == 0.0 {
+        // As many again as there were, until it takes long enough to be measured.
+        return (done, 1);
+    }
+    // The items of this list may take much longer than those of the last one. One shows whether each takes very long, and a few more how long they take.
+    let few = FIRST / one;
+    // If that was only a busy moment, the piece after the next one is as large as before.
+    let times = times.max(1.0);
+    let one = times * one;
+    if done == 0 {
+        (1, 1)
+    } else if done == 1 && few > 1.0 {
+        (few.min(PIECE / one) as usize, 1)
+    } else if threads == 1 || one * (left as f64) < WORTH_THREADS {
+        ((PIECE / one) as usize, 1)
+    } else {
+        // How much more all threads do is found out with short pieces.
+        let time = if cost.many.known > 0.0 { PIECE } else { GLANCE };
+        ((time / (times * cost.on_all(threads))) as usize, threads)
+    }
+}
+
 /// The numbers that all items get: values, and how long the lists are that every item can read.
 fn same(args: &[Arg]) -> Vec<u32> {
     let mut numbers = Vec::new();
@@ -581,4 +637,27 @@ fn with_columns<T>(args: &[Arg], work: impl FnOnce(&[Column]) -> T) -> T {
         })
         .collect();
     work(&columns)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// If the items of a list take a thousand times as long as those of others, pieces have fewer by as much, and all threads work on them.
+    #[test]
+    fn expensive_lists_are_cut_into_smaller_pieces() {
+        let cost = Cost::remembered(10.0, 1.0, 0.0);
+        let long = 100_000_000;
+        assert_eq!(share(&cost, 1.0, 0, long, 12), (1, 1));
+        assert_eq!(share(&cost, 1.0, 1, long, 12), (200, 1));
+        assert_eq!(share(&cost, 1e5, 1, long, 12), (6, 1));
+        assert_eq!(share(&cost, 1.0, 1000, long, 12), (6_000_000, 12));
+        assert_eq!(share(&cost, 0.5, 1000, long, 12), (6_000_000, 12));
+        assert_eq!(share(&cost, 1.5, 1000, long, 12), (4_000_000, 12));
+        assert_eq!(share(&cost, 1000.0, 1000, long, 12), (6000, 12));
+        // Threads are worth it if the items that are left take long enough, and not because there are many.
+        assert_eq!(share(&cost, 1.0, 1000, 30_000, 12), (600_000, 1));
+        assert_eq!(share(&cost, 1000.0, 1000, 30_000, 12), (6000, 12));
+        assert_eq!(share(&cost, 1000.0, 1000, 30, 12), (600, 1));
+    }
 }

@@ -207,6 +207,10 @@ impl Runtime {
             Some(Environment::CanHover) => Value::Bool(around.can_hover),
             Some(Environment::Direction) => Value::case(u32::from(around.rtl), []),
             Some(Environment::Locale) => self.locale(),
+            Some(Environment::Fonts) => Value::Int(around.fonts),
+            Some(Environment::StorageProblem) => {
+                (self.storage.known.map(|why| Value::case(why as u32, []))).into()
+            }
             None => Value::Void,
         })
     }

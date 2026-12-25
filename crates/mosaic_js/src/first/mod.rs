@@ -33,6 +33,8 @@ use crate::js::{Expr, Script};
 pub struct Screen {
     /// What is in the `<body>`.
     pub html: String,
+    /// The title, if a component says one.
+    pub title: Option<String>,
     /// Whether anything can happen after it.
     pub needs_script: bool,
     /// JavaScript about the visitor. The HTML is right only for those for whom all of it is true.
@@ -54,7 +56,7 @@ pub fn show(script: &Script, place: &str) -> std::result::Result<Screen, String>
         let run = || {
             screen(script, place).map_err(|stop| match stop {
                 Stop::Asks(what) => what,
-                Stop::Throws(_) => "an exception".to_owned(),
+                Stop::Throws(error) => format!("an exception ({})", run::message(&error)),
                 Stop::Waits(_) => "something that happens later".to_owned(),
             })
         };
@@ -77,6 +79,16 @@ fn screen<'a>(script: &'a Script, place: &str) -> Result<'a, Screen> {
     let html = marked(&first)?;
     let conditions = first.assumed.borrow().clone();
 
+    // What the title depends on doesn't matter for the rest of the page. If it is another one for somebody, the script sets it.
+    let say_title = |browser: &Browser<'a>| -> Result<'a, ()> {
+        if let Some(f) = browser.runtime("sayTitle") {
+            browser.call(&browser.item(f)?, Vec::new())?;
+        }
+        Ok(())
+    };
+    let is_said = say_title(&first).is_ok() && first.assumed.borrow().len() == conditions.len();
+    let title = first.title.borrow().clone();
+
     // A program that waits for nothing now never does anything again.
     let is_done = || -> Result<'a, bool> {
         first.call(&first.named("settle")?, Vec::new())?;
@@ -86,11 +98,12 @@ fn screen<'a>(script: &'a Script, place: &str) -> Result<'a, Screen> {
         }
         Ok(!first.waits.get())
     };
-    if conditions.is_empty() && is_done().unwrap_or(false) {
+    if conditions.is_empty() && is_said && is_done().unwrap_or(false) {
         let mut html = String::new();
         if html::write(&first.dom.borrow(), first.body, None, &mut html).is_some() {
             return Ok(Screen {
                 html,
+                title,
                 needs_script: false,
                 conditions,
             });
@@ -101,6 +114,7 @@ fn screen<'a>(script: &'a Script, place: &str) -> Result<'a, Screen> {
     }
     Ok(Screen {
         html,
+        title,
         needs_script: true,
         conditions,
     })

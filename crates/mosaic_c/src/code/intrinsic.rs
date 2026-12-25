@@ -145,6 +145,8 @@ impl<'p> Fun<'_, 'p> {
                 vals[0].text = format!("(const mos_list *){}", vals[0].at(prec::UNARY));
                 self.call_of("mos_image_values", &vals, "", e.ty, Fx::NONE)
             }
+            // The program finds pictures by their names, as `mos_image_url` does.
+            "asset_address" => self.wanted(&args[0], Want::Lent),
             "char.code" => self.cast("int32_t", &args[0]),
             "int64.to_float" => self.cast("double", &args[0]),
             "float.to_float32" => self.cast("float", &args[0]),
@@ -229,6 +231,7 @@ impl<'p> Fun<'_, 'p> {
                 )
             }
             "kernel.over" => self.over(args, e),
+            "text_size" => self.text_size(args, e),
             _ if name.starts_with("lanes.") => self.lanes(&name[6..], args, e),
             _ => {
                 let host = self.host;

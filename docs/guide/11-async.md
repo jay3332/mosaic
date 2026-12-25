@@ -88,6 +88,8 @@ export component App {
 - **`async computed`** is a value that has to be fetched. It has three cases, and `match` makes sure that you show something for each of them. When `isbn` changes, it is fetched again, and an answer that is still on its way for the old one is dropped. The right book is always shown, no matter which answer comes first.
 - `book.reload()` tries again.
 
+Words that somebody has typed don't belong into an address as they are, because a `&` or a space means something there. `http.get("https://openlibrary.org/search.json", query: ["title": title])` takes care of that. If it is a part of the path, write `url.encode(title)`. And `Url.parse(text)` takes an address apart: `Url.parse(text)?.host` is the name of the server, if the text is an address at all.
+
 Show gray bars, a `Skeleton`, where something will be, and not a wheel in the middle of nothing. Then the page doesn't jump when the answer comes. While something is fetched *again*, `book.value` still has the last one, so you can keep showing it.
 
 ## Send something

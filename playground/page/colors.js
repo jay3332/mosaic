@@ -121,7 +121,8 @@ export const colorLines = lines => {
   const divide = (places, each) => {
     let line = 0, start = 0;
     places.forEach(({ from, to }, i) => {
-      while (from < to) {
+      // An empty last line has nothing of a comment that isn't closed, but is in it.
+      while (from <= to) {
         while (from > start + lines[line].length) start += lines[line++].length + 1;
         const end = Math.min(to, start + lines[line].length);
         each(i, line, from - start, end - start);

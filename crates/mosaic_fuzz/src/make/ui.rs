@@ -1,7 +1,7 @@
 //! Programs with an interface: components, services, contexts, tasks, and a script of what somebody
 //! does with them.
 
-use super::{Case, Gen, Local, prediction};
+use super::{Case, Gen, Local, Watch, prediction};
 use crate::ast::*;
 use crate::eval::Eval;
 use crate::program::{LOAD, LOADING, READY};
@@ -515,6 +515,7 @@ impl Gen {
             main: None,
             script,
             expected,
+            watch: Watch::Nothing,
         })
     }
 

@@ -134,12 +134,26 @@ pub(crate) fn up_and_down(align: Align) -> Place {
     }
 }
 
-/// The same in a cell, where `.start` and `.end` are the middle of those sides, since the corners have names of their own.
-pub(crate) fn up_and_down_in_cell(align: Align) -> Place {
+/// The same in a `Box`, where `.start` and `.end` are the middle of those sides, since the corners have names of their own.
+pub(crate) fn up_and_down_in_box(align: Align) -> Place {
     match align {
         Align::Start | Align::End => Place::Center,
         _ => up_and_down(align),
     }
+}
+
+/// The part that places things sideways in a `Grid`, where only the names of corners and edges say something about that.
+fn sideways_in_grid(align: Align) -> Place {
+    match align {
+        Align::Start | Align::Center | Align::End | Align::Baseline => Place::Stretch,
+        _ => sideways(align),
+    }
+}
+
+/// Whether one of these columns or rows shares what is free.
+pub(crate) fn has_share(list: &[Cases<Ext>]) -> bool {
+    let is_share = |(_, e): (&Formula, &Ext)| matches!(e, Ext::Fill(_));
+    list.iter().any(|cases| cases.iter().any(is_share))
 }
 
 impl Geometry {
@@ -379,10 +393,8 @@ impl Geometry {
             match model {
                 Model::Leaf | Model::Free => Formula::FALSE,
                 Model::Grid if sideways => self.node(id).style.columns.is(|tracks| match tracks {
-                    Tracks::Count(_) | Tracks::Fit(_) => true,
-                    Tracks::List(list) => list
-                        .iter()
-                        .any(|t| t.iter().any(|(_, e)| matches!(e, Ext::Fill(_)))),
+                    Tracks::Count(_) | Tracks::Fit { .. } => true,
+                    Tracks::List(list) => has_share(list),
                 }),
                 Model::Grid | Model::ScrollBoth => Formula::FALSE,
                 Model::ScrollX if sideways => Formula::FALSE,
@@ -504,7 +516,8 @@ impl Geometry {
         } else {
             match self.model(id) {
                 Model::ScrollY | Model::ScrollBoth => Formula::TRUE,
-                Model::Leaf | Model::Free | Model::Flow | Model::Grid => Formula::FALSE,
+                Model::Leaf | Model::Free | Model::Flow => Formula::FALSE,
+                _ if is_false(&self.passes_height_on(id)) => Formula::FALSE,
                 _ => {
                     let mut any = Vec::new();
                     for child in self.nodes_inside(id) {
@@ -512,12 +525,20 @@ impl Geometry {
                         let scrolls = self.if_flexible(child, scrolls);
                         any.push(self.node(child).when.clone() & scrolls);
                     }
-                    Formula::or(any)
+                    self.passes_height_on(id) & Formula::or(any)
                 }
             }
         };
         self.scrolls_inside.insert(id, scrolls.clone());
         scrolls
+    }
+
+    /// Whether what is inside can become lower with a container. In a `Grid` only a row that shares the height does.
+    fn passes_height_on(&self, id: NodeId) -> Formula {
+        match self.model(id) {
+            Model::Grid => self.node(id).style.rows.is(|rows| has_share(rows)),
+            _ => Formula::TRUE,
+        }
     }
 
     /// It cuts or scrolls what doesn't fit, or holds something that does, so it can take less height than its content.
@@ -535,7 +556,8 @@ impl Geometry {
             let inside = match (&self.node(id).content, self.model(id)) {
                 (Content::Field(_, several), _) => several.clone(),
                 (_, Model::ScrollY | Model::ScrollBoth) => Formula::TRUE,
-                (_, Model::Leaf | Model::Free | Model::Flow | Model::Grid) => Formula::FALSE,
+                (_, Model::Leaf | Model::Free | Model::Flow) => Formula::FALSE,
+                _ if is_false(&self.passes_height_on(id)) => Formula::FALSE,
                 (_, model) => {
                     let mut any = Vec::new();
                     for child in self.nodes_inside(id) {
@@ -548,7 +570,7 @@ impl Geometry {
                         }
                         any.push(self.node(child).when.clone() & gives);
                     }
-                    Formula::or(any)
+                    self.passes_height_on(id) & Formula::or(any)
                 }
             };
             if self.is_image(id) || self.is_icon(id) {
@@ -624,7 +646,11 @@ impl Geometry {
     }
 
     pub(crate) fn place_x(&self, id: NodeId) -> Cases<Place> {
-        self.align_in(id).map(|align| sideways(*align)).merged()
+        let node = self.node(id);
+        let in_grid = node.kind != NodeKind::Layer
+            && (node.parent).is_some_and(|parent| self.model(parent) == Model::Grid);
+        let place = if in_grid { sideways_in_grid } else { sideways };
+        self.align_in(id).map(|align| place(*align)).merged()
     }
 
     pub(crate) fn place_y(&mut self, id: NodeId) -> Cases<Place> {

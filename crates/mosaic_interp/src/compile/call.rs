@@ -1,7 +1,8 @@
 //! Calls, tasks, and values that are made of code.
 
 use mosaic_ir::{
-    Expr, ExprKind, Func, FuncBody, FuncId, IntTy, LocalId, Place, Ty, TyId, intrinsics::normalized,
+    Expr, ExprKind, Func, FuncBody, FuncId, IntTy, LocalId, Place, Ty, TyId,
+    intrinsics::{is_from_library, normalized},
 };
 
 use super::Compiler;
@@ -161,6 +162,7 @@ impl<'p> Compiler<'p> {
         }
         if self.source.facts.quick_math
             && let Some(quick) = intrinsics::quick_math(func.name.as_str())
+            && is_from_library(func)
         {
             return self.call_native(id, quick, args, ty, want);
         }
