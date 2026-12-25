@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
-use mosaic_check::Checked;
+use mosaic_check::{Asset, Checked};
 use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
 use mosaic_ir::expr::Const;
@@ -95,6 +95,8 @@ pub struct Play {
     pub sources: Rc<SourceMap>,
     /// Files that have errors, or import one that has. The program runs without them, because the subject doesn't need them.
     pub left_out: Vec<String>,
+    /// The files that it names with `asset`. [`mosaic_check::Project::place_of_asset`] says where each of them is.
+    pub assets: Vec<Asset>,
     /// Services that have no implementation of their own, each with those that there are.
     open_services: Vec<(String, Vec<String>)>,
 }
@@ -172,6 +174,7 @@ impl Play {
             around: around.clone(),
             sources: Rc::new(workspace.sources().clone()),
             left_out,
+            assets: script.checked.assets.clone(),
             open_services: open_services(&script.checked.program),
         };
         play.surround();
@@ -180,7 +183,10 @@ impl Play {
 
     /// The same program with something else around it.
     pub fn with(&self, workspace: &Workspace, around: &Surroundings) -> Result<Self, Refusal> {
-        if self.around.theme != around.theme || self.around.services != around.services {
+        let is_same = |a: &Surroundings, b: &Surroundings| {
+            (&a.theme, &a.services, a.terminal) == (&b.theme, &b.services, b.terminal)
+        };
+        if !is_same(&self.around, around) {
             return Self::new(workspace, &self.subject, around);
         }
         let mut play = self.clone();
@@ -361,7 +367,7 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
     // Light and dark, and the same in a terminal.
     let names = match (&around.theme, &program.app) {
         (Some(name), _) => [name.as_str(); 4],
-        (None, Some(_)) => return,
+        (None, Some(_)) => return in_terminal(program, around),
         (None, None) => ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"],
     };
     let Some(first) = called(names[0]) else {
@@ -394,6 +400,16 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         terminal_dark_theme,
         ..app
     });
+    in_terminal(program, around);
+}
+
+/// In a terminal, the themes for terminals are the usual ones.
+fn in_terminal(program: &mut Program, around: &Surroundings) {
+    if around.terminal
+        && let Some(app) = &mut program.app
+    {
+        (app.theme, app.dark_theme) = (app.terminal_theme, app.terminal_dark_theme);
+    }
 }
 
 /// Lets the program begin at an address: that is what the history of `router` starts with.

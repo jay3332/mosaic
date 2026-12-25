@@ -134,6 +134,7 @@ pub const COMMON: &[Opt] = &[
 const OTHER_NAMES: &[(&str, &str)] = &[
     ("completion", "completions"),
     ("create", "new"),
+    ("dev", "run"),
     ("doc", "docs"),
     ("documentation", "docs"),
     ("find", "docs"),
@@ -145,15 +146,20 @@ const OTHER_NAMES: &[(&str, &str)] = &[
     ("install", "add"),
     ("lint", "check"),
     ("ls", "outline"),
+    ("open", "run"),
     ("outdated", "update"),
+    ("preview", "run"),
     ("rm", "remove"),
     ("search", "docs"),
+    ("serve", "run"),
     ("snapshot", "tree"),
+    ("start", "run"),
     ("symbols", "outline"),
     ("typecheck", "check"),
     ("uninstall", "remove"),
     ("upgrade", "update"),
     ("verify", "check"),
+    ("watch", "run"),
 ];
 
 /// A command with everything that was given to it.

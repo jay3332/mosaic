@@ -3,6 +3,8 @@
 mod answer;
 mod pen;
 mod sheet;
+#[cfg(test)]
+mod tests;
 
 use mosaic_paint::{IRect, Pixmap, png};
 use mosaic_scene::Size;
@@ -135,7 +137,9 @@ impl Shots {
 
     /// Finds out what the shots have in common, and what is different about each.
     fn name(&mut self) {
-        let traits: Vec<_> = self.all.iter().map(Shot::traits).collect();
+        let props = Surroundings::different_props(self.all.iter().map(|shot| &shot.around));
+        let traits = self.all.iter().zip(props).map(|(shot, props)| shot.traits(props));
+        let traits: Vec<_> = traits.collect();
         let Some(first) = traits.first() else {
             return;
         };
@@ -153,15 +157,12 @@ impl Shots {
             });
             shot.label = texts.filter(|text| !text.is_empty()).collect();
         }
-        // The first of each kind begins a row, if every row can have as many.
-        let is_first = |at: usize| match &different[..] {
-            [] | [_] => at == 0,
-            [_, rest @ ..] => rest
-                .iter()
-                .any(|kind| traits[at][*kind] != traits[at - 1][*kind]),
-        };
+        // What is different between the first two is what changes with each picture, and a row ends where it begins again.
         let count = traits.len();
-        let group = (1..count).find(|at| is_first(*at)).unwrap_or(count);
+        let changes = |kind: &&usize| count > 1 && traits[0][**kind] != traits[1][**kind];
+        let changing: Vec<usize> = different.iter().filter(changes).copied().collect();
+        let begins = |at: &usize| changing.iter().all(|kind| traits[*at][*kind] == first[*kind]);
+        let group = (1..count).find(begins).unwrap_or(count);
         self.group = if count.is_multiple_of(group) {
             group
         } else {
@@ -276,7 +277,7 @@ enum Trait {
 
 impl Shot {
     /// Everything that can be different, always in the same order.
-    fn traits(&self) -> Vec<Trait> {
+    fn traits(&self, props: String) -> Vec<Trait> {
         let (around, usual) = (&self.around, Surroundings::default());
         let of = |is_usual: bool, text: String| match is_usual {
             true => Trait::Usual(text),
@@ -289,7 +290,7 @@ impl Shot {
         let services = around.services.iter();
         let services = services.map(|(service, by)| format!("{service}={by}"));
         vec![
-            of(true, String::new()),
+            Trait::Usual(props),
             Trait::Said(format!("{}x{}", self.size.width, self.size.height)),
             match around.dark {
                 true => Trait::Said("dark".into()),

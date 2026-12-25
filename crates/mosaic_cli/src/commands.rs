@@ -7,6 +7,8 @@ mod check;
 mod dependencies;
 mod lsp;
 mod package;
+mod render;
+mod run;
 mod seeing;
 mod trying;
 
@@ -26,6 +28,13 @@ const TREE: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
     letter: None,
     about: "Also says where each view is in the source",
     value: None,
+}]);
+
+const RENDER: [Opt; 1 + seeing::AROUND] = seeing::options([Opt {
+    name: "out",
+    letter: Some('o'),
+    about: "A PNG file, or a folder for one file for each picture, or `-` for standard output",
+    value: Some(Value::Path),
 }]);
 
 const TRY: [Opt; 3 + seeing::AROUND] = seeing::options([
@@ -144,6 +153,17 @@ pub const COMMANDS: &[Command] = &[
         run: package::fmt,
     },
     Command {
+        name: "run",
+        about: "Runs a program, and shows each change that is saved",
+        details: "State stays where the changed program still has a place for it. A mistake lies over the program until it is corrected. \
+                  What the program stores is apart from what the finished one has.\n\n\
+                  Ctrl+C or closing the window ends it. In a terminal, `q` does too, unless the program uses it.",
+        arguments: &[seeing::WHAT],
+        options: &run::OPTIONS,
+        example: "mosaic run examples/todo.mos",
+        run: run::run,
+    },
+    Command {
         name: "tree",
         about: "Shows what is on the screen as text, with what people will have trouble with",
         details: "Each view is a line with its name, role, words, place, size and state, so it says nearly everything that a picture \
@@ -153,6 +173,17 @@ pub const COMMANDS: &[Command] = &[
         options: &TREE,
         example: "mosaic tree src/cards.mos:InviteRow --size 390,1280x800 --dark",
         run: seeing::tree,
+    },
+    Command {
+        name: "render",
+        about: "Makes a picture of a component or the app",
+        details: "Several sizes, or light and dark, come into one picture with labels. It is at most 1568 pixels wide and high, which \
+                  is what coding agents see well, unless `--scale` says how large it is. Without `--out`, it goes into the folder \
+                  `.mosaic` of the package, which Git leaves alone. Everything else is as in `mosaic tree`.",
+        arguments: &[seeing::WHAT],
+        options: &RENDER,
+        example: "mosaic render src/cards.mos:InviteRow --size 390,1280x800 --dark both",
+        run: render::render,
     },
     Command {
         name: "try",

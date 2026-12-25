@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 04:50 UTC
+Updated: 2026-12-25 05:08 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -50,6 +50,12 @@ Where the instructions go, in percent:
 - Written, but not compiled yet and not registered: `crates/mosaic_tools/src/stage/render/` (`mod.rs` takes the shots, `sheet.rs` arranges them, `pen.rs` writes labels, `answer.rs` is what the command says) and `crates/mosaic_cli/src/commands/render.rs`.
 - To register: `mod render;` and `pub use render::{File, Picture, Rendered, SIDE, Shot, Shots};` in `stage/mod.rs`, `mosaic_text.workspace = true` in the `Cargo.toml` of `mosaic_tools`, `Session::rescale(scale)` in `crates/mosaic_interp/src/tools/session.rs` (sets `setup.scale` and tells the windows), and the command in `crates/mosaic_cli/src/commands.rs` like `tree`, with `--out` (`-o`).
 - Next: compile, look at pictures, tests in `crates/mosaic_cli/tests/program/render.rs`, pictures in terminals, very tall components in columns, several themes and states, speed.
+
+### `try`
+- **Finished, first version**: `mosaic try examples/todo.mos 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"'` works, with `--from <file>` or `-`, `--go-on`, `--tree` and `--json`. It says after each action which states have another value, which events were sent, what went out (requests, stored values, printed lines), what is different on the screen by view and not by line, what has the focus, and new problems.
+- Where: `crates/mosaic_tools/src/stage/trying/` (`mod.rs` has `Attempt`, which does the actions and can go on later, and `Tried`, the answer; `changes.rs` compares two trees; `outside.rs` says what went out; `steps.rs` reads actions; `answer.rs` writes text and JSON) and `crates/mosaic_cli/src/commands/trying.rs`.
+- Next, in this order: tests in `crates/mosaic_cli/tests/try.rs`; clear answers when an action can't be done (nearest names, covered, disabled, several); several windows; the action `back`; ten examples; pictures; an order of views that changed; the number of pictures and lines that `mosaic mcp` wants.
+- There are no sounds in the language yet, so there are none in the answer.
 
 ## How it was tested
 - `mosaic_tools`: 126 tests and 7 examples in the documentation pass, among them those of the stage. Each exported component of `std` without type parameters is shown without a stop.

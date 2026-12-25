@@ -1,6 +1,6 @@
 //! What the terminal shows, and the bytes that bring it up to date.
 
-mod graphics;
+pub(crate) mod graphics;
 mod out;
 mod scroll;
 
