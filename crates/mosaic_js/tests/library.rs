@@ -13,7 +13,8 @@ use mosaic_interp::platform::Memory;
 use mosaic_interp::{Code, Runtime};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
-use mosaic_ir::{FuncBody, FuncId, Program};
+use mosaic_ir::visit::{Visitor, read};
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, Program};
 use mosaic_js::Options;
 use mosaic_js::code::{Facts, Gen};
 use mosaic_js::js::tree::Expr as E;
@@ -62,6 +63,51 @@ const MAKES_BIG: &[&str] = &[
     "table",
 ];
 
+/// Functions that read a token, or call one that does. Tokens have values only inside of a component.
+fn with_tokens(program: &Program) -> Vec<bool> {
+    #[derive(Default)]
+    struct Found {
+        token: bool,
+        calls: Vec<FuncId>,
+    }
+    impl Visitor for Found {
+        fn expr(&mut self, e: &Expr) {
+            self.token |= matches!(e.kind, ExprKind::Token(_));
+            read::walk_expr(self, e);
+        }
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<mosaic_ir::TyId>>) {
+            self.calls.push(*id);
+        }
+    }
+    let all: Vec<Found> = program
+        .funcs
+        .iter()
+        .map(|f| {
+            let mut found = Found::default();
+            found.func(f);
+            found
+        })
+        .collect();
+    let mut with: Vec<bool> = all.iter().map(|found| found.token).collect();
+    loop {
+        let calls_one = |found: &Found| found.calls.iter().any(|id| with[id.0 as usize]);
+        let next: Vec<bool> = (all.iter().zip(&with))
+            .map(|(found, is_one)| *is_one || calls_one(found))
+            .collect();
+        if next == with {
+            return with;
+        }
+        with = next;
+    }
+}
+
+/// Whether both say that a text is no JSON, which every browser does in its own words.
+fn is_no_json(call: &str, found: &End, wanted: &End) -> bool {
+    let is_error = |end: &End| matches!(end, End::Value(text) if text.starts_with(".1("));
+    let words = |end: &End| matches!(end, End::Value(text) if text.contains(":unexpected '") || text.contains(":the text ends too early"));
+    call.starts_with("decode") && is_error(found) && is_error(wanted) && words(wanted)
+}
+
 /// Compares all functions of a program that can be called with constants.
 fn check(name: &str, project: &Project) {
     let original = compile(project).unwrap_or_else(|e| panic!("{e}"));
@@ -89,6 +135,7 @@ fn compare(name: &str, original: &Program) {
         let mut calls: Vec<(FuncId, String, FuncId)> = Vec::new();
         let count = from_env("INPUTS", 40);
         let mut functions = 0;
+        let with_tokens = with_tokens(&program);
         for id in program.funcs.indices().collect::<Vec<_>>() {
             let f = &program.funcs[id];
             let params: Vec<_> = f
@@ -108,7 +155,7 @@ fn compare(name: &str, original: &Program) {
                 .iter()
                 .chain([&f.ret])
                 .all(|ty| is_data(&program, *ty));
-            if !is_plain || !has_data {
+            if !is_plain || !has_data || with_tokens[id.0 as usize] {
                 continue;
             }
             functions += 1;
@@ -192,7 +239,7 @@ fn compare(name: &str, original: &Program) {
                         }
                         (a, b) => {
                             values += 1;
-                            a == b
+                            a == b || is_no_json(shown, a, b)
                         }
                     };
                 if !is_same {

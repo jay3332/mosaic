@@ -17,9 +17,9 @@ use mosaic_ir::{
     Const, Expr, ExprKind, Func, FuncBody, FuncId, Local, Optimize, Program, Ty, effects,
 };
 
-/// Names what the test can't compare: what the stand-in for the library in C doesn't do right.
+/// Names what the test can't compare: what the stand-in for the library in C doesn't do right, which are colors and what the library makes of them.
 fn is_faked(name: &str) -> bool {
-    ["Color.", "oklch", "Theme."]
+    ["Color.", "oklch", "Theme.", "Base.tone", "palette"]
         .iter()
         .any(|start| name.starts_with(start))
 }
@@ -242,6 +242,10 @@ fn compare(project: &Project, which: Which, many: usize) -> Result<usize, String
         let mut wrong: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for (ran, (right, case, name)) in ran.into_iter().zip(&finished) {
             let ran = ran.comparable();
+            // The program has less memory than the interpreter, and an argument can ask for a text of any length.
+            if matches!(&ran.end, End::Stop { code, .. } if code == "program.out_of_memory") {
+                continue;
+            }
             if ran != *right {
                 let FuncBody::Expr(body) = &program.funcs[*case].body else {
                     continue;

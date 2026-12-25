@@ -143,7 +143,7 @@ export const readFields = (v, path, fields) => {
     const i = keys.indexOf(k);
     if (i >= 0) values[i] = fields[i][1](v[k], path + '.' + fields[i][0]);
   }
-  return fields.map(([name, , other], i) => keys[i] ? values[i] : other ? other() : bad(path + '.' + name, 'it is missing'));
+  return fields.map(([name, , other], i) => keys[i] ? values[i] : other ? other() : bad(path + '.' + name, 'there is no "' + name + '"'));
 };
 export const readOptional = read => (v, path) => v === null ? undefined : read(v, path);
 /** An enum without payloads: the number of the case. */
