@@ -280,13 +280,16 @@ impl Geometry {
         let content = self.node(id).content.clone();
         if let Content::Text(text) | Content::Field(text, _) = &content {
             let own = text.ascent.clone() + style.lead_y();
-            let Content::Field(_, multiline) = content else {
+            let Content::Field(_, multiline) = &content else {
                 return own;
             };
             // One with several lines scrolls them.
             let bottom = self.bottom_of_scroll(id);
             let lower = self.cx.min([own.clone(), bottom]);
-            return self.cx.ite(&multiline, lower, own);
+            // Otherwise the line stays in the middle.
+            let above = self.height(id) - (text.line.clone() + style.inset_y());
+            let middle = own + above * Rational::new(1, 2);
+            return self.cx.ite(multiline, lower, middle);
         }
         let model = self.model(id);
         let children = self.inside(id);
