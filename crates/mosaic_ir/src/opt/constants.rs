@@ -12,7 +12,7 @@ use super::shape::binds_cells;
 use super::value::{Value, from_expr, is_constant, size_of_text, to_expr};
 use super::{Budget, OptLevel, OptOptions};
 use crate::{
-    Attr, Code, Component, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
+    Attr, Code, Component, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
     Program, Spec, Token, TokenId, TyId, mono, print,
     visit::{Visitor, VisitorMut, read, write},
 };
