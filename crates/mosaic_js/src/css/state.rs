@@ -379,6 +379,12 @@ impl<'a, 'p> State<'a, 'p> {
         value::as_many(&least, most, &self.length(PropId::Gap), fills)
     }
 
+    /// The rows of a grid that are written out.
+    pub fn rows(&self) -> Option<String> {
+        let rows = self.text(PropId::Rows, Format::Rows);
+        rows.filter(|rows| rows != "none")
+    }
+
     /// Whether a row of a grid takes what is free.
     pub fn rows_fill(&self) -> bool {
         self.test(PropId::Rows) == Some(Test::Sharing)

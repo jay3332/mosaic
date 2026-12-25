@@ -168,7 +168,7 @@ impl Reading {
             Format::MostColumns => value::most_columns(e)
                 .unwrap_or(value::NO_LIMIT)
                 .to_string(),
-            Format::Rows => return value::rows(e),
+            Format::Rows => value::rows(e),
             Format::Motion => Motion::new(e).text(),
         })
     }

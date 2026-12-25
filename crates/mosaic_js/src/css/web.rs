@@ -7,7 +7,7 @@ use mosaic_base::{Idx, IndexVec};
 use mosaic_ir::CompId;
 
 use super::form::{
-    Form, asks_cell, follows_wide, has_own_height, has_own_size, has_plain_height, has_rows,
+    Form, asks_cell, follows_wide, has_own_height, has_own_size, has_plain_height,
     has_width_limits, is_plain_column,
 };
 use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
@@ -465,7 +465,9 @@ impl<'a, 'p> Web<'a, 'p> {
         let around = self.group[&node].iter().filter_map(|v| self.parents.get(v));
         let has_rows = around.flatten().any(|parent| {
             self.kind(*parent) == NodeKind::Grid
-                && self.group_can(self.node(*parent), &[PropId::Rows], &has_rows)
+                && self.group_can(self.node(*parent), &[PropId::Rows], &|state| {
+                    state.rows().is_some()
+                })
         });
         self.group_can(node, CELL, &|state| asks_cell(state, has_rows))
     }

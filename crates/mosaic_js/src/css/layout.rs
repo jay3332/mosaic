@@ -721,7 +721,7 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
             let one = ("minmax(0,1fr)".to_string(), Columns::Count(1));
             let (columns, count) = state.columns().unwrap_or(one);
             look.set("grid-template-columns", columns);
-            if let Some(rows) = state.text(PropId::Rows, Format::Rows) {
+            if let Some(rows) = state.rows() {
                 look.set("grid-template-rows", rows);
             }
             match count {
