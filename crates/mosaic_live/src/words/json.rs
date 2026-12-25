@@ -62,7 +62,12 @@ impl Word for f64 {
 impl Word for f32 {
     /// With the few digits that make this number, and not the many of its exact value: `1.1`.
     fn json(&self) -> Json {
-        self.to_string().parse::<f64>().unwrap_or_default().into()
+        // Most are whole numbers, which are the same with both kinds of digits. Texts take a hundred times as long.
+        let number = match self.fract() == 0.0 {
+            true => f64::from(*self),
+            false => self.to_string().parse().unwrap_or_default(),
+        };
+        number.into()
     }
 
     #[allow(clippy::cast_possible_truncation, reason = "it comes from an `f32`")]
@@ -257,6 +262,8 @@ macro_rules! objects {
 objects! {
     Keys { key, shift, control, alt, meta, command }
     Hello { words, number, name, folder, what, target, since }
+    Look { inside, most }
+    Wait { until, within }
     Paint { scale, down_to }
     Window { number, name, title, size, scale, bottom }
     Refused { why, hit, is_gone }
@@ -269,17 +276,20 @@ objects! {
     Stop { code, message, hint, place, line }
 }
 
-impl Word for Look {
+impl Word for Until {
     fn json(&self) -> Json {
-        let mut fields = vec![("most".to_owned(), self.most.json())];
-        fields.extend(self.inside.map(|view| ("inside".to_owned(), view.json())));
-        Json::Obj(fields)
+        let name = match self {
+            Self::Over => "over",
+            Self::Rest => "rest",
+        };
+        name.into()
     }
 
     fn read(json: &Json) -> Option<Self> {
-        Some(Self {
-            inside: Word::read(json.get("inside").unwrap_or(&Json::Null))?,
-            most: Word::read(json.get("most")?)?,
+        Some(match json.as_str()? {
+            "over" => Self::Over,
+            "rest" => Self::Rest,
+            _ => return None,
         })
     }
 }
@@ -516,25 +526,6 @@ impl Word for Act {
     }
 }
 
-/// `{"ms": 500, "rest": true}`
-impl Word for Wait {
-    fn json(&self) -> Json {
-        let mut fields = vec![("ms".to_owned(), self.within.json())];
-        fields.extend((self.until == Until::Rest).then(|| ("rest".to_owned(), true.into())));
-        Json::Obj(fields)
-    }
-
-    fn read(json: &Json) -> Option<Self> {
-        let until = match json.get("rest") {
-            Some(Json::Bool(true)) => Until::Rest,
-            None => Until::Over,
-            Some(_) => return None,
-        };
-        let within = f64::read(json.get("ms")?).filter(|ms| *ms >= 0.0)?;
-        Some(Self { until, within })
-    }
-}
-
 impl Question {
     /// As it is sent.
     pub fn json(&self) -> Json {
@@ -575,7 +566,10 @@ impl Question {
             };
             is_read.ok_or_else(|| format!("`{name}` isn't understood"))?;
         }
-        Ok(out)
+        match out.wait {
+            Some(Wait { within, .. }) if within < 0.0 => Err("no time can pass backwards".into()),
+            _ => Ok(out),
+        }
     }
 }
 

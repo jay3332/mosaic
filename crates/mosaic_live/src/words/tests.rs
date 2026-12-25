@@ -139,13 +139,40 @@ fn what_is_not_known_is_an_error() {
         "{\"act\": {\"press\": {\"key\": \"a\", \"hyper\": true}}}",
         "{\"act\": {\"click\": -1}}",
         "{\"act\": {\"click\": 1.5}}",
-        "{\"wait\": {\"ms\": -1}}",
-        "{\"wait\": {\"ms\": 10, \"rest\": \"soon\"}}",
+        "{\"wait\": {\"within\": -1}}",
+        "{\"wait\": {\"within\": 10, \"until\": \"soon\"}}",
+        "{\"wait\": {\"within\": 10, \"text\": \"Saved\"}}",
+        "{\"look\": {\"most\": 10, \"deep\": true}}",
         "{\"find\": [{\"role\": \"buton\", \"label\": \"\"}]}",
         "{\"find\": [{\"text\": \"a\", \"nth\": 2}]}",
     ] {
         let json = Json::parse(text).expect(text);
         assert!(Question::read(&json).is_err(), "{text}");
+    }
+}
+
+#[test]
+fn what_is_left_out_is_as_usual() {
+    let read = |text: &str| Question::read(&Json::parse(text).expect(text)).expect(text);
+    let question = read("{\"look\": {}, \"wait\": {\"within\": 10}}");
+    assert_eq!(question.look, Some(Look::default()));
+    let wait = Wait {
+        until: Until::Over,
+        within: 10.0,
+    };
+    assert_eq!(question.wait, Some(wait));
+    // No number has more digits than it needs.
+    for (scale, text) in [(1.1, "1.1"), (2.0, "2"), (16_777_216.0, "16777216")] {
+        let paint = Paint {
+            scale: Some(scale),
+            down_to: None,
+        };
+        let question = Question {
+            paint: Some(paint),
+            ..Question::default()
+        };
+        let expected = format!("{{\"paint\":{{\"scale\":{text}}}}}");
+        assert_eq!(question.json().to_string(), expected);
     }
 }
 

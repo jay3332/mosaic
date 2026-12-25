@@ -126,7 +126,7 @@ pub struct Keys {
 }
 
 /// How long to wait.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Wait {
     /// For what.
     pub until: Until,
@@ -135,9 +135,10 @@ pub struct Wait {
 }
 
 /// What to wait for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Until {
     /// Only that the time is over.
+    #[default]
     Over,
     /// That nothing moves any more and no code of the program is about to go on.
     Rest,
