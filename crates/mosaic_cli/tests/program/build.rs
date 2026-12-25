@@ -244,16 +244,10 @@ fn says_what_it_leaves_out() {
     assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
     let left = "Left out `android`, which can't be built here.";
     assert!(ran.out.contains(left), "{}", ran.out);
-    let other = if cfg!(target_os = "linux") {
-        "windows"
-    } else {
-        "linux"
-    };
-    let targets = format!("android, {other}");
-    folder.write("src/main.mos", APP.replace("web, terminal", &targets));
+    folder.write("src/main.mos", APP.replace("web, terminal", "android"));
     let ran = build();
-    let message = format!("programs can't be built for `android` and `{other}` here");
-    assert!(ran.err.contains(&message), "{}", ran.err);
+    let message = "programs can't be built for `android` here";
+    assert!(ran.err.contains(message), "{}", ran.err);
 }
 
 #[test]

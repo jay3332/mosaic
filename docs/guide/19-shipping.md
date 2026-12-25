@@ -33,7 +33,7 @@ component Home {
 |---|---|
 | `mosaic build --target web` | A folder `dist` with HTML, CSS and a little JavaScript. Any web server can deliver it |
 | `mosaic build --target macos` | An app and a disk image to give away. On a Mac |
-| `mosaic build --target windows`, or `linux` | A program for that system, on a computer that has it |
+| `mosaic build --target windows`, or `linux` | A program for that system. On another one it needs a compiler for it: `brew install mingw-w64` or `zig` on a Mac |
 | `mosaic build --target ios` | A project for Xcode with the finished program in it, for the simulator, your phone and the App Store. On a Mac |
 | `mosaic build --target android` | An `.apk` to try and an `.aab` for Google Play. Needs the NDK of Android Studio |
 | `mosaic build --target terminal` | One file that runs in a terminal, with nothing else needed |

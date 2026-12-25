@@ -13,6 +13,7 @@ mod native;
 mod parts;
 mod web;
 
+use std::env;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -36,16 +37,17 @@ pub const TARGETS: &[&str] = &[
     "macos",
     #[cfg(target_os = "macos")]
     "ios",
-    #[cfg(windows)]
     "windows",
-    #[cfg(target_os = "linux")]
     "linux",
     "android",
     "terminal",
 ];
 
-/// Those that need tools which few have. They are built when the app or the command names them.
-const PHONES: &[&str] = &["ios", "android"];
+/// Those that need no more tools than the ones for this computer. All others are built when the app or the command names them, because few have
+/// what they need.
+fn is_usual(target: &str) -> bool {
+    target == "web" || target == "terminal" || target == env::consts::OS
+}
 
 /// What a build may favor.
 pub const LEVELS: &[&str] = &["balanced", "speed", "size", "memory"];
@@ -292,7 +294,7 @@ fn names(checked: &Checked) -> Vec<&str> {
 }
 
 /// What is built, and what the app names and can't be built. An app that names nothing is for everything. `has_tools` says whether this computer
-/// has what programs for a phone need.
+/// has what programs for another system need.
 fn targets(
     named: &[&str],
     wanted: Option<&str>,
@@ -316,8 +318,7 @@ fn targets(
         return Ok((vec![found], Vec::new()));
     }
     let is_built = |target: &&str| {
-        let is_phone = PHONES.contains(target);
-        has(target) && (!is_phone || named.contains(target) && has_tools(target))
+        has(target) && (is_usual(target) || named.contains(target) && has_tools(target))
     };
     let found: Vec<&'static str> = can.filter(is_built).collect();
     if found.is_empty() {
@@ -483,7 +484,7 @@ impl Wrong {
 
 #[cfg(test)]
 mod tests {
-    use super::{PHONES, size, targets};
+    use super::{is_usual, size, targets};
 
     #[test]
     fn sizes() {
@@ -504,7 +505,7 @@ mod tests {
         let (yes, no) = (|_: &str| true, |_: &str| false);
         let (all, rest) = targets(&[], None, yes).expect("an app for everything");
         assert!(all.contains(&"web") && all.contains(&"terminal") && rest.is_empty());
-        assert!(!all.iter().any(|name| PHONES.contains(name)), "{all:?}");
+        assert!(all.iter().all(|name| is_usual(name)), "{all:?}");
         let (some, rest) = targets(&["android", "web"], None, no).expect("one of them");
         assert_eq!((some, rest), (vec!["web"], vec!["android".to_owned()]));
         let (both, _) = targets(&["android", "web"], None, yes).expect("both");

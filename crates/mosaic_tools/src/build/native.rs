@@ -183,11 +183,20 @@ fn goals(target: &str, develop: bool) -> Vec<Target> {
         "ios" => vec![ios(false, Arch::Arm64), ios(true, own)],
         "android" if develop => vec![android(own)],
         "android" => vec![android(Arch::Arm64), android(Arch::X64)],
+        // The processor that nearly all of these computers have, when this one is another.
+        "windows" if !cfg!(windows) => vec![Target {
+            system: System::Windows { gnu: true },
+            arch: Arch::X64,
+        }],
+        "linux" if !cfg!(target_os = "linux") => vec![Target {
+            system: System::Linux { musl: false },
+            arch: Arch::X64,
+        }],
         _ => vec![Target::host()],
     }
 }
 
-/// Whether there is a compiler for the programs of a phone.
+/// Whether there is a compiler for the programs of a target.
 pub fn has_tools(target: &str) -> bool {
     let mut goals = goals(target, false).into_iter();
     goals.all(|goal| Compiler::find(goal).is_ok())
