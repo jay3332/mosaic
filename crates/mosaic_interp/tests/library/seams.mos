@@ -236,3 +236,20 @@ test "a function value runs for its own instance" {
   clock.advance(100ms)
   expect view.text.contains("saved: the note")
 }
+
+component Framed {
+  property shown: () -> View
+  Column { shown() }
+}
+
+component Frames {
+  state name = "Ada"
+  Column {
+    Framed(shown: () => Text("hello"))
+    Framed(shown: () => Text(name))
+  }
+}
+
+test "a function that gives a view and takes nothing" {
+  expect (render Frames()).text.contains("hello") && (render Frames()).text.contains("Ada")
+}

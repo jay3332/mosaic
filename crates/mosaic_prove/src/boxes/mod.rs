@@ -36,7 +36,7 @@ pub use text::{Lines, TextBox};
 use crate::math::{Cx, Range, is_false, is_true};
 use flex::{Item, Shares};
 use rest::What;
-use wants::{Model, Tall, Wants};
+use wants::{Tall, Wants};
 
 /// How far the engine's results may be from the exact ones, in px: 1/64.
 pub fn tolerance() -> Rational {

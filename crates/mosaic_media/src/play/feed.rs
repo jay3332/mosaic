@@ -249,9 +249,10 @@ impl Line {
         }
     }
 
-    /// Whether there is something to do before the mixer has taken more.
+    /// Whether half of the ring is empty and something is left that belongs there.
     fn has_room(&self) -> bool {
-        !self.is_finished && self.out.len() <= LAST && self.ring.filled() <= self.ring.size() / 2
+        let is_done = self.is_finished && self.out.is_empty();
+        !is_done && self.ring.filled() <= self.ring.size() / 2
     }
 }
 
@@ -331,7 +332,13 @@ impl Feeder {
                 }
                 wait = Some(Duration::ZERO);
             }
-            self.work();
+            // Half of the ring at once, and then a long sleep: to wake for each piece costs more than decoding it.
+            if self.line.as_ref().is_some_and(Line::has_room) {
+                self.is_filling = true;
+            }
+            if self.wait() == Some(Duration::ZERO) {
+                self.work();
+            }
             self.reach();
             self.shared.tell();
             self.rest();

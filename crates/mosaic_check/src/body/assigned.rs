@@ -126,6 +126,7 @@ impl Assigned {
                 }
             }
             ExprKind::Paren(a)
+            | ExprKind::Raw(a)
             | ExprKind::Unary(_, a)
             | ExprKind::Is(a, _)
             | ExprKind::Try(a)

@@ -197,6 +197,14 @@ pub(crate) unsafe fn tracks(t: &abi::Tracks) -> scene::Tracks {
     }
 }
 
+/// `FillRule`
+pub(crate) fn fill_rule(rule: u32) -> scene::FillRule {
+    match rule {
+        1 => scene::FillRule::EvenOdd,
+        _ => scene::FillRule::NonZero,
+    }
+}
+
 /// `IconData`
 ///
 /// # Safety
@@ -209,10 +217,7 @@ pub(crate) unsafe fn icon(i: &abi::Icon) -> scene::Icon {
             size: i.size as f32,
             path: keep(i.path),
             stroke: i.stroke as f32,
-            fill_rule: match i.fill_rule {
-                1 => scene::FillRule::EvenOdd,
-                _ => scene::FillRule::NonZero,
-            },
+            fill_rule: fill_rule(i.fill_rule.into()),
         }
     }
 }

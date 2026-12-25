@@ -117,7 +117,7 @@ export struct Sketcher {
     let first = curve_stroke(points, 1.0 + hand.roughness * 0.2)
     if hand.is_single { return first }
     // The second stroke has numbers of its own.
-    var second = self.with(random: Random(wrapping_add(random_seed(), 1)))
+    var second = self.with(random: Random(random_seed().wrapping_add(1)))
     return first.concat(second.curve_stroke(points, 1.5 * (1.0 + hand.roughness * 0.22)))
   }
 

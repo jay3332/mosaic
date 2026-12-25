@@ -14,7 +14,8 @@ service Visit for router {
   computed can_go_back: bool = history.count > 1
   func push(path: string) { history.push(path) }
   func replace(path: string) { history = history.take(history.count - 1).concat([path]) }
-  func back() { let _ = history.pop() }
+  /// The shop only goes back by one place.
+  func back(to: string? = none) { let _ = history.pop() }
 }
 
 test "app launches" {

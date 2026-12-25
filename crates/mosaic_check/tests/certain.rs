@@ -4,7 +4,8 @@
 //! Here, each certain fix of the programs in `cases` is made by itself, and what comes out is looked at:
 //!
 //! - Its message is gone, and there is no new error.
-//! - After a warning, the program does what it did before: its code is the same.
+//! - After a warning, the program does what it did before: its code is the same. Only a translation comes back that was lost when a value
+//!   in its text got another name.
 //! - It adds no unit and converts no number.
 //! - Its kind is listed in `certain.txt`. `UPDATE=1 cargo test -p mosaic_check --test certain` writes the list anew. Before
 //!   a line is added, ask whether the fix takes away something that has a meaning, makes something public that was hidden,
@@ -124,7 +125,7 @@ fn converts(project: &Project, fix: &Fix) -> bool {
             .iter()
             .chain(&[".to_float", ".to_int", ".round()"]);
         let units = [
-            "px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "kb", "mb",
+            "px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "b", "kb", "mb", "gb",
         ];
         let words = new.split(|c: char| !c.is_alphanumeric() && !matches!(c, '_' | '%' | '.'));
         let mut words = words.filter(|word| {
@@ -185,7 +186,10 @@ fn look(name: &str, code: &str, kinds: &mut Vec<String>, wrong: &mut Vec<String>
                     problem(format!("now, {}: {}", error.code, error.message));
                 }
             }
-            if is_right && !after.diagnostics.iter().any(Diagnostic::is_error) {
+            if is_right
+                && diagnostic.code != "language.unused"
+                && !after.diagnostics.iter().any(Diagnostic::is_error)
+            {
                 let unused = match diagnostic.code {
                     "name.unused" => old(&found, &fix.edits[0]),
                     _ => "",

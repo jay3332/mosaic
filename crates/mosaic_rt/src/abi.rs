@@ -348,7 +348,7 @@ pub struct Icon {
     pub path: TextRef,
     /// Thickness of lines; 0 fills the path.
     pub stroke: f64,
-    /// `FillRule`: 1 is `evenodd`.
+    /// `FillRule`: 1 is `even_odd`.
     pub fill_rule: u8,
 }
 
