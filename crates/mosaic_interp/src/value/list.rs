@@ -93,6 +93,30 @@ impl List {
         }
     }
 
+    /// An item where it is, unless items are kept as bytes.
+    #[inline]
+    pub(crate) fn item(&self, index: usize) -> Option<&Value> {
+        match self.0.as_deref()? {
+            Items::Values(items) => items.get(index),
+            Items::Bytes(_) => None,
+        }
+    }
+
+    /// The same for changing it, which makes the list one of its own. Without such an item, it says how many there are.
+    #[inline]
+    pub(crate) fn item_mut(&mut self, index: usize) -> Result<&mut Value, usize> {
+        let Some(items) = &mut self.0 else {
+            return Err(0);
+        };
+        match super::own(items) {
+            Items::Values(items) => {
+                let count = items.len();
+                items.get_mut(index).ok_or(count)
+            }
+            Items::Bytes(items) => Err(items.len()),
+        }
+    }
+
     /// The items, unless they are kept as bytes.
     #[inline]
     pub fn as_values(&self) -> Option<&[Value]> {
@@ -143,8 +167,9 @@ impl List {
     }
 
     /// The items for changing them, copied first if they are shared.
+    #[inline]
     fn items(&mut self) -> &mut Items {
-        Rc::make_mut(
+        super::own(
             self.0
                 .get_or_insert_with(|| Rc::new(Items::Values(Vec::new()))),
         )
