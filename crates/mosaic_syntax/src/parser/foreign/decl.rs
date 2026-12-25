@@ -70,7 +70,7 @@ const EMPTY_WORDS: &[&str] = &[
 ];
 
 impl Parser<'_> {
-    pub(super) fn word_in(&self, list: &[&str]) -> bool {
+    pub(in super::super) fn word_in(&self, list: &[&str]) -> bool {
         self.at(T::Ident) && list.contains(&self.word())
     }
 

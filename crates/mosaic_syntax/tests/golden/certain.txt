@@ -2311,3 +2311,19 @@ func load(n: int) -> int needs { clock } { return n }
 extend List<T> {
   func half() -> List<T> { return [] }
 }
+
+=== what type parameters have to do, from Java and TypeScript
+func f<T extends Show, U implements Order & Show, V>(a: T, b: U) -> string = "$a"
+struct Box<T extends Show> { value: T }
+---
+1:10 error syntax.operator at `extends`: what a type parameter must be able to do follows `:`
+    fix (Certain): write `:`
+1:26 error syntax.operator at `implements`: what a type parameter must be able to do follows `:`
+    fix (Certain): write `:`
+1:43 error syntax.operator at `&`: traits that a type parameter must have are joined with `+`
+    fix (Certain): write `+`
+2:14 error syntax.operator at `extends`: what a type parameter must be able to do follows `:`
+    fix (Certain): write `:`
+---
+func f<T: Show, U: Order + Show, V>(a: T, b: U) -> string = "$a"
+struct Box<T: Show> { value: T }

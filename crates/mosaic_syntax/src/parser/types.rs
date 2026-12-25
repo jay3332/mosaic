@@ -183,7 +183,10 @@ impl Parser<'_> {
             let mut bounds = Vec::new();
             if p.eat(T::Colon) {
                 bounds.push(p.ty_after("`:`"));
-                while p.eat(T::Plus) {
+            if p.word_in(&["extends", "implements"]) {
+                p.bounds_word();
+            }
+                while p.eat(T::Plus) || p.at(T::Amp) && p.and_between_bounds() {
                     bounds.push(p.ty_next("`+`"));
                 }
             }

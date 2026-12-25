@@ -224,6 +224,37 @@ impl Parser<'_> {
         );
     }
 
+    /// `<T extends A>`, from TypeScript and Java, at the word, which becomes a `:`.
+    #[cold]
+    pub(in super::super) fn bounds_word(&mut self) {
+        let span = self.tok.span;
+        let edit = self.edit(self.prev.span.end, span.end, ":");
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                span,
+                "what a type parameter must be able to do follows `:`",
+            )
+            .fix_edits(FixStatus::Certain, "write `:`", vec![edit]),
+        );
+        self.tok.kind = T::Colon;
+    }
+
+    /// `T: A & B`, from TypeScript and Java, at the `&`.
+    #[cold]
+    pub(in super::super) fn and_between_bounds(&mut self) -> bool {
+        let span = self.tok.span;
+        self.bump();
+        let message = "traits that a type parameter must have are joined with `+`";
+        self.report(Diagnostic::error("syntax.operator", span, message).fix(
+            FixStatus::Certain,
+            "write `+`",
+            span,
+            "+",
+        ));
+        true
+    }
+
     /// `func f() = {`, after `=`.
     #[cold]
     pub(in super::super) fn equals_before_block(&mut self) {
