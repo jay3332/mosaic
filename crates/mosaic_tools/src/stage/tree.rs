@@ -77,16 +77,10 @@ impl Tree {
 
     /// The same, with a line for each of several views in a row that are the same.
     pub(super) fn with_all(session: &Session, play: &Play) -> Self {
-        let looked_at = match &play.subject {
-            Subject::Component { file, .. } => Some(file.as_str()),
-            Subject::App(_) => None,
-        };
-        let is_own = |span: Span| {
-            let path = &play.sources.file(span.file).path;
-            !path.starts_with("std/") || Some(path.as_str()) == looked_at
-        };
+        let is_own = |span: Span| play.is_own(span);
         // Its name is above the tree already.
-        let shown = session.component().filter(|_| looked_at.is_some());
+        let is_component = matches!(play.subject, Subject::Component { .. });
+        let shown = session.component().filter(|_| is_component);
         let program = session.program();
         let all = session.lines(&mut |comps| {
             let comps = comps.iter().filter(|comp| Some(**comp) != shown);

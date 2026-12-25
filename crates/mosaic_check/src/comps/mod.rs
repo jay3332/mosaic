@@ -220,6 +220,8 @@ pub(crate) struct CompInfo<'a> {
     pub loops: Vec<Loop>,
     /// Services and contexts that were reported as missing, with the fix that adds them.
     pub missing: Set<Symbol>,
+    /// Services and contexts that its code uses without saying so, and where.
+    pub undeclared: Vec<(Symbol, Span)>,
     /// It is a copy of this one, in which mistakes are reported.
     pub copy_of: Option<CompId>,
     /// The function that it was made for.
@@ -345,6 +347,7 @@ impl<'a> Checker<'a> {
             phases: Vec::new(),
             loops: Vec::new(),
             missing: Set::default(),
+            undeclared: Vec::new(),
             copy_of: None,
             made_for: None,
             has_root: None,

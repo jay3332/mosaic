@@ -118,6 +118,86 @@ component Main {
 }
 "#;
 
+/// A view that is found by its `id` can be the root of another component, which has a choice of roots.
+const IDS: &str = r#"
+component Main {
+  consume focus
+  state wide = false
+  Column(gap: 8px) {
+    Either(wide: wide)
+    Button(on click => wide = !wide) { "Other" }
+    Button(on click => focus.to("either")) { "Go" }
+  }
+}
+component Either {
+  property wide: bool
+  if wide {
+    Row(id: "either", focusable: true) { Text("wide") }
+  } else {
+    Box(id: "either", focusable: true) { Text("narrow") }
+  }
+}
+"#;
+
+/// A finger on what can be dragged scrolls nothing, wherever the handler is written. What is said to assistive technology takes no room.
+const FINGERS: &str = r#"
+component Main {
+  state own = 0px
+  state given = 0px
+  Scroll(fill: true) {
+    Column {
+      Box(id: "own", height: 100px, on drag(d) => own += d.delta.y)
+      Handle(on drag(d) => given += d.delta.y)
+      if own != 0px || given != 0px { Text("moved $own $given", id: "moved", live: .polite) }
+      Box(id: "rest", height: 2000px)
+    }
+  }
+}
+component Handle {
+  event drag(d: Drag)
+  Box(id: "given", height: 100px, on drag(d) => drag(d))
+}
+"#;
+
+/// A field without a ring has none, though another element in it has the focus.
+const RINGS: &str = r##"
+component Main {
+  state text = ""
+  Column(focus_ring: #ff0000) {
+    TextInput(value: bind text, label: "with")
+    TextInput(value: bind text, label: "without", focus_ring: .clear)
+    TextInput(value: bind text, label: "focused", when focused { set focus_ring = .clear })
+  }
+}
+"##;
+
+/// In a `Box`, a later child covers an earlier one, whatever CSS paints late.
+const COVERS: &str = r#"
+component Main {
+  Column(pad: 10px, gap: 10px) {
+    Pair { Box(size: 100%, background: gradient([#ff0000, #0000ff], angle: 90deg)) }
+    Pair { Box(size: 100%, background: #0000ff, opacity: 90%) }
+    Pair { Box(size: 100%, background: #0000ff, offset_x: 5px) }
+    Pair { Box(size: 100%, background: #0000ff, scale: 90%) }
+    Pair { Column(size: 100%) { Box(size: 100%, background: #0000ff, rotate: 10deg) } }
+    Pair { Box(size: 100%, background: #0000ff, blur: 1px) }
+    Box(size: 40px) {
+      for color in [#ff0000, #0000ff] {
+        Column(size: 100%) { Box(size: 100%, background: color, opacity: 90%) }
+      }
+      Box(size: 100%, id: "last", background: #00ff00)
+    }
+  }
+}
+component Pair {
+  property children: View
+  Box(size: 40px) {
+    children
+    Box(size: 100%, label: "over", background: #00ff00)
+  }
+}
+"#;
+
 /// Only addresses that `Address` reads are links, whether they are known when the program is built or not.
 const LINKS: &str = r#"
 component Main {
@@ -139,8 +219,12 @@ fn rules_between_the_parts() {
     for (name, source) in [
         ("themes", THEMES),
         ("sizes", SIZES),
-        ("keys", KEYS),
+        ("ids", IDS),
+        ("rings", RINGS),
+        ("covers", COVERS),
+        ("fingers", FINGERS),
         ("links", LINKS),
+        ("keys", KEYS),
     ] {
         let source = format!(
             "{source}\napp Seams {{\n  title = \"Seams\"\n  window Main(width: 400px, height: 600px) {{ Main() }}\n}}\n"

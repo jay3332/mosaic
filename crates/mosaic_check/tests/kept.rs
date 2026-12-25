@@ -64,6 +64,15 @@ impl Work {
         dice.pick(&there).cloned()
     }
 
+    /// One of the library's files.
+    fn library(&self, dice: &mut Dice) -> Option<(FileId, Arc<str>)> {
+        let files: Vec<FileId> = self.project.files().collect();
+        let files = files.into_iter().filter(|f| self.project.is_std(*f));
+        let files: Vec<FileId> = files.collect();
+        let file = *dice.pick(&files)?;
+        Some((file, self.project.sources().file(file).text.clone()))
+    }
+
     /// Changes something, and says what.
     fn change(&mut self, dice: &mut Dice) -> String {
         let Some((file, text)) = self.pick(dice) else {
@@ -125,11 +134,7 @@ impl Work {
                 return format!("a file comes: {path}");
             }
             15 => {
-                let library: Vec<FileId> = self.project.files().collect();
-                let library = library.into_iter().filter(|f| self.project.is_std(*f));
-                let library: Vec<FileId> = library.collect();
-                let file = *dice.pick(&library).expect("the library");
-                let text = self.project.sources().file(file).text.clone();
+                let (file, text) = self.library(dice).expect("the library");
                 new.push((file, changed(&text, dice)));
                 "the library"
             }
@@ -325,7 +330,12 @@ fn compare_all(work: &Work, dice: &mut Dice) -> Result<(), String> {
         ..Look::default()
     };
     compare(&work.project, everything)?;
-    let Some((file, text)) = work.pick(dice) else {
+    let picked = match dice.one_in(8) {
+        // Somebody reads the library.
+        true => work.library(dice),
+        false => work.pick(dice),
+    };
+    let Some((file, text)) = picked else {
         return Ok(());
     };
     // What an editor asks, about a word or not.

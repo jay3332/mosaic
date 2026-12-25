@@ -8,7 +8,7 @@ use mosaic_base::diagnostic::closest;
 use mosaic_base::source::is_code;
 use mosaic_syntax::ast::{Item, ItemKind};
 
-use crate::answer::Failure;
+use crate::answer::{Failure, there_are};
 use crate::workspace::Workspace;
 
 /// As many names as a message lists.
@@ -175,7 +175,7 @@ impl Subject {
         let failure = Failure::usage(format!("no route of {} fits `{address}`", workspace.name()));
         Err(failure.hint(match patterns.is_empty() {
             true => "It has no routes at all.".to_owned(),
-            false => format!("There are {}.", patterns.join(", ")),
+            false => there_are(patterns.len(), &patterns.join(", ")),
         }))
     }
 
@@ -299,9 +299,9 @@ impl Subject {
             failure = failure.hint(format!("The library has `{near}`."));
         }
         if !own.is_empty() {
-            failure = failure.hint(format!(
-                "There is {}.",
-                list(&own.iter().collect::<Vec<_>>(), false)
+            failure = failure.hint(there_are(
+                own.len(),
+                &list(&own.iter().collect::<Vec<_>>(), false),
             ));
         }
         Err(failure)
