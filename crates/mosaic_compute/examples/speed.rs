@@ -221,6 +221,21 @@ fn connect_with(gpu: Option<Gpu>, has_clock: bool) -> impl Fn() -> Compute {
     }
 }
 
+/// Sends everything to the card that OpenGL was told so far.
+fn flush(gpu: &Gpu) {
+    #[cfg(target_vendor = "apple")]
+    let _ = gpu;
+    #[cfg(not(target_vendor = "apple"))]
+    {
+        type Flush = unsafe extern "system" fn();
+        let flush = gpu.find(c"glFlush");
+        if gpu.make_current() && !flush.is_null() {
+            // SAFETY: the function has this type by this name, and its context is current.
+            unsafe { std::mem::transmute::<*const std::ffi::c_void, Flush>(flush)() }
+        }
+    }
+}
+
 /// What one kernel took for so many items.
 #[derive(Default)]
 struct Row {
@@ -462,6 +477,8 @@ fn pieces() -> Result<(), String> {
                 timer.start();
                 let done = compute.poll(&mut job);
                 timer.stop();
+                // Otherwise the time ends when the next call sends something.
+                flush(&gpu);
                 timers.push(timer);
                 if done.map_err(|e| e.to_string())?.is_some() {
                     break;
