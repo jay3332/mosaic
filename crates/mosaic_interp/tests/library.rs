@@ -7,7 +7,7 @@ use mosaic_base::FileId;
 use mosaic_check::Project;
 use mosaic_interp::platform::Memory;
 use mosaic_interp::tools::{Action, Session, Setup};
-use mosaic_interp::{Options, Runtime, Trap, Value};
+use mosaic_interp::{Look, Options, Runtime, Trap, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{FuncId, Program, math};
@@ -289,6 +289,115 @@ fn services() {
         include_str!("library/services.mos"),
         SERVICES,
     );
+}
+
+#[test]
+fn measured_texts() {
+    check(
+        "measure.mos",
+        include_str!("library/measure.mos"),
+        "painted",
+    );
+}
+
+/// What depends on the size of a text is worked out again when the window has other fonts.
+#[test]
+fn other_fonts_give_other_sizes() {
+    let mut session = session(
+        r#"
+service notes { computed width: px = Font().measure("Rounded words").width }
+func is_wide(width: px) -> bool = width > Font().measure("Rounded words").width - 1px
+export component App {
+  consume notes
+  state first = Font().measure("Rounded words").width
+  state changes = 0
+  computed width = Font().measure("Rounded words").width
+  watch width { changes += 1 }
+  Text("$changes ${width == first} ${width == notes.width} ${is_wide(width)}")
+}
+"#,
+        400.0,
+        100.0,
+    );
+    assert!(
+        session.tree().contains("0 true true true"),
+        "{}",
+        session.tree()
+    );
+    let fonts = mosaic_text::FontDb::cells(mosaic_text::Cells {
+        width: 8.0,
+        height: 16.0,
+        joins: true,
+    });
+    *session.scene().fonts() = fonts;
+    session.scene().fonts_changed();
+    // The next frame notices it.
+    session.resize(Size::new(401.0, 100.0));
+    session.advance(20.0).expect("nothing stops");
+    assert!(
+        session.tree().contains("1 false true true"),
+        "{}",
+        session.tree()
+    );
+}
+
+/// The same when the theme changes the font.
+#[test]
+fn another_theme_gives_other_sizes() {
+    let mut session = session(
+        r#"
+theme Day { font { body = Font(size: 16px, line: 24px) } }
+theme Night: Day { look { dark = true }  font { body = Font(size: 32px, line: 40px) } }
+app Main {
+  theme = Day
+  dark_theme = Night
+  window Main() { App() }
+}
+export component App {
+  state first = font.body.measure("Rounded words")
+  state changes = 0
+  computed size = font.body.measure("Rounded words")
+  watch size { changes += 1 }
+  Text("$changes ${size.height} ${size.width > first.width * 1.7}")
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let mut look = Look::default();
+    for (dark, wanted) in [
+        (false, "0 24px false"),
+        (true, "1 40px true"),
+        (false, "2 24px false"),
+    ] {
+        look.dark = dark;
+        session.set_look(look);
+        assert!(session.tree().contains(wanted), "{}", session.tree());
+    }
+}
+
+/// What pressed a button, as far as the system tells.
+#[test]
+fn a_click_says_what_pressed() {
+    let mut session = session(
+        r#"
+export component App {
+  state kinds: List<PointerKind> = []
+  Column {
+    Box(role: .button, label: "Go", focusable: true, on click(p) => kinds.push(p.kind)) { Text("Go") }
+    Text(kinds.map(kind => "$kind").join(" "))
+  }
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let actions = "click \"Go\"; focus \"Go\"; press enter; press space";
+    for action in Action::parse_all(actions).expect("actions") {
+        session.act(&action).expect("nothing stops");
+    }
+    let tree = session.tree();
+    assert!(tree.contains("mouse keyboard keyboard"), "{tree}");
 }
 
 const ANSWERS: &str = "files\nhttp\nnot found\none\n3 bytes\ngone\n200 hello";

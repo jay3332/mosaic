@@ -102,6 +102,7 @@ const LIBRARY: &[&str] = &[
     "TestRandom",
     "TestView",
     "TextAlign",
+    "TextSize",
     "Theme",
     "Time",
     "Tracks",

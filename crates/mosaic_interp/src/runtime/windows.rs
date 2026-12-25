@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_base::Symbol;
 use mosaic_ir::{BlockId, CellId, CompId, Expr};
-use mosaic_scene::{Host, Input, NodeId, Scene, Size, StyleId};
+use mosaic_scene::{Font, Host, Input, NodeId, Room, Ruler, Scene, Size, StyleId, TextSize};
 
 use super::{Props, Runtime};
 use crate::instance::{Entry, How, Inst, Level, Provided, Scope};
@@ -26,6 +26,9 @@ pub(super) struct Window {
     pub styles: Vec<Option<StyleId>>,
     pub text_style: Option<StyleId>,
     pub around: Around,
+    pub ruler: Ruler,
+    /// The state of its fonts that the program knows.
+    pub generation: u32,
     /// Which window of the app it is.
     pub of_app: Option<usize>,
     /// The time that a `TestClock` has to come to for the next frame.
@@ -42,6 +45,8 @@ pub(super) struct Around {
     pub dark: bool,
     pub reduced_motion: bool,
     pub rtl: bool,
+    /// How often the fonts have changed.
+    pub fonts: i64,
     /// In place of the themes of the app.
     pub theme: Option<Theme>,
     /// When any of this changed last.
@@ -132,10 +137,14 @@ impl Runtime {
             dark: look.dark,
             reduced_motion: look.reduced_motion,
             rtl: look.rtl,
+            fonts: 0,
             theme: theme.or(self.usual.theme),
             changed: self.now.now(),
         };
+        let ruler = scene.ruler();
         self.windows.push(Window {
+            generation: ruler.generation(),
+            ruler,
             scene,
             top: None,
             heard: None,
@@ -283,6 +292,42 @@ impl Runtime {
             }
             Ok(())
         });
+    }
+
+    /// Lets the program follow if a window has other fonts than before, as a terminal has when it turns out how it shows text.
+    pub(super) fn notice_fonts(&mut self, window: u32) {
+        let place = &mut self.windows[window as usize];
+        let generation = place.ruler.generation();
+        if place.generation == generation {
+            return;
+        }
+        place.generation = generation;
+        self.turn("other fonts", |rt| {
+            rt.windows[window as usize].around.fonts += 1;
+            rt.environment_is_new(window);
+            Ok(())
+        });
+    }
+
+    /// How large a text is in the window of an instance, or in the first one for code outside of any.
+    pub(crate) fn measure(
+        &mut self,
+        scope: Option<&Rc<Scope>>,
+        text: &str,
+        font: &Font,
+        room: Room,
+    ) -> TextSize {
+        let window = scope.map_or(0, |scope| scope.inst().window as usize);
+        let at = if window < self.windows.len() {
+            window
+        } else {
+            0
+        };
+        let ruler = match self.windows.get_mut(at) {
+            Some(window) => &mut window.ruler,
+            None => (self.ruler).get_or_insert_with(|| Scene::new((self.fonts)()).ruler()),
+        };
+        ruler.measure(text, font, room)
     }
 
     /// Notes everything that depends on facts about a window.

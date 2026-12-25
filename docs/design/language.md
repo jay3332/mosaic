@@ -552,6 +552,7 @@ platform MapView {
 A `layout` needs `arrange`, and a `draw` needs `paint` or `pixel`, with exactly these types (`layout.function`). Other functions in them are helpers.
 `func pixel(at: Point, size: Size) -> Color` gives each pixel its color and runs on the graphics card, so it can't use everything (`gpu.unsupported`). With `behind: Layer` as well it is an effect, which sees what is behind it: `behind.at(p)`.
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
+`font.body.measure("Total", width: 200px, max_lines: 2)` is the `TextSize` of a `Text` with these arguments: `width`, `height` and `lines`. It can be called everywhere, and what depends on it follows when a font arrives. `canvas.measure` gives the same width.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
 `child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.
@@ -562,7 +563,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 | Built-in event | Parameters |
 |---|---|
-| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology |
+| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology. Then `p.kind` is `.keyboard` or `.assistive`, and not `.mouse`, `.touch` or `.pen` |
 | `hover` | `(inside: bool)` |
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |

@@ -35,7 +35,7 @@ use std::sync::atomic::AtomicBool;
 
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
-use mosaic_scene::{ImageRef, Picture, Scene, Str};
+use mosaic_scene::{ImageRef, Picture, Ruler, Scene, Str};
 use mosaic_text::FontDb;
 
 use crate::cells::Facts;
@@ -103,6 +103,8 @@ pub struct Runtime {
     /// Services that aren't provided to only a part of the tree, in the order in which they were made.
     services: Vec<Rc<Scope>>,
     windows: Vec<Window>,
+    /// Measures texts for services without any window.
+    ruler: Option<Ruler>,
     /// What the app or a test provides.
     root: Rc<Level>,
     /// Facts for services without any window.
@@ -299,6 +301,7 @@ impl Runtime {
             given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),
+            ruler: None,
             root: Level::outermost(None, Vec::new()),
             nowhere: Around {
                 width: 0.0,
@@ -306,6 +309,7 @@ impl Runtime {
                 dark: look.dark,
                 reduced_motion: look.reduced_motion,
                 rtl: look.rtl,
+                fonts: 0,
                 theme: None,
                 changed: 0,
             },

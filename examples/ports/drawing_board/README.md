@@ -56,7 +56,7 @@ The numbers can't be compared one to one. `packages/` of the original has 162,21
 | `binding.ts`, 3,798 lines, with elbow arrows and frames | `targets.mos`, `binding.mos`, `pulling.mos` | Which shape, where on it, and what a pull does, one after the other |
 | `resizeElements.ts` with a function for each kind of selection | `Stretch` in `elements/transform.mos` | One handle says what stays and in which directions it goes. The numbers of the original's tests are in `transform_test.mos` |
 | `textWysiwyg.tsx`, a `textarea` with the look of the text | `Writer` in `ui/writer.mos` | The field of the library without its box, at the same place, turned and scaled |
-| `measureText` with a hidden canvas | `Ruler` in `ui/ruler.mos` | Rules can't ask for the width of a text. Hidden views measure each letter once, and `Letters` adds them up |
+| `measureText` with a hidden canvas | `widths_with` in `ui/ruler.mos` | `Font.measure` says how wide each letter is, and `Letters` adds them up. The rules get the widths as numbers, so tests can use letters that are all as wide |
 | `restore.ts`, `json.ts`, `JSON.parse` | `Json`, `open_text`, `file_text` in `files/` | A file can hold more than this program knows. An enum keeps all of it, and it is saved again |
 | `ColorPicker`, `FontPicker`, `IconPicker`, `Island`, `LayerUI`, `MobileMenu` | `picker.mos`, `parts.mos`, `panel.mos`, `window.mos` | The library has the menus, sliders, fields and dialogs. Small and large windows use the same panel in another place |
 | Pictures for fill, width, sloppiness, edges and arrowheads in `icons.tsx` | `ui/samples.mos` | They are drawn by the same functions as the board, so they show what will come |

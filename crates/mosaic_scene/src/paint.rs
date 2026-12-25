@@ -134,7 +134,7 @@ impl Scene {
         let mut walk = Walk {
             painter,
             geometry,
-            fonts: self.fonts.get_mut(),
+            fonts: &mut self.fonts.borrow_mut(),
             glyphs: &mut self.glyphs,
             filler: Filler {
                 pictures: &self.pictures,

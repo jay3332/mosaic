@@ -181,6 +181,18 @@ pub struct Extent {
     pub value: f64,
 }
 
+/// `mos_text_size`
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TextSize {
+    /// The width of the widest line in px.
+    pub width: f64,
+    /// The height of all lines.
+    pub height: f64,
+    /// How many there are.
+    pub lines: i32,
+}
+
 /// `mos_font`
 #[repr(C)]
 pub struct Font {
@@ -729,6 +741,7 @@ pub struct Surroundings {
     pub reduced_motion: bool,
     pub right_to_left: bool,
     pub theme: u8,
+    pub fonts: i32,
 }
 
 /// A slice for a pointer and a count, where null is fine without items.

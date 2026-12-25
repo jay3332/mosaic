@@ -377,6 +377,11 @@ impl<'p> Gen<'p> {
                 }
             }
             "testclock.utc_offset" => int(0),
+            // The last argument only says that the size depends on the fonts.
+            "text_size" => {
+                let args = vec![next(), next(), next(), next()];
+                self.call("textSize", args, at)
+            }
             // Pictures are their addresses.
             "image.url" => next(),
             "asset" => match next() {

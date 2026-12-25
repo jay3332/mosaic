@@ -447,4 +447,4 @@ Everything that comes from outside enters a program at one of these points: the 
 + lists, maps and sets have a fixed order;
 + nothing in the language gives the address, the hash or the age of a value.
 
-Two things that a frame shows can be different: what #sec("apps-fidelity") allows, and the sizes that follow from the fonts of a platform. If a program reads such a size, through `self.width`, `resize` or `arrange`, then the size is a part of the recording.
+Two things that a frame shows can be different: what #sec("apps-fidelity") allows, and the sizes that follow from the fonts of a platform. If a program reads such a size, through `self.width`, `resize`, `arrange` or `measure`, then the size is a part of the recording.

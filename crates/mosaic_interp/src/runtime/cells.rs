@@ -146,6 +146,7 @@ impl Runtime {
             Some(Environment::ReducedMotion) => Value::Bool(around.reduced_motion),
             Some(Environment::Direction) => Value::case(u32::from(around.rtl), []),
             Some(Environment::Locale) => self.locale(),
+            Some(Environment::Fonts) => Value::Int(around.fonts),
             None => Value::Void,
         })
     }
