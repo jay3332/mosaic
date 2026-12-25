@@ -170,7 +170,9 @@ export function check(module, library) {
   }
   // `(chart) => chart.step()` can do anything to its object, or never end with these values, so it isn't really called.
   const isMethod = ([, code]) => /^\((\w+)[^)]*\) => \1\b/.test(code);
-  const makers = library.funcs.filter(it => sources.has(handleOf(it[3])) && handleOf(it[2][0]?.[0]) !== handleOf(it[3]));
+  // What needs one of its kind only changes it. `new Control(options)` can have another one, but doesn't need it.
+  const isChange = ([, , [first], result]) => first && !first[1] && handleOf(first[0]) === handleOf(result);
+  const makers = library.funcs.filter(it => sources.has(handleOf(it[3])) && !isChange(it));
   const unmade = new Set(makers.filter(it => !isMethod(it)));
   isReal = true;
   // Those that need another handle can get one after the first round.

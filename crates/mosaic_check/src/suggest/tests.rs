@@ -128,7 +128,8 @@ fn every_name_is_there_once() {
         let mut seen = HashSet::new();
         for entry in *entries {
             assert!(
-                seen.insert(letters(entry.name).collect::<String>()),
+                // `items` means several things, and the first one that fits is taken.
+                seen.insert((letters(entry.name).collect::<String>(), entry.write)),
                 "{table}: {} is there twice",
                 entry.name
             );
