@@ -3,7 +3,7 @@
 use mosaic_paint::{
     Affine, Blend, Border, Color, FillRule, GlyphMask, Gradient, IRect, Image, ImagePaint, Layer,
     LineStyle, Paint, Painter, Path, Pixmap, PlacedGlyph, Point, RRect, Rect, Renderer, Shadow,
-    Stop,
+    Stop, Stroke,
 };
 
 const SIZE: u32 = 40;
@@ -475,4 +475,42 @@ fn paints_without_colors_do_nothing() {
         }
     });
     check(&p, |_, _| WHITE);
+}
+
+/// Where two curves meet in a point, it points in the direction in which they end, and not in that of the last lines they are made of.
+#[test]
+fn curves_meet_in_the_right_point() {
+    let at = |x, y| Point::new(x, y);
+    let start = at(26.336433, 0.49223995);
+    let curves = [
+        [start, at(32.232044, 27.17218), at(6.438349, 38.333946)],
+        [
+            at(6.438349, 38.333946),
+            at(32.984154, 1.458106),
+            at(71.07315, -0.23978043),
+        ],
+    ];
+    let pen = Stroke {
+        miter_limit: 3.9375439,
+        ..Stroke::new(1.2762944)
+    };
+    let picture = |lines: u32| {
+        let mut path = Path::new();
+        path.move_to(start);
+        for [from, control, to] in curves {
+            if lines == 0 {
+                path.quad_to(control, to);
+            }
+            for i in 1..=lines {
+                let t = i as f32 / lines as f32;
+                let (a, b) = (from + (control - from) * t, control + (to - control) * t);
+                path.line_to(a + (b - a) * t);
+            }
+        }
+        paint(|p| p.stroke_path(&path, &pen, &Color::BLACK.into()))
+    };
+    let (is, wanted) = (picture(0), picture(1500));
+    let pixels = is.pixels().iter().zip(wanted.pixels());
+    let most = pixels.map(|(a, b)| (a & 0xff).abs_diff(b & 0xff)).max();
+    assert!(most < Some(16), "{most:?}");
 }

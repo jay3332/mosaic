@@ -739,7 +739,12 @@ impl Outline for Stroker<'_> {
     }
 
     fn half_width(&self) -> f64 {
-        self.half * self.m.scale()
+        // At the point of a miter, a wrong direction shows as many times more as it is farther away.
+        let far = match self.stroke.join {
+            Join::Miter => f64::from(self.stroke.miter_limit).max(1.0),
+            _ => 1.0,
+        };
+        self.half * self.m.scale() * far
     }
 }
 
