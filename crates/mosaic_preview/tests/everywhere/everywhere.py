@@ -134,6 +134,10 @@ def commands(mosaic, folder, _):
             raise Failed(f"{words[0]} ended with {result.returncode}")
 
 
+def system(folder):
+    return folder.name.removeprefix("run-")
+
+
 def compare(folders):
     from PIL import Image, ImageChops
 
@@ -141,7 +145,9 @@ def compare(folders):
     for name in ["tree.txt", "render.txt", "try.txt", "render.png", "try.png"]:
         for other in map(pathlib.Path, folders[1:]):
             if name.endswith(".txt"):
-                is_same = (first / name).read_bytes() == (other / name).read_bytes()
+                # The command says where a picture is, which begins with the name of the system.
+                a, b = ((folder / name).read_text(encoding="utf-8").replace(system(folder), "…") for folder in [first, other])
+                is_same = a == b
                 said = "the same" if is_same else "another text"
             else:
                 a, b = (Image.open(folder / name).convert("RGB") for folder in [first, other])
