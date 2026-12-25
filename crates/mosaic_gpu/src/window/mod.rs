@@ -405,9 +405,9 @@ impl Gpu {
 
 /// A window, seen from here.
 pub struct Window {
-    gpu: Gpu,
-    /// Before `gpu` goes away.
+    /// The first, so that it goes away before the context and the connection to the display.
     surface: Surface,
+    gpu: Gpu,
     /// Of the last picture.
     size: (u32, u32),
     /// Of the window then, which may have been resized without the program knowing yet.
