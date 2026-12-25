@@ -57,7 +57,7 @@
     [`hidden`], [`bool`], [`false`], [every view], [meaning], [Skipped by screen readers, with everything inside. It can still be seen: use `if` to take something away.],
     [`hint`], [`string`], [_unset_], [every view], [meaning], [More for screen readers to say after the name, such as what happens next. It isn't on the screen.],
     [`hover_only`], [`bool`], [`false`], [`Layer`], [meaning], [Shown only while the pointer rests on its anchor or the anchor has keyboard focus. For tooltips.],
-    [`href`], [`string`], [_unset_], [every view], [meaning], [Makes it a link, to a route of the app such as `/books/3` or to a web address. An `on click` runs before.],
+    [`href`], [`string`], [_unset_], [every view], [meaning], [Makes it a link, to a route of the app such as `/books/3` or to an address with `https:`, `http:`, `mailto:`, `tel:` or `sms:`. Any other leads nowhere. An `on click` runs before.],
     [`id`], [`string`], [_unset_], [every view], [meaning], [A name for `focus.to`, for tests and for tools. Nobody sees it.],
     [`input`], [`InputKind`], [`.text`], [`TextInput`], [meaning], [What kind of text is expected, such as `.email`: for the keyboard of a phone, and for what the system offers to fill in. It never rejects anything.],
     [`justify`], [`Justify`], [`.start`], [`Column`], [layout], [Where the children go if there is space left: `.start`, `.center`, `.end`, or apart with `.between`, `.around` and `.evenly`. There is none left in a column that is only as high as its content, so give it `height: .fill`.],

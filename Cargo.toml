@@ -26,6 +26,7 @@ mosaic_package = { path = "crates/mosaic_package" }
 mosaic_scene = { path = "crates/mosaic_scene" }
 mosaic_tools = { path = "crates/mosaic_tools" }
 mosaic_lsp = { path = "crates/mosaic_lsp" }
+mosaic_mcp = { path = "crates/mosaic_mcp" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
