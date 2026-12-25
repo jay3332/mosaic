@@ -653,6 +653,7 @@ impl<'a> Body<'_, 'a> {
         let mut sig = self.c.case_sig(id, case);
         let mut known = known;
         known.resize(sig.generics.len(), None);
+        let mut void = 0;
         // `.ok()` for a `Result<void, E>`: a part without a value isn't given.
         if let Some(want) = want {
             let below = self.c.below_optionals(want);
@@ -664,6 +665,10 @@ impl<'a> Body<'_, 'a> {
                 let types = self.c.subst_all(&types, &args, None);
                 if types.contains(&TypeTable::VOID) {
                     known = found;
+                    let bits = types.iter().take(64).enumerate();
+                    void = bits.fold(0, |all, (i, ty)| {
+                        all | u64::from(*ty == TypeTable::VOID) << i
+                    });
                     let params = sig.params.iter().zip(&types);
                     let params = params.filter(|(_, ty)| **ty != TypeTable::VOID);
                     sig = Rc::new(Sig {
@@ -700,7 +705,7 @@ impl<'a> Body<'_, 'a> {
             sig,
             known,
             this: None,
-            defaults: Defaults::None,
+            defaults: Defaults::Case(id, case, void),
             direct: Direct::Pure,
         };
         let called = self.call_with(&callee, given, want);

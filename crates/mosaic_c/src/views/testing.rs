@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::{CellId, CompId, ContextId, Expr, ExprKind, FuncId, Render, ServiceId, Ty};
+use mosaic_ir::{CellId, CompId, ContextId, Expr, FuncId, Render, ServiceId, Ty};
 
 use super::Views;
 use super::plan::{How, Plan};
