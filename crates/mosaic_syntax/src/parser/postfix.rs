@@ -329,6 +329,9 @@ impl Parser<'_> {
             format!("only names in UpperCamelCase take children, so `{{` can't follow `{text}`"),
         );
         let upper = to_upper(text);
+        if text == "when" && matches!(callee.kind, ExprKind::Call(_)) {
+            return self.kotlin_when(callee);
+        }
         let called = match &callee.kind {
             ExprKind::Call(call) => &call.callee.kind,
             kind => kind,

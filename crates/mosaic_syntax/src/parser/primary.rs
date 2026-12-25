@@ -613,7 +613,7 @@ impl Parser<'_> {
         }
     }
 
-    fn arms(&mut self) -> Vec<Arm> {
+    pub(super) fn arms(&mut self) -> Vec<Arm> {
         let open = self.pos;
         self.bump();
         let outer = std::mem::replace(&mut self.ctx, super::Ctx::BLOCK);
@@ -675,7 +675,7 @@ impl Parser<'_> {
     /// `case p if g => s` or `case p { … }`
     fn arm(&mut self, group: usize) -> Option<Arm> {
         let start = self.tok.span.start;
-        let pattern = if !self.eat(T::Case) {
+        let mut pattern = if !self.eat(T::Case) {
             self.arm_without_case(group)?
         } else if self.starts_pattern() && self.same_line() {
             self.pattern()
@@ -683,6 +683,9 @@ impl Parser<'_> {
             self.expected("a pattern after `case`");
             self.missing_pattern()
         };
+        if self.at(T::Comma) && self.same_line() {
+            pattern = self.patterns_with_commas(pattern);
+        }
         let guard = if self.at(T::If) && self.same_line() {
             self.bump();
             let ctx = super::Ctx {

@@ -63,6 +63,14 @@ impl Parser<'_> {
                     StmtKind::While(cond, body)
                 }))
             }
+            "do" | "repeat"
+                if next.kind == T::LBrace
+                    && self
+                        .pair(self.pos + 1)
+                        .is_some_and(|close| self.tokens[close + 1].kind == T::While) =>
+            {
+                Some(self.add_kind(Self::do_while))
+            }
             "try" | "do" if next.kind == T::LBrace => {
                 self.report(
                     Diagnostic::error(
@@ -106,6 +114,25 @@ impl Parser<'_> {
             _ if next.kind.is_name() && self.misspelled(STATEMENTS) => Some(self.stmt()),
             _ => None,
         }
+    }
+
+    /// `do { … } while c`
+    #[cold]
+    fn do_while(&mut self) -> StmtKind {
+        let word = self.tok.span;
+        self.bump();
+        let body = self.beside(Self::block);
+        self.bump();
+        let cond = self.beside(|p| p.condition("`while`"));
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                word,
+                "a loop has its condition in front: `while c { … }`",
+            )
+            .note("One that runs at least once is `while true { …; if !c { break } }`."),
+        );
+        StmtKind::While(cond, body)
     }
 
     /// `throw e` or `raise e`

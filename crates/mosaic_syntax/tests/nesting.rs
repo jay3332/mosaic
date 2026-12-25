@@ -296,6 +296,18 @@ const PIECES: &[&str] = &[
     "(a: ",
     "&mut ",
     "*",
+    "a if a else ",
+    "a if ",
+    "a ?: ",
+    "when(a){a->",
+    "case a, ",
+    "do{a}while a ",
+    "repeat{",
+    "where T: A + ",
+    "needs{a}",
+    "a.b{it ",
+    "a>>=",
+    "a|=",
 ];
 
 /// What nests in the middle of something that is open.

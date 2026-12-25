@@ -899,3 +899,87 @@ func f() { let x = if c { b } else { d }
 7:18 error syntax.missing_comma at `else`: a comma is missing before `else`
     fix (Likely): add the comma
 7:18 error syntax.expected at `else`: expected an expression, but found `else`
+
+=== `when` of Kotlin
+func f() { when (a) { 1 -> g()
+ 2, 3 -> { h() }
+ else -> 2 }
+ let x = when (b) { is A -> 1 else -> 2 }
+ when (c)
+ when { a -> 2 } }
+---
+1:12 error syntax.keyword at `when`: `when` is written `match`
+    fix (Certain): write `match`
+1:23 error syntax.arm at `1`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+1:25 error syntax.arm at `->`: a case is written `case p => value` or `case p { … }`
+    fix (Certain): write `=>`
+2:3 error syntax.arm at `,`: patterns with the same arm are joined with `|`
+    fix (Certain): write `|`
+3:2 error syntax.arm at `else`: `else` is written `case _`
+    fix (Certain): write `case _`
+4:10 error syntax.keyword at `when`: `when` is written `match`
+    fix (Certain): write `match`
+4:21 error syntax.expected at `is`: expected `case` or `}`, but found `is`
+6:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+---
+func f() { match (a) { case 1 => g()
+ case 2 | 3 => { h() }
+ case _ => 2 }
+ let x = match (b) { is A -> 1 else -> 2 }
+ when (c)
+ when(a => 2) }
+1:18 warning syntax.parens at `(`: the value of a `match` needs no parentheses
+    fix (Certain): remove them
+4:16 warning syntax.parens at `(`: the value of a `match` needs no parentheses
+    fix (Certain): remove them
+4:22 error syntax.expected at `is`: expected `case` or `}`, but found `is`
+
+=== loops with their condition at the end
+func f() { do { g() } while a
+ repeat { g() } while (a && b);
+ do {
+   a
+ } while (x)
+ repeat { a } until b
+ do { a } }
+---
+1:12 error syntax.keyword at `do`: a loop has its condition in front: `while c { … }`
+    note: One that runs at least once is `while true { …; if !c { break } }`.
+2:2 error syntax.keyword at `repeat`: a loop has its condition in front: `while c { … }`
+    note: One that runs at least once is `while true { …; if !c { break } }`.
+3:2 error syntax.keyword at `do`: a loop has its condition in front: `while c { … }`
+    note: One that runs at least once is `while true { …; if !c { break } }`.
+6:9 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `repeat`
+    fix (Likely): write `Repeat`
+6:15 error syntax.same_line at `until`: expected an operator or a new line, but found `until`
+    fix (Likely): separate the statements
+7:2 error syntax.try at `do`: there is no `do`; a function that can fail returns a `Result`
+    note: Use `match` on the result, or pass the error on with postfix `?`.
+
+=== patterns with commas
+func f() { match a { case 1, 2 => g()
+ case .a, .b(x),
+  .c: h()
+ case .a, => 2
+ 1 => 2, 2 => 3 } }
+---
+1:28 error syntax.arm at `,`: patterns with the same arm are joined with `|`
+    fix (Certain): write `|`
+2:9 error syntax.arm at `,`: patterns with the same arm are joined with `|`
+    fix (Certain): write `|`
+3:5 error syntax.arm at `:`: a case is written `case p => value` or `case p { … }`
+    fix (Certain): write `=>`
+4:11 error syntax.expected at `=>`: expected a pattern after `,`, but found `=>`
+5:2 error syntax.arm at `1`: each arm of a `match` starts with `case`
+    fix (Certain): add `case`
+5:8 error syntax.separator at `,`: cases are separated by line breaks, not commas
+    fix (Certain): remove the commas
+---
+func f() { match a { case 1 | 2 => g()
+ case .a | .b(x) |
+  .c => h()
+ case .a, => 2
+ case 1 => 2 case 2 => 3 } }
+4:11 error syntax.expected at `=>`: expected a pattern after `,`, but found `=>`
