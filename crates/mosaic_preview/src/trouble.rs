@@ -48,7 +48,10 @@ impl Trouble {
             };
             let printed = |problem: &Diagnostic| {
                 let text = mosaic_tools::report::text(&self.sources, problem, style);
-                text.lines().skip(2).map(line).collect::<Vec<_>>()
+                // A long message has several lines.
+                let mut lines = text.lines();
+                lines.find(|line| line.trim_start().starts_with("-->"));
+                lines.map(line).collect::<Vec<_>>()
             };
             let mut bare = problem.clone();
             bare.notes.clear();
@@ -114,4 +117,28 @@ fn sentence(text: &str) -> String {
     letters.next().map_or(String::new(), |first| {
         first.to_uppercase().chain(letters).collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_is_said_once() {
+        let mut sources = SourceMap::default();
+        let file = sources.add("main.mos", "let a = 1\nlet b = a - \"2\"\n");
+        let message = "`-` doesn't work between an `int` and a `string`, however long it is said";
+        let problem = Diagnostic::error("type.operator", Span::new(file, 18, 25), message);
+        let trouble = Trouble {
+            problems: vec![problem],
+            sources,
+            ..Trouble::default()
+        };
+        for columns in [30, 200] {
+            let words = trouble.words(columns).to_string();
+            assert!(!words.contains("-->"), "{words}");
+            assert!(words.contains("main.mos:2:9"), "{words}");
+            assert!(words.contains(r#""gutter":"2 | ""#), "{words}");
+        }
+    }
 }

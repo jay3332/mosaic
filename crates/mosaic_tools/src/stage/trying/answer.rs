@@ -310,6 +310,8 @@ impl Answer for Tried {
                 names.push_str(&format!(" and {} more", self.usable.len() - USABLE));
             }
             out.push_str(&format!("there is: {}\n", printable(&names)));
+        } else if self.steps.is_empty() && self.left.is_empty() && self.start_stop.is_none() {
+            out.push_str("there is nothing to click, to type into or to choose\n");
         }
         if !self.left.is_empty() {
             out.push_str(&format!(

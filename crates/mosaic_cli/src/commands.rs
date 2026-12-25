@@ -110,8 +110,8 @@ pub const COMMANDS: &[Command] = &[
     Command {
         name: "build",
         about: "Makes something to ship",
-        details: "Builds for each target of the `app` that can be built so far, which is the web, and puts the result into `dist` in the \
-                  package, with a folder for each. A single file gets a folder with its name in there. What was built before is \
+        details: "Builds for each target of the `app` that can be built on this computer: the web, its own system and terminals. The result \
+                  goes into `dist` in the package, with a folder for each. A single file gets a folder with its name in there. What was built before is \
                   replaced at the end, and only if everything worked. Files that somebody else has put there stay.",
         arguments: &[Argument {
             name: "path",

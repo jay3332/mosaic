@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use mosaic_base::source::is_code_at;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Span};
@@ -27,15 +27,14 @@ use crate::trouble::Trouble;
 /// Room for programs that are nested as deeply as the parser allows, as in `mosaic_cli`.
 const STACK: usize = 128 << 20;
 
-/// How long an empty file may wait for its content.
-const BETWEEN: Duration = Duration::from_millis(250);
-
 /// How many problems lie over the program. Whoever has more corrects these first.
 const SHOWN: usize = 20;
 
 /// What to run, and what somebody has said about what is around it.
 pub struct Source {
     pub workspace: Workspace,
+    /// What somebody has named, as `stage::open` takes it.
+    pub what: Option<String>,
     pub subject: Subject,
     pub around: Surroundings,
 }
@@ -113,7 +112,8 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
     let work = move || {
         let Source {
             mut workspace,
-            subject,
+            what,
+            mut subject,
             around,
         } = source;
         let mut watcher = Watcher::for_sources(workspace.watched());
@@ -121,7 +121,14 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
         // Pictures and fonts matter as much as the code that names them.
         let mut assets = HashMap::new();
         loop {
-            let news = match Play::new(&workspace, &subject, &around) {
+            let play = subject
+                .after_change(&workspace, what.as_deref())
+                .map_err(Refusal::from)
+                .and_then(|now| {
+                    subject = now;
+                    Play::new(&workspace, &subject, &around)
+                });
+            let news = match play {
                 Ok(play) => {
                     assets = places_of_assets(&workspace, &play);
                     News::Program(Box::new(loaded(&workspace, play, assets.clone())))
@@ -195,15 +202,10 @@ fn trouble(workspace: &Workspace, refusal: &Refusal) -> Trouble {
 /// Waits until files are different, and gives whether the program is. Meanwhile it does what somebody orders.
 fn has_changed(workspace: &mut Workspace, watcher: &mut Watcher, orders: &Receiver<Order>) -> bool {
     let order = Cell::new(None);
-    let mut changed = watcher.wait(None, &|| {
+    let changed = watcher.wait(None, &|| {
         order.set(orders.try_recv().ok());
         order.get().is_none()
     });
-    let is_empty = |path: &PathBuf| std::fs::metadata(path).is_ok_and(|file| file.len() == 0);
-    if changed.iter().any(is_empty) {
-        // Some programs empty a file before they write it, which can take longer than the watcher waits.
-        changed.extend(watcher.wait(Some(BETWEEN), &|| true));
-    }
     if let Some(Order::Fix) = order.get() {
         match fix(workspace, false) {
             Ok(fixes) => {
@@ -398,9 +400,16 @@ pub fn hello(workspace: &Workspace, subject: &Subject) -> Hello {
     }
 }
 
-/// Tells why a program stopped, and gives what the window shows of it. `missing` are the services that nothing provides.
-pub fn stop(sources: &SourceMap, trap: &Trap, missing: &[(String, String)]) -> Trouble {
+/// Tells why a program stopped, and gives what the window shows of it. `missing` are the services that nothing provides. If it
+/// `was_ended`, somebody has pressed Ctrl+C while it was busy.
+pub fn stop(
+    sources: &SourceMap,
+    trap: &Trap,
+    missing: &[(String, String)],
+    was_ended: bool,
+) -> Trouble {
     let message = match trap.code() {
+        Code::Interrupted if was_ended => "this was still running when it was ended".to_owned(),
         // Nobody but the watchdog interrupts a program here.
         Code::Interrupted => {
             let time = PATIENCE.as_secs();

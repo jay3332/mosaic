@@ -81,7 +81,10 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
         has_stopped = shown.has_stopped();
     }
     tell::release();
-    result.map_err(|why| Failure::tool(format!("the terminal can't be used: {why}")))?;
+    result.map_err(|why| {
+        let why = mosaic_tools::files::describe(&why);
+        Failure::tool(format!("the terminal can't be used: {why}"))
+    })?;
     if let Some(why) = terminal.show.why {
         tell::note(why);
     }
@@ -119,6 +122,11 @@ impl Terminal {
         let language = self.show.language(&cx.appearance().language);
         let joins = self.joins.clone();
         joins.set(cx.capabilities().joins);
+        let dog = Watchdog::new(PATIENCE).ok().map(Rc::new);
+        if let Some(dog) = &dog {
+            let waker = cx.waker();
+            dog.listen(move || waker.is_interrupted());
+        }
         let around = Around {
             look: self.look(cx),
             fonts: Rc::new(move || {
@@ -138,7 +146,7 @@ impl Terminal {
                 language,
                 bell: self.bell.clone(),
             },
-            dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
+            dog,
             stack: STACK_LIMIT,
             trace: Trace::default(),
         };

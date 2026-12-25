@@ -376,7 +376,9 @@ impl Preview {
         if let Some(trap) = self.session.stopped()
             && !self.is_told
         {
-            self.stop = Some(source::stop(&self.sources, trap, &self.missing));
+            let was_ended = self.around.dog.as_ref().is_some_and(|dog| dog.was_ended());
+            let missing = &self.missing;
+            self.stop = Some(source::stop(&self.sources, trap, missing, was_ended));
             self.is_told = true;
         }
     }

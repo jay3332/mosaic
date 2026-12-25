@@ -166,6 +166,11 @@ impl Wake {
             unsafe { SetEvent(self.event) };
         }
     }
+
+    /// Nobody can tell here until the program reads.
+    pub fn is_interrupted(&self) -> bool {
+        false
+    }
 }
 
 impl Drop for Wake {

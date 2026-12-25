@@ -200,6 +200,14 @@ impl Workspace {
         self.loaded.diagnostics.iter().chain(problems)
     }
 
+    /// Whether the package can't be read, or these files of it can't be understood. What they mean isn't looked at.
+    pub(crate) fn has_errors_in(&self, files: impl IntoIterator<Item = FileId>) -> bool {
+        let mut of_package = self.loaded.diagnostics.iter();
+        let mut files = files.into_iter();
+        of_package.any(Diagnostic::is_error)
+            || files.any(|file| !self.loaded.project.parsed(file).is_ok())
+    }
+
     /// Everything that is wrong, ordered for people and agents.
     pub fn report(&self, view: View) -> Report<'_> {
         let subject = self.subject();

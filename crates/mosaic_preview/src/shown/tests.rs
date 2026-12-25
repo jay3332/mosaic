@@ -80,6 +80,7 @@ impl Screen {
         let (workspace, subject): (Workspace, _) = stage::open(path.to_str()).unwrap();
         let source = Source {
             workspace,
+            what: path.to_str().map(str::to_owned),
             subject,
             around: Surroundings::default(),
         };
@@ -331,6 +332,28 @@ fn mistakes_lie_over_the_program_until_they_are_corrected() {
     screen.read();
     assert!(!screen.is_covered());
     assert!(screen.has("It is 2"));
+}
+
+#[test]
+fn what_nobody_has_named_can_become_something_else() {
+    let app = "app Hello { window Main(title: \"Hello\") { First() } }\ncomponent First { Text(\"first\") }\n";
+    let folder = Folder::new("else", app);
+    let mut screen = Screen::new(&folder.0, &folder.0);
+    assert!(screen.has("first"));
+    // Without the `app`, as in the first chapter of the guide.
+    folder.write("export component App { Text(\"second\") }\n");
+    screen.read();
+    assert!(!screen.is_covered() && screen.has("second"));
+    folder.write("export component Other { Text(\"third\") }\n");
+    screen.read();
+    assert!(!screen.is_covered() && screen.has("third"));
+    // There is nothing to show because of a mistake, and that is what somebody wants to know.
+    folder.write("component { Text(\"fourth\") }\n");
+    screen.read();
+    assert!(screen.is_covered() && !screen.has("nothing to show"));
+    folder.write(app);
+    screen.read();
+    assert!(!screen.is_covered() && screen.has("first"));
 }
 
 #[test]

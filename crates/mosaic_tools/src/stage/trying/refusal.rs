@@ -4,7 +4,7 @@ use mosaic_abi::{EventId, NodeKind, Role};
 use mosaic_base::diagnostic::closest;
 use mosaic_base::json::Json;
 use mosaic_interp::tools::{Action, Target};
-use mosaic_live::{Item, Refused, View};
+use mosaic_live::{Item, Moment, Refused, View};
 use mosaic_scene::Place;
 
 use super::super::tree::{Tree, TreeLine};
@@ -54,7 +54,19 @@ pub(super) fn before(action: &Action, found: &Found, seen: &Seen) -> Option<Stri
     if let Some(view) = found.the_one() {
         let uses = !matches!(action, Action::Hover(_) | Action::Scroll(..));
         let one = items.iter().find(|one| one.view == view)?;
-        return (uses && one.item.is_disabled).then(|| format!("{} is disabled", named(one.item)));
+        if uses && one.item.is_disabled {
+            return Some(format!("{} is disabled", named(one.item)));
+        }
+        let types = matches!(action, Action::Type(..));
+        return (types && !takes_text(view, &seen.moment)).then(|| {
+            let fields = items.iter().filter(|one| is_field(one.item));
+            let fields: Vec<_> = fields.take(MOST).map(|one| named(one.item)).collect();
+            let there_is = match fields.is_empty() {
+                true => "There is none".to_owned(),
+                false => format!("There is {}", fields.join(", ")),
+            };
+            format!("{} is no text field. {there_is}", named(one.item))
+        });
     }
     Some(match &found.all[..] {
         [] => missing(target, found.count, &items, &seen.tree),
@@ -78,6 +90,23 @@ pub(super) fn covered(refused: &Refused, view: Option<u64>, seen: &Seen) -> Opti
         called(&line.view),
         source.unwrap_or_default()
     ))
+}
+
+fn is_field(item: &Item) -> bool {
+    matches!(item.role, Role::TextField | Role::SearchField)
+}
+
+/// Whether a view is one that takes text, or has one in it, as far as that is known: of a very large window, some views aren't told.
+fn takes_text(view: u64, moment: &Moment) -> bool {
+    let views = &moment.views;
+    let Some(at) = views.iter().position(|one| one.number == view) else {
+        return true;
+    };
+    let depth = views[at].depth;
+    let inside = views[at + 1..].iter();
+    let mut all = inside.take_while(|view| view.depth > depth);
+    let takes = |view: &View| view.kind == NodeKind::TextInput;
+    moment.left_out > 0 || takes(&views[at]) || all.any(takes)
 }
 
 /// How an action names an item: `button "Save"`.

@@ -455,7 +455,10 @@ fn extent(value: &str) -> Result<Extent, Failure> {
         wrong(
             "size",
             value,
-            "Write the width and the height in px, such as `390x844`, or only the width.",
+            &format!(
+                "Write the width and the height in px, such as `390x844`, or only the width. Each is from 1 to {}.",
+                super::MOST
+            ),
         )
     })
 }

@@ -136,6 +136,25 @@ fn code_without_an_end_is_stopped() {
     play.quit();
 }
 
+#[cfg(unix)]
+#[test]
+fn ctrl_c_ends_code_without_an_end() {
+    let folder =
+        Folder::package(&COUNTER.replace("on click => count += 1", "on click { while true {} }"));
+    let mut play = play(&folder);
+    play.wait_for("It is 0");
+    play.press("Tab");
+    play.press("Enter");
+    let begun = std::time::Instant::now();
+    let text = play.quit();
+    assert!(
+        text.contains("still running when it was ended") && text.contains("while true {}"),
+        "{text}"
+    );
+    // Long before it would have been stopped.
+    assert!(begun.elapsed().as_secs() < 9);
+}
+
 #[test]
 fn q_ends_what_has_no_use_for_it() {
     let printing = COUNTER.replace("count += 1", "{ count += 1; print(\"Now $count\") }");

@@ -169,6 +169,12 @@ impl Waker {
             wake.wake();
         }
     }
+
+    /// Whether somebody has pressed Ctrl+C and the program hasn't heard of it yet, because it is busy. Another thread can ask this to stop
+    /// work that may have no end. The program gets the key afterwards. On Windows this is always false.
+    pub fn is_interrupted(&self) -> bool {
+        self.0.as_ref().is_some_and(|wake| wake.is_interrupted())
+    }
 }
 
 /// Something to do for the terminal after a call.

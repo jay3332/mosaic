@@ -169,6 +169,7 @@ fn prepare(
     };
     let source = Source {
         workspace,
+        what: run.what.clone(),
         subject,
         around,
     };
@@ -260,13 +261,13 @@ impl Show {
 /// Where the program runs, and what to say about that.
 fn target(run: &Run, made_for: &[String]) -> Result<(Target, Option<&'static str>), Failure> {
     let no_display = "There is no display here for a window, so it ran in the terminal.";
-    let no_browser =
-        "It is made for the web. Mosaic can't make its pages yet, so it runs in a window.";
+    let no_browser = "It is made for the web. This command can't show it in a browser yet, so it runs in a window. `mosaic build` makes its pages.";
     match run.target {
         Some(Target::Web) => Err(Failure::usage(
-            "`mosaic run` can't show programs in a browser yet: what makes their pages isn't finished",
+            "`mosaic run` can't show programs in a browser yet",
         )
-        .hint("Without `--target`, the program runs in a window.")),
+        .hint("Without `--target`, the program runs in a window.")
+        .hint("`mosaic build --target web` makes its pages, which any web server can show.")),
         Some(Target::Native) if !window::is_possible() => {
             Err(Failure::usage("there is no display here for a window")
                 .hint("With `--target terminal`, the program runs in this terminal."))

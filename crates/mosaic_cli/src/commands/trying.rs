@@ -152,6 +152,9 @@ fn save(
     Ok(())
 }
 
+/// As many bytes of actions as are read. Nobody writes so many.
+const LONGEST: u64 = 1 << 20;
+
 /// Whether a word is something to do and not the program to do it with.
 fn is_action(word: &str) -> bool {
     word == "-" || Steps::is_action(word) && !std::path::Path::new(word).exists()
@@ -164,9 +167,18 @@ fn read(from: &str) -> Result<String, Failure> {
         Failure::usage(format!("{name} can't be read: {}", files::describe(&error)))
     };
     let mut bytes = Vec::new();
-    match from {
-        "-" => drop(io::stdin().read_to_end(&mut bytes).map_err(failed)?),
-        path => bytes = std::fs::read(path).map_err(failed)?,
+    // Some files have no end, such as `/dev/zero`.
+    let read = match from {
+        "-" => io::stdin().take(LONGEST + 1).read_to_end(&mut bytes),
+        path => std::fs::File::open(path)
+            .and_then(|file| file.take(LONGEST + 1).read_to_end(&mut bytes)),
+    };
+    if read.map_err(failed)? as u64 > LONGEST {
+        let name = if from == "-" { "standard input" } else { from };
+        return Err(Failure::usage(format!(
+            "{name} is too long for actions: it has more than {} MB",
+            LONGEST >> 20
+        )));
     }
     format::decode(&bytes).map(str::to_owned)
 }
