@@ -236,7 +236,7 @@ fn translations_are_fixed() {
 #[test]
 fn files_with_data_are_mended() {
     let folder = TestFolder::package(
-        "struct Dish { name: string; price: float = 0.0 }\nexport const inside: List<Dish> = asset.value(\"dishes.json\")\nexport const outside: Map<string, Dish> = asset.value(\"guide/dishes.toml\")\n",
+        "export struct Dish { name: string; price: float = 0.0 }\nexport const inside: List<Dish> = asset.value(\"dishes.json\")\nexport const outside: Map<string, Dish> = asset.value(\"guide/dishes.toml\")\n",
     );
     let place = |path: &str| folder.join(path);
     let manifest = std::fs::read_to_string(place("mosaic.toml")).unwrap();
@@ -262,7 +262,7 @@ fn files_with_data_are_mended() {
 #[test]
 fn files_that_are_read_while_compiling() {
     let folder = TestFolder::package(
-        "export const notes = asset.text(\"notes.md\")\nexport const all = asset.names(\"chapters\")\nexport func logo() -> image = asset(\"logo.png\")\n",
+        "export const own_notes = asset.text(\"notes.md\")\nexport const all = asset.names(\"chapters\")\nexport func logo() -> image = asset(\"logo.png\")\n",
     );
     folder.write("notes.md", "one");
     folder.write("other.md", "one");
@@ -287,7 +287,7 @@ fn files_that_are_read_while_compiling() {
 
     let text = |workspace: &Workspace| {
         let mut globals = workspace.checked().program.globals.iter();
-        let notes = globals.find(|global| global.name.as_str().ends_with("notes"));
+        let notes = globals.find(|global| global.name.as_str().ends_with("own_notes"));
         format!("{:?}", notes.unwrap().value.expr.kind)
     };
     for (path, noticed) in [

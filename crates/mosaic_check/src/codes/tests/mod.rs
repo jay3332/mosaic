@@ -5,6 +5,7 @@ mod checked;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mosaic_base::{Diagnostic, FileId};
 use mosaic_syntax::parse;
@@ -233,7 +234,11 @@ fn fixes_help() {
 
 /// Writes an example into a folder, loads it, and looks at it while its files are there.
 fn loaded<T>(name: &str, example: &str, look: impl FnOnce(crate::package::Loaded) -> T) -> T {
-    let folder = std::env::temp_dir().join(format!("mosaic-codes-{}-{name}", std::process::id()));
+    // Tests that run at the same time each have their own.
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let process = std::process::id();
+    let folder = std::env::temp_dir().join(format!("mosaic-codes-{process}-{count}-{name}"));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     let files = files(example);

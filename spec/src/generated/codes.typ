@@ -104,7 +104,6 @@
   ("runtime.interface", false, []),
   ("scrolls.rs", false, [Only in the design, in #raw("motion.md"), for something that this text doesn't cover.]),
   ("self.children", false, [Only in the design, in #raw("proving.md"), for something that this text doesn't cover.]),
-  ("self.color", false, [Only in the design, in #raw("language.md"), for something that this text doesn't cover.]),
   ("self.focused", false, [Only in the design, in #raw("additions.md"), #raw("typing.md"), for something that this text doesn't cover.]),
   ("self.height", false, []),
   ("self.hovered", false, [Only in the design, in #raw("additions.md"), #raw("themes.md"), for something that this text doesn't cover.]),

@@ -93,7 +93,8 @@ pub(super) enum Object<'a> {
 }
 
 impl<'a> Body<'_, 'a> {
-    /// A module can have the name of a group of tokens, as `code` has. Then what stands behind the point says which of them is meant.
+    /// A module or a member of the component can have the name of a group of tokens, as `code` has. Then what stands behind the point says which of them is
+    /// meant.
     fn module_or_group(
         &mut self,
         prefix: Option<Prefix>,
@@ -107,6 +108,7 @@ impl<'a> Body<'_, 'a> {
         let tokens = self.c.tokens.groups.get(group);
         let is_token = tokens.is_some_and(|tokens| tokens.contains_key(&name));
         match prefix {
+            None if is_token && self.names_token(*group, name) => Some(Prefix::Group(*group)),
             Some(Prefix::Group(_)) if !is_token => {
                 match self.c.lookup(here, *group).map(|entry| entry.def) {
                     Some(Def::Module(module))
@@ -225,7 +227,35 @@ impl<'a> Body<'_, 'a> {
         if is_mode && let Some(form) = self.c.theme_turned(&value, name.name == "dark", name.span) {
             return Target::Value(form);
         }
-        self.value_member(value, object, name)
+        let member = self.value_member(value, object, name);
+        if let ast::ExprKind::Name(group) = object.kind {
+            self.tokens_beside(name.span, group);
+            self.token_meant(group, name);
+        }
+        member
+    }
+
+    /// Adds to an error about `color.accnt` which token may be meant, if `color` is a member with the name of a group.
+    fn token_meant(&mut self, group: Symbol, name: Ident) {
+        let is_new = self
+            .c
+            .diagnostics
+            .last()
+            .is_some_and(|d| d.code == "type.unknown_member" && d.span == name.span);
+        if !is_new
+            || !self.c.knows_group(self.env.module, group)
+            || self.member_here(group).is_none()
+        {
+            return;
+        }
+        if let Some(better) = self.c.token_like(group, name.name.as_str())
+            && let Some(error) = self.c.diagnostics.pop()
+        {
+            let title = format!("use the token `{group}.{better}`");
+            self.c
+                .diagnostics
+                .push(error.fix(FixStatus::Likely, title, name.span, better));
+        }
     }
 
     /// `Button.name`: a component has nothing but the type of its events.
