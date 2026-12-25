@@ -149,3 +149,49 @@ fn a_film() {
     let (width, height) = sizes[0];
     assert!(height < width / 2, "{sizes:?}");
 }
+
+#[test]
+fn several_windows() {
+    let text = "\
+component First {
+  consume window
+  state count = 0
+  Column {
+    Button(\"Add\", on click => count += 1)
+    Button(\"Close\", on click => window.close())
+  }
+}
+component Second {
+  state on = false
+  Switch(label: \"Loud\", value: bind on)
+}
+app Two {
+  window Main(width: 300px, height: 200px) { First() }
+  window Sound(width: 300px, height: 100px) { Second() }
+}
+";
+    let mut workspace = Workspace::in_memory("app");
+    workspace.set_modules(&[("a.mos", text)]);
+    let around = Surroundings::default();
+    let mut attempt = Attempt::begin(&workspace, &Subject::App(None), &around).unwrap();
+    let steps = "click \"Add\"; click \"Loud\"; click \"Add\"; click \"Close\"; click \"Add\"";
+    attempt.act_all(&Steps::read(steps).unwrap(), false);
+    let tried = attempt.end();
+    let windows: Vec<_> = tried
+        .steps
+        .iter()
+        .map(|step| step.window.as_deref())
+        .collect();
+    assert_eq!(windows, [None, Some("Sound"), Some("Main"), None, None]);
+    assert_eq!(tried.steps[2].states[0].name, "First.count");
+    // Without the first window there is no program.
+    let answer = tried.text(Default::default());
+    let end = "\
+> click \"Close\"
+  closed the window
+  the program has ended
+> click \"Add\"
+  can't be done: the program has ended, because its window is closed
+";
+    assert!(answer.contains(end), "{answer}");
+}

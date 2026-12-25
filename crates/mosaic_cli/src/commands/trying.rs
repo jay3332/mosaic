@@ -66,7 +66,12 @@ pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
                 };
                 let number = steps.len();
                 let name = file_name([&label[..]].into_iter()) + ".png";
-                save(folder.join(name), &attempt.picture(scale), number, &mut files)
+                save(
+                    folder.join(name),
+                    &attempt.picture(scale),
+                    number,
+                    &mut files,
+                )
             };
             take(&mut attempt)?;
             attempt.act_each(&steps, goes_on, &mut take)?;

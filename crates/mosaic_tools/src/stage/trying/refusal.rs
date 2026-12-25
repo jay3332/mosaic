@@ -182,7 +182,13 @@ fn near(
         .filter(|item| Some(item.label.as_str()) == alike);
     let mut found = Vec::new();
     add(&mut found, alike.filter(|item| is_control(item)));
-    add(&mut found, items.iter().filter(has_words).filter(|item| is_control(item)));
+    add(
+        &mut found,
+        items
+            .iter()
+            .filter(has_words)
+            .filter(|item| is_control(item)),
+    );
     add(&mut found, items.iter().filter(has_words));
     if found.is_empty() {
         add(
@@ -223,7 +229,9 @@ fn is_control(item: &Item) -> bool {
 
 /// What there is to use, by name.
 pub(super) fn usable(items: &[Item]) -> Vec<String> {
-    let all = items.iter().filter(|item| is_control(item) && !item.label.is_empty());
+    let all = items
+        .iter()
+        .filter(|item| is_control(item) && !item.label.is_empty());
     let names = all.map(|item| match item.disabled {
         true => format!("{} (disabled)", named(item)),
         false => named(item),

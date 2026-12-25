@@ -292,7 +292,13 @@ impl Answer for Tried {
             step.text(self, style, &mut out);
         }
         if !self.usable.is_empty() {
-            let mut names = self.usable.iter().take(USABLE).map(String::as_str).collect::<Vec<_>>().join(", ");
+            let mut names = self
+                .usable
+                .iter()
+                .take(USABLE)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", ");
             if self.usable.len() > USABLE {
                 names.push_str(&format!(" and {} more", self.usable.len() - USABLE));
             }

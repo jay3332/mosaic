@@ -242,7 +242,10 @@ impl Attempt {
         let window = self.use_window_of(action);
         let sources = self.stage.play().sources.clone();
         let session = self.stage.session();
-        let mut refused = refusal::before(action, session, &self.seen.tree);
+        let mut refused = match session.windows().is_empty() {
+            true => Some("the program has ended, because its window is closed".to_owned()),
+            false => refusal::before(action, session, &self.seen.tree),
+        };
         let about = About::of(action, session);
         if refused.is_none()
             && let Err(trap) = session.act(action)
@@ -263,20 +266,32 @@ impl Attempt {
             let size = self.stage.session().scene().window_size();
             grow(&mut self.stage, size.height);
         }
+        let was_open = !self.stage.session().windows().is_empty();
+        let is_closed = self.close_windows();
         let turns = self.stage.session().take_turns();
         let (states, sent) = self.told(&turns);
         let place = place_of(&turns);
         let tree = all(&mut self.stage);
-        let mut changes = Changes::between(&self.seen.tree, &tree);
-        changes.without_scrolls(&about.around);
+        let mut changes = Changes::default();
+        if !is_closed {
+            changes = Changes::between(&self.seen.tree, &tree);
+            changes.without_scrolls(&about.around);
+        }
         let focus = self.stage.session().scene().focused();
-        let is_new = focus != self.seen.focus;
+        let is_new = focus != self.seen.focus && !is_closed;
         let is_plain = focus.is_some_and(|focus| about.inside.contains(&focus));
         let mut outside = self.seen.outside.news(&mut self.stage);
         outside.extend(place.map(|what| Happened {
             kind: "went to",
             what,
         }));
+        if was_open && self.stage.session().windows().is_empty() {
+            let what = "has ended".to_owned();
+            outside.push(Happened {
+                kind: "the program",
+                what,
+            });
+        }
         let notes = self.stage.notes();
         let new = notes.problems.iter();
         let new = new.filter(|(p, span)| !self.seen.problems.contains(&(p.kind, *span)));
@@ -327,6 +342,20 @@ impl Attempt {
         self.tried.steps.last().expect("it was added")
     }
 
+    /// Closes the windows that the program asked to close, as a system does it. True if the one that everything is about is gone.
+    fn close_windows(&mut self) -> bool {
+        let asked = self.stage.outside().memory.closed.clone();
+        let session = self.stage.session();
+        let window = session.window();
+        let was_open = session.windows().contains(&window);
+        for window in asked {
+            if session.windows().contains(&window) {
+                session.runtime().close(window);
+            }
+        }
+        was_open && !session.windows().contains(&window)
+    }
+
     /// Goes to the window that has the view of an action, and gives its name if it is another one than before.
     fn use_window_of(&mut self, action: &Action) -> Option<String> {
         let session = self.stage.session();
@@ -357,7 +386,17 @@ impl Attempt {
         self.seen.tree = all(&mut self.stage);
         self.seen.focus = self.stage.session().scene().focused();
         self.seen.problems = kinds(&self.stage.notes());
-        Some(self.stage.name())
+        // `Two.Settings` is the window `Settings` of the app `Two`.
+        let session = self.stage.session();
+        let comp = session.component()?;
+        let name = session.program().comps[comp].name;
+        Some(
+            name.as_str()
+                .rsplit('.')
+                .next()
+                .unwrap_or_default()
+                .to_owned(),
+        )
     }
 
     /// How a tree calls a view, or the one around it that has a line.

@@ -213,13 +213,11 @@ fn end(lines: &[TreeLine], at: usize) -> usize {
 }
 
 /// Whether something is only a text that the view around it says itself at the other moment: then nobody sees a difference.
-fn is_said<'a>(
-    lines: &[TreeLine],
-    at: usize,
-    other: impl Fn(NodeId) -> Option<&'a Line>,
-) -> bool {
+fn is_said<'a>(lines: &[TreeLine], at: usize, other: impl Fn(NodeId) -> Option<&'a Line>) -> bool {
     let view = &lines[at].view;
-    let around = lines[..at].iter().rfind(|line| line.view.depth < view.depth);
+    let around = lines[..at]
+        .iter()
+        .rfind(|line| line.view.depth < view.depth);
     let Some(around) = around.and_then(|line| other(line.view.node)) else {
         return false;
     };
