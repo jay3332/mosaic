@@ -94,7 +94,20 @@ fn what_is_around_is_written_in_another_way() {
     );
 }
 
-/// The formatter would put `item` on a line of its own.
+/// The stars of a comment move with its first line, and other lines in a comment stay.
+#[test]
+fn comments_of_several_lines() {
+    gives(
+        "func f() {\n  if a {\n /*\n  * Why.\n  */\n b\n }‸\n}\n",
+        "func f() {\n  if a {\n    /*\n     * Why.\n     */\n    b\n  }\n}\n",
+    );
+    gives(
+        "func f() {\n  if a {\n /* Why\n  not. */\n b\n }‸\n}\n",
+        "func f() {\n  if a {\n    /* Why\n  not. */\n    b\n  }\n}\n",
+    );
+}
+
+/// The formatter would put each argument on a line of its own.
 #[test]
 fn it_moves_with_its_first_line() {
     let long = "a_long_name_for_a_value_in_a_list, another_long_name_for_a_value_in_a_list, yet_another_one";
