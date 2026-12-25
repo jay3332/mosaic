@@ -304,7 +304,9 @@ def natural_height(v):
             if not v.d["cut"] and i and x > S + SLACK: n, used = n + 1, a
             else: used = x
         return n * v.d["lh"]
-    if k == "Image": return S / ratio(v)[0] if ratio(v)[1] else v.d["picture"][1]
+    if k == "Image":
+        r = ratio(v)
+        return S / r[0] if r and r[1] else v.d["picture"][1]
     if k == "Row" or (k == "Scroll" and v.axis == "h"): return line_height(v, cs, None)[0]
     if k == "Flow": return sum(line_height(v, l, None)[0] for l in v.lines) + v.line_gap * max(0, len(v.lines) - 1)
     if k in ("Column", "Layer", "Scroll"): return sum(own(c) for c in cs) + v.gap * max(0, len(cs) - 1)

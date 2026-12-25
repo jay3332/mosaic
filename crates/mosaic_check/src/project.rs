@@ -368,9 +368,9 @@ impl Project {
         !SourceMap::is_found(file) && self.files[FileIx(file.0)].package == STD_PACKAGE
     }
 
-    /// Whether a file has the icons of the library. They are half of its text.
+    /// Whether a file has the icons of the library. They are half of its text. The list of all of them, in `icons/all.mos`, isn't one.
     pub(crate) fn has_icons(&self, file: FileId) -> bool {
-        self.is_std(file) && self.files[FileIx(file.0)].path.starts_with("icons/")
+        self.is_std(file) && self.files[FileIx(file.0)].path == "icons/lucide.mos"
     }
 
     /// Tokens, comments and syntax tree of a file.
