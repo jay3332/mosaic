@@ -16,6 +16,8 @@
 //!
 //! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
 
+use crate::Func;
+
 /// Functions of the standard library with a body for which graphics cards have their own. In a program with shaders or kernels they stay
 /// functions, because a shader is made from what the optimizer leaves.
 pub const ON_CARDS: [&str; 13] = [
@@ -33,6 +35,20 @@ pub const ON_CARDS: [&str; 13] = [
     "float32.exp",
     "float32.pow",
 ];
+
+/// Whether a function with a name that a compiler looks for, such as those of [`ON_CARDS`], is the one of the standard library. A program can add
+/// another one to the same type if calls tell both apart. Then it has more parameters or fewer, or other names for them.
+pub fn is_from_library(func: &Func) -> bool {
+    let name = func.name.as_str();
+    let params: &[&str] = match name.rsplit('.').next() {
+        Some("pow") => &["self", "exponent"],
+        Some("compare" | "hypot") => &["self", "other"],
+        _ => &["self"],
+    };
+    let given = func.locals.raw.iter().skip(func.captures as usize);
+    let given = given.take(func.params as usize);
+    given.map(|param| param.name.as_str()).eq(params.iter().copied())
+}
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

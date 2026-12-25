@@ -203,6 +203,9 @@ export func chosen_range(a: float) -> int = match a {
   case _ => 3
 }
 export func chosen_outside(a: float, b: float) -> (bool, bool) = (!(a is 0.0..1.0), !(a is 0.0..<1.0 || b is 0.5))
+// The shortest decimal of this number is above the greatest `float32`.
+const greatest: float32 = 3.4028234663852886e38
+export func chosen_greatest_number(a: float32) -> (float32, bool, bool) = (if a < 0.0 { -greatest } else { greatest }, a < greatest, a <= -greatest)
 export func chosen_later(a: float32, b: float32) -> int {
   let is_less = a < b
   var n = 0
@@ -259,6 +262,17 @@ export func near_cbrt(a: float) -> float = a.cbrt()
 export func small_near_hypot(a: float, b: float) -> float = a.hypot(b)
 export func near_degrees(a: float) -> float = (a * 1deg).sin()
 export func small_near_length(a: Point, b: Point) -> px = a.distance(b)
+// These only share their names with the library's.
+extend float {
+  func pow(more: float) -> float = self - more
+  func sin(times: float) -> float = self * times
+  static func exp(from: float) -> float = from * 0.5
+}
+extend float32 {
+  func pow() -> float32 = self * self
+}
+export func small_near_own(a: float, b: float) -> (float, float, float) = (a.pow(more: b), a.sin(times: b), float.exp(from: a))
+export func small_near_own_f32(a: float32) -> float32 = a.pow()
 
 // Colors
 
@@ -427,6 +441,24 @@ export func pairs(a: int, b: bool) -> int = match (a, b) {
   case (n, true) if n > 0 => n
   case (n, false) => -n
   case _ => 3
+}
+export func arms_after_all(a: int) -> int = match a {
+  case 1 => 10
+  case n => n ^ 5
+  case 3 => 12345
+  case _ => 30
+}
+export func guard_that_stops(a: int) -> int = match a & 3 {
+  case 1 => 10
+  case n if panic("not this one") => n
+  case _ => 2
+}
+// What GLSL, WebGL and the helpers keep for themselves.
+struct Names { gl: int, webgl: int, native: int, native_int: int }
+export func reserved_names(gl: int, webgl: int, native: int) -> int {
+  let native_sum = gl.wrapping_add(webgl)
+  let names = Names(gl: native_sum, webgl: gl, native: webgl, native_int: native)
+  return names.gl ^ names.webgl ^ (names.native & names.native_int)
 }
 func opposite(side: Side) -> Side = match side { case left => .right
   case right => .left

@@ -90,7 +90,11 @@ fn in_bands(
     };
     std::thread::scope(|scope| {
         for _ in 1..threads {
-            scope.spawn(work);
+            // If the system has no more of them, those that are there do everything.
+            let more = std::thread::Builder::new().spawn_scoped(scope, work);
+            if more.is_err() {
+                break;
+            }
         }
         work();
     });
@@ -120,6 +124,28 @@ mod tests {
             *out = x[i] * 2;
         }
         Ok(())
+    }
+
+    /// The program starts itself again with threads that want more memory than a process can have, so the system gives none.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn without_more_threads_one_does_everything() {
+        const NAME: &str = "processor::tests::without_more_threads_one_does_everything";
+        const STACK: &str = "1000000000000000";
+        if std::env::var("RUST_MIN_STACK").is_ok_and(|stack| stack == STACK) {
+            let x: Vec<u32> = (0..1000).collect();
+            let columns = [Column::Each(&x), Column::Same(&[u32::MAX])];
+            let mut out = vec![0; 1000];
+            assert_eq!(compute(&double, 0..1000, &columns, &mut out, 8), Ok(()));
+            assert!(out.iter().zip(&x).all(|(out, x)| *out == 2 * x));
+            return;
+        }
+        let program = std::env::current_exe().expect("this program");
+        let mut again = std::process::Command::new(program);
+        again.args([NAME, "--exact"]).env("RUST_MIN_STACK", STACK);
+        let end = again.output().expect("it runs already");
+        let text = String::from_utf8_lossy(&end.stdout);
+        assert!(end.status.success() && text.contains("1 passed"), "{text}");
     }
 
     #[test]
