@@ -72,10 +72,12 @@ impl Kernels {
             );
             let before = judge.problems.len();
             for (item, found) in found.chunks(kernel.words()).enumerate() {
-                if let End::Stop(code, span) = &case.expected[item] {
+                let expected = &case.expected[item];
+                if is_stop(expected) {
                     let stop = kernel.stop(found[0]);
-                    let found = stop.as_ref().map(|stop| (stop.reason.name(), stop.span));
-                    assert_eq!(found, Some((*code, *span)), "{}, item {item}", case.name);
+                    let is_right = expected.stops_like(stop.as_ref());
+                    let name = &case.name;
+                    assert!(is_right, "{name}, item {item}: {stop:?}, not {expected:?}");
                     judge.stops += 1;
                 } else {
                     judge.compare_words(case, &[item], &kernel.result, found);

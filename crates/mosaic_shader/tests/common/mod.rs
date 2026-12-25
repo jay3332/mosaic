@@ -104,6 +104,19 @@ pub enum End {
     Stop(&'static str, Span),
 }
 
+impl End {
+    /// Whether a shader has stopped like this. Which loop had the last round isn't noted.
+    pub fn stops_like(&self, stopped: Option<&Stopped>) -> bool {
+        match (self, stopped) {
+            (Self::Stop(code, span), Some(stopped)) => {
+                stopped.reason.name() == *code
+                    && (stopped.reason == Stop::TooLong || stopped.span == *span)
+            }
+            _ => false,
+        }
+    }
+}
+
 pub struct Case {
     pub name: String,
     pub func: FuncId,
@@ -672,11 +685,9 @@ impl Judge {
             self.runs += 1;
             let parts = size_of_parts(case, input);
             let right = match (expected, module.stop(words[0])) {
-                (End::Stop(code, span), stopped) => {
+                (End::Stop(..), stopped) => {
                     self.stops += 1;
-                    // Which loop had the last round isn't noted.
-                    let is_there = |s: &Stopped| s.reason == Stop::TooLong || s.span == *span;
-                    stopped.is_some_and(|s| s.reason.name() == *code && is_there(&s))
+                    expected.stops_like(stopped.as_ref())
                 }
                 (End::Words(_), Some(_)) => false,
                 (End::Words(_), None) if !self.strict && unpromised(case, input, &kinds) => {
