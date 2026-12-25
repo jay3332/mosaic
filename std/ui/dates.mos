@@ -52,6 +52,9 @@ component MonthView {
   /// Tab goes on to what comes after the calendar.
   event leave?()
   consume clock, focus
+  /// Where lines begin on the right, what comes before is there, too.
+  computed behind: IconData = if direction == .right_to_left { .chevron_right } else { .chevron_left }
+  computed ahead: IconData = if direction == .right_to_left { .chevron_left } else { .chevron_right }
 
   state today: Date = Date.at(clock.now(), clock.utc_offset(clock.now()))
   state place: Date = value ?? today
@@ -205,9 +208,9 @@ component MonthView {
         // Where it began with them, there is nothing to go back to.
         if !k.is(.escape) || needs_year { return false }
         flip()
-      } else if k.is(direction.previous_key) {
+      } else if k.leads_back(direction) {
         move(-1)
-      } else if k.is(direction.next_key) {
+      } else if k.leads_on(direction) {
         move(1)
       } else if k.is(.up) {
         move(-7)
@@ -260,26 +263,26 @@ component MonthView {
       Spacer()
       if !shows_years {
         IconButton(
-          icon: .chevron_left,
+          icon: behind,
           label: "Previous month",
           disabled: month <= (earliest ?? month.plus_days(-1)),
           on click => turn(-1),
         )
         IconButton(
-          icon: .chevron_right,
+          icon: ahead,
           label: "Next month",
           disabled: month.plus_months(1) > (latest ?? month.plus_months(1)),
           on click => turn(1),
         )
       } else if most_year - least_year >= page {
         IconButton(
-          icon: .chevron_left,
+          icon: behind,
           label: "Earlier years",
           disabled: first_year == least_year,
           on click => turn_page(-page),
         )
         IconButton(
-          icon: .chevron_right,
+          icon: ahead,
           label: "Later years",
           disabled: first_year + page > most_year,
           on click => turn_page(page),
@@ -296,9 +299,9 @@ component MonthView {
             gap: space.xs,
             line_gap: line_gap,
             on key(k) {
-              if k.is(direction.previous_key) {
+              if k.leads_back(direction) {
                 go_year(year_at - 1)
-              } else if k.is(direction.next_key) {
+              } else if k.leads_on(direction) {
                 go_year(year_at + 1)
               } else if k.is(.up) {
                 go_year(year_at - across)
@@ -351,9 +354,9 @@ component MonthView {
           gap: space.xs,
           line_gap: line_gap,
           on key(k) {
-            if k.is(direction.previous_key) {
+            if k.leads_back(direction) {
               go_month(-1)
-            } else if k.is(direction.next_key) {
+            } else if k.leads_on(direction) {
               go_month(1)
             } else if k.is(.up) {
               go_month(-months_across)
@@ -824,6 +827,17 @@ test "the arrow keys go through the days, but not beyond the latest" {
   expect view.events == [.change(Date(2026, 2, 3))]
 }
 
+test "the arrow keys lead to the day where they point, also where lines begin on the right" {
+  let clock = TestClock(at: Date(2026, 1, 14).start())
+  let view = render Calendar(value: Date(2026, 1, 14)) with { clock, direction: .right_to_left }
+  view.find(.button, "Wednesday, January 14, 2026").focus()
+  view.press(.left)
+  expect view.find(.button, "Thursday, January 15, 2026").focused
+  view.press(.right)
+  view.press(.right)
+  expect view.find(.button, "Tuesday, January 13, 2026").focused
+}
+
 test "a time has an hour first, and then minutes" {
   let view = render TimeField(label: "From", value: Time(9, 40), latest: Time(18, 30))
   view.find(.button, "From").click()
@@ -904,17 +918,6 @@ test "a calendar of one month has nothing to open" {
   let view =
     render Calendar(value: none, earliest: Date(2027, 5, 3), latest: Date(2027, 5, 28)) with { clock }
   expect view.text.contains("May 2027") && !view.has(.button, "May 2027")
-}
-
-test "from right to left, the days go on to the left" {
-  let clock = TestClock(at: Date(2026, 1, 1).start())
-  let view = render Calendar(value: Date(2026, 1, 30)) with { clock, direction: .right_to_left }
-  view.find(.button, "Friday, January 30, 2026").focus()
-  view.press(.left)
-  expect view.find(.button, "Saturday, January 31, 2026").focused
-  view.press(.right)
-  view.press(.right)
-  expect view.find(.button, "Thursday, January 29, 2026").focused
 }
 
 test "days that can't be chosen are skipped" {

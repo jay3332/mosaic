@@ -356,7 +356,7 @@ static void update_views(void) {
 
 enum { MOST_ROUNDS = 100 };
 static uint32_t rounds; // of the turn that runs, from 1; 0 between turns
-static MOS_NORETURN MOS_COLD void endless(mos_at at) { mos_stop_text("turn.endless", "watches keep changing what other watches look at", at); }
+static MOS_NORETURN MOS_COLD void endless(mos_at at) { mos_stop_text("turn.endless", "what the program does in this turn leads to more of the same, without an end", at); }
 void mos_due(mos_at at) {
   if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless(at);
 }

@@ -14,6 +14,7 @@ const ALL: &[(&str, &[Foreign])] = &[
     ("values", values::VALUES),
     ("members", values::MEMBERS),
     ("constants", values::CONSTANTS),
+    ("tested", testing::MEMBERS),
 ];
 
 /// The names that the library declares, by the word in front of them. Fields are under `:`.

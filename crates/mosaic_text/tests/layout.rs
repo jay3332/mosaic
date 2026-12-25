@@ -155,6 +155,42 @@ fn code_ligatures() {
     }
 }
 
+/// Inter itself has an arrow for `->` and a multiplication sign for the x in `5x5`. The bundled one shows what is written.
+#[test]
+#[cfg(feature = "shaping")]
+fn signs_stay_as_they_are_written() {
+    let mut db = FontDb::bundled();
+    let ids = |p: &Paragraph| glyphs(p, 0).iter().map(|g| g.0).collect::<Vec<_>>();
+    for italic in [false, true] {
+        let style = TextStyle {
+            italic,
+            ..TextStyle::default()
+        };
+        let mut alone = |text: &str| -> Vec<_> {
+            text.chars()
+                .flat_map(|c| ids(&styled(&mut db, &c.to_string(), style)))
+                .collect()
+        };
+        let texts = [
+            "a->b",
+            "-->",
+            "<->",
+            "=>",
+            "<=>",
+            "5x5",
+            "1920 x 1080",
+            "photo-2x3.png",
+        ];
+        let written = texts.map(&mut alone);
+        let colon = alone("12:30");
+        for (text, written) in texts.iter().zip(written) {
+            assert_eq!(ids(&styled(&mut db, text, style)), written, "{text}");
+        }
+        // The colon between digits stands at their height, which is another glyph for the same sign.
+        assert_ne!(ids(&styled(&mut db, "12:30", style)), colon);
+    }
+}
+
 #[test]
 fn wrapping() {
     let mut db = FontDb::bundled();

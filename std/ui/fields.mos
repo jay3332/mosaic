@@ -830,9 +830,9 @@ export component Slider<T: Steppable> {
       on increment => move(1.0),
       on decrement => move(-1.0),
       on key(k) {
-        if k.is(direction.next_key) || k.is(.up) {
+        if k.leads_on(direction) || k.is(.up) {
           move(1.0)
-        } else if k.is(direction.previous_key) || k.is(.down) {
+        } else if k.leads_back(direction) || k.is(.down) {
           move(-1.0)
         } else if k.is(.page_up) {
           move(10.0)
@@ -1113,13 +1113,14 @@ test "a position in time goes on by a second" {
   expect view.events == [.change(12min + 1s)]
 }
 
-test "from right to left, a slider is filled from the right, and Left is more" {
-  let view = render Slider(label: "Position", value: 50.0) with { direction: .right_to_left }
+test "the arrow keys of a slider follow its thumb where lines begin on the right" {
+  let view = render Slider(label: "Position", high: 48min, value: 12min) with { direction: .right_to_left }
   view.find(.slider, "Position").focus()
   view.press(.left)
   view.press(.right)
   view.press(.up)
-  expect view.events == [.change(51.0), .change(49.0), .change(51.0)]
+  // Nobody has taken a change over, so each starts from twelve.
+  expect view.events == [.change(12min + 1s), .change(12min - 1s), .change(12min + 1s)]
 }
 
 test "a number stays between its limits" {

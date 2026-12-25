@@ -16,11 +16,13 @@ use crate::js::tree::Prop;
 use crate::js::{self, Stmt};
 use crate::runtime::Part as Of;
 
-/// The first page of a program.
+/// The pages of a program: what is the same in all of them.
 #[derive(Clone, Debug)]
 pub struct Page {
-    /// The HTML.
-    pub html: String,
+    /// The HTML before the script.
+    pub head: String,
+    /// The start of the body, behind the script.
+    pub body: String,
     /// The style sheet.
     pub css: String,
 }
@@ -89,11 +91,13 @@ impl<'p> Gen<'p> {
         start.extend(self.listeners());
         let make = self.first_window(comp, maker);
         let body = js::Expr::global("document").member("body");
-        start.push(Stmt::expr(self.call(
-            "run",
-            vec![make, body],
-            Span::default(),
-        )));
+        let run = if self.options.prerender {
+            "runAdopted"
+        } else {
+            "run"
+        };
+        let run = self.call(run, vec![make, body], Span::default());
+        start.push(Stmt::expr(run));
         self.script.start.extend(start);
         self.finish();
     }
@@ -206,17 +210,10 @@ impl<'p> Gen<'p> {
             super::html::attribute(&mut html, "href", &crate::output::asset_address(icon));
             html.push('>');
         }
-        html.push_str("<link rel=stylesheet href=app.css><script type=module");
-        html.push_str(match self.options.entry {
-            // Whoever runs the tests chooses one: `program.runTest(program.tests[0][1], program.tests[0][2])`.
-            Entry::Tests => ">import * as program from './app.js'; globalThis.program = program",
-            _ => " src=app.js>",
-        });
-        html.push_str("</script>\n<body class=");
-        html.push_str(crate::css::WINDOW_CLASS);
-        html.push('>');
+        html.push_str("<link rel=stylesheet href=app.css>");
         Page {
-            html,
+            head: html,
+            body: format!("\n<body class={}>", crate::css::WINDOW_CLASS),
             css: plan.sheet.clone(),
         }
     }

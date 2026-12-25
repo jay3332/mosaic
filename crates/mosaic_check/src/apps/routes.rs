@@ -110,6 +110,10 @@ fn parts(pattern: &StrLit) -> Result<Vec<Part<'_>>, Box<Diagnostic>> {
     if text == "/" {
         return Ok(Vec::new());
     }
+    if matches!(text, "*" | "**") {
+        let message = "a pattern starts with `/`, and what `*` takes needs a name".to_owned();
+        return fixed(message, "/*rest".to_owned());
+    }
     let Some(rest) = text.strip_prefix('/') else {
         let better = format!("/{}", text.trim_end_matches('/'));
         return fixed("the pattern of a route starts with `/`".to_owned(), better);

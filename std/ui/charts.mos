@@ -375,9 +375,9 @@ export component Chart {
     radius: radius.xs,
     on blur => marked = none,
     on key(k) {
-      if k.is(direction.previous_key) {
+      if k.leads_back(direction) {
         marked = max((marked ?? count) - 1, 0)
-      } else if k.is(direction.next_key) {
+      } else if k.leads_on(direction) {
         marked = min((marked ?? -1) + 1, count - 1)
       } else if k.is(.home) {
         marked = 0

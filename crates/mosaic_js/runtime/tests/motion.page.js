@@ -129,6 +129,22 @@ test('exit: worked out once more when the view goes, also from none', async () =
   // And back to none.
   turn(() => { to = 0, set.items(['c']) }), same(of('a').length, 0);
 });
+test('exit: with the surroundings if that is what comes out in the end', () => {
+  for (const isAlone of [false, true]) {
+    let o, shown = true;
+    const stage = page('<div><!></div>', p => {
+      o = p;
+      const r = m.spot(o, o._n.firstChild, undefined, [b => {
+        const n = b._n = m.template('<section><i id=i data-leave></i><div id=l popover=manual data-leave></div></section>')();
+        for (const el of n.children) el._exit = { ...fade, _alone: !isAlone }, el._goes = () => el._exit = { ...fade, _alone: isAlone };
+        n._exit = fade;
+      }]);
+      m.choose(r, 0, 0), o._u = d => m.choose(r, shown ? 0 : 1, d);
+    }), layer = stage.querySelector('#l');
+    layer.showPopover(), turn(() => { shown = false, mark(o, 1) });
+    same(document.getAnimations().map(a => a.effect.target.id), isAlone ? [''] : ['', 'i', 'l']), same(layer.matches(':popover-open'), !isAlone), finish();
+  }
+});
 test('exit: several nodes, of which some stay, and one that comes back takes over the one it was', async () => {
   let o, shown = true;
   const stage = page('<div style="display:flex;flex-direction:column"><!></div>', p => {

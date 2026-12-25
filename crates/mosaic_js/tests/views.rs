@@ -212,10 +212,7 @@ impl Item {
         let near = |i: usize| {
             (self.at[i] - other.at[i]).abs() <= if i == 2 && is_text { 12.0 } else { 6.0 }
         };
-        // The other one has the whole view of a text, and this one only its words: they begin at its start, with or without padding.
-        let start = self.at[0] - other.at[0];
-        let end = other.at[0] + other.at[2] - self.at[0] - self.at[2];
-        (0..4).all(near) || self.role == "text" && start.abs().min(end.abs()) <= 12.0
+        (0..4).all(near) || self.role == "text" && near(0)
     }
 }
 
@@ -293,19 +290,11 @@ fn shown(session: &mut Session) -> Vec<Item> {
             (item.level != 0 && item.role.name() == "heading")
                 .then(|| format!("level: {}", item.level)),
         );
-        // Chromium lists `aria-selected`, but neither `aria-current`, which links and buttons have for it, nor `aria-sort`.
-        let role = item.role.name();
-        let is_current = matches!(role, "link" | "button" | "list_item");
-        states.extend((item.selected && !is_current).then(|| "selected: true".to_owned()));
-        let is_sort = role == "column_header";
+        states.extend(item.selected.then(|| "selected: true".to_owned()));
         out.push(Item {
             role: item.role.name().to_owned(),
             label: words(&item.label),
-            value: if is_sort {
-                String::new()
-            } else {
-                words(&item.value)
-            },
+            value: words(&item.value),
             states,
             at: [point.x, point.y, size.width, size.height].map(f64::from),
         });
@@ -319,7 +308,7 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     (
         "examples/counter.mos",
         [900, 700],
-        r#"click button "More"; click button "More""#,
+        r#"click button "More"; click button "More"; click button "Less""#,
     ),
     (
         "examples/todo.mos",
@@ -328,11 +317,7 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
     ),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
-    (
-        "crates/mosaic_js/tests/from_the_right",
-        [900, 700],
-        r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
-    ),
+    ("examples/apps/stack", [900, 700], ""),
 ];
 
 /// Assistive technology hears the same from Chromium as from the interpreter, and everything is at the same place, at first and after real clicks and keys.
@@ -381,6 +366,32 @@ fn shows_the_same() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the class of a platform view is told and when, what its events do, how large it is, and that it goes with its node.
+const PLATFORM: &str = include_str!("golden/platform.txt");
+
+#[test]
+fn platform_views() {
+    if !common::has_browser() {
+        return;
+    }
+    for is_dev in [true, false] {
+        let app = build(
+            "crates/mosaic_js/tests/programs/platform.mos",
+            &Entry::App,
+            is_dev,
+        );
+        let class = include_str!("programs/meter.mjs");
+        std::fs::write(app.folder.join("meter.mjs"), class).expect("a file");
+        let folder = app.folder.to_str().expect("a path that is text");
+        let found = browser("platform.mjs", &[folder]);
+        assert_eq!(found.len(), PLATFORM.lines().count());
+        for (found, wanted) in found.iter().zip(PLATFORM.lines()) {
+            let wanted = Json::parse(wanted).expect("a line of JSON");
+            assert_eq!(*found, wanted, "dev: {is_dev}");
+        }
+    }
 }
 
 /// The files in a folder, given from the folder of the project.
