@@ -20,7 +20,7 @@ The compiler for the page, how the page asks it, the page, and **a second module
 
 **Memory:** 15.9 MB after 200 checks, and the same after 1000 different ones.
 
-**The generator:** with `--web`, `compile` makes a page out of a function without parameters, and `run` says which. For a program with views it says "not yet" with a reason, because the checker lowers neither `app` nor themes nor tests. The module then has 4847 kB, **with brotli 1175 kB**, so there are 325 kB for all that is missing. No second module is needed for it.
+**The generator:** with `--web`, `compile` makes a page out of a function without parameters, and `run` says which. For a program with views it says "not yet" with a reason, because the checker lowers neither `app` nor themes nor tests. The module then has 5073 kB, **with brotli 1212 kB**, so there are 288 kB for all that is missing. No second module is needed for it.
 
 ### Programs that run
 
@@ -28,7 +28,7 @@ The compiler for the page, how the page asks it, the page, and **a second module
 
 - **It works.** Twelve of the thirteen files in `examples/` have a component. Eleven are painted and look right in Chromium: `album` says that there is no internet, and `files` that the folder can't be read, as they should here. `checkout` stays empty and says that nothing provides its service `payments`, because only `app` could. Tried by tests: clicks, keys, Tab, typed text with emoji, cutting, timers, another size, another program with the state of the one before, mistakes while it runs, and loops that never end. Also dragging, a finger that scrolls and presses, and letters that take several keys, as in Chinese.
 - **It is safe by its nature.** The program is data for the interpreter and not code of the page, so it can reach nothing, also without a frame. It runs on a thread of its own, so a loop that never ends doesn't stop the page, also in the small Chromium in which the frame can't prevent that. Other browsers should be the same, but weren't tried.
-- **Size:** 7453 kB, with gzip 2679 kB, **with brotli 2045 kB**, of which 335 kB are fonts. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4.
+- **Size:** 7678 kB, with gzip 2737 kB, **with brotli 2079 kB**, of which 335 kB are fonts. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4.
 - **Speed**, processor time in Chromium: the first program 240 ms, a changed one 59 to 64 ms, a step of scrolling 0.4 ms. Four times slower: 1.3 s, 420 ms and 5 ms. Painting all 1600 × 1200 pixels again takes 4 to 5 ms in Node.
 - **Memory:** 35.8 MB after 200 changes, and the same after 1000.
 
@@ -89,7 +89,7 @@ On the machine in `machine-5.md`, with Node 22 and Chromium 159. Other tasks wer
 |---|---|
 | `cargo test -p mosaic_play`, and with `--features show` | 4 + 1 + 13 tests and 2 examples pass, and 5 more with `show` |
 | `ROUNDS=6000 SEED=1000`, the test `every_place_is_there` | Passes, 564 s. Examples with random mistakes: every place fits its line and column, every fix can be made, and `changes` make the new text |
-| `NODE_PATH=… node --test playground/test/*.test.mjs`, load 24 | 97 tests: 96 pass, and one is skipped because there is no `prismjs`. 8 of them are for programs that run, in Chromium |
+| `NODE_PATH=… node --test playground/test/*.test.mjs`, load 24 | 100 tests: 99 pass, and one is skipped because there is no `prismjs`. 11 of them are for programs that are shown, in Chromium |
 | `cargo run --release -p mosaic_play --example answers \| node playground/test/answers.mjs` | See [below](#the-same-answers-as-natively) |
 | `cargo clippy … -D warnings` for `mosaic_play` (all features but `web` with `show`), `mosaic_tools`, `mosaic_check` | Nothing |
 | `cargo test -p mosaic_check --no-fail-fast` | **One fails**: `one_file_is_like_all_files` in `look`. It does so on the shared branch too, at `2f2b684` |
@@ -135,7 +135,7 @@ Random programs found three mistakes in the checker. Two are corrected here, eac
 
 ## Questions
 
-1. *Settled.* How much room is there for the generator? 325 kB of the 1.5 MB with brotli, since the module got smaller.
+1. *Settled.* How much room is there for the generator? 288 kB of the 1.5 MB with brotli, since the module got smaller.
 2. Should somebody else's program run by itself? My guess is no, and it waits for a press on *Run*. The reasons are in the README.
 3. Where will the page be? It works from any folder. If it gets an address of its own, programs could have another one, and then Firefox would give them a process of their own too.
 4. May the page load 2 MB more when somebody runs a program? The board's 1.5 MB are for the compiler, and this is a second file that only comes when it is wanted. My guess is yes, with a line that says how much is loaded.

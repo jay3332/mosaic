@@ -4,7 +4,7 @@
 // Out: { bytes } while it is loading, { module } when it is ready, or { failure } when it can't be. Then { id, answer }, or { id, stopped } if the question was too much.
 import { Stopped, compile, open } from './module.js';
 
-/** More than this is what it takes to be called a waste. A new instance begins with 40 MB. */
+/** More than this is what it takes to be called a waste. An instance needs about 16 MB, and one with a program that is shown 36. */
 const MOST_MEMORY = 512 << 20;
 
 /** @type {WebAssembly.Module | undefined} */
