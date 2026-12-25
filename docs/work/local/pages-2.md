@@ -1,10 +1,10 @@
 # Contents out of files, computed paths, and titles of pages
 
-Status: working
-Updated: 2026-12-25 19:20 UTC
+Status: ready
+Updated: 2026-12-25 20:37 UTC
 Paths: `crates/mosaic_check` for `asset` and for what is computed while a program is built, `mosaic_data`, `mosaic_tools`, `mosaic_lsp`, `std/core/{assets,test}.mos`, `std/markdown`, and `page` in `mosaic_js`, `mosaic_c`, `mosaic_interp`
 
-On [the sixth machine](machine-6.md). This is what was left of steps 1, 3 and 7 of [the design](../../design/websites.md#21-in-which-order). It stands on `local/library-4-joined`, which is [`library-4`](library-4.md) with the shared branch of 20:00 (`9cfcf4c7b`), and has `local/pages-contents`, `local/pages-paths` and `local/pages-files` in it with all that they have: nobody needs those any more, this one is the one to join. The sixth machine is switched off, and the seventh goes on here.
+On [the sixth machine](machine-6.md). This is what was left of steps 1, 3 and 7 of [the design](../../design/websites.md#21-in-which-order). It stands on `local/library-4-joined`, which is [`library-4`](library-4.md) with the shared branch of 20:20 (`004da028f`), and has `local/pages-contents`, `local/pages-paths` and `local/pages-files` in it with all that they have: nobody needs those any more, this one is the one to join. The sixth machine is switched off, and the seventh goes on here. Its `local/pages-2-join` has this branch as it was at 20:13 (`a8c0a69ea`). What came after that are the corrections of tests that [`library-4`](library-4.md#with-the-shared-branch-of-2020) lists, and reports.
 
 ## Done
 
@@ -49,7 +49,18 @@ The next steps, the first ones first:
 
 ## How it was tested
 
-To be written with the last full test.
+**On GitHub, all jobs of `Whole`, twice.** First on the shared branch of 18:49 ([51838497710](https://github.com/jay3332/mosaic/actions/runs/51838497710) at `0c117cc22`, compared with [51832010467](https://github.com/jay3332/mosaic/actions/runs/51832010467)). `Native`, `Tools`, `Terminal`, `Editor server` and `Programs, guide and skills` pass whole. Three causes of failures were ours, and are corrected:
+
+- `placeOf` was twice in the runtime for browsers: 61 tests of `Web`, 10 of `Command`, and `Previews`.
+- `storage_clipboard_and_window` still looked for the title that `window.set_title` gave.
+- The random programs had no program for the message `asset.constant`.
+
+Then with the shared branch of 20:00 ([51841864941](https://github.com/jay3332/mosaic/actions/runs/51841864941) at `a8c0a69ea`, compared with [51840200222](https://github.com/jay3332/mosaic/actions/runs/51840200222)). Four tests fail there and not on the shared branch. `icons` (two) and `files_that_a_program_reads_are_watched` are corrected since, and `states_look_as_if_written_down` is a rule of the shared branch. [The report of `library-4`](library-4.md#with-the-shared-branch-of-2020) says what each was, and why nothing in `Native` ran: with a saved cache, no program in C finds its header.
+
+A last run looks at `25119d24b`, with the shared branch of 20:20 and all corrections: `Native`, `Web`, `Checker` and `Editor server` ([51844074794](https://github.com/jay3332/mosaic/actions/runs/51844074794)). It was still going when this was written.
+
+**On this machine**: `mosaic_tools --lib` (232), `mosaic_preview --lib`, `certain`, `random_packages`, `random` and `paths` on the shared branch of 18:49, the 102 tests of `mosaic_lsp --test session` on that of 20:00, and with `debug_assert` the random programs and `css`, `foreign`, `fuzz` and `golden` of `mosaic_js`.
+
 
 | What | Time and memory |
 | --- | --- |
