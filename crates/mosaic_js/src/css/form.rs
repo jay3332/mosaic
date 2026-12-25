@@ -4,7 +4,7 @@ use mosaic_abi::{NodeKind, PropId};
 
 use super::layout::{LIMITS, has_ratio};
 use super::length::Length;
-use super::slot::{Format, Test};
+use super::slot::Test;
 use super::state::{Size, State};
 
 /// Which elements a view consists of. The outermost one is the view itself, as what is around it sees it.
@@ -150,11 +150,6 @@ const FRAME: [PropId; 4] = [
     PropId::BorderTop,
     PropId::BorderBottom,
 ];
-
-/// Whether a grid has rows that are written out.
-pub(crate) fn has_rows(state: &State<'_, '_>) -> bool {
-    state.text(PropId::Rows, Format::Rows).is_some()
-}
 
 /// Whether an image is as large as it is by nature along some axis, so that it can't be over something else.
 pub(crate) fn has_own_size(state: &State<'_, '_>) -> bool {
