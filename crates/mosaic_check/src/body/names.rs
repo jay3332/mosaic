@@ -385,12 +385,16 @@ impl<'a> Body<'_, 'a> {
         );
         diagnostic = if self.instance_name(group).is_some() {
             let shown = format!("self.{group}");
-            diagnostic.fix(
-                FixStatus::Certain,
-                format!("use the member with this name: `{shown}`"),
-                span,
-                shown,
-            )
+            let file = &self.c.project.sources.file(span.file).text;
+            let title = format!("use the member with this name: `{shown}`");
+            // Only a name can stand behind the `$` in a text without braces.
+            let new = match file[..span.start as usize].ends_with('$') {
+                true => format!("{{{shown}}}"),
+                false => shown,
+            };
+            diagnostic.fix(FixStatus::Certain, title, span, new)
+        } else if let Some(hidden) = self.c.modules[self.env.module].names.get(&group).copied() {
+            self.hidden_by_group(group, hidden, span)
         } else {
             let tokens = self.c.tokens.groups[&group].keys();
             match tokens.map(|n| n.as_str()).min() {
@@ -399,6 +403,39 @@ impl<'a> Body<'_, 'a> {
             }
         };
         self.report(diagnostic);
+    }
+
+    /// `look(3)` in a component, where the module has a function with the name of a group.
+    fn hidden_by_group(&mut self, group: Symbol, hidden: Entry, span: Span) -> Diagnostic {
+        let what = self.c.what(hidden.def);
+        let what = what.split_once(' ').map_or(what, |(_, what)| what);
+        let mut diagnostic = Diagnostic::error(
+            "name.not_a_value",
+            span,
+            format!("`{group}` is a group of tokens here, not the {what} with this name"),
+        );
+        let def = self.c.definition_of(hidden.def);
+        if let Some(def) = def {
+            // Another name is for all uses, and this is one.
+            self.c.index.refer(span, def);
+            let declared = self.c.index.definitions[def].span;
+            diagnostic = diagnostic.label(declared, format!("the {what} needs another name"));
+        }
+        if let Some(origin) = self.c.origin_of_group(self.env.module, group) {
+            diagnostic = diagnostic.label(origin, "the group is declared here");
+        }
+        // Elsewhere an `import` would have the old name.
+        let new = match hidden.def {
+            Def::Func(_) => format!("{group}_of"),
+            _ => format!("{group}_value"),
+        };
+        let new = Symbol::new(&new);
+        let is_free = !self.c.modules[self.env.module].names.contains_key(&new);
+        if hidden.import.is_none() && !hidden.exported && is_free {
+            let title = format!("give the {what} another name");
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, hidden.span, new.as_str());
+        }
+        diagnostic
     }
 
     /// `color.accent`

@@ -696,3 +696,40 @@ func main() {
   print("${d.next?.text ?? ""}")
 }
 >> syntax.expected 1:46 `+`: expected a field, a function or `}`, but found `+`
+
+## a function with the name of a group of tokens
+func look(code: int) -> string = "$code"
+func font() -> string = "x"
+const radius = 3
+export func space(n: int) -> string = "$n"
+func outside() -> string = "${look(1)} ${font()} $radius ${space(2)}"
+component App {
+  state shadow = 3
+  Column {
+    Text(look(3))
+    Text("${look(4)} and $radius")
+    Text(font())
+    Text(space(3))
+    Text("$shadow ${shadow}")
+  }
+}
+>> name.not_a_value 9:10 `look`: `look` is a group of tokens here, not the function with this name
+>>   1:6 `look`: the function needs another name
+>>   theme.mos `look`: the group is declared here
+>>   10:13 `look`: the same here
+>>   fix (likely): give the function another name: 1:6 `look` -> `look_of`, 5:31 `look` -> `look_of`, 9:10 `look` -> `look_of`, 10:13 `look` -> `look_of`
+>> name.not_a_value 10:27 `radius`: `radius` is a group of tokens here, not the constant with this name
+>>   3:7 `radius`: the constant needs another name
+>>   theme.mos `radius`: the group is declared here
+>>   fix (likely): give the constant another name: 3:7 `radius` -> `radius_value`, 5:51 `radius` -> `radius_value`, 10:27 `radius` -> `radius_value`
+>> name.not_a_value 11:10 `font`: `font` is a group of tokens here, not the function with this name
+>>   2:6 `font`: the function needs another name
+>>   theme.mos `font`: the group is declared here
+>>   fix (likely): give the function another name: 2:6 `font` -> `font_of`, 5:42 `font` -> `font_of`, 11:10 `font` -> `font_of`
+>> name.not_a_value 12:10 `space`: `space` is a group of tokens here, not the function with this name
+>>   4:13 `space`: the function needs another name
+>>   theme.mos `space`: the group is declared here
+>> name.not_a_value 13:12 `shadow`: `shadow` is a group of tokens, not a value
+>>   fix (certain): use the member with this name: `self.shadow`: 13:12 `shadow` -> `{self.shadow}`
+>> name.not_a_value 13:21 `shadow`: `shadow` is a group of tokens, not a value
+>>   fix (certain): use the member with this name: `self.shadow`: 13:21 `shadow` -> `self.shadow`
