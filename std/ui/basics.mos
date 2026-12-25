@@ -29,8 +29,8 @@ export component Heading {
   /// 1 for the page, 2 for its parts, 3 for parts of those.
   property level: int = 2
   property overflow: Overflow = .wrap
-  /// 0 is unlimited, except that `.ellipsis` alone means 1.
-  property max_lines: int = 0
+  /// Without it, `.ellipsis` shows one line, and everything else any number. 0 is always any number.
+  property max_lines: int? = none
   Text(
     text,
     overflow: overflow,
@@ -50,8 +50,8 @@ export component Link {
   property text: string
   property href: string
   property overflow: Overflow = .wrap
-  /// 0 is unlimited, except that `.ellipsis` alone means 1.
-  property max_lines: int = 0
+  /// Without it, `.ellipsis` shows one line, and everything else any number. 0 is always any number.
+  property max_lines: int? = none
   event click?()
   consume link_color
   Text(

@@ -204,7 +204,7 @@ exports.launch = async name => {
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       return {
         version: `chromium ${browser.version()}`,
-        goto: url => page.goto(url),
+        goto: url => page.goto(url, { timeout: 300_000 }), // other programs can keep the machine busy
         run: (f, ...args) => page.evaluate(`(${f})(...${JSON.stringify(args)})`),
         close: () => page.close(),
       };

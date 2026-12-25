@@ -645,7 +645,12 @@ impl Lower {
                 let want = decl.ty.as_ref().map(|ty| self.ty(ty));
                 let mut env = Env::new(Some(id), T::VOID);
                 let code = self.code(&mut env, &decl.value, want);
-                self.comp(id).cells[cell].ty = want.unwrap_or(code.expr.ty);
+                let ty = match self.kind(code.expr.ty) {
+                    // The function of a service.
+                    Ty::Task(result) if kind == 1 => self.load(result, T::NEVER),
+                    _ => want.unwrap_or(code.expr.ty),
+                };
+                self.comp(id).cells[cell].ty = ty;
             }
         }
     }

@@ -327,12 +327,28 @@ impl View {
 
     /// Makes the nodes, which are in no tree yet. Returns the first one, and those with names.
     pub fn build(&self, scene: &mut Scene) -> (NodeId, Names) {
+        /// Words are not a part of the style, so that all rows of a list have the same one, as in a compiled program.
+        const WORDS: u8 = 15;
         let mut names = Names::default();
         let mut first = None;
+        let mut styles = HashMap::new();
         let mut work = vec![(self, None)];
         while let Some((view, parent)) = work.pop() {
-            let style = scene.define_style(view.style.clone());
+            let mut style = view.style.clone();
+            let mut words = None;
+            for (prop, value) in &mut style.base {
+                if let (PropId::Text, StyleValue::Const(text)) = (&*prop, &*value) {
+                    words = Some(text.clone());
+                    *value = StyleValue::Slot(WORDS);
+                }
+            }
+            let style = *styles
+                .entry(format!("{style:?}"))
+                .or_insert_with(|| scene.define_style(style));
             let node = scene.create(view.kind, style);
+            if let Some(words) = words {
+                scene.set(node, 0, WORDS, words);
+            }
             for (slot, value) in &view.sets {
                 scene.set(node, 0, *slot, value.clone());
             }
@@ -469,7 +485,7 @@ impl Look {
 
     pub fn checkbox(&self, label: &str, on: bool) -> View {
         let mark = boxed()
-            .size(18.0, 18.0)
+            .size(24.0, 18.0)
             .align(Align::Center)
             .radius(4.0)
             .f(PropId::OffsetY, 1.0)
@@ -522,6 +538,11 @@ impl Look {
     }
 
     pub fn slider(&self, part: f32) -> View {
+        self.slider_with(8.0, part)
+    }
+
+    /// With a thumb of some size in px.
+    pub fn slider_with(&self, size: f32, part: f32) -> View {
         let track = |fill, color| {
             boxed()
                 .f(PropId::Fill, fill)
@@ -530,7 +551,7 @@ impl Look {
                 .fill(color)
         };
         let thumb = boxed()
-            .size(18.0, 18.0)
+            .size(size, size)
             .radius(999.0)
             .fill(0xffff_ffff)
             .border(2.0, self.accent);
@@ -569,7 +590,7 @@ impl Look {
         column()
             .height(6.0)
             .radius(999.0)
-            .fill(self.sunken)
+            .fill(self.line)
             .yes(PropId::Clip)
             .align(Align::Start)
             .is(Role::Progress)

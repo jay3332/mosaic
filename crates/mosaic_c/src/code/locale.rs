@@ -8,7 +8,6 @@ use mosaic_locale::data;
 
 use super::Fun;
 use super::constant::named_text;
-use super::platform::SEES;
 use super::value::{Fx, Val};
 use crate::items::Item;
 use crate::{Cx, Output};
@@ -103,12 +102,19 @@ impl<'p> Fun<'_, 'p> {
         self.needs.add(Item::Languages);
         format!("MOS_STR({NAME})")
     }
+}
 
-    /// The fact `locale` of the surroundings, a [`mosaic_ir::CellKind::Environment`]: what somebody has set in the system, as a `Locale` of
-    /// the library. For the [`crate::Host`].
-    pub fn locale_here(&mut self, ty: TyId) -> Val {
-        let tag = format!("mos_locale_here({})", self.languages());
-        let name = self.cx.ty(&mut self.needs, ty).to_owned();
-        self.called(format!("({name}){{{tag}}}"), ty, SEES)
+impl Cx<'_> {
+    /// `mos_here()`, the fact `locale` of the surroundings, a [`mosaic_ir::CellKind::Environment`]: what somebody has set in the system, as a
+    /// `Locale` of the library. It stays the same as long as the program runs.
+    pub(crate) fn define_locale_here(&self, out: &mut crate::file::Pieces, ty: TyId) {
+        let mut needs = crate::items::Needs::default();
+        needs.add(Item::Languages);
+        let name = self.ty(&mut needs, ty).to_owned();
+        out.need_all(self, &needs);
+        out.push_function(&format!(
+            "static const {name} *mos_here(void) {{\n  static {name} here;\n  static bool is_known;\n  \
+             if (!is_known) here = ({name}){{mos_locale_here(MOS_STR({NAME}))}}, is_known = true;\n  return &here;\n}}\n"
+        ));
     }
 }

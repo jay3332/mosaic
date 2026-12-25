@@ -302,6 +302,7 @@ yield* sleep(300); yield* frame();                 // clock.sleep, clock.frame
 ```
 
 - A task belongs to the instance `o`, whose removal cancels it, also when a handler or an `appear` in a block has started it. Cancelling runs `finally` from the inside out, at the `yield` where it waits.
+- A function of a service is called as `start(service, …)`. If the program calls async function values without waiting, those of an instance are `owned(o, f)`, and the call is `startValue(o, f, …args)`: the task belongs to the instance of the function, or to `o` if it has none.
 - A handler that doesn't wait is an ordinary function.
 - `all` cancels its parts, the last one first, when whoever waits is cancelled. Tasks with names go on.
 - `sleep` counts from the time at which the turn began, so timers of the same length that a turn starts end in the order in which they were started.
@@ -462,8 +463,9 @@ n0._motion = settle;                               // animate
 
 ## 14. Links and the router
 
-- `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$open(place)`, set if `isInternal(href)` and one of the program's routes fits it. A click with a modifier key stays with the browser.
-- The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`. An empty `history` stands for `/`.
+- `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$push(place)`, set if the program uses the service `router`. The runtime calls it if `isInternal(href)`. A click with a modifier key stays with the browser.
+- A program that lives below the root of its site begins with `site._path = '/shop'`. The places that the program sees, as in `router`, are without it. Addresses in the page have it: `setLink` adds it, and the generator writes it into the HTML.
+- The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`. An empty `history` stands for `/`. Only the router of the standard library follows the browser, and only in an app. One that the program has written itself hears of links.
 - `route` blocks: `const [which, values] = route(['/', '/notes/:id', '/files/*rest'], place) || []`, then `choose(r, which ?? 9, d, values)`. The generator sorts the patterns as the specification says. Values that are the same text aren't new: compare them.
 
 ## 15. Platform services

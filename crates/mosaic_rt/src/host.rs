@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::ptr;
 
 use mosaic_abi::EventId;
-use mosaic_scene::{ArrangeCx, Canvas, EventData, Heard, Host, ImageRef, NodeId, Scene, Size};
+use mosaic_scene::{ArrangeCx, Canvas, EventData, Host, ImageRef, NodeId, Scene, Size};
 
 use crate::abi::List;
 use crate::canvas;
@@ -119,22 +119,19 @@ impl Host for Program {
         }
     }
 
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size, again: bool) -> Heard {
-        if again {
-            return Heard::once(again);
-        }
-        let watchers = with(|rt| {
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size) {
+        let cx = with(|rt| {
             let node = rt.nodes.number(self.window as u16, node)?;
-            Some(rt.nodes.get(node)?.more.as_ref()?.watchers.clone())
+            let more = rt.nodes.get(node)?.more.as_ref()?;
+            more.watchers.get(watcher).copied()
         });
-        for cx in watchers.into_iter().flatten() {
+        if let Some(cx) = cx {
             with(|rt| rt.is_sizing = true);
             // SAFETY: the program gave this pointer for this function. The turn goes on until `settle`.
             lent(self.window, scene, || unsafe {
                 mos_resized(cx, events::size(size));
             });
         }
-        Heard::once(again)
     }
 
     /// A compiled program knows only one range, so what is between two of them exists too.

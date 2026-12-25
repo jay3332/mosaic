@@ -79,7 +79,28 @@ impl Sheet {
                 attrs: leaving,
             });
         }
-        self.rules.extend(stronger.rules);
+        for rule in stronger.rules {
+            self.hide(&rule, types);
+            self.rules.push(rule);
+        }
+    }
+
+    /// Leaves out what rules say that never counts because another one comes after them.
+    fn hide(&mut self, by: &Rule, types: &TypeTable) {
+        let can_be_none = |a: &&Attr| matches!(types.get(a.value.expr.ty), Ty::Optional(_));
+        let wins = by.attrs.iter().filter(|a| !can_be_none(a));
+        let wins: Vec<PropId> = wins.map(|a| a.prop).collect();
+        if !parts(&by.cond).iter().all(is_plain) {
+            return;
+        }
+        for rule in &mut self.rules {
+            let own = parts(&rule.cond);
+            let mut asked = parts(&by.cond).iter();
+            if asked.all(|part| own.iter().any(|own| is_same(own, part))) {
+                rule.attrs.retain(|a| !wins.contains(&a.prop));
+            }
+        }
+        self.rules.retain(|r| !r.attrs.is_empty());
     }
 
     /// Makes everything depend on a condition.
@@ -119,14 +140,47 @@ impl Sheet {
 fn both(a: StyleCond, b: StyleCond) -> StyleCond {
     let mut all = Vec::new();
     for cond in [a, b] {
-        match cond {
-            StyleCond::All(inner) => all.extend(inner),
-            other => all.push(other),
+        let more = match cond {
+            StyleCond::All(inner) => inner,
+            other => vec![other],
+        };
+        for cond in more {
+            if !all.iter().any(|known| is_same(known, &cond)) {
+                all.push(cond);
+            }
         }
     }
     match all.len() {
         1 => all.swap_remove(0),
         _ => StyleCond::All(all),
+    }
+}
+
+/// What has to hold for a condition.
+fn parts(cond: &StyleCond) -> &[StyleCond] {
+    match cond {
+        StyleCond::All(parts) => parts,
+        one => std::slice::from_ref(one),
+    }
+}
+
+/// Whether [`is_same`] can compare it.
+fn is_plain(cond: &StyleCond) -> bool {
+    is_same(cond, cond)
+}
+
+/// Whether two conditions are surely the same. Those with code never are.
+fn is_same(a: &StyleCond, b: &StyleCond) -> bool {
+    match (a, b) {
+        (StyleCond::Interaction(a), StyleCond::Interaction(b)) => a == b,
+        (StyleCond::Dark, StyleCond::Dark)
+        | (StyleCond::ReducedMotion, StyleCond::ReducedMotion) => true,
+        (StyleCond::SelfWidth(from, below), StyleCond::SelfWidth(a, b))
+        | (StyleCond::WindowWidth(from, below), StyleCond::WindowWidth(a, b)) => {
+            (from, below) == (a, b)
+        }
+        (StyleCond::Not(a), StyleCond::Not(b)) => is_same(a, b),
+        _ => false,
     }
 }
 
