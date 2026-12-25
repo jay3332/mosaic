@@ -1,6 +1,8 @@
 # An attack on the crates for graphics cards: `mosaic_gpu`
+Taken over by the Mac, 2026-12-25 18:23 UTC
+
 Status: working
-Updated: 2026-12-25 16:32 UTC
+Updated: 2026-12-25 18:23 UTC
 Paths: `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu/mod.rs`, `crates/mosaic_3d/tests/same.rs`, `crates/mosaic_shell/src/{gpu,shell}.rs`, `crates/mosaic_shell/src/unix/wayland/mod.rs`, and this report
 
 Readers who hadn't written them went through `mosaic_gpu`, `mosaic_3d`, `mosaic_shader` and `mosaic_compute` line by line. This branch has what was found in `mosaic_gpu` and around it: each finding was tried again first, and what is confirmed gets a correction with a test. The numbers are those of the findings, serious ones first. Nothing was refuted, but one of them has no effect with the drivers that we know (23).
