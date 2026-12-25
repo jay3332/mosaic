@@ -1,6 +1,6 @@
 # Kernels through CUDA
-Status: working
-Updated: 2026-12-25 10:46 UTC
+Status: ready
+Updated: 2026-12-25 14:35 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 
 ## Done
@@ -102,28 +102,36 @@ On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux:
 
 | What | What came out |
 | --- | --- |
-| `MOSAIC_CLANG=…/clang++ cargo test -p mosaic_shader`, 11:28 UTC | Passes, and clippy has nothing to say. With each of the three compilers 67,600 runs with random arguments, and 397,669 at the edges |
-| `MOSAIC_NVRTC=…/libnvrtc.so.13 MOSAIC_NVCC=/none cargo test -p mosaic_shader --test cuda`, and so on | 8 passed with NVRTC 11.7, 12.0, 13.0 and 13.5 |
-| `MOSAIC_NVCC=/none MOSAIC_CASES=20000 MOSAIC_SEED=77 cargo test -p mosaic_shader --test cuda functions_do` | Passes: 3,380,000 runs with NVRTC |
-| The same with `MOSAIC_NVRTC=/none MOSAIC_NVCC=/none`, and with `CUDA_VISIBLE_DEVICES=` | Each test says what is missing, and passes |
-| `MOSAIC_ALL=1 cargo test -p mosaic_shader --test cuda functions_of_float32` | Passes: `sin`, `exp` and `pow(1.0 / 2.4)` for all 2³² numbers, and 1.26 billion pairs for `pow` |
-| `MOSAIC_SEED=9000 MOSAIC_SEEDS=60 MOSAIC_CASES=400 cargo test -p mosaic_shader --test cuda random`, and with 20000, 80 and 300 | Passes: 2,880,000 runs of random functions, only with NVRTC |
+| `MOSAIC_CLANG=…/clang++ cargo test -p mosaic_shader`, 13:12 UTC | All tests pass. With each of the three compilers 67,600 runs with random arguments, and 397,669 at the edges |
+| `MOSAIC_NVCC=/none cargo test -p mosaic_shader`, 14:32 UTC, and clippy, after the last change to `src/exact.rs` | Passes. `tests/processor.rs` is still running |
+| `MOSAIC_NVRTC=…/libnvrtc.so.13` with `--test cuda`, and so on | 8 passed with NVRTC 11.7, 12.0, 13.0 and 13.5 |
+| `MOSAIC_CASES=20000 MOSAIC_SEED=77` with `--test cuda functions_do` | Passes: 3,380,000 runs, only with NVRTC |
+| `MOSAIC_SEED=9000 MOSAIC_SEEDS=60 MOSAIC_CASES=400` with `--test cuda random`, and 20000, 80 and 300 | Passes: 2,880,000 runs of random functions, only with NVRTC |
+| `MOSAIC_ALL=1` with `--test cuda functions_of_float32` | Passes: `sin`, `exp` and `pow(1.0 / 2.4)` for all 2³² numbers, and 1.26 billion pairs for `pow` |
+| `MOSAIC_NVRTC=/none MOSAIC_NVCC=/none`, and `CUDA_VISIBLE_DEVICES=` | Each test says what is missing, and passes |
 | `cargo test -p mosaic_compute` | 33 passed, with OpenGL on the same card |
 | `cargo test -p mosaic_shader --test cuda_functions -- --ignored --nocapture --test-threads 1` | The tables above |
 
 NVRTC of other versions is on PyPI: `nvidia-cuda-nvrtc`, `nvidia-cuda-nvrtc-cu12` and `nvidia-cuda-nvrtc-cu11`. `LD_LIBRARY_PATH` has to name the folder, because
 it looks for a second library there. Not tried: other cards, older drivers, Windows, and `nvcc` of other versions.
 
+## What comes next
+- `mosaic_compute` can't run `Kernel::cuda` yet. `tests/common/cuda.rs` has all that is needed to load and start one, with the functions of the driver.
+- `local/nvidia-negations` and `local/nvidia-rounds` change the same places in this crate as this branch. In `needed` in `library.rs`, both conditions
+  belong together: what a language has in `SPECIAL`, and what is in `cuda.txt`. In `translate_for`, `is_cuda` has to be set wherever a `Lower` is made.
+- When the optimizer leaves `sin`, `exp` and `pow` alone, as on the shared branch, all of `cases.mos` can be run on the card after the optimizer as well.
+
 ## Questions
 None. What I would like somebody to decide is under *For others*.
 
 ## For others
-- **`float32.sin` in `std/core/math.mos` isn't the nearest number for 10.5 % of all `float32`**: all from 1.43e21 on, for which `quarter_turns` loses digits. The sine
-  of 1.0987114376326584e31 is -0.358435929, and it gives -0.3584377. The comment at `float32.sin` promises the nearest for "all but a few arguments in a
-  billion". `src/math.rs` in `mosaic_ir` does the same, and so does `mo_wide_turns` in `cuda.txt`, on purpose: whoever corrects one corrects all three.
+- **`float32.sin` in `std/core/math.mos` isn't the nearest number for 10.5 % of all `float32`**: all from 1.43e21 on, for which `quarter_turns` loses
+  digits. The sine of 1.0987114376326584e31 is -0.358435929, and it gives -0.3584377. The comment at `float32.sin` promises the nearest for "all but a few
+  arguments in a billion". `src/math.rs` in `mosaic_ir` does the same, and so does `mo_wide_turns` in `cuda.txt`, on purpose: whoever corrects one corrects
+  all three.
 - **`docs/design/gpu.md`, line 45** says that `sin`, `pow` and the like are the graphics card's. With CUDA that isn't so any more for `float32`.
-- **Counting rounds costs up to half of a tight loop.** `repeat` in `lower/stmt.rs` counts each round by itself. Results are the same if an innermost loop takes
-  all of its rounds when it begins: it runs to `last`, which is its end or as far as rounds are left, and stops with `TooLong` after that if `last` isn't the end.
+- **Counting rounds costs up to half of a tight loop.** `local/nvidia-rounds` is changing how that is done. `repeat` in `lower/stmt.rs` counts each round
+  by itself. Results are the same if an innermost loop takes all of its rounds when it begins: it runs to `last`, which is its end or as far as rounds are left, and stops with `TooLong` after that if `last` isn't the end.
   At `break` and `return` it gives back what it didn't run. A loop around others has to go on counting each round, or a `return` in it could come too late for
   them. I changed texts for CUDA by hand to measure that: loops of 7 to 31 rounds in another loop take 0.46 to 0.69 of the time, one long loop that only adds 0.6,
   the kernel for blurring in `whole.mos` 0.88 to 0.98, and loops of 0 to 3 rounds as long as before.
