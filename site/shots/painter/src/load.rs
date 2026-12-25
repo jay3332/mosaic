@@ -417,6 +417,7 @@ pub fn load(wanted: &Wanted) -> Result<Loaded> {
         name: "Main".into(),
         comp,
         args: Vec::new(),
+        titles: Vec::new(),
     };
     let mut app = match program.app.take() {
         Some(app) => app,
@@ -439,6 +440,7 @@ pub fn load(wanted: &Wanted) -> Result<Loaded> {
                 name: "Shot".into(),
                 id: "org.example.shot".into(),
                 title: String::new(),
+                titles: Vec::new(),
                 version: "1".into(),
                 icon: None,
                 targets: Vec::new(),

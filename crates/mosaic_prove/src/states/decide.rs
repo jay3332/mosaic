@@ -396,8 +396,9 @@ impl<'a, 'p> Decider<'a, 'p> {
             for fact in place.into_iter().chain(facts.clone()) {
                 solver.assert(fact);
             }
-            let mut answer = solver.prove(&(holds.clone() & !outside));
+            let mut answer = self.explored.m().g.cx.ask(&(holds.clone() & !outside));
             if matches!(answer, Outcome::Sat(_)) {
+                let solver = &mut self.explored.m().g.cx.solver;
                 // Is it wrong whatever isn't known about the graph?
                 for (atom, good) in &unknown {
                     match good {

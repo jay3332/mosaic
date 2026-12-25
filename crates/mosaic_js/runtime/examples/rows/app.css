@@ -6,7 +6,7 @@
   h1 { font: inherit; }
   button { appearance: none; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: inherit; }
   button { cursor: inherit; user-select: none; }
-  svg { display: block; }
+  svg { display: block; outline: none; }
   .m { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; flex: none; }
   .R { display: flex; align-items: center; }
   .C { display: flex; flex-direction: column; align-items: stretch; }

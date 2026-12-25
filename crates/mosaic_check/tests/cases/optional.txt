@@ -387,3 +387,10 @@ func unknown(text: string) {
 >> type.optional 20:35 `parse(text) ?? if text == "a" { parse("1") } else { 2 }`: this is an `int?`, which can be `none`, and an `int` is expected
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> name.unknown 23:24 `nothing`: there is no name `nothing` here
+
+## a lambda that gives an optional on the right of `??`
+func main() {
+  let first: List<int?> = [none, 2]
+  let found = first.min_by(_ => 4) ?? ["a"].min_by(_ => 4).map(_ => [1].find_index(_ => false)) else { return }
+  print("${found ?? 0}")
+}
