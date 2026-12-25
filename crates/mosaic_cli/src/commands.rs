@@ -2,6 +2,7 @@
 //! for misspelled words follow.
 
 mod about;
+mod agents;
 mod check;
 mod dependencies;
 mod lsp;
@@ -261,6 +262,28 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic lsp",
         run: lsp::lsp,
+    },
+    Command {
+        name: "mcp",
+        about: "Runs the server for coding agents, which they start by themselves",
+        details: "It speaks the Model Context Protocol over standard input and output. An agent needs these lines, in the file where it \
+                  keeps its servers: `{\"mcpServers\": {\"mosaic\": {\"command\": \"mosaic\", \"args\": [\"mcp\"]}}}`\n\n\
+                  It reads nothing outside of the folder. If the agent doesn't start it in the project, name the folder after `mcp`.",
+        arguments: &[Argument {
+            name: "folder",
+            about: "The project. Without it, the current folder, or the package around it",
+            value: Value::Folder,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "http",
+            letter: None,
+            about: "Serves everybody on this computer over HTTP at this port instead. 0 takes a free one",
+            value: Some(Value::Word("port", Vec::new)),
+        }],
+        example: "mosaic mcp",
+        run: agents::mcp,
     },
     Command {
         name: "completions",
