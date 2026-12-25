@@ -8,7 +8,7 @@ use super::window::Window;
 use super::{State, message_time};
 use crate::event::{Event, Ime, Key};
 use crate::key::{
-    Modifiers, NamedKey, Physical, from_scan_code, named_from_physical, shortcut_character,
+    Modifiers, NamedKey, Physical, base_character, from_scan_code, named_from_physical,
 };
 
 /// What is remembered between messages.
@@ -211,6 +211,7 @@ fn key(state: &State, window: &Window, key: VIRTUAL_KEY, l: LPARAM, down: bool, 
                     pressed: true,
                     named: NamedKey::Character,
                     character: text.clone(),
+                    base: text.to_lowercase(),
                     text,
                     time: message_time(),
                     ..Key::default()
@@ -234,7 +235,7 @@ fn key(state: &State, window: &Window, key: VIRTUAL_KEY, l: LPARAM, down: bool, 
     let modifiers = state.keyboard.borrow().modifiers;
     let mut named = named(key, physical);
     let mut text = String::new();
-    let mut character = String::new();
+    let (mut character, mut base) = (String::new(), String::new());
     let shortcut = modifiers.shortcut();
     if named == NamedKey::Character || named == NamedKey::Space {
         let mut keys = [0u8; 256];
@@ -254,6 +255,7 @@ fn key(state: &State, window: &Window, key: VIRTUAL_KEY, l: LPARAM, down: bool, 
             }
         }
         let (on_key, dead) = self::character(key, scan, &keys, layout);
+        base = base_character(&self::character(key, scan, &[0; 256], layout).0, physical);
         if !shortcut && !modifiers.alt {
             text = take_text(state, &typed);
         }
@@ -267,7 +269,7 @@ fn key(state: &State, window: &Window, key: VIRTUAL_KEY, l: LPARAM, down: bool, 
             character = on_key;
         }
         if shortcut {
-            character = shortcut_character(&character, physical);
+            // A letter with an accent, too: it types nothing now.
             named = if character == " " {
                 NamedKey::Space
             } else {
@@ -279,6 +281,7 @@ fn key(state: &State, window: &Window, key: VIRTUAL_KEY, l: LPARAM, down: bool, 
         }
         if named == NamedKey::Space {
             character.clear();
+            base.clear();
         }
     }
     if named == NamedKey::Process && window.text_input.borrow().is_none() {
@@ -288,6 +291,7 @@ fn key(state: &State, window: &Window, key: VIRTUAL_KEY, l: LPARAM, down: bool, 
         pressed: down,
         named,
         character,
+        base,
         text,
         physical,
         repeat: down && l & 1 << 30 != 0,

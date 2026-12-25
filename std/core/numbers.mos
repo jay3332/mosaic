@@ -34,6 +34,16 @@ export extend int {
     }
     return result
   }
+  /// Adds, and keeps only the bits that fit: after the greatest `int` comes the least.
+  intrinsic func wrapping_add(other: int) -> int
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: int) -> int
+  /// Multiplies, and keeps only the bits that fit.
+  intrinsic func wrapping_mul(other: int) -> int
+  /// Adds, and stops at the least or greatest `int`.
+  intrinsic func saturating_add(other: int) -> int
+  /// Subtracts, and stops at the least or greatest `int`.
+  intrinsic func saturating_sub(other: int) -> int
   /// At least `width` digits, with zeros in front.
   func padded(width: int) -> string = "$self".pad_start(width, '0')
 }
@@ -94,16 +104,46 @@ export extend int64 {
   static intrinsic func from(value: float) -> int64?
   /// Distance from zero.
   func abs() -> int64 = if self < 0 { -self } else { self }
+  /// Adds, and keeps only the bits that fit: after the greatest `int64` comes the least.
+  intrinsic func wrapping_add(other: int64) -> int64
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: int64) -> int64
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: int64) -> int64
+  /// Adds, and stops at the least or greatest `int64`.
+  intrinsic func saturating_add(other: int64) -> int64
+  /// Subtracts, and stops at the least or greatest `int64`.
+  intrinsic func saturating_sub(other: int64) -> int64
 }
 
 export extend int8 {
   /// The value, or `none` when it is outside -128 to 127.
   static intrinsic func from(value: int64) -> int8?
+  /// Adds, and keeps only the bits that fit: after the greatest `int8` comes the least.
+  intrinsic func wrapping_add(other: int8) -> int8
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: int8) -> int8
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: int8) -> int8
+  /// Adds, and stops at the least or greatest `int8`.
+  intrinsic func saturating_add(other: int8) -> int8
+  /// Subtracts, and stops at the least or greatest `int8`.
+  intrinsic func saturating_sub(other: int8) -> int8
 }
 
 export extend int16 {
   /// The value, or `none` when it is outside -32,768 to 32,767.
   static intrinsic func from(value: int64) -> int16?
+  /// Adds, and keeps only the bits that fit: after the greatest `int16` comes the least.
+  intrinsic func wrapping_add(other: int16) -> int16
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: int16) -> int16
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: int16) -> int16
+  /// Adds, and stops at the least or greatest `int16`.
+  intrinsic func saturating_add(other: int16) -> int16
+  /// Subtracts, and stops at the least or greatest `int16`.
+  intrinsic func saturating_sub(other: int16) -> int16
 }
 
 export extend uint8 {
@@ -111,16 +151,46 @@ export extend uint8 {
   static intrinsic func from(value: int64) -> uint8?
   /// The nearest value from 0 to 255.
   static intrinsic func clamped(value: int) -> uint8
+  /// Adds, and keeps only the bits that fit: after the greatest `uint8` comes the least.
+  intrinsic func wrapping_add(other: uint8) -> uint8
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: uint8) -> uint8
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: uint8) -> uint8
+  /// Adds, and stops at the least or greatest `uint8`.
+  intrinsic func saturating_add(other: uint8) -> uint8
+  /// Subtracts, and stops at the least or greatest `uint8`.
+  intrinsic func saturating_sub(other: uint8) -> uint8
 }
 
 export extend uint16 {
   /// The value, or `none` when it is outside 0 to 65,535.
   static intrinsic func from(value: int64) -> uint16?
+  /// Adds, and keeps only the bits that fit: after the greatest `uint16` comes the least.
+  intrinsic func wrapping_add(other: uint16) -> uint16
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: uint16) -> uint16
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: uint16) -> uint16
+  /// Adds, and stops at the least or greatest `uint16`.
+  intrinsic func saturating_add(other: uint16) -> uint16
+  /// Subtracts, and stops at the least or greatest `uint16`.
+  intrinsic func saturating_sub(other: uint16) -> uint16
 }
 
 export extend uint32 {
   /// The value, or `none` when it is outside 0 to 4,294,967,295.
   static intrinsic func from(value: int64) -> uint32?
+  /// Adds, and keeps only the bits that fit: after the greatest `uint32` comes the least.
+  intrinsic func wrapping_add(other: uint32) -> uint32
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: uint32) -> uint32
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: uint32) -> uint32
+  /// Adds, and stops at the least or greatest `uint32`.
+  intrinsic func saturating_add(other: uint32) -> uint32
+  /// Subtracts, and stops at the least or greatest `uint32`.
+  intrinsic func saturating_sub(other: uint32) -> uint32
 }
 
 export extend uint64 {
@@ -128,6 +198,16 @@ export extend uint64 {
   static intrinsic func from(value: int64) -> uint64?
   /// The value as an `int64`, or `none` when it is out of range.
   intrinsic func to_int64() -> int64?
+  /// Adds, and keeps only the bits that fit: after the greatest `uint64` comes the least.
+  intrinsic func wrapping_add(other: uint64) -> uint64
+  /// Subtracts, and keeps only the bits that fit.
+  intrinsic func wrapping_sub(other: uint64) -> uint64
+  /// Multiplies, and keeps only the bits that fit, as hashes need it.
+  intrinsic func wrapping_mul(other: uint64) -> uint64
+  /// Adds, and stops at the least or greatest `uint64`.
+  intrinsic func saturating_add(other: uint64) -> uint64
+  /// Subtracts, and stops at the least or greatest `uint64`.
+  intrinsic func saturating_sub(other: uint64) -> uint64
 }
 
 export extend float {
@@ -164,6 +244,21 @@ export extend float {
   func lerp(to: float, t: float) -> float = self + (to - self) * t
 }
 
+export extend float32 {
+  /// Square root.
+  func sqrt() -> float32 = float(self).sqrt().to_float32()
+  /// Largest whole number not above it, still a `float32`.
+  func floored() -> float32 = float(self).floored().to_float32()
+  /// True for the result of `0.0 / 0.0`.
+  func is_nan() -> bool = self != self
+  /// Distance from zero.
+  func abs() -> float32 = float(self).abs().to_float32()
+  /// Moved to the nearest end when outside `low` to `high`.
+  func clamp(low: float32, high: float32) -> float32 = max(low, min(self, high))
+  /// The value `t` of the way from this one to `to`.
+  func lerp(to: float32, t: float32) -> float32 = self + (to - self) * t
+}
+
 export extend px {
   /// Distance from zero.
   func abs() -> px = if self < 0px { -self } else { self }
@@ -191,17 +286,6 @@ export extend Ratio {
   func clamp(low: Ratio, high: Ratio) -> Ratio = max(low, min(self, high))
 }
 
-/// Adds, and keeps only the bits that fit.
-export intrinsic func wrapping_add(a: int, b: int) -> int
-/// Subtracts, and keeps only the bits that fit.
-export intrinsic func wrapping_sub(a: int, b: int) -> int
-/// Multiplies, and keeps only the bits that fit.
-export intrinsic func wrapping_mul(a: int, b: int) -> int
-/// Adds, and stops at the least or greatest `int`.
-export intrinsic func saturating_add(a: int, b: int) -> int
-/// Subtracts, and stops at the least or greatest `int`.
-export intrinsic func saturating_sub(a: int, b: int) -> int
-
 extend int: Comparable {
   func compare(other: int) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
@@ -210,8 +294,28 @@ extend int64: Comparable {
   func compare(other: int64) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
 }
+extend int8: Comparable {
+  func compare(other: int8) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend int16: Comparable {
+  func compare(other: int16) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
 extend uint8: Comparable {
   func compare(other: uint8) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend uint16: Comparable {
+  func compare(other: uint16) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend uint32: Comparable {
+  func compare(other: uint32) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend uint64: Comparable {
+  func compare(other: uint64) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
 }
 extend char: Comparable {
@@ -222,26 +326,21 @@ extend string: Comparable {
   func compare(other: string) -> Order =
     if self < other { .less } else if self > other { .greater } else { .equal }
 }
-// Dimensions can be NaN too, which has its place in the order of `float`.
+/// A number with a unit is ordered as a `float`, NaN too.
 extend px: Comparable {
-  func compare(other: px) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 1px).compare(other / 1px) }
+  func compare(other: px) -> Order = (self / 1px).compare(other / 1px)
 }
 extend fr: Comparable {
-  func compare(other: fr) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 1fr).compare(other / 1fr) }
+  func compare(other: fr) -> Order = (self / 1fr).compare(other / 1fr)
 }
 extend deg: Comparable {
-  func compare(other: deg) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 1deg).compare(other / 1deg) }
+  func compare(other: deg) -> Order = (self / 1deg).compare(other / 1deg)
 }
 extend Duration: Comparable {
-  func compare(other: Duration) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 1ms).compare(other / 1ms) }
+  func compare(other: Duration) -> Order = (self / 1ms).compare(other / 1ms)
 }
 extend Ratio: Comparable {
-  func compare(other: Ratio) -> Order =
-    if self < other { .less } else if self > other { .greater } else { (self / 100%).compare(other / 100%) }
+  func compare(other: Ratio) -> Order = (self / 100%).compare(other / 100%)
 }
 extend ByteSize: Comparable {
   func compare(other: ByteSize) -> Order =
@@ -259,6 +358,10 @@ extend float: Comparable {
       .less
     }
   }
+}
+/// Like `float`.
+extend float32: Comparable {
+  func compare(other: float32) -> Order = float(self).compare(float(other))
 }
 extend bool: Comparable {
   func compare(other: bool) -> Order = if self == other { .equal } else if other { .less } else { .greater }

@@ -95,9 +95,13 @@ impl Gen {
             2 => self.toggle(),
             3 => self.text_field(),
             4 => {
-                let name = *self.rng.pick(&["Column", "Row", "Column", "Box", "Card"]);
+                let mut name = *self.rng.pick(&["Column", "Row", "Column", "Box", "Card"]);
                 let args = self.look_args(matches!(name, "Column" | "Row"));
                 let mut children = self.view_block(depth - 1);
+                if name == "Row" && !is_narrow(&children) {
+                    // What sticks out of a row can't be clicked.
+                    name = "Flow";
+                }
                 if name == "Box" {
                     // Its children lie on top of each other, so that some can't be clicked.
                     children = vec![View::Node(Node {
@@ -632,4 +636,16 @@ fn innermost(views: &mut Vec<View>) -> &mut Vec<View> {
         }) => innermost(inside),
         _ => unreachable!("it was looked at above"),
     }
+}
+
+/// Whether so little is in a row that all of it has room in half of a window.
+fn is_narrow(views: &[View]) -> bool {
+    let is_small = |view: &View| match view {
+        View::Text(_) | View::Let(..) => true,
+        View::Node(node) => node.children.as_ref().is_none_or(|children| {
+            children.is_empty() || node.name == "Button" && is_narrow(children)
+        }),
+        _ => false,
+    };
+    views.len() <= 3 && views.iter().all(is_small)
 }

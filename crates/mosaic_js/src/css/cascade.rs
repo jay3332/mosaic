@@ -14,7 +14,7 @@ use mosaic_ir::Expr;
 use super::form::Form;
 use super::layout::{Look, looks};
 use super::look::{self, Setting};
-use super::rules::{Classes, Decl, Place, layout};
+use super::rules::{BORDER_COLORS, BORDER_STYLES, Classes, Decl, Place, layout};
 use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
@@ -71,9 +71,9 @@ type Values = BTreeMap<String, String>;
 type Layered = Rc<BTreeMap<String, (String, bool)>>;
 
 /// Custom properties that the layout style sheet calculates with. They mean something only for the element itself.
-const HELPERS: [&str; 11] = [
+const HELPERS: [&str; 16] = [
     "--fx", "--fy", "--fl", "--ax", "--ay", "--ratio", "--icon", "--least", "--span", "--col",
-    "--in",
+    "--in", "--line", "--nx", "--xx", "--ny", "--xy",
 ];
 
 pub(crate) struct Cascade<'w, 'a, 'p> {
@@ -310,37 +310,44 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
 
     /// The context that children of a view have. `has_theme` says that such a child can have another theme.
     fn context_in(&self, parent: ViewId, has_theme: bool) -> Context {
+        /// What a block says to children.
+        #[derive(Clone, Copy, PartialEq)]
+        enum Says {
+            Prop(PropId),
+            Others(Change),
+        }
         const PROPS: &[PropId] = &[PropId::Align, PropId::Columns, PropId::Axis];
+        const OTHERS: &[Change] = &[Change::OthersX, Change::OthersY];
         let blocks = self.web.blocks_of(parent);
         let place = |on: &dyn Fn(&Block) -> bool| {
             let blocks: Vec<&Block> = blocks.iter().filter(|b| b.is_always() || on(b)).collect();
             self.place_in(parent, &self.looks(parent, Place::default(), &blocks, &[]))
         };
-        let props = |block: &Block| {
+        let says = |block: &Block| {
             let props = block.values.iter().map(|(prop, _)| *prop);
-            props
-                .filter(|prop| PROPS.contains(prop))
-                .collect::<Vec<_>>()
+            let props = props.filter(|prop| PROPS.contains(prop)).map(Says::Prop);
+            let others = block.change.filter(|change| OTHERS.contains(change));
+            props.chain(others.map(Says::Others)).collect::<Vec<Says>>()
         };
         // Blocks that do the same: one of them, and when one of them applies. Each of the properties says something else, so what a block does
         // alone says what it does with others.
-        let mut same: Vec<(usize, Vec<PropId>, Place, When)> = Vec::new();
+        let mut same: Vec<(usize, Vec<Says>, Place, When)> = Vec::new();
         for (i, block) in blocks.iter().enumerate() {
-            let (props, when) = (props(block), block.when());
-            if block.is_always() || props.is_empty() {
+            let (says, when) = (says(block), block.when());
+            if block.is_always() || says.is_empty() {
                 continue;
             }
             let does = place(&|other| std::ptr::eq(other, block));
             // It can go to an earlier one if nothing between them can apply together with it.
             let earlier = same.iter().rposition(|other| {
-                (&other.1, other.2) == (&props, does) || !other.3.clone().and(&when).is_never()
+                (&other.1, other.2) == (&says, does) || !other.3.clone().and(&when).is_never()
             });
             match earlier {
-                Some(at) if (&same[at].1, same[at].2) == (&props, does) => {
+                Some(at) if (&same[at].1, same[at].2) == (&says, does) => {
                     let old = std::mem::replace(&mut same[at].3, When::never());
                     same[at].3 = old.or(when);
                 }
-                _ => same.push((i, props, does, when)),
+                _ => same.push((i, says, does, when)),
             }
         }
         let whens: Vec<When> = same.iter().map(|(.., when)| when.clone()).collect();
@@ -437,6 +444,8 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                         |(name, _): &(String, String)| now.get(name).is_some_and(|v| v.1);
                     if values.iter().any(is_blocked) {
                         let mut may_go = C::FL.with(C::LY);
+                        may_go = may_go.with(C::FX.when(place_now.parent.has(C::OX)));
+                        may_go = may_go.with(C::FY.when(place_now.parent.has(C::OY)));
                         if classes[element].has(C::IMG) || classes[element].has(C::CANVAS) {
                             may_go = may_go.with(C::FY);
                         }
@@ -518,6 +527,8 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
         P::Aspect,
         P::AlignSelf,
         P::Axis,
+        P::Clip,
+        P::Multiline,
     ];
     let edges = [
         P::PadTop,
@@ -529,7 +540,7 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
         P::BorderBottom,
         P::BorderStart,
     ];
-    if has(P::Aspect) || kind == NodeKind::Icon {
+    if has(P::Aspect) || has(P::Multiline) || kind == NodeKind::Icon {
         size.extend(edges);
         size.push(P::Data);
     }
@@ -544,7 +555,11 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     {
         size.push(P::ColumnSpan);
     }
-    let mut lines = vec![P::Overflow, P::MaxLines];
+    let cuts = |change| blocks.iter().any(|b| b.change == Some(change));
+    if cuts(Change::CutStretched) {
+        size.push(P::Align);
+    }
+    let mut lines = vec![P::Overflow, P::MaxLines, P::Clip];
     if form == Form::One && has(P::MaxLines) {
         lines.extend(edges);
     }
@@ -775,8 +790,10 @@ fn initial(name: &str) -> &'static str {
         "position" => "static",
         "overflow-x" | "overflow-y" => "visible",
         "background" => "0 0",
-        "border-style" => "solid",
-        "border-color" | "stroke" => "currentColor",
+        name if BORDER_STYLES.contains(&name) => "solid",
+        name if BORDER_COLORS.contains(&name) => "currentColor",
+        "stroke" => "currentColor",
+        "outline-color" => "var(--ring,currentColor)",
         "stroke-linecap" | "stroke-linejoin" => "round",
         "stroke-width" => "2",
         "fill-rule" => "nonzero",

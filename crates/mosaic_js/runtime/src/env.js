@@ -1,4 +1,5 @@
 // Facts about the surroundings, as cells that components follow, and the theme.
+import { inside } from './outside.js';
 import { child, notify, top, turn } from './tree.js';
 
 /** Follows cells of a service, a context or the surroundings: when those in `mask` change, `bit` of `o` is marked. */
@@ -45,7 +46,7 @@ export const keepService = make => {
 };
 
 /** Bits of the cells: 1 `window.width`, 2 `window.height`, 4 `dark`, 8 `reduced_motion`, 16 `direction`. */
-export const around = { _on: false, _subs: undefined, _width: 0, _height: 0, _dark: false, _less: false, _mirrored: false };
+export const around = { _on: false, _subs: undefined, _width: 0, _height: 0, _dark: false, _less: false, _mirrored: 0 };
 /** Gives the cells, and starts to look after them. */
 export const surroundings = () => {
   if (!around._on) {
@@ -64,8 +65,8 @@ export const lookAround = () => {
     _width: innerWidth,
     _height: innerHeight,
     _dark: isDark(),
-    _less: matchMedia('(prefers-reduced-motion:reduce)').matches,
-    _mirrored: document.dir === 'rtl',
+    _less: surroundings._less ?? matchMedia('(prefers-reduced-motion:reduce)').matches,
+    _mirrored: +(document.dir === 'rtl'),   // the number of the case of `TextDirection`
   }).forEach(([name, value], i) => {
     if (around[name] !== value) around[name] = value, changed |= 1 << i;
   });
@@ -102,6 +103,19 @@ export const provideTheme = (at, theme) => {
     theme = to;
     at._u();
   };
+};
+
+/** What a test has given in place of the choice of the device: `dark`, `reduced_motion`, `direction` or `theme`. Or `motion`: whether things take time to move. */
+export const setAround = (name, value) => {
+  const root = document.documentElement;
+  if (name === 'motion') inside._moves = value;
+  else if (name === 'dark') setDark(value);
+  else if (name === 'direction') document.dir = value ? 'rtl' : 'ltr';
+  else if (name === 'theme') {
+    setTheme(root, value);
+    if (value) ownTheme._of = [value, value];                  //?THEME
+  } else surroundings._less = value;
+  if (around._on) lookAround();
 };
 
 /** `value_now`, `value_min` and `value_max`. Nothing was given if there is no room between the last two and the first is 0. */

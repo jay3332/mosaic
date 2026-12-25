@@ -129,7 +129,7 @@ impl Machine<'_> {
                     return Some(Formula::FALSE);
                 }
                 let listens = seen.handlers.iter().any(|h| h.0.name() == event);
-                Formula::from(listens) & !&seen.disabled
+                Formula::from(listens) & !seen.is_off()
             }
             _ => return None,
         })
@@ -196,9 +196,16 @@ impl Machine<'_> {
         Formula::and(all)
     }
 
-    /// Everything that is passed to the component is inside of the view around it, up to a rounding error.
-    pub(crate) fn passed_fits(&mut self) -> Formula {
+    /// Everything that is passed to the component is inside of the view around it, up to a rounding error, and leaves the others their room.
+    /// And the component is as high as it asks to be.
+    pub(crate) fn is_used_well(&mut self) -> Formula {
         let mut all = Vec::new();
+        for index in 0..self.scene.nodes.len() as u32 {
+            let node = self.g.node(NodeId(index));
+            if node.parent.is_none() && node.kind != NodeKind::Layer {
+                all.push(self.g.root_has_its_height(NodeId(index)));
+            }
+        }
         for index in 0..self.scene.nodes.len() {
             let id = NodeId(index as u32);
             let around = self.g.node(id).parent;
@@ -211,7 +218,39 @@ impl Machine<'_> {
                     let within = cx.le(&(from - &slack), &own.0) & cx.le(&own.1, &(to + &slack));
                     all.push(!self.g.there(id) | free | within);
                 }
+                all.push(!self.g.there(id) | self.leaves_room(id));
             }
+        }
+        Formula::and(all)
+    }
+
+    /// The least width of a view that is passed is no more than what the views around it have left for it, also where they would become wider
+    /// for its sake. If they leave nothing, it is 0 wide.
+    fn leaves_room(&mut self, id: NodeId) -> Formula {
+        let own = self.g.contribution(id, false);
+        let slack = Rational::new(1, 64);
+        let mut all = Vec::new();
+        // What the views in between add on both sides.
+        let mut frames = Term::zero();
+        let mut inner = id;
+        while let Some(around) = self.g.node(inner).parent {
+            let style = self.g.style(around);
+            let kind = self.g.node(around).kind;
+            let scrolls = kind == NodeKind::Scroll && style.axis.only() != Some(&Axis::Vertical);
+            if scrolls || matches!(kind, NodeKind::Grid | NodeKind::Custom) {
+                break;
+            }
+            let others = self.g.need_beside(inner);
+            if inner != id || !others.as_constant().is_some_and(|n| n.is_zero()) {
+                let room = self.g.room_x(around) - others - &frames;
+                let room = self.g.cx.positive(room);
+                all.push(self.g.cx.le(&own, &(room + &slack)));
+            }
+            if kind == NodeKind::Layer {
+                break;
+            }
+            frames = frames + style.inset_x();
+            inner = around;
         }
         Formula::and(all)
     }

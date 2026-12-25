@@ -98,12 +98,39 @@ unsafe extern "C" {
     fn mach_timebase_info(info: *mut Timebase) -> i32;
 }
 
+#[cfg(target_os = "macos")]
+#[repr(C)]
+struct Address {
+    property: u32,
+    scope: u32,
+    element: u32,
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreAudio", kind = "framework")]
+unsafe extern "C" {
+    fn AudioObjectGetPropertyData(
+        object: u32,
+        address: *const Address,
+        qualifier_size: u32,
+        qualifier: *const c_void,
+        size: *mut u32,
+        data: *mut c_void,
+    ) -> Status;
+}
+
 const STREAM_FORMAT: u32 = 8;
 const RENDER_CALLBACK: u32 = 23;
 const IS_RUNNING: u32 = 2001;
-/// A property of the device, which its unit passes on. In frames.
+/// The device that the unit uses at the moment.
 #[cfg(target_os = "macos")]
-const DEVICE_LATENCY: u32 = code(b"ltnc");
+const DEVICE: u32 = 2000;
+/// A property of a device, and also of its streams. In frames.
+#[cfg(target_os = "macos")]
+const LATENCY: u32 = code(b"ltnc");
+/// The streams of a device.
+#[cfg(target_os = "macos")]
+const STREAMS: u32 = code(b"stm#");
 const GLOBAL: u32 = 0;
 const INPUT: u32 = 1;
 const OUTPUT: u32 = 2;
@@ -249,11 +276,19 @@ impl Speaker {
             .then_some(format.rate as u32)
     }
 
-    /// How many frames it takes from the device to the ear.
+    /// How many frames it takes from the device to the ear. The device and its stream each have a part of it: loudspeakers
+    /// that are corrected by a filter have most of it in the stream.
     #[cfg(target_os = "macos")]
     fn way(&self) -> u32 {
-        // SAFETY: this is the type of the property. A device that doesn't know it gives an error.
-        unsafe { self.get::<u32>(DEVICE_LATENCY, OUTPUT) }.map_or(0, |way| way.min(96_000))
+        // SAFETY: this is the type of the property.
+        let Some(device) = (unsafe { self.get::<u32>(DEVICE, GLOBAL) }) else {
+            return 0;
+        };
+        let latency = number(device, LATENCY, code(b"outp"));
+        let stream = number(device, STREAMS, code(b"outp"));
+        let stream = stream.and_then(|stream| number(stream, LATENCY, code(b"glob")));
+        let way = latency.unwrap_or(0).saturating_add(stream.unwrap_or(0));
+        way.min(96_000)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -263,6 +298,30 @@ impl Speaker {
         let rate = unsafe { self.asked.as_ref() }.map_or(48000, |asked| asked.rate);
         (latency.clamp(0.0, 2.0) * f64::from(rate)) as u32
     }
+}
+
+/// A property of a device or a stream that is a number, or the first of several.
+#[cfg(target_os = "macos")]
+fn number(object: u32, property: u32, scope: u32) -> Option<u32> {
+    let address = Address {
+        property,
+        scope,
+        element: 0,
+    };
+    let (mut value, mut size) = (0_u32, size_of::<u32>() as u32);
+    let place = &raw mut value;
+    // SAFETY: the pointers and the size are right. An object that is gone gives an error.
+    let status = unsafe {
+        AudioObjectGetPropertyData(
+            object,
+            &address,
+            0,
+            std::ptr::null(),
+            &mut size,
+            place.cast(),
+        )
+    };
+    (status == 0 && size == size_of::<u32>() as u32).then_some(value)
 }
 
 impl Device for Speaker {
@@ -298,4 +357,63 @@ impl Drop for Speaker {
 
 pub(super) fn open(fill: impl FnOnce() -> Fill) -> Option<Box<dyn Device>> {
     Some(Box::new(Speaker::open(fill)?))
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU64;
+
+    use super::*;
+
+    /// Plays silence for a while. Nothing if this machine has no output, or one that isn't running.
+    fn listen(seconds: f64) -> Option<(Speaker, u64, u32)> {
+        let facts = Arc::new((AtomicU64::new(0), AtomicU32::new(0)));
+        let seen = Arc::clone(&facts);
+        let fill = move || -> Fill {
+            Box::new(move |out, moment| {
+                seen.0.fetch_add(out.len() as u64, Ordering::Relaxed);
+                seen.1.store(moment.latency, Ordering::Relaxed);
+                true
+            })
+        };
+        let speaker = Speaker::open(fill)?;
+        let start = Instant::now();
+        while facts.0.load(Ordering::Relaxed) == 0 {
+            if start.elapsed() > Duration::from_secs(2) {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_secs_f64(seconds));
+        let (count, latency) = (&facts.0, &facts.1);
+        let (count, latency) = (
+            count.load(Ordering::Relaxed),
+            latency.load(Ordering::Relaxed),
+        );
+        Some((speaker, count, latency))
+    }
+
+    #[test]
+    fn the_whole_way_to_the_ear_counts() {
+        let Some((speaker, count, latency)) = listen(0.3) else {
+            println!("there is no output here");
+            return;
+        };
+        assert!(!speaker.is_lost());
+        // A loaded machine may be late, but nothing asks for much more than it plays.
+        let seconds = count as f64 / f64::from(speaker.rate());
+        assert!((0.1..2.0).contains(&seconds), "{seconds}");
+        // SAFETY: this is the type of the property.
+        let device = unsafe { speaker.get::<u32>(DEVICE, GLOBAL) }.expect("it is running");
+        let stream = number(device, STREAMS, code(b"outp")).expect("it has one");
+        let least = number(device, LATENCY, code(b"outp")).unwrap_or(0)
+            + number(stream, LATENCY, code(b"glob")).unwrap_or(0);
+        assert!(latency >= least, "{latency} of at least {least}");
+    }
+
+    #[test]
+    fn a_device_that_is_gone_has_no_numbers() {
+        assert_eq!(number(u32::MAX, LATENCY, code(b"outp")), None);
+    }
 }

@@ -1,13 +1,16 @@
 # the small changes of the language
-Status: working
-Updated: 2026-12-25 06:55 UTC
+Status: ready
+Updated: 2026-12-25 05:42 UTC
 Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars in `editors/`, `language.md` and the chapters. Also `std/core/math.mos` with its copy `crates/mosaic_ir/src/math.rs`, tests of the interpreter, of both generators and of the shaders, `skills/`, and one file of `examples/ports/ray_weekend`
 
 ## Done
 ### The second part
 - **A service that asks for values (109)**, `838ce3e2`. `state token: string?` and `computed signed_in: bool` without a value, beside a function without a body.
 - **Texts in which nothing is special (77)**, `b3997847`. `#"\d+ "x""#`, with more `#` where needed, and over several lines with three quotes.
-- **`private` (76)**, `4b7da4f9`. In front of a field, constant, `computed` or function of a type or an `extend`, and of the members of a service. What a failed test prints still shows the field: question 1.
+- **`private` (76)**, `4b7da4f9`. In front of a field, constant, `computed` or function of a type or an `extend`, and of the members of a service.
+- **Operators for points and several numbers (110)**, `ff0520e9`. `(a + b) * 0.5` for `Point`, `float2`, `float3` and `float4`, which are new in `std/core/vectors.mos`. The checker writes them as arithmetic with the parts, so the IR and the generators are as they were.
+- **Type parameters that follow (75)**, `cb699ebd`. `ending(net)` finds the `P` of `<P, S: Puzzle<P>>` if `Net` has one `Puzzle<…>` only. This also holds for structs, components, members of an `extend` and functions that are used as values, and before the lambdas of a call are looked at.
+- **Private fields in values that are shown (76)**, `5043a124`. A failed `expect` and the states in the tools show `Token(id: 1, …)`. `mosaic_ir::Field` has `is_private` for that.
 
 What was decided where the rule left something open:
 
@@ -18,6 +21,13 @@ What was decided where the rule left something open:
 - 76: `extend Token: Codable { }` is allowed only in the module of a struct with a private field, and counts everywhere.
 - 76: an implementation in another module takes a private member over as it is. It can't use or replace it, nor implement a service that leaves one open.
 - 76: the fix that takes `private` away is certain only where it changes nothing, as in a component. For a case or a trait it is likely.
+- 110: the number may stand on the left of `*`, as with dimensions, and may be anything that becomes a `float` by itself, so an `int` and a `Ratio` too. Two points have no product, because the product of two lengths is no length.
+- 110: `length` and `normalized` are `computed`, `mix` takes 0.5 if no amount is given, and `normalized` of zero is zero.
+- 110: the names `float2`, `float3` and `float4` are kept for the library, like `float32`. `Point.plus` and `Point.minus` stay, because programs use them.
+- 75: what follows wins over what an argument or the expected type says, because no other type has the trait. So `same(to: n, of: net)` converts an `int` where `P` is `float`, and a wrong argument is reported at the argument. Only a written type argument stays.
+- 75: with several implementations nothing follows, and the message lists them. Without any, it says which trait is missing. A type that is written still lists all its arguments, `Game<int, Net>`.
+- 110: `Vec3`, `Vector4` and their like get `float3` and `float4` as a likely fix, no certain one, like `Vector2`: a type of one's own that isn't imported can have that name.
+- 76, after taking in `messages-3`: `private` in a theme or an `extern` block gets a message of its own, since others do see what is there.
 
 ### The first part
 Three of the eight changes.
@@ -37,34 +47,35 @@ What was decided where the rule left something open:
 - 120: where a number is wanted and an angle found, a note names `radians()`. The likely fix still divides by `1deg`.
 
 ## How it was tested
-After taking in the shared branch at `9372352b`, and beside a copy of that commit built from nothing.
+Tonight, after taking in the shared branch at `7b826a43`, and beside an unchanged copy of `cbee0959`. Between the two, only the board differs. `c9f0af13` came after the tests; it changes only two results and a test host of `mosaic_paint` and `mosaic_rt`.
 
-| Tests | Passed and failed here | At `9372352b` |
+| Tests | Passed and failed here | There |
 | --- | --- | --- |
-| `mosaic_syntax`, `mosaic_check`, `mosaic_ir`, `mosaic_tools`, `mosaic_lsp` | 476 and 14 | 477 and 13 |
-| `mosaic_interp` with `check` | 256 and 5 | 252 and 5 |
-| `mosaic_shader` | 24 and 0 | 24 and 0 |
-| `mosaic_fuzz` | 34 and 3 | 34 and 3 |
-| `mosaic_js` | 60 and 13 | 60 and 10 |
-| `mosaic_c` | 41 and 2 | 41 and 2 |
+| `mosaic_syntax` | 58 and 2 | the same 2 fail |
+| `mosaic_check` | 131 and 5 | the same 5 |
+| `mosaic_ir` | 169 and 0 | |
+| `mosaic_interp` with `check` | 287 and 8 | the same 8 |
+| `mosaic_lsp` | 92 and 6 | the same 6 |
+| `mosaic_tools` | 145 and 3 | the same 3 |
+| `mosaic_shader` | 24 and 0 | |
+| `mosaic_fuzz` | 39 and 5 | the same 5 |
+| `mosaic_js` | 50 and 32 | not run |
+| `mosaic_c` | only the part below | not run |
 
-- **Four tests fail here and not there.** `repeated_pieces` measures time and passes alone. The others are the new `angles`, `optional` and `positions` of `mosaic_js`. They stop where `collections`, `json` and `text` do on the shared branch: the generator doesn't know the tokens `look.…` yet. With that check switched off for one run, in smaller groups, all values and stops of these three that could be compared were the same in Node and in the interpreter. 3 groups of 200 calls were left out in each run.
-- The other failures are in both. Where one test checks many things, what it prints was compared too, so that nothing new hides in it. With `UPDATE=1`, only `members.txt` of the older cases comes out differently from the shared branch, and that is meant.
-- **`golden` fails on the shared branch**, with about 40 cases whose results aren't written down yet, most of them in `apps.txt` and `kernels.txt`. I left them alone. The cases of these three changes have theirs.
-- Each change has cases that pass and that fail, and runs in the interpreter, in JavaScript with Node and in C, with random values. 108 also runs in handlers of components, in the interpreter only.
-- Clippy finds nothing in the files that are changed here. It does in others: 5 in `mosaic_check`, 3 in `mosaic_js/src` and 4 in its tests, 1 in `mosaic_c`.
-- Grammars: all 84 texts parse, and one test fails, the one with Neovim, there as well. The three changes needed nothing in a grammar.
-- The 23 examples in the skills have no problems. The checks of the specification find one: appendix B is out of date, there as well, because of `href`.
-- Every program in `examples/` has as many errors as on the shared branch, where 12 of the 13 ports have some.
+- **`golden` of `mosaic_check` fails there with two cases more**: the ones that my last commits correct. The other cases that fail are the same, and none is about these changes.
+- **JavaScript**: all 15 tests of the library fail, only because of `zone_offset`, a function that they have in common. In New York nearly every call differs, because the test wants the zone to be UTC. With `TZ=UTC`, where I ran 13 of them, only moments that don't exist differ (`NaN`, `inf`, `1e21`), and the tests still fail. No call of `vectors`, `follow`, `private_members` or `optional` differs. Most of the others stop at a class in `layout.css` that `css/rules.rs` doesn't know. Before this merge, the tests of the library passed, all 15.
+- **C**: `functions_of_the_library` doesn't compile on the shared branch, because `tests/std.mos` has two structs called `Named` since two branches were joined. `f57f27d9` on the branch of `core-2` corrects that. With one of them renamed here for a try, the two functions with vectors gave the same in 120 calls. **The whole suite of `mosaic_c` wasn't run**: it doesn't end before the quiet hour.
+- 109, 77, 76, 110 and 75 each have cases that pass and that fail, and run in the interpreter and in JavaScript. 110 also runs in C and in a shader.
+- Clippy finds nothing in the files that are changed here. It finds 17 places in others, 1 in `mosaic_syntax`, 1 in `mosaic_check`, 1 in `mosaic_interp` and the rest in `mosaic_js` and `mosaic_prove`. `mosaic_c` wasn't looked at after the merge.
+- The specification has no problems, both appendices are up to date and the PDF can be built. The 34 examples of the skills have none either. Both grammars know the changes: 87 texts and 653 sources parse. One of these was `vectors.mos`, which the grammar for editors couldn't read, because its structs have small letters.
 
 ## Questions
-1. 76: the text of a value should leave out private fields. A failed `expect` prints values in `mosaic_interp/src/value/show.rs`, which knows only the IR. Proposal: `mosaic_ir::Field` gets `is_private: bool`, the checker fills it in, and the interpreter shows `Token(id: 1, …)`. Nothing else reads it. Is this new part of the IR all right?
-2. 111: should the message about an index outside of the list name the real number for an `int64` or `uint64` that is too large for an `int`? That needs a change of `list.at` in every generator. Until there is an answer it stays as it is.
+None. The two of before are answered: `is_private` is in the IR, and a message about an index names the nearest `int`.
 
 ## For others
-- **`messages`**: `x += 0.5` with an `int` gets the certain fix `float(x) += 0.5`, which isn't a place that can be assigned to (`body/operands.rs`).
-- **`messages`**: for `angle + float.pi` the likely fix is `deg(float.pi)`, which takes radians for degrees.
-- **`core-2`**: `std/core/math.mos` and `mosaic_ir/src/math.rs` changed in `asin`, `acos`, `atan` and `atan2`, with new helpers `arc` and `direction` for the radians. `sin`, `cos` and `tan` are as they were.
-- **Whoever has the library tests**: `numbers` and `views` in `crates/mosaic_interp/tests/library.rs` don't compile on the shared branch. The first has an `expect` inside of a `for` on one line, the second a size without `px`.
-- **Whoever has the generator for JavaScript**: `look.tint`, `look.hue`, `look.vividness`, `look.accent_hue` and others have no value there, which stops nearly all tests of the library.
-- **Whoever has `std/ui/dates.mos`**: it isn't formatted.
+- **Whoever writes or changes a generator**: 109, 77, 76, 110 and 75 need nothing there. Points and vectors arrive as arithmetic with their parts, and a type that follows is a type argument like others. Whoever shows values reads `mosaic_ir::Field::is_private`.
+- **Whoever writes messages**: `Hiding::Public` in the parser is for places where a member can't be `private` because everybody sees it.
+- **`core-2`**: `f57f27d9` is needed on the shared branch, see above. The angles of the first part changed `std/core/math.mos` and `mosaic_ir/src/math.rs` in `asin`, `acos`, `atan` and `atan2`, with new helpers `arc` and `direction`. `sin`, `cos` and `tan` are as they were.
+
+## To go on
+`language-3` in the same worktree, on a new branch from the shared one. Nothing of it is begun.

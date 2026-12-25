@@ -31,8 +31,9 @@ fn line(key: u32) -> Spec {
 
 impl List {
     /// Brings the views up to date.
-    fn show(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
-        let shown: Vec<u32> = range
+    fn show(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
+        let items = ranges.iter().cloned().flatten();
+        let shown: Vec<u32> = items
             .filter_map(|item| self.keys.get(item as usize).copied())
             .collect();
         self.views.retain(|key, view| {
@@ -57,8 +58,8 @@ fn world(count: u32) -> (World, NodeId, NodeId, Rc<RefCell<List>>) {
     };
     let list = Rc::new(RefCell::new(list));
     let shared = list.clone();
-    world.host.items = Some(Box::new(move |scene, node, range| {
-        shared.borrow_mut().show(scene, node, range);
+    world.host.items = Some(Box::new(move |scene, node, ranges| {
+        shared.borrow_mut().show(scene, node, ranges);
     }));
     let scroll = view(NodeKind::Scroll).size(100.0, 100.0);
     let lines = column().p(PropId::Lazy, Value::Bool(true));
@@ -189,8 +190,8 @@ fn random_changes() {
 fn the_first_items() {
     let mut world = World::new(100.0, 100.0);
     let lines = world.add(column().p(PropId::Lazy, Value::Bool(true)).wide());
-    world.host.items = Some(Box::new(move |scene, node, range| {
-        for key in range {
+    world.host.items = Some(Box::new(move |scene, node, ranges| {
+        for key in ranges.iter().cloned().flatten() {
             let view = block(100.0, 20.0, if key % 2 == 0 { RED } else { BLUE });
             let view = view.enter(fade(160.0)).build(scene);
             scene.insert(node, view, None);

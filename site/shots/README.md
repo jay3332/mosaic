@@ -8,7 +8,7 @@ site/shots/paint.py            # everything
 site/shots/paint.py button     # one of them
 ```
 
-`paint.py` needs Python with Pillow, which writes the WebP files. The pictures are in the repository, in `site/files/shots` and `site/files/previews`, so the site can be built without any of this.
+`paint.py` needs Python with Pillow, which writes the WebP files. They are without loss, except where a picture is full of noise, such as that of a ray tracer: it would be seven times as large. The pictures are in the repository, in `site/files/shots` and `site/files/previews`, so the site can be built without any of this.
 
 | Where | What |
 | --- | --- |

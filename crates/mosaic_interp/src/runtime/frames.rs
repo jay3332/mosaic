@@ -3,6 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_abi::EventId;
+use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
     ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
 };
@@ -97,6 +98,7 @@ impl Runtime {
     /// Makes a frame of a window at a time of its own clock.
     pub(super) fn make_frame(&mut self, window: u32, time: f64) -> Frame {
         self.frame_rounds = 0;
+        self.frame_count += 1;
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
         let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
         if self.frame_rounds >= ROUNDS && goes_on(self) {
@@ -158,7 +160,11 @@ impl Runtime {
         self.windows[window as usize].is_stale = true;
         let result = f(&mut scene, self);
         self.lent = before;
+        let places = scene.take_places();
         self.spare = Some(std::mem::replace(self.scene_of(window), scene));
+        for place in places {
+            self.call_from_outside(FromOutside::Push, window, &mut [Value::Str(place)]);
+        }
         result
     }
 
@@ -212,16 +218,12 @@ impl Runtime {
         }
     }
 
+    /// An instance has a new size in a direction that it uses.
     fn sized(&mut self, scope: &Rc<Scope>, size: Size) {
         let inst = scope.inst();
         let size = (f64::from(size.width), f64::from(size.height));
         let is_first = !inst.is_sized.replace(true);
-        let before = inst.size.replace(size);
-        let is_new = scope.plan.uses_width && before.0 != size.0
-            || scope.plan.uses_height && before.1 != size.1;
-        if !is_new && !is_first {
-            return;
-        }
+        inst.size.set(size);
         inst.size_changed.set(self.now.next());
         super::changes::mark(scope, &scope.plan.size_readers);
         if is_first {
@@ -229,6 +231,8 @@ impl Runtime {
                 scope.flag(Flags::LOADS);
             }
             self.just_sized.push(scope.clone());
+        } else {
+            inst.resized_in.set(self.frame_count);
         }
     }
 
@@ -324,25 +328,25 @@ impl Host for Runtime {
         }
     }
 
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size) {
         self.with_scene(scene, |rt, window| {
             let Some(view) = rt.view_of(window, node) else {
                 return;
             };
-            rt.begin_sizes();
-            let instances = view.sized.borrow().clone();
-            for instance in instances.iter().filter(|instance| !instance.gone.get()) {
-                rt.sized(instance, size);
+            let instance = view.sized.borrow().get(watcher).cloned();
+            if let Some(instance) = instance.filter(|instance| !instance.gone.get()) {
+                rt.begin_sizes();
+                rt.sized(&instance, size);
             }
         });
     }
 
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: std::ops::Range<u32>) {
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[std::ops::Range<u32>]) {
         self.with_scene(scene, |rt, window| {
             let Some(view) = rt.view_of(window, node) else {
                 return;
             };
-            rt.turn("scrolling", |rt| rt.lazy_range(&view, range, window));
+            rt.turn("scrolling", |rt| rt.lazy_ranges(&view, ranges, window));
         });
     }
 

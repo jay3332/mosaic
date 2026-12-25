@@ -27,6 +27,8 @@ pub(super) enum Hiding {
     /// Nobody else sees the member anyway.
     #[default]
     Needless,
+    /// Others see everything there, as in a theme.
+    Public,
     /// Whoever has the type needs all of it, as of a trait.
     Impossible,
     /// It can be written, and isn't.
@@ -135,9 +137,10 @@ impl Parser<'_> {
     pub(super) fn func_after_word(
         &mut self,
         docs: Option<String>,
-        modifiers: Modifiers,
+        mut modifiers: Modifiers,
         start: u32,
     ) -> Func {
+        let word = self.prev.span;
         let name = if self.tok.kind.is_word() && self.same_line() {
             // After `func` every word is a name: `func is(key: NamedKey)` is called `k.is(.enter)`.
             let name = self.ident();
@@ -147,7 +150,7 @@ impl Parser<'_> {
             self.expected("a name after `func`");
             self.missing_ident()
         };
-        let generics = self.generics();
+        let mut generics = self.generics();
         let params = if self.at(T::LParen) && self.same_line() {
             self.params()
         } else {
@@ -163,6 +166,16 @@ impl Parser<'_> {
             needs = self.needs();
             needs_span = Some(self.span_from(start));
         }
+        // Not `func a() async func b()` in a trait.
+        if self.at(T::Async)
+            && matches!(
+                self.nth(1),
+                T::Arrow | T::LBrace | T::Eq | T::Ident | T::Needs | T::Where
+            )
+        {
+            self.async_after(word);
+            modifiers.is_async = true;
+        }
         if self.at(T::Ident) {
             self.throws();
         }
@@ -170,16 +183,28 @@ impl Parser<'_> {
             self.colon_result();
         }
         let ret = if self.eat(T::Arrow) {
-            Some(self.beside(|p| p.ty_after("`->`")))
+            let ty = self.beside(|p| p.ty_after("`->`"));
+            if let Some(needs) = needs_span {
+                self.needs_before_result(needs);
+            }
+            Some(ty)
         } else {
             None
         };
         if self.at(T::Needs) {
             let start = self.tok.span.start;
-            needs.extend(self.needs());
-            needs_span = Some(self.span_from(start));
+            let more = self.needs();
+            let span = self.span_from(start);
+            if let Some(first) = needs_span {
+                self.second_needs(first, span);
+            }
+            needs.extend(more);
+            needs_span = needs_span.or(Some(span));
         }
-        let body = match self.tok.kind {
+        if self.at(T::Where) && self.same_line() {
+            self.bounds_after(&mut generics);
+        }
+        let mut body = match self.tok.kind {
             T::Eq => {
                 self.bump();
                 if self.at(T::LBrace) && self.same_line() {
@@ -201,6 +226,9 @@ impl Parser<'_> {
             }
             _ => None,
         };
+        if body.is_none() && !modifiers.is_intrinsic && self.lacks_body() {
+            body = Some(FuncBody::Block(self.block()));
+        }
         Func {
             docs,
             is_private: modifiers.hiding == Hiding::Private,

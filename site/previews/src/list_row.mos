@@ -2,16 +2,16 @@
 
 export component Preview {
   state booked = false
-  Column {
-    ListRow(title: "Train to the coast", text: "Platform 4, coach 12", lead: Icon(.train_front)) {
-      Text("09:12", font: font.small.numeric)
+  RowGroup {
+    ListRow(title: "Train to the coast", text: "Platform 4, coach 12", lead: Icon(.train_front, size: 20px)) {
+      "09:12"
     }
-    Divider()
-    ListRow(title: "Room at the lighthouse", text: "Two nights with breakfast", lead: Icon(.bed)) {
-      Badge("Paid", tone: .success)
-    }
-    Divider()
-    ListRow(title: "Boat to the seals", text: "Saturday at 10:00", lead: Icon(.ship)) {
+    ListRow(
+      title: "Room at the lighthouse",
+      text: "Two nights with breakfast",
+      lead: Icon(.bed, size: 20px),
+    ) { Badge("Paid", tone: .success) }
+    ListRow(title: "Boat to the seals", text: "Saturday at 10:00", lead: Icon(.ship, size: 20px)) {
       if booked {
         Badge("Booked")
       } else {

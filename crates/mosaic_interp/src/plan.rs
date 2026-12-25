@@ -10,11 +10,11 @@ use mosaic_abi::EventId;
 use mosaic_base::{BitSet, Idx, IndexVec, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompKind, ContextId, Expr, FuncId, HandlerEvent,
-    Local, LocalId, Program, ServiceId, text,
+    Local, LocalId, Program, ServiceId, Sides,
 };
 
 use crate::cells::CellPlace;
-use crate::code::Chunk;
+use crate::code::{Chunk, Op, Text};
 use crate::compile::{self, Home, Source};
 use crate::{Trap, Value};
 
@@ -43,6 +43,8 @@ pub(crate) struct CompPlan {
     pub readers: IndexVec<CellId, Readers>,
     /// The cells of an instance and of its blocks, by place.
     pub cells: IndexVec<BlockId, Vec<CellId>>,
+    /// The cells whose values can have functions or views in them, so that they are never identical to anything.
+    pub opaque: BitSet,
     /// What depends on each service: on its cells or its functions.
     pub service_readers: Vec<(ServiceId, Readers)>,
     pub context_readers: Vec<(ContextId, Readers)>,
@@ -51,10 +53,8 @@ pub(crate) struct CompPlan {
     pub size_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
-    /// The scene has to watch the width of its root.
-    pub uses_width: bool,
-    /// The scene has to watch the height of its root.
-    pub uses_height: bool,
+    /// The sides that it hears of when the size of its root changes. If there is one, the scene has to watch it.
+    pub uses_size: Sides,
     pub gesture: Option<GesturePlan>,
     /// The function that draws or places, and what it reads.
     pub look: Option<(FuncId, Box<[Dep]>)>,
@@ -106,7 +106,34 @@ pub(crate) enum Quick {
     },
     /// One of the values that a function gave with a component: see [`crate::views::Made`].
     Given(u16),
+    /// The text of a number in a cell that is simply there, and code that does the same.
+    Text {
+        hops: u8,
+        index: u16,
+        how: Text,
+        chunk: Rc<Chunk>,
+    },
     Chunk(Rc<Chunk>),
+}
+
+impl Quick {
+    /// Writing a number is done without the loop, which has more to do before and after it than for it. That is only for code that calls nothing,
+    /// because calls are counted.
+    fn from_chunk(chunk: Rc<Chunk>) -> Self {
+        match chunk.ops[..] {
+            [
+                Op::CellN { d, hops, i },
+                Op::ToText { d: text, s, how },
+                Op::RetV { s: result },
+            ] if d == s && text == result => Self::Text {
+                hops,
+                index: i,
+                how,
+                chunk,
+            },
+            _ => Self::Chunk(chunk),
+        }
+    }
 }
 
 /// Something that code reads.
@@ -141,6 +168,8 @@ pub(crate) struct LoadPlan {
 
 pub(crate) struct WatchPlan {
     pub value: Piece,
+    /// There can be functions or views in it.
+    pub is_opaque: bool,
     pub func: FuncId,
 }
 
@@ -158,10 +187,6 @@ pub(crate) struct Planner<'p> {
 }
 
 impl CompPlan {
-    pub fn uses_size(&self) -> bool {
-        self.uses_width || self.uses_height
-    }
-
     pub(crate) fn new(source: Source<'_>, comp: CompId) -> Result<Self, Trap> {
         let planner = Planner { source, comp };
         let program = source.program;
@@ -199,10 +224,6 @@ impl CompPlan {
 
         let (mut states, mut loads) = (Vec::new(), Vec::new());
         let mut contexts = Vec::new();
-        let (uses_width, uses_height) = {
-            let styles = source.facts.styles.borrow();
-            (styles.uses_width(comp), styles.uses_height(comp))
-        };
         for (id, cell) in decl.cells.iter_enumerated() {
             match &cell.kind {
                 CellKind::State(code) => states.push((index(id), planner.quick(code, root))),
@@ -215,15 +236,19 @@ impl CompPlan {
                         .cells
                         .iter_enumerated()
                         .find(|(_, c)| matches!(c.kind, CellKind::LastValue(of) if of == id));
-                    let text = (text.as_deref().cloned())
-                        .unwrap_or_else(|| text::load(program, comp, &call.expr));
+                    let text = text.as_deref().cloned().unwrap_or_default();
                     loads.push(LoadPlan {
                         cell: index(id),
                         last: last.map(|(id, _)| index(id)),
-                        call: planner.quick(call, root),
+                        call: Quick::Chunk(Rc::new(compile::awaited(
+                            source,
+                            planner.home(root),
+                            &call.locals,
+                            &call.expr,
+                        ))),
                         fallible: *fallible,
                         inputs: text.inputs,
-                        waits: text.waits,
+                        waits: call.needs_size,
                         id,
                         span: call.expr.span,
                     });
@@ -239,6 +264,7 @@ impl CompPlan {
             .iter()
             .map(|watch| WatchPlan {
                 value: planner.piece(&watch.value, root),
+                is_opaque: planner.source.facts.opaque[watch.value.expr.ty],
                 func: watch.func,
             })
             .collect();
@@ -279,13 +305,18 @@ impl CompPlan {
             contexts,
             readers: decl.cells.iter().map(|_| Readers::default()).collect(),
             cells: decl.blocks.iter().map(|_| Vec::new()).collect(),
+            opaque: decl
+                .cells
+                .iter_enumerated()
+                .filter(|(_, cell)| source.facts.opaque[cell.ty])
+                .map(|(id, _)| id.index())
+                .collect(),
             service_readers: Vec::new(),
             context_readers: Vec::new(),
             theme_readers: Readers::default(),
             size_readers: Readers::default(),
             environment_readers: Readers::default(),
-            uses_width,
-            uses_height,
+            uses_size: decl.uses_size.unwrap_or_default(),
             gesture: match &decl.kind {
                 CompKind::Gesture { phase, phases } => Some(GesturePlan {
                     phase: index(*phase),
@@ -392,8 +423,10 @@ impl CompPlan {
         if reads.theme {
             f(&mut self.theme_readers);
         }
-        if reads.width {
+        if reads.width || reads.waits {
             f(&mut self.size_readers);
+        }
+        if reads.width {
             f(&mut self.environment_readers);
         }
     }
@@ -421,20 +454,10 @@ impl<'p> Planner<'p> {
 
     /// Prepares pure code that stands in a block.
     pub(crate) fn piece(self, code: &Code, block: BlockId) -> Piece {
-        self.piece_of(&code.expr, &code.locals, block)
-    }
-
-    pub(crate) fn piece_of(
-        self,
-        expr: &Expr,
-        locals: &IndexVec<LocalId, Local>,
-        block: BlockId,
-    ) -> Piece {
-        let reads = self.reads_of(expr);
         Piece {
-            code: self.quick_of(expr, locals, block),
-            deps: self.deps(&reads, block),
-            waits: reads.size,
+            code: self.quick(code, block),
+            deps: self.deps(&self.reads(code), block),
+            waits: code.needs_size,
         }
     }
 
@@ -461,7 +484,7 @@ impl<'p> Planner<'p> {
             let hops = crate::cells::hops(self.source.program, self.comp, block, to);
             return Quick::Cell { hops, index };
         }
-        Quick::Chunk(Rc::new(compile::expression(
+        Quick::from_chunk(Rc::new(compile::expression(
             self.source,
             self.home(block),
             locals,

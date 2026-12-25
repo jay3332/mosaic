@@ -36,7 +36,7 @@ pub use font::{
 };
 pub use geometry::{Rect, Size};
 pub use paragraph::{Affinity, Cursor, GlyphRun, Glyphs, Line, Paragraph, PlacedGlyph};
-pub use shape::Cells;
+pub use shape::{Cells, count_cells};
 pub use style::{Align, Direction, Overflow, ParagraphStyle, Span, TextStyle};
 
 /// Splits a horizontal glyph position in device pixels into a whole pixel and a quarter: 0, 1, 2 or 3. A cache of

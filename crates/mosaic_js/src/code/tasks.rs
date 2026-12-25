@@ -14,6 +14,8 @@ pub(super) struct Facts {
     owners: BitSet,
     /// Several tasks can go on in one turn, whose order counts then.
     several: bool,
+    /// Function values are called that nobody waits for, so they have to know their instance.
+    starts_values: bool,
     /// Services whose methods go to the runtime directly, because the program never has another implementation.
     direct: BitSet,
 }
@@ -29,6 +31,7 @@ impl Facts {
             owners: BitSet::new(),
             calls: Vec::new(),
             several: false,
+            starts_values: false,
             direct: direct(program, defaults),
         };
         walk::walk_program(&mut search, program);
@@ -55,6 +58,7 @@ impl Facts {
         Self {
             owners: search.owners,
             several: search.several,
+            starts_values: search.starts_values,
             direct: search.direct,
         }
     }
@@ -62,6 +66,11 @@ impl Facts {
     /// Whether a function gets the instance as its first argument, `o`.
     pub(super) fn needs_owner(&self, id: FuncId) -> bool {
         self.owners.contains(id.index())
+    }
+
+    /// Whether an async function value of an instance has to say which one that is.
+    pub(super) fn is_owned(&self, func: &Func) -> bool {
+        self.starts_values && func.is_async && func.owner.is_some()
     }
 
     /// Whether calls of the service's functions need no instance of it.
@@ -118,6 +127,7 @@ struct Search<'p> {
     /// Who calls or makes whom.
     calls: Vec<(FuncId, FuncId)>,
     several: bool,
+    starts_values: bool,
     direct: BitSet,
 }
 
@@ -197,10 +207,12 @@ impl Visitor for Search<'_> {
             }
             ExprKind::Spawn(call) => {
                 self.needs();
+                self.starts_values |= matches!(call.kind, ExprKind::CallValue(..));
                 self.call(call);
             }
             _ if is_async_call(self.program, e) => {
                 self.needs();
+                self.starts_values |= matches!(e.kind, ExprKind::CallValue(..));
                 self.call(e);
             }
             ExprKind::Call(..) | ExprKind::CallService(..) => self.call(e),
@@ -233,9 +245,23 @@ impl<'p> Gen<'p> {
         })
     }
 
-    /// Runs steps up to their first wait, as a task of the instance.
-    pub(super) fn started(&mut self, steps: js::Expr) -> js::Expr {
-        let owner = self.owner();
+    /// Runs a call that nobody waits for up to its first wait. The task belongs to the instance whose function it is: a service, or this one.
+    pub(super) fn started(&mut self, call: &'p Expr) -> js::Expr {
+        if let ExprKind::CallValue(callee, args) = &call.kind {
+            return self.placed(call, |g| {
+                let mut parts = vec![(&**callee, Want::Read)];
+                parts.extend(args.iter().map(|arg| (arg, Want::Read)));
+                let mut values = g.values(&parts);
+                values.insert(0, g.owner());
+                g.call("startValue", values, g.at)
+            });
+        }
+        let steps = self.steps(call);
+        let owner = match &call.kind {
+            ExprKind::CallService(id, ..) if self.tasks.is_direct(*id) => self.of_runtime("top"),
+            ExprKind::CallService(id, ..) => self.service_of(*id),
+            _ => self.owner(),
+        };
         self.call("start", vec![owner, steps], self.at)
     }
 

@@ -1,0 +1,35 @@
+// Chapter 5, "Constant expressions": a constant is computed at build time and has the same value as anywhere else, also when it
+// is JSON.
+
+enum Kind {
+  case plain
+  case one(float32)
+  case pair(a: int, char)
+}
+
+struct Thing {
+  left_out: int?
+  kinds: List<Kind>
+  map: Map<int, string?>
+  color: Color = #ff8000
+  wait: Duration = 1.5s
+  pair: (px, Set<bool>) = (0.1px, [true])
+}
+
+func thing() -> Thing = Thing(
+  left_out: none,
+  kinds: [.plain, .one(0.1), .pair(7, 'é')],
+  map: [3: none, -1: "\"\\\n/"],
+)
+
+const short = json.encode(thing())
+const long = json.encode(thing(), pretty: true)
+
+func main() {
+  print(short)
+  print("${short == json.encode(thing())} ${long == json.encode(thing(), pretty: true)} ${long.lines().count}")
+}
+
+// prints "{\"kinds\":[\"plain\",{\"one\":0.1},{\"pair\":{\"a\":7,\"1\":\"é\"}}],\"map\":{\"3\":null,\"-1\":\"\\\"\\\\\\n/\"},\"color\":\"#ff8000\",\"wait\":1500,\"pair\":[0.1,[true]]}"
+// prints "true true 26"
+// ends

@@ -1,11 +1,13 @@
 //! Evaluates what is constant as a whole: module constants, tokens in every theme, and codes of views.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mosaic_base::{BitSet, Idx};
 
-use super::eval::Eval;
+use super::eval::{Eval, Tokens};
+use super::evaluate::MOST_WORK;
 use super::shape::binds_cells;
 use super::value::{Value, from_expr, is_constant, to_expr};
 use super::{Budget, OptLevel, OptOptions};
@@ -27,11 +29,18 @@ pub(super) struct Constants {
 }
 
 impl Constants {
-    /// Evaluates everything that is constant and writes the results into the program.
-    pub fn fold(program: &mut Program, options: &OptOptions, left: &Cell<u64>) -> Self {
+    /// Evaluates everything that is constant and writes the results into the program. The first time, constants and tokens get as much work as
+    /// the specification asks for. Those that are left then are too much work, too large, or can't be evaluated here.
+    pub fn fold(
+        program: &mut Program,
+        options: &OptOptions,
+        left: &Cell<u64>,
+        is_first: bool,
+    ) -> Self {
         let work = Work {
             steps: options.steps,
             left,
+            is_first,
         };
         let globals = fold_globals(program, &work);
         split_dark(program);
@@ -96,14 +105,37 @@ impl Constants {
 struct Work<'a> {
     steps: u64,
     left: &'a Cell<u64>,
+    is_first: bool,
 }
 
 impl Work<'_> {
+    /// Evaluates a constant or a token.
+    fn constant(
+        &self,
+        program: &Program,
+        globals: &[Option<Value>],
+        tokens: Option<Tokens<'_>>,
+        locals: usize,
+        e: &Expr,
+    ) -> Option<Value> {
+        if !self.is_first {
+            return self.eval(program, globals, tokens, locals, e);
+        }
+        let (_, result) = Eval::constant(
+            program,
+            globals,
+            MOST_WORK,
+            |eval| eval.tokens = tokens,
+            |eval| eval.run(e, &mut vec![None; locals]),
+        );
+        result.ok()
+    }
+
     fn eval(
         &self,
         program: &Program,
         globals: &[Option<Value>],
-        tokens: Option<&dyn Fn(TokenId) -> Option<Value>>,
+        tokens: Option<Tokens<'_>>,
         locals: usize,
         e: &Expr,
     ) -> Option<Value> {
@@ -125,7 +157,7 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
         let value = if is_constant(&code.expr) {
             from_expr(program, &code.expr)
         } else {
-            work.eval(program, &values, None, code.locals.len(), &code.expr)
+            work.constant(program, &values, None, code.locals.len(), &code.expr)
         };
         let Some(value) = value else { continue };
         if !is_constant(&code.expr) && value.size(LARGEST).is_some() {
@@ -278,22 +310,34 @@ fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>
         program: &'a Program,
         values: &'a [Expr],
         globals: &'a [Option<Value>],
-        work: &'a Work<'a>,
-        seen: RefCell<Vec<Seen>>,
+        /// See [`Work`], which can't go to another thread.
+        steps: u64,
+        is_first: bool,
+        seen: Mutex<Vec<Seen>>,
     }
     impl Theme<'_> {
+        /// Never held while something is evaluated.
+        fn seen(&self) -> MutexGuard<'_, Vec<Seen>> {
+            self.seen.lock().unwrap_or_else(PoisonError::into_inner)
+        }
+
         fn value(&self, id: TokenId) -> Option<Value> {
-            if let Some(seen) = &self.seen.borrow()[id.index()] {
+            if let Some(seen) = &self.seen()[id.index()] {
                 return seen.clone();
             }
             // One that needs itself is an error of the program, and must not hang here.
-            self.seen.borrow_mut()[id.index()] = Some(None);
+            self.seen()[id.index()] = Some(None);
             let e = self.values.get(id.index())?;
             let tokens = |id| self.value(id);
-            let value = self
-                .work
-                .eval(self.program, self.globals, Some(&tokens), 0, e);
-            self.seen.borrow_mut()[id.index()] = Some(value.clone());
+            let (steps, is_first) = (self.steps, self.is_first);
+            let left = Cell::new(steps);
+            let work = Work {
+                steps,
+                left: &left,
+                is_first,
+            };
+            let value = work.constant(self.program, self.globals, Some(&tokens), 0, e);
+            self.seen()[id.index()] = Some(value.clone());
             value
         }
     }
@@ -303,8 +347,9 @@ fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>
             program,
             values: &program.themes[id].values.raw,
             globals,
-            work,
-            seen: RefCell::new(vec![None; program.tokens.len()]),
+            steps: work.steps,
+            is_first: work.is_first,
+            seen: Mutex::new(vec![None; program.tokens.len()]),
         };
         let values: Vec<Option<Value>> = program.tokens.indices().map(|t| theme.value(t)).collect();
         let written: Vec<Option<Expr>> = (values.iter().zip(theme.values))
@@ -417,7 +462,10 @@ impl InComponent<'_, '_, '_> {
         let Some(e) = to_expr(self.program, &value, code.expr.ty, code.expr.span) else {
             return false;
         };
-        *code = Code::constant(e);
+        *code = Code {
+            needs_size: code.needs_size,
+            ..Code::constant(e)
+        };
         true
     }
 

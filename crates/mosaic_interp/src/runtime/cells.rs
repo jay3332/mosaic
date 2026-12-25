@@ -6,10 +6,12 @@ use mosaic_base::{Idx, Symbol};
 use mosaic_ir::{BlockId, CellId, CellKind, GlobalId, StructId};
 
 use super::Runtime;
+use crate::code::bits;
 use crate::context::Outside;
+use crate::exec::to_text;
 use crate::instance::{GIVEN, Scope};
 use crate::plan::{Environment, Part, Quick};
-use crate::value::identical;
+use crate::value::identical_in;
 use crate::views::Root;
 use crate::{Code, Trap, Value};
 
@@ -99,7 +101,7 @@ impl Runtime {
         if ran == 0 {
             // Whoever has read it saw this value.
             slot.value.replace(value);
-        } else if !identical(&slot.value.borrow(), &value) {
+        } else if !identical_in(home.is_opaque(index), &slot.value.borrow(), &value) {
             slot.value.replace(value);
             slot.changed.set(self.now.next());
         }
@@ -235,6 +237,13 @@ impl Runtime {
         match code {
             Quick::Value(value) => Ok(value.clone()),
             Quick::Cell { hops, index } => Ok(scope.slot(*hops, *index).value.borrow().clone()),
+            Quick::Text {
+                hops, index, how, ..
+            } => {
+                self.go_deeper()?;
+                let bits = bits(&scope.slot(*hops, *index).value.borrow());
+                Ok(to_text(*how, bits))
+            }
             Quick::Chunk(chunk) => self.call_chunk(
                 chunk.clone(),
                 Some(scope.clone()),

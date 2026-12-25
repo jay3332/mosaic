@@ -12,6 +12,8 @@ macro_rules! scenarios {
 }
 
 scenarios! {
+    a_height_that_nobody_uses
+    a_root_that_is_replaced
     await_that_does_not_wait
     branches_that_depend_on_the_width
     callback_after_the_end
@@ -33,12 +35,15 @@ scenarios! {
     removed_while_another_is_ready
     replaced_services_see_each_other
     services_around_services
+    services_take_their_places
     sizes_that_depend_on_sizes
     sizes_that_never_settle
     sleeping_for_no_time
     sleeping_for_no_time_in_a_test
+    tasks_of_a_service
     tasks_of_the_removed
     the_end_of_the_program
+    the_time_between_two_frames
     two_awaits_in_one_turn
     watch_nan
     watch_never_settles

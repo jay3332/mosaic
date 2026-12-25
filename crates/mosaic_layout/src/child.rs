@@ -1,6 +1,6 @@
 //! A node as its parent sees it: what it asks for, and how large that makes it.
 
-use mosaic_abi::{Align, Extent};
+use mosaic_abi::{Align, Extent, NodeKind};
 
 use crate::{
     LayoutStyle, NodeCache, Tree, UNLIMITED, Widths,
@@ -25,6 +25,12 @@ pub(crate) fn inside<T: Tree>(tree: &T, id: T::Id) -> impl Iterator<Item = Child
         .iter()
         .map(|&id| Child::known(tree, id))
         .filter(|child| !child.is_layer())
+}
+
+/// The same without the children of a column that stand at places of their own.
+#[inline]
+pub(crate) fn in_line<T: Tree>(tree: &T, id: T::Id) -> impl Iterator<Item = Child<'_, T>> + Clone {
+    inside(tree, id).filter(|child| !child.is_apart())
 }
 
 impl<'a, T: Tree> Child<'a, T> {
@@ -74,6 +80,12 @@ impl<'a, T: Tree> Child<'a, T> {
         self.has(Flags::LAYER)
     }
 
+    /// Isn't in line with the others: see [`Tree::apart`].
+    #[inline]
+    pub fn is_apart(&self) -> bool {
+        self.has(Flags::APART)
+    }
+
     /// No limits, `align_self` or ratio, and not a picture.
     #[inline]
     pub fn is_free(&self) -> bool {
@@ -114,7 +126,7 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline(never)]
     fn decide_by_style(&self, main: Main) -> Wants {
         let style = self.style();
-        let (mut x, mut y) = (style.width, style.height);
+        let (mut x, mut y) = (self.with_frame(style.width, true), self.height_asked());
         if style.fill > 0.0 {
             if matches!(main, Main::Horizontal | Main::Cell) {
                 x = Extent::Fill(style.fill);
@@ -145,6 +157,27 @@ impl<'a, T: Tree> Child<'a, T> {
         }
     }
 
+    /// `height` as the style says it.
+    fn height_asked(&self) -> Extent {
+        self.with_frame(self.style().height, false)
+    }
+
+    /// A length of an `Icon` is that of its drawing. Padding and border come on top of it.
+    fn with_frame(&self, extent: Extent, is_width: bool) -> Extent {
+        match extent {
+            Extent::Px(v) if self.has(Flags::ICON) => {
+                let style = self.style();
+                let inset = if is_width {
+                    style.inset_x()
+                } else {
+                    style.inset_y()
+                };
+                Extent::Px(length(v) + inset)
+            }
+            other => other,
+        }
+    }
+
     /// The rules for `aspect` and pictures. `y` is the height asked for, and `tall` what it means.
     fn decide_with_ratio(&self, mut x: Extent, y: Extent, mut tall: Tall, main: Main) -> Wants {
         let style = self.style();
@@ -155,7 +188,7 @@ impl<'a, T: Tree> Child<'a, T> {
             let height = if self.has(Flags::IMAGE) {
                 y
             } else {
-                style.height
+                self.height_asked()
             };
             if let (Extent::Px(v), true) = (height, own_width) {
                 x = Extent::Px(self.width_for(self.limit_height(length(v))));
@@ -429,6 +462,10 @@ impl<'a, T: Tree> Child<'a, T> {
             Extent::Ratio(p) => p * space,
             Extent::Fill(_) => space,
             Extent::Auto if stretch => space,
+            // A word that is longer than its place breaks.
+            _ if self.tree.kind(self.id) == NodeKind::Text => {
+                at_most(self.content_widths().natural, space)
+            }
             _ => {
                 let w = self.content_widths();
                 at_most(w.natural, at_least(space, w.least))
@@ -482,16 +519,44 @@ impl<'a, T: Tree> Child<'a, T> {
     /// A scroll shows more by being as high as possible, and nothing else in CSS keeps it from being higher than its row.
     #[inline]
     fn stretches_for_scroll(&self) -> bool {
-        self.has(Flags::SHRINKS_Y)
+        self.has(Flags::HOLDS_SCROLL)
             && self.wants.y() == Tall::Auto
             && self.style().align_self.is_none()
             && self.style().max_height.is_nan()
     }
 
-    /// A scroll, or something that holds one, whose height depends on its content or surroundings.
+    /// Can be less high than its content where its parent says so.
     #[inline]
     pub fn can_shrink(&self) -> bool {
         self.has(Flags::SHRINKS_Y) && self.wants.is_flexible_height()
+    }
+
+    /// A scroll, or something that holds one, whose height depends on its content or surroundings.
+    #[inline]
+    pub fn holds_scroll(&self) -> bool {
+        self.has(Flags::HOLDS_SCROLL) && self.wants.is_flexible_height()
+    }
+
+    /// Its least height in a column if it can shrink, before its limits and without its frame.
+    #[inline]
+    pub fn least_height(&self) -> f32 {
+        if self.has(Flags::LEAF) {
+            self.tree
+                .one_line(self.id)
+                .map_or(0.0, |line| length(line) + self.frame_y())
+        } else {
+            0.0
+        }
+    }
+
+    /// What it adds to the widths of a `Box` that it fills, where something else says how wide that is.
+    #[inline]
+    pub fn narrowest(&self) -> Widths {
+        let width = self.limit_width(0.0);
+        Widths {
+            natural: width,
+            least: width,
+        }
     }
 }
 

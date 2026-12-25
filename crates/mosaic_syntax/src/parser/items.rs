@@ -18,6 +18,8 @@ impl Parser<'_> {
         let mut items = Vec::new();
         // Statements at the top level come in groups; one message is enough for each.
         let mut loose = false;
+        // After members that belong to nothing.
+        let mut body = false;
         while !self.at(T::Eof) {
             self.recovery.item = self.pos;
             self.ctx = Ctx::BLOCK;
@@ -26,12 +28,10 @@ impl Parser<'_> {
                 continue;
             }
             if is_closer(self.tok.kind) {
-                if self
-                    .recovery
-                    .namespace_end
-                    .take_if(|end| *end == self.pos)
-                    .is_some()
-                {
+                self.stray_brace();
+                let ends = |end: &mut usize| *end == self.pos;
+                let of_namespace = self.recovery.namespace_end.take_if(ends).is_some();
+                if of_namespace || std::mem::take(&mut body) && self.at(T::RBrace) {
                     self.bump();
                 } else {
                     self.unexpected();
@@ -39,14 +39,14 @@ impl Parser<'_> {
                 continue;
             }
             if self.at_loose_member() {
-                self.loose_member();
-                loose = false;
+                self.loose_member(body);
+                (body, loose) = (true, true);
                 continue;
             }
             let before = self.pos;
             if let Some(item) = self.item() {
                 items.push(item);
-                loose = false;
+                (body, loose) = (false, false);
                 self.end_item();
             } else if self.pos == before {
                 self.loose_stmt(loose);
@@ -386,7 +386,15 @@ impl Parser<'_> {
                 self.colon_closes(base, false);
                 return;
             }
-            self.expected("`{`");
+            self.no_brace("`{`", |p| {
+                let before = p.pos;
+                p.beside(|p| member(p, before));
+                if p.pos == before {
+                    p.no_member(what);
+                    p.skip_one();
+                    p.skip_line();
+                }
+            });
             return;
         }
         let open = self.pos;
@@ -741,7 +749,7 @@ fn literal_type(expr: &Expr) -> Option<&'static str> {
             Some(Unit::Deg) => "deg",
             Some(Unit::Ms | Unit::S | Unit::Min | Unit::H) => "Duration",
             Some(Unit::Percent | Unit::Times) => "Ratio",
-            Some(Unit::Kb | Unit::Mb) => "ByteSize",
+            Some(Unit::B | Unit::Kb | Unit::Mb | Unit::Gb) => "ByteSize",
         },
         ExprKind::Str(_) => "string",
         ExprKind::Bool(_) => "bool",

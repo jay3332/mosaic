@@ -5,18 +5,20 @@ mod about;
 mod agents;
 mod check;
 mod dependencies;
+mod languages;
 mod lsp;
 mod package;
+mod run;
 mod seeing;
 
 use crate::arguments::{Argument, Command, Opt, Value};
 use crate::complete;
 
-/// Which package `add`, `remove` and `update` change.
+/// Which package `add`, `remove`, `update` and `languages` are about.
 const IN: Opt = Opt {
     name: "in",
     letter: None,
-    about: "The folder of the package to change. Without it, the package around the current folder",
+    about: "The folder of the package. Without it, the package around the current folder",
     value: Some(Value::Folder),
 };
 
@@ -49,6 +51,32 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic new garden --template app",
         run: package::new,
+    },
+    Command {
+        name: "run",
+        about: "Runs a program, and shows every change of its files at once",
+        details: "The program goes on with the state that it had when a file changes. What is wrong with the files lies over it until it \
+                  is corrected. A program without an `app` shows its component `App`, or \
+                  the only one that it exports.\n\n\
+                  It keeps its files and what it has stored apart from those of the same program when it is installed: in \
+                  `mosaic/run` where the system keeps the data of programs, or in the folder that `MOSAIC_DATA` names. What it prints \
+                  is shown at its end, or goes straight to standard error if that isn't a terminal. When standard output isn't one, only \
+                  the first picture is written, as text.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "target",
+            letter: Some('t'),
+            about: "Where it runs",
+            value: Some(Value::Choice(run::TARGETS)),
+        }],
+        example: "mosaic run examples/files.mos --target terminal",
+        run: run::run,
     },
     Command {
         name: "check",
@@ -196,6 +224,38 @@ pub const COMMANDS: &[Command] = &[
         ],
         example: "mosaic update charts --newest",
         run: dependencies::update,
+    },
+    Command {
+        name: "languages",
+        about: "Shows into which languages a program is translated, and what is missing",
+        details: "The translations are in `languages/de.toml`, next to `mosaic.toml`. For a language, it shows each text without a \
+                  translation: where it is, what it is for, what stands around it, which forms it needs for numbers, and how it was \
+                  translated before somebody changed it.",
+        arguments: &[Argument {
+            name: "language",
+            about: "The one to look at, such as `de` or `pt-BR`. Without it, all of them",
+            value: Value::Word("language", complete::languages),
+            needed: false,
+            many: false,
+        }],
+        options: &[
+            Opt {
+                name: "add",
+                letter: None,
+                about: "Makes the file for a language, with all texts to be filled in. If there is one, adds what is missing in it",
+                value: Some(Value::Word("language", complete::all_languages)),
+            },
+            Opt {
+                name: "tidy",
+                letter: None,
+                about: "Takes out translations of texts that aren't in the program any more. One stays if a text without a \
+                        translation is close to it",
+                value: None,
+            },
+            IN,
+        ],
+        example: "mosaic languages --add de",
+        run: languages::languages,
     },
     Command {
         name: "outline",

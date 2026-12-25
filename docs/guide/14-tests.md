@@ -48,8 +48,9 @@ Since a test looks for things by their role and name, it goes on working when yo
 | `find(role, name)`, `find_all(role)`, `has(role, name)` | `click()`, `double_click()`, `type("…")`, `hover()`, `drag(by)` |
 | `text`, everything that can be read | `text`, `value`, `label` |
 | `press(.enter)`, `type("…")`, `shortcut("s")` | `checked`, `selected`, `disabled`, `focused` |
-| `spoken`, what is read aloud | `bounds`, where it is |
-| `events`, what it told its parent | |
+| `spoken`, what is read aloud | `bounds`, where it is without motion |
+| `events`, what it told its parent | `shown`, how it is painted at this moment |
+| `settle()`, until nothing moves | `find(role, name)`, `find_all(role)`: what is in it, such as a button of a dialog |
 
 ## What a component says
 
@@ -124,6 +125,34 @@ test "searches when nobody types any more" {
 ```
 
 `TestClock` is a clock that you move by hand. `with { clock }` gives it to the component in place of the real one. That works because time is a [service](10-shared-state.md), like everything that comes from outside.
+
+Things that move are at their end at once in a test, so it never has to wait for an animation. To look at one on its way, ask for `motion: true`:
+
+```mosaic
+export component Notice {
+  state is_open = true
+
+  if is_open {
+    Column(id: "notice", exit: Transition(opacity: 0%, motion: linear(200ms))) {
+      Text("Saved")
+      Button(on click => is_open = false) { "Close" }
+    }
+  }
+}
+
+test "fades away" {
+  let clock = TestClock()
+  let view = render Notice() with { clock, motion: true }
+  let notice = view.by_id("notice")
+  view.find(.button, "Close").click()
+  clock.advance(100ms)
+  expect notice.shown.opacity > 40% && notice.shown.opacity < 60%
+  view.settle()
+  expect view.text == ""
+}
+```
+
+`shown` is how a view is painted at this moment: its `box`, `opacity`, `scale` and `rotate`. `settle` lets time pass until nothing moves any more. And `drag(by: Point(80px, 0px), over: 160ms)` is a hand that takes its time, so what it lets go of has a speed.
 
 ## Without a network
 

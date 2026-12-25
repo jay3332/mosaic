@@ -1,4 +1,4 @@
-//! `type`, `number`, `generic`, `trait` and `refine`.
+//! `type`, `number`, `generic`, `json`, `trait` and `refine`.
 
 use super::{Entry, error, warning};
 
@@ -46,6 +46,25 @@ func has(actions: List<() -> int>, action: () -> int) -> bool = actions.contains
 "#,
         r#"
 func has(names: List<string>, name: string) -> bool = names.contains(name)
+"#,
+    ),
+    error(
+        "json.same_name",
+        "Two fields would have the same name in JSON",
+        "With `names`, a field such as `line_2` is written as `line2`. If the type has a field `line2` as well, nobody could tell them apart when the text is read. So rename one of them, or leave out `names`.",
+        r#"
+import json
+
+struct Address { line2: string, line_2: string }
+
+func saved(address: Address) -> string = json.encode(address, names: .camel)
+"#,
+        r#"
+import json
+
+struct Address { line2: string, line3: string }
+
+func saved(address: Address) -> string = json.encode(address, names: .camel)
 "#,
     ),
     error(
@@ -332,7 +351,7 @@ func shown(title: string?) -> string = title ?? "Untitled"
     error(
         "type.operator",
         "The operator doesn't work on these types",
-        "Both sides of an operator have the same type, except that lengths can be multiplied by numbers. Nothing is converted on the way: write `float(count) * 1.5`. Something goes into a text by `\"$count tracks\"`, and two lists are joined with `concat`.",
+        "Both sides of an operator have the same type, except that lengths and points can be multiplied by numbers. Structs of your own have no operators: give them functions. Nothing is converted on the way: write `float(count) * 1.5`. Something goes into a text by `\"$count tracks\"`, and two lists are joined with `concat`.",
         r#"
 func label(count: int) -> string = "Tracks: " + count
 "#,

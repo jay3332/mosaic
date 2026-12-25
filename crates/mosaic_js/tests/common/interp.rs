@@ -159,6 +159,22 @@ const CHARS: &[char] = &[
     '\0',
 ];
 
+const TAGS: &[&str] = &[
+    "en",
+    "en-GB",
+    "en-AU",
+    "de",
+    "de-AT",
+    "de-CH",
+    "de-DE-u-hc-h12",
+    "ru",
+    "ja",
+    "ar-EG",
+    "zh-Hant-HK",
+    "deu",
+    "",
+];
+
 impl Random<'_> {
     fn next(&mut self, below: usize) -> usize {
         self.state = self.state.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -228,6 +244,12 @@ impl Random<'_> {
                 let entries = (0..count)
                     .map(|_| (self.value(*key, depth + 1), self.value(*value, depth + 1)));
                 ExprKind::Map(entries.collect())
+            }
+            // Any other text than the name of a language says little about functions that depend on it.
+            Ty::Struct(id, _) if program.structs[*id].name == "Locale" => {
+                let tag = Const::Str(self.pick(TAGS).into());
+                let ty = program.structs[*id].fields[0].ty;
+                ExprKind::Struct(vec![make(ExprKind::Const(tag), ty)])
             }
             Ty::Struct(id, _) => {
                 let fields = program.structs[*id].fields.iter();

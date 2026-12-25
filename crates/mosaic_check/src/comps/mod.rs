@@ -318,6 +318,7 @@ impl<'a> Checker<'a> {
             blocks: IndexVec::new(),
             implements: None,
             specs: Vec::new(),
+            uses_size: None,
             span: name.span,
         });
         let same = self.comps.push(CompInfo {
@@ -369,6 +370,11 @@ impl<'a> Checker<'a> {
             "self.height" => (CellKind::SelfHeight, TypeTable::PX),
             "dark" | "reduced_motion" => {
                 (CellKind::Environment(Symbol::new(name)), TypeTable::BOOL)
+            }
+            "direction" => {
+                let ty = self.enum_called("TextDirection");
+                let kind = CellKind::Environment(Symbol::new(name));
+                (kind, ty.unwrap_or(TypeTable::ERROR))
             }
             _ => (CellKind::Environment(Symbol::new(name)), TypeTable::PX),
         };

@@ -4,7 +4,6 @@ use std::collections::BTreeSet;
 
 use mosaic_base::{BitSet, Idx, IndexVec};
 
-use super::waits;
 use crate::{
     BinaryOp, BlockId, Cell, CellId, CellKind, CompId, Const, Expr, ExprKind, FuncBody, FuncId,
     Iter, LocalId, Pattern, PlaceStep, Program, ServiceId, Stmt, StmtKind, Ty, TyId, UnaryOp,
@@ -39,7 +38,8 @@ struct Rules {
     comp: Option<CompId>,
 }
 
-/// What may stop the program when it is read, because it is computed then: `computed` cells and constants whose code can fail.
+/// What may stop the program when it is read, because it is computed then: `computed` cells and constants whose code can fail, and
+/// the cells through which a component reads those of a service.
 #[derive(Default, PartialEq, Eq)]
 struct Failing {
     globals: BitSet,
@@ -56,8 +56,6 @@ pub(super) struct Facts {
     /// Functions, each after those it calls, as far as that is possible.
     pub order: Vec<FuncId>,
     failing: Failing,
-    /// The cells of each component that have its size.
-    sizes: IndexVec<CompId, BitSet>,
 }
 
 impl Facts {
@@ -70,13 +68,6 @@ impl Facts {
                 cells: program.comps.iter().map(|_| BitSet::new()).collect(),
                 ..Failing::default()
             },
-            sizes: (program.comps.iter())
-                .map(|comp| {
-                    let sizes = (comp.cells.iter_enumerated())
-                        .filter(|(_, cell)| waits::is_size(&cell.kind));
-                    sizes.map(|(id, _)| id.index()).collect()
-                })
-                .collect(),
         };
         let mut calls: Vec<Vec<FuncId>> = Vec::with_capacity(program.funcs.len());
         for func in &program.funcs {
@@ -223,11 +214,6 @@ impl Facts {
             }
             _ => false,
         }
-    }
-
-    /// Whether the expression of a statement makes it a mark of [`waits`].
-    pub fn is_mark(&self, comp: Option<CompId>, value: &Expr) -> bool {
-        matches!((comp, &value.kind), (Some(comp), ExprKind::Cell(cell)) if self.sizes[comp].contains(cell.index()))
     }
 
     /// Whether leaving out this expression can't be noticed: it has no effects, ends, and never stops the program. Names it binds

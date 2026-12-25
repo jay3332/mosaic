@@ -108,6 +108,8 @@ pub struct Pieces<'a> {
     /// Functions that were started, and whether all of their text is there.
     funcs: HashMap<FuncId, bool>,
     declared: HashSet<Item>,
+    /// Pieces of components that were started, and whether they are complete.
+    views: HashMap<Item, bool>,
     wires: Vec<StructId>,
     foreign_names: HashSet<String>,
     foreign: Used,
@@ -128,6 +130,7 @@ impl<'a> Pieces<'a> {
             homes,
             funcs: HashMap::default(),
             declared: HashSet::default(),
+            views: HashMap::default(),
             wires: Vec::new(),
             foreign_names: HashSet::default(),
             foreign: BTreeMap::new(),
@@ -185,6 +188,23 @@ impl<'a> Pieces<'a> {
         match item {
             Item::Func(func) => return self.need_function(cx, func),
             Item::Global(id) if self.is_elsewhere(cx, id) => return self.declare_global(cx, id),
+            Item::InstName(_)
+            | Item::Inst(_)
+            | Item::Frame(..)
+            | Item::Computed(..)
+            | Item::Setter(..)
+            | Item::Shown(..)
+            | Item::StandIn(_)
+            | Item::App
+            | Item::Routes
+            | Item::Tokens
+            | Item::Made(..)
+            | Item::Service(_)
+            | Item::Calls(_)
+            | Item::Table(_)
+            | Item::Context(_)
+            | Item::Style(_)
+            | Item::Token(_) => return self.need_view(item),
             _ => {}
         }
         if !self.done.insert(item) {
@@ -216,6 +236,7 @@ impl<'a> Pieces<'a> {
                 self.push(&text);
             }
             Item::Languages => self.push(crate::code::locale::PLACE),
+            Item::LocaleHere(ty) => cx.define_locale_here(self, ty),
             Item::FuncValue(func) => cx.define_func_value(self, func),
             Item::Closure(func) => cx.define_closure(self, func),
             Item::ClosureKind(func) => cx.define_closure_kind(self, func),
@@ -230,6 +251,25 @@ impl<'a> Pieces<'a> {
             Item::MapAsync(ty) => cx.define_map_async(self, ty),
             Item::ResultDrop(ty) => cx.define_result_drop(self, ty),
             Item::Func(_) => {}
+            _ => {}
+        }
+    }
+
+    /// Something of a component. While it is written, everything else can only refer to it.
+    fn need_view(&mut self, item: Item) {
+        let host = self.host;
+        match self.views.get(&item) {
+            Some(true) => {}
+            Some(false) => {
+                if self.declared.insert(item) {
+                    host.declare(self, item);
+                }
+            }
+            None => {
+                self.views.insert(item, false);
+                host.define(self, item);
+                self.views.insert(item, true);
+            }
         }
     }
 
@@ -370,7 +410,7 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
     for_each(funcs.len(), 64, |i| {
         lowered[funcs[i]].get_or_init(|| function::lower(cx, host, funcs[i]));
     });
-    if cx.options.develop {
+    if cx.options.develop && !host.is_whole() {
         return assemble_parts(cx, host, roots, extra, &funcs, &lowered);
     }
     let mut pieces = Pieces::new(host, &lowered, None);
@@ -383,10 +423,11 @@ pub(crate) fn assemble(cx: &Cx, host: &dyn Host, roots: &[FuncId], extra: &[Item
     if cx.options.show_results {
         pieces.write_cases(cx, roots);
     }
+    let paths = paths(cx);
     Output {
         files: vec![File {
             name: "program.c".into(),
-            text: finish(cx, &[], "program.c", &pieces.text),
+            text: finish(cx, &paths, "program.c", &pieces.text),
         }],
         libraries: cx.libraries(&pieces.foreign),
         problems: pieces.problems,
@@ -422,11 +463,7 @@ fn assemble_parts(
             waiting.extend(function::lazy(cx, host, id).needs.iter());
         }
     }
-    let paths: Vec<String> = cx
-        .sources
-        .iter()
-        .map(|(_, file)| crate::code::quoted(&file.path))
-        .collect();
+    let paths = paths(cx);
     // The last one has the table of results.
     let count = homes.names.len() + usize::from(cx.options.show_results);
     let parts = for_each(count, 4, |file| {
@@ -476,8 +513,39 @@ fn assemble_parts(
     }
 }
 
+/// The names of the source files, as C text.
+fn paths(cx: &Cx) -> Vec<String> {
+    cx.sources
+        .iter()
+        .map(|(_, file)| crate::code::quoted(&file.path))
+        .collect()
+}
+
+/// Stands for the table with the names of the source files, of which only those are there that the program can name.
+pub(crate) const FILES: &str = "\u{6}\n";
+
+fn with_files(cx: &Cx, text: &str) -> String {
+    let named: std::collections::BTreeSet<usize> = (text.split("MOS_AT(").skip(1))
+        .filter_map(|rest| rest.split(',').next()?.parse().ok())
+        .collect();
+    let paths = paths(cx);
+    let entries: Vec<String> = (named.iter())
+        .filter_map(|n| Some(format!("[{n}] = {}", paths.get(*n)?)))
+        .collect();
+    let table = if entries.is_empty() {
+        "#define source_files NULL\n".to_owned()
+    } else {
+        format!(
+            "static const char *const source_files[] = {{{}}};\n",
+            entries.join(", ")
+        )
+    };
+    text.replacen(FILES, &table, 1)
+}
+
 /// Adds the first lines, and turns marks into `#line` with one of the `paths`.
 fn finish(cx: &Cx, paths: &[String], name: &str, text: &str) -> String {
+    let text = &with_files(cx, text);
     let mut out = String::with_capacity(text.len() + 256);
     out.push_str(
         "// Made by the Mosaic compiler. Changes are lost.\n#include \"mosaic/program.h\"\n",

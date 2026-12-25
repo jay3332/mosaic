@@ -25,14 +25,18 @@ pub trait Host {
     /// [`Scene::redraw`]; until then the scene repeats what was drawn.
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
 
-    /// The width or the height of a node changed, one that [`Scene::watch_size`] was called for: sets `self.width` and
-    /// `self.height`.
+    /// A node has a new size for someone that [`Scene::watch_size`] was called for: sets `self.width` and `self.height`
+    /// of that instance. `watcher` is its number, which counts the calls for this node from 0.
     /// [`settle`](Self::settle) follows when all are told.
-    fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size);
+    fn resized(&mut self, scene: &mut Scene, node: NodeId, watcher: usize, size: Size);
 
     /// Makes exactly these items of a lazy container exist, each as one child, in order: keeps those that are there
-    /// already, makes the others before or after them, and removes the rest.
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>);
+    /// already, makes the others before, between or after them, and removes the rest.
+    ///
+    /// The ranges are in order and don't touch. Nearly always it is one. An item that is pressed or has the focus stays
+    /// however far away it is, so it can have a range of its own. A program that can't leave out what is between them
+    /// makes that too, and says so with [`Scene::name_items`].
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]);
 
     /// Fires timers that are due, and finishes the turn: watches, tasks and view updates.
     fn settle(&mut self, scene: &mut Scene, now: f64);

@@ -7,7 +7,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::expr::{can_be_none, lacks_else};
-use super::flexible::{is_flexible, is_int_arithmetic};
+use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::pattern::{Lowered, Role};
 use super::proof::is_constant;
 use super::{Body, LocalName, Part, VarKind, Want};
@@ -121,12 +121,7 @@ impl<'a> Body<'_, 'a> {
             && self.vars[*var].span == pattern.span
         {
             // `_` would also match `none`.
-            let text = self.c.text(value.span);
-            let test = if text.contains(' ') {
-                format!("({text}) != none")
-            } else {
-                format!("{text} != none")
-            };
+            let test = self.with_test(value.span, "!= none");
             let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
             let word = before.trim_end().strip_suffix("let");
             let whole = Span::new(
@@ -269,9 +264,14 @@ impl<'a> Body<'_, 'a> {
         let mut found: Vec<Option<Expr>> = vec![None; branches.len()];
         let mut ends: Vec<End> = vec![None; branches.len()];
         let mut parts = Vec::new();
-        for (i, branch) in branches.iter().enumerate() {
+        let is_float = |b: &Branch<'a>| last_value(b.block).is_some_and(is_float_literal);
+        // Float literals come after the others, because they could be `float32`s.
+        let mut order: Vec<usize> = (0..branches.len()).collect();
+        order.sort_by_key(|i| is_float(&branches[*i]));
+        for i in order {
+            let branch = &branches[i];
             let is_flexible = last_value(branch.block).is_some_and(is_flexible);
-            if is_flexible {
+            if is_flexible || is_float(branch) && self.is_all_float32(&parts) {
                 continue;
             }
             let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
@@ -282,6 +282,7 @@ impl<'a> Body<'_, 'a> {
             found[i] = Some(value);
             ends[i] = end;
         }
+        parts.sort_by_key(|p| p.span.start);
         // Only flexible ones: the first that has a type by itself decides.
         if parts.iter().all(|p| p.ty == TypeTable::NEVER) {
             let own = branches.iter().enumerate().find(|(i, b)| {
@@ -495,6 +496,7 @@ impl<'a> Body<'_, 'a> {
         let Some(or_else) = &i.or_else else {
             return self.if_statement(i, span);
         };
+        let reported = self.c.diagnostics.len();
         let (condition, then, otherwise, before) = self.if_head(i);
         let otherwise = Branch {
             block: or_else,
@@ -502,6 +504,7 @@ impl<'a> Body<'_, 'a> {
             facts: otherwise,
         };
         let (values, ty) = self.branch_values(&[then, otherwise], before, want);
+        self.after_test(i, reported);
         if ty == TypeTable::ERROR {
             return self.error(span);
         }
@@ -514,8 +517,10 @@ impl<'a> Body<'_, 'a> {
 
     /// An `if` whose value nobody uses.
     pub(super) fn if_statement(&mut self, i: &'a ast::If, span: Span) -> Expr {
+        let reported = self.c.diagnostics.len();
         let (condition, then, otherwise, before) = self.if_head(i);
         let (then, then_end) = self.branch(&then, Self::steps);
+        self.after_test(i, reported);
         let Some(or_else) = &i.or_else else {
             self.meet(before, vec![then_end, Some(otherwise)]);
             let then = Box::new(to_type(then, TypeTable::VOID));
@@ -746,6 +751,12 @@ impl<'a> Body<'_, 'a> {
                 format!("no arm is for {list}")
             },
         );
+        let diagnostic = match self.c.kind(ty) {
+            Ty::Refined(_) => diagnostic.note(format!(
+                "a `match` doesn't look at the condition of `{shown}`; `case _` can be the last arm"
+            )),
+            _ => diagnostic,
+        };
         let mut patterns: Vec<&str> = Vec::new();
         for missing in &coverage.missing {
             patterns.push(&missing.pattern);

@@ -6,7 +6,11 @@
 use crate::maps::HashSet;
 
 use mosaic_base::Symbol;
-use mosaic_ir::{EnumId, FuncId, GlobalId, KernelId, OpaqueId, RefinedId, StructId, TyId};
+use mosaic_ir::style::StyleId;
+use mosaic_ir::{
+    CellId, CompId, ContextId, EnumId, FuncId, GlobalId, KernelId, OpaqueId, RefinedId, ServiceId,
+    StructId, TokenId, TyId,
+};
 
 /// Something that is made for every type that needs it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -93,6 +97,8 @@ pub enum Item {
     Text(Symbol),
     /// The tables of the program's languages.
     Languages,
+    /// The function that gives the locale of the person, a `Locale` of the library.
+    LocaleHere(TyId),
     /// A function.
     Func(FuncId),
     /// A function as a value without captures.
@@ -119,6 +125,40 @@ pub enum Item {
     Operation(TyId),
     /// How `map_async` calls a function of this type with items of a list.
     MapAsync(TyId),
+    /// The names of the structs of a component.
+    InstName(CompId),
+    /// The structs of a component: its instances and blocks.
+    Inst(CompId),
+    /// The functions of a component, or of the block of its views with this number.
+    Frame(CompId, u32),
+    /// The function that gives a computed cell.
+    Computed(CompId, CellId),
+    /// The function that gives a property of a component another value.
+    Setter(CompId, CellId),
+    /// How a block of the views of a component is shown as a view value: the names for the functions of the frame with this number.
+    Shown(CompId, u32),
+    /// The style of the box that stands in for the root view of a component while its size isn't known.
+    StandIn(CompId),
+    /// How a component is shown as a view value.
+    Made(CompId),
+    /// The function that finds a service for an instance, or makes the one of the whole program.
+    Service(ServiceId),
+    /// The functions of a service that has several implementations.
+    Calls(ServiceId),
+    /// The same as a table, for one implementation.
+    Table(CompId),
+    /// What is known about a context where it is used.
+    Context(ContextId),
+    /// A static style.
+    Style(StyleId),
+    /// The values of a token in every theme, for code.
+    Token(TokenId),
+    /// The description of the program for the library, and its `main`.
+    App,
+    /// The function that gives the view of a route.
+    Routes,
+    /// The numbers of the tokens that styles and nodes name.
+    Tokens,
 }
 
 /// What a list is made of.

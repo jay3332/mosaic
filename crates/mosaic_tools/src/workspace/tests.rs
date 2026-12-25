@@ -189,7 +189,7 @@ fn a_package_in_memory() {
 
 #[test]
 fn files_with_translations() {
-    let folder = TestFolder::package("export func f(name: string) -> string = \"Hello $name\"\n");
+    let folder = TestFolder::package("export func f(name: string) -> Words = \"Hello $name\"\n");
     let mut workspace = Workspace::open(folder.path()).unwrap();
     let mut watcher = crate::watch::Watcher::for_sources(workspace.watched());
     folder.write("languages/de.toml", "\"Hello $name\" = \"Hallo $nmae\"\n");
@@ -211,7 +211,7 @@ fn files_with_translations() {
 
     folder.write("languages/de.toml", "\"Hello $name\" = \"\"\n");
     assert!(workspace.refresh().unwrap());
-    assert_eq!(codes(&workspace), Vec::<&str>::new());
+    assert_eq!(codes(&workspace), ["language.missing"]);
     assert!(Arc::ptr_eq(&tree, workspace.project().parsed(main)));
     assert!(!workspace.refresh().unwrap());
     std::fs::rename(german, folder.join("languages/german.toml")).unwrap();
@@ -221,7 +221,7 @@ fn files_with_translations() {
 
 #[test]
 fn translations_are_fixed() {
-    let folder = TestFolder::package("export func f(name: string) -> string = \"Hello $name\"\n");
+    let folder = TestFolder::package("export func f(name: string) -> Words = \"Hello $name\"\n");
     folder.write(
         "languages/ja.toml",
         "# Greetings\n\"Hello $name\" = \"$nameさん\"\n",

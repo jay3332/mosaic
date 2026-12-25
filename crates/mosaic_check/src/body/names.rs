@@ -13,8 +13,7 @@ use crate::comps::Change;
 use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
 use crate::decl::{Def, DefaultOf, Entry, ModuleId, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName};
-use crate::text::similar;
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::types::Wanted;
 
 /// What was found for a name.
@@ -29,7 +28,7 @@ enum Named {
     Instance(InstanceName),
     /// Something that the component consumes, by its place.
     Consumed(usize),
-    /// `dark`, `reduced_motion`
+    /// `dark`, `reduced_motion`, `direction`
     Fact(&'static str),
     /// `window`
     Window,
@@ -193,7 +192,11 @@ impl<'a> Body<'_, 'a> {
         }
         if let Some(comp) = self.comp() {
             let sort = self.c.comps[comp].sort;
+            // The default of a parameter doesn't see the others, as in a function.
+            let is_default =
+                matches!(sort, Sort::Template(_)) && self.role == Some(CodeRole::Default);
             if let Sort::Template(id) = sort
+                && !is_default
                 && let Some(param) = self.c.template_param(id, name)
             {
                 return Some(Named::Instance(param));
@@ -201,7 +204,7 @@ impl<'a> Body<'_, 'a> {
             if sort != Sort::Made && self.c.knows_group(module, name) {
                 return Some(Named::Group(name));
             }
-            if let Some(found) = self.instance_name(name) {
+            if !is_default && let Some(found) = self.instance_name(name) {
                 return Some(Named::Instance(found));
             }
             if let Some(i) = self.consumed(name) {
@@ -212,7 +215,7 @@ impl<'a> Body<'_, 'a> {
             && self.default_of.is_none()
         {
             let ty = self.vars[var].ty;
-            let found = self.c.value_members(ty, name, &self.env);
+            let found = self.c.members_alone(ty, name, &self.env);
             if !found.is_empty() {
                 return Some(Named::Member(var, found));
             }
@@ -735,7 +738,7 @@ impl<'a> Body<'_, 'a> {
                     return true;
                 }
                 match sig.this {
-                    Some(this) => !self.c.value_members(this, name, &self.env).is_empty(),
+                    Some(this) => !self.c.members_alone(this, name, &self.env).is_empty(),
                     None => false,
                 }
             }
@@ -743,7 +746,12 @@ impl<'a> Body<'_, 'a> {
                 let fields = &self.c.program.structs[id].fields;
                 fields.iter().any(|f| f.name == name)
             }
-            None => false,
+            None => match self.comp().map(|comp| self.c.comps[comp].sort) {
+                Some(Sort::Template(id)) if self.role == Some(CodeRole::Default) => {
+                    self.c.template_param(id, name).is_some()
+                }
+                _ => false,
+            },
         }
     }
 
@@ -753,44 +761,17 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         if !self.unknown.insert(name.name) {
+            self.c.fix_again(name);
+            return;
+        }
+        if self.report_meant(name) || self.report_setter(name) {
             return;
         }
         if FACTS.iter().any(|f| name.name == **f) {
             self.fact_elsewhere(name.span);
             return;
         }
-        if self.in_rule
-            && let Some(better) = interaction_like(name.name.as_str())
-        {
-            self.report(
-                Diagnostic::error(
-                    "name.unknown",
-                    name.span,
-                    format!("there is no name `{}` here", name.name),
-                )
-                .fix(
-                    FixStatus::Certain,
-                    format!("use `{better}`"),
-                    name.span,
-                    better,
-                ),
-            );
-            return;
-        }
-        if self.has_facts()
-            && let Some(found) = Interaction::from_name(name.name.as_str())
-        {
-            let word = found.name();
-            self.report(
-                Diagnostic::error(
-                    "style.condition",
-                    name.span,
-                    format!("`{word}` is only known in the condition of a `when`"),
-                )
-                .note(format!(
-                    "`when {word} {{ set … }}` changes how a view looks, and `on` handles what happens"
-                )),
-            );
+        if self.report_interaction(name, None) {
             return;
         }
         if let Some(this) = self.scope.this {
@@ -849,10 +830,13 @@ impl<'a> Body<'_, 'a> {
         if self.not_bound.contains(&name.name) {
             return;
         }
+        if self.needs_self(name) {
+            return;
+        }
         let mut known: Vec<Symbol> = self.names.iter().map(|(n, _)| *n).collect();
         if let Some(var) = self.self_var {
             let ty = self.vars[var].ty;
-            known.extend(self.c.member_names(ty, true, &self.env));
+            known.extend(self.c.member_names(ty, true, Written::Alone, &self.env));
         }
         if let Some(comp) = self.comp() {
             let info = &self.c.comps[comp];
@@ -866,20 +850,56 @@ impl<'a> Body<'_, 'a> {
         self.uses_similar(name.name);
         self.c
             .unknown_name(name, self.env.module, Wanted::Value, &known);
+        self.has_ended(name);
     }
 
-    /// What was meant by a wrong name isn't unused.
-    fn uses_similar(&mut self, name: Symbol) {
-        let own = self.needs.iter_mut().map(|n| (n.name.name, &mut n.used));
-        let consumed = match self.inside {
-            Some((comp, _)) => &mut self.c.comps[comp].consumed[..],
-            None => &mut [],
+    /// Reports a name that is a member of `self` from an `extend` that the module doesn't see.
+    fn needs_self(&mut self, name: Ident) -> bool {
+        let Some(var) = self.self_var.filter(|_| self.default_of.is_none()) else {
+            return false;
         };
-        let consumed = consumed.iter_mut().map(|c| (c.name.name, &mut c.used));
-        let needs: Vec<(Symbol, &mut bool)> = own.chain(consumed).collect();
-        let meant = similar(name.as_str(), needs.iter().map(|n| n.0.as_str()));
-        for (_, used) in needs.into_iter().filter(|n| Some(n.0.as_str()) == meant) {
-            *used = true;
+        let ty = self.vars[var].ty;
+        let found = self.c.value_members(ty, name.name, &self.env);
+        let place = match found.first() {
+            Some(Candidate::Member { id, .. }) => Some(self.c.members[*id].span),
+            Some(Candidate::Trait { .. }) => None,
+            _ => return false,
+        };
+        let word = name.name;
+        let mut diagnostic = Diagnostic::error(
+            "name.unknown",
+            name.span,
+            format!("`{word}` comes from an `extend` of another module, so it needs `self.`"),
+        );
+        if let Some(place) = place {
+            diagnostic = diagnostic.label(place, "it is here");
+        }
+        self.report(diagnostic.fix(
+            FixStatus::Certain,
+            format!("write `self.{word}`"),
+            name.span.at_start(),
+            "self.",
+        ));
+        true
+    }
+
+    /// Says where a name was known that is used after its block.
+    fn has_ended(&mut self, name: Ident) {
+        let before = self.vars.iter().rev().find(|var| {
+            var.span.file == name.span.file
+                && var.span.start < name.span.start
+                && var.name == name.name
+        });
+        let Some(place) = before.map(|var| var.span) else {
+            return;
+        };
+        let about_it = |d: &&mut Diagnostic| d.code == "name.unknown" && d.span == name.span;
+        if let Some(diagnostic) = self.c.diagnostics.last_mut().filter(about_it) {
+            // A similar name isn't meant.
+            let fixes = &mut diagnostic.fixes;
+            fixes.retain(|fix| fix.status == FixStatus::Certain);
+            let message = format!("this `{}` is only known in its block", name.name);
+            *diagnostic = diagnostic.clone().label(place, message);
         }
     }
 
@@ -942,20 +962,4 @@ impl<'a> Body<'_, 'a> {
 /// How a gesture is used, for messages.
 pub(super) fn attaches(gesture: &str) -> String {
     format!("`use {gesture}` among the arguments of a view attaches it")
-}
-
-/// What a rule can ask about a view, for a word that CSS or another library has for it.
-fn interaction_like(word: &str) -> Option<&'static str> {
-    let word = word.trim_start_matches("is_").trim_start_matches("is");
-    let found = match word.to_ascii_lowercase().as_str() {
-        "hover" | "hovering" => Interaction::Hovered,
-        "press" | "pressing" | "active" | "down" => Interaction::Pressed,
-        "focus" | "focus_within" | "has_focus" => Interaction::Focused,
-        "focusvisible" => Interaction::FocusVisible,
-        "disable" => Interaction::Disabled,
-        "check" => Interaction::Checked,
-        "select" => Interaction::Selected,
-        _ => return None,
-    };
-    Some(found.name())
 }

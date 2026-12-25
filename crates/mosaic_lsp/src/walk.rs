@@ -134,7 +134,7 @@ pub fn path_to(module: &Module, name: Span) -> Option<Vec<Node<'_>>> {
     None
 }
 
-trait ContainsSpan {
+pub trait ContainsSpan {
     fn contains_span(self, other: Self) -> bool;
 }
 
@@ -662,6 +662,7 @@ fn expr<'a>(expr: &'a Expr, v: Visitor<'_, 'a>) {
             }
         }
         ExprKind::Paren(e)
+        | ExprKind::Raw(e)
         | ExprKind::Unary(_, e)
         | ExprKind::Try(e)
         | ExprKind::Await(e)

@@ -1,6 +1,7 @@
 //! Words of the language, where they fit.
 
 use mosaic_base::Symbol;
+use mosaic_syntax::ast::ItemKind;
 use mosaic_syntax::token::TokenKind;
 
 use super::place::{Fixed, Inside, Next, Place, Probe};
@@ -138,6 +139,7 @@ const COMPONENT: &[Word] = &[
 ];
 
 const SERVICE: &[Word] = &[
+    word("property", "property $0", "What it is made with"),
     word("state", "state $0", "What can change"),
     word("computed", "computed $0", "What follows from the state"),
     word(
@@ -152,6 +154,63 @@ const SERVICE: &[Word] = &[
     ),
     word("consume", "consume $0", "Uses another service"),
     word("watch", "watch $0", "Runs after a value has changed"),
+    word("mount", "mount {\n  $0\n}", "Runs once after it was made"),
+];
+
+const GESTURE: &[Word] = &[
+    word(
+        "when",
+        "when $0 {\n}",
+        "A phase: what happens until the next one",
+    ),
+    word("event", "event $0", "What the view hears"),
+    word("state", "state $0", "What can change"),
+    word("computed", "computed $0", "What follows from the state"),
+    word("consume", "consume $0", "Uses a service or context"),
+    word(
+        "func",
+        "func $0",
+        "A function that can read and change state",
+    ),
+    word(
+        "async func",
+        "async func $0",
+        "A function that waits for something",
+    ),
+];
+
+const PLATFORM: &[Word] = &[
+    word("property", "property $0", "What the parent gives"),
+    word("event", "event $0", "What the parent hears"),
+    word("impl", "impl $0", "The view that a platform has for it"),
+];
+
+/// The functions that a `layout` or `draw` is about, which come before others until they are there.
+const PRIMITIVE: &[(Inside, Word)] = &[
+    (
+        Inside::Layout,
+        word(
+            "func arrange",
+            "func arrange(children: Children, limits: Limits) -> Size {\n  $0\n}",
+            "Places the children, and says how large it is",
+        ),
+    ),
+    (
+        Inside::Draw,
+        word(
+            "func paint",
+            "func paint(canvas: Canvas, size: Size) {\n  $0\n}",
+            "Paints on a canvas",
+        ),
+    ),
+    (
+        Inside::Draw,
+        word(
+            "func pixel",
+            "func pixel(at: Point, size: Size) -> Color = $0",
+            "The color at each point, which a graphics card finds out",
+        ),
+    ),
 ];
 
 const PRIVATE: Word = word(
@@ -210,6 +269,7 @@ pub const SETTINGS: &[(&str, &str)] = &[
     ("theme", "Theme"),
     ("dark_theme", "Theme"),
     ("terminal_theme", "Theme"),
+    ("terminal_dark_theme", "Theme"),
     ("fidelity", "Fidelity"),
     ("optimize", "Optimize"),
 ];
@@ -255,6 +315,14 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
             ("sse4", "Only for these processors"),
             ("neon", "Only for these processors"),
             ("wasm_simd", "Only for WebAssembly"),
+        ],
+        Fixed::Platform => &[
+            ("web", ""),
+            ("macos", ""),
+            ("windows", ""),
+            ("linux", ""),
+            ("ios", ""),
+            ("android", ""),
         ],
         Fixed::Proof => &[
             ("exhaustive", "Tries every input"),
@@ -305,6 +373,8 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const WHEN: &Word = &word("when", "when $0 {\n}", "Rules that apply under a condition");
     const SET: &Word = &word("set", "set $0", "Gives a property a value");
     const ON: &Word = &word("on", "on $0", "What happens at an event");
+    const GO: &Word = &word("go", "go $0", "The next phase of the gesture");
+    const SPEC: &Word = &word("spec", "spec {\n  $0\n}", "What always has to be true");
     const NONE: &Word = &word("none", "none", "No value");
     const TRUE: &Word = &word("true", "true", "");
     const FALSE: &Word = &word("false", "false", "");
@@ -352,18 +422,33 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         Place::Member(Inside::Service) => SERVICE.iter().chain([&PRIVATE]).collect(),
         Place::Member(Inside::Struct | Inside::Extend) => TYPE.iter().chain([&PRIVATE]).collect(),
         Place::Member(Inside::Enum) => [CASE].into_iter().chain(TYPE).chain([&PRIVATE]).collect(),
-        Place::Member(Inside::Trait | Inside::Primitive) => vec![FUNC],
+        Place::Member(Inside::Trait) => vec![FUNC],
+        Place::Member(inside @ (Inside::Layout | Inside::Draw)) => {
+            let funcs = match probe.item_around() {
+                Some(ItemKind::Layout(it) | ItemKind::Draw(it)) => it.funcs.as_slice(),
+                _ => &[],
+            };
+            // A drawing has one of two functions.
+            let has = |name: &str| funcs.iter().any(|func| func.name.name == name);
+            let is_open = !["arrange", "paint", "pixel"].iter().any(|name| has(name));
+            let own = PRIMITIVE.iter().filter(|(of, _)| of == inside && is_open);
+            own.map(|(_, word)| word).chain([FUNC, SPEC]).collect()
+        }
         Place::Member(Inside::Template) => vec![SET, WHEN, USE],
         Place::Member(Inside::Theme) => vec![USE, FUNC],
         Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE],
-        Place::Member(Inside::Gesture) => SERVICE.iter().chain([ON]).collect(),
+        Place::Member(Inside::Gesture) => GESTURE.iter().collect(),
+        Place::Member(Inside::Phase) => vec![ON],
+        Place::Member(Inside::Platform) => PLATFORM.iter().collect(),
         Place::Member(Inside::Kernel) => vec![REFERENCE, IMPL, VERIFY, KEEP],
         Place::Member(Inside::Explore) => vec![VARY, ACROSS, JUDGE],
         Place::Clause => vec![GIVEN, ASSERT, BUDGET],
         Place::Statement { in_view: true } => VIEWS.iter().collect(),
         Place::Statement { in_view: false } => {
             let expect = probe.is_in_test().then_some(EXPECT);
-            let words = expect.into_iter().chain(CODE);
+            let is_gesture = matches!(probe.item_around(), Some(ItemKind::Gesture(_)));
+            let go = is_gesture.then_some(GO);
+            let words = expect.into_iter().chain(go).chain(CODE);
             words.chain([AWAIT, SPAWN]).collect()
         }
         Place::Arm => vec![CASE, ELSE],

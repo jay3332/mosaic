@@ -52,6 +52,10 @@ pub(crate) struct Drawer<'a> {
     pub focus: &'a mut IRect,
     /// Tells lines of one layer from others: [`WINDOW`], or more. Never 0.
     layer: u8,
+    /// Nothing of the layer has been filled, so what is behind it belongs to others.
+    is_new: bool,
+    /// The box that was filled last.
+    filled: IRect,
     groups: Vec<Group>,
     letters: String,
 }
@@ -74,6 +78,8 @@ impl<'a> Drawer<'a> {
             page,
             focus,
             layer: WINDOW,
+            is_new: false,
+            filled: IRect::default(),
             groups: Vec::new(),
             letters: String::new(),
         }
@@ -121,6 +127,7 @@ fn contains(area: &IRect, x: i32, y: i32) -> bool {
 impl CellPainter for Drawer<'_> {
     fn layer(&mut self, number: u32) {
         self.layer = (number % 254) as u8 + 2;
+        self.is_new = true;
     }
 
     fn open(&mut self, area: IRect, opacity: f32) {
@@ -136,7 +143,7 @@ impl CellPainter for Drawer<'_> {
     }
 
     fn border(&mut self, area: &CellsBox, lines: &CellsLines) {
-        self.draw_border(area, lines, lines.color);
+        self.draw_border(area, lines);
     }
 
     fn focus(&mut self, area: &CellsBox, lines: Option<&CellsLines>, color: u32) {
@@ -160,18 +167,22 @@ impl CellPainter for Drawer<'_> {
     }
 
     fn text(&mut self, line: &CellsText<'_>) {
+        self.is_new = false;
         self.draw_text(line);
     }
 
     fn icon(&mut self, icon: &CellsIcon<'_>) {
+        self.is_new = false;
         self.draw_icon(icon);
     }
 
     fn picture(&mut self, picture: &CellsPicture<'_>) {
+        self.is_new = false;
         self.draw_picture(picture);
     }
 
     fn drawing(&mut self, drawing: &mut CellsDrawing<'_>) {
+        self.is_new = false;
         self.draw_drawing(drawing);
     }
 
@@ -189,8 +200,9 @@ impl Drawer<'_> {
         if width <= 0 || height <= 0 {
             return;
         }
-        // In two cells it goes to the left, as letters after it do.
-        let left = area.left + if width > 2 { (width - count) / 2 } else { 0 };
+        // In the middle, and else nearer to the start. In two cells that is the left one, as for letters after it.
+        let left = (icon.exact[0] + icon.exact[1] - count as f32) / 2.0;
+        let left = ((left - 0.5 - 1.0 / 64.0).ceil() as i32).max(area.left);
         let y = area.top + (height - 1) / 2;
         for (n, letter) in letters.chars().enumerate() {
             let x = left + n as i32;

@@ -176,7 +176,7 @@ impl Machine<'_> {
                 }
                 all.push(text);
             }
-            return Text::joined(all);
+            return self.one_of_few(Text::joined(all));
         }
         // All that matters about it is whether there is any.
         let some = Formula::or(kept.into_iter().map(|(some, _)| some));
@@ -200,7 +200,8 @@ impl Machine<'_> {
         let (foreign, text) = (seen.foreign, seen.text.clone());
         let mut when = when.clone();
         if !outermost {
-            when = when & !self.flag(&settings, PropId::Hidden);
+            let is_out = self.flag(&settings, PropId::Hidden) | self.flag(&settings, PropId::Inert);
+            when = when & !is_out;
         }
         if is_false(&when) {
             return;
@@ -245,11 +246,11 @@ impl Machine<'_> {
             self.outside_if(Formula::TRUE, "the focus in a view from outside");
             return Formula::FALSE;
         }
-        let (settings, disabled) = (seen.settings.clone(), seen.disabled.clone());
+        let (settings, is_off) = (seen.settings.clone(), seen.is_off());
         let takes = self.is_control(id) | self.flag(&settings, PropId::Focusable);
         let index = self.number_of(&settings, PropId::TabIndex, 0.into());
         let in_order = self.g.cx.le(&0.into(), &index);
-        takes & !disabled & in_order & !self.is_behind_modal(id)
+        takes & !is_off & in_order & !self.is_behind_modal(id)
     }
 
     /// Whether a modal layer is in front of it.

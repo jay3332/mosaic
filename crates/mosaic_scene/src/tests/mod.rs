@@ -14,6 +14,7 @@ mod interfaces;
 mod kit;
 mod layers;
 mod lists;
+mod looks;
 mod motion;
 mod pictures;
 mod problems;
@@ -42,15 +43,16 @@ use crate::{
 pub(crate) enum Call {
     Event(NodeId, EventId, EventData),
     Draw(NodeId, Size),
-    Resized(NodeId, Size),
-    Items(NodeId, Range<u32>),
+    /// With the number of the one that watches it.
+    Resized(NodeId, usize, Size),
+    Items(NodeId, Vec<Range<u32>>),
     Settle,
     Mounted,
     Image(ImageRef),
 }
 
 type OnEvent = Box<dyn FnMut(&mut Scene, NodeId, EventId, &EventData)>;
-type OnItems = Box<dyn FnMut(&mut Scene, NodeId, Range<u32>)>;
+type OnItems = Box<dyn FnMut(&mut Scene, NodeId, &[Range<u32>])>;
 type OnSettle = Box<dyn FnMut(&mut Scene)>;
 type OnDraw = Box<dyn FnMut(NodeId, &mut Canvas<'_>, Size)>;
 type OnArrange = Box<dyn FnMut(&mut dyn Host, &mut ArrangeCx<'_>, NodeId, Size) -> Size>;
@@ -107,14 +109,14 @@ impl Host for Fake {
         }
     }
 
-    fn resized(&mut self, _: &mut Scene, node: NodeId, size: Size) {
-        self.calls.push(Call::Resized(node, size));
+    fn resized(&mut self, _: &mut Scene, node: NodeId, watcher: usize, size: Size) {
+        self.calls.push(Call::Resized(node, watcher, size));
     }
 
-    fn items(&mut self, scene: &mut Scene, node: NodeId, range: Range<u32>) {
-        self.calls.push(Call::Items(node, range.clone()));
+    fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[Range<u32>]) {
+        self.calls.push(Call::Items(node, ranges.to_vec()));
         if let Some(mut f) = self.items.take() {
-            f(scene, node, range);
+            f(scene, node, ranges);
             self.items = Some(f);
         }
     }
@@ -340,7 +342,8 @@ pub(crate) struct Spec {
     pub style: StyleDef,
     pub children: Vec<Spec>,
     pub events: Vec<EventId>,
-    pub watched: bool,
+    /// Those that watch its size: whether they use the width, and the height.
+    pub watchers: Vec<(bool, bool)>,
 }
 
 pub(crate) fn view(kind: NodeKind) -> Spec {
@@ -349,7 +352,7 @@ pub(crate) fn view(kind: NodeKind) -> Spec {
         style: StyleDef::default(),
         children: Vec::new(),
         events: Vec::new(),
-        watched: false,
+        watchers: Vec::new(),
     }
 }
 
@@ -466,7 +469,13 @@ impl Spec {
         ]
         .into_iter()
         .fold(self, |s, p| s.f(p, width))
-        .p(PropId::BorderColor, Value::Color(color))
+        .lines(color)
+    }
+
+    /// The color of the border at every edge.
+    pub fn lines(self, color: u32) -> Self {
+        let edges = PropId::BORDER_COLORS.into_iter();
+        edges.fold(self, |s, p| s.p(p, Value::Color(color)))
     }
 
     pub fn font(self, size: f32, line: f32, weight: u16) -> Self {
@@ -495,8 +504,12 @@ impl Spec {
         self
     }
 
-    pub fn watch(mut self) -> Self {
-        self.watched = true;
+    pub fn watch(self) -> Self {
+        self.watch_sides(true, true)
+    }
+
+    pub fn watch_sides(mut self, width: bool, height: bool) -> Self {
+        self.watchers.push((width, height));
         self
     }
 
@@ -510,8 +523,8 @@ impl Spec {
             for &event in &spec.events {
                 scene.listen(node, event);
             }
-            if spec.watched {
-                scene.watch_size(node, true, true);
+            for &(width, height) in &spec.watchers {
+                scene.watch_size(node, width, height);
             }
             if let Some(parent) = parent {
                 scene.insert(parent, node, None);

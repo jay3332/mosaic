@@ -97,8 +97,28 @@ impl<'p> Gen<'p> {
 
     /// A function value.
     pub(super) fn closure(&mut self, e: &'p Expr, id: FuncId, captures: &'p [Expr]) -> js::Expr {
+        let made = self.function_value(e, id, captures);
+        if self.tasks.is_owned(&self.program.funcs[id]) {
+            let owner = self.owner();
+            return self.call("owned", vec![owner, made], self.at);
+        }
+        made
+    }
+
+    fn function_value(&mut self, e: &'p Expr, id: FuncId, captures: &'p [Expr]) -> js::Expr {
         let func = &self.program.funcs[id];
         let needs_owner = self.tasks.needs_owner(id);
+        if self.reads_block(id) {
+            // It uses names that a view has bound, so it belongs to the place where it is written.
+            let mut slots = Vec::with_capacity(captures.len());
+            for (i, capture) in captures.iter().enumerate() {
+                let value = self.value(capture, Want::Keep);
+                let value = self.stable(func.locals.raw[i].name.as_str(), value);
+                slots.push(Slot { value, owns: false });
+            }
+            let owner = Some(self.owner());
+            return self.function(id, &slots, owner).into();
+        }
         if captures.is_empty() {
             if !needs_owner && matches!(func.body, FuncBody::Expr(_)) {
                 return self.func_var(id).into();
@@ -131,6 +151,17 @@ impl<'p> Gen<'p> {
         }
         let owner = needs_owner.then(|| self.owner());
         self.function(id, &slots, owner).into()
+    }
+
+    /// Whether a function of the current instance reads names that views bind.
+    fn reads_block(&self, id: FuncId) -> bool {
+        let func = &self.program.funcs[id];
+        let comp = self.body.cells.comp();
+        func.owner.is_some_and(|(owner, _)| {
+            let cells = &self.program.comps[owner].cells;
+            let mut read = func.reads.iter();
+            Some(owner) == comp && read.any(|i| cells[mosaic_base::Idx::new(i)].block.is_some())
+        })
     }
 
     /// The type `Theme`, if the program has it.

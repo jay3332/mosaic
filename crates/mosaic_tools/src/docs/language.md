@@ -214,7 +214,7 @@ extend int {
 
 ## trait
 
-Functions that a type promises to have. `extend Card: Priced { … }` keeps the promise, and `<T: Priced>` asks for it. The library has `Comparable` and `Describable`; `Equatable`, `Hashable` and `Codable` come by themselves.
+Functions that a type promises to have. `extend Card: Priced { … }` keeps the promise, and `<T: Priced>` asks for it. The library has `Comparable` and `Describable`; `Equatable`, `Hashable` and `Codable` come by themselves. In `<P, S: Puzzle<P>>`, `P` follows from `S` if that has one `Puzzle<…>` only.
 
 ```mosaic
 trait Priced {
@@ -720,6 +720,14 @@ A number with a fraction: `2.5`, `1e-3`. `x.round()` gives an `int`, and `x.fixe
 func price(net: float, tax: float = 0.21) -> string = "€${(net * (1.0 + tax)).fixed(2)}"
 ```
 
+## float2, float3, float4
+
+Two, three or four numbers in one value, with the parts `x`, `y`, `z` and `w`. `+`, `-` and `*` work part by part, and `*` and `/` with a `float`. `v.dot(w)`, `v.length`, `v.normalized` and `v.mix(w, 0.5)` are members. `Point` has the same operators, but no product of two points.
+
+```mosaic
+func lit(color: float3, light: float3) -> float3 = color * light + 0.1 * color
+```
+
 ## string
 
 Text: `"Hi $name, ${a + b}"`, or `"""` around several lines. A plain dollar sign is `\$`. In `#"\d+ "quoted" $5"#` nothing is special, and `#"""` … `"""#` does the same over several lines. Positions count characters.
@@ -790,7 +798,7 @@ func reading_time(words: int) -> Duration = 1min * words / 220
 
 ## ByteSize
 
-An amount of data: `4kb` is 4,000 bytes, and `1mb` a million.
+An amount of data: `1b` is a byte, `4kb` are 4,000, `1mb` a million, and `1gb` a thousand of those. `1b * n` makes one of a number.
 
 ```mosaic
 const most: ByteSize = 10mb

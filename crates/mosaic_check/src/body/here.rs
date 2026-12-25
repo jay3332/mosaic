@@ -1,18 +1,20 @@
 //! What could stand in the place of a name, for an editor that asks: see [`crate::look`].
 
-use mosaic_abi::Interaction;
+use mosaic_abi::{EventId, Interaction};
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{CellKind, CompId, ServiceId, Ty, TyId, TypeTable};
 
 use super::infer::Given;
 use super::instance::FACTS;
+use super::spec::Subject;
 use super::{Body, LocalName, Want};
 use crate::checker::ServiceMember;
+use crate::comps::specs::ANY;
 use crate::comps::{Change, EventSig, InstanceKind, Sort, ViewSig};
 use crate::decl::{MemberKind, Needed, Sig};
 use crate::hash::Map;
 use crate::look::{Called, Choice, ChoiceKind, Origin, Parameter, sorted};
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::syms::sym;
 use crate::types::Wanted;
 
@@ -119,7 +121,10 @@ impl<'a> Body<'_, 'a> {
             found.extend(self.needed(consumed.what, consumed.name.name, Origin::Instance));
         }
         if self.has_facts() {
-            found.extend(FACTS.map(|name| fact(name, TypeTable::BOOL)));
+            for name in FACTS {
+                let direction = (name == "direction").then(|| self.c.enum_called("TextDirection"));
+                found.push(fact(name, direction.flatten().unwrap_or(TypeTable::BOOL)));
+            }
             let window = Symbol::new("window");
             let origin = Origin::Instance;
             found.push(choice(window, ChoiceKind::Group, None, None, origin));
@@ -332,6 +337,56 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// Notes the facts that a `spec` can ask for, before the members that a component has besides.
+    pub(super) fn facts_here(&mut self, name: Span, subject: Subject) {
+        if !self.c.is_here(name) {
+            return;
+        }
+        let mut out = Vec::new();
+        for name in self.facts_of(subject) {
+            let ty = self.fact_type(subject, name).and_then(known);
+            out.push(choice(name, ChoiceKind::Fact, ty, None, Origin::Member));
+        }
+        if subject == Subject::Component {
+            let others = std::mem::take(&mut self.c.here.choices);
+            let is_new = |c: &Choice| out.iter().all(|fact| fact.name != c.name);
+            let others: Vec<Choice> = others.into_iter().filter(is_new).collect();
+            out.extend(others);
+        }
+        self.found_members(out);
+    }
+
+    /// Notes the cases that a component's states can have.
+    pub(super) fn states_here(&mut self, name: Span, comp: CompId) {
+        if !self.c.is_here(name) || comp == ANY {
+            return;
+        }
+        let mut out = Vec::new();
+        for cell in self.c.state_cells(comp) {
+            let ty = self.c.cell_type(comp, cell, Span::default());
+            let below = self.c.below_optionals(self.c.underlying(ty));
+            let below = self.c.underlying(below);
+            let cases = self.members_of(TypeOrName::Type(below), false, Origin::Member);
+            out.extend(
+                cases
+                    .into_iter()
+                    .filter(|c| matches!(c.kind, ChoiceKind::Case { .. })),
+            );
+        }
+        self.c.found_here(None, out);
+    }
+
+    /// Notes the events that a `spec` can ask about.
+    pub(super) fn events_here(&mut self, name: Span) {
+        if self.c.is_here(name) {
+            let events = EventId::ALL.iter().map(|event| Symbol::new(event.name()));
+            let events =
+                events.map(|name| choice(name, ChoiceKind::Fact, None, None, Origin::Member));
+            let events = events.collect();
+            self.c.found_here(None, events);
+        }
+    }
+
     fn found_members(&mut self, choices: Vec<Choice>) {
         let wanted = self.implied.filter(|w| !self.c.is_open(*w));
         self.c.found_here(wanted, choices);
@@ -352,9 +407,14 @@ impl<'a> Body<'_, 'a> {
             return Vec::new();
         }
         let env = self.env.clone();
+        let written = match origin {
+            Origin::Instance => Written::Alone,
+            _ => Written::Dotted,
+        };
         let mut out = Vec::new();
-        for name in self.c.member_names(ty, values, &env) {
+        for name in self.c.member_names(ty, values, written, &env) {
             let found = match values {
+                true if written == Written::Alone => self.c.members_alone(ty, name, &env),
                 true => self.c.value_members(ty, name, &env),
                 false => self.c.type_members(of, name, &env),
             };

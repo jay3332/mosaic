@@ -21,12 +21,12 @@ func demo() -> string {
 |---|---|
 | `int` (32 bits, overflow stops the program), `int64`, `float` | `42`, `1_000_000`, `2.5` |
 | `string`, `char`, `bool` | `"a $name and ${a + b}"`, `#"\d+ "$5""#` where nothing is special, `'x'`, `true` |
-| `px`, `Ratio`, `fr`, `deg`, `Duration`, `ByteSize` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min`, `4kb`, `0kb` (`0b…` begins a binary number) |
+| `px`, `Ratio`, `fr`, `deg`, `Duration`, `ByteSize` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min`, `4kb` (also `b`, `mb`, `gb`; `1b * n` for a number `n`) |
 | `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")` |
 | `T?` | `none`, or any `T` |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 
-Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`.
+Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). The share of two `int`s is `float(done) / float(count) * 1x`. Operators also work on `Point` and on `float2`, `float3`, `float4` (`x`, `y`, `z`, `w`): `(a + b) * 0.5`. Your own structs have none; give them functions.
 
 ### Texts for people
 
@@ -41,7 +41,7 @@ Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `
 | `first.text_to(last)`, `day.ago(today)`, `duration.text()` | `Dec 24 – 26, 2026`, `in 3 days`, `1 hr, 30 min` |
 | `names.listed()` | `Ana, Ben, and Cleo` |
 
-`Date.at(clock.now(), offset)` is today. `mosaic docs Date` shows the styles.
+`Date.at(clock.now(), offset)` is today. `mosaic docs Date` shows the styles. One and many are two whole sentences: `if n == 1 { "1 photo is new" } else { "${n.text()} photos are new" }`.
 
 ## Functions and flow
 

@@ -17,8 +17,15 @@ use crate::decl::{Def, ModuleId, TypeParams};
 use crate::members::Env;
 use crate::text::similar;
 
-/// The names in the pattern of a route, with their cells.
-pub(in crate::body) type InRoute = Rc<[(Symbol, CellId)]>;
+/// The route around the code.
+#[derive(Clone)]
+pub(in crate::body) struct InRoute {
+    /// The names in the pattern, with their cells.
+    names: Rc<[(Symbol, CellId)]>,
+    pattern: Span,
+    /// A mistake in the pattern was reported, so its names aren't sure.
+    is_unclear: bool,
+}
 
 impl<'a> Checker<'a> {
     /// Makes the component for the content of a window.
@@ -36,18 +43,19 @@ impl<'a> Checker<'a> {
         comp
     }
 
-    /// Makes the component for a route, which has the names in the pattern as its properties.
+    /// Makes the component for a route, which has the names in the pattern as its properties. There are none if a mistake
+    /// in the pattern was reported.
     pub fn route_content(
         &mut self,
         app: Symbol,
         name: Ident,
         module: ModuleId,
-        names: &[Symbol],
+        names: Option<&[Symbol]>,
         view: &'a ast::Expr,
     ) -> CompId {
         let comp = self.part_of_app(app, name, module, Sort::Made);
-        let mut cells = Vec::with_capacity(names.len());
-        for param in names {
+        let mut cells = Vec::new();
+        for param in names.unwrap_or_default() {
             let cell = Cell {
                 name: *param,
                 ty: TypeTable::STR,
@@ -64,7 +72,11 @@ impl<'a> Checker<'a> {
         }
         let mut body = self.comp_body(comp, module);
         body.role = Some(CodeRole::View);
-        body.route = Some(cells.into());
+        body.route = Some(InRoute {
+            names: cells.into(),
+            pattern: name.span,
+            is_unclear: names.is_none(),
+        });
         body.route_view(view);
         body.end_names(0);
         comp
@@ -177,29 +189,53 @@ impl<'a> Body<'_, 'a> {
             );
             return Some(Target::Error);
         };
-        if let Some((_, cell)) = route.iter().find(|(n, _)| *n == name.name) {
+        if let Some((_, cell)) = route.names.iter().find(|(n, _)| *n == name.name) {
             return Some(Target::Value(Expr::new(
                 ExprKind::Cell(*cell),
                 TypeTable::STR,
                 whole,
             )));
         }
-        if name.name == Symbol::EMPTY {
+        if name.name == Symbol::EMPTY || route.is_unclear {
             return Some(Target::Error);
         }
         let mut diagnostic = Diagnostic::error(
             "route.value",
             name.span,
-            match &route[..] {
+            match &route.names[..] {
                 [] => format!("the pattern of this route has no `:{}`", name.name),
                 _ => format!(
                     "the pattern of this route has {}, and no `:{}`",
-                    crate::text::list_of_names(route.iter().map(|(n, _)| format!(":{n}"))),
+                    crate::text::list_of_names(route.names.iter().map(|(n, _)| format!(":{n}"))),
                     name.name
                 ),
             },
         );
-        let names: Vec<&str> = route.iter().map(|(n, _)| n.as_str()).collect();
+        if let Some(fix) = self.braces_in_pattern(route.pattern, name.name) {
+            self.report(diagnostic.fix(
+                FixStatus::Certain,
+                format!("write `:{}` in the pattern", name.name),
+                route.pattern,
+                fix,
+            ));
+            return Some(Target::Error);
+        }
+        // `route.params.id`, as in other routers.
+        let after = &self.c.project.sources.file(name.span.file).text[name.span.end as usize..];
+        if matches!(name.name.as_str(), "params" | "param" | "path_params")
+            && after.starts_with(['.', '['])
+        {
+            let mut diagnostic =
+                diagnostic.note("the parts of the address belong to `route` itself");
+            if after.starts_with('.') {
+                let unneeded = Span::new(name.span.file, object.span.end, name.span.end);
+                let title = format!("leave out `.{}`", name.name);
+                diagnostic = diagnostic.fix(FixStatus::Certain, title, unneeded, "");
+            }
+            self.report(diagnostic);
+            return Some(Target::Error);
+        }
+        let names: Vec<&str> = route.names.iter().map(|(n, _)| n.as_str()).collect();
         // With one name there is nothing else that could be meant.
         let better = match names[..] {
             [only] => Some(only),
@@ -211,5 +247,28 @@ impl<'a> Body<'_, 'a> {
         }
         self.report(diagnostic);
         Some(Target::Error)
+    }
+    /// The pattern with `:id` for `{id}`, `<id>` or `[id]`, as other routers have it.
+    fn braces_in_pattern(&self, pattern: Span, name: Symbol) -> Option<String> {
+        let text = self.c.text(pattern);
+        let found = [("{", "}"), ("<", ">"), ("[", "]"), ("$", ""), ("${", "}")];
+        let mut parts = text.trim_matches('"').split('/');
+        let part = parts.find(|part| {
+            let mut found = found.iter();
+            found.any(|(a, b)| *part == format!("{a}{name}{b}"))
+        })?;
+        Some(text.replacen(part, &format!(":{name}"), 1))
+    }
+
+    /// What a name alone means in a route: `id` for `route.id`, or `params` for `route`.
+    pub(in crate::body) fn meant_in_route(&self, name: Symbol) -> Option<String> {
+        let route = self.route.as_ref()?;
+        if matches!(name.as_str(), "params" | "param") && !route.names.is_empty() {
+            return Some("route".to_owned());
+        }
+        let mut names = route.names.iter();
+        names
+            .any(|(known, _)| *known == name)
+            .then(|| format!("route.{name}"))
     }
 }

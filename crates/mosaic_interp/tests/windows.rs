@@ -113,6 +113,55 @@ fn timers_and_frames_go_by_the_clock_of_the_platform() {
     assert_eq!(shown.rt.wake_at(), Some(1100.0));
 }
 
+/// The next frame is one with a later time, in whichever window. The time that passed is counted from the turn of the call.
+#[test]
+fn frames_of_two_windows() {
+    let source = r#"
+app Two {
+  window First() { Part(name: "first") }
+  window Second(width: 300px) { Part(name: "second") }
+}
+component Part {
+  property name: string
+  consume clock
+  mount {
+    while true {
+      let passed = await clock.frame()
+      print("$name ${(passed / 1ms).round()} at ${clock.now().ms.round()}")
+    }
+  }
+  mount {
+    await clock.sleep(25ms)
+    let passed = await clock.frame()
+    print("$name slept, then ${(passed / 1ms).round()}")
+  }
+  Text(name)
+}
+"#;
+    let mut shown = Shown::new(source);
+    shown.printed();
+    shown.frame(16.0);
+    let start = shown.printed();
+    assert!(
+        start.contains("first 16 at 16") && start.contains("second 16 at 16"),
+        "{start}"
+    );
+    assert_eq!(start.matches(" at ").count(), 2, "{start}");
+    // One window has a frame at a time of its own, and then both have one at the same time.
+    shown.now = 21.0;
+    shown.rt.frame(0, 21.0);
+    assert_eq!(shown.printed(), "first 5 at 21; second 5 at 21");
+    shown.rt.frame(1, 21.0);
+    assert_eq!(shown.printed(), "", "no time has passed");
+    // The sleep ends at 25, but its turn is one at 30.
+    shown.rt.wake(30.0);
+    assert_eq!(shown.printed(), "");
+    shown.frame(20.0);
+    let slept = shown.printed();
+    assert_eq!(slept.matches("20 at 41").count(), 2, "{slept}");
+    assert_eq!(slept.matches("slept, then 11").count(), 2, "{slept}");
+}
+
 #[test]
 fn windows_share_services() {
     let source = r#"
@@ -190,6 +239,118 @@ component App {
     });
     shown.frame(16.0);
     assert_eq!(shown.printed(), "");
+}
+
+/// In a terminal, the app has other themes, and those say whether it is dark.
+#[test]
+fn terminals_have_their_own_themes() {
+    let source = r#"
+theme Light { look { dark = false }  color { surface = #ffffff } }
+theme Green: Light { color { surface = #e0ffe0 } }
+theme DarkGreen: Light { look { dark = true }  color { surface = #002000 } }
+theme Dark: Light { look { dark = true }  color { surface = #101010 } }
+app Main {
+  theme = Light
+  dark_theme = Dark
+  terminal_theme = Green
+  terminal_dark_theme = DarkGreen
+  window Main() { App() }
+}
+component App { Text(if dark { "night" } else { "day" }) }
+"#;
+    for (name, light, dark) in [
+        ("web", 0xffff_ffff, 0x1010_10ff),
+        ("terminal", 0xe0ff_e0ff, 0x0020_00ff),
+    ] {
+        let mut shown = Shown::on(name, source, common::options());
+        assert_eq!(shown.rt.window_scene(0).backdrop(), Some(light), "{name}");
+        assert_eq!(shown.labels(0), "day");
+        shown.rt.set_look(Look {
+            dark: true,
+            reduced_motion: false,
+            rtl: false,
+        });
+        shown.frame(16.0);
+        assert_eq!(shown.rt.window_scene(0).backdrop(), Some(dark), "{name}");
+        assert_eq!(shown.labels(0), "night");
+    }
+}
+
+/// A changed program goes on with the state that it had, wherever something is still the same.
+#[test]
+fn a_program_can_change_while_it_runs() {
+    let source = |step: u32, word: &str, more: &str| {
+        format!(
+            r#"
+app Main {{
+  window Main() {{ App() }}
+}}
+component App {{
+  state count = 0
+  {more}
+  mount {{ print("begins at $count") }}
+  Column {{
+    Box(width: 100px, height: 100px, on click => count += {step})
+    for item in ["a", "b"] key item {{ Row(name: item) }}
+    Text("{word} $count")
+  }}
+}}
+component Row {{
+  property name: string
+  state clicks = 0
+  Box(width: 100px, height: 50px, on click => clicks += 1) {{ Text("$name $clicks") }}
+}}
+"#
+        )
+    };
+    let mut shown = Shown::changing(&source(1, "count", ""));
+    shown.click(0, 50.0, 50.0);
+    shown.click(0, 50.0, 50.0);
+    shown.click(0, 50.0, 175.0);
+    assert_eq!(shown.labels(0), "a 0; b 1; count 2");
+    assert_eq!(shown.printed(), "begins at 0");
+    let next = source(10, "now", r#"state other = "new""#);
+    let restored = shown.change(&next);
+    assert!(restored.lost.is_empty(), "{:?}", restored.lost);
+    assert_eq!(shown.labels(0), "a 0; b 1; now 2");
+    assert_eq!(shown.printed(), "begins at 2");
+    // New code runs, and it can change again.
+    shown.click(0, 50.0, 50.0);
+    assert_eq!(shown.labels(0), "a 0; b 1; now 12");
+    shown.change(
+        &source(1, "at last", "")
+            .replace("clicks = 0", "clicks = \"none\"")
+            .replace("clicks += 1", "clicks = \"one\""),
+    );
+    assert_eq!(shown.labels(0), "a none; b none; at last 12");
+    // Its time goes on, and what stops it has nothing to do with the next one.
+    assert_eq!(shown.stopped(), None);
+}
+
+/// A program that has stopped goes on with one that is correct.
+#[test]
+fn a_stopped_program_can_be_corrected() {
+    let source = |last: u32| {
+        format!(
+            r#"
+component App {{
+  state at = 0
+  Column {{
+    Box(width: 100px, height: 100px, on click => at += 1)
+    Text("${{[10, 20][if at < {last} {{ at }} else {{ {last} }}]}}")
+  }}
+}}
+"#
+        )
+    };
+    let mut shown = Shown::changing(&source(9));
+    for wanted in [None, Some(Code::ListIndex)] {
+        shown.click(0, 50.0, 50.0);
+        assert_eq!(shown.stopped(), wanted);
+    }
+    shown.change(&source(1));
+    assert_eq!(shown.stopped(), None);
+    assert_eq!(shown.labels(0), "20");
 }
 
 const ENDLESS: &str = r#"

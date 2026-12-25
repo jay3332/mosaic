@@ -1,0 +1,9 @@
+{
+  "name": "graphs",
+  "version": "4.5.1",
+  "description": "Shapes of packages that draw: options that nest, scales that are functions, values that can be computed",
+  "type": "module",
+  "types": "types/index.d.ts",
+  "module": "graphs.js",
+  "main": "graphs.js"
+}

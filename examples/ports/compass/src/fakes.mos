@@ -101,7 +101,9 @@ export service Way for router {
   computed can_go_back: bool = history.count > 1
   func push(path: string) { history.push(path) }
   func replace(path: string) { history = history.take(history.count - 1).concat([path]) }
-  func back() { let _ = history.pop() }
+  func back(to: string? = none) {
+    history = if let place = to { [place] } else { history.take(history.count - 1) }
+  }
 }
 
 /// Keeps what is written into it as long as the test runs.
@@ -129,9 +131,10 @@ export service Counting for http {
 /// Remembers what was shared.
 export service Shared for share {
   state texts: List<string> = []
-  async func send(text: string, title: string = "", url: string = "") -> bool {
+  property result: ShareResult = .shared
+  async func send(text: string, title: string = "", url: string = "") -> ShareResult {
     texts.push(text)
-    return true
+    return result
   }
 }
 

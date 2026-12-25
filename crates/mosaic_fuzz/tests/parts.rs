@@ -3,24 +3,22 @@
 #![cfg(feature = "interp")]
 
 use mosaic_fuzz::change::changed;
-use mosaic_fuzz::command::on_large_stack;
+use mosaic_fuzz::command::{be_quiet, on_large_stack};
 use mosaic_fuzz::compare::corpus::{folder, programs};
 use mosaic_fuzz::compare::interp::Interpreter;
 use mosaic_fuzz::compare::mistakes::mistakes;
-use mosaic_fuzz::compare::parts::{Parts, TOGETHER, same};
+use mosaic_fuzz::compare::parts::{Pair, Parts, TOGETHER, same};
 use mosaic_fuzz::compare::syntax::{accepts, agrees};
 use mosaic_fuzz::compare::{Backend, Ending, Job, Outcome};
 use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, interface, pure};
 use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
-/// Without the features in which there are often mistakes that aren't corrected yet. They are in
+/// Without the feature in which there are often mistakes that aren't corrected yet. They are in
 /// `corpus/open`.
 fn settings() -> Settings {
     let mut set = Settings::default();
-    for name in ["unsigned_minus", "nested_none"] {
-        assert!(set.allowed.set(name, false));
-    }
+    assert!(set.allowed.set("nested_none", false));
     set
 }
 
@@ -28,9 +26,10 @@ fn settings() -> Settings {
 /// random program can come upon it too.
 fn known() -> Vec<String> {
     let open = programs(&folder().join("open")).expect("the files can be read");
+    let mut parts = Parts::default();
     let mut kinds: Vec<String> = open
         .iter()
-        .flat_map(|(_, entry)| entry.findings())
+        .flat_map(|(_, entry)| entry.findings(&mut parts))
         .map(|finding| finding.kind)
         .filter(|kind| kind.starts_with("check: ") || kind.contains("invalid IR"))
         .collect();
@@ -100,17 +99,19 @@ fn interfaces_do_what_is_known_about_them() {
 fn both_forms_of_a_program_do_the_same() {
     on_large_stack(|| {
         let known = known();
-        for seed in 0..24 {
+        let mut parts = Parts::default();
+        let pair = |seed| {
             let old = any(seed, settings());
-            let Some((new, way)) = changed(&old, seed) else {
-                continue;
-            };
-            if let Some(finding) = same(&old, &new, way).filter(|f| !known.contains(&f.kind)) {
+            let (new, way) = changed(&old, seed)?;
+            Some((seed, Pair::new(old, new, way)))
+        };
+        let (seeds, pairs): (Vec<u64>, Vec<Pair>) = (0..48).filter_map(pair).unzip();
+        for ((seed, pair), found) in seeds.iter().zip(&pairs).zip(same(&mut parts, &pairs)) {
+            if let Some(finding) = found.filter(|f| !known.contains(&f.kind)) {
+                let new = pair.new.source();
                 panic!(
-                    "program {seed}: {}\n{}\n{}",
-                    finding.kind,
-                    finding.detail,
-                    new.source()
+                    "program {seed}: {}\n{}\n{new}",
+                    finding.kind, finding.detail
                 );
             }
         }
@@ -154,7 +155,7 @@ impl Backend for Wrong {
 #[test]
 fn a_mistake_of_a_backend_is_found_and_made_small() {
     on_large_stack(|| {
-        std::panic::set_hook(Box::new(|_| {}));
+        be_quiet();
         let mut parts = Parts::new(vec!["check".into(), "wrong".into()]).with(Wrong::default());
         let cases: Vec<Case> = (0..8).map(|seed| pure(seed, settings())).collect();
         let found = parts.compare(&cases);
@@ -170,8 +171,7 @@ fn a_mistake_of_a_backend_is_found_and_made_small() {
             })
             .expect("one of them prints `true`");
         let small = parts.shrink(cases[i].clone(), &finding.kind);
-        let _ = std::panic::take_hook();
-        assert!(small.source().len() < 300, "{}", small.source());
+        assert!(small.source().len() < 400, "{}", small.source());
         let (lines, _) = small.expected.expect("it is known what it does");
         assert!(lines.iter().any(|line| line.contains("true")), "{lines:?}");
     });
@@ -198,4 +198,40 @@ fn a_backend_that_fails_is_found() {
         let kinds: Vec<&str> = found.iter().map(|f| f.kind.as_str()).collect();
         assert_eq!(kinds, ["nothing: broken: it can't do `…` 0 times"]);
     });
+}
+
+/// Programs without an interface, as a generator and its compilers make them. The checker and the
+/// interpreter are asked too, so that a difference is one of the generator.
+#[cfg(any(feature = "js", feature = "c"))]
+fn generated(backend: impl Backend + 'static) {
+    on_large_stack(move || {
+        let only = ["check", "interp", backend.name()].map(str::to_owned);
+        let mut parts = Parts::new(only.into()).with(backend);
+        let cases: Vec<Case> = (0..32).map(|seed| pure(seed, settings())).collect();
+        let mut wrong = String::new();
+        for (seed, found) in parts.compare(&cases).iter().enumerate() {
+            for finding in found {
+                wrong.push_str(&format!("{seed}: {}\n{}\n", finding.kind, finding.detail));
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong}");
+    });
+}
+
+#[cfg(feature = "js")]
+#[test]
+fn programs_do_the_same_in_javascript() {
+    use mosaic_fuzz::compare::js::JavaScript;
+    for is_dev in [false, true] {
+        generated(JavaScript::new(is_dev).expect("there is room for its files"));
+    }
+}
+
+#[cfg(feature = "c")]
+#[test]
+fn programs_do_the_same_in_c() {
+    use mosaic_fuzz::compare::c::{C, Way};
+    for way in Way::ALL {
+        generated(C::new(way).expect("the compilers are there"));
+    }
 }

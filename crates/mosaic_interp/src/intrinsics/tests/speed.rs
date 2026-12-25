@@ -3,6 +3,8 @@
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
+use mosaic_ir::const_intrinsics::JsonNames;
+
 use super::json::{Types, track};
 use super::*;
 use crate::json::{decode, encode};
@@ -30,8 +32,16 @@ fn speed() {
     let ty = types.ty("Album");
     let text = types.write("Album", &album, false);
     let size = text.len() as f64;
-    let writing = time(|| drop(black_box(types.cx(|cx| encode(cx, ty, &album, false)))));
-    let reading = time(|| drop(black_box(types.cx(|cx| decode(cx, ty, &text)))));
+    let writing = time(|| {
+        drop(black_box(
+            types.cx(|cx| encode(cx, ty, &album, false, JsonNames::Same)),
+        ))
+    });
+    let reading = time(|| {
+        drop(black_box(
+            types.cx(|cx| decode(cx, ty, &text, JsonNames::Same)),
+        ))
+    });
     println!(
         "json.encode {:.0} MB/s, json.decode {:.0} MB/s",
         size / writing * 1e3,

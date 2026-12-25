@@ -11,12 +11,12 @@ use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
 use super::{Body, Direct, Want};
-use crate::again::is_inside;
 use crate::checker::Mention;
 use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
+use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
@@ -348,25 +348,39 @@ impl<'a> Body<'_, 'a> {
                 span: given.name,
             });
         }
-        if self.c.lang.claim == Some(func) && !self.claims(given.name) {
+        if self.c.lang.claim == Some(func) && !self.claims(func, given.name) {
             return self.error(span);
         }
         let lang = &self.c.lang;
         let json = match () {
-            () if lang.encode == Some(func) && called.given.get(1) != Some(&true) => {
-                Some(JsonOp::Encode)
-            }
+            // With more than the value, it is a call like others.
+            () if called.given.iter().skip(1).any(|is_given| *is_given) => None,
+            () if lang.encode == Some(func) => Some(JsonOp::Encode),
             () if lang.decode == Some(func) => Some(JsonOp::Decode),
             () => None,
         };
         if lang.encode == Some(func) || lang.decode == Some(func) {
             self.must_be_codable(called.type_args[0], given);
+            // The last parameter of both.
+            let names = called
+                .values
+                .last()
+                .filter(|_| called.given.last() == Some(&true));
+            let names = names.filter(|_| json.is_none());
+            self.must_have_different_names(called.type_args[0], names);
         }
         if let Some(op) = json {
             let value = called.values.into_iter().next();
             let value = value.unwrap_or_else(|| self.error(span));
             let expr = Expr::new(ExprKind::Json(op, Box::new(value)), called.ret, span);
             return after(called.before, expr);
+        }
+        if self.c.is_by(func)
+            && let Some(wrong) = self
+                .c
+                .wrong_by(this.as_deref(), called.type_args[0], given.name)
+        {
+            self.report(wrong);
         }
         let mut before = Vec::new();
         let mut values: Vec<Expr> = Vec::with_capacity(called.values.len() + 1);
@@ -507,6 +521,9 @@ impl<'a> Body<'_, 'a> {
                     Some(parens) if given.args.is_empty() && given.children.is_none() => {
                         diagnostic.fix(FixStatus::Certain, "remove the parentheses", parens, "")
                     }
+                    _ if Some(value.ty) == self.c.theme_ty() => diagnostic.note(format!(
+                        "a view takes its theme as an argument, and gives it to everything inside: `Column(theme: {text}) {{ … }}`"
+                    )),
                     _ => diagnostic,
                 }
             };
@@ -770,14 +787,14 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// How the unit of a dimension is written, with the number 1.
-pub(super) fn unit_word(ty: TyId) -> &'static str {
+pub(crate) fn unit_word(ty: TyId) -> &'static str {
     match ty {
         TypeTable::PX => "1px",
         TypeTable::FR => "1fr",
         TypeTable::DEG => "1deg",
         TypeTable::DURATION => "1ms",
         TypeTable::RATIO => "1x",
-        _ => "1kb",
+        _ => "1b",
     }
 }
 

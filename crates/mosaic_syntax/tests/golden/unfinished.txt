@@ -831,3 +831,178 @@ func f() {
 2:7 error syntax.unclosed at `{`: this `{` is never closed
     fix (Likely): add the missing `}`
 2:7 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+
+=== a `{` is missing at the end of a line
+struct A
+  a: int
+  mutating func f(a: int)
+    if a > 1
+      g()
+    } else
+      k()
+    }
+    h()
+  }
+  mutating func g() { }
+}
+component B {
+  Column() {
+    for a in b
+      Text(a)
+    }
+  }
+}
+---
+(module
+  (struct
+    A
+    (field a int)
+    (func
+      mutating
+      f
+      (params (param a (: int)))
+      (block
+        (if (> a 1) (block (call g ())) (else (block (call k ()))))
+        (call h ())))
+    (func mutating g block))
+  (component
+    B
+    (view (call Column () (block (for a b (block (call Text (() (arg a))))))))))
+1:9 error syntax.expected at ``: expected `{`, but the line ends
+    fix (Likely): add `{`
+3:26 error syntax.expected at ``: expected `{`, but the line ends
+    fix (Likely): add `{`
+4:13 error syntax.expected at ``: expected `{`, but the line ends
+    fix (Likely): add `{`
+6:11 error syntax.expected at ``: expected `{`, but the line ends
+    fix (Likely): add `{`
+15:15 error syntax.expected at ``: expected `{`, but the line ends
+    fix (Likely): add `{`
+
+=== a `{` is missing in the middle of a line
+func f(b: bool) {
+  let a = if b { 1 } else 2 }
+  if b g(); h() }
+  let c = f() { if b d }
+}
+---
+(module
+  (func
+    f
+    (params (param b (: bool)))
+    (block
+      (let a (if b (block 1) (else (block 2))))
+      (if b (block (call g ()) (call h ())))
+      (let c (call f () (block (if b block)))))))
+2:26 error syntax.expected at ``: expected `{`, but found `2`
+    fix (Likely): add `{`
+3:7 error syntax.expected at ``: expected `{`, but found `g`
+    fix (Likely): add `{`
+4:15 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `f`
+    note: A statement starts with `if`, `for`, `while` or `match` to have a body.
+4:22 error syntax.expected at `d`: expected `{`, but found `d`
+
+=== a `{` is missing in a match
+func f(a: int) {
+  match a
+    case 1 => b
+    case 2
+      c
+    }
+  }
+}
+---
+(module
+  (func
+    f
+    (params (param a (: int)))
+    (block (match a (case=> 1 (block b)) (case 2 (block c))))))
+2:10 error syntax.expected at ``: expected `{` and the cases, but the line ends
+    fix (Likely): add `{`
+4:11 error syntax.expected at ``: expected `{`, but the line ends
+    fix (Likely): add `{`
+
+=== lines are indented like a block, without any brace
+func f(a: int) {
+  if a > 1
+    g()
+  h()
+}
+---
+(module
+  (func
+    f
+    (params (param a (: int)))
+    (block (if (> a 1) (block (call g ()))) (call h ()))))
+2:11 error syntax.expected at ``: expected `{`, but the line ends
+
+=== a `}` is missing in a method
+struct A {
+  mutating func f(a: int) {
+    if a > 1 { return
+    h()
+  }
+  mutating func g() { }
+  static func h() { }
+}
+func k() { }
+---
+(module
+  (struct
+    A
+    (func
+      mutating
+      f
+      (params (param a (: int)))
+      (block (if (> a 1) (block return (call h ())))))
+    (func mutating g block)
+    (func static h block))
+  (func k block))
+3:14 error syntax.unclosed at `{`: this `{` is never closed
+    4:8 the indentation says that it ends here
+    fix (Likely): add the missing `}`
+
+=== a `[` is missing in front of a long list
+func f() {
+  for (a, b) in
+    ("a", 1),
+    ("b", 2),
+    ("c", 3),
+    ("d", 4),
+  ] {
+    g(a, b)
+  }
+}
+---
+(module
+  (func
+    f
+    (block
+      (for (tuple a b) (tuple "a" 1) block)
+      (tuple "b" 2)
+      (tuple "c" 3)
+      (tuple "d" 4)
+      (block (call g (() (arg a) (arg b)))))))
+3:13 error syntax.expected at `,`: expected `{`, but found `,`
+4:13 error syntax.same_line at `,`: expected an operator or a new line, but found `,`
+
+=== keys in a list, after a `]` that is missing
+const a: List<int> = [
+  1,
+  2,
+  a: 1,
+  b: 2,
+  c: 3,
+]
+---
+(module (const a (: (<> List int)) (map [:] (: a 1) (: b 2) (: c 3))))
+4:3 error syntax.map at `a`: either every entry has a `key:` or none has
+
+=== a type of which only the signs around it are there
+func act(a: int) ->** ? = b
+---
+(module (func act (params (param a (: int))) (-> (? <error>)) (= b)))
+1:20 error syntax.reference at `**`: there are no references or pointers
+    note: Every value is passed by value; copies are cheap.
+    fix (Likely): remove it
+1:23 error syntax.expected at `?`: expected a type, but found `?`

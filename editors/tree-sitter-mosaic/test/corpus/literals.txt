@@ -24,7 +24,7 @@ let a = [0, 12, 1_000_000, 0xFF, 0b1010, 1.5, 0.25, 1e9, 1.5e-3]
 Numbers with units
 ================================================================================
 
-let a = [16px, 1.5em, 50%, 200ms, 0.5s, 90deg, 1fr, 1.05x, 60hz, 2.mb]
+let a = [16px, 1.5em, 50%, 200ms, 0.5s, 90deg, 1fr, 1.05x, 60hz, 2.mb, 0b]
 let b = 10 % 3
 
 --------------------------------------------------------------------------------
@@ -62,7 +62,10 @@ let b = 10 % 3
         (unit))
       (member_expression
         (integer)
-        (identifier))))
+        (identifier))
+      (quantity
+        (integer)
+        (unit))))
   (let_statement
     (identifier)
     (binary_expression

@@ -66,6 +66,7 @@ enum {
   MOS_FRAME_ITEM = 16,   // of a `for`
   MOS_FRAME_EMPTY = 32,  // its cells were released, though it still has owners
   MOS_FRAME_UNSEEN = 64, // waits for its first layout; when it is removed before, it doesn't disappear
+  MOS_FRAME_NEW = 128,   // its views are being made, one after the other: until they are all there, `root` is the node that comes behind them
 };
 
 // An instance of a component or service.
@@ -252,6 +253,12 @@ void mos_shown_unlink(mos_shown *shown); // at the start of `remove`
 MOS_INLINE void mos_shown_drop(mos_shown *shown) { mos_view_drop(shown->view); } // at the end of `drop`
 void mos_shows_changed(mos_shows *all, uint32_t dirty); // at the start of `update`: each is updated when the pass comes to its place
 
+// Routes --------------------------------------------------------------------------------------------------------------
+
+// Whether a path fits the route of an app, as `/notes/:id` or `/files/*rest`. If so, its parameters are written to `found` in their order, owned.
+bool mos_route_fits(mos_str route, mos_str path, mos_str *found);
+mos_view mos_route_none(mos_str path); // no route fits: says so, and shows nothing
+
 // Circles -------------------------------------------------------------------------------------------------------------
 
 // Values can't refer to each other in a circle, but a function or view keeps the frames that it uses, and a cell of such a frame, or of a service that
@@ -304,15 +311,29 @@ const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id);
 // program that points to it, which is null again after mos_end.
 void mos_global_add(mos_inst *service, void *slot);
 // Facts about the window that a frame is in: window.width and so on. The cells of `source` are numbered MOS_AROUND_….
+// A view with a theme of its own has other ones for all that is in it, where only the theme is different.
 typedef struct mos_around {
-  uint32_t owners; // the window, and every frame that reads them
+  uint32_t owners; // the window or the view, and every frame that reads them
   mos_surroundings now;
   mos_source source;
+  uint32_t theme;                                // the one of the view, or MOS_NO_THEME for the one around it
+  struct mos_around *outer, *first, *next, **at; // what a view has them from; those that have them from here, and its own place among them
 } mos_around;
-mos_around *mos_around_of(mos_frame *up); // when a frame in `up` is made; owned. Keeps the last values when the window is closed
+// What a frame that is made at `pos` of `up` has around it, owned. It keeps the last values when the window is closed.
+// A frame that has a view with a theme gives them for MOS_AROUND_ID in `provided`.
+mos_around *mos_around_of(mos_frame *up, uint32_t pos);
+enum { MOS_AROUND_ID = -1 };
+// A view with a theme, or without one if it is MOS_NO_THEME, at `pos` of `up`. `a` is null before the first call, and later ones change the theme.
+void mos_around_enter(mos_around **a, mos_frame *up, uint32_t pos, uint32_t theme);
 void mos_around_free(mos_around *a);
 MOS_INLINE void mos_around_drop(mos_around *a) {
   if (mos_left(a)) mos_around_free(a);
+}
+// The view with a theme is gone. `a` can be null.
+MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
+  if (!*a) return;
+  if (link->to) mos_follow_end(link), link->to = NULL;
+  mos_around_drop(*a), *a = NULL;
 }
 enum { MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME };
 

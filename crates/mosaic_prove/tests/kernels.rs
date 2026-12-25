@@ -89,7 +89,7 @@ fn compiled(source: &str) -> (Program, Project) {
     }
     let project = project(&code);
     let checked = mosaic_check::check(&project);
-    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+    if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
         let shown = mosaic_base::render::text(project.sources(), found, false);
         panic!("{shown}");
     }
@@ -359,6 +359,7 @@ fn kernels_of_the_checker_are_proved() {
         );
         versions.push(answer.version.to_string());
     }
+    versions.sort();
     assert_eq!(versions, ["portable", "simd", "simd"]);
 }
 
@@ -506,6 +507,7 @@ fn runs_agree_with_constants() {
                     locals: Default::default(),
                     expr: call.clone(),
                     deps: Default::default(),
+                    needs_size: false,
                 };
                 let global = program.globals.push(Global {
                     name: func.name,

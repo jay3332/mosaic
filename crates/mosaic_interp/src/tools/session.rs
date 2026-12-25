@@ -253,6 +253,8 @@ impl Session {
                 drop(self.act(action));
             }
             Step::Look(look) => self.set_look(*look),
+            Step::Travelled => self.travelled(),
+            Step::Open(address) => drop(self.open_place(address)),
             Step::Size(size) => self.resize(*size),
             Step::Restore(snapshot) => drop(self.restore(snapshot)?),
         }
@@ -322,6 +324,21 @@ impl Session {
         self.note(|| Step::Look(look));
         self.runtime.set_look(look);
         let _ = self.runtime.settle_now();
+    }
+
+    /// Has the person go to another time zone.
+    pub fn travelled(&mut self) {
+        self.note(|| Step::Travelled);
+        self.runtime.travelled();
+        let _ = self.runtime.settle_now();
+    }
+
+    /// Follows a link from outside to a place in the program. False if it leads nowhere.
+    pub fn open_place(&mut self, address: &str) -> bool {
+        self.note(|| Step::Open(address.to_owned()));
+        let is_place = self.runtime.open_place(address);
+        let _ = self.runtime.settle_now();
+        is_place
     }
 
     /// Changes the size of all windows.
@@ -575,6 +592,10 @@ impl testing::Window for Session {
         );
         self.runtime.settle_now()
     }
+
+    fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        self.runtime.pass(by)
+    }
 }
 
 /// A component by its name or path.
@@ -739,7 +760,7 @@ fn given(runtime: &mut Runtime, ty: TyId, value: &Given) -> Result<Value, Wrong>
                 func: mosaic_ir::FuncId(0),
                 span: Default::default(),
             };
-            let read = crate::json::decode(&mut cx, ty, &json.to_string());
+            let read = crate::json::decode(&mut cx, ty, &json.to_string(), Default::default());
             match read.map_err(|trap| Wrong(trap.message().to_owned()))? {
                 Value::Enum(0, parts) => Ok(parts.as_slice()[0].clone()),
                 Value::Enum(_, parts) => Err(Wrong(json_error(parts.as_slice()))),

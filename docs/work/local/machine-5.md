@@ -1,6 +1,6 @@
 # A fifth machine
 Status: ready
-Updated: 2026-12-25 02:52 UTC
+Updated: 2026-12-25 04:48 UTC
 Paths: docs/work/local/machine-5.md
 
 ## Done
@@ -30,18 +30,18 @@ A third container on a server, with an agent of its own. It keeps to `docs/work/
 
 ## What runs here
 
-As of the time above. **Both second looks, at `mosaic_package` and at `mosaic_syntax`, run here and not on the Mac**, where the board has them now: all commits on `local/look-package` and `local/look-syntax` come from this machine.
+As of the time above, for whoever takes over. The report of each branch says under *To go on* what is finished, half done and next. Everything is pushed, and a script pushes again every few minutes.
 
-| Task | State |
-| --- | --- |
-| `seeing` | The stage and `mosaic tree` work. `render`, `try` and `run` are next. The stage and `tree` come alone before, as `local/seeing-1`, because `agents` waits for them |
-| `desktops` | Done and read by two others, whose findings are being corrected |
-| `desktops-2` | Next: what the board has answered to `desktops`, on all systems. Jay said yes to all of it, for programs that ask for it |
-| `bind` | C is done, JavaScript nearly |
-| `playground` | The page is done and shows programs with the interpreter. The size and speed of the module are left |
-| `second-look`: `mosaic_package` | 55 mistakes corrected and checked. The answers of the board are being built |
-| `second-look`: `mosaic_syntax` | 3 have read it, and the corrections are half done |
-| `foreign` | After `bind` |
+| Branch | State | Nearly finished? |
+| --- | --- | --- |
+| `local/desktops` | Done and checked twice. It waits for a run on GitHub with GNOME 50 and KWin 6.6 | Yes |
+| `local/look-package` | 55 mistakes corrected, the answers of the board built, all of it checked by somebody else | Yes |
+| `local/look-syntax` | About fifty corrections, the report is being written. Nobody else has read them yet | Yes |
+| `local/playground` | The page and both modules work: checker, formatter and compiler in the first, running and the generator for the web in the second | Yes |
+| `local/seeing` | The stage and `mosaic tree` are finished. `run`, `render` and `try` were begun at 04:40 by three engineers who push to this branch in small steps | No |
+| `local/bind` | C is done. JavaScript works for many packages and is being compared with each package in Node. The command in `mosaic_cli` is missing | No |
+| `local/desktops-2` | Paused: accent color and text size on Linux only, and it doesn't compile elsewhere. Jay said yes to all of it, for programs that ask for it | No |
+| `foreign` | Not begun. There is no branch | No |
 
 ## How it was tested
 

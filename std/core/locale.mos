@@ -207,7 +207,7 @@ export extend Ratio {
 export extend ByteSize {
   /// In the unit that fits, with up to one digit after the point: `1.2 MB`.
   func text(length: TextLength = .short) -> string {
-    let bytes = self / 1kb * 1000.0
+    let bytes = self / 1b
     let size = bytes.abs()
     return if size < 999.5 {
       bytes.unit(.byte, digits: 0, length: length)

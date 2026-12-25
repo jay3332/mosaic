@@ -1,7 +1,7 @@
 //! What a key on a keyboard means: the same on both systems.
 
 use crate::event::Key;
-use crate::key::{Modifiers, NamedKey, Physical, named_from_physical, shortcut_character};
+use crate::key::{Modifiers, NamedKey, Physical, named_from_physical};
 
 /// Characters that are text, not signs for control or for arrows and the like.
 fn is_text(c: char) -> bool {
@@ -30,24 +30,38 @@ pub(super) fn plain(physical: Physical, modifiers: Modifiers, pressed: bool, tim
     }
 }
 
-/// Adds what a key types: `typed` with all modifier keys, and `own` without them except Shift.
-pub(super) fn with_text(mut key: Key, typed: &str, own: &str) -> Key {
+/// What a key types.
+pub(super) struct Typed {
+    /// With all keys that are held.
+    pub(super) all: String,
+    /// With Shift only.
+    pub(super) shift: String,
+    /// With Shift and Option.
+    pub(super) option: String,
+    /// As in [`Key::base`].
+    pub(super) base: String,
+}
+
+/// Adds what a key types.
+pub(super) fn with_text(mut key: Key, typed: Typed) -> Key {
     if !matches!(key.named, NamedKey::Character | NamedKey::Space) {
         return key;
     }
-    let (typed, own) = (only_text(typed), only_text(own));
+    let (own, with_option) = (only_text(&typed.shift), only_text(&typed.option));
+    if key.named == NamedKey::Character {
+        key.base = typed.base;
+    }
+    let typed = only_text(&typed.all);
     let space = key.named == NamedKey::Space;
     if key.shortcut || key.modifiers.control {
         if space {
             return key;
         }
-        // With Command, layouts for other scripts give Latin letters themselves, so that is asked first.
-        let character = if key.shortcut && !typed.is_empty() {
-            &typed
+        key.character = if with_option.is_empty() {
+            own
         } else {
-            &own
+            with_option
         };
-        key.character = shortcut_character(character, key.physical);
         return key;
     }
     if key.named == NamedKey::Character && typed.is_empty() {

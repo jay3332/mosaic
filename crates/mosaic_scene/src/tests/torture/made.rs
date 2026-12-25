@@ -22,7 +22,8 @@ pub(super) struct Made {
     /// Numbers of the styles on top of that.
     pub styles: Vec<usize>,
     pub events: Vec<EventId>,
-    pub watched: bool,
+    /// Those that watch its size: whether they use the width, the height, and what they heard last.
+    pub watchers: Vec<(bool, bool, Option<Size>)>,
     pub theme: Option<usize>,
     /// What its `arrange` or `draw` does.
     pub variant: u32,
@@ -79,6 +80,7 @@ pub(super) fn picture(size: f32) -> Picture {
     Picture {
         image: Rc::new(mosaic_paint::Image::new(pixmap)),
         size: Size::new(size, size),
+        numbers: None,
     }
 }
 
@@ -135,8 +137,8 @@ pub(super) fn about(made: &Made) -> String {
         }
     }
     out += &format!(" styles {:?} on {:?}", made.styles, made.events);
-    if made.watched {
-        out += " watched";
+    for (width, height, _) in &made.watchers {
+        out += &format!(" watched {width} {height}");
     }
     if let Some(theme) = made.theme {
         out += &format!(" theme {theme}");
@@ -165,8 +167,8 @@ pub(super) fn put(
     for &event in &made.events {
         scene.listen(node, event);
     }
-    if made.watched {
-        scene.watch_size(node, true, true);
+    for &(width, height, _) in &made.watchers {
+        scene.watch_size(node, width, height);
     }
     if let Some(theme) = made.theme {
         scene.use_theme(node, Some(themes[theme].0));
@@ -215,6 +217,7 @@ fn pixels(variant: u32, size: Size) -> Pixels {
         key: variant.into(),
         values: Rc::new([size.width]),
         shader: None,
+        pictures: Rc::default(),
         reference: PixelFunction::Own(Rc::new(reference)),
         is_effect: variant != 3,
     }

@@ -200,15 +200,19 @@ impl<'a> Checker<'a> {
 
     /// A name after a group that has no such token.
     pub fn unknown_token(&mut self, group: Symbol, name: Ident) {
-        let tokens = &self.tokens.groups[&group];
-        let mut names: Vec<&str> = tokens.keys().map(|n| n.as_str()).collect();
-        names.sort_unstable();
+        let tokens = self.tokens.groups[&group].iter();
+        let mut tokens: Vec<_> = tokens.map(|(name, id)| (*id, name.as_str())).collect();
+        // The ones that are used most are declared first.
+        tokens.sort_unstable();
+        let names: Vec<&str> = tokens.into_iter().map(|(_, name)| name).collect();
         let mut diagnostic = Diagnostic::error(
             "token.unknown",
             name.span,
             format!("there is no token `{}` in the group `{group}`", name.name),
         );
-        let better = crate::text::similar(name.name.as_str(), names.iter().copied());
+        let word = name.name.as_str();
+        let better = crate::suggest::look_token(word, |meant| names.contains(&meant))
+            .or_else(|| crate::text::similar(word, names.iter().copied()));
         if let Some(better) = better {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,

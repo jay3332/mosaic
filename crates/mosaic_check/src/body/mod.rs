@@ -19,6 +19,7 @@ mod control;
 mod convert;
 mod expr;
 mod flexible;
+mod follow;
 mod func_value;
 mod gesture;
 mod held;
@@ -27,9 +28,11 @@ mod hidden;
 mod infer;
 mod instance;
 mod items;
+mod json;
 mod kernel;
 mod lambda;
 mod looks;
+mod meant;
 mod members;
 mod mismatch;
 mod moments;
@@ -49,10 +52,12 @@ mod stmt;
 mod target;
 mod terms;
 pub(crate) mod test;
+mod tested;
 mod text;
 mod type_args;
 mod type_call;
 mod unused;
+mod vectors;
 mod view;
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol, define_index};
@@ -62,6 +67,8 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
+pub(crate) use call::unit_word;
+pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
 pub(crate) use view::{AllSized, Styling};
@@ -235,6 +242,7 @@ struct Returned {
     part: Part,
     /// Its value takes on the type of the others.
     is_flexible: bool,
+    is_float_literal: bool,
     /// It is `none`, or could be.
     can_be_none: bool,
     /// False for `none`, `[]` and `.name`, which weren't looked at.
@@ -288,6 +296,8 @@ pub(crate) struct Body<'c, 'a> {
     contexts: Vec<(ContextId, VarId)>,
     /// The code belongs to a test, which has this after `with`.
     test: Option<test::InTest>,
+    /// An entry after a `with` stands for nothing, which was reported.
+    is_with_unclear: bool,
     /// The code belongs to a route with these names.
     route: Option<view::InRoute>,
     /// This is the value of a constant, context or token.
@@ -304,6 +314,8 @@ pub(crate) struct Body<'c, 'a> {
     task_ok: bool,
     /// Where an `await` or `spawn` starts that is a statement.
     statement: Option<u32>,
+    /// In `!a == b`, the places of `!a` and of all of it: `!` is done first.
+    not_first: Option<(Span, Span)>,
     /// The next expression is an argument, and a function there goes to this parameter.
     passing: Option<Passing>,
     /// What `.name` at the start of a chain belongs to: the type that is expected of the whole chain.
@@ -356,6 +368,7 @@ impl<'c, 'a> Body<'c, 'a> {
             default_of: None,
             contexts: Vec::new(),
             test: None,
+            is_with_unclear: false,
             route: None,
             stating: None,
             is_constant: false,
@@ -364,6 +377,7 @@ impl<'c, 'a> Body<'c, 'a> {
             unknown: Set::default(),
             task_ok: false,
             statement: None,
+            not_first: None,
             passing: None,
             implied: None,
             quiet_implied: false,
@@ -460,7 +474,10 @@ impl<'c, 'a> Body<'c, 'a> {
     /// Introduces a name for a cell in the innermost block.
     fn declare_cell(&mut self, name: ast::Ident, ty: TyId, cell: CellId) -> VarId {
         self.c.check_reserved(name);
-        self.check_duplicate(name);
+        self.check_duplicate(
+            name,
+            "views are made again whenever something changes, so a name stands for one thing",
+        );
         let kind = DefinitionKind::Let;
         let def = self.c.index.define(name.name, kind, name.span, None, None);
         self.c.index.definitions[def].meaning = Meaning::Type(ty);
@@ -499,7 +516,7 @@ impl<'c, 'a> Body<'c, 'a> {
         let is_self = matches!(kind, VarKind::SelfValue | VarKind::MutableSelf);
         if !is_self && kind != VarKind::Param {
             self.c.check_reserved(name);
-            self.check_duplicate(name);
+            self.check_duplicate(name, "a `var` can get a new value: leave out the `let`");
         }
         let def = if is_self {
             DefinitionId(u32::MAX)
@@ -540,7 +557,7 @@ impl<'c, 'a> Body<'c, 'a> {
         (var, local)
     }
 
-    fn check_duplicate(&mut self, name: ast::Ident) {
+    fn check_duplicate(&mut self, name: ast::Ident, note: &str) {
         let same = self.names[self.block..]
             .iter()
             .rev()
@@ -556,7 +573,7 @@ impl<'c, 'a> Body<'c, 'a> {
                     format!("this block already has a `{}`", name.name),
                 )
                 .label(first, "the first one is here")
-                .note("a `var` can get a new value: leave out the `let`"),
+                .note(note),
             );
         }
     }
@@ -860,7 +877,10 @@ impl<'a> Body<'_, 'a> {
         if expr.ty == TypeTable::NEVER || matches!(ret, TypeTable::VOID | TypeTable::ERROR) {
             return expr;
         }
-        self.missing_return(block, &expr, ret, name);
+        // What can't be read may be the `return`, as in `throw error`.
+        if !self.c.broken.is_inside(block.span) {
+            self.missing_return(block, &expr, ret, name);
+        }
         Expr {
             ty: TypeTable::NEVER,
             ..expr

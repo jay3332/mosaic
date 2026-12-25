@@ -8,13 +8,13 @@ use mosaic_ir::{
 use mosaic_syntax::ast;
 
 use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
-use crate::again::{Before, is_inside, keep};
+use crate::again::{Before, keep};
 use crate::checker::Mention;
 use crate::comps::CellInfo;
 use crate::decl::{FuncInfo, Owner};
 use crate::effects::{EffectKind, Passed};
 use crate::hash::Set;
-use crate::text::count_of;
+use crate::text::{count_of, is_inside};
 
 /// How often lambdas with an unknown result can be inside of each other. Each of them may have to be checked twice.
 const DEEP: u32 = 6;
@@ -450,11 +450,14 @@ impl<'a> Body<'_, 'a> {
 
     /// The type of what is returned, and whether the code has to be checked again now that it is known.
     fn result_of(&mut self, returned: &[Returned], returns_none: bool) -> (TyId, bool) {
-        let fixed: Vec<Part> = returned
-            .iter()
-            .filter(|r| r.has_type && !r.is_flexible)
-            .map(|r| r.part)
-            .collect();
+        let parts = |is_wanted: fn(&Returned) -> bool| -> Vec<Part> {
+            let fixed = returned.iter().filter(|r| r.has_type && !r.is_flexible);
+            fixed.filter(|r| is_wanted(r)).map(|r| r.part).collect()
+        };
+        let mut fixed = parts(|r| !r.is_float_literal);
+        if !self.is_all_float32(&fixed) {
+            fixed = parts(|_| true);
+        }
         let void = fixed.iter().find(|p| p.ty == TypeTable::VOID).copied();
         let value = fixed.iter().find(|p| p.ty != TypeTable::VOID).copied();
         if let (Some(void), Some(value)) = (void, value)
@@ -581,7 +584,9 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         let params = frame.params as usize;
         let captures = frame.captures.len();
+        // Without parameters a block is a view, and no function that gives one.
         if captures == 0
+            && params > 0
             && ret == TypeTable::VIEW
             && !shape.is_async
             && let Some(block) = self.only_views(&frame, &code)

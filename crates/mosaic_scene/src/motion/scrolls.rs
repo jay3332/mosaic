@@ -2,11 +2,12 @@
 //! that a key, a wheel or the focus asked for.
 //!
 //! Each axis moves for itself, along `offset + pull`: beyond the end, everything further is pull. What happens at the
-//! end goes by the system: on Apple's, a scroll flies beyond it and springs back; elsewhere it stops there.
+//! end goes by the system: on Apple's, a scroll flies beyond it and springs back; elsewhere it stops there. What is
+//! inside a text field moves in the same way, and always stops at the end.
 
 use super::curve::Way;
 use super::offset;
-use crate::{Point, Scene, System};
+use crate::{Point, Scene, System, edit};
 
 /// Part of the speed that Apple's systems leave after each millisecond: `UIScrollView.DecelerationRate.normal`.
 const RATE: f64 = 0.998;
@@ -66,6 +67,26 @@ pub(super) struct Roll {
     set: Point,
     /// There was no frame since it started.
     is_new: bool,
+}
+
+/// Where something is that scrolls: a `Scroll`, or what is inside a text field.
+struct Place {
+    offset: Point,
+    pull: Point,
+    /// The offsets that it can have: from, to.
+    low: Point,
+    high: Point,
+    /// It can be pulled beyond its end.
+    gives: bool,
+}
+
+/// What happens to a [`Course`] at the end.
+#[derive(Clone, Copy)]
+struct Ends {
+    low: f64,
+    high: f64,
+    /// It flies beyond it and springs back.
+    give: bool,
 }
 
 impl Course {
@@ -218,7 +239,8 @@ impl Course {
 
     /// Goes to `now`, which may be past an end, where another course begins. Returns the place, within the limits
     /// unless it is pulled.
-    fn advance(&mut self, now: f64, (low, high): (f64, f64), apple: bool) -> f64 {
+    fn advance(&mut self, now: f64, ends: Ends, apple: bool) -> f64 {
+        let Ends { low, high, give } = ends;
         // From sliding to beyond the end, and back into sliding. More would be too fast to see.
         for _ in 0..4 {
             match *self {
@@ -235,7 +257,7 @@ impl Course {
                             None => break,
                         }
                     };
-                    if !apple {
+                    if !give {
                         *self = Self::Rest;
                         return end;
                     }
@@ -300,32 +322,52 @@ impl Course {
 }
 
 impl Scene {
-    /// The offsets that a scroll can have: from, to.
-    fn limits_of(&self, ix: u32) -> Option<(Point, Point)> {
-        let scroll = self.nodes[ix].scroll()?;
+    fn way_of(&self, ix: u32) -> Option<Place> {
+        let Some(scroll) = self.nodes[ix].scroll() else {
+            let (offset, low, high) = edit::places(self, ix)?;
+            return Some(Place {
+                offset,
+                pull: Point::default(),
+                low,
+                high,
+                gives: false,
+            });
+        };
         let far = f32::MAX;
-        Some((
-            scroll.clamped(offset(-far, -far), self.rtl),
-            scroll.clamped(offset(far, far), self.rtl),
-        ))
+        Some(Place {
+            offset: scroll.offset,
+            pull: scroll.pull,
+            low: scroll.clamped(offset(-far, -far), self.rtl),
+            high: scroll.clamped(offset(far, far), self.rtl),
+            gives: true,
+        })
+    }
+
+    /// Moves it there. A text field is never pulled.
+    fn put(&mut self, ix: u32, to: Point, pull: Point) {
+        if self.nodes[ix].scroll().is_some() {
+            self.set_offset(ix, to);
+            self.set_pull(ix, pull);
+        } else if let Some((from, ..)) = edit::places(self, ix) {
+            edit::scroll_by(self, ix, offset(to.x - from.x, to.y - from.y));
+        }
     }
 
     /// Where a scroll is shown, pull included, and how fast it is.
-    fn rolling(&self, ix: u32) -> Option<[(f64, f64); 2]> {
-        let scroll = self.nodes[ix].scroll()?;
+    fn rolling(&self, ix: u32, at: &Place) -> [(f64, f64); 2] {
         let place = [
-            f64::from(scroll.offset.x) + f64::from(scroll.pull.x),
-            f64::from(scroll.offset.y) + f64::from(scroll.pull.y),
+            f64::from(at.offset.x) + f64::from(at.pull.x),
+            f64::from(at.offset.y) + f64::from(at.pull.y),
         ];
         let roll = super::moving(self, ix).and_then(|moving| moving.roll.as_ref());
         let speed = roll.map_or([0.0; 2], |roll| {
             [roll.x, roll.y].map(|course| course.at(self.now).1)
         });
-        Some([(place[0], speed[0]), (place[1], speed[1])])
+        [(place[0], speed[0]), (place[1], speed[1])]
     }
 
     fn roll(&mut self, ix: u32, x: Course, y: Course) {
-        let Some(set) = self.nodes[ix].scroll().map(|scroll| scroll.offset) else {
+        let Some(set) = self.way_of(ix).map(|place| place.offset) else {
             return;
         };
         if (x, y) == (Course::Rest, Course::Rest) {
@@ -351,10 +393,10 @@ impl Scene {
 /// Moves a scroll to where it is at `now`.
 pub(super) fn advance(scene: &mut Scene, ix: u32, now: f64) {
     let apple = scene.system == System::Apple;
-    let (Some((low, high)), Some(scroll)) = (scene.limits_of(ix), scene.nodes[ix].scroll()) else {
+    let Some(place) = scene.way_of(ix) else {
         return;
     };
-    let is = scroll.offset;
+    let (is, low, high) = (place.offset, place.low, place.high);
     let Some(roll) = super::moving_mut(scene, ix).and_then(|moving| moving.roll.as_mut()) else {
         return;
     };
@@ -367,16 +409,20 @@ pub(super) fn advance(scene: &mut Scene, ix: u32, now: f64) {
         if *course == Course::Rest {
             return (is, 0.0);
         }
-        let at = course.advance(now, (f64::from(low), f64::from(high)), apple);
-        let within = at.clamp(f64::from(low), f64::from(high));
+        let ends = Ends {
+            low: f64::from(low),
+            high: f64::from(high),
+            give: apple && place.gives,
+        };
+        let at = course.advance(now, ends, apple);
+        let within = at.clamp(ends.low, ends.high);
         (within as f32, (at - within) as f32)
     };
     let x = side(&mut roll.x, is.x, roll.set.x, low.x, high.x);
     let y = side(&mut roll.y, is.y, roll.set.y, low.y, high.y);
     let over = (roll.x, roll.y) == (Course::Rest, Course::Rest);
-    scene.set_offset(ix, offset(x.0, y.0));
-    scene.set_pull(ix, offset(x.1, y.1));
-    let set = scene.nodes[ix].scroll().map(|scroll| scroll.offset);
+    scene.put(ix, offset(x.0, y.0), offset(x.1, y.1));
+    let set = scene.way_of(ix).map(|place| place.offset);
     if let Some(moving) = super::moving_mut(scene, ix) {
         match (&mut moving.roll, set) {
             (Some(roll), Some(set)) if !over => roll.set = set,
@@ -388,14 +434,14 @@ pub(super) fn advance(scene: &mut Scene, ix: u32, now: f64) {
 /// Goes to the end of a movement at once.
 pub(super) fn finish(scene: &mut Scene, ix: u32, roll: &Roll) {
     let to = goal_of(scene, ix, roll);
-    scene.set_offset(ix, to);
-    scene.set_pull(ix, Point::default());
+    scene.put(ix, to, Point::default());
 }
 
 fn goal_of(scene: &Scene, ix: u32, roll: &Roll) -> Point {
-    let (Some((low, high)), Some(scroll)) = (scene.limits_of(ix), scene.nodes[ix].scroll()) else {
+    let Some(place) = scene.way_of(ix) else {
         return Point::default();
     };
+    let (low, high) = (place.low, place.high);
     let side = |course: &Course, is: f32, set: f32, low: f32, high: f32| {
         let mut course = *course;
         course.shift(f64::from(is) - f64::from(set));
@@ -405,22 +451,23 @@ fn goal_of(scene: &Scene, ix: u32, roll: &Roll) -> Point {
         }
     };
     offset(
-        side(&roll.x, scroll.offset.x, roll.set.x, low.x, high.x),
-        side(&roll.y, scroll.offset.y, roll.set.y, low.y, high.y),
+        side(&roll.x, place.offset.x, roll.set.x, low.x, high.x),
+        side(&roll.y, place.offset.y, roll.set.y, low.y, high.y),
     )
 }
 
-/// Called by `input` when a finger lets go of a scroll that it moved. `velocity` is that of the offset, in px per
-/// second: the opposite of the finger's. The scroll goes on and slows down, and what is pulled beyond the end goes
+/// Called by `input` when a finger lets go of a scroll or a text field that it moved. `velocity` is that of the offset,
+/// in px per second: the opposite of the finger's. It goes on and slows down, and what is pulled beyond the end goes
 /// back. With `reduced_motion` it only goes back, at once.
 pub(crate) fn fling(scene: &mut Scene, ix: u32, velocity: Point) {
     if scene.takes_no_time() {
         scene.roll(ix, Course::Rest, Course::Rest);
         return scene.set_pull(ix, Point::default());
     }
-    let (Some([x, y]), Some((low, high))) = (scene.rolling(ix), scene.limits_of(ix)) else {
+    let Some(place) = scene.way_of(ix) else {
         return;
     };
+    let ([x, y], low, high) = (scene.rolling(ix, &place), place.low, place.high);
     let (now, apple) = (scene.now, scene.system == System::Apple);
     let side = |at: f64, speed: f32, low: f32, high: f32| {
         // Faster than anyone can move a finger.
@@ -447,8 +494,7 @@ pub(crate) fn fling(scene: &mut Scene, ix: u32, velocity: Point) {
     let x = side(x.0, velocity.x, low.x, high.x);
     let y = side(y.0, velocity.y, low.y, high.y);
     if (x, y) == (Course::Rest, Course::Rest) {
-        scene.set_offset(ix, is);
-        scene.set_pull(ix, Point::default());
+        scene.put(ix, is, Point::default());
     }
     scene.roll(ix, x, y);
 }
@@ -458,13 +504,12 @@ pub(crate) fn fling(scene: &mut Scene, ix: u32, velocity: Point) {
 pub(crate) fn glide(scene: &mut Scene, ix: u32, to: Point) {
     if scene.takes_no_time() {
         scene.roll(ix, Course::Rest, Course::Rest);
-        scene.set_pull(ix, Point::default());
-        scene.set_offset(ix, to);
-        return;
+        return scene.put(ix, to, Point::default());
     }
-    let (Some([x, y]), Some((low, high))) = (scene.rolling(ix), scene.limits_of(ix)) else {
+    let Some(place) = scene.way_of(ix) else {
         return;
     };
+    let ([x, y], low, high) = (scene.rolling(ix, &place), place.low, place.high);
     let now = scene.now;
     let side = |(at, speed): (f64, f64), to: f32, low: f32, high: f32| {
         let to = if to.is_nan() {
@@ -477,8 +522,7 @@ pub(crate) fn glide(scene: &mut Scene, ix: u32, to: Point) {
     let x = side(x, to.x, low.x, high.x);
     let y = side(y, to.y, low.y, high.y);
     if (x, y) == (Course::Rest, Course::Rest) {
-        scene.set_pull(ix, Point::default());
-        scene.set_offset(ix, to);
+        scene.put(ix, to, Point::default());
     }
     scene.roll(ix, x, y);
 }
@@ -513,21 +557,24 @@ pub(crate) fn push(scene: &mut Scene, ix: u32, by: Point) {
 pub(crate) fn aim(scene: &Scene, ix: u32) -> Point {
     match super::moving(scene, ix).and_then(|moving| moving.roll.as_ref()) {
         Some(roll) => goal_of(scene, ix, roll),
-        None => (scene.nodes[ix].scroll()).map_or(Point::default(), |scroll| scroll.offset),
+        None => (scene.way_of(ix)).map_or(Point::default(), |place| place.offset),
     }
 }
 
-/// Called by `input` when a finger, the wheel or a scroll bar takes hold of a scroll. What [`glide`] or [`fling`]
-/// started stops where it is now, pull included. True if something moved visibly, so that a tap that stops it isn't a
+/// Called by `input` when a finger, the wheel or a scroll bar takes hold of a scroll, and by `edit` when a caret has to be
+/// seen. What [`glide`] or [`fling`] started stops where it is now, pull included. True if something moved visibly, so that a tap that stops it isn't a
 /// click.
 pub(crate) fn hold(scene: &mut Scene, ix: u32) -> bool {
+    if super::moving(scene, ix).is_none_or(|moving| moving.roll.is_none()) {
+        return false;
+    }
     let to = aim(scene, ix);
-    let Some(scroll) = scene.nodes[ix].scroll() else {
+    let Some(place) = scene.way_of(ix) else {
         return false;
     };
     let left = [
-        scroll.offset.x + scroll.pull.x - to.x,
-        scroll.offset.y + scroll.pull.y - to.y,
+        place.offset.x + place.pull.x - to.x,
+        place.offset.y + place.pull.y - to.y,
     ];
     let Some(moving) = super::moving_mut(scene, ix) else {
         return false;

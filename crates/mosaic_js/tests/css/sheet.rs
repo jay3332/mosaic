@@ -364,7 +364,7 @@ fn equal_rules_are_shared() {
     assert_eq!(classes, ["m R a", "m C a", "m R b", "m R"]);
 }
 
-/// Without `fit` a picture covers, and without `border_style` a border is solid. Browsers begin with other values.
+/// Without `fit` a picture covers, and without a style a border is solid. Browsers begin with other values.
 #[test]
 fn values_that_are_missing_are_those_of_mosaic() {
     let mut program = Program::default();
@@ -374,6 +374,7 @@ fn values_that_are_missing_are_those_of_mosaic() {
     let code = Code {
         locals: Default::default(),
         deps: Default::default(),
+        needs_size: false,
         expr: make(
             ExprKind::If(
                 Box::new(boolean(true)),
@@ -395,7 +396,7 @@ fn values_that_are_missing_are_those_of_mosaic() {
     let mut css = Css::new(&program, Options::default());
     for (kind, prop) in [
         (NodeKind::Image, PropId::Fit),
-        (NodeKind::Box, PropId::BorderStyle),
+        (NodeKind::Box, PropId::BorderTopStyle),
     ] {
         let hovered = when(
             Cond::Interaction(Interaction::Hovered),
@@ -443,4 +444,27 @@ fn an_icon_that_begins_to_fill_has_its_size() {
     for part in ["--by:100%", "--icon:40px"] {
         assert!(hovered.contains(part), "{part} in {hovered}");
     }
+}
+
+#[test]
+fn a_ring_that_cant_be_seen_stays_with_its_view() {
+    let one = program(&[("color.text", colors([0x1122_33ff]))]);
+    let ring = |rgba| vec![(PropId::FocusRing, value(&color(rgba)))];
+    let hovered = |rgba| {
+        let style = Style {
+            base: ring(0xff00_00ff),
+            rules: vec![when(Cond::Interaction(Interaction::Focused), ring(rgba))],
+        };
+        let text = sheet(&one, Options::default(), &[(NodeKind::Column, style)]);
+        own(&text).to_owned()
+    };
+    assert_eq!(
+        hovered(0x0000_ffff),
+        "body{color:#123}.a{--ring:red}.a:focus{--ring:#00f}"
+    );
+    // What is inside has the one from around the view then.
+    assert_eq!(
+        hovered(0),
+        "body{color:#123}.a{--ring:red}.a:focus{--ring:inherit;outline-color:#0000}"
+    );
 }

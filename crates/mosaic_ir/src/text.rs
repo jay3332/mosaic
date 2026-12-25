@@ -1,31 +1,49 @@
 //! What the text of a program decides, whatever runs.
 //!
-//! Two rules of the language look at names in the source and not at what happens: which code [needs the size](needs_size) of its instance, and so
-//! waits for the first layout, and what the inputs of an `async computed` are, whose changes start it again. An optimizer that takes out a
-//! branch that never runs would change both. So [`crate::mono`] writes down a [`LoadText`] for each `async computed`, and [`crate::opt`] makes
-//! sure that [`needs_size`] gives the same afterwards: if nothing is left that names the size, it puts a statement in front that reads it and
-//! does nothing with it.
+//! Three rules of the language look at names in the source and not at what happens: which code needs the size of its instance and so waits for
+//! the first layout, which sides of its size an instance is told about, and what the inputs of an `async computed` are, whose changes start it
+//! again. An optimizer that takes out a branch that never runs would change all of them.
+//!
+//! So [`crate::mono`] writes the answers into the program before anything is optimized: [`Code::needs_size`], [`Component::uses_size`] and
+//! [`LoadText`]. Everything after that reads them there. [`crate::opt`] leaves them as they are, and [`crate::validate`] checks that they cover
+//! what is still there.
 
 use std::collections::HashSet;
 
 use mosaic_base::{BitSet, Idx};
 
 use crate::{
-    CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, LoadText, Place, PlaceRoot,
-    Program, Stmt, StmtKind,
-    visit::{Visitor, read},
+    CellId, CellKind, Code, CompId, Component, Expr, ExprKind, FuncBody, FuncId, LoadText, Place,
+    PlaceRoot, Program, Sides, Stmt, StmtKind, StyleCond,
+    visit::{Visitor, VisitorMut, read, write},
 };
 
-/// The size of its own instance that an expression in `comp` names: a cell of the kind [`CellKind::SelfWidth`] or [`CellKind::SelfHeight`]. Names in
+/// Whether an expression in `comp` names the size of its instance: a cell of the kind [`CellKind::SelfWidth`] or [`CellKind::SelfHeight`]. Names in
 /// computed values, defaults and functions that it names count, those in lambdas and handlers don't.
-pub fn needs_size(program: &Program, comp: CompId, expr: &Expr) -> Option<CellId> {
+pub(crate) fn needs_size(program: &Program, comp: CompId, expr: &Expr) -> bool {
     let mut names = Names::new(program, comp, false);
     names.expr(expr);
     names.size
 }
 
 /// What the text of an `async computed` of `comp` says, from its call before anything is optimized.
-pub fn load(program: &Program, comp: CompId, call: &Expr) -> LoadText {
+fn load(program: &Program, comp: CompId, call: &Expr) -> LoadText {
+    let Named { read, written } = named(program, comp, call);
+    let (written, inputs): (Vec<usize>, Vec<usize>) =
+        read.iter().partition(|cell| written.contains(*cell));
+    LoadText {
+        inputs: inputs.into_iter().map(CellId::new).collect(),
+        written: written.into_iter().collect(),
+    }
+}
+
+/// The cells that a call names, and those that it can write.
+pub(crate) struct Named {
+    pub read: BitSet,
+    pub written: BitSet,
+}
+
+pub(crate) fn named(program: &Program, comp: CompId, call: &Expr) -> Named {
     let mut names = Names::new(program, comp, true);
     names.expr(call);
     let mut writes = Writes {
@@ -34,32 +52,98 @@ pub fn load(program: &Program, comp: CompId, call: &Expr) -> LoadText {
         found: BitSet::new(),
     };
     writes.expr(call);
-    LoadText {
-        inputs: (names.cells.iter())
-            .filter(|cell| !writes.found.contains(*cell))
-            .map(CellId::new)
-            .collect(),
-        waits: needs_size(program, comp, call).is_some(),
+    Named {
+        read: names.cells,
+        written: writes.found,
     }
 }
 
-/// Writes down what the text says about each `async computed` where that isn't done yet.
-pub(crate) fn record(program: &mut Program) {
-    let mut found = Vec::new();
-    for (id, comp) in program.comps.iter_enumerated() {
-        for (cell, decl) in comp.cells.iter_enumerated() {
-            if let CellKind::Async {
-                call, text: None, ..
-            } = &decl.kind
-            {
-                found.push((id, cell, load(program, id, &call.expr)));
-            }
+/// The sides of its size that a component names, in code and in the conditions of rules.
+pub(crate) fn uses_size(comp: &Component) -> Sides {
+    struct Find(bool);
+    impl Visitor for Find {
+        fn style_cond(&mut self, cond: &StyleCond) {
+            self.0 |= matches!(cond, StyleCond::SelfWidth(..));
+            read::walk_style_cond(self, cond);
         }
     }
-    for (id, cell, load) in found {
-        if let CellKind::Async { text, .. } = &mut program.comps[id].cells[cell].kind {
-            *text = Some(Box::new(load));
+    let mut rules = Find(false);
+    rules.component(comp);
+    // There is a cell exactly if there is a name.
+    let mut cells = comp.cells.iter();
+    Sides {
+        width: rules.0 || cells.any(|cell| matches!(cell.kind, CellKind::SelfWidth)),
+        height: (comp.cells.iter()).any(|cell| matches!(cell.kind, CellKind::SelfHeight)),
+    }
+}
+
+/// Writes down what the text says about each component, where that isn't done yet. For programs that don't come from [`crate::mono`], which does
+/// it for others.
+pub fn record(program: &mut Program) {
+    for id in program.comps.indices() {
+        let comp = &program.comps[id];
+        if comp.uses_size.is_some() {
+            continue;
         }
+        let uses = uses_size(comp);
+        let mut found = Found {
+            program,
+            comp: id,
+            is_sized: uses.any(),
+            sized: Vec::new(),
+            loads: Vec::new(),
+        };
+        found.component(comp);
+        let mut note = Note {
+            sized: found.sized.into_iter(),
+            loads: found.loads.into_iter(),
+        };
+        let comp = &mut program.comps[id];
+        comp.uses_size = Some(uses);
+        note.component(comp);
+    }
+}
+
+/// Finds out what the text says about the codes of a component and about its `async computed`, in the order of the program.
+struct Found<'p> {
+    program: &'p Program,
+    comp: CompId,
+    /// Whether it names its size at all.
+    is_sized: bool,
+    sized: Vec<bool>,
+    loads: Vec<LoadText>,
+}
+
+impl Visitor for Found<'_> {
+    fn code(&mut self, code: &Code) {
+        (self.sized).push(self.is_sized && needs_size(self.program, self.comp, &code.expr));
+        // A view that is a value has codes of its own.
+        read::walk_code(self, code);
+    }
+    fn cell_decl(&mut self, cell: &crate::Cell) {
+        if let CellKind::Async { call, .. } = &cell.kind {
+            self.loads.push(load(self.program, self.comp, &call.expr));
+        }
+        read::walk_cell(self, cell);
+    }
+}
+
+/// Writes it down in the same order.
+struct Note {
+    sized: std::vec::IntoIter<bool>,
+    loads: std::vec::IntoIter<LoadText>,
+}
+
+impl VisitorMut for Note {
+    fn code(&mut self, code: &mut Code) {
+        code.needs_size = self.sized.next().unwrap_or_default();
+        write::walk_code(self, code);
+    }
+    fn cell_decl(&mut self, cell: &mut crate::Cell) {
+        if let CellKind::Async { text, .. } = &mut cell.kind {
+            *text = self.loads.next().map(Box::new);
+        }
+        write::walk_cell(self, cell);
     }
 }
 
@@ -71,7 +155,7 @@ struct Names<'p> {
     lambdas: bool,
     cells: BitSet,
     funcs: HashSet<FuncId>,
-    size: Option<CellId>,
+    size: bool,
 }
 
 impl<'p> Names<'p> {
@@ -82,7 +166,7 @@ impl<'p> Names<'p> {
             lambdas,
             cells: BitSet::new(),
             funcs: HashSet::new(),
-            size: None,
+            size: false,
         }
     }
 
@@ -92,7 +176,7 @@ impl<'p> Names<'p> {
         }
         let comp = &self.program.comps[self.comp];
         match &comp.cells[id].kind {
-            CellKind::SelfWidth | CellKind::SelfHeight => self.size = self.size.or(Some(id)),
+            CellKind::SelfWidth | CellKind::SelfHeight => self.size = true,
             CellKind::Computed(code) | CellKind::Let(code) => self.expr(&code.expr),
             CellKind::Prop => {
                 let prop = comp.props.iter().find(|prop| prop.cell == id);

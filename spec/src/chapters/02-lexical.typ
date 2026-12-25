@@ -126,13 +126,13 @@ component Player {
 number        = hexadecimal !xid-continue | binary !xid-continue
               | decimal (unit | !xid-continue)
 index         = [0-9]+
-decimal       = !("0" [xb]) digits ("." digits)? ([eE] [+\-]? digits)?
+decimal       = !("0x" | "0b" xid-continue) digits ("." digits)? ([eE] [+\-]? digits)?
 digits        = [0-9] ("_"? [0-9])*
 hexadecimal   = "0x" hex-digit ("_"? hex-digit)*
 hex-digit     = [0-9a-fA-F]
 binary        = "0b" [01] ("_"? [01])*
 unit          = "%"
-              | ("px" | "fr" | "deg" | "ms" | "min" | "s" | "h" | "x" | "kb" | "mb")
+              | ("px" | "fr" | "deg" | "ms" | "min" | "s" | "h" | "x" | "b" | "kb" | "mb" | "gb")
                   !xid-continue
 ```
 
@@ -140,7 +140,7 @@ A number starts with a digit; `.5` isn't one. A `.` belongs to a number only if 
 `_` can stand between two digits and nowhere else, and doesn't change the value.
 A sign is not part of a number.
 
-#error-rule("syntax.number")[A number has a `_` that isn't between two digits, `0x` or `0b` without a digit of its base after it, a unit after a number in base 16 or 2, or a value that is too large; or a number with `kb` or `mb` doesn't give a whole number of bytes.]
+#error-rule("syntax.number")[A number has a `_` that isn't between two digits, `0x` without a digit of its base after it, `0b` in front of another letter or digit than `0` and `1`, a unit after a number in base 16 or 2, or a value that is too large; or a number with `b`, `kb`, `mb` or `gb` doesn't give a whole number of bytes.]
 #error-rule("syntax.unit")[A word that isn't a unit touches the end of a number, as in `1.5em`.]
 
 *Integers.* A number without fraction, exponent and unit is an integer literal. Its value is exact.
@@ -150,7 +150,7 @@ A `-` directly before an integer literal takes part in that check, so `-21474836
 *Other numbers.* A number with a fraction or an exponent and without a unit is a `float`. Its value is the binary64 number closest to what is written; if two are equally close, the one whose last bit is 0. It must be finite.
 
 *Units.* A unit makes the number a value of another type.
-The number is first read as a `float`, also if it is written as an integer. Then one operation in binary64 gives the value.
+The number is first read as a `float`, also if it is written as an integer. Then one operation in binary64 gives the value. Bytes are counted exactly.
 
 #table(
   columns: (auto, auto, 1fr, auto),
@@ -160,10 +160,13 @@ The number is first read as a `float`, also if it is written as an integer. Then
   [`s` `min` `h`], [`Duration`], [the number × 1000, × 60 000, × 3 600 000], [`1.5s` is `1500ms`],
   [`%`], [`Ratio`], [the number ÷ 100], [`50%` is 0.5],
   [`x`], [`Ratio`], [the number], [`1.2x` is 1.2],
-  [`kb` `mb`], [`ByteSize`], [the number × 1000, × 1 000 000, in bytes; it must be whole], [`4kb` is 4000 bytes],
+  [`b`], [`ByteSize`], [the number, in bytes; it must be whole], [`1b`],
+  [`kb` `mb` `gb`], [`ByteSize`], [the number × 1000, × 1 000 000, × 1 000 000 000, in bytes; it must be whole], [`4kb` is 4000 bytes],
 )
 
-A number of bytes that isn't whole, such as `0.0001kb`, is the error `syntax.number`.
+A number of bytes that isn't whole, such as `0.0001kb`, is the error `syntax.number`. One outside the range of `int64` is `number.range`.
+
+*`0b`.* In front of a letter, a digit or `_` it begins a number in base 2. In front of anything else it is zero bytes.
 
 *The sign `%`.* Directly after a decimal number `%` is always the unit. Everywhere else it is the operator.
 
