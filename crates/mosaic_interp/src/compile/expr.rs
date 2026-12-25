@@ -7,7 +7,7 @@ use mosaic_ir::{
 };
 
 use super::{Compiler, constant};
-use crate::cells::{can_be_none, underlying};
+use crate::cells::{can_be_none, holds, underlying};
 use crate::code::{Class, N, Op, Register, Repr, Text, V};
 use crate::{List, Map, Set, Value};
 
@@ -64,6 +64,7 @@ impl<'p> Compiler<'p> {
     pub(super) fn value_into(&mut self, e: &'p Expr, d: V) {
         if let Some(value) = constant::value(self.program, e) {
             self.load(d, value);
+            self.proved(e, Register::V(d));
             return;
         }
         let mark = self.top;
@@ -99,8 +100,36 @@ impl<'p> Compiler<'p> {
             self.span = e.span;
         }
         let result = self.expr_here(e, want);
+        self.proved(e, result);
         self.span = outer;
         result
+    }
+
+    /// Whoever tests the checker wants to know whether a value of a refinement type really is one. So everything is looked at that gives or
+    /// reads one, because not only a conversion makes them: a function of a trait that the base implements says `Self` too.
+    fn proved(&mut self, e: &Expr, s: Register) {
+        if !self.source.facts.checks_proofs {
+            return;
+        }
+        let program = self.program;
+        let is_refined = |ty: &Ty| matches!(ty, Ty::Refined(_));
+        let looks = is_refined(program.types.get(e.ty))
+            || matches!(&e.kind, ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..)
+                if program.funcs[*func].ret != e.ty && holds(program, e.ty, is_refined));
+        if !looks || s == Register::None {
+            return;
+        }
+        let mark = self.top;
+        let v = match s {
+            Register::V(v) => v,
+            _ => {
+                let v = self.new_value();
+                self.close(v, s, e.ty);
+                v
+            }
+        };
+        self.emit(Op::Proved { s: v, ty: e.ty });
+        self.top = mark;
     }
 
     /// Where a result goes that is written only when everything it depends on has been read.

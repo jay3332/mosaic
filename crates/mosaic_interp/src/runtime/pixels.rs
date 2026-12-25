@@ -153,6 +153,7 @@ impl Runtime {
                 cancel: self.cancel.clone(),
                 most_calls: self.most_calls,
                 stack_limit: self.stack_limit,
+                checks_proofs: self.facts.checks_proofs,
                 ..Options::default()
             };
             let platform = Box::new(Memory::default());

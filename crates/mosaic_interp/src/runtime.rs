@@ -208,6 +208,10 @@ pub struct Options {
     pub look: Look,
     /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
     pub shaders: Option<&'static (dyn Any + Send + Sync)>,
+    /// For testing the checker: runs the condition of a refinement type also where the checker has proved it, and stops with
+    /// [`Code::Unsupported`](crate::Code::Unsupported) if it doesn't hold. Tests do, because it is on in builds with `debug_assertions`.
+    /// Without it, nothing of this is in the code that runs.
+    pub checks_proofs: bool,
 }
 
 impl Default for Options {
@@ -224,6 +228,7 @@ impl Default for Options {
                 rtl: false,
             },
             shaders: None,
+            checks_proofs: cfg!(debug_assertions),
         }
     }
 }
@@ -282,8 +287,10 @@ impl Runtime {
         let (clock_service, test_clock_comp) = Self::find_clock(&program);
         let token = |name: &str| theme::token_named(&program, name);
         let look = options.look;
+        let mut facts = Facts::new(&program);
+        facts.checks_proofs = options.checks_proofs;
         Self {
-            facts: Facts::new(&program),
+            facts,
             code: Compiled::default(),
             plans: Plans::default(),
             mounts: HashMap::new(),
