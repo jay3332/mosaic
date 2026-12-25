@@ -73,6 +73,7 @@ pub const NorthWestGravity: c_int = 1;
 pub const StaticGravity: c_int = 10;
 pub const PropModeReplace: c_int = 0;
 pub const PropertyDelete: c_int = 1;
+pub const XA_PRIMARY: Atom = 1;
 pub const XA_ATOM: Atom = 4;
 pub const XA_CARDINAL: Atom = 6;
 pub const XA_INTEGER: Atom = 19;
@@ -395,6 +396,7 @@ library! {
         fn XMaxRequestSize(*mut Display) -> c_long;
         fn XSetErrorHandler(Option<XErrorHandler>) -> Option<XErrorHandler>;
         fn XInternAtoms(*mut Display, *const *const c_char, c_int, Bool, *mut Atom) -> c_int;
+        fn XGetAtomName(*mut Display, Atom) -> *mut c_char;
         fn XMatchVisualInfo(*mut Display, c_int, c_int, c_int, *mut XVisualInfo) -> c_int;
         fn XCreateColormap(*mut Display, Window, *mut Visual, c_int) -> Colormap;
         fn XCreateWindow(*mut Display, Window, c_int, c_int, c_uint, c_uint, c_uint, c_int, c_uint, *mut Visual, c_ulong, *mut XSetWindowAttributes) -> Window;

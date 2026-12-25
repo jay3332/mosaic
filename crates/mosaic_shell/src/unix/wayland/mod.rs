@@ -2,6 +2,7 @@
 //!
 //! The server tells a window its size and when to draw. Title bars are the server's where it offers them, and ours where it doesn't.
 
+mod board;
 mod buffer;
 mod cursor;
 mod data;
@@ -17,14 +18,16 @@ mod touch;
 mod window;
 
 use std::ptr::NonNull;
+use std::rc::Rc;
 
 use raw_window_handle::{
     RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle,
 };
 
-use super::{Canvas, Common, Desktop, Settings, event_time, now};
+use super::exchange::{Copied, Done, TypesDone};
+use super::{Canvas, Common, Desktop, Place, Settings, event_time, now};
 use crate::app::App;
-use crate::event::{Appearance, Event, RequestId, WindowState};
+use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
 use crate::geometry::{Damage, Metrics, Size};
 use crate::options::{
     Cursor, Dialog, Edge, Options, Presentation, TextInput, WindowId, WindowOptions,
@@ -45,7 +48,6 @@ struct Globals {
     fractional_scale: Option<Proxy>,
     cursor_shapes: Option<Proxy>,
     text_input: Option<Proxy>,
-    data: Option<Proxy>,
     tablets: Option<Proxy>,
     activation: Option<Proxy>,
     exporter: Option<Proxy>,
@@ -115,6 +117,9 @@ impl Wayland {
             bind(interface).ok_or_else(error)
         };
         let has = |name| found.iter().any(|f| f.1 == name);
+        let clipboard = bind(&WL_DATA_DEVICE_MANAGER);
+        let primary = &ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1;
+        let primary = options.primary_selection.then(|| bind(primary)).flatten();
         let globals = Globals {
             compositor: need(&WL_COMPOSITOR)?,
             shm: need(&WL_SHM)?,
@@ -129,7 +134,6 @@ impl Wayland {
             fractional_scale: bind(&WP_FRACTIONAL_SCALE_MANAGER_V1),
             cursor_shapes: bind(&WP_CURSOR_SHAPE_MANAGER_V1),
             text_input: bind(&ZWP_TEXT_INPUT_MANAGER_V3),
-            data: bind(&WL_DATA_DEVICE_MANAGER),
             tablets: bind(&ZWP_TABLET_MANAGER_V2),
             activation: bind(&XDG_ACTIVATION_V1),
             exporter: bind(&ZXDG_EXPORTER_V2),
@@ -146,7 +150,7 @@ impl Wayland {
             seat: None,
             other_seats: Vec::new(),
             text: text::Text::default(),
-            data: data::Data::default(),
+            data: data::Data::new(clipboard, primary),
             cursors: cursor::Cursors::default(),
             activation_token: std::env::var("XDG_ACTIVATION_TOKEN")
                 .ok()
@@ -182,9 +186,7 @@ impl Wayland {
             "wl_seat" => {
                 let proxy = self.c.bind(self.registry, name, &WL_SEAT, version);
                 self.seat = Some(input::Seat::new(proxy, name));
-                if let Some(manager) = self.globals.data {
-                    self.data.connect(&self.c, manager, proxy);
-                }
+                self.data.connect(&self.c, proxy);
                 if let Some(manager) = self.globals.text_input {
                     self.text.connect(&self.c, manager, proxy);
                 }
@@ -211,7 +213,7 @@ impl Wayland {
             self.devices_lost(true, true, true);
         }
         if let Some(seat) = self.seat.take_if(|s| s.name == name) {
-            self.data.destroy(&self.c);
+            self.data.disconnect(&self.c);
             self.text.destroy(&self.c);
             seat.destroy(&self.c);
             if let Some((name, version)) = self.other_seats.pop() {
@@ -239,7 +241,7 @@ impl Wayland {
         if e.is(&WL_POINTER) {
             self.on_pointer(e);
         } else if e.is(&WL_CALLBACK) {
-            self.copy_decided(e);
+            self.on_answer(e);
             if let Some(w) = self
                 .windows
                 .iter_mut()
@@ -270,9 +272,15 @@ impl Wayland {
         } else if e.is(&WL_DATA_DEVICE) {
             self.on_data_device(e);
         } else if e.is(&WL_DATA_OFFER) {
-            self.on_data_offer(e);
+            self.data.clipboard.on_type(e);
         } else if e.is(&WL_DATA_SOURCE) {
-            self.on_data_source(e);
+            self.on_source(Place::Clipboard, e);
+        } else if e.is(&ZWP_PRIMARY_SELECTION_DEVICE_V1) {
+            self.on_primary_device(e);
+        } else if e.is(&ZWP_PRIMARY_SELECTION_OFFER_V1) {
+            self.data.primary.on_type(e);
+        } else if e.is(&ZWP_PRIMARY_SELECTION_SOURCE_V1) {
+            self.on_source(Place::Primary, e);
         } else if e.is(&WL_SEAT) {
             self.on_seat(e);
         } else if e.is(&WL_OUTPUT) {
@@ -485,10 +493,6 @@ fn ignore_broken_pipes() {
 }
 
 impl Desktop for Wayland {
-    fn common(&mut self) -> &mut Common {
-        &mut self.common
-    }
-
     fn theme_changed(&mut self) {
         for frame in self.windows.iter_mut().filter_map(|w| w.frame.as_mut()) {
             frame.changed();
@@ -517,6 +521,18 @@ impl Desktop for Wayland {
         self.blocked = !self.c.flush();
         let now = now();
         self.c.has_events() || self.ready(now).is_some()
+    }
+
+    fn copy(&mut self, what: Rc<dyn Copied>) {
+        self.write(Place::Clipboard, what);
+    }
+
+    fn read_types(&mut self, done: TypesDone) {
+        self.read_clipboard_types(done);
+    }
+
+    fn read_as(&mut self, names: Vec<String>, done: Done) {
+        self.read_clipboard_as(names, done);
     }
 
     fn transfers(&self) -> Vec<libc::pollfd> {
@@ -757,7 +773,9 @@ impl Backend for Wayland {
         else {
             return;
         };
-        if let Some(token) = self.activation_token() {
+        // The desktop gives one with a click on a notification.
+        let given = self.common.token.take();
+        if let Some(token) = given.or_else(|| self.activation_token()) {
             let args = [Arg::Text(&window::text(&token)), Arg::Object(surface)];
             self.c.call(activation, xdg_activation_v1::ACTIVATE, &args);
         }
@@ -838,12 +856,24 @@ impl Backend for Wayland {
     }
 
     fn read_clipboard(&mut self, request: RequestId) {
-        self.data
-            .read_clipboard(&self.c, request, &mut self.common.queue);
+        self.read_text(Place::Clipboard, request);
     }
 
     fn write_clipboard(&mut self, text: &str) {
-        self.write_text(text);
+        self.write_text(Place::Clipboard, text);
+    }
+
+    fn read_primary(&mut self, request: RequestId) {
+        if self.common.pastes_primary() {
+            self.read_text(Place::Primary, request);
+        } else {
+            self.common.notice(Notice::Clipboard(request, None));
+        }
+    }
+
+    fn write_primary(&mut self, text: &str) {
+        // Nothing happens when the program hasn't asked for this, because the server hasn't been asked either.
+        self.write_text(Place::Primary, text);
     }
 
     fn open_url(&mut self, url: &str) -> bool {
@@ -855,6 +885,10 @@ impl Backend for Wayland {
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog) {
         let parent = self.parent_name(window);
         self.common.portal.open_dialog(&parent, request, dialog);
+    }
+
+    fn common(&mut self) -> &mut Common {
+        &mut self.common
     }
 
     fn appearance(&self) -> Appearance {

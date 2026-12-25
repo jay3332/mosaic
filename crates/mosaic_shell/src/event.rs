@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::path::PathBuf;
 
+use crate::clipboard::{Content, Form};
 use crate::geometry::{Metrics, Point};
 use crate::key::{Modifiers, NamedKey, Physical};
 
@@ -264,10 +265,19 @@ pub enum Drop {
 pub enum Notice {
     /// [`Shell::appearance`](crate::Shell::appearance) changed.
     Appearance,
-    /// The answer to [`Shell::read_clipboard`](crate::Shell::read_clipboard): text, or none when there is none.
+    /// The answer to [`Shell::read_clipboard`](crate::Shell::read_clipboard) or
+    /// [`Shell::read_primary_selection`](crate::Shell::read_primary_selection): text, or none when there is none.
     Clipboard(RequestId, Option<String>),
+    /// The answer to [`Shell::clipboard_forms`](crate::Shell::clipboard_forms): the forms that are there, none when the clipboard is empty.
+    /// Most systems keep the order of the program that has copied, which is the best first, but GNOME turns it around.
+    ClipboardForms(RequestId, Vec<Form>),
+    /// The answer to [`Shell::read_clipboard_as`](crate::Shell::read_clipboard_as). None when it isn't there in this form any more, or when the other
+    /// program hasn't given it. It comes from another program, so it may be anything: a picture that is broken, or HTML that wants to do harm.
+    ClipboardContent(RequestId, Option<Content>),
     /// The answer to [`Shell::open_dialog`](crate::Shell::open_dialog): empty when it was cancelled.
     Dialog(RequestId, Vec<PathBuf>),
+    /// Something happened to the notification with this number, from [`Shell::show_notification`](crate::Shell::show_notification).
+    Notification(RequestId, NotificationEvent),
     /// Files or addresses the system wants opened with this program (macOS, iOS, Android).
     Open(Vec<String>),
     /// The program went to the background and may be ended without another word: save what matters. Windows have no surface
@@ -277,6 +287,31 @@ pub enum Notice {
     Resumed,
     /// Memory is short: free what can be made again.
     LowMemory,
+    /// The computer goes to sleep: save what matters, now and in this call. It sleeps when the call returns, or when the patience of the system ends:
+    /// after 5 seconds on Linux, 2 on Windows and 30 on macOS, if nobody has set it otherwise. Only for programs with
+    /// [`Shell::watch_session`](crate::Shell::watch_session), and never on phones, which say `Suspended`.
+    Sleep,
+    /// It is awake again. On Linux and macOS the clock of [`Shell::now`](crate::Shell::now) stood still meanwhile.
+    Wake,
+    /// The user logs out or the computer is switched off, and the program will be ended: save what matters, now and in this call. The system waits a
+    /// few seconds for it. This comes once. Only for programs with [`Shell::watch_session`](crate::Shell::watch_session), and never on phones.
+    Ending,
+}
+
+/// What happened to a notification. After any of these but `Shown` it is gone, and nothing more comes for its number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationEvent {
+    /// The system has it. Whether people see it at once, later or only in a list is up to them.
+    Shown,
+    /// Nobody will see it: there is no service for it, or the user doesn't allow it.
+    Refused,
+    /// The user clicked it, and expects to see what it is about: [`Shell::focus_window`](crate::Shell::focus_window) may bring a window to the front
+    /// now. macOS and phones do that themselves.
+    Clicked,
+    /// The user clicked the button at this place in [`Notification::actions`](crate::Notification::actions).
+    Action(usize),
+    /// The user put it away, or its time was over. Not every system tells: a Flatpak doesn't hear of it.
+    Closed,
 }
 
 /// Connects a request to its answer.
@@ -296,7 +331,7 @@ pub struct Appearance {
     /// for dark colors, it is that one while they are dark. None when the system has no such color (iOS, Android before 12, GNOME before 47).
     pub accent: Option<[u8; 3]>,
     /// How much larger than usual the user wants text to be, from 0.5 to 4. This is about text of the usual size, and large text can do with less.
-    /// It is 1 where the system has no such setting (macOS), and in X11, where the setting is a part of [`Metrics::scale`] already.
+    /// It is 1 on macOS, which has no such setting for all programs, and for GNOME in X11, where the setting is a part of [`Metrics::scale`] already.
     pub text_scale: f32,
     /// The first of the user's languages, as a BCP 47 tag such as `pt-BR`. `en` when unknown.
     pub language: String,

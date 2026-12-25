@@ -60,6 +60,7 @@ pub fn run(show: Show, source: Source) -> Result<Result<Exit, Failure>, Failure>
         name: show.what.clone(),
         // The first window comes when there is something to show.
         keep_running: true,
+        ..Options::default()
     };
     let (news, orders, bell) = source::load(source, true);
     let failure = Rc::new(RefCell::new(None));

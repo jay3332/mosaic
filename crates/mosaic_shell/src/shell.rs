@@ -5,10 +5,17 @@ use std::fmt;
 use mosaic_abi::Address;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+use crate::clipboard::{Form, Offer};
+#[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+use crate::event::Notice;
 use crate::event::{Appearance, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
-use crate::options::{Cursor, Dialog, Edge, Presentation, TextInput, WindowId, WindowOptions};
+use crate::options::{
+    Cursor, Dialog, Edge, Notification, Presentation, TextInput, WindowId, WindowOptions,
+};
 use crate::platform;
+#[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+use crate::reactor::{self, Item};
 
 /// Why something didn't work, in words for a log.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,8 +96,19 @@ pub(crate) trait Backend {
     fn set_text_input(&mut self, window: WindowId, input: Option<TextInput>);
     fn read_clipboard(&mut self, request: RequestId);
     fn write_clipboard(&mut self, text: &str);
+    /// Only X11 and Wayland have this and the next one.
+    fn read_primary(&mut self, request: RequestId) {
+        #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+        reactor::queue(Item::Notice(Notice::Clipboard(request, None)));
+        let _ = request;
+    }
+    fn write_primary(&mut self, _text: &str) {}
     fn open_url(&mut self, url: &str) -> bool;
     fn open_dialog(&mut self, window: Option<WindowId>, request: RequestId, dialog: Dialog);
+    /// For what isn't a method here: `platform` has functions for notifications and the session, so that programs that never call them don't have
+    /// their code.
+    #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+    fn common(&mut self) -> &mut platform::Common;
     fn appearance(&self) -> Appearance;
     #[cfg(feature = "accessibility")]
     fn accessibility_active(&self, window: WindowId) -> bool;
@@ -257,6 +275,67 @@ impl Shell {
         self.backend.write_clipboard(text);
     }
 
+    /// Puts something on the clipboard in several forms at once, the best first. Each program takes the one that it can use, so text is usually one of
+    /// them. What is large can be made when somebody wants it: see [`Offer::later`]. An empty list does nothing.
+    ///
+    /// ```
+    /// use mosaic_shell::{Content, Form, Offer, Shell};
+    ///
+    /// fn copy(cx: &mut Shell, cells: Vec<String>, draw: fn(&[String]) -> Vec<u8>) {
+    ///     cx.offer_clipboard(vec![
+    ///         Content::Html(format!("<td>{}</td>", cells.join("</td><td>"))).into(),
+    ///         Content::Text(cells.join("\t")).into(),
+    ///         Offer::later(Form::Png, move || Some(Content::Png(draw(&cells)))),
+    ///     ]);
+    /// }
+    /// ```
+    ///
+    /// On Android, forms other than text and HTML need an entry in the manifest of the program, which the README of this crate has.
+    pub fn offer_clipboard(&mut self, mut offers: Vec<Offer>) {
+        offers.retain(|offer| offer.form.is_usable());
+        if !offers.is_empty() {
+            platform::offer_clipboard(&mut *self.backend, offers);
+        }
+    }
+
+    /// Asks in which forms something is on the clipboard. The answer is [`Notice::ClipboardForms`](crate::Notice::ClipboardForms). This doesn't read what
+    /// is there, so phones show nothing to the user.
+    pub fn clipboard_forms(&mut self) -> RequestId {
+        let request = self.request();
+        platform::clipboard_forms(&mut *self.backend, request);
+        request
+    }
+
+    /// Asks for what is on the clipboard in this form. It arrives as [`Notice::ClipboardContent`](crate::Notice::ClipboardContent), at the latest when
+    /// the patience with the other program ends. Phones tell the user that the program reads it, or ask first, so do this only when the user pastes.
+    pub fn read_clipboard_as(&mut self, form: Form) -> RequestId {
+        let request = self.request();
+        platform::read_clipboard_as(&mut *self.backend, request, form);
+        request
+    }
+
+    /// Asks for the text that was selected last, in this program or another one: what the middle button of the mouse pastes on Linux, for programs
+    /// with [`Options::primary_selection`](crate::Options::primary_selection). It arrives as [`Notice::Clipboard`](crate::Notice::Clipboard).
+    ///
+    /// The text is none when nothing is selected, when the user has it turned off (GNOME, from 50 on unless somebody turns it on), in Wayland also when none of the program's windows has
+    /// the keyboard, and always on other systems.
+    pub fn read_primary_selection(&mut self) -> RequestId {
+        let request = self.request();
+        self.backend.read_primary(request);
+        request
+    }
+
+    /// Lets the middle button of the mouse paste this text, on Linux, for programs with
+    /// [`Options::primary_selection`](crate::Options::primary_selection). They call it when the user has selected something: once, when the button is
+    /// released, or when a key has changed the selection. What is on the clipboard stays.
+    ///
+    /// An empty text does nothing: when nothing is selected any more, programs leave what was there.
+    pub fn write_primary_selection(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.backend.write_primary(text);
+        }
+    }
+
     /// Opens an address in the program the user prefers for it. Only `http`, `https`, `mailto`, `tel` and `sms` are allowed, because content may
     /// choose the address: see [`mosaic_abi::Address`]. False when it isn't or nothing can open it.
     pub fn open_url(&mut self, url: &str) -> bool {
@@ -271,6 +350,35 @@ impl Shell {
         let request = self.request();
         self.backend.open_dialog(window, request, dialog);
         request
+    }
+
+    /// Shows a message of the system, and returns its number. What happens to it arrives as [`Notice::Notification`](crate::Notice::Notification) with
+    /// that number, as long as the program runs.
+    ///
+    /// The first one makes the system ask the user for the permission, where it wants one (macOS, iOS, Android from 13 on). It waits for the answer.
+    pub fn show_notification(&mut self, notification: Notification) -> RequestId {
+        let request = self.request();
+        self.replace_notification(request, notification);
+        request
+    }
+
+    /// Shows another message in the place of this one. If that is gone already, it comes back with the new content and the same number.
+    pub fn replace_notification(&mut self, request: RequestId, notification: Notification) {
+        platform::show_notification(&mut *self.backend, request, notification);
+    }
+
+    /// Takes a notification away. Nothing more comes for its number, except what had happened already.
+    pub fn withdraw_notification(&mut self, request: RequestId) {
+        platform::withdraw_notification(&mut *self.backend, request);
+    }
+
+    /// From now on, tells the program with [`Notice::Sleep`](crate::Notice::Sleep) and [`Notice::Wake`](crate::Notice::Wake) before the computer sleeps
+    /// and when it is awake again, and with [`Notice::Ending`](crate::Notice::Ending) before the user's session ends. The system waits a moment for the
+    /// program then. Without this, nothing listens and nobody waits.
+    ///
+    /// It does nothing on phones, which say [`Notice::Suspended`](crate::Notice::Suspended).
+    pub fn watch_session(&mut self) {
+        platform::watch_session(&mut *self.backend);
     }
 
     /// What the user prefers. [`Notice::Appearance`](crate::Notice::Appearance) tells when it changes.

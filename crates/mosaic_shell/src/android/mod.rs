@@ -6,6 +6,7 @@
 //! start another one.
 
 mod activity;
+mod forms;
 pub(crate) mod input;
 mod looper;
 mod natives;
@@ -26,10 +27,11 @@ use surface::{Picture, Surface};
 use window::Window;
 
 use crate::app::App;
-use crate::event::{Appearance, Event, Notice, RequestId, WindowState};
+use crate::clipboard::{Form, Offer};
+use crate::event::{Appearance, Event, Notice, NotificationEvent, RequestId, WindowState};
 use crate::geometry::{Metrics, Size};
 use crate::options::{
-    Cursor, Dialog, DialogKind, Edge, Options, TextInput, WindowId, WindowOptions,
+    Cursor, Dialog, DialogKind, Edge, Notification, Options, TextInput, WindowId, WindowOptions,
 };
 use crate::reactor::{self, Item};
 use crate::shell::{Backend, Error, RawWindow, Shell, Waker};
@@ -161,6 +163,7 @@ impl State {
         if timer || woken {
             reactor::queue(Item::Wake);
         }
+        self.wake.work_off();
         reactor::drain();
         let window = self.any_window();
         if self.quit.get() || (window.is_none() && !self.options.keep_running) {
@@ -197,6 +200,42 @@ impl State {
             window.event(Event::Resized(new));
             window.request_frame(self);
         }
+    }
+}
+
+/// The system tells nothing about it but what is `Suspended` here.
+pub(crate) fn watch_session(_: &mut dyn Backend) {}
+
+/// Shows it, or shows it instead of the one that has the number already.
+pub(crate) fn show_notification(_: &mut dyn Backend, request: RequestId, new: Notification) {
+    let shown = state().is_some_and(|s| s.activity.show_notification(request.0 as i32, &new));
+    if !shown {
+        let notice = Notice::Notification(request, NotificationEvent::Refused);
+        reactor::queue(Item::Notice(notice));
+    }
+}
+
+pub(crate) fn withdraw_notification(_: &mut dyn Backend, request: RequestId) {
+    if let Some(state) = state() {
+        state.activity.withdraw_notification(request.0 as i32);
+    }
+}
+
+pub(crate) fn offer_clipboard(_: &mut dyn Backend, offers: Vec<Offer>) {
+    if let Some(state) = state() {
+        forms::offer(&state, offers);
+    }
+}
+
+pub(crate) fn clipboard_forms(_: &mut dyn Backend, request: RequestId) {
+    if let Some(state) = state() {
+        forms::list(&state, request);
+    }
+}
+
+pub(crate) fn read_clipboard_as(_: &mut dyn Backend, request: RequestId, form: Form) {
+    if let Some(state) = state() {
+        forms::read(&state, request, form);
     }
 }
 
@@ -327,6 +366,7 @@ impl Backend for Native {
     }
 
     fn write_clipboard(&mut self, text: &str) {
+        forms::forget();
         self.0.activity.copy(text);
     }
 
