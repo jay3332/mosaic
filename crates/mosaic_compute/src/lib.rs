@@ -195,7 +195,8 @@ impl fmt::Debug for Kernel {
 pub enum Arg {
     /// A value for each item.
     Each(Data),
-    /// The words of one value for all items.
+    /// The words of one value for all items: as many as this parameter of the kernel has. Nobody checks that, and on a card, a wrong number of them
+    /// changes the parameters that follow.
     Same(Rc<[u32]>),
     /// A list that every item can read anywhere. A reference gets all of its words, as [`Column::Same`].
     Whole(Data),
@@ -444,7 +445,8 @@ impl Compute {
     /// Goes on with a job for a few milliseconds. The result, or nothing if there is more to do. After that it gives nothing.
     ///
     /// # Errors
-    /// If the kernel stopped.
+    /// If the kernel stopped, or one that made its lists: these are made again if the card was lost. That happens only for kernels that round in
+    /// another way on the processor.
     ///
     /// # Panics
     /// If another `Compute` started the job.
@@ -460,7 +462,7 @@ impl Compute {
     /// Goes on with a job until it is done. Browsers don't have this, because there nothing on the card gets done as long as the program doesn't return.
     ///
     /// # Errors
-    /// If the kernel stopped.
+    /// As [`poll`](Self::poll).
     ///
     /// # Panics
     /// If another `Compute` started the job, or [`poll`](Self::poll) has given its result already.
