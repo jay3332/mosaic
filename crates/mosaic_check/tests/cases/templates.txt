@@ -172,6 +172,20 @@ template Calm for Button {
 >> template.property 2:7 `colour`: `Button` has no property `colour`
 >>   fix (certain): use `color`: 2:7 `colour` -> `color`
 
+## a condition as a property
+template Calm for Button {
+  set when = hover(color.text)
+}
+
+template Quiet for View {
+  when hovered { set when = 1 }
+}
+>> template.property 2:7 `when`: `Button` has no property `when`
+>>   note: it has `children`, `icon`, `icon_end`, `height`, `icon_size`, `room`, `href`, `active`, `busy`, and the arguments that every view takes, such as `width` and `pad`
+>> name.unknown 2:14 `hover`: there is no name `hover` here
+>> template.property 6:22 `when`: `View` has no property `when`
+>>   note: it takes the arguments that every view has, such as `width`, `pad` and `label`
+
 ## the theme in a template
 theme Sea {
   color { brand = #0a5f7a }
