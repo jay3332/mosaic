@@ -225,7 +225,7 @@ void mos_set_shadow(mos_node node, uint32_t slot, const mos_shadow *value);
 void mos_set_motion(mos_node node, uint32_t slot, const mos_motion *value);
 void mos_set_transition(mos_node node, uint32_t slot, const mos_transition *value);
 void mos_set_tracks(mos_node node, uint32_t slot, const mos_tracks *value);
-void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none
+void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none; the node is an owner of its own
 void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.

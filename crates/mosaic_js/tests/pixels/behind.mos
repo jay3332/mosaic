@@ -20,8 +20,6 @@ component Tile {
 
 export component App {
   state step = 0
-  computed four = image.pixels(colors, width: 2)
-  computed changing = image.pixels(if step == 0 { black } else { colors }, width: 2)
   Box(width: .fill, height: .fill, background: raw #ffffff) {
     Column(align: .start, gap: 14px, pad: 14px) {
       Row(gap: 14px) {
@@ -60,7 +58,7 @@ export component App {
       }
       Row(gap: 14px) {
         Dots(width: 90px, height: 40px)
-        Image(four, label: .decorative, width: 40px, height: 40px)
+        Image(image.pixels(colors, width: 2), label: .decorative, width: 40px, height: 40px)
         Icon(.play, size: 32px, color: raw #802020)
         Box(width: 60px, height: 40px, background: raw #ff8000, opacity: 40%) { Text("Faded") }
         Box(width: 40px, height: 40px, background: raw #0040ff, blur: 3px) {}
@@ -74,7 +72,7 @@ export component App {
           Box(width: 60px, height: 20px, background: raw if step == 0 { #dd2222 } else { #22dd22 }) {}
         }
         Box(width: 60px, height: 40px) {
-          Box(width: 20px, height: 40px, background: raw .picture(changing), align_self: .center) {}
+          Box(width: 20px, height: 40px, background: raw .picture(image.pixels(if step == 0 { black } else { colors }, width: 2)), align_self: .center) {}
           Box(width: 60px, height: 20px, background: raw #ffffff40, backdrop_blur: 4px, align_self: .center) {}
         }
       }

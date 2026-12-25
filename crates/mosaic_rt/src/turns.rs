@@ -374,6 +374,8 @@ pub(crate) fn layout(window: usize, now: f64) -> Frame {
     });
     let frame = at_work(window, |scene| scene.frame(now, &mut Program { window }));
     let is_endless = with(|rt| {
+        // What nodes showed before this frame may be free now.
+        rt.forget_pictures();
         let goes_on = rt.goes_on || frame.next.is_some_and(|next| next <= now);
         rt.rounds >= ROUNDS && goes_on
     });
