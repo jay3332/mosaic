@@ -18,7 +18,7 @@ struct Thing {
 
 func thing() -> Thing = Thing(
   left_out: none,
-  kinds: [.plain, .one(0.1), .pair(a: 7, 'é')],
+  kinds: [.plain, .one(0.1), .pair(7, 'é')],
   map: [3: none, -1: "\"\\\n/"],
 )
 
