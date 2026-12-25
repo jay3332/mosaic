@@ -2719,3 +2719,22 @@ func f(n: int, limit: int) -> int = match n {
     note: A guard can compare with any value: `case x if x in 0..limit`.
 6:12 error syntax.pattern at `limit - 1`: both ends of a range in a pattern are written as numbers or characters
     note: A guard can compare with any value: `case x if x in 0..limit`.
+
+=== any number of values
+func sum(numbers: int...) -> int = numbers.sum()
+func all(numbers ...int) -> int = 1
+func each(...numbers: List<int>, last: int) -> int = 1
+func with(first: int, rest: string...) { }
+---
+1:22 error syntax.parameter at `...`: a parameter takes one value, and any number of them as a list
+    note: The call writes the list: `f([1, 2])`.
+    fix (Likely): write `List<int>`
+2:18 error syntax.parameter at `...`: a parameter takes one value, and any number of them as a list
+    note: The call writes the list: `f([1, 2])`.
+    fix (Likely): write `List<int>`
+3:11 error syntax.parameter at `...`: a parameter takes one value, and any number of them as a list
+    note: The call writes the list: `f([1, 2])`.
+    fix (Likely): remove `...`
+4:35 error syntax.parameter at `...`: a parameter takes one value, and any number of them as a list
+    note: The call writes the list: `f([1, 2])`.
+    fix (Likely): write `List<string>`

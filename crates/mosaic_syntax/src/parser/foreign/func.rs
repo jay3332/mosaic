@@ -390,6 +390,32 @@ impl Parser<'_> {
         false
     }
 
+    pub(in super::super) fn at_three_dots(&self) -> bool {
+        self.at(T::DotDot) && self.same_line() && self.word() == "..."
+    }
+
+    /// `numbers: int...`, from Swift, at the dots after `ty`, and `numbers ...int`, from Go, at those before the type.
+    #[cold]
+    pub(in super::super) fn any_number(&mut self, ty: Option<Type>) -> Type {
+        let dots = self.tok.span;
+        let before = self.prev.span.end;
+        self.drop_lexed(dots.start, dots.end, Some("syntax.operator"));
+        self.bump();
+        let (from, colon, ty) = match ty {
+            Some(ty) => (ty.span.start, "", ty),
+            None => (before, ": ", self.beside(|p| p.ty_after("`...`"))),
+        };
+        let text = format!("List<{}>", self.slice(ty.span));
+        let end = self.prev.span.end;
+        self.report(crate::lexer::any_number(dots).fix_edits(
+            FixStatus::Likely,
+            format!("write `{text}`"),
+            vec![self.edit(from, end, format!("{colon}{text}"))],
+        ));
+        let start = ty.span.start.min(dots.start);
+        self.generic_type("List", vec![ty], start)
+    }
+
     #[cold]
     fn receiver_param(&mut self, skip: usize) {
         let start = self.tok.span;

@@ -126,6 +126,14 @@ pub fn decode(file: FileId, bytes: &[u8]) -> Result<&str, Box<Diagnostic>> {
 static WORD: [bool; 256] = {
     let mut table = [false; 256];
     let mut i = 0;
+/// `...numbers: int[]`, `numbers: int...` and `numbers ...int`, where a parameter stands for any number of values.
+#[cold]
+pub(crate) fn any_number(dots: Span) -> Diagnostic {
+    let message = "a parameter takes one value, and any number of them as a list";
+    Diagnostic::error("syntax.parameter", dots, message)
+        .note("The call writes the list: `f([1, 2])`.")
+}
+
     while i < 128 {
         let b = i as u8;
         table[i] = b.is_ascii_alphanumeric() || b == b'_';
@@ -351,6 +359,13 @@ impl Lexer<'_> {
             self.report(
                 Diagnostic::error("syntax.spread", span, "there is no spread operator")
                     .note("Join lists with `a.concat(b)`; change parts of a struct with `a.with(name: value)`."),
+        let name = &self.text[self.pos + 3..];
+        let after = name.trim_start_matches(|c: char| c == '_' || c.is_alphanumeric());
+        if third == b'.' && after_open && after.len() < name.len() && after.starts_with(':') {
+            // `...numbers: int[]`, from TypeScript
+            self.report(any_number(span).fix(FixStatus::Likely, "remove `...`", span, ""));
+            return self.emit(T::Error, 3);
+        }
             );
             return self.emit(T::Error, 3);
         }
