@@ -287,9 +287,12 @@ static bool Mount_run(mos_task *task) {
       AWAIT(11, WITH(done_op, mos_files_remove(op, T("b.bin"))))
       say_done("remove again", &f->got.done);
 
-      mos_clipboard_write_text(T("copied"));
+      AWAIT(40, WITH(bool_op, mos_clipboard_write_text(op, T("copied"))))
+      printf("copied: %d\n", f->got.yes);
       AWAIT(12, WITH(str_op, mos_clipboard_read_text(op)))
       say("clipboard", f->got.str), drop_str(&f->got.str);
+      AWAIT(41, WITH(bool_op, mos_notifications_ask(op)))
+      printf("may notify: %d\n", f->got.yes);
       AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
       printf("notification: %d\n", f->got.yes);
       AWAIT(14, WITH(how_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
@@ -297,7 +300,10 @@ static bool Mount_run(mos_task *task) {
       AWAIT(15, WITH(items_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
       printf("chosen: %u\n", f->got.items->head.count), drop_items(&f->got.items);
       AWAIT(16, WITH(double_op, mos_clock_frame(op)))
-      printf("frame: %d\n", f->got.ms > 0);
+      printf("frame: %g\n", f->got.ms);
+      // Called in the turn of a frame, so the time to the next one.
+      AWAIT(26, WITH(double_op, mos_clock_frame(op)))
+      printf("frame after it: %g\n", f->got.ms);
 
       AWAIT(17, send(0, "/hello", MOS_EMPTY, 20000))
       say_http("get", &f->got.http, T("x-answer"));

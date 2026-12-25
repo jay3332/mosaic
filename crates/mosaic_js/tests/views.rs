@@ -82,6 +82,8 @@ const TESTED: &[&str] = &[
     "examples/apps/board",
     "examples/ports/seven_guis",
     "std/ui/pickers.mos",
+    "crates/mosaic_interp/tests/library/tests.mos",
+    "crates/mosaic_c/tests/programs/blocks.mos",
 ];
 const TESTED_TOO: &[&str] = &[
     "examples/checkout.mos",
@@ -344,6 +346,11 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         "crates/mosaic_js/tests/programs/entries.mos",
         [900, 700],
         r#"click option "Plum" 1; click option "Apple" 2; click option "Plum" 2; click menu_item "Grid"; click tree_item "Letters""#,
+    ),
+    (
+        "crates/mosaic_c/tests/programs/cells.mos",
+        [700, 900],
+        r#"click button "Count 3"; click button "Count 4"; click button "Wide"; click button "Most 0"; click button "Most 1"; click button "Placed"; click button "Placed"; click button "Wide"; click button "Count 5"; click button "Count 6"; click button "Count 7""#,
     ),
     ("examples/dashboard.mos", [900, 700], ""),
     ("examples/apps/stack", [900, 700], ""),

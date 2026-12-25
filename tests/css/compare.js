@@ -15,7 +15,7 @@ const ONCE_WRONG = [
   5019964, 5027692, // the baseline of a scroll that scrolls sideways
 ];
 
-const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, browser: 'chromium', workspace: path.join(__dirname, '../..') };
+const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, grids: 0, browser: 'chromium', workspace: path.join(__dirname, '../..') };
 for (let i = 2; i < process.argv.length; i += 2) {
   const name = process.argv[i].replace(/^--/, '');
   if (!(name in options)) {
@@ -48,11 +48,12 @@ function check(tolerance) {
     return `${'  '.repeat(depth)}<${view.getAttribute('class')}> ${picture} ${view.getAttribute('style')}${inner}${text}`;
   };
   // Chromium counts in steps of 1/64 px, so a line that exactly fits can become a few steps too long, for example where a width is divided
-  // among columns, and then it wraps. True for a text or flow with other lines than expected because of less than 1/10 px.
+  // among columns, and then it wraps. The same goes for a column of a grid with as many as fit. True for a text, flow or grid with other lines or
+  // columns than expected because of less than 1/10 px.
   const wrappedByRounding = (view, { got, want }, resultOf) => {
     const lost = Math.abs(want[2] - got[2]);
     if (!(lost > 1 / 256 && lost < 0.1)) return false;
-    if (view.classList.contains('flow')) {
+    if (view.classList.contains('flow') || view.classList.contains('fit')) {
       const boxes = [...view.children].map(resultOf);
       const step = (i, which, axis) => boxes[i][which][axis] - boxes[i - 1][which][axis];
       return boxes.some((_, i) => i > 0 && [0, 1].some(axis => Math.abs(step(i, 'got', axis) - step(i, 'want', axis)) > 1));
@@ -111,7 +112,8 @@ function check(tolerance) {
 async function main() {
   const directory = fs.mkdtempSync(path.join(process.env.MOSAIC_TMP || os.tmpdir(), 'mosaic-css-'));
   const write = (seed, trees) => {
-    const args = ['run', '--quiet', '--release', '-p', 'mosaic_layout', '--example', 'css_pages', '--', directory, String(seed), String(trees)];
+    const args = ['run', '--quiet', '--release', '-p', 'mosaic_layout', '--example', 'css_pages', '--', directory, String(seed), String(trees), '100'];
+    if (options.grids) args.push('grids');
     const run = spawnSync('cargo', args, { cwd: options.workspace, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
     if (run.status !== 0) process.exit(2);
     return run.stdout.trim().split('\n');

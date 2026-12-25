@@ -802,6 +802,7 @@ $Gamma tack A arrow.r.squiggly B$ is decided by the first of these steps that ap
   [`Ratio`], [`float`], [its number: `50%` is 0.5],
   [`px` #h(0.4em) `Ratio` #h(0.4em) `fr`], [`Extent`], [`.length(v)` #h(0.4em) `.part(v)` #h(0.4em) `.weight(v)`],
   [`int`, `List<Extent>`], [`Tracks`], [`.count(v)` #h(0.4em) `.list(v)`],
+  [`int`], [`ColumnSpan`], [`.count(v)`],
   [`px`], [`Insets`, `Corners`], [`.all(v)`],
   [`Color`], [`Paint`, `Border`], [`.solid(v)` #h(0.4em) `Border(v)`, which is 1px wide],
   [`bool`], [`Tristate`], [`.on` or `.off`],

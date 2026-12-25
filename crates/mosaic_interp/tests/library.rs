@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_check::Project;
-use mosaic_interp::platform::Memory;
+use mosaic_interp::platform::{Memory, StorageProblem};
 use mosaic_interp::tools::{Action, Session, Setup};
-use mosaic_interp::{Options, Runtime, Trap, Value};
+use mosaic_interp::{Look, Options, Runtime, Trap, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{FuncId, Program, math};
@@ -339,6 +339,12 @@ fn optional() {
 }
 
 #[test]
+fn const_funcs() {
+    let source = include_str!("library/const_funcs.mos");
+    check("const_funcs.mos", source, "");
+}
+
+#[test]
 fn regex() {
     check_functions("regex.mos", include_str!("library/regex.mos"), "");
 }
@@ -351,7 +357,7 @@ fn json() {
     check_functions("json.mos", include_str!("library/json.mos"), JSON);
 }
 
-const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\n1500ms\nat /next";
+const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\ncopied too\n1500ms\nat /next";
 
 #[test]
 fn services() {
@@ -360,6 +366,271 @@ fn services() {
         include_str!("library/services.mos"),
         SERVICES,
     );
+}
+
+/// What a service says when the program is over, whether it is opened again or not.
+const TESTS: &str = "\
+over after 2
+over after 1
+over after 102
+over after 1
+one ends with 3 lines
+3 steps are over
+one ends with 0 lines
+0 steps are over
+one ends with 1 lines
+one ends with 0 lines
+1 steps are over
+one ends with 1 lines
+one ends with 0 lines
+two ends with 0 lines
+1 steps are over";
+
+#[test]
+fn stand_ins_and_restarts() {
+    check("tests.mos", include_str!("library/tests.mos"), TESTS);
+}
+
+/// The result of the only test of a program.
+fn result_of_test(source: &str) -> Result<(), Trap> {
+    let project = Project::single("app.mos", source);
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = Rc::new(compile(&project, &options));
+    let test = program.tests.iter().position(|test| test.name == "it");
+    let platform = Box::new(Memory::default());
+    let mut runtime = Runtime::new(program, platform, Options::default());
+    runtime.run_test(test.expect("a test with this name"))
+}
+
+#[test]
+fn measured_texts() {
+    check(
+        "measure.mos",
+        include_str!("library/measure.mos"),
+        "painted",
+    );
+}
+
+/// What depends on the size of a text is worked out again when the window has other fonts.
+#[test]
+fn other_fonts_give_other_sizes() {
+    let mut session = session(
+        r#"
+service notes { computed width: px = Font().measure("Rounded words").width }
+func is_wide(width: px) -> bool = width > Font().measure("Rounded words").width - 1px
+export component App {
+  consume notes
+  state first = Font().measure("Rounded words").width
+  state changes = 0
+  computed width = Font().measure("Rounded words").width
+  watch width { changes += 1 }
+  Text("$changes ${width == first} ${width == notes.width} ${is_wide(width)}")
+}
+"#,
+        400.0,
+        100.0,
+    );
+    assert!(
+        session.tree().contains("0 true true true"),
+        "{}",
+        session.tree()
+    );
+    let fonts = mosaic_text::FontDb::cells(mosaic_text::Cells {
+        width: 8.0,
+        height: 16.0,
+        joins: true,
+    });
+    *session.scene().fonts() = fonts;
+    session.scene().fonts_changed();
+    // The next frame notices it.
+    session.resize(Size::new(401.0, 100.0));
+    session.advance(20.0).expect("nothing stops");
+    assert!(
+        session.tree().contains("1 false true true"),
+        "{}",
+        session.tree()
+    );
+}
+
+/// The same when the theme changes the font.
+#[test]
+fn another_theme_gives_other_sizes() {
+    let mut session = session(
+        r#"
+theme Day { font { body = Font(size: 16px, line: 24px) } }
+theme Night: Day { look { dark = true }  font { body = Font(size: 32px, line: 40px) } }
+app Main {
+  theme = Day
+  dark_theme = Night
+  window Main() { App() }
+}
+export component App {
+  state first = font.body.measure("Rounded words")
+  state changes = 0
+  computed size = font.body.measure("Rounded words")
+  watch size { changes += 1 }
+  Text("$changes ${size.height} ${size.width > first.width * 1.7}")
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let mut look = Look::default();
+    for (dark, wanted) in [
+        (false, "0 24px false"),
+        (true, "1 40px true"),
+        (false, "2 24px false"),
+    ] {
+        look.dark = dark;
+        session.set_look(look);
+        assert!(session.tree().contains(wanted), "{}", session.tree());
+    }
+}
+
+/// Views follow a service that follows the window and the theme, also those that look at neither.
+#[test]
+fn services_follow_what_is_around_them() {
+    let mut session = session(
+        r#"
+theme Day { font { body = Font(size: 16px, line: 24px) } }
+theme Night: Day { look { dark = true }  font { body = Font(size: 32px, line: 40px) } }
+app Main {
+  theme = Day
+  dark_theme = Night
+  window Main() { App() }
+}
+service surroundings {
+  computed is_wide = window.width > 500px
+  computed line = font.body.measure("a").height
+}
+export component App {
+  consume surroundings
+  Text("${surroundings.is_wide} ${surroundings.line}")
+}
+"#,
+        400.0,
+        100.0,
+    );
+    assert!(session.tree().contains("false 24px"), "{}", session.tree());
+    session.resize(Size::new(600.0, 100.0));
+    assert!(session.tree().contains("true 24px"), "{}", session.tree());
+    session.set_look(Look {
+        dark: true,
+        ..Look::default()
+    });
+    assert!(session.tree().contains("true 40px"), "{}", session.tree());
+}
+
+/// Views see that nothing can be stored any more, and that it works again.
+#[test]
+fn a_storage_that_is_full() {
+    let mut session = session(
+        r#"
+service notes {
+  consume storage
+  state all = storage.get("notes") ?? ""
+  computed is_safe = storage.problem == none
+  func add(text: string) { all += text; storage.set("notes", all) }
+}
+export component App {
+  consume notes
+  consume storage
+  state changes = 0
+  computed kept = match storage.problem {
+    case none => "kept"
+    case .full => "full"
+    case .refused => "refused"
+  }
+  watch storage.problem { changes += 1 }
+  Column {
+    Button("Write", on click => notes.add("a"))
+    Button("Forget", on click => storage.remove("notes"))
+    Text("${notes.all}, $kept, ${notes.is_safe}, $changes")
+  }
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let mut press = |name: &str, problem: Option<StorageProblem>, wanted: &str| {
+        let memory: &mut Memory = session.platform().expect("the one of these tests");
+        memory.storage_problem = problem;
+        for action in Action::parse_all(&format!("click {name:?}")).expect("an action") {
+            session.act(&action).expect("nothing stops");
+        }
+        assert!(session.tree().contains(wanted), "{}", session.tree());
+        let memory: &mut Memory = session.platform().expect("the one of these tests");
+        memory.storage.get("notes").map(ToString::to_string)
+    };
+    let (full, refused) = (Some(StorageProblem::Full), Some(StorageProblem::Refused));
+    let kept = |text: &str| Some(text.to_owned());
+    assert_eq!(press("Write", None, "a, kept, true, 0"), kept("a"));
+    assert_eq!(press("Write", full, "aa, full, false, 1"), kept("a"));
+    assert_eq!(press("Write", full, "aaa, full, false, 1"), kept("a"));
+    assert_eq!(
+        press("Forget", refused, "aaa, refused, false, 2"),
+        kept("a")
+    );
+    assert_eq!(press("Forget", None, "aaa, kept, true, 3"), None);
+}
+
+/// What pressed a button, as far as the system tells.
+#[test]
+fn a_click_says_what_pressed() {
+    let mut session = session(
+        r#"
+export component App {
+  state kinds: List<PointerKind> = []
+  Column {
+    Box(role: .button, label: "Go", focusable: true, on click(p) => kinds.push(p.kind)) { Text("Go") }
+    Text(kinds.map(kind => kind.name).join(" "))
+  }
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let actions = "click \"Go\"; focus \"Go\"; press enter; press space";
+    for action in Action::parse_all(actions).expect("actions") {
+        session.act(&action).expect("nothing stops");
+    }
+    let tree = session.tree();
+    assert!(tree.contains("mouse keyboard keyboard"), "{tree}");
+}
+
+/// Something that was found before a restart is gone, also when something else has its place now.
+#[test]
+fn what_was_found_before_a_restart_is_gone() {
+    let source = r#"
+export component App { Button("Write", on click {}) }
+test "it" {
+  let view = render App()
+  let button = view.find(.button)
+  button.click()
+  view.restart()
+  view.find(.button).click()
+  button.click()
+}
+"#;
+    let trap = result_of_test(source).unwrap_err();
+    assert_eq!(trap.code(), mosaic_interp::Code::TestGone, "{trap}");
+}
+
+#[test]
+fn a_program_is_opened_again_twice() {
+    let source = r#"
+export component App { Text("a") }
+test "it" {
+  let view = render App()
+  view.restart()
+  view.restart()
+  expect view.text == "a"
+}
+"#;
+    assert_eq!(result_of_test(source), Ok(()));
 }
 
 #[test]
@@ -413,6 +684,11 @@ fn private_members() {
 #[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
+}
+
+#[test]
+fn grids() {
+    check("grids.mos", include_str!("library/grids.mos"), "");
 }
 
 #[test]

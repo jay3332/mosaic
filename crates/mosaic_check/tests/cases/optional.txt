@@ -457,6 +457,34 @@ func a(p: Page2) -> int = p?.count ?? 0
 func b(p: Page2) { if let n = p?.count { print("$n") } }
 func c(p: Page2) -> int? = p?.count
 func d(p: Page2) -> string = p?.title?.upper() ?? "none"
+>> type.not_optional 2:27 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone and no `??`: 2:28 `?` -> ``, 2:35 ` ?? 0` -> ``
+>> match.always 3:27 `n`: this matches every `int`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+>> type.not_optional 3:31 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 3:32 `?` -> ``
+>> type.not_optional 4:28 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 4:29 `?` -> ``
+>> type.not_optional 5:30 `p`: this is a `Page2`, which is never `none`
+>>   fix (certain): use `.` alone: 5:31 `?` -> ``
+
+## another value for something that loads
+async func load(id: int) -> string needs { clock } { await clock.sleep(1s); return "$id" }
+component Card {
+  property id: int
+  async computed title = load(id)
+  computed first = title ?? "…"
+  computed length = (title ?? "").count
+  Text(first + " $length")
+}
+>> needs.missing 4:26 `load`: `load` needs `clock`, and the component `Card` doesn't have it
+>>   fix (certain): let `Card` use `clock`: 3:3 `` -> `consume clock\n  `
+>> type.not_optional 5:20 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
+>>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
+>>   fix (likely): take what was loaded last, or `none`: 5:25 `` -> `.value`
+>> type.not_optional 6:22 `title`: this is a `Load<string, never>`, which is never `none`, so `??` has nothing to replace
+>>   note: it is loading, loaded or failed: `match title { case loading => …; case ready(title) => …; case failed(e) => … }` handles each of them, and `title.value` is what was loaded last, or `none`
+>>   fix (likely): take what was loaded last, or `none`: 6:27 `` -> `.value`
 
 ## `??` after a comparison
 func below(target: float?, warm: float) -> bool = warm < target ?? 0.0

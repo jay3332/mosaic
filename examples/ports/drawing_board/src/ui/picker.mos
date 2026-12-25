@@ -185,7 +185,7 @@ component NoShades {
     "No shades available for this color",
     font: font.caption,
     color: color.text_muted,
-    column_span: 5,
+    column_span: .all,
     height: 34px,
   )
 }

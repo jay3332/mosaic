@@ -222,6 +222,7 @@ const PARTS: &[&str] = &[
     "on",
     "open",
     "paint",
+    "pixel",
     "props",
     "provided",
     "read",
@@ -232,6 +233,7 @@ const PARTS: &[&str] = &[
     "same",
     "seen",
     "set",
+    "shader",
     "show",
     "spread",
     "start",
@@ -255,6 +257,12 @@ const PARTS: &[&str] = &[
     "watch",
 ];
 
+/// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
+pub(super) const FACTS: usize = 8;
+
+/// The number of the theme among them.
+pub(super) const THEME: usize = 5;
+
 /// Where a fact about the window is.
 fn around(name: &str) -> How {
     match name {
@@ -262,6 +270,8 @@ fn around(name: &str) -> How {
         "window.height" => How::Around("window_height", 1),
         "dark" => How::Around("dark", 2),
         "reduced_motion" => How::Around("reduced_motion", 3),
+        "fonts" => How::Around("fonts", 6),
+        "storage_problem" => How::Around("storage_problem", 7),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }

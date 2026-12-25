@@ -20,7 +20,11 @@ impl Checker<'_> {
         let mut without_services: Option<Vec<Does>> = None;
         for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
             for noted in std::mem::take(&mut self.comps[comp].codes) {
-                if noted.quiet || self.code_needs(comp, &noted) {
+                let is_refused = |e: &Effect| e.kind == EffectKind::Refused;
+                if noted.quiet
+                    || self.code_needs(comp, &noted)
+                    || noted.effects.iter().any(is_refused)
+                {
                     continue;
                 }
                 let mut effects = &noted.effects[..];

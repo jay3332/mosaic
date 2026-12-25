@@ -1,6 +1,6 @@
 //! The server: takes messages in the order in which they come, answers them, and checks packages when they have changed.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use mosaic_base::json::Json;
 use mosaic_base::obj;
-use mosaic_check::LOOK_STACK;
 use mosaic_check::package::Loader;
+use mosaic_check::{LOOK_STACK, Seen};
 
 use crate::analysis::{Background, Done, Job};
 use crate::completion::Offered;
@@ -29,6 +29,9 @@ const PAUSE: Duration = Duration::from_millis(25);
 /// When somebody types without a pause, a check that is out of date is finished after all if the last one is older.
 const OLD: Duration = Duration::from_millis(1500);
 
+/// What clients are asked for to hear of files.
+const WATCHING: &str = "workspace/didChangeWatchedFiles";
+
 /// Something that the server has to do.
 pub(crate) enum Event {
     Message(Json),
@@ -37,7 +40,8 @@ pub(crate) enum Event {
     Checked(Done),
     /// Packages from repositories are there now.
     Fetched(u64),
-    Closed,
+    /// Nothing more can be heard, because the client is gone or for this reason.
+    Closed(Option<String>),
 }
 
 /// Which requests wait for an answer, and which of them nobody wants any more.
@@ -69,7 +73,8 @@ impl Waiting {
     }
 }
 
-/// Runs a server until the client ends it. Gives whether it ended as it should, after a `shutdown`.
+/// Runs a server until the client ends it. Gives whether it ended as it should, after a `shutdown`. It is an error if messages can't
+/// be told apart any more, or nobody hears the answers.
 pub fn serve(input: impl BufRead + Send + 'static, output: impl Write + Send) -> io::Result<bool> {
     // It checks code, which needs a large stack.
     thread::scope(|scope| {
@@ -105,6 +110,7 @@ fn start(input: impl BufRead + Send + 'static, output: impl Write) -> io::Result
         sent: 0,
         state: State::New,
         fetching: HashSet::new(),
+        watched: BTreeSet::new(),
     };
     server.run(&incoming)
 }
@@ -132,9 +138,13 @@ fn listen(mut input: impl BufRead, events: &Sender<Event>, waiting: &Waiting) {
             Err(error) if error.kind() == io::ErrorKind::InvalidData => {
                 Event::Broken(error.to_string())
             }
-            Ok(None) | Err(_) => Event::Closed,
+            Ok(None) => Event::Closed(None),
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
+                Event::Closed(Some("a message ends before it is complete".into()))
+            }
+            Err(error) => Event::Closed(Some(error.to_string())),
         };
-        let is_end = matches!(event, Event::Closed);
+        let is_end = matches!(event, Event::Closed(_));
         if events.send(event).is_err() || is_end {
             return;
         }
@@ -169,6 +179,8 @@ pub(crate) struct Server<W> {
     state: State,
     /// Packages for which others are being fetched, or were.
     fetching: HashSet<u64>,
+    /// Patterns for the files that `asset` names, which the client watches.
+    watched: BTreeSet<String>,
 }
 
 impl<W: Write> Server<W> {
@@ -198,7 +210,10 @@ impl<W: Write> Server<W> {
                 }
             };
             match event {
-                Event::Closed => return Ok(self.state == State::Ending),
+                Event::Closed(Some(problem)) if self.state != State::Ending => {
+                    return Err(io::Error::other(problem));
+                }
+                Event::Closed(_) => return Ok(self.state == State::Ending),
                 Event::Broken(problem) => {
                     let error = obj! { "code" => -32700, "message" => problem };
                     self.send(obj! { "jsonrpc" => "2.0", "id" => Json::Null, "error" => error })?;
@@ -224,7 +239,18 @@ impl<W: Write> Server<W> {
                             }
                         }
                         // Answers to what the server has asked say nothing that it needs.
-                        (None, _) => {}
+                        (None, Some(_))
+                            if message.get("result").or(message.get("error")).is_some() => {}
+                        // Whoever has sent this can wait for an answer.
+                        (None, id) => {
+                            let problem = match message {
+                                Json::Arr(_) => "messages come one by one, and not in a list",
+                                _ => "a message needs a `method`",
+                            };
+                            let id = id.cloned().unwrap_or(Json::Null);
+                            let problem = Problem::Misplaced(problem.into());
+                            self.answer(&id, "error", problem.json())?;
+                        }
                     }
                 }
             }
@@ -378,13 +404,7 @@ impl<W: Write> Server<W> {
                     self.colored.forget(&document.uri);
                     let others: Vec<&Document> = self.documents.values().collect();
                     let gone = self.packages.close(&document, &others);
-                    for package in gone {
-                        if let Some((_, stop)) = &package.running {
-                            stop.store(true, Ordering::Relaxed);
-                        }
-                        let messages = self.published.forget(package.number);
-                        self.publish(messages)?;
-                    }
+                    self.forget(gone)?;
                 }
             }
             "textDocument/didSave" => self.files_changed(&[uri_of(params).unwrap_or_default()]),
@@ -395,15 +415,35 @@ impl<W: Write> Server<W> {
                 self.files_changed(&changes);
             }
             "workspace/didChangeWorkspaceFolders" => {
-                let added = params.at("event.added").and_then(Json::as_arr);
-                for folder in added.unwrap_or_default() {
-                    let folder = folder.get("uri").and_then(Json::as_str);
-                    if let Some(folder) = folder.and_then(uri::to_path) {
-                        self.packages.open_folder(&folder);
-                    }
+                let folders = |which: &str| -> Vec<_> {
+                    let folders = params.at(which).and_then(Json::as_arr);
+                    let folders = folders.unwrap_or_default().iter();
+                    folders
+                        .filter_map(|folder| uri::to_path(folder.get("uri")?.as_str()?))
+                        .collect()
+                };
+                for folder in folders("event.added") {
+                    self.packages.open_folder(&folder);
+                }
+                for folder in folders("event.removed") {
+                    let open: Vec<&Document> = self.documents.values().collect();
+                    let gone = self.packages.close_folder(&folder, &open);
+                    self.forget(gone)?;
                 }
             }
             _ => {}
+        }
+        Ok(())
+    }
+
+    /// Ends what is going on for packages that are closed, and takes their problems off the screen.
+    fn forget(&mut self, gone: Vec<Package>) -> io::Result<()> {
+        for package in gone {
+            if let Some((_, stop)) = &package.running {
+                stop.store(true, Ordering::Relaxed);
+            }
+            let messages = self.published.forget(package.number);
+            self.publish(messages)?;
         }
         Ok(())
     }
@@ -435,15 +475,12 @@ impl<W: Write> Server<W> {
             .filter(is_new)
             .filter_map(|u| uri::to_path(u))
             .collect();
-        if changed.is_empty() {
-            return;
-        }
         for package in self.packages.iter_mut() {
             let folders = package.workspace().map(|w| w.loaded().packages.iter());
             let is_inside = folders.is_some_and(|mut folders| {
                 folders.any(|p| p.git.is_none() && changed.iter().any(|c| c.starts_with(&p.folder)))
             });
-            if is_inside {
+            if is_inside || package.is_outdated() {
                 package.refresh();
                 self.fetching.remove(&package.number);
             }
@@ -456,18 +493,51 @@ impl<W: Write> Server<W> {
             return Ok(());
         }
         let files = "**/{*.mos,*.mosaic,mosaic.toml,mosaic.lock,languages/*.toml}";
-        let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => files }],
-        };
+        self.watch_files("mosaic-files", [files])
+    }
+
+    fn watch_files<'g>(
+        &mut self,
+        id: &str,
+        patterns: impl IntoIterator<Item = &'g str>,
+    ) -> io::Result<()> {
+        let patterns = patterns.into_iter();
+        let watchers: Vec<_> = patterns
+            .map(|pattern| obj! { "globPattern" => pattern })
+            .collect();
         let registration = obj! {
-            "id" => "mosaic-files",
-            "method" => "workspace/didChangeWatchedFiles",
-            "registerOptions" => watchers,
+            "id" => id,
+            "method" => WATCHING,
+            "registerOptions" => obj! { "watchers" => watchers },
         };
         self.ask(
             "client/registerCapability",
             obj! { "registrations" => vec![registration] },
         )
+    }
+
+    /// Lets the client watch the files that `asset` names, when they are other ones than before.
+    fn watch_assets(&mut self) -> io::Result<()> {
+        if !self.client.watches_files {
+            return Ok(());
+        }
+        let packages = self.packages.iter();
+        let patterns: BTreeSet<String> = packages.flat_map(|p| p.seen()).map(pattern).collect();
+        if patterns == self.watched {
+            return Ok(());
+        }
+        let id = "mosaic-assets";
+        if !self.watched.is_empty() {
+            let registration = obj! { "id" => id, "method" => WATCHING };
+            // The protocol writes it like that.
+            let registrations = obj! { "unregisterations" => vec![registration] };
+            self.ask("client/unregisterCapability", registrations)?;
+        }
+        if !patterns.is_empty() {
+            self.watch_files(id, patterns.iter().map(String::as_str))?;
+        }
+        self.watched = patterns;
+        Ok(())
     }
 
     fn log(&mut self, message: &str) -> io::Result<()> {
@@ -543,6 +613,10 @@ impl<W: Write> Server<W> {
         if let Some(old) = package.set_full(done.changes, analysis) {
             self.background.free(old);
         }
+        if package.is_outdated() {
+            // A file has changed while it was checked.
+            package.refresh();
+        }
         let is_current = package.full().is_some();
         // An editor asks about a document again when that has changed, but not when another one has.
         let is_other = is_current && std::mem::take(&mut package.is_other);
@@ -550,6 +624,7 @@ impl<W: Write> Server<W> {
             self.published
                 .update(&self.packages, done.package, &self.documents, &self.client);
         self.publish(messages)?;
+        self.watch_assets()?;
         let documents = self.documents.values();
         let own = documents.filter(|d| self.packages.number_of(d) == Some(done.package));
         if !is_current || !is_other && own.count() < 2 {
@@ -570,4 +645,22 @@ impl<W: Write> Server<W> {
         }
         Ok(())
     }
+}
+
+/// A pattern for the changes of a file, or of all files in a folder. It ends like the path does, so there are few others that it fits.
+fn pattern(seen: &Seen) -> String {
+    let parts: Vec<_> = seen.place().iter().rev().take(2).collect();
+    let mut pattern = "**".to_owned();
+    for part in parts.into_iter().rev() {
+        pattern.push('/');
+        // What has a meaning in a pattern becomes one character that fits everything.
+        pattern.extend(part.to_string_lossy().chars().map(|c| match c {
+            '*' | '?' | '[' | ']' | '{' | '}' | '\\' | '/' => '?',
+            c => c,
+        }));
+    }
+    if seen.is_folder() {
+        pattern.push_str("/**");
+    }
+    pattern
 }

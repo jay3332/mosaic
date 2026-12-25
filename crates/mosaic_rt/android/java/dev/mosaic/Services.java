@@ -32,6 +32,8 @@ final class Services implements Application.ActivityLifecycleCallbacks {
 
     private static final String PERMISSION = "android.permission.POST_NOTIFICATIONS";
     private static int messages;
+    /** How often an activity came to the front. */
+    private static int resumed;
 
     private Services() {}
 
@@ -173,10 +175,33 @@ final class Services implements Application.ActivityLifecycleCallbacks {
         return isOffline ? 0 : 2;
     }
 
+    /** Whether messages may be shown. Older systems don't ask anybody. */
+    private static boolean mayShow() {
+        return Build.VERSION.SDK_INT < 33 || app.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Lets the user decide whether messages may be shown, and waits for that. Not for the main thread. */
+    static boolean ask() throws InterruptedException {
+        Activity current = activity;
+        if (mayShow() || current == null) {
+            return mayShow();
+        }
+        long end = System.nanoTime() + 300_000_000_000L;
+        synchronized (Services.class) {
+            int before = resumed;
+            current.runOnUiThread(() -> current.requestPermissions(new String[] {PERMISSION}, 0x4d6f));
+            // The question is in front of the activity, which comes back when it was answered.
+            while (resumed == before && !mayShow() && System.nanoTime() < end) {
+                Services.class.wait(1000);
+            }
+        }
+        return mayShow();
+    }
+
     /** Shows a message. Newer systems let the user decide first; then this one isn't shown yet. */
     @SuppressWarnings("deprecation") // There is no other way on older systems.
     static boolean show(String title, String text) throws Exception {
-        if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+        if (!mayShow()) {
             Activity current = activity;
             if (current != null) {
                 current.runOnUiThread(() -> current.requestPermissions(new String[] {PERMISSION}, 0x4d6f));
@@ -237,6 +262,10 @@ final class Services implements Application.ActivityLifecycleCallbacks {
     @Override
     public void onActivityResumed(Activity activity) {
         Services.activity = activity;
+        synchronized (Services.class) {
+            resumed++;
+            Services.class.notifyAll();
+        }
     }
 
     @Override

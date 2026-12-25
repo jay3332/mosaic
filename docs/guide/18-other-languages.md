@@ -2,7 +2,7 @@
 
 There is much code in the world that you don't want to write again. Mosaic can call functions in C, Rust and JavaScript, and programs in these languages can show interfaces written in Mosaic. You can skip this chapter until you need it.
 
-`mosaic run` and `mosaic build` are being written, and nothing here runs without them. `mosaic check` reads the programs of this chapter, but doesn't look into the libraries.
+`mosaic check` reads the programs of this chapter, but doesn't look into the libraries. `mosaic build` does: packages from npm become a part of a page, and libraries in C and Rust a part of a program for the system that you are on. `mosaic bind` writes the declarations for you, from a header or a package. What isn't there yet is `mosaic build --lib`, for the other direction.
 
 ## Call something
 

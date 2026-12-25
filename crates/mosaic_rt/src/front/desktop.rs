@@ -149,6 +149,7 @@ impl Program {
             view.place = Some(place);
             cx.request_frame(view.window);
         }
+        super::places::show();
     }
 
     /// Opens a window, which has no content yet.
@@ -267,7 +268,10 @@ impl Program {
             Wish::OpenUrl(url) => {
                 cx.open_url(&url);
             }
-            Wish::Copy(text) => cx.write_clipboard(&text),
+            Wish::Copy { ticket, text } => {
+                cx.write_clipboard(&text);
+                finish(ticket, &Answer::Done(true));
+            }
             Wish::Paste(ticket) => {
                 let request = cx.read_clipboard();
                 self.waiting.push((request, 0, Waiting::Text(ticket)));
@@ -313,6 +317,7 @@ impl Program {
                 );
                 self.waiting.push((request, 0, Waiting::Save(ticket, data)));
             }
+            Wish::AskToNotify(ticket) => super::ask_to_notify(ticket),
             Wish::Notify {
                 ticket,
                 title,
@@ -642,6 +647,9 @@ impl App for Program {
     }
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
+        if let Notice::Open(addresses) = &notice {
+            super::places::arrived(addresses);
+        }
         if !self.is_open {
             return;
         }
@@ -656,7 +664,8 @@ impl App for Program {
                 #[cfg(feature = "gpu")]
                 self.graphics.trim();
             }
-            Notice::Open(_) | Notice::Resumed => {}
+            Notice::Open(_) => super::places::show(),
+            Notice::Resumed => {}
         }
         self.views
             .iter()

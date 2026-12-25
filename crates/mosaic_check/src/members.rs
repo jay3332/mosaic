@@ -9,7 +9,7 @@ use mosaic_syntax::ast::Ident;
 use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
 use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
-use crate::suggest::{Foreign, OWN_THEME, Use, foreign};
+use crate::suggest::{OWN_THEME, Use, foreign, foreign_where};
 use crate::syms::sym;
 use crate::text::{list_of_names, similar};
 
@@ -215,6 +215,13 @@ impl<'a> Checker<'a> {
         if !self.unify(extend.ty, ty, &mut args) {
             return Err(Unfit::OtherArguments);
         }
+        if self.has_error(self.extends[member.of].ty) {
+            // A part of `extend<T> Cache<Wrong>` that nobody knows could have been the one with `T`.
+            for arg in &mut args {
+                arg.get_or_insert(TypeTable::ERROR);
+            }
+        }
+        let extend = &self.extends[member.of];
         if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
             return Ok(args);
         }
@@ -411,7 +418,11 @@ impl<'a> Checker<'a> {
         needs_value: bool,
         env: &Env,
     ) {
-        if self.has_error(ty) || name.name == Symbol::EMPTY {
+        if self.has_error(ty)
+            || name.name == Symbol::EMPTY
+            || self.homeless.contains(&name.name)
+            || self.may_have_more(ty)
+        {
             return;
         }
         let shown = self.show(ty);
@@ -560,8 +571,9 @@ impl<'a> Checker<'a> {
             true => Use::Member,
             false => Use::Constant,
         };
-        if let Some(foreign) = foreign(name.name.as_str(), used)
-            && has_what_is_written(foreign, &names)
+        let exists = |write: &str| has_what_is_written(write, &names);
+        if let Some(foreign) = foreign_where(name.name.as_str(), used, exists)
+            && exists(foreign.write)
         {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
@@ -770,9 +782,18 @@ impl<'a> Checker<'a> {
             if let Some(head) = self.head(at) {
                 for id in self.by_head.get(&head).cloned().unwrap_or_default() {
                     let member = self.members[id];
-                    if member.kind.is_for_values() == values
-                        && self.applies(&member, Some(at), written, env).is_ok()
-                    {
+                    if member.kind.is_for_values() != values {
+                        continue;
+                    }
+                    let is_for = match self.applies(&member, Some(at), written, env) {
+                        Ok(_) => true,
+                        // `Map` alone says nothing about its keys.
+                        Err(Unfit::Bound(arg, _)) => {
+                            !values && matches!(self.kind(arg), Ty::Param(..))
+                        }
+                        Err(_) => false,
+                    };
+                    if is_for {
                         names.push(member.name);
                     }
                 }
@@ -830,8 +851,7 @@ enum Unfit {
 }
 
 /// Whether the member that is written in place of a name from elsewhere is one of `names`.
-fn has_what_is_written(foreign: &Foreign, names: &[&str]) -> bool {
-    let write = foreign.write;
+fn has_what_is_written(write: &str, names: &[&str]) -> bool {
     let end = write.find(|c: char| !(c.is_alphanumeric() || c == '_'));
     let (word, rest) = write.split_at(end.unwrap_or(write.len()));
     let is_member = rest.is_empty() || rest.starts_with(['(', '[', '.']);

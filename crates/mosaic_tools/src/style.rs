@@ -137,7 +137,7 @@ impl Style {
         let room = self
             .width
             .unwrap_or(LINE)
-            .clamp(40.min(indent + 20), LINE.max(indent + 20));
+            .clamp(40.min(indent + NARROW), LINE.max(indent + 20));
         let mut out = String::with_capacity(text.len());
         let mut at = used;
         let mut first = true;
@@ -178,13 +178,30 @@ pub fn prose(text: &str, style: Style) -> String {
     out
 }
 
-/// Two columns: something, and what it is. `indent` is the space in front of both.
+/// Two columns: something, and what it is. `indent` is the space in front of both. Where there is no room for a second column,
+/// it stands below the first.
 pub fn table(rows: &[(String, String)], style: Style, indent: usize) -> String {
     // Something long gets a line of its own, so that it doesn't push all the others away.
     let widths = rows.iter().map(|(name, _)| width(name));
     let column = widths.filter(|width| *width <= COLUMN).max();
     let column = column.unwrap_or(COLUMN);
     let mut out = String::new();
+    if style.width.unwrap_or(LINE) < indent + column + 2 + NARROW * 2 {
+        for (name, text) in rows {
+            if !name.is_empty() {
+                out.extend(std::iter::repeat_n(' ', indent));
+                out.push_str(name);
+                out.push('\n');
+            }
+            if !text.is_empty() {
+                let at = indent + 2;
+                out.extend(std::iter::repeat_n(' ', at));
+                out.push_str(&style.wrap(text, at, at));
+                out.push('\n');
+            }
+        }
+        return out;
+    }
     for (name, text) in rows {
         out.extend(std::iter::repeat_n(' ', indent));
         out.push_str(name);
@@ -209,6 +226,9 @@ const COLUMN: usize = 34;
 
 /// How wide paragraphs are at most.
 const LINE: usize = 100;
+
+/// How wide they are at least, however little room there is.
+const NARROW: usize = 16;
 
 /// Whether a terminal shows colors when it is sent the usual codes.
 fn understands_colors(variable: &dyn Fn(&str) -> Option<String>) -> bool {
@@ -318,6 +338,19 @@ mod tests {
         assert_eq!(
             table(&rows, Style::default(), 2),
             format!("  a    first\n  bcd  second\n  {long}\n       third\n  e\n")
+        );
+        // The second column would be narrower than a sentence can be read in.
+        let narrow = Style {
+            color: false,
+            width: Some(20),
+        };
+        let rows = [
+            row("--color", "When to use colors on a terminal"),
+            row("", "mosaic check"),
+        ];
+        assert_eq!(
+            table(&rows, narrow, 2),
+            "  --color\n    When to use\n    colors on a\n    terminal\n    mosaic check\n"
         );
     }
 

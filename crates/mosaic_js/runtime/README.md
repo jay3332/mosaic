@@ -343,6 +343,8 @@ serve(top, { bank: App$bank });                    // `app`, and `with` in tests
 
 `follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`. Prefer CSS.
 
+*Sizes of texts.* `Font.measure` is `textSize(text, font, width, most)` of `ruler.js`, with `undefined` for no width and 0 for no limit. The page lays the text out in an element that nobody sees, so the size is that of the `Text` that will be there; a canvas shapes words one by one and gives others. The last 4096 answers are kept, and 8192 at most. A new one takes about 0.1 ms, because the page has to lay the element out. When fonts arrive, `follow(o, fontsHere(), 1, bit)` marks whoever has measured something: the fact `fonts`. There is no answer without a page, such as in node: the program stops with `text.unmeasured`.
+
 *Themes.* `theme: Night` on a view is `setTheme(n1, Night)`, for its styles; the rules are in CSS.md. The value of a `Theme` is an object that the program has once for each, with the name of its rule and what code reads of it: `const Night = { _name: 'night', _dark: true, _accent: 0x5b8cffff }`. `none` is `undefined`. Only a program whose code reads values of the theme (`dark` as a cell, tokens in `draw`) needs the rest, and has the part `THEME`:
 
 ```js
@@ -391,6 +393,8 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
+
+A click by Enter or Space has 3 as its `$kind`, `.keyboard`: `onKeyDown` and `onRepeat` note where these keys go. Any other click without a pointer comes from assistive technology and has 4, `.assistive`. Some screen readers do what a mouse or a finger does, and nobody can tell those.
 
 Several handlers for one event of a node, from a component, its users and gestures, are one function that calls them in order: the root view's own first. For `key` it ends with the first that gives `true`.
 
@@ -464,6 +468,7 @@ n0._motion = settle;                               // animate
 - `Column(lazy: true)` with a `for`: `eachLazy(r, items, d)` instead of `eachKeyed` or `each`. The place is all of its element. Blocks are made less than one screen away, and removed with their state when they are more than two away, unless they have the focus or are held: by a press, a gesture, or as the place where a drag began. A scroll that brings or takes blocks plays no `enter` or `exit`; the program adding or removing an item does. The space for the others is a margin of the block behind them and the padding of the element, so neither can be set by the program while it runs. `b._v` is the pair of the item and its number here.
 - `layout`: `const again = arranging(n0, fixed, (children, limits) => size)`. `fixed` is 1 if nothing around it asks how wide it wants to be (the width is given, or everything up to something with a given width stretches or fills), 2 if the height is given, 3 for both. Without 1, `arrange` runs once more with all the room there is. A child has `$measure(width)`, `$place(x, y, width, height)`, `$width`, `$height`, `$natural_width`. Call `again()` in `_u` when something that it reads has changed. Changes in the children are noticed. The CSS is in CSS.md.
 - `draw`: `const again = drawing(n0, (c, size) => { fillRect(c, …) })`, and `again()` the same way. Functions of the canvas have their names in `canvas.js`, with `c` first.
+- `draw` with `pixel`: `const again = shading(n0, pixel, () => [[picture, …], [number, …]], shader)`, and `effect` in the place of `shading` if `pixel` has `behind`. `shader` is the fragment shader of `mosaic_shader` without what all of them begin with, and the numbers and pictures are those that it wants, in its order; `...halves(n)` gives two for an integer, a color or a case. `pixel` itself is for browsers without WebGL 2. A development build has a fifth argument, `[[place, message], …]` by the numbers with which the shader says that it has stopped.
 
 ## 14. Links and the router
 
@@ -477,17 +482,18 @@ n0._motion = settle;                               // animate
 | Mosaic | Runtime |
 |---|---|
 | `http.send` | `yield* send(request)` |
-| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
+| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
-| `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
+| `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
-| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
+| notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
 | `window` | `setTitle openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |
-| `image.pixels` | `pixelsOf(bytes, width)`, an object and not an address. Only in a program that uses this, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image`. In CSS, `url()` gets `pictureAddress(picture)` |
+| `image.pixels`, `image.values` | `pixelsOf(bytes, width)`, `valuesOf(numbers, width)`: an object, which as a text is an address of its own. Only in a program that uses these, pictures are compared with `samePicture`, are keys by `keyOfPicture`, and `showPicture(n0, picture, label)` sets the source and label of an `Image` in the same frame |
+| `image.at`, `image.value`, `layer.at` | `pictureAt pictureValue layerAt`, only inside of `pixel` |
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
 | `checked` of an entry of a list or a tree | `setChosen(n1, is)`, with `'true'`, `'false'`, `'mixed'` or `null`. It also says of the list that several can be chosen |
@@ -533,6 +539,8 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 | links and router | 350 |
 | `layout` | 580 |
 | canvas | 1,240 |
+| `draw` with `pixel` | 1,600 more than the canvas, with a small shader |
+| effects | 3,900 more than that |
 | platform services | 1,340 |
 | numbers | 870 |
 | colors | 1,590 |
@@ -542,7 +550,7 @@ Compressed with brotli, in bytes; what each module adds to a program that uses a
 | calls of foreign functions | 660 |
 | tests | 380 |
 
-What several modules use counts for none of them. Everything together is 23.9 kB. Without the canvas, foreign functions, tests, and the functions of numbers, colors, styles, JSON, text and values it is 15.9 kB.
+What several modules use counts for none of them. Everything together is 23.9 kB, without shaders and effects. Without the canvas, foreign functions, tests, and the functions of numbers, colors, styles, JSON, text and values it is 15.9 kB.
 `hello` has no JavaScript, `counter` 550 bytes of it with the program itself, `rows` 2,360, `todo` 10,470.
 
 - The fastest update is one that finds nothing to do. `each` and `eachKeyed` compare every item by identity, which for 1,000 rows takes 2 µs, but 50 the first time, before the browser has compiled it.

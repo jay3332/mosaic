@@ -115,7 +115,7 @@ points don't, because the product of two lengths is no length. `dot`, `length`, 
 `T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;
 `never → T`; and the style conversions `px | Ratio | fr → Extent`, `px → Insets`, `px → Corners`, `Color → Paint`,
 `Color → Border` (1px), `bool → Tristate`, `bool → fr` (`fill: true`), `string → Label`, `string → View` (a `Text`), component call → `View`.
-Also `int` and `List<Extent>` → `Tracks` (`columns: 3`) and `float32 → float`. Operands of arithmetic are never converted: with `count: int`, `count * 1.5` is an error and `float(count) * 1.5` is right.
+Also `int` and `List<Extent>` → `Tracks` (`columns: 3`), `int` → `ColumnSpan` (`column_span: 2`) and `float32 → float`. Operands of arithmetic are never converted: with `count: int`, `count * 1.5` is an error and `float(count) * 1.5` is right.
 Literals take the type that is expected, or that of the other side: `const half: float = 1 / 2` is 0.5.
 Calling a type converts without loss: `float(n)`, `int64(n)`, `px(x)`. Everything lossy has its own name: `x.round()`, `x.floor()`, `x.ceil()`, `x.truncate()` return `int` and stop on
 overflow; every integer type has `I.from(x)`, which returns `I?`.
@@ -258,9 +258,13 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
+Only one part of the library has to be imported, `import std.icons.all.{icons}`: a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses.
 Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
+A call of a `const func` with constant arguments is evaluated then too, wherever it stands, and only once: `Regex.of("a(b")` in a function is an error there, and `Regex.of(typed)` runs as always.
+
+**Files of the package.** `asset("logo.png")` is a picture that comes with the program, `asset.text("notes.md")` the text of a file, and `asset.names("chapters")` a `List<string>` with the files in a folder and in those below it, as `more/end.md`, sorted by code points. Only what systems put there by themselves is left out: `.DS_Store`, `Thumbs.db`, `desktop.ini` and names that start with `._`. All three are constants, and their path is a string without computed parts. It starts at the folder of `mosaic.toml`, or that of a single file, has `/` between its parts and the capital letters of the file, and can't lead out of the package, also not through a link, which counts for everything in a folder of `asset.names` too. Texts and names are read while compiling and are part of the program, so nothing is read while it runs. A text is UTF-8 and has at most 1 MB; a byte order mark at its start isn't part of it. In a package that another one uses, paths mean its own files.
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
@@ -393,7 +397,7 @@ Every view accepts these, including your own components, where they apply to the
 | Group | Arguments |
 |---|---|
 | Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: px`, `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
-| Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span row_span: int`, `sticky: .top` |
+| Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span: 2 \| .all`, `row_span: int`, `sticky: .top` |
 | Look | `background: Paint`, `border: Border` (and `border_x border_y border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
@@ -473,7 +477,7 @@ Layout is defined by this section, not by a browser. It was chosen so that it ca
 - `%` is of the parent's content box, in a `Box` or `Grid` of the cell, and in a `Scroll` of the visible part. It counts as `.auto` while a parent that hugs finds its own size.
 - In a `Row`, `Column` or `Flow`, a height in `%` stays `.auto` where the parent's height follows from its content. It doesn't when that height is a length, fills or is stretched, follows from `aspect`, or when the parent is itself in a `Column` whose height doesn't follow from its content, as the outermost view is.
 - `min_*`/`max_*` clamp the result; a minimum beats a maximum. Nothing is smaller than its own padding and border.
-- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column` and a `Layer` in the window, through a `Box` in which every child fills that axis, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
+- An `.auto` view acts as `.fill` along an axis when a child fills that axis, directly or in the same way. This goes through `Row`, `Column` and a `Layer` in the window, through a `Box` in which every child fills that axis, through a `Scroll` except along its axis, and through a `Flow` for widths. A `Grid` acts as `width: .fill` when its columns share its width (a count, `.fit`, `.fill`, or any `fr`). So `Row { "Title" Spacer() Button… }` spans its parent.
 
 **Boxes.** Size includes padding and border. There are no margins. Border thickness takes up space inside the box.
 
@@ -491,7 +495,7 @@ Row's default `align` is `.center`; Column's is `.stretch`. `align_self` replace
 
 **Column** differs from this in two ways.
 - Where its height follows from its content, nothing grows or shrinks, and `.fill` children have their natural height.
-- Otherwise only a view that cuts or scrolls what doesn't fit becomes lower than its content, and only with a height of `.auto`, `.hug` or `.fill`: a `Scroll` and a view with `clip: true` down to 0, and a `TextInput` with `multiline` down to one line. So does a `Row`, `Column`, `Box` or horizontal `Scroll` that holds one and passes its height on to it, as a `Row` does only to children that it stretches. For all others the least height is the natural height at the width they have.
+- Otherwise only a view that cuts or scrolls what doesn't fit becomes lower than its content, and only with a height of `.auto`, `.hug` or `.fill`: a `Scroll` and a view with `clip: true` down to 0, and a `TextInput` with `multiline` down to one line. So does a `Row`, `Column`, `Box`, horizontal `Scroll` or `Grid` with an `fr` in its `rows` that holds one and passes its height on to it, as a `Row` does only to children that it stretches. For all others the least height is the natural height at the width they have.
 
 So that a vertical `Scroll` gets the space there is, one with the height `.auto`, or an `.auto` view that holds one, is as high as its `Row`, `Box`, cell or line whatever `align` is, unless it sets `align_self` or `max_height`.
 
@@ -502,10 +506,12 @@ Views that are stretched or have a height in `%` don't take part. In a `Column` 
 Children that fill an axis are as large as the others make the box, so a view with `fill: true` is a background or a cover for the rest. Only if all children fill does the box fill, too.
 In a `Row` and a `Column` only the part of these names that is across the axis counts.
 
-**Grid** `columns:` is a count, `.fit(min: 240px)`, or a list of `px`, `fr`, `.hug`.
-- Columns of a count or with `fr` share what the others leave by weight, whatever their content is. `.hug` columns are as wide as the widest child in them. `.fit` makes as many equal columns as there is room for, at least one, also when there are fewer children.
-- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and in a grid with `.fit` any span above 1 covers the whole line.
-- Row heights hug. If the grid is higher than its rows and `align` is `.stretch` (default), each row gets an equal part of the rest. A child is placed in its cell as in a `Box`, or lined up by baseline.
+**Grid** `columns:` is a count, `.fit(min: 240px)`, `.fill(min: 240px)`, or a list of `px`, `fr`, `.hug`. `rows:` is such a list too, or nothing.
+- Columns of a count or with `fr` share what the others leave by weight, whatever their content is. `.hug` columns are as wide as the widest child in them. `.fit` makes as many equal columns as there is room for, at least one, also when there are fewer children. `.fill` does the same and leaves out the columns in which nothing stands, so a few cards share the whole line. In both, `most: 3` is the greatest number.
+- Children fill cells in order, and never go back to an earlier gap. `column_span`/`row_span` widen them; a span covers at most all columns, and `column_span: .all` covers the whole line. In a grid with `.fit` or `.fill` any span above 1 does that.
+- Rows are as high as their content, or as `rows: [.hug, 1fr, .hug]` says from the top on. The grid has all rows in this list, also empty ones, and more that hug if its children need them. Rows with `fr` share the height that the others leave by weight, whatever is in them, so a `Scroll` in one scrolls. They don't make the grid fill anything: where its height follows from its content, they are as high as that asks for.
+- If the grid is still higher than its rows and `align` is `.stretch` (default), each row that isn't in `rows` gets an equal part of the rest.
+- `align` and `align_self` say where a child stands in its cell. `.start .center .end .baseline` are the top, the middle, the bottom and the line of text, as in a `Row`, and the child is as wide as the cell. `.stretch` is both ways. `.top_start .top .top_end .bottom_start .bottom .bottom_end` are places in the cell, as in a `Box`.
 
 **Flow** wraps children onto new lines, each at its natural width, or least width if it fills. Each line is then laid out like a `Row`, with the height of its highest child. `gap` applies both ways; `line_gap` overrides it between lines.
 
@@ -571,6 +577,7 @@ It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with par
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
 The corners of a line are pointed. `Stroke(2px, tint, join: .round)` rounds them, `.bevel` cuts them off, and `dash_offset` says where in its `dash` a line begins.
 `canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
+`font.body.measure("Total", width: 200px, max_lines: 2)` is the `TextSize` of a `Text` with these arguments: `width`, `height` and `lines`. It can be called everywhere, and what depends on it follows when a font arrives. `canvas.measure` gives the same width, in browsers to within a pixel.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
 `child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.
@@ -581,7 +588,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 
 | Built-in event | Parameters |
 |---|---|
-| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology |
+| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology. Then `p.kind` is `.keyboard` or `.assistive`, and not `.mouse`, `.touch` or `.pen` |
 | `hover` | `(inside: bool)` |
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, `claimed` (from now on it is no click), and position within the view as `x_ratio`, `y_ratio` |
@@ -673,6 +680,7 @@ component CartButton {
 - `http.get(address, query: ["name": name])` adds names and values to an address, whatever characters they have. For everything else there is
   `http.send(Request(…))`. Addresses are texts there. `Url.parse(text)` gives the parts of one, `Url?`, as browsers do, and its `text()` puts them together. `url.encode(text)` makes a piece
   of an address of any text, and `url.decode(text)` is the way back, `string?`.
+- What browsers allow only right after a press, `clipboard.write_text(s)` and `notifications.ask()`, says whether it worked, as a `bool`. Nothing else may be awaited before it. `storage.problem` is `.full` or `.refused` while changes can't be kept, and views can read it.
 - `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
 - JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`.
 
@@ -784,7 +792,8 @@ explore InviteRow {
 ```
 
 `render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `with` and `at` can come in either order. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
-and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
+and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself, and to what it renders. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced. `clock.skip(1h)` lets time pass in one step, as after a computer has slept: a loop with `sleep(1min)` goes on once and not sixty times.
+`view.restart()` closes the program and opens it again, with the same storage and the services that `with` gives, and a new state. `TestStorage`, `TestClipboard` and `TestNotifications` can refuse what a program wants.
 `view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
 `TestRandom(seed: 7)` stands for the service `random` with numbers that are the same every time. In a program, `var random = Random(seed: 7)` gives the same ones.
 

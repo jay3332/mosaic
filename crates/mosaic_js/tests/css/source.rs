@@ -277,3 +277,62 @@ fn every_style_sheet_is_right() {
     }
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// Columns that are written down are in the sheet, with nothing for the program to do. If one of `min` and `most` changes, both are set.
+#[test]
+fn columns_that_are_known_are_constants() {
+    let columns = |columns: &str| {
+        let source = format!(
+            "export component App {{
+  state wide = false
+  Column {{
+    Button(on click => wide = !wide) {{ \"Wide\" }}
+    Grid(columns: {columns}, gap: 8px) {{ \"a\" \"b\" }}
+  }}
+}}"
+        );
+        let program = program(&source);
+        let options = Options {
+            is_readable: true,
+            ..Options::default()
+        };
+        let sheet = sheet(&program, options);
+        let line = |line: &&str| line.contains("grid-template-columns");
+        let lines: Vec<&str> = sheet.text.lines().filter(line).map(str::trim).collect();
+        (
+            lines.join("\n"),
+            sheet.views.iter().map(|v| v.values.len()).sum::<usize>(),
+        )
+    };
+    let is = |written, wanted: &str, values| {
+        let (text, count) = columns(written);
+        assert!(text.contains(wanted), "{written} is {text}");
+        assert_eq!(count, values, "what `{written}` sets");
+    };
+    let none = columns("2").1;
+    is(
+        ".fit(min: 240px)",
+        "repeat(auto-fill,minmax(min(240px,100%),1fr))",
+        none,
+    );
+    is(
+        ".fill(min: 240px)",
+        "repeat(auto-fit,minmax(min(240px,100%),1fr))",
+        none,
+    );
+    is(
+        ".fit(min: 240px, most: 3)",
+        "minmax(max(min(240px,100%),(100% + 8px)/3.5 - 8px),1fr)",
+        none,
+    );
+    is(
+        "[1fr, 200px, .hug]",
+        "minmax(0,1fr) 200px max-content",
+        none,
+    );
+    is(
+        ".fit(min: if wide { 240px } else { 120px })",
+        "auto-fill",
+        none + 2,
+    );
+}

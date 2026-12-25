@@ -515,6 +515,39 @@ func f(w: px, t: Duration, x: fr) {
 >>   note: `round` is a function of a `float`, which a `fr` gives divided by `1fr`
 >>   fix (likely): take its number of `fr`: 3:12 `` -> `(`, 3:13 `` -> ` / 1fr)`
 
+## names from elsewhere for optionals, sets, maps, bytes and addresses
+func a(text: string?) -> int? = text.and_then(int.parse)
+func b(text: string?) -> int? = text.flatMap(int.parse)
+func c(rows: List<List<int>>) -> List<int> = rows.flatMap(row => row)
+func d(x: Set<int>, y: Set<int>) -> Set<int> = x.difference(y)
+func e(pairs: List<(string, int)>) -> Map<string, int> = Map.from_entries(pairs)
+func f(pairs: List<(string, int)>) -> Map<string, int> = Map.fromm(pairs)
+func g(bytes: Bytes) -> string = bytes.toHex()
+func h(address: Url) -> string = "${address.hostname} ${address.searchParams} ${address.href}"
+func i(text: string) -> Url? = URL.parse(text)
+>> type.unknown_member 1:38 `and_then`: `string?` has no member `and_then`
+>>   note: The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.
+>> type.unknown_member 2:38 `flatMap`: `string?` has no member `flatMap`
+>>   note: The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.
+>> type.unknown_member 3:51 `flatMap`: `List<List<int>>` has no member `flatMap`
+>>   fix (certain): use `flat_map`: 3:51 `flatMap` -> `flat_map`
+>> type.unknown_member 4:50 `difference`: `Set<int>` has no member `difference`
+>>   fix (likely): use `minus`: 4:50 `difference` -> `minus`
+>> type.unknown_member 5:62 `from_entries`: `Map<K, V>` has no member `from_entries`
+>>   fix (likely): use `from`: 5:62 `from_entries` -> `from`
+>> type.unknown_member 6:62 `fromm`: `Map<K, V>` has no member `fromm`
+>>   fix (likely): use `from`: 6:62 `fromm` -> `from`
+>> type.unknown_member 7:40 `toHex`: `List<uint8>` has no member `toHex`
+>>   fix (certain): use `hex`: 7:40 `toHex` -> `hex`
+>> type.unknown_member 8:45 `hostname`: `Url` has no member `hostname`
+>>   note: in Mosaic, this is `host`
+>> type.unknown_member 8:65 `searchParams`: `Url` has no member `searchParams`
+>>   note: in Mosaic, this is `query`
+>> type.unknown_member 8:89 `href`: `Url` has no member `href`
+>>   note: in Mosaic, this is `text()`
+>> name.unknown 9:32 `URL`: there is no name `URL` here
+>>   note: `Url.parse(text)` takes an address apart. What only hands one on keeps it as a `string`.
+
 ## entries of a map that can be `none`
 func main() {
   var ages: Map<string, int?> = ["a": 1]

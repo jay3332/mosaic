@@ -187,13 +187,20 @@ pub struct Transition {
     pub with_parent: bool,
 }
 
-/// Columns of a grid.
+/// Columns of a grid, or its first rows, which are always a list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tracks {
     /// This many equal ones.
     Count(u32),
-    /// As many equal ones as fit, each at least this wide.
-    Fit(f32),
+    /// As many equal ones as fit.
+    Fit {
+        /// Each is at least this wide.
+        min: f32,
+        /// There are never more; 0 is no limit.
+        most: u32,
+        /// Those in which nothing stands are left out.
+        fills: bool,
+    },
     /// One size each.
     List(Vec<Extent>),
 }

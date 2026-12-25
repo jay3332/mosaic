@@ -1,6 +1,7 @@
 //! Functions, globals and methods of TypeScript, Swift, Kotlin, Dart, Python and Rust.
 
 use super::testing::{RENDER, TIME};
+use super::types::ADDRESS;
 use super::{Foreign, gone, like, near, same};
 
 const STATE: &str = "Declare what a component remembers with `state count = 0`, and change it by assigning: `count += 1`.";
@@ -19,6 +20,7 @@ const TASK: &str = "Calling an async function in a handler starts a task, and `s
 const FUNCTIONS: &str = "Functions need no wrapper: declare a `func` in the component, or write `x => …` where it is used.";
 const REFERENCE: &str = "For a value, use `state`. A view gets a name by `id: \"search\"`, and `focus.to(\"search\")` gives it the focus.";
 const CONTEXT: &str = "Declare a `context` with a default, give it a value with `provide`, and read it with `consume`.";
+const PLATFORM: &str = "`system.platform()` is a text such as `\"web\"`, `\"ios\"` or `\"macos\"`.";
 const MATH: &str = "Functions of one number are its members, as in `x.abs()`, `x.sqrt()` and `x.round()`. `min(a, b)`, `max(a, b)` and `clamp(x, low, high)` stand by themselves.";
 const WAIT: &str = "`await clock.sleep(300ms)` waits, in an `async func`, a `watch`, a `mount` or a handler. To repeat something, wait in a loop: `while true { tick()  await clock.sleep(1s) }`.";
 const PARSE: &str =
@@ -250,9 +252,16 @@ pub(super) const VALUES: &[Foreign] = &[
     near("decodeURIComponent", "url.decode(text)", ""),
     near("btoa", "text.to_bytes().base64()", ""),
     near("atob", "Bytes.from_base64(text)", ""),
+    near("URL", "Url", ADDRESS),
     near("Promise", "", SETTLED),
     // Functions that are members or operators
     near("abs", "x.abs()", MATH),
+    near("tan", "x.tan()", MATH),
+    near("platform", "system.platform()", PLATFORM),
+    near("Platform", "system.platform()", PLATFORM),
+    near("isWeb", "system.platform() == \"web\"", ""),
+    near("isIOS", "system.platform() == \"ios\"", ""),
+    near("isAndroid", "system.platform() == \"android\"", ""),
     near("sqrt", "x.sqrt()", MATH),
     near("pow", "x.pow(2.0)", MATH),
     near("round", "x.round()", MATH),
@@ -355,6 +364,7 @@ const FAILED: &str =
     "The result is a value: `match result { case ok(value) => …  case error(reason) => … }`.";
 const UNITS: &str = "A unit stands directly after its number: `16px`, `1.5s`, `90deg`.";
 const LETTERS: &str = "`text.chars()` gives the characters, and `text.slice(2, 3)` a part.";
+const JOINS: &str = "The `map` of an optional gives one optional, also when the function gives one itself: `text.map(int.parse)`.";
 const KEYED: &str =
     "A map gives the value of a key, or `none`, by `map[key]`, and `map[key] = value` sets it.";
 
@@ -483,6 +493,9 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("filterMap", "compact_map"),
     same("concatMap", "flat_map"),
     like("expand", "flat_map"),
+    same("flatMap", "flat_map"),
+    near("flatMap", "map", JOINS),
+    near("andThen", "map", JOINS),
     same("groupBy", "grouped"),
     same("chunks", "chunked"),
     same("chunk", "chunked"),
@@ -490,6 +503,9 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("uniq", "unique"),
     near("dedup", "unique()", ""),
     near("toSet", "Set.from(items)", ""),
+    like("fromEntries", "from"),
+    like("subtract", "minus"),
+    like("subtracting", "minus"),
     same("prefix", "take"),
     same("limit", "take"),
     same("skip", "drop"),
@@ -583,6 +599,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     same("padRight", "pad_end"),
     same("encodeToByteArray", "to_bytes"),
     same("as_bytes", "to_bytes"),
+    same("toHex", "hex"),
     same("isAlphabetic", "is_letter"),
     same("isWhitespace", "is_space"),
     same("compareTo", "compare"),
@@ -639,6 +656,7 @@ pub(super) const MEMBERS: &[Foreign] = &[
     ),
     like("elapsed", "since"),
     same("difference", "since"),
+    like("difference", "minus"),
     near("getTime", "ms", ""),
     near("addDays", "plus_days(1)", ""),
     // Missing values and failures
@@ -666,6 +684,14 @@ pub(super) const MEMBERS: &[Foreign] = &[
         "defer close()",
         "`defer close()` runs at the end of the block, however it ends.",
     ),
+    // Addresses
+    near("href", "text()", ""),
+    near("protocol", "scheme", ""),
+    near("hostname", "host", ""),
+    near("pathname", "path", ""),
+    near("searchParams", "query", ""),
+    near("hash", "fragment", ""),
+    near("username", "user", ""),
     // Tests
     gone("toBe", EXPECT),
     gone("toEqual", EXPECT),

@@ -6,13 +6,31 @@
 //! `wrapping_add` and the others like it are functions of `int`, and members of every type of whole numbers: `int64.wrapping_add`. For
 //! [`normalized`] they are the same, and the type of the result tells them apart.
 //!
-//! [`crate::locale::CURRENT`] is gone after [`crate::mono`], so nobody implements it. Two aren't in the standard library:
+//! Those in [`crate::locale`] are gone after [`crate::mono`], so nobody implements them. Two others aren't in the standard library:
 //! - `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing. The component `Router` is a slot with
 //!   `router.view(router.path)`.
 //! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
 //!   The others are its arguments, a list or a single value each.
 //!
 //! `system.platform` is the only function of a service without effects, because it is fixed when the program is built.
+
+/// Functions of the standard library with a body for which graphics cards have their own. In a program with shaders or kernels they stay
+/// functions, because a shader is made from what the optimizer leaves.
+pub const ON_CARDS: [&str; 13] = [
+    "float.sin",
+    "float.cos",
+    "float.tan",
+    "float.exp",
+    "float.ln",
+    "float.log2",
+    "float.log10",
+    "float.pow",
+    "float.cbrt",
+    "float.hypot",
+    "float32.sin",
+    "float32.exp",
+    "float32.pow",
+];
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,6 +76,7 @@ const TOTAL: &[&str] = &[
     "float.parse",
     "float.sqrt",
     "float.to_float32",
+    "fonts_now",
     "image.at",
     "image.bytes",
     "image.pixels",
@@ -131,6 +150,7 @@ const TOTAL: &[&str] = &[
     "money_digits",
     "money_text",
     "month_text",
+    "names",
     "number_text",
     "oklch",
     "percent_text",
@@ -144,6 +164,7 @@ const TOTAL: &[&str] = &[
     "set.insert",
     "set.remove",
     "set.to_list",
+    "storage_problem",
     "string.cells",
     "string.chars",
     "string.count",
@@ -159,6 +180,8 @@ const TOTAL: &[&str] = &[
     "string.trim",
     "string.upper",
     "system.platform",
+    "text",
+    "text_size",
     "theme.dark",
     "theme.light",
     "time_iso",

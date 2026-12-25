@@ -76,6 +76,7 @@ impl<'a> Body<'_, 'a> {
             Target::Error => {
                 let marks = self.c.diagnostics.len();
                 self.quietly(given);
+                self.called_on_first(given);
                 let goes_on = self.frames.last().and_then(|f| f.goes_on);
                 if goes_on.is_some_and(|name| is_inside(name, given.span)) {
                     // Names of the line above aren't known in itself.
@@ -389,8 +390,8 @@ impl<'a> Body<'_, 'a> {
             let expr = Expr::new(ExprKind::Panic(Box::new(message)), TypeTable::NEVER, span);
             return after(called.before, expr);
         }
-        if self.c.lang.asset == Some(func) {
-            return self.asset(func, called, given);
+        if let Some(wanted) = self.takes_asset(func) {
+            return self.asset(func, wanted, called, given);
         }
         if self.c.lang.print == Some(func) {
             self.frame().effects.push(crate::effects::Effect {

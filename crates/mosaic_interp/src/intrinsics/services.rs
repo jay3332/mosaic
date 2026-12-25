@@ -24,7 +24,7 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "clipboard.write_text",
-        act!(|cx, a| cx.platform().copy_text(a[0].as_str())),
+        Later(|cx, a| Ok(Wait::Done(cx.platform().copy_text(a[0].as_str()).into()))),
     ),
     (
         "files.changed",
@@ -62,6 +62,10 @@ pub(super) const TABLE: &Table = &[
         act!(|cx, a| cx.focus(Some(a[0].as_str().clone()))),
     ),
     ("http.send", Later(send)),
+    (
+        "notifications.ask",
+        Later(|_, _| wait(Request::AskToNotify, agreed)),
+    ),
     ("notifications.show", Later(notify)),
     (
         "random.float",
@@ -78,11 +82,11 @@ pub(super) const TABLE: &Table = &[
     ),
     (
         "storage.remove",
-        act!(|cx, a| cx.platform().store(a[0].as_str(), None)),
+        act!(|cx, a| cx.runtime.store(a[0].as_str(), None)),
     ),
     (
         "storage.set",
-        act!(|cx, a| cx.platform().store(a[0].as_str(), Some(a[1].as_str()))),
+        act!(|cx, a| cx.runtime.store(a[0].as_str(), Some(a[1].as_str()))),
     ),
     (
         "system.language",

@@ -28,12 +28,15 @@ list: b.bin notes
 list notes: a.txt
 remove: ok
 remove again: not found
+copied: 1
 clipboard: copied
+may notify: 1
 notification: 1
 share: 0
 chosen: 0
 > wait 40
-frame: 1
+frame: 16
+frame after it: 16
 get: 200
   header: yes, no
   body: Grüße
@@ -71,6 +74,7 @@ foreign after it: 2
   title: A title
   opens https://example.org/
   clipboard: copied
+  asks whether it may show notifications
   notification: Title: Text
   shares look, https://example.org/
   asks for files: 
