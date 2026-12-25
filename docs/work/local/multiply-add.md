@@ -1,6 +1,6 @@
 # A product and a sum, rounded once
 Status: working
-Updated: 2026-12-25 15:53 UTC
+Updated: 2026-12-25 16:09 UTC
 Paths: `std/core/math.mos`, `crates/mosaic_ir/src/intrinsics.rs` and `opt/intrinsic.rs`, `crates/mosaic_interp/src/intrinsics/numbers.rs` and `tests/library`, `crates/mosaic_c` (one line in `num.h`, so `MOS_INTERFACE` is 20), `crates/mosaic_shader`
 
 `a.multiply_add(b, c)` for `float` and `float32`, as the board decided. The branch begins from `local/cuda-numbers`, so that one is joined first.
@@ -26,8 +26,25 @@ sums of which almost nothing is left, very small and very large results, zeros, 
 Without the correction for sums in the middle, 1,170 of 20,000,000 are wrong, so these cases are among them. The functions in `math.mos`, under other names, give the
 same for 6,000 of these cases, with the `mosaic` of the shared branch.
 
-Not yet: a build of the crates, JavaScript, C, a card, and what it costs.
+On an RTX PRO 6000 Blackwell (driver 580.159.04, NVRTC 12.8): the one with whole numbers gives the bits of the card's own `fmaf` for 5,368,709,120 random cases of
+five kinds.
+
+What it costs, the smallest of five times under limits, for one `multiply_add`:
+
+| Where | `a * b + c` | `multiply_add` |
+| --- | --- | --- |
+| CUDA, a polynomial of `float32` | 21,000 billion a second | 40,000 billion a second, with `fmaf` |
+| The same card with whole numbers, as in GLSL, WGSL and HLSL (measured with CUDA) | 21,000 billion a second | 360 billion a second |
+| JavaScript (node 20), `float` | 3 ns | 50 ns; 400 ns for parts above 1e290 or products below 1e-270 |
+| JavaScript, `float32` | 10 ns | 19 ns |
+
+Both functions add 1.6 kB to a page that uses them.
+
+Not yet: a build of the crates, C, and OpenGL, Vulkan and Metal.
+
+## Questions
+- In GLSL, WGSL and HLSL it takes 60 times as long as `a * b + c` there. That is the price of the same bits: none of them promises that its `fma` rounds once. Is that
+  right, or should shaders of `pixel` use `fma`, where the last digit isn't seen? The report assumes the first, because the decision says "rounded once everywhere".
 
 ## What comes next
-- `Try` on GitHub, then times: a polynomial with CUDA (1.6 times as long without `fma` was measured for `cuda`), and the version with whole numbers in GLSL.
 - `Lanes<float32>` has no `multiply_add` yet.
