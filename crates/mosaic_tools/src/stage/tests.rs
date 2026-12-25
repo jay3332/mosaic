@@ -343,6 +343,66 @@ fn state_stays_after_an_edit() {
     assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
 }
 
+/// A window that nobody gave a height is as high as what is in it, also after an edit, but never too high for a picture.
+#[test]
+fn as_high_as_needed() {
+    let source = |high: &str| format!("component Tall {{ Column {{ Box(height: {high}) }} }}\n");
+    let mut small = workspace(&[("main.mos", &source("100px"))]);
+    let mut stage = open_one(&small, "Tall", &[]);
+    let high = |stage: &mut Stage| stage.session().scene().window_size().height;
+    assert_eq!(high(&mut stage), 100.0);
+    small.set_modules(&[("main.mos", &source("40px"))]);
+    stage.reload(&small).unwrap();
+    assert_eq!(high(&mut stage), 40.0);
+    small.set_modules(&[("main.mos", &source("1000000px"))]);
+    stage.reload(&small).unwrap();
+    assert_eq!(high(&mut stage), MOST);
+    let mut twice = open_one(&small, "Tall", &[("scale", "2")]);
+    assert_eq!(high(&mut twice), MOST / 2.0);
+}
+
+/// Long lists are short as text, and whole for programs.
+#[test]
+fn long_lists_are_short() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+component Rows {
+  property last: int
+  Column { for i in 1..last key i { Row { Text(\"row $i\"); Text(\"$i\") } } }
+}
+component Cell { Row(role: .cell, label: \"A1, 3\") { Text(\"3\") } }
+component Nothing { if false { Text(\"a\") } }
+",
+    )]);
+    let of = |last: &str| {
+        open_one(
+            &small,
+            "Rows",
+            &[("props", &format!("{{\"last\": {last}}}"))],
+        )
+        .tree()
+    };
+    let long = of("500");
+    let text = long.to_string();
+    assert_eq!(text.matches("Text \"row").count(), 20, "{text}");
+    assert!(text.contains("… 480 more like this to 0,"), "{text}");
+    assert_eq!(long.lines.len(), 1501);
+    // A few more are no longer than saying so.
+    let text = of("30").to_string();
+    assert_eq!(text.matches("Text \"row").count(), 30, "{text}");
+    // A cell and what is written in it are one line.
+    let cell = words(&open_one(&small, "Cell", &[]));
+    assert_eq!(cell, "Row cell \"A1, 3\" text \"3\"");
+    let nothing = Subject::find(&small, "Nothing").unwrap();
+    let seen = Seen::look(&small, &nothing, &[Surroundings::default()]).unwrap();
+    let text = seen.text(Style::default());
+    assert_eq!(
+        text,
+        "Nothing 390x844\n  nothing is shown\nproblems: none\n"
+    );
+}
+
 /// Checking only what is used of the library must not leave out something that is.
 #[test]
 fn components_of_the_library_are_whole() {

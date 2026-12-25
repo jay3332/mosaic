@@ -14,6 +14,10 @@ use mosaic_scene::{Called, Line, Place, Point, Size, Str};
 use super::for_now;
 use super::{Play, Subject};
 
+/// How many views in a row that the program makes at the same place are written as text, such as the rows of a long list. If there are
+/// only a few more, all are.
+const ROWS: usize = 20;
+
 /// A component that only keeps others apart, which their places show.
 const NOTHING: &str = "Spacer";
 
@@ -148,20 +152,66 @@ impl Tree {
 
     /// As text, with where each view is in the source at the end of its line.
     pub fn with_places(&self, sources: &SourceMap) -> String {
+        let place = |line: &TreeLine| {
+            let place = line.source.map(|span| sources.locate(span));
+            place.map_or_else(String::new, |place| format!("  at {place}"))
+        };
         let mut out = String::new();
-        for line in &self.lines {
-            let place = line
-                .source
-                .map(|span| format!("  at {}", sources.locate(span)));
-            out.push_str(&format!("{line}{}\n", place.unwrap_or_default()));
-        }
+        // A `String` takes everything.
+        let _ = self.write(&mut out, place);
         out
+    }
+
+    /// Writes every line, but only the first of many that come from the same place in the source.
+    fn write(&self, out: &mut dyn fmt::Write, place: impl Fn(&TreeLine) -> String) -> fmt::Result {
+        let lines = &self.lines;
+        let end = |at: usize| {
+            let depth = lines[at].view.depth;
+            let inside = lines[at + 1..].iter();
+            at + 1 + inside.take_while(|line| line.view.depth > depth).count()
+        };
+        // For each depth, the place that views come from now and how many there have been.
+        let mut rows: Vec<(Option<Span>, usize)> = Vec::new();
+        let mut at = 0;
+        while let Some(line) = lines.get(at) {
+            let depth = line.view.depth;
+            rows.resize(depth + 1, (None, 0));
+            let row = &mut rows[depth];
+            *row = match line.source {
+                Some(source) if row.0 == Some(source) => (row.0, row.1 + 1),
+                source => (source, 1),
+            };
+            if row.1 == ROWS + 1 {
+                let is_like = |next: usize| {
+                    let next = lines.get(next).filter(|next| next.view.depth == depth);
+                    next.is_some_and(|next| next.source == line.source)
+                };
+                let (mut last, mut count) = (at, 1);
+                while is_like(end(last)) {
+                    last = end(last);
+                    count += 1;
+                }
+                if count > ROWS / 2 {
+                    write!(out, "{}… {count} more like this", "  ".repeat(depth))?;
+                    if let Place::At(at, _) = lines[last].view.place {
+                        write!(out, " to {},{}", at.x, at.y)?;
+                    }
+                    writeln!(out)?;
+                    at = end(last);
+                    continue;
+                }
+            }
+            writeln!(out, "{line}{}", place(line))?;
+            at += 1;
+        }
+        Ok(())
     }
 }
 
+/// Of many views in a row that come from the same place in the source, only the first are written. [`Tree::lines`] has all.
 impl fmt::Display for Tree {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.lines.iter().try_for_each(|line| writeln!(f, "{line}"))
+        self.write(f, |_| String::new())
     }
 }
 
@@ -233,7 +283,8 @@ fn leave_out(drafts: &mut [Draft]) {
     }
 }
 
-/// Makes one line of a component of the library and the one thing in it that people use, such as the field of a `TextField`.
+/// Makes one line of a component of the library and the one thing in it that people use, such as the field of a `TextField`, and of
+/// something with a role and the one text in it, such as a cell.
 fn join(drafts: &mut [Draft]) {
     for at in (0..drafts.len()).rev() {
         if drafts[at].is_left_out {
@@ -251,6 +302,18 @@ fn join(drafts: &mut [Draft]) {
             |view: &Line| view.role == Role::None && view.text.is_empty() && view.label.is_empty();
         if shown.is_empty() {
             drafts[at].view.label_is_inside = false;
+            continue;
+        }
+        if let ([only], true) = (&shown[..], outer.is_own && outer.view.role != Role::None) {
+            let text = &drafts[*only].view;
+            let is_whole = text.states.is_empty() && text.opacity == 1.0 && text.items.is_none();
+            let is_there = matches!(text.place, Place::At(..));
+            if outer.view.text.is_empty() && is_plain_text(text) && is_whole && is_there {
+                let text = text.text.clone();
+                drafts[*only].is_left_out = true;
+                drafts[at].view.text = text;
+                drafts[at].view.label_is_inside = false;
+            }
             continue;
         }
         if !outer.is_own || !is_empty(&outer.view) || shown.iter().any(|at| drafts[*at].is_own) {

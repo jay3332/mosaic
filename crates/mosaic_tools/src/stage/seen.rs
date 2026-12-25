@@ -144,6 +144,9 @@ impl Answer for Seen {
                 None => {
                     out.push('\n');
                     out.push_str(&trees[at]);
+                    if trees[at].is_empty() && sight.notes.stop.is_none() {
+                        out.push_str("  nothing is shown\n");
+                    }
                 }
             }
             out.push_str(&sight.notes.problems_text(style));

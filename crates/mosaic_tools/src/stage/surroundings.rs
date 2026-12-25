@@ -244,6 +244,14 @@ impl Surroundings {
             true => vec![None],
             false => sizes.into_iter().map(Some).collect(),
         };
+        for size in sizes.iter().flatten() {
+            let longest = size.width.max(size.height.unwrap_or(0.0));
+            if longest * one.scale > super::MOST {
+                let text = format!("`{size}` with `scale` {} is too large", one.scale);
+                let hint = format!("A window has at most {} pixels on each side.", super::MOST);
+                return Err(Failure::usage(text).hint(hint));
+            }
+        }
         let mut all = Vec::new();
         for dark in darks {
             for size in &sizes {
@@ -315,7 +323,7 @@ fn extent(value: &str) -> Result<Extent, Failure> {
     // Larger ones need more memory for a picture than a mistake in typing should.
     let side = |text: &str| {
         let side: f32 = text.parse().ok()?;
-        (1.0..=16_384.0).contains(&side).then_some(side)
+        (1.0..=super::MOST).contains(&side).then_some(side)
     };
     let found = match value.replace("px", "").split_once(['x', 'X', '×']) {
         Some((width, height)) => side(width).zip(side(height)).map(|(width, height)| Extent {
@@ -539,5 +547,7 @@ mod tests {
         assert!(read("props", "[1]").is_err());
         assert!(read("scale", "0").is_err());
         assert!(read("text-scale", "2").is_ok());
+        let large = [("size", "9000x100"), ("scale", "2")];
+        assert!(Surroundings::read(large).is_err());
     }
 }

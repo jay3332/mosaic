@@ -98,6 +98,8 @@ use crate::workspace::Workspace;
 
 /// How high a window is before anybody knows what is in it: like a phone.
 const HIGH: f32 = 844.0;
+/// The most pixels that a window has from side to side and from top to bottom. A picture of the largest needs 1 GB.
+pub(crate) const MOST: f32 = 16_384.0;
 
 /// Steps of the program after which it counts as endless. That is about a second.
 const STEPS: u64 = 100_000_000;
@@ -152,11 +154,21 @@ impl Stage {
             play.setup.tokens = larger_text(&mut session, play.around.text_scale);
             session = start(&play)?;
         }
-        if play.size().height.is_none() {
-            let size = Size::new(play.setup.size.width, height(&mut session));
-            session.resize(size);
+        let mut stage = Self { play, session };
+        stage.fit();
+        Ok(stage)
+    }
+
+    /// Makes the window as high as what is in it, if nobody said how high it is.
+    fn fit(&mut self) {
+        if self.play.size().height.is_none() {
+            let most = (MOST / self.play.around.scale).floor();
+            let size = Size::new(
+                self.play.setup.size.width,
+                height(&mut self.session).min(most),
+            );
+            self.session.resize(size);
         }
-        Ok(Self { play, session })
     }
 
     /// Goes on with the program as it is now, after a change in the workspace. State stays where it still fits, as in
@@ -168,6 +180,11 @@ impl Stage {
         let tokens = std::mem::take(&mut self.play.setup.tokens);
         self.play = play;
         self.play.setup.tokens = tokens;
+        if self.play.size().height.is_none() {
+            // What fills the window would be as high as it was before.
+            self.session.resize(self.play.setup.size);
+            self.fit();
+        }
         Ok(restored)
     }
 
