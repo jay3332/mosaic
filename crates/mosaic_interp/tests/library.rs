@@ -563,6 +563,11 @@ fn what_changes_meanwhile() {
 }
 
 #[test]
+fn contexts_of_function_values() {
+    check("contexts.mos", include_str!("library/contexts.mos"), "");
+}
+
+#[test]
 fn bits_of_literals() {
     check_functions("bits.mos", include_str!("library/bits.mos"), "");
 }

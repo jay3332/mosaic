@@ -69,45 +69,6 @@ slot 20
 }
 
 #[test]
-fn a_function_value_reads_the_context_when_it_runs() {
-    check(
-        "contexts of function values",
-        r#"
-context times: int = 3
-func scaled(n: int) -> int needs { times } = n * times
-func all(of: List<int>) -> List<int> needs { times } = of.map(scaled)
-component Show {
-  consume times
-  state named: (int) -> int = scaled
-  state lambda: (int) -> int = n => scaled(n)
-  Text("${named(1)} ${lambda(1)} ${scaled(1)} ${all([1, 2])} ${[1, 2].map(scaled)}")
-}
-component App {
-  state now = 10
-  Column {
-    Button(on click => now = 20) { "more" }
-    provide times = now { Show() }
-  }
-}
-
-test "the value of now" {
-  let view = render App()
-  print(view.text)
-  view.find(.button).click()
-  print(view.text)
-}
-
-/* log
-more
-10 10 10 [10, 20] [10, 20]
-more
-20 20 20 [20, 40] [20, 40]
-*/
-"#,
-    );
-}
-
-#[test]
 fn code_in_a_slot_belongs_to_the_one_that_wrote_it() {
     check(
         "slots",

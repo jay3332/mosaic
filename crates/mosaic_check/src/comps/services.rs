@@ -32,14 +32,6 @@ impl<'a> Checker<'a> {
             let is_open =
                 |m: &ast::Member| !has_code(m) && !matches!(m.kind, MemberKind::Property(_));
             let is_whole = !place.ast.members.iter().any(is_open);
-            let has_some = place.ast.members.iter().any(|m| match &m.kind {
-                MemberKind::Func(f) => f.body.is_some(),
-                MemberKind::Open { .. } => false,
-                _ => true,
-            });
-            if !is_whole && !has_some {
-                continue;
-            }
             let name = place.ast.name;
             let written = place.ast.members.iter().map(|member| Written {
                 member,
