@@ -117,6 +117,23 @@ func load(text: string) -> Button2? = json.decode<Button2>(text).value
 >> generic.bound 4:44 `decode`: `decode` needs a type with the trait `Codable` for `T`, and `Button2` doesn't have it
 >>   note: a type has `Codable` when all its parts do; functions, views and handles don't
 
+## keys of a map in JSON
+import json
+enum E { case a(int)  case b }
+enum Way { case up  case down }
+type Name = string where self != ""
+struct Open<K: Hashable, V> { entries: Map<K, V> }
+func a(m: Map<float, int>) -> string = json.encode(m)
+func b(m: List<Map<E, int>>) -> string = json.encode(m)
+func c<K: Hashable + Codable, V: Codable>(m: Map<K, V>) -> string = json.encode(m)
+func d<K: Hashable, V: Codable>(m: Open<K, V>) -> string = json.encode(m)
+func e<K: Hashable + Codable>(text: string) -> Map<K, int>? = json.decode(text).value
+func f(m: Open<(int, int), int>) -> string = json.encode(m)
+func g<V: Codable>(m: Map<string, V>) -> string = json.encode(m)
+func h(m: Map<Way, Map<int64, Map<Name, Open<uint8, int>>>>) -> string = json.encode(m)
+func i<T: Codable>(x: T) -> string = json.encode(x)
+func j(m: Map<int, float>) -> string = i(m)
+
 ## json without a type
 import json
 func load(text: string) -> int {

@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
@@ -16,7 +16,7 @@ use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
-use crate::text::is_inside;
+use crate::text::{is_inside, list_of_names};
 
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
@@ -92,7 +92,10 @@ impl<'a> Body<'_, 'a> {
                 object,
                 mutating,
             } => {
-                let (func, known) = self.choose(&funcs, given);
+                let Some((func, known)) = self.choose(&funcs, given) else {
+                    self.quietly(given);
+                    return self.error(given.span);
+                };
                 match (this, object) {
                     (Some(this), Some(object)) if mutating.contains(&func) => {
                         self.call_mutating(func, known, *this, object, given, want)
@@ -592,12 +595,13 @@ impl<'a> Body<'_, 'a> {
         self.maybe_task(expr, is_async, given)
     }
 
-    /// Of functions with the same name, the one that the arguments are for.
+    /// Of functions with the same name, the one that the arguments are for. If only a label could say which one that is, and
+    /// there is none, this is reported.
     fn choose(
         &mut self,
         funcs: &[(FuncId, Vec<Option<TyId>>)],
         given: Given<'a>,
-    ) -> (FuncId, Vec<Option<TyId>>) {
+    ) -> Option<(FuncId, Vec<Option<TyId>>)> {
         let fits = |sig: &Sig| {
             let mut has = vec![false; sig.params.len()];
             let mut next = 0;
@@ -620,34 +624,84 @@ impl<'a> Body<'_, 'a> {
             let mut params = sig.params.iter().zip(&has);
             params.all(|(p, has)| *has || p.has_default)
         };
-        let found = funcs.iter().find(|(f, _)| fits(&self.c.sig(*f)));
+        let sigs: Vec<Rc<Sig>> = funcs.iter().map(|(f, _)| self.c.sig(*f)).collect();
+        let found = sigs.iter().position(|sig| fits(sig));
+        if let Some(found) = found {
+            let labels = given.args.iter().filter_map(|arg| match &arg.kind {
+                ast::ArgKind::Value { name, .. } => name.map(|name| name.name),
+                _ => None,
+            });
+            let labels: Vec<Symbol> = labels.collect();
+            let sig = &sigs[found];
+            // Also if this one doesn't fit: a function that is added elsewhere must not change what a call means.
+            let could_be = |other: &Rc<Sig>| {
+                sig.takes_as_many(other)
+                    && (sig.has_own_label(other) || other.has_own_label(sig) && fits(other))
+                    && labels.iter().all(|label| other.has_label(*label))
+            };
+            if sigs.iter().any(could_be) {
+                let meant = |s: &&Rc<Sig>| Rc::ptr_eq(*s, sig) || could_be(*s);
+                let meant: Vec<&Sig> = sigs.iter().filter(meant).map(|s| &**s).collect();
+                let fitting = meant.iter().copied().filter(|sig| fits(sig)).collect();
+                self.lacks_label(&meant, fitting, given);
+                return None;
+            }
+        }
         // With wrong arguments, one with a similar number of them is most likely meant.
-        let found = found.or_else(|| {
-            funcs
-                .iter()
-                .min_by_key(|(f, _)| self.c.sig(*f).params.len().abs_diff(given.args.len()))
-        });
-        let found = found.unwrap_or(&funcs[0]).clone();
+        let near = |sig: &Rc<Sig>| sig.params.len().abs_diff(given.args.len());
+        let nearest = || (0..sigs.len()).min_by_key(|i| near(&sigs[*i]));
+        let found = funcs[found.or_else(nearest).unwrap_or(0)].clone();
         if let Some(def) = self.c.funcs[found.0].def {
             self.c.index.refer(given.name, def);
         }
-        found
+        Some(found)
+    }
+
+    /// Reports a call that could be meant for each of these functions, of which some fit.
+    fn lacks_label(&mut self, meant: &[&Sig], fitting: Vec<&Sig>, given: Given<'a>) {
+        let heads = meant.iter().map(|sig| self.c.show_head(sig));
+        let mut diagnostic = Diagnostic::error(
+            "call.arguments",
+            given.name,
+            format!(
+                "there are {}, so this needs a label that says which one is meant",
+                list_of_names(heads)
+            ),
+        );
+        let status = match fitting.len() {
+            1 => FixStatus::Certain,
+            _ => FixStatus::Likely,
+        };
+        let is_unnamed =
+            |arg: &&ast::Arg| matches!(&arg.kind, ast::ArgKind::Value { name: None, .. });
+        for sig in fitting {
+            let unnamed = given.args.iter().filter(is_unnamed);
+            let edits = unnamed.zip(&sig.params).map(|(arg, param)| Edit {
+                span: arg.span.at_start(),
+                text: format!("{}: ", param.name),
+            });
+            let title = format!("call `{}`", self.c.show_head(sig));
+            diagnostic = diagnostic.fix_edits(status, title, edits.collect());
+        }
+        self.report(diagnostic);
     }
 
     // Making values
 
+    /// Makes a struct with its own signature, or with that of an alias.
     pub(super) fn make_struct(
         &mut self,
         id: StructId,
+        sig: Rc<Sig>,
         known: Vec<Option<TyId>>,
         given: Given<'a>,
         want: Want,
     ) -> Expr {
         if self.c.hidden_fields(id, self.env.module).next().is_some() {
-            return self.make_elsewhere(id, known, given, want);
+            return self.make_elsewhere(id, &sig, known, given, want);
         }
         let callee = Callee {
-            sig: self.c.struct_sig(id),
+            sig,
             known,
             this: None,
             defaults: Defaults::Struct(id),

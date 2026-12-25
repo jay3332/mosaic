@@ -972,6 +972,12 @@ pub(crate) enum Op {
         s: V,
         k: u32,
     },
+    /// Whether the condition of a refinement type is true for a value, for one that could stop the program.
+    Holds {
+        d: N,
+        s: V,
+        condition: FuncId,
+    },
 
     // Leaving
     Ret,

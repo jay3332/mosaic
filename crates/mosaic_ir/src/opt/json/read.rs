@@ -262,9 +262,10 @@ impl Reader<'_, '_> {
 
     fn refined(&mut self, id: RefinedId, value: Value) -> Result {
         let condition = self.eval.program.refined[id].condition;
-        match self.eval.call(condition, vec![value.clone()])? {
-            Value::Bool(true) => Ok(value),
-            _ => Err(Stop::Unknown),
+        if self.eval.holds(condition, value.clone())? {
+            Ok(value)
+        } else {
+            Err(Stop::Unknown)
         }
     }
 

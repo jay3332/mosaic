@@ -163,3 +163,15 @@ test "a float32 has its own shortest text" {
   let wide: float = part
   expect "$wide" == "37.77777862548828"
 }
+
+type Far = int where 10 / self > 1
+type Rising = List<int> where self[0] < self[1]
+
+func is_far(n: int) -> bool = Far.from(n) != none
+func is_rising(all: List<int>) -> bool = Rising.from(all) != none
+
+test "a condition that stops isn't true" {
+  expect is_far(2) && !is_far(6) && !is_far(0)
+  expect is_rising([1, 2]) && !is_rising([2, 1]) && !is_rising([1]) && !is_rising([])
+  expect json.decode<List<Far>>("[2, 0]").value == none && json.decode<List<Far>>("[2]").value != none
+}

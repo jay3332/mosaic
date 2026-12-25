@@ -138,6 +138,37 @@ func c() -> string? = or_first(3, [])
 >> type.mismatch 4:32 `3`: this is an `int`, and a `string?` is expected
 >>   fix (likely): write it as a text: 4:32 `3` -> `"3"`
 
+## `none` where nothing says which type is optional
+func swap<A, B>(x: (A, B)) -> (B, A) = (x.1, x.0)
+func wrap<T>(x: T) -> List<T> = [x]
+func both<A, B>(x: (A, B?), y: B) -> B = x.1 ?? y
+func later<U>(f: (int) -> U?, h: (int) -> U) -> U = f(1) ?? h(1)
+const a = if swap((1.5, none)).1 > 1 { "large" } else { "small" }
+func b(xs: List<int>) -> string = xs.flat_map(_ => none)
+func c(o: int?) -> int = wrap(none ?? o).count
+const d = both((1.5, none), 2.0)
+const e = later(_ => none, x => x)
+const f = swap((1.5, -none))
+
+## `none` whose type something beside it says
+func wrap<T>(x: T) -> List<T> = [x]
+func pick<T>(c: bool, x: T?) -> T? = if c { x } else { none }
+func flat<T, U>(o: T?, f: (T) -> U?) -> U? = if let x = o { f(x) } else { none }
+enum Tree<T> { case leaf(T?)  case both(List<T?>, T) }
+const a = wrap([none, 1])
+const b: List<(int, float?)> = wrap((1, none))
+const c = [1, 2].map(x => if x > 1 { none } else { x })
+const d: Tree<int> = .leaf(none)
+const e = Tree.both([none, 1], 2)
+func f(c: bool) -> int = wrap(if c { none } else { 1 }).count
+func g(c: bool) -> int? = pick(true, if c { none } else { 3 })
+func h(o: int?) -> bool {
+  let v = flat(o, f: x => if x > 1 { none } else { x })
+  let w = flat(o, f: x => { if x > 1 { return none }; return x })
+  return v == 1 && w == 2
+}
+func i(o: int?) -> int? = flat(o, f: _ => none)
+
 ## a set and a map need keys
 struct Key { a: int, b: string }
 struct Bad { f: () -> void }

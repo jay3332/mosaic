@@ -357,12 +357,7 @@ impl<'p> Gen<'p> {
                 let refined = &self.program.refined[*id];
                 let value = self.value(a, want);
                 let value = self.stable("v", value);
-                let test = self.call_with(
-                    refined.condition,
-                    vec![value.clone()],
-                    mosaic_ir::TypeTable::BOOL,
-                    at,
-                );
+                let test = self.meets(refined.condition, value.clone(), at);
                 let some = self.some(value, e.ty);
                 js::Expr::cond(test, some, js::Expr::Undefined)
             }

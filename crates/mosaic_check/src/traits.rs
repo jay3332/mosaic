@@ -171,10 +171,10 @@ impl Checker<'_> {
         result
     }
 
-    /// Whether JSON can have an object with these keys.
-    fn is_json_key(&self, ty: TyId) -> bool {
+    /// Whether JSON can have an object with these keys. A type parameter can be a type that isn't one.
+    pub fn is_json_key(&self, ty: TyId) -> bool {
         match self.kind(self.underlying(ty)) {
-            Ty::Str | Ty::Int(_) | Ty::Error | Ty::Param(..) => true,
+            Ty::Str | Ty::Int(_) | Ty::Error => true,
             Ty::Enum(id, _) => self.is_plain_enum(*id),
             _ => false,
         }
@@ -242,6 +242,7 @@ impl Checker<'_> {
             let parts: Vec<TyId> = match self.kind(at).clone() {
                 Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => vec![t],
                 Ty::Tuple(parts) => parts,
+                Ty::Map(k, _) if what == Structural::Codable && !self.is_json_key(k) => break,
                 Ty::Map(k, v) => vec![k, v],
                 Ty::Struct(id, _) if what == Structural::Codable && !self.says_codable(id) => {
                     break;

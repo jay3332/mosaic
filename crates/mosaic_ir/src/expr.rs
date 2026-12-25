@@ -182,7 +182,8 @@ pub enum ExprKind {
     Spawn(Box<Expr>),
     /// `panic(message)`, or anything else that always stops.
     Panic(Box<Expr>),
-    /// Checks a value against a refinement type: gives an optional.
+    /// Checks a value against a refinement type: gives an optional, which is `none` where the condition isn't true or would stop the
+    /// program. See [`crate::stops`].
     CheckRefined(RefinedId, Box<Expr>),
     /// A view block of the current component as a value. With parameters it is a function value returning `View`.
     ViewBlock(BlockId),

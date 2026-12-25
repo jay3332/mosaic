@@ -185,6 +185,20 @@ func j(token: Token) -> string = json.encode(token)
 >> generic.bound a.mos:18:39 `encode`: `encode` needs a type with the trait `Codable` for `T`, and `Token` doesn't have it
 >>   note: `Token` has the private field `secret`, which JSON would show; `extend Token: Codable { }` in its module allows it
 
+## a private map in JSON
+import json
+struct Store<K: Hashable, V> {
+  private entries: Map<K, V> = [:]
+}
+extend<K: Hashable + Codable, V: Codable> Store<K, V>: Codable { }
+struct Odd<V> {
+  private entries: Map<float, V> = [:]
+}
+extend<V: Codable> Odd<V>: Codable { }
+func a(s: Store<string, int>) -> string = json.encode(s)
+func b(s: Store<float, int>) -> string = json.encode(s)
+func c<K: Hashable + Codable>(s: Store<K, int>) -> string = json.encode(s)
+
 ## private members of a service
 // file: main.mos
 import a.{session}

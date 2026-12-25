@@ -97,6 +97,11 @@ impl<'a> Body<'_, 'a> {
         if self.is_there_twice(&x, &y) {
             return;
         }
+        let lost = self.lost_fraction(left, right.ty);
+        if let Some(lost) = lost.or_else(|| self.lost_fraction(right, left.ty)) {
+            self.report(lost);
+            return;
+        }
         let span = a.span.to(b.span);
         let mut diagnostic = Diagnostic::error(
             "type.operator",

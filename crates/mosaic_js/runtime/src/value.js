@@ -18,7 +18,7 @@ export const lend = (x, owner) => (x._own && (x._own = x._own === owner ? 1 : 0)
 /** Takes back what the function gives. */
 export const keep = (x, owner) => (x._own && (x._own = x._own === 1 ? owner : 0), x);
 
-/** Whether the condition of a refinement type is true for a value from outside. It isn't if it stops. */
+/** Whether the condition of a refinement type is true for a value. It isn't if it stops. */
 export const holds = (test, x) => {
   try { return test(x) } catch {
     stopped._by = undefined;

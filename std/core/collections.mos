@@ -177,8 +177,9 @@ export extend<T> List<T> {
     }
     return out
   }
-  /// Pieces of `size` items; the last may be shorter.
+  /// Pieces of `size` items; the last may be shorter. Stops for a size below 1.
   func chunked(size: int) -> List<List<T>> {
+    if size < 1 { panic("chunked($size): a piece has at least 1 item") }
     var out: List<List<T>> = []
     var i = 0
     while i < count {

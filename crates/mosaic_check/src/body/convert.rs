@@ -173,8 +173,17 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Converts a value, or gives it back.
+    /// Converts a value, or gives it back. Reports a whole number that has lost its rest in a division and becomes a `float`.
     pub(super) fn try_convert(&mut self, value: Expr, to: TyId) -> Result<Expr, Expr> {
+        if let Some(lost) = self.lost_fraction(&value, self.c.below_optionals(to)) {
+            self.report(lost);
+            return Ok(Expr::new(ExprKind::Error, to, value.span));
+        }
+        self.convert_whole(value, to)
+    }
+
+    /// The same where the whole number is meant, as in `float(i / columns)` and `height * (i / columns)`.
+    pub(super) fn convert_whole(&mut self, value: Expr, to: TyId) -> Result<Expr, Expr> {
         if value.ty == to || self.c.is_open(to) {
             return Ok(value);
         }

@@ -1,7 +1,8 @@
 //! What to say when a value has the wrong type.
 
+use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{BinaryOp, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
+use mosaic_ir::{BinaryOp, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable, UnaryOp};
 use mosaic_syntax::ast::{self, NumberValue, Unit};
 
 use super::Body;
@@ -87,10 +88,7 @@ impl<'a> Body<'_, 'a> {
                 self.no_fraction(division)
                     .fix(FixStatus::Likely, DIVIDE, span, new)
             }
-            _ => match self.lost_fraction(value, self.c.below_optionals(to)) {
-                Some(lost) => lost,
-                None => self.with_conversion(diagnostic, value.ty, to, span),
-            },
+            _ => self.with_conversion(diagnostic, value.ty, to, span),
         };
         self.report(diagnostic);
     }
@@ -158,6 +156,53 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// The division in which a whole number has lost a rest: the number itself, or one in a sum, a product or a negative.
+    fn lost_rest<'e>(&self, value: &'e Expr) -> Option<&'e Expr> {
+        if let Some([_, _, division]) = self.whole_division(value) {
+            return Some(division);
+        }
+        match &value.kind {
+            ExprKind::Convert(_, inner) | ExprKind::Unary(UnaryOp::Neg, inner) => {
+                self.lost_rest(inner)
+            }
+            ExprKind::Binary(BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul, a, b) => {
+                self.lost_rest(a).or_else(|| self.lost_rest(b))
+            }
+            _ => None,
+        }
+    }
+
+    /// What makes the numbers of such a sum `float`s before they are divided. A literal becomes what it stands beside.
+    fn as_floats(&self, value: &Expr, edits: &mut Vec<Edit>) {
+        if let Some([a, b, division]) = self.whole_division(value) {
+            edits.push(Edit {
+                span: division.span,
+                text: self.with_fraction(a, b),
+            });
+            return;
+        }
+        match &value.kind {
+            ExprKind::Convert(_, inner) | ExprKind::Unary(UnaryOp::Neg, inner) => {
+                self.as_floats(inner, edits);
+            }
+            ExprKind::Binary(BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul, a, b) => {
+                self.as_floats(a, edits);
+                self.as_floats(b, edits);
+            }
+            _ if self.is_whole_literal(value) => {}
+            _ => {
+                let span = value.span;
+                let float = self.as_float(value.ty, TypeTable::FLOAT, span);
+                edits.extend(float.map(|text| Edit { span, text }));
+            }
+        }
+    }
+
+    fn is_whole_literal(&self, e: &Expr) -> bool {
+        let text = self.c.text(e.span);
+        text.chars().all(|c| c.is_ascii_digit() || c == '_')
+    }
+
     /// Whether this is `done * 100`, as in `done * 100 / count`.
     fn is_percent(&self, e: &Expr) -> bool {
         matches!(&e.kind, ExprKind::Binary(BinaryOp::Mul, x, y)
@@ -179,21 +224,35 @@ impl<'a> Body<'_, 'a> {
         )
     }
 
-    /// For `0.85 * (a / b)`, where `other` is the type of 0.85.
+    /// For `a / b` and `1 + a / b` where a `float` is expected or stands beside it. `other` is the type of that.
     pub(super) fn lost_fraction(&self, value: &Expr, other: TyId) -> Option<Diagnostic> {
-        let [a, b, division] = self.whole_division(value)?;
-        let mut new = self.with_fraction(a, b);
-        match self.c.kind(other) {
-            Ty::Float => {}
-            Ty::Float32 => new = format!("({new}).to_float32()"),
-            _ => return None,
+        if !matches!(self.c.kind(self.c.underlying(value.ty)), Ty::Int(_)) {
+            return None;
         }
+        let other = self.c.underlying(other);
+        if !matches!(self.c.kind(other), Ty::Float | Ty::Float32) {
+            return None;
+        }
+        let division = self.lost_rest(value)?;
         let mut diagnostic = self.no_fraction(division);
-        if let Some(whole) = self.as_float(division.ty, other, division.span) {
+        if let Some(whole) = self.as_float(value.ty, other, value.span) {
             let note = format!("if the whole number is meant, write `{whole}`");
             diagnostic = diagnostic.note(note);
         }
-        Some(diagnostic.fix(FixStatus::Likely, DIVIDE, division.span, new))
+        let mut edits = Vec::new();
+        self.as_floats(value, &mut edits);
+        if other == TypeTable::FLOAT {
+            return Some(diagnostic.fix_edits(FixStatus::Likely, DIVIDE, edits));
+        }
+        Some(match &edits[..] {
+            [Edit { span, text }] => {
+                let new = format!("({text}).to_float32()");
+                diagnostic.fix(FixStatus::Likely, DIVIDE, *span, new)
+            }
+            _ => diagnostic.note(
+                "make its numbers `float`s first, and the result a `float32` with `.to_float32()`",
+            ),
+        })
     }
 
     /// The conversion of a number to `float` or `float32`, which is the nearest one if it doesn't fit exactly.
@@ -222,13 +281,16 @@ impl<'a> Body<'_, 'a> {
 
     /// `float(a) / float(b)`, for `a / b` with whole numbers.
     fn with_fraction(&self, a: &Expr, b: &Expr) -> String {
-        let is_literal = |e: &Expr| {
-            let text = self.c.text(e.span);
-            text.chars().all(|c| c.is_ascii_digit() || c == '_')
-        };
         let side = |e: &Expr, beside: &Expr| {
+            if let Some([x, y, _]) = self.whole_division(e) {
+                let text = self.with_fraction(x, y);
+                return match std::ptr::eq(e, b) {
+                    true => format!("({text})"),
+                    false => text,
+                };
+            }
             let text = self.c.text(e.span);
-            if is_literal(e) && !is_literal(beside) {
+            if self.is_whole_literal(e) && !self.is_whole_literal(beside) {
                 return text.to_owned();
             }
             let float = self.as_float(e.ty, TypeTable::FLOAT, e.span);

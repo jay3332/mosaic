@@ -412,6 +412,21 @@ impl<'a> Eval<'a> {
         es.iter().map(|e| self.expr(e, locals)).collect()
     }
 
+    /// Whether the condition of a refinement type is true for a value. It isn't if it stops.
+    pub fn holds(&mut self, condition: FuncId, value: Value) -> Result<bool> {
+        let places = self.trap.len();
+        match self.call(condition, vec![value]) {
+            Ok(Value::Bool(holds)) => Ok(holds),
+            Ok(_) => Err(Stop::Unknown),
+            Err(Stop::Trap) => {
+                self.trap.truncate(places);
+                self.why = None;
+                Ok(false)
+            }
+            Err(stop) => Err(stop),
+        }
+    }
+
     fn truth(&mut self, e: &Expr, locals: &mut Locals) -> Result<bool> {
         match self.expr(e, locals)? {
             Value::Bool(b) => Ok(b),
@@ -565,10 +580,8 @@ impl<'a> Eval<'a> {
             },
             ExprKind::CheckRefined(id, a) => {
                 let value = self.expr(a, locals)?;
-                match self.call(program.refined[*id].condition, vec![value.clone()])? {
-                    Value::Bool(fits) => Value::option(fits.then_some(value)),
-                    _ => return Err(Stop::Unknown),
-                }
+                let holds = self.holds(program.refined[*id].condition, value.clone())?;
+                Value::option(holds.then_some(value))
             }
             ExprKind::Panic(message) => {
                 let message = self.expr(message, locals)?;

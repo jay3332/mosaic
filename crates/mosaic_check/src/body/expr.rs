@@ -219,7 +219,10 @@ impl<'a> Body<'_, 'a> {
             K::Bool(b) => constant(Const::Bool(*b), TypeTable::BOOL),
             K::Char(c) => constant(Const::Char(*c), TypeTable::CHAR),
             K::Color(c) => constant(Const::Color(*c), TypeTable::COLOR),
-            K::None => self.none(span, want),
+            K::None => {
+                let want = self.closed(want);
+                self.none(span, want)
+            }
             K::Str(parts) => self.string(parts, span),
             K::Raw(text) if matches!(text.kind, K::Str(_)) => {
                 self.c.notes.raw(text);
@@ -443,7 +446,7 @@ impl<'a> Body<'_, 'a> {
                 Expr::new(ExprKind::None, want, span)
             }
             Some(want) => {
-                if !self.c.has_error(want) && !self.c.is_open(want) {
+                if !self.c.has_error(want) {
                     let shown = self.show(want);
                     let diagnostic = Diagnostic::error(
                         "type.mismatch",

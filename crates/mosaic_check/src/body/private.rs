@@ -16,11 +16,11 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn make_elsewhere(
         &mut self,
         id: StructId,
+        declared: &Sig,
         known: Vec<Option<TyId>>,
         given: Given<'a>,
         want: Want,
     ) -> Expr {
-        let declared = self.c.struct_sig(id);
         let hidden: Vec<_> = self.c.hidden_fields(id, self.env.module).collect();
         let needed = hidden.iter().find(|(_, field)| field.default.is_none());
         let is_wrong = match needed {
@@ -44,7 +44,7 @@ impl<'a> Body<'_, 'a> {
         }
         let places: Vec<usize> = hidden.iter().map(|(i, _)| *i).collect();
         let callee = Callee {
-            sig: Rc::new(without(&declared, &places)),
+            sig: Rc::new(without(declared, &places)),
             known,
             this: None,
             defaults: Defaults::Known(id),
@@ -52,9 +52,9 @@ impl<'a> Body<'_, 'a> {
         };
         let called = self.call_with(&callee, given, want);
         let mut values = called.values;
+        let own = self.c.struct_sig(id);
         for i in places {
-            let ty = declared.params[i].ty;
-            let ty = self.c.subst(ty, &called.type_args, None);
+            let ty = self.c.subst(own.params[i].ty, &called.type_args, None);
             let of = Defaults::Struct(id);
             let value = self.default_for(of, i as u32, &called.type_args, ty, given.span);
             values.insert(i.min(values.len()), value);

@@ -367,6 +367,16 @@ fn returns(block: &Block, all: &mut Vec<Own>) {
     }
 }
 
+/// Whether a whole number has lost its rest in a division.
+pub fn has_lost_rest(e: &Expr) -> bool {
+    match &e.kind {
+        Kind::Binary(Op::Div, ..) => true,
+        Kind::Binary(Op::Add | Op::Sub | Op::Mul, a, b) => has_lost_rest(a) || has_lost_rest(b),
+        Kind::Negate(a) | Kind::Convert(a) => has_lost_rest(a),
+        _ => false,
+    }
+}
+
 /// Whether the type that its place expects can't change what an expression means.
 pub fn is_opaque(e: &Expr) -> bool {
     if own(e) != Own::Fixed {

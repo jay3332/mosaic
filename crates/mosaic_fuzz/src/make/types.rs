@@ -622,10 +622,20 @@ impl Gen {
             return e.converted(ty.clone());
         }
         let refined = matches!(ty, Type::Named(def, _) if matches!(self.p.types[*def].shape, Shape::Refined(..)));
-        if refined && is_literal || super::own::is_opaque(&e) {
+        if refined && is_literal || super::own::is_opaque(&e) && !self.is_lost(&e, ty) {
             return e.converted(ty.clone());
         }
         self.keep(e).converted(ty.clone())
+    }
+
+    /// Whether a whole number without its rest stands where a `float` is expected, which is an error.
+    fn is_lost(&self, e: &Expr, mut ty: &Type) -> bool {
+        while let Type::Optional(inner) = ty {
+            ty = inner;
+        }
+        matches!(e.ty, Type::Int(_))
+            && matches!(self.base_of(ty), Type::Float | Type::Float32)
+            && super::own::has_lost_rest(e)
     }
 
     /// The expression with a type that it has by itself: a call of `same<T>(value: T) -> T`.

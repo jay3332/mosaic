@@ -84,6 +84,38 @@ func nearest(a: int, b: uint8, x: float32) -> float32 = x * a + (b * x)
 >> type.operator 7:66 `b * x`: `*` doesn't work between a `uint8` and a `float32`
 >>   fix (likely): make the `uint8` a `float32`: 7:66 `b` -> `float32(b)`
 
+## divisions of whole numbers where a `float` is expected
+type Part = float where 0.0 <= self <= 1.0
+func a(done: int, all: int) -> float = done / all
+func b(done: int, all: int) -> float? = done / all
+func c(done: uint8, all: uint8) -> float32 = done / all
+func d(done: int, all: int) -> bool = done / all > 0.5 || 0.5 <= (done + 1) / all
+func e(done: int, all: int) -> Part = done / all
+func f(done: int, all: int) -> List<float> = [0.5, done / all]
+func g(a: int, b: int, c: int) -> float = a / b / c
+func h(a: int, b: int, c: int) -> float = a / (b / c)
+func i(n: int, a: int, b: int) -> float = 1 + n * 2 - a / b
+func j(a: int64, b: int64, n: int64) -> float = -(a / b)
+func k(a: uint8, b: uint8, n: uint8) -> float32 = n + a / b
+func l(a: int, b: int) -> float2 = float2(1, 2) * (a / b)
+func m(a: int, b: int, r: Ratio) -> float = r + a / b
+component Bar { property part: float; "$part" }
+component App {
+  property done: int
+  property all: int
+  state part: float = 0.0
+  Bar(part: done / all)
+  Button(on click => { part = done / all; part += done / all }) { "$part" }
+}
+
+## divisions that keep their rest, or that say that it isn't needed
+const half: float = 1 / 2
+func a(i: int, columns: int) -> List<float> = [float(i / columns), 7 / 2, i % 2, i * 2]
+func b(i: int, columns: int) -> px = 40px * (i / columns) + px(i / columns)
+func c(i: uint8, n: uint8) -> float32 = float32(i / n)
+func d(done: int, all: int) -> bool = float(done / all) > 0.5
+func e(i: int, n: int) -> float = [i / n, 2].max() ?? 0
+
 ## dimensions that don't go together
 func a(w: px) -> px = w + 1
 func b(w: px) -> px = w * w

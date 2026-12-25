@@ -869,6 +869,32 @@ impl<'a> Checker<'a> {
         sig
     }
 
+    /// How a struct is made by an alias with type parameters of its own, such as `type Swap<A, B> = Pair<B, A>`.
+    pub fn alias_sig(&mut self, alias: AliasId) -> Option<(StructId, Rc<Sig>)> {
+        let (generics, ret) = self.alias(alias);
+        let Ty::Struct(id, args) = self.kind(ret).clone() else {
+            return None;
+        };
+        let declared = self.struct_sig(id);
+        let types: Vec<TyId> = declared.params.iter().map(|p| p.ty).collect();
+        let types = self.subst_all(&types, &args, None).into_iter();
+        let sig = Sig {
+            name: self.aliases[alias].ast.name.name,
+            generics,
+            params: types
+                .zip(&declared.params)
+                .map(|(ty, param)| ParamSig {
+                    ty,
+                    ..param.clone()
+                })
+                .collect(),
+            this: None,
+            ret,
+            is_async: false,
+        };
+        Some((id, Rc::new(sig)))
+    }
+
     /// How a case of an enum is made.
     pub fn case_sig(&mut self, id: EnumId, case: u32) -> Rc<Sig> {
         if let Some(sig) = self.case_sigs.get(&(id, case)) {

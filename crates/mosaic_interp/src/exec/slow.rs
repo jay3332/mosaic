@@ -295,6 +295,20 @@ impl Runtime {
                 };
                 set(self, d, value)
             }
+            Op::Holds { d, s, condition } => {
+                let value = self.stack.values[vb + s as usize].clone();
+                let span = self.span_here(chunk);
+                let mut cx = Cx {
+                    runtime: self,
+                    outside: Outside::Nothing,
+                    scope: None,
+                    func: condition,
+                    span,
+                };
+                let holds = foreign::holds(&mut cx, condition, &value)?;
+                self.stack.numbers[nb + d as usize] = holds.into();
+                Ok(Next::Same)
+            }
 
             Op::Keep { cleanup } => {
                 let (saved, frame) = self.stack.save(cleanup);

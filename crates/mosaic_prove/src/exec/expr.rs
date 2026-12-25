@@ -9,7 +9,7 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
-use super::{Frame, Machine, State, TOO_MANY_STEPS, Waits};
+use super::{Frame, IssueKind, Machine, State, TOO_MANY_STEPS, Waits};
 use crate::math::{is_false, is_true};
 use crate::text::Text;
 use crate::value::{Fragment, Function, Made, Time, Value};
@@ -285,8 +285,16 @@ impl Machine<'_> {
             ExprKind::CheckRefined(id, a) => {
                 let value = self.expr(a, frame);
                 let condition = self.program.refined[*id].condition;
+                let before = self.issues.len();
                 let holds = self.call(condition, vec![value.clone()], None);
-                let holds = self.truth(&holds);
+                let mut holds = self.truth(&holds);
+                // Where the condition stops, it isn't true, and the program goes on.
+                for issue in self.issues.split_off(before) {
+                    match issue.kind {
+                        IssueKind::Stop(_) => holds = holds & !issue.when,
+                        IssueKind::Outside(_) => self.issues.push(issue),
+                    }
+                }
                 Value::some_if(holds, value)
             }
             ExprKind::ViewBlock(block) => match frame.scope.clone() {

@@ -389,6 +389,7 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`xs.remove(at: i)`], [takes out the item at $i$ and gives it],
   [`xs.insert_all(ys, at: i)`], [puts the items of $y s$ before the item at $i$; $i$ may be the count],
   [`xs.remove(from: a, to: b)`], [takes out what `xs.slice(a, b)` gives],
+  [`xs.chunked(n)`], [a list of lists with $n$ items each, in order, of which the last can have fewer; stops for $n < 1$],
   [`m.keys` `m.values`], [the keys and the values as lists, in order],
   [`m.remove(k)`], [takes out the entry for $k$ and gives its value, or `none`],
   [`Set.from(xs)`], [the set made by adding the items of a list from first to last],

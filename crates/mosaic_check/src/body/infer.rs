@@ -70,6 +70,7 @@ impl Given<'_> {
 pub(super) struct Called {
     /// A value for each parameter.
     pub values: Vec<Expr>,
+    /// Those of what is declared, also if an alias of it has others.
     pub type_args: Vec<TyId>,
     pub ret: TyId,
     /// Which parameters have an argument.
@@ -147,6 +148,10 @@ impl<'a> Body<'_, 'a> {
         let mut args = self.arguments(given, &mut failed);
         let filled = self.match_arguments(&sig, &mut args, given, &mut failed);
         let mut found = self.infer(callee, args, given, want, failed);
+        let type_args = match (callee.defaults, self.c.kind(found.ret)) {
+            (Defaults::Struct(_) | Defaults::Known(_), Ty::Struct(_, args)) => args.clone(),
+            _ => std::mem::take(&mut found.type_args),
+        };
         let mut before = Vec::new();
         self.keep_order(&mut found.values, &found.order, &mut before);
         let values = std::mem::take(&mut found.values).into_iter().enumerate();
@@ -154,7 +159,7 @@ impl<'a> Body<'_, 'a> {
             value.unwrap_or_else(|| {
                 let ty = found.types[i];
                 if !filled[i] && sig.params[i].has_default {
-                    self.default_for(callee.defaults, i as u32, &found.type_args, ty, given.span)
+                    self.default_for(callee.defaults, i as u32, &type_args, ty, given.span)
                 } else {
                     Expr::new(ExprKind::Error, ty, given.span)
                 }
@@ -172,7 +177,7 @@ impl<'a> Body<'_, 'a> {
         }
         Called {
             values,
-            type_args: found.type_args,
+            type_args,
             ret: if found.failed && (is_inferred || self.c.has_error(found.ret)) {
                 TypeTable::ERROR
             } else {

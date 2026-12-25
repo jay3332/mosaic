@@ -3,6 +3,7 @@
 use mosaic_ir::{
     BinaryOp, Conversion, Dim, Expr, ExprKind, IntTy, LocalId, PlaceRoot, Quantifier, StmtKind, Ty,
     TyId, TypeTable, UnaryOp,
+    stops::can_stop,
     visit::{Visitor, read},
 };
 
@@ -287,18 +288,28 @@ impl<'p> Compiler<'p> {
             ExprKind::CheckRefined(id, a) => {
                 let d = self.value(d);
                 let value = self.get(a);
-                let (n, v) = (self.top.numbers, self.top.values);
-                let param = self.fresh(self.repr(a.ty));
-                self.copy(param, value);
-                self.emit_call(Op::Call {
-                    func: self.program.refined[*id].condition,
-                    hops: 0,
-                    n,
-                    v,
-                });
+                let condition = self.program.refined[*id].condition;
+                let holds = if can_stop(self.program, condition, &|_| false) {
+                    let s = self.new_value();
+                    self.close(s, value, a.ty);
+                    let d = self.new_number();
+                    self.emit(Op::Holds { d, s, condition });
+                    d
+                } else {
+                    let (n, v) = (self.top.numbers, self.top.values);
+                    let param = self.fresh(self.repr(a.ty));
+                    self.copy(param, value);
+                    self.emit_call(Op::Call {
+                        func: condition,
+                        hops: 0,
+                        n,
+                        v,
+                    });
+                    self.chunk.size.numbers = self.chunk.size.numbers.max(n + 1);
+                    n
+                };
                 let (no, end) = (self.label(), self.label());
-                self.emit(Op::IfNot { s: n, to: no.0 });
-                self.chunk.size.numbers = self.chunk.size.numbers.max(n + 1);
+                self.emit(Op::IfNot { s: holds, to: no.0 });
                 self.close(d, value, a.ty);
                 self.wrap(d, a.ty);
                 self.jump(end);

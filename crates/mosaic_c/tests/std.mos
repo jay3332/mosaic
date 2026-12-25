@@ -9,6 +9,8 @@ enum Shape { case dot  case box(w: int, h: int)  case named(string, Color3?)  ca
 enum Task2 { case open(Row)  case done(at: float, by: string?)  case none_yet }
 type Even = int where self % 2 == 0
 type Short = string where self.count <= 5
+type Far = int where 10 / self > 1
+type Rising = List<int> where self[0] < self[1]
 
 // Whole numbers.
 func ints(a: int, b: int) -> (int, int, int) = (a + b, a - b, a * b)
@@ -278,6 +280,8 @@ func as_even(x: int) -> Even? = Even.from(x)
 func half(x: Even) -> int = x / 2
 func use_even(x: int) -> int = if let e = Even.from(x) { half(e) } else { 0 }
 func as_short(s: string) -> Short? = Short.from(s)
+func far_ones(a: int, b: List<int>) -> (bool, bool) = (Far.from(a) == none, Rising.from(b) == none)
+func not_far(a: int) -> int = if Far.from(a) == none { 10 / a } else { a }
 
 // JSON.
 func row_json(r: Row, pretty: bool) -> string = json.encode(r, pretty: pretty)

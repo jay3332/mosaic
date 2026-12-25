@@ -110,7 +110,13 @@ impl<'a> Checker<'a> {
                 this_trait: None,
             };
             let part = self.culprit(ty, Structural::Codable, &env);
-            if let Some(part) = part.filter(|p| !matches!(self.kind(*p), Ty::Param(..))) {
+            // What the type parameters are decides later.
+            let is_open = |part: &TyId| match self.kind(*part) {
+                Ty::Param(..) => true,
+                Ty::Map(key, _) => matches!(self.kind(*key), Ty::Param(..)),
+                _ => false,
+            };
+            if let Some(part) = part.filter(|part| !is_open(part)) {
                 let part = self.show(part);
                 self.report(
                     Diagnostic::error(
@@ -146,10 +152,23 @@ impl<'a> Checker<'a> {
         true
     }
 
-    /// Says how a struct gets `Codable` that lacks it only because of a private field.
+    /// Says how a struct gets `Codable` that lacks it only because of a private field, and what the keys of a map can be.
     pub fn with_codable(&self, diagnostic: Diagnostic, ty: TyId) -> Option<Diagnostic> {
-        let Ty::Struct(id, _) = self.kind(ty) else {
-            return None;
+        let id = match self.kind(ty) {
+            Ty::Struct(id, _) => id,
+            Ty::Map(key, value) if !self.is_json_key(*key) => {
+                let diagnostic = diagnostic.note(
+                    "the keys of a map in JSON are strings, integers or enums without payloads",
+                );
+                let (key, value) = (self.kind(*key), self.show(*value));
+                return Some(match key {
+                    Ty::Param(_, name) => diagnostic.note(format!(
+                        "`{name}` can be another type; a function for one kind of key works, as for `Map<string, {value}>`",
+                    )),
+                    _ => diagnostic,
+                });
+            }
+            _ => return None,
         };
         if self.says_codable(*id) {
             return None;

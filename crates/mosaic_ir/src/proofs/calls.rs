@@ -8,6 +8,7 @@ use super::value::{Loose, MOST_ITEMS, Shape, Val};
 use super::whole::{Lib, Slot};
 use crate::{
     Code, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Place, RefinedId, ServiceId, Ty, TyId,
+    stops::can_stop,
 };
 use mosaic_base::{Idx, IndexVec};
 
@@ -380,6 +381,11 @@ impl<'p> Walker<'p> {
         let holds = self.refine(id, &known);
         let mark = self.state.mark();
         let mut list = Vec::new();
+        // Where the condition stops, there is no value, and nothing of what it would have shown is certain.
+        let condition = self.program().refined[id].condition;
+        if can_stop(self.program(), condition, &|_| false) {
+            list.push((Delta::default(), self.one_case(e.ty, 0, &[])));
+        }
         for (delta, truth) in holds.list {
             for is_some in [false, true] {
                 if truth == Val::Truth(!is_some) {

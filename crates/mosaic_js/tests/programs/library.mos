@@ -18,6 +18,8 @@ struct User {
   best: Shape
 }
 type Small = int where self >= 0 && self <= 10
+type Far = int where 10 / self > 1
+type Rising = List<int> where self[0] < self[1]
 
 // Lists.
 
@@ -180,6 +182,8 @@ func floats32(a: float32, b: float32) -> (float32, float32, float32, float32) = 
 func numbers(a: int, b: float) -> (float, float, int, int, int) = (float(a) + b, b.clamp(-1.0, 1.0), min(a, 3), max(a, 3), a.clamp(0, 9))
 func negative(a: int, b: float) -> (int, float) = (-a, -b)
 func small_ones(a: int) -> int? = Small.from(a).map(x => x + 1)
+func far_ones(a: int, b: List<int>) -> (bool, bool) = (Far.from(a) == none, Rising.from(b) == none)
+func not_far(a: int) -> int = if Far.from(a) == none { 10 / a } else { a }
 func rounded(a: float) -> (float, float, float, float) = (a.floor(), a.ceil(), a.round(), a.truncate())
 func sizes(a: Bytes, i: int) -> uint8 = a[i]
 

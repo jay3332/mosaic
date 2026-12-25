@@ -206,6 +206,30 @@ fn a_key_that_stops() {
     }
 }
 
+/// Pieces without an item would never come to an end.
+#[test]
+fn pieces_of_nothing() {
+    const SOURCE: &str = "func pieces(size: int) -> int = [1, 2, 3].chunked(size).count\n";
+    let project = Project::single("pieces.mos", SOURCE);
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    let program = compile(&project, &options);
+    let file = project.find("pieces.mos").expect("it was added");
+    for (level, mut runtime) in runtimes(&program) {
+        let func = find(&program, file, "pieces");
+        for size in [0, -1] {
+            let trap = runtime.call(func, &mut [Value::Int(size)]).unwrap_err();
+            let shown = show(&project, &trap);
+            assert!(
+                shown.contains(&format!("chunked({size})")),
+                "{level:?}: {shown}"
+            );
+        }
+    }
+}
+
 #[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");

@@ -17,8 +17,8 @@ use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
     AliasDecl, AliasId, DefaultOf, Entry, Extend, ExtendId, FuncInfo, Head, Member, MemberId,
-    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, Place, Sig, Structural,
-    TypeParams,
+    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, ParamSig, Place, Sig,
+    Structural, TypeParams,
 };
 use crate::effects::Effect;
 use crate::externs::ExternInfo;
@@ -791,17 +791,29 @@ impl<'a> Checker<'a> {
             .expect("signatures are resolved before code")
     }
 
+    /// A parameter as it is declared: `x: int`.
+    fn show_param(&self, param: &ParamSig) -> String {
+        let ty = self.show(param.ty);
+        if param.name == Symbol::EMPTY {
+            ty
+        } else {
+            format!("{}: {ty}", param.name)
+        }
+    }
+
     /// The parameters of a function as they are declared.
     pub fn show_params(&self, sig: &Sig) -> String {
-        let params = sig.params.iter().map(|p| {
-            let ty = self.show(p.ty);
-            if p.name == Symbol::EMPTY {
-                format!("`{ty}`")
-            } else {
-                format!("`{}: {ty}`", p.name)
-            }
-        });
+        let params = sig
+            .params
+            .iter()
+            .map(|p| format!("`{}`", self.show_param(p)));
         params.collect::<Vec<_>>().join(", ")
+    }
+
+    /// A function with its parameters: `to(x: int)`.
+    pub fn show_head(&self, sig: &Sig) -> String {
+        let params: Vec<String> = sig.params.iter().map(|p| self.show_param(p)).collect();
+        format!("{}({})", sig.name, params.join(", "))
     }
 
     /// The name of a function for messages: `Track.rename`.

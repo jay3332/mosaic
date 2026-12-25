@@ -8,30 +8,20 @@ use super::call::unit_word;
 use super::infer::Given;
 use super::names::attaches;
 use super::{Body, Want};
-use crate::decl::Def;
+use crate::decl::{Def, TypeDef};
 use crate::text::in_text;
 
 const MAKE_COLOR: &str = "a color is written out, `#cc2827`, or made from numbers: `rgb(204, 40, 39)` from 0 to 255, and `oklch(0.6, 0.15, 30.0)`";
 
 impl<'a> Body<'_, 'a> {
-    pub(super) fn call_type_name(
-        &mut self,
-        def: crate::decl::TypeDef,
-        given: Given<'a>,
-        want: Want,
-    ) -> Expr {
-        let def = match def {
-            crate::decl::TypeDef::Alias(id) => match self.c.alias(id).1 {
-                ty if matches!(self.c.kind(ty), Ty::Struct(..)) => match self.c.kind(ty) {
-                    Ty::Struct(id, _) => crate::decl::TypeDef::Struct(*id),
-                    _ => def,
-                },
-                _ => def,
-            },
-            other => other,
+    pub(super) fn call_type_name(&mut self, def: TypeDef, given: Given<'a>, want: Want) -> Expr {
+        let made = match def {
+            TypeDef::Struct(id) => Some((id, self.c.struct_sig(id))),
+            TypeDef::Alias(id) => self.c.alias_sig(id),
+            _ => None,
         };
-        if let crate::decl::TypeDef::Struct(id) = def {
-            return self.make_struct(id, Vec::new(), given, want);
+        if let Some((id, sig)) = made {
+            return self.make_struct(id, sig, Vec::new(), given, want);
         }
         self.quietly(given);
         self.no_such_call(None, given);
@@ -46,7 +36,8 @@ impl<'a> Body<'_, 'a> {
             }
             Ty::Struct(id, args) => {
                 let known = args.iter().map(|a| Some(*a)).collect();
-                self.make_struct(id, known, given, want)
+                let sig = self.c.struct_sig(id);
+                self.make_struct(id, sig, known, given, want)
             }
             Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) => self.convert_call(ty, given, want),
             _ => {
@@ -227,7 +218,7 @@ impl<'a> Body<'_, 'a> {
                 span,
             ))
         } else {
-            self.try_convert(value, through)
+            self.convert_whole(value, through)
         };
         match converted {
             Ok(value) if is_dimension => Expr::new(

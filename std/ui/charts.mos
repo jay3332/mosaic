@@ -8,9 +8,10 @@ export struct Series {
   values: List<float>
 }
 
-/// A round step so that about `count` of them cover `span`: 1, 2 or 5 times a power of ten.
+/// A round step so that about `count` of them cover `span`: 1, 2 or 5 times a power of ten. 1 for a span that isn't above 0 or
+/// has no end.
 export func nice_step(span: float, count: int = 4) -> float {
-  if span <= 0.0 { return 1.0 }
+  if !(span > 0.0 && span < float.infinity) { return 1.0 }
   let rough = span / float(max(count, 1))
   var power = 1.0
   while power * 10.0 <= rough { power *= 10.0 }

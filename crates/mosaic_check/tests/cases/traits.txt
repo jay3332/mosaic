@@ -64,6 +64,31 @@ extend List<int>: Named { func title() -> string = "a" }
 >> trait.overlap 3:8 `List<int>`: `List<int>` gets the trait `Named` twice
 >>   2:11 `List<T>`: the first time here
 
+## once, because no type contains itself
+trait Marked { func mark() -> int = 1 }
+struct P<A, B> { a: A, b: B }
+extend<A> P<A, A>: Marked { }
+extend<C> P<C, List<C>>: Marked { }
+struct Q<A, B, C, D, E> { a: A, b: B, c: C, d: D, e: E }
+extend<A, B> Q<A, B, B, A, A>: Marked { }
+extend<C, D> Q<List<C>, List<D>, C, D, List<D>>: Marked { }
+struct R<A, B> { a: A, b: B }
+extend<A> R<A, () -> A>: Marked { }
+extend<C> R<(C, int), C>: Marked { }
+
+## twice for a list of lists
+trait Marked { func mark() -> int = 1 }
+struct P<A, B> { a: A, b: B }
+extend<A, B> P<A, List<B>>: Marked { }
+extend<C> P<C, C>: Marked { }
+
+## a trait with other arguments isn't the same
+trait Source<T> { func read() -> T? = none }
+struct Box<T> { x: T }
+extend<T> Box<T>: Source<T> { }
+extend Box<int>: Source<string> { }
+extend Box<bool>: Source<bool> { }
+
 ## for types of others
 extend int: Describable { func describe() -> string = "" }
 extend Date: Describable { func describe() -> string = "" }
@@ -161,6 +186,43 @@ extend string { func upper() -> string = "" }
 >>   3:17 `y`: the other one is here
 >> extend.clash 5:22 `upper`: `string` already has a member with the name `upper`
 >>   text.mos `upper`: the other one is here
+
+## functions that only a label tells apart
+struct P { x: int }
+extend P { func to(x: int) -> int = 1 }
+extend P { func to(y: int) -> int = 2 }
+const a = P(1).to(5)
+const b = P(1).to(x: 5)
+const c = P(1).to(y: 5)
+func run(f: (int) -> int) -> int = f(1)
+const d = P(1).to
+const e: (int) -> int = P(1).to
+const f = run(P(1).to)
+const g = run(n => P(1).to(y: n))
+
+## a label that is needed although only one function fits
+struct P { x: int }
+extend P { func to(a: int, b: int = 1) -> int = 1 }
+extend P { func to(c: int) -> int = 2 }
+const a = P(1).to(1, 2)
+const b = P(1).to(a: 1, 2)
+const c = P(1).to(c: 1)
+const d = P(1).to("a")
+
+## a function without its own label beside one that needs it
+struct P { x: int }
+extend P { func to(a: int = 0) -> int = 1 }
+extend P { func to(c: int) -> int = 2 }
+const a = P(1).to()
+const b = P(1).to(1)
+const c = P(1).to(a: 1)
+
+## a file that nobody imports doesn't change what a call means
+// file: main.mos
+component App { Text("${1.to(5)}") }
+extend int { func to(y: int) -> int = 2 }
+// file: a.mos
+extend int { func to(x: int) -> int = 1 }
 
 ## what can't be extended
 extend (int) -> int { func f() { } }

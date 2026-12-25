@@ -162,8 +162,8 @@ impl Tracer<'_> {
             ExprKind::CheckRefined(id, a) => {
                 let value = self.expr(a, locals)?;
                 let condition = self.program.refined[*id].condition;
-                let holds = self.call(condition, &[], vec![value.clone()])?;
-                Value::Option(self.num(&holds)?, Some(value.into()))
+                let holds = self.holds(condition, value.clone())?;
+                Value::Option(holds, Some(value.into()))
             }
             ExprKind::Panic(message) => {
                 let message = self.expr(message, locals)?;

@@ -389,6 +389,43 @@ func e(x: double) { }
 type Name = string
 type Pair<T> = (T, T)
 
+## an alias of a struct with type parameters of its own
+struct Pair<A, B> { a: A, b: B, more: List<B> = [] }
+type Swap<A, B> = Pair<B, A>
+type Both<T> = Pair<T, T>
+type Counted<T> = Pair<int, T>
+type Deep<T> = Swap<T, List<T>>
+const a = Swap<string, float>(1, "a")
+const b = Both<float>(1, 2.5)
+const c = Both(1, 2.5)
+const d: Swap<string, float> = Swap(1, "a")
+const e: Pair<int, string> = Counted(1, "a", more: ["b"])
+const f = Deep([1], 2)
+const g = Deep([], 2.5)
+
+## an alias of a struct with the wrong arguments
+struct Pair<A, B> { a: A, b: B }
+type Swap<A, B> = Pair<B, A>
+type Both<T> = Pair<T, T>
+type Counted<T> = Pair<int, T>
+type Odd<A, B> = Pair<B, B>
+const a = Both(1, "a")
+const b = Both<int, string>(1, "a")
+const c = Swap<string, float>("a", 1)
+const d = Counted("a", 1)
+const e = Odd(1, 2)
+const f = Both(1)
+
+## an alias of a struct with a private field
+// file: main.mos
+import a.{Noted, Turned}
+const a = Turned<string, float>(1, "a")
+const b = Turned(1, "a")
+const c: Noted<int, int> = Turned<int, int>(1, "a")
+// file: a.mos
+export struct Noted<A, B> { a: A, b: B, private more: List<B> = [], private seen: Map<string, A> = [:] }
+export type Turned<A, B> = Noted<B, A>
+
 ## alias in a circle
 type A = B
 type B = List<A>

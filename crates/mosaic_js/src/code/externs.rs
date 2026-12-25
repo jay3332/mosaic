@@ -6,6 +6,7 @@
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
     CompId, Dim, ExternId, FuncBody, FuncId, IntTy, OpaqueId, Ty, TyId, TypeTable, print,
+    stops::can_stop,
 };
 
 use super::make::new;
@@ -537,49 +538,13 @@ impl<'p> Gen<'p> {
         js::Func::arrow(vec![v], body)
     }
 
-    /// Whether the condition of a refinement type is true for a value from outside. It isn't if it stops.
+    /// Whether the condition of a refinement type is true for a value. It isn't if it stops.
     pub(super) fn meets(&mut self, condition: FuncId, value: js::Expr, at: Span) -> js::Expr {
-        if self.can_stop(condition) {
+        if can_stop(self.program, condition, &|e| self.facts.is_safe(e)) {
             let test = self.func_var(condition).into();
             return self.call("holds", vec![test, value], at);
         }
         self.call_with(condition, vec![value], TypeTable::BOOL, at)
-    }
-
-    /// Whether running a function could stop the program.
-    fn can_stop(&self, id: FuncId) -> bool {
-        use mosaic_ir::{BinaryOp as B, ExprKind as E};
-        let FuncBody::Expr(body) = &self.program.funcs[id].body else {
-            return true;
-        };
-        let mut can_stop = false;
-        mosaic_ir::visit::each_expr(body, &mut |e| {
-            can_stop |= match &e.kind {
-                E::Const(_)
-                | E::Local(_)
-                | E::Global(_)
-                | E::And(..)
-                | E::Or(..)
-                | E::Is(..)
-                | E::If(..)
-                | E::Match(..)
-                | E::Field(..)
-                | E::Convert(..)
-                | E::None
-                | E::Some(_) => false,
-                E::Block(stmts, _) => !stmts.is_empty(),
-                E::Binary(B::Eq | B::Ne | B::Lt | B::Le | B::Gt | B::Ge, ..) => false,
-                E::Binary(_, a, _) | E::Unary(_, a) => {
-                    self.types.int(a.ty).is_some() && !self.facts.is_safe(e)
-                }
-                E::Call(id, ..) => match &self.program.funcs[*id].body {
-                    FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).stops,
-                    _ => self.can_stop(*id),
-                },
-                _ => true,
-            };
-        });
-        can_stop
     }
 }
 
