@@ -135,3 +135,28 @@ test "the focus" {
     for field in view.find_all(.text_field) { expect field.focused == (field.label == name) }
   }
 }
+
+struct Kept { detail: (() -> View)? = none }
+
+/// Functions that make views are kept like all others, with and without parameters.
+component Keeping {
+  state at_first: (() -> View)? = () => Text("from the start")
+  state kept = Kept()
+  state lines: List<(int) -> View> = []
+  Column {
+    if let view = at_first { view() }
+    if let detail = kept.detail { detail() }
+    for (i, line) in lines.enumerated() key i { line(i) }
+    Button(on click => {
+      kept = Kept(detail: () => Row { Text("later") })
+      lines = [i => Text("line $i"), i => Text("row $i")]
+    }) { "Go" }
+  }
+}
+
+test "views that are kept" {
+  let view = render Keeping()
+  expect view.has(.text, "from the start")
+  view.find(.button, "Go").click()
+  for text in ["from the start", "later", "line 0", "row 1"] { expect view.has(.text, text) }
+}

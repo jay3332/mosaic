@@ -1,0 +1,34 @@
+//! paint 354 fit
+//! wide 612 fit
+
+struct Photo { title: string, sky: float, water: float }
+
+const photos = [
+  Photo("First light", sky: 60.0, water: 20.0),
+  Photo("The bay at noon", sky: 230.0, water: 250.0),
+  Photo("Behind the dunes", sky: 200.0, water: 90.0),
+  Photo("Rain coming in", sky: 270.0, water: 260.0),
+  Photo("Last ferry", sky: 40.0, water: 300.0),
+  Photo("Night swim", sky: 280.0, water: 220.0),
+]
+
+export component Preview {
+  state picked: Set<string> = ["The bay at noon", "Last ferry"]
+  TileList(
+    items: photos,
+    key: p => p.title,
+    name: p => p.title,
+    tile: p => Picture(photo: p),
+    least: 170px,
+    gap: space.sm,
+    chosen: bind picked,
+  )
+}
+
+component Picture {
+  property photo: Photo
+  Column(role: .image, label: photo.title, aspect: 1.0) {
+    Box(fill: 3fr, background: gradient([oklch(0.62, 0.12, photo.sky), oklch(0.88, 0.07, photo.sky)]))
+    Box(fill: 2fr, background: gradient([oklch(0.58, 0.09, photo.water), oklch(0.36, 0.08, photo.water)]))
+  }
+}

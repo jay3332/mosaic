@@ -1,0 +1,70 @@
+//! paint 354 480
+//! wide 612 460
+//! window
+
+struct Place { name: string, words: string, sky: string, sun: string, far: string, near: string, height: int }
+
+const places = [
+  Place(
+    "First light",
+    words: "From the hut, before anybody else was up",
+    sky: "#f6cfa8",
+    sun: "#fff3da",
+    far: "#c98a7a",
+    near: "#5b3f56",
+    height: 90,
+  ),
+  Place(
+    "The bay at noon",
+    words: "Not a breath of wind",
+    sky: "#a9d6ee",
+    sun: "#fffdf0",
+    far: "#5f9dbd",
+    near: "#1f5d6e",
+    height: 60,
+  ),
+  Place(
+    "Rain coming in",
+    words: "Ten minutes later we were wet",
+    sky: "#b9c3cc",
+    sun: "#d9dfe3",
+    far: "#76879a",
+    near: "#37475a",
+    height: 80,
+  ),
+  Place(
+    "Last ferry",
+    words: "",
+    sky: "#f0a06c",
+    sun: "#ffe2ad",
+    far: "#8f5a7c",
+    near: "#33284f",
+    height: 140,
+  ),
+  Place("Night swim", words: "", sky: "#27325e", sun: "#e8ecff", far: "#1d2648", near: "#0d1229", height: 50),
+]
+
+export component Preview {
+  state opened: int? = 0
+  Column(height: .fill, align: .center, justify: .center) {
+    Button(on click => opened = 0) { "Show the photos" }
+    if let first = opened {
+      PhotoViewer(
+        photos: places.map(p => Photo(painted(p), label: p.name, caption: p.words)),
+        first: first,
+        on close => opened = none,
+      )
+    }
+  }
+}
+
+func painted(place: Place) -> image = image.bytes(
+  """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 400">
+    <rect width="600" height="400" fill="${place.sky}"/>
+    <circle cx="420" cy="${place.height + 40}" r="38" fill="${place.sun}"/>
+    <path d="M0 260L90 190L170 240L290 150L400 245L480 200L600 270V400H0Z" fill="${place.far}"/>
+    <path d="M0 330L140 270L260 325L430 285L600 340V400H0Z" fill="${place.near}"/>
+    </svg>
+    """.to_bytes(),
+)

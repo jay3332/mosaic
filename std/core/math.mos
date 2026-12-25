@@ -7,6 +7,7 @@
 //! The polynomials and the way ranges are reduced come from FreeBSD's msun (Copyright 1993 Sun Microsystems, freely usable).
 
 export extend float {
+  /// The base of `ln` and `exp`, about 2.718.
   const e: float = 2.718281828459045
 
   /// Sine of an angle in radians. Precise for angles up to about 1e15.
