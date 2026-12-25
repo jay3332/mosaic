@@ -82,9 +82,17 @@ impl Runtime {
                 self.call_async(callee, to, scope, window(n, v), awaited, &[])
             }
             Op::CallValue { f, n, v, awaited } => {
-                let Value::Func(closure) = self.stack.values[vb + f as usize].clone() else {
-                    let kind = self.stack.values[vb + f as usize].kind();
-                    return Err(Trap::new(Code::Unsupported, format!("{kind} was called")));
+                let closure = match self.stack.values[vb + f as usize].clone() {
+                    Value::Func(closure) => closure,
+                    // A view block without parameters is already what a call of it gives.
+                    block @ Value::View(_) if n == 0 => {
+                        set(self, v, block);
+                        return Ok(Next::Same);
+                    }
+                    other => {
+                        let kind = other.kind();
+                        return Err(Trap::new(Code::Unsupported, format!("{kind} was called")));
+                    }
                 };
                 match closure.callee {
                     Callee::Func(func) => {
