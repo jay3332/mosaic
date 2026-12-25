@@ -1,6 +1,6 @@
 # Messages: what the board answered to `messages-4`
-Status: working
-Updated: 2026-12-25 09:50 UTC
+Status: ready
+Updated: 2026-12-25 12:20 UTC
 Paths: this report; in `crates/mosaic_check`: `src/problems`, `src/body/meant.rs`, `src/codes/components.rs` and `tests/cases/apps.txt`; the rows about controls in chapter 16 and `docs/design/proving.md`
 
 On [the third machine](machine-3.md). It has the two answers to [`messages-4`](messages-4.md), and its proposal about the table in `proving.md`.
@@ -14,7 +14,18 @@ On [the third machine](machine-3.md). It has the two answers to [`messages-4`](m
 
 ## How it was tested
 
-It runs now, and what it says follows here.
+From 11:28 to 12:22 on a common state of the shared branch of 11:25 (`6cefacd06`), `hunt`, `editing`, `stops`, `messages-5` and `stacks`, on Linux with x86-64 and 4 cores, while others of these tests ran:
+
+| Command | Result |
+| --- | --- |
+| `cargo test -p mosaic_check` | All pass except `every_name_is_there_once`, `certain_fixes_are_what_was_meant` and seven cases of `golden` |
+| `cargo test -p mosaic_fuzz` | All pass |
+| `cargo test -p mosaic_interp --features check` | All pass, with all examples |
+| `cargo test -p mosaic_cli` | All pass except `the_table_is_complete`, `thousands_of_fixes`, `commands_that_are_not_there_say_what_is` and `gallery::choices`. `every_example_runs` passes |
+| `cargo test -p mosaic_tools --lib` | All pass except `an_example_is_of_the_thing_itself`, `one_check_is_enough_for_many` and `what_nobody_gives_is_made_up` |
+| `cargo clippy … --all-targets --no-deps -- -D warnings` | For `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_interp`, `mosaic_scene`, `mosaic_rt`, `mosaic_play`, `mosaic_shell`, `mosaic_lsp` and `mosaic_cli`: only the closure in `mosaic_tools/src/bind.rs:121`, which another branch has corrected |
+
+The same tests fail on the shared branch alone, in its own `Whole` of 11:25. `local/join` has corrected the first two of `mosaic_check` and `gallery::choices`.
 
 ## Questions
 
@@ -27,4 +38,4 @@ None.
 
 ## To go on
 
-Nothing is half done. The tests of `mosaic_check` have to pass, then those that go through all examples (`mosaic_interp --features check --test blocks`, `mosaic_cli --test everything`).
+Nothing is half done.
