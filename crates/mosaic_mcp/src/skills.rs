@@ -9,6 +9,7 @@ use std::sync::LazyLock;
 use mosaic_base::json::Json;
 use mosaic_base::obj;
 use mosaic_package::sha256;
+use mosaic_tools::{Answer, Failure, Style};
 
 include!(concat!(env!("OUT_DIR"), "/skills.rs"));
 
@@ -132,13 +133,49 @@ pub fn text_at(address: &str) -> Option<&'static str> {
     found.map(|(_, text)| *text)
 }
 
+/// One file of the guides, as the answer of a command.
+#[derive(Debug)]
+pub struct Guide(pub &'static str);
+
+/// The guide that somebody asks for: by the name of a skill, a path as in the links of `SKILL.md`, or an address. `None` if these words are
+/// about something else.
+///
+/// ```
+/// let guide = mosaic_mcp::guide("references/state.md")?;
+/// assert!(guide.is_some());
+/// assert!(mosaic_mcp::guide("Button")?.is_none());
+/// assert!(mosaic_mcp::guide("references/nothing.md").is_err());
+/// # Ok::<_, mosaic_tools::Failure>(())
+/// ```
+pub fn guide(words: &str) -> Result<Option<Guide>, Failure> {
+    let words = words.trim();
+    match text_at(words).or_else(|| text_called(words)) {
+        Some(text) => Ok(Some(Guide(text))),
+        None if is_address(words) => {
+            let failure = Failure::usage(format!("there is no guide `{words}`"));
+            Err(failure.hint("Begin with skill://mosaic/SKILL.md."))
+        }
+        None => Ok(None),
+    }
+}
+
+impl Answer for Guide {
+    fn text(&self, _: Style) -> String {
+        format!("{}\n", self.0.trim_end())
+    }
+
+    fn json(&self) -> Json {
+        obj! { "guide" => self.0 }
+    }
+}
+
 /// Whether somebody wants a file of a skill, whether it is there or not.
-pub fn is_address(text: &str) -> bool {
+fn is_address(text: &str) -> bool {
     text.starts_with(SCHEME) || text.ends_with(".md")
 }
 
 /// The text that is meant by what the guides call each other: the name of a skill, or a path as in the links of `SKILL.md`.
-pub fn text_called(name: &str) -> Option<&'static str> {
+fn text_called(name: &str) -> Option<&'static str> {
     if let Some(skill) = SKILLS.iter().find(|skill| skill.name == name) {
         return Some(skill.files[0].text);
     }

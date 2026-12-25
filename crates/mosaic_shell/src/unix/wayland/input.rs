@@ -822,6 +822,7 @@ impl Wayland {
                     let text = layout.pending.clone();
                     let end = text.len();
                     composed = Some(Ime::Preedit {
+                        replace: None,
                         text,
                         cursor: Some(end..end),
                     });
@@ -834,6 +835,7 @@ impl Wayland {
                 }
                 Composed::Cancelled => {
                     composed = Some(Ime::Preedit {
+                        replace: None,
                         text: String::new(),
                         cursor: None,
                     });
@@ -905,6 +907,7 @@ fn axis(point: &mut Point, axis: u32) -> &mut f32 {
 
 pub(super) fn no_preedit() -> Event {
     Event::Ime(Ime::Preedit {
+        replace: None,
         text: String::new(),
         cursor: None,
     })

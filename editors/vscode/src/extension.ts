@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { Agents } from './agents';
 import { Preview } from './preview';
 import { Server } from './server';
 import { CommandTasks } from './tasks';
@@ -13,6 +14,7 @@ export function activate(context: vscode.ExtensionContext): void {
     output,
     running,
     preview,
+    new Agents(context.extensionPath),
     vscode.commands.registerCommand('mosaic.openPreview', (uri?: vscode.Uri) => preview.open(uri)),
     vscode.commands.registerCommand('mosaic.restartServer', () => running.restart()),
     vscode.commands.registerCommand('mosaic.showOutput', () => output.show()),
