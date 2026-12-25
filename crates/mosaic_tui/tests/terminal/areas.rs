@@ -308,7 +308,9 @@ fn a_pale_drawing_in_few_colors() {
                     width: unit * 0.32,
                     color: 0x0055_5fff,
                     cap: Cap::Butt,
+                    join: Join::Miter,
                     dash: Vec::new(),
+                    dash_offset: 0.0,
                 };
                 let middle = Point::new(size.width * 0.38, size.height * 0.62);
                 canvas.stroke_circle(middle, n as f32 * unit, ring);
