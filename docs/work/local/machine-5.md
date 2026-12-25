@@ -1,7 +1,8 @@
 # A fifth machine
 Status: working
-Updated: 2026-12-25 19:05 UTC
+Updated: 2026-12-25 19:10 UTC
 Paths: docs/work/local/machine-5.md
+
 
 
 ## Handed over
@@ -10,13 +11,13 @@ This machine is about to be switched off, and the last branches are being finish
 
 | Branch | Last commit | State | Goes to |
 | --- | --- | --- | --- |
-| `seeing-2` | `59487466f` | **working**. Several windows in `mosaic run`, `--test` in `render` and `tree`, icons only when used. The shared branch of 18:49 is in it | The seventh, first of all |
+| `seeing-2` | `9ab0b84ad` | **ready**. Several windows in `mosaic run`, `--test` in `render` and `tree`, icons only when used. The shared branch of 18:49 is in it. After its report was written: `cargo test -p mosaic_interp` on that state, 270 pass, and `mosaic_play`, `mosaic_lsp` and `mosaic_c` compile with their tests. Run 51833539804 on GitHub tests windows on all systems and was still running | The seventh, first of all |
 | `editor-preview` | `de96ea6eb` | **ready**. A program beside its source in Visual Studio Code. After its report was written, run 51832226569 on GitHub passed with the last merges in it: 370 tests of `mosaic_play`, `mosaic_lsp` and `mosaic_tools` | The seventh |
 | `editor-preview-2` | `cb23bef18` | **handed over**. Hover, definitions, completion and signatures in the playground. The Rust tests pass; the last look by somebody else and 34 tests of the page are missing | The seventh, after `editor-preview` |
 | `playground-2` | `15bda187b` | **ready**. What the playground found: `self.width` in passed views, texts without letters, many conditions, a limit in proofs. After its report was written, `cargo test -p mosaic_c --test programs` ran on it: 9 pass, 4 are ignored | The seventh |
 | `live-2` | `5237264fe` | **handed over**. Not begun here: as the eighth machine left it | The seventh, after `seeing-2` |
-| `look-syntax-2` | `88e943453` | **working**. The corrections and the board's answers. Missing: the line breaks of a file in fixes and completion | The Mac |
-| `desktops-2` | `81c34bb6a` | **handed over**. Written for all systems. iPhone and iPad have not been green yet: if run 51831738636 on GitHub is, it is ready | The Mac |
+| `look-syntax-2` | `7751352a1` | **ready**. The corrections and the board's answers. For a branch of its own: the line breaks of a file in fixes and completion | The Mac |
+| `desktops-2` | `2f2fd1cd8` | **ready**. What a program can ask the system for: accent and text size, sleep and wake, notifications, the clipboard with types. Green on all systems, run 51831738636. It collides with the shared branch in one line of `examples/probe.rs`, which both have added: keep the shared one | The Mac |
 | `fonts` | `7238b8a83` | **ready**. The foundation, finished in itself | The Mac |
 | `fonts-2` | `2dc78fe5f` | **working**. Which letters a program can show, and the fonts of native programs. It compiles, 20 tests pass, and nothing calls `letters.rs` yet | The Mac |
 | `race-editor-2` | `8343c559f` | **handed over**. Not begun here. Its report says what is in it, in `race-editor-2-unfinished`, `race-editor` and `race-watch`, and what collides | The cloud |
@@ -66,6 +67,16 @@ As of the time above, in the order in which it counts. Everything is pushed, and
 | `local/look-package` | `ready` |
 | `foreign` | After `bind` |
 | `local/desktops-2` | Paused behind all of these: accent color and text size on Linux only, and it doesn't compile elsewhere. Jay said yes to all of it, for programs that ask for it |
+
+## What many tasks on four cores have taught
+
+For whoever runs several worktrees at once:
+- **`nice` did nothing for hours.** Linux shares time between terminal sessions and not between programs, so a session with one test got as much as one with ten compilers. [`order.sh`](machine-5/order.sh) sets the priority of the session, and that works at once.
+- **Memory runs out before the processor does**: `mosaic_check` needs over 1 GB to compile. [`turns.sh`](machine-5/turns.sh) lets a few large crates compile at a time and all others wait. With 14 at once, 3 GB were left of 15; with 7, about 9.
+- **One build folder for each worktree, never two in one**: Cargo gives the same names to both, and each throws away what the other has built. With `CARGO_PROFILE_DEV_DEBUG=false` a folder is a third as large.
+- **The same settings for every command in a folder.** `CARGO_INCREMENTAL=0` once and not the next time builds everything anew.
+- **Take in the shared branch once**, before the last run of the tests. Each time costs a build of nearly everything, and the tests that ran before count no longer.
+- `Try` and `Windows and input` on GitHub run on a branch when asked, also after a machine is off. That is how four branches here got their last tests.
 
 ## How it was tested
 
