@@ -915,14 +915,16 @@ impl Judge {
 /// The size of the numbers that a function adds, or 1. `float` has 64 bits in the interpreter and 32 on graphics cards, so where two of them nearly
 /// cancel, what is left is off by units of theirs, although each step is the nearest number.
 fn size_of_parts(case: &Case, input: &[u32]) -> f64 {
-    if !matches!(
-        case.name.as_str(),
-        "small_near_vectors" | "small_near_mixed"
-    ) {
-        return 1.0;
-    }
     let all = input.iter().map(|word| f32::from_bits(*word).abs().into());
-    all.fold(1.0, f64::max)
+    match case.name.as_str() {
+        "small_near_vectors" | "small_near_mixed" => all.fold(1.0, f64::max),
+        // `a * b + c`
+        "small_near_fused" => {
+            let all: Vec<f64> = all.collect();
+            (all[0] * all[1]).max(all[2]).max(1.0)
+        }
+        _ => 1.0,
+    }
 }
 
 /// Whether a function computes nothing with numbers that have a point, or only what every language does exactly.

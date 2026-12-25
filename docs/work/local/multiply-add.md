@@ -1,8 +1,8 @@
 # A product and a sum, rounded once
 Taken over by the Mac, 2026-12-25 20:08 UTC
 
-Status: working
-Updated: 2026-12-25 16:13 UTC
+Status: handed over
+Updated: 2026-12-25 21:39 UTC
 Paths: `std/core/math.mos`, `crates/mosaic_ir/src/intrinsics.rs` and `opt/intrinsic.rs`, `crates/mosaic_interp/src/intrinsics/numbers.rs` and `tests/library`, `crates/mosaic_c` (one line in `num.h`, so `MOS_INTERFACE` is 20), `crates/mosaic_shader`
 
 `a.multiply_add(b, c)` for `float` and `float32`, as the board decided. The branch begins from `local/cuda-numbers`, so that one is joined first.
@@ -17,6 +17,11 @@ Paths: `std/core/math.mos`, `crates/mosaic_ir/src/intrinsics.rs` and `opt/intrin
 - `is_exact_with_cuda` knows `float32.multiply_add`. Chapter 4 and `docs/design/gpu.md` say what it is.
 - `intrinsics::ON_CARDS` also names `float.asin`, `acos`, `atan` and `atan2`, which only CUDA has from the card. In release builds the optimizer put their bodies into
   kernels, which gives other last digits and takes 9 times as long for `asin`. The test in `lower/call.rs` compares both lists now.
+
+- **Corrected on the Mac**, where all of it was compiled for the first time: a loop over functions that didn't compile; a private function `nearest` in `math.mos`, which now is `nearest_to_three`, because tests found it instead of their
+  kernel; the end of a test that the merge lost. The case `small_near_fused` may be off by units of the numbers that it adds, because `float` is `a * b + c` there.
+- **Constants of refined types are known in shaders again** (`known_float` in `lower/expr.rs`). Their value stands in a conversion since a change of somebody else, so shaders computed with 32 bits. This was `constant_part`, which is red on the shared
+  branch with Metal, OpenGL and HLSL.
 
 ## How it was tested
 Before it was written in Mosaic, in C against the instruction of the processor (AMD, through `fma` and `fmaf` of the GNU C library 2.35), with random numbers of all sizes,
@@ -45,7 +50,28 @@ What it costs, the smallest of five times under limits, for one `multiply_add`:
 
 Both functions add 1.6 kB to a page that uses them.
 
-Not yet: a build of the crates, C, and OpenGL, Vulkan and Metal.
+On an Apple M1 Max, with the shared branch of 20:20 UTC, in the `dev` profile:
+
+| | |
+| --- | --- |
+| `mosaic_shader`: Metal 5 of 5, Apple's OpenGL 4 of 4, the crate itself 17, `check` 15, `validate` 4 | All pass |
+| `mosaic_shader`: `processor`, which runs HLSL and CUDA as C++ | 5 of 7 pass, see *For others* |
+| `mosaic_compute`: the crate itself 50, `functions` 4, `lists` 10, `whole` 2 | All pass |
+| `mosaic_interp`: `library` 52, `pixels` 6 | All pass |
+| `mosaic_ir` | All pass |
+| `mosaic_js`: `library` 17 | All pass |
+| `mosaic_c`: `functions_of_the_library`, C against the interpreter, and 6,000 calls of `multiply_add` alone | The same. This C has the body from `math.mos` |
+
+**Not tested: `fma` in C.** Programs that are built as a whole call it (`improved` in `whole/mod.rs`, `mos_fma` in `num.h`), and `functions_of_the_library` doesn't. Two tries to let it use `leave_to_machine` compared 0 functions, so they say
+nothing. Also not run: the rest of `mosaic_c`, the runtime with interface 20, Vulkan, WGSL in a browser, and WebAssembly.
+
+## For others
+
+- `rounds_far_beyond` in `kernels_for_cuda_do_the_same` is red without this branch too. `kernels_in_hlsl_do_the_same` doesn't compile on a Mac, which `attack-shader` corrects.
+- One line of `numbers.mos` is that of `cadbb9e79`: without it, the file doesn't compile on the shared branch, and none of its tests runs.
+- `MOS_INTERFACE` is 20, as the board says for whoever comes after `moments-2`.
 
 ## What comes next
+- First `fma` in C: a program in `crates/mosaic_c/tests/programs` or `tests/whole` that prints the sums of `numbers.mos`, "a product and a sum that are rounded once", built as a whole. Then `mosaic_c` and `mosaic_rt` once, because of the new
+  interface number, and Vulkan on GitHub. If these pass, the branch is ready: nothing else is known to be missing.
 - `Lanes<float32>` has no `multiply_add` yet.
