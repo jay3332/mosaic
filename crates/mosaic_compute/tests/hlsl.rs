@@ -163,8 +163,8 @@ fn judge(way: &mut Way) -> Judge {
     println!("with {:?}", way.compute.card_name());
     Judge {
         language: "HLSL",
-        // The driver of NVIDIA does that, and says that nobody can ask for something else.
-        flushes: true,
+        // The driver of NVIDIA does that, and says that nobody can ask for something else. Software keeps them.
+        flushes: way.is_card,
         ..way.judge()
     }
 }
