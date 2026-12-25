@@ -77,7 +77,9 @@ impl Lower {
                 *self
                     .types
                     .iter()
-                    .find(|(name, known)| **known == ty && name.as_str() != "Bytes")?
+                    .find(|(name, known)| {
+                        **known == ty && !["Bytes", "Words"].contains(&name.as_str())
+                    })?
                     .0
             }
         };
