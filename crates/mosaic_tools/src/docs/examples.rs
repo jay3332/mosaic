@@ -101,8 +101,20 @@ impl Library<'_> {
             }
         }
         let found = self.use_of(&self.wanted(topic, page));
-        if found.is_some() || self.part(topic).is_some() {
+        if found.is_some() {
             return found;
+        }
+        if let Some((_, part)) = self.part(topic) {
+            // `Border(color.accent, 2px)` has the color without its name.
+            let Topic::Part { page: number, .. } = topic else {
+                return None;
+            };
+            if page.declarations[0].kind != Kind::Struct || part.kind != PartKind::Field {
+                return None;
+            }
+            let whole = self.use_of(&self.wanted(Topic::Page(number), page))?;
+            let is_made = whole.text.contains(&format!("{}(", page.name));
+            return is_made.then_some(whole);
         }
         self.use_of(&self.argument_with(page)?)
     }
@@ -490,6 +502,15 @@ fn find(words: Words, wanted: &Wanted, file: usize, uses: &mut Vec<Use>) {
                     Pattern::Type(..) if first == T::Extend && before == T::Colon => 1,
                     Pattern::Type(_, true) if matches!(first, T::State | T::Let | T::Var) => 0,
                     Pattern::Name(_) if !is_after_dot => 1,
+                    // `Font(size: 18px)` shows what a field is for.
+                    Pattern::Member(None, _)
+                        if matches!(before, T::LParen | T::Comma)
+                            && after == T::Colon
+                            && (words.called(at))
+                                .is_some_and(|name| wanted.owner == Some(words.word(name))) =>
+                    {
+                        101
+                    }
                     Pattern::Member(owner, _)
                         if is_after_dot
                             && owner.is_none_or(|owner| at >= 2 && words.word(at - 2) == owner) =>

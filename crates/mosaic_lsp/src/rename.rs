@@ -181,8 +181,12 @@ fn check(
     if was == is && errors(&changed) <= errors(&old) {
         return Ok(());
     }
-    let different = was.iter().find(|one| !is.contains(one));
-    let different = different.or_else(|| is.iter().find(|one| !was.contains(one)));
+    // What is different in the file where somebody asks says the most.
+    let first = |of: &[(Span, Span)], other: &[(Span, Span)]| {
+        let different = of.iter().copied().filter(|one| !other.contains(one));
+        different.min_by_key(|(span, _)| span.file != question.file())
+    };
+    let different = first(&was, &is).or_else(|| first(&is, &was));
     let place = different.map(|(span, _)| {
         let file = changed.project.sources().file(span.file);
         let line = file.line_index(span.start) + 1;

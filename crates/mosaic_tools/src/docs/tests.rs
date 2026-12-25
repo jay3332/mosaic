@@ -472,7 +472,11 @@ fn an_example_is_of_the_thing_itself() {
         assert!(example.contains(uses), "{name}: {example}");
     }
     // `icon: .x` is an icon, and has nothing to do with a point.
-    assert!(of("Point.x").is_none_or(|example| example.contains("Point(")));
+    let example = of("Point.x").expect("programs move points");
+    assert!(
+        example.contains(".x") && !example.contains(" .x"),
+        "{example}"
+    );
     for name in [
         "string.trim",
         "List.sorted",
