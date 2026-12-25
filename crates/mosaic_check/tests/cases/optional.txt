@@ -322,4 +322,9 @@ func tests(mode: Mode, count: int?, text: string) -> bool {
 func below(target: float?, warm: float) -> bool = warm < target ?? 0.0
 func both(target: float?, warm: float) -> bool = target != none && warm < target ?? 0.0
 func same(name: string?) -> bool = "Ana" == name ?? ""
-func wrong(warm: float) -> bool = warm < 1.0 ?? 0.0
+>> type.not_optional 1:51 `warm < target`: `??` takes all of this as the value that may be `none`, and it is a `bool`
+>>   fix (certain): replace `none` first: 1:58 `` -> `(`, 1:71 `` -> `)`
+>> type.not_optional 2:50 `target != none && warm < target`: `??` takes all of this as the value that may be `none`, and it is a `bool`
+>>   fix (certain): replace `none` first: 2:75 `` -> `(`, 2:88 `` -> `)`
+>> type.not_optional 3:36 `"Ana" == name`: `??` takes all of this as the value that may be `none`, and it is a `bool`
+>>   fix (likely): replace `none` first: 3:45 `` -> `(`, 3:55 `` -> `)`

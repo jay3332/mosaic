@@ -1,6 +1,6 @@
 //! Mistakes that everybody makes in the same way, where one message can say what is meant.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
 use mosaic_ir::{Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp as Op, ExprKind as Kind, Ident, ItemKind, TypeMember};
 
@@ -343,6 +343,28 @@ impl<'a> Body<'_, 'a> {
             );
         }
         true
+    }
+
+    /// `RadioGroup<Light?>(options: [none, .low], …)`, where another argument has said that it is a `Light`.
+    pub(super) fn type_arg_with_none(&mut self, ty: TyId, given: Given<'a>, marks: usize) {
+        let c = &*self.c;
+        let is_none = |d: &Diagnostic| {
+            d.code == "type.mismatch" && d.fixes.is_empty() && c.text(d.span) == "none"
+        };
+        let Some(at) = c.diagnostics[marks..].iter().position(is_none) else {
+            return;
+        };
+        let shown = self.show(ty);
+        let name = self.shorten(given.name);
+        let found = &mut self.c.diagnostics[marks + at];
+        found.fixes.push(Fix {
+            title: format!("write the type: `{name}<{shown}?>(…)`"),
+            edits: vec![Edit {
+                span: given.name.at_end(),
+                text: format!("<{shown}?>"),
+            }],
+            status: FixStatus::Likely,
+        });
     }
 
     /// Whether a call that should show something makes a value of a type of the program, whose name a component of the

@@ -191,6 +191,7 @@ impl<'a> Body<'_, 'a> {
         let mut known = callee.known.clone();
         known.resize(count, None);
         self.written_type_args(&sig, &mut known, given, &mut failed);
+        let is_written = known.iter().any(Option::is_some);
 
         // The signature with unknowns.
         let unknowns: Vec<TyId> = (0..count).map(|i| self.c.ty(Ty::Infer(i as u32))).collect();
@@ -215,6 +216,11 @@ impl<'a> Body<'_, 'a> {
         self.flexible_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
+        if let [Some(ty)] = known[..]
+            && !is_written
+        {
+            self.type_arg_with_none(ty, given, marks);
+        }
         if let Some(want) = without_none {
             self.result_without_none(&sig, want, given, marks_of_lambdas);
         }

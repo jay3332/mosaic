@@ -1,13 +1,15 @@
 //! Expressions, except for those with a file of their own.
 
-use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{Const, Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, NumberValue, Unit};
 
+use super::control::last_value;
 use super::flexible::{is_flexible, is_float_literal, is_int_arithmetic};
 use super::ops::is_test;
 use super::{Body, Part, Want};
 use crate::comps::CodeRole;
+use crate::decl::Def;
 use crate::text::is_inside;
 
 impl<'a> Body<'_, 'a> {
@@ -17,32 +19,7 @@ impl<'a> Body<'_, 'a> {
         let outer = std::mem::replace(&mut self.task_ok, false);
         let value = self.expr(e, want);
         self.task_ok = outer;
-        let marks = self.c.diagnostics.len();
-        let value = self.as_value(value, e);
-        if want == Some(TypeTable::VIEW)
-            && let Some(last) = self.c.diagnostics[marks..].last_mut()
-            && last.code == "type.missing_else"
-            && last.span == e.span
-        {
-            // A function that gives views needs no `else`.
-            last.notes = vec!["a function that shows views needs no `else`".into()];
-            let edits = vec![
-                Edit {
-                    span: e.span.at_start(),
-                    text: "run(() => { ".into(),
-                },
-                Edit {
-                    span: e.span.at_end(),
-                    text: " })".into(),
-                },
-            ];
-            last.fixes = vec![Fix {
-                title: "show nothing then".into(),
-                edits,
-                status: FixStatus::Likely,
-            }];
-        }
-        value
+        self.as_value(value, e)
     }
 
     /// Reports an `if` without `else` whose value is needed.
@@ -53,15 +30,48 @@ impl<'a> Body<'_, 'a> {
         };
         self.c.diagnostics.retain(|d| !follows(d));
         self.c.pending_unused.retain(|p| !follows(&p.diagnostic));
-        self.report(
-            Diagnostic::error(
-                "type.missing_else",
-                e.span,
-                "without `else`, this `if` has no value when its condition is false",
-            )
-            .note("add `else { … }` with the value for that case"),
+        let diagnostic = Diagnostic::error(
+            "type.missing_else",
+            e.span,
+            "without `else`, this `if` has no value when its condition is false",
         );
+        self.report(if self.may_show_nothing(e) {
+            let edits = vec![
+                Edit {
+                    span: e.span.at_start(),
+                    text: "run(() => { ".into(),
+                },
+                Edit {
+                    span: e.span.at_end(),
+                    text: " })".into(),
+                },
+            ];
+            diagnostic
+                .note("a function that shows views needs no `else`")
+                .fix_edits(FixStatus::Likely, "show nothing then", edits)
+        } else {
+            diagnostic.note("add `else { … }` with the value for that case")
+        });
         self.error(e.span)
+    }
+
+    /// Whether an `if` gives a component, so that it can show nothing.
+    fn may_show_nothing(&self, e: &ast::Expr) -> bool {
+        let ast::ExprKind::If(choice) = &e.kind else {
+            return false;
+        };
+        let Some(ast::ExprKind::Call(call)) = last_value(&choice.then).map(|e| &e.kind) else {
+            return false;
+        };
+        let ast::ExprKind::Name(name) = call.callee.kind else {
+            return false;
+        };
+        let own = self.c.modules[self.env.module].names.get(&name);
+        let found = own.or_else(|| self.c.prelude.get(&name));
+        found.is_some_and(|entry| match entry.def {
+            Def::Other(id) => self.c.others[id].is_view(),
+            _ => false,
+        })
     }
 
     /// Makes sure that something has a value.

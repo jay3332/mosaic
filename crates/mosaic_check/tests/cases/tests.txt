@@ -294,3 +294,8 @@ test "b" {
   let page = render Pages().first()
   expect page.text == all
 }
+>> view.type 3:36 `text`: `text` is read from `Counter(…)` here, and not from what `render` gives
+>>   fix (certain): render it first, in parentheses: 3:19 `` -> `(`, 3:35 `` -> `)`
+>> view.type 5:33 `find`: `find` is read from `Counter(…)` here, and not from what `render` gives
+>>   fix (certain): render it first, in parentheses: 5:16 `` -> `(`, 5:32 `` -> `)`
+>> view.type 7:30 `texts`: `texts` is read from `Counter(…)` here, and not from what `render` gives

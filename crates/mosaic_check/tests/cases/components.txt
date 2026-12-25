@@ -855,6 +855,13 @@ export component Page {
     Row.small
   }
 }
+>> view.type 6:5 `Grid`: this is the type `Grid` of the program, and not the component of the library
+>>   1:8 `Grid`: this hides the component `Grid` of the library
+>>   note: give the type another name to use both
+>> view.type 7:5 `Row`: this is the type `Row` of the program, and not the component of the library
+>>   2:6 `Row`: this hides the component `Row` of the library
+>>   note: give the type another name to use both
+>> view.type 8:5 `Row.small`: this is a `Row`, and only views and texts can be shown
 
 ## views for a property
 component Frame { property navigation: View; property children: View; Column { navigation; children } }
@@ -862,6 +869,12 @@ export component Page {
   property n: int? = none
   Column {
     Frame(navigation: if let i = n { Text("$i") }) { "c" }
-    Frame(navigation: if n == 3 { "a" } else { if n == 4 { "b" } }) { "c" }
+    Frame(navigation: if n == 3 { Text("a") } else { if n == 4 { Text("b") } }) { "c" }
   }
 }
+>> type.missing_else 5:23 `if let i = n { Text("$i") }`: without `else`, this `if` has no value when its condition is false
+>>   note: a function that shows views needs no `else`
+>>   fix (likely): show nothing then: 5:23 `` -> `run(() => { `, 5:50 `` -> ` })`
+>> type.missing_else 6:54 `if n == 4 { Text("b") }`: without `else`, this `if` has no value when its condition is false
+>>   note: a function that shows views needs no `else`
+>>   fix (likely): show nothing then: 6:54 `` -> `run(() => { `, 6:77 `` -> ` })`
