@@ -14,7 +14,7 @@ A seed gives the same program on every machine and in every build.
 | `changed` | Two forms of a program: other names, another order of declarations, a value with a name, `if` as `match`, a view in a component of its own, code that never runs | That both do the same |
 | `grammar` | Texts from the productions of the chapters, also damaged | What the grammar says, as `spec/check_grammar.py` does |
 
-Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither.
+Mistakes are made in two ways: from the tables `src/mistake/rules_*.txt`, in which `‹right¦wrong›` is the change, and by breaking the tree of a random program (`src/mistake/changes.rs`). `src/mistake/codes.rs` lists the codes of appendix C that have no program, with the reason. A test fails if a code of the specification is in neither, and another if the checker doesn't find a change of the tables where it should. Changes with the word `open` behind their code are those that it doesn't find yet: `mosaic-fuzz rules` tries them all, and names those that it finds by now.
 
 ## Command
 

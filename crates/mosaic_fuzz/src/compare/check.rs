@@ -175,33 +175,11 @@ impl Checker {
     /// What the checker says about a file, errors first, because a warning can follow from one.
     fn finding(&self, checked: &Checked, file: FileId) -> Option<Finding> {
         let source = &*self.project.sources().file(file).text;
-        // Many programs have names that nothing uses, and names are different everywhere in a
-        // program. So this one is right if it is about a name that isn't mentioned again.
-        let is_unused =
-            move |d: &Diagnostic| mentions(source, self.project.sources().slice(d.span)) == 1;
-        let is_unneeded = move |d: &Diagnostic| {
-            let name = self.project.sources().slice(d.span);
-            !is_needed(source, d.span.start as usize, name)
-        };
         let all = || {
-            // Whether children fit is a question for the prover, and the generator doesn't know the
-            // answer. Nor does it know whether something reads a variable after its last change, or
-            // whether a `watch` still waits after it has changed what it watches, and it drops
-            // results.
-            let is_known = |d: &Diagnostic| match d.code {
-                "layout.overflow"
-                | "statement.lost_change"
-                | "statement.lost_error"
-                | "watch.stops_itself" => true,
-                "statement.unreachable" => is_added(self.project.sources().slice(d.span)),
-                "name.unused" => is_unused(d),
-                "needs.unused" => is_unneeded(d),
-                _ => false,
-            };
             checked
                 .diagnostics
                 .iter()
-                .filter(move |d| d.span.file == file && !is_known(d))
+                .filter(move |d| d.span.file == file && !is_foreseen(source, d))
         };
         let of = |severity| all().filter(move |d| d.severity == severity);
         let mut sorted = of(Severity::Error).chain(of(Severity::Warning)).peekable();
@@ -211,6 +189,26 @@ impl Checker {
             .map(|d| mosaic_base::render::text(self.project.sources(), d, false))
             .collect::<String>();
         Some(Finding::new(kind, text))
+    }
+}
+
+/// Whether the checker is right to say this about any random program, or may be.
+pub(super) fn is_foreseen(source: &str, d: &Diagnostic) -> bool {
+    let named = &source[d.span.start as usize..d.span.end as usize];
+    match d.code {
+        // Whether children fit is a question for the prover, and the generator doesn't know the
+        // answer. Nor does it know whether something reads a variable after its last change, or
+        // whether a `watch` still waits after it has changed what it watches, and it drops results.
+        "layout.overflow"
+        | "statement.lost_change"
+        | "statement.lost_error"
+        | "watch.stops_itself" => true,
+        "statement.unreachable" => is_added(named),
+        // Many programs have names that nothing uses, and names are different everywhere in a
+        // program. So this is right about a name that isn't mentioned again.
+        "name.unused" => mentions(source, named) == 1,
+        "needs.unused" => !is_needed(source, d.span.start as usize, named),
+        _ => false,
     }
 }
 

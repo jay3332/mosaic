@@ -5,11 +5,13 @@
 use mosaic_fuzz::change::changed;
 use mosaic_fuzz::command::on_large_stack;
 use mosaic_fuzz::compare::interp::Interpreter;
+use mosaic_fuzz::compare::mistakes::mistakes;
 use mosaic_fuzz::compare::parts::{Parts, TOGETHER, same};
 use mosaic_fuzz::compare::syntax::{accepts, agrees};
 use mosaic_fuzz::compare::{Backend, Ending, Job, Outcome};
 use mosaic_fuzz::grammar::{Grammar, Texts};
 use mosaic_fuzz::make::{Case, Settings, any, pure};
+use mosaic_fuzz::mistake::{Finder, Mistake, Rule, rules};
 
 /// Without the features in which there are mistakes that aren't corrected yet. They are in
 /// `corpus/open`.
@@ -84,6 +86,22 @@ fn both_forms_of_a_program_do_the_same() {
                 );
             }
         }
+    });
+}
+
+/// The tables of mistakes and the checker agree: each code is said, at its place, and nothing else.
+#[test]
+fn every_mistake_of_the_tables_is_found() {
+    on_large_stack(|| {
+        let kept: Vec<Rule> = (rules().into_iter())
+            .filter(|rule| rule.finder == Finder::Checker && !rule.is_open)
+            .collect();
+        let all: Vec<Mistake> = kept.iter().map(Rule::alone).collect();
+        let found: Vec<String> = (all.chunks(TOGETHER).flat_map(mistakes))
+            .flatten()
+            .map(|finding| format!("{}\n{}", finding.kind, finding.detail))
+            .collect();
+        assert!(found.is_empty(), "{}", found.join("\n\n"));
     });
 }
 
