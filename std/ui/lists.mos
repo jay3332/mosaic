@@ -167,8 +167,10 @@ component ChoiceRow {
       )
     }
     Box(on focus => within = true, on blur => within = false) { children }
-    // What is chosen has the ground, and what is open the line, so that a row can be both.
-    if is_open { Box(width: 3px, background: color.accent) }
+    // What is chosen has the ground, and what is open the line, so that a row can be both. In a terminal the focus is a line in this color.
+    if is_open {
+      Box(width: 3px, background: if look.ruled { color.accent } else { color.text })
+    }
   }
 }
 
@@ -176,18 +178,19 @@ component ChoiceRow {
 const choice_box = 18px
 
 /// A box, and beside it the rest, which decides about the height. The square of the box ends where the rest begins. It is in the middle, but
-/// not lower than in a row with two lines, so that it stands beside the first lines.
+/// not lower than in a row with two lines, so that it stands beside the first lines. In a terminal it stands in the first one.
 layout ChoiceParts(room: px) {
   func arrange(children: Children, limits: Limits) -> Size {
     let (box, rest) = (children[0], children[1])
-    let two_lines = font.label.line + space.xxs + font.small.line + space.row * 2
+    let first_lines =
+      font.label.line + if look.ruled { space.xxs + font.small.line + space.row * 2 } else { 0px }
     let width = if limits.width == px.unlimited { room + rest.natural_width } else { limits.width }
     let box_height = box.measure(width: box.natural_width).height
     rest.place(x: room, y: 0px, width: width - room)
     let height = max(rest.height, box_height)
     box.place(
       x: room - choice_box - (box.natural_width - choice_box) / 2,
-      y: (min(height, two_lines) - box_height) / 2,
+      y: (min(height, first_lines) - box_height) / 2,
     )
     if children.count > 2 { children[2].place(x: 0px, y: 0px, height: height) }
     return Size(width, height)
@@ -1140,7 +1143,7 @@ export component Table<T> {
           ChoiceParts(
             role: .table_row,
             room: space.lg + choice_box,
-            border_bottom: color.line,
+            border_bottom: if look.ruled { Border(color.line) } else { .off },
             focus_group: .horizontal,
           ) {
             Box(role: .column_header, label: "Choose") {
