@@ -405,11 +405,14 @@ impl Compute {
     /// If they haven't.
     ///
     /// # Panics
-    /// If the arguments don't fit the kernel, or none of them is a list.
+    /// If the arguments don't fit the kernel, none of them is a list, or one is a list of another `Compute`.
     pub fn over(&mut self, kernel: &Rc<Kernel>, args: Vec<Arg>) -> Result<Job, Error> {
         let mut items = None;
         let mut widths = Vec::new();
         for arg in &args {
+            if let Arg::Each(data) | Arg::Whole(data) = arg {
+                self.own(data);
+            }
             if let Arg::Whole(data) = arg {
                 widths.push(data.words());
             } else if let Arg::Each(data) = arg {
@@ -427,6 +430,14 @@ impl Compute {
         Ok(self.job(kernel, args, items))
     }
 
+    /// What is on a card has a number there, which would stand for something else on the card of another `Compute`.
+    fn own(&self, data: &Data) {
+        assert!(
+            data.node().is_of(&self.trash),
+            "the list belongs to another `Compute`"
+        );
+    }
+
     fn job(&self, kernel: &Rc<Kernel>, args: Vec<Arg>, items: usize) -> Job {
         let card = kernel.may_use_card(self.system);
         Job::new(kernel.clone(), args, items, card, &self.trash)
@@ -436,7 +447,14 @@ impl Compute {
     ///
     /// # Errors
     /// If the kernel stopped.
+    ///
+    /// # Panics
+    /// If another `Compute` started the job.
     pub fn poll(&mut self, job: &mut Job) -> Result<Option<Data>, Error> {
+        assert!(
+            job.is_of(&self.trash),
+            "the job belongs to another `Compute`"
+        );
         self.clean();
         job.step(self, false)
     }
@@ -445,8 +463,16 @@ impl Compute {
     ///
     /// # Errors
     /// If the kernel stopped.
+    ///
+    /// # Panics
+    /// If another `Compute` started the job, or [`poll`](Self::poll) has given its result already.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(&mut self, mut job: Job) -> Result<Data, Error> {
+        assert!(
+            job.is_of(&self.trash),
+            "the job belongs to another `Compute`"
+        );
+        assert!(!job.is_done(), "the job has given its result already");
         self.clean();
         loop {
             if let Some(data) = job.step(self, true)? {
@@ -460,7 +486,11 @@ impl Compute {
     /// # Errors
     /// If the list had to be made again because the card was lost, and the kernel stopped. That happens only for kernels that round in another way on
     /// the processor.
+    ///
+    /// # Panics
+    /// If it is a list of another `Compute`.
     pub fn poll_read(&mut self, data: &Data) -> Result<Option<Rc<[u32]>>, Error> {
+        self.own(data);
         self.clean();
         let is_here = self.bring(data.node(), false)?;
         Ok(data.here().filter(|_| is_here))
@@ -470,8 +500,12 @@ impl Compute {
     ///
     /// # Errors
     /// As [`poll_read`](Self::poll_read).
+    ///
+    /// # Panics
+    /// As [`poll_read`](Self::poll_read).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read(&mut self, data: &Data) -> Result<Rc<[u32]>, Error> {
+        self.own(data);
         self.clean();
         loop {
             if self.bring(data.node(), true)?

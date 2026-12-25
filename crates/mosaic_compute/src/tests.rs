@@ -2,10 +2,11 @@
 
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use crate::card::{Answer, Buffer, Card, Program, Run, Slots, Ticket, Trouble};
-use crate::{Arg, Column, Compute, Data, Error, Kernel, Place, Shader, System};
+use crate::{Arg, Column, Compute, Data, Error, Job, Kernel, Place, Shader, System};
 
 thread_local! {
     /// What the clock says in this thread, if the time is made up, too. It only goes on when somebody says so.
@@ -479,6 +480,66 @@ fn a_job_can_be_dropped_at_any_time() {
         compute.clean();
         assert_eq!((fate.buffers.get(), fate.work.get()), (0, 0), "{polls}");
     }
+}
+
+/// What is on a card has a number there, and the card of another `Compute` has something else with that number.
+#[test]
+fn lists_and_jobs_stay_with_their_compute() {
+    type Misuse = fn(&mut Compute, &Rc<Kernel>, &Data, Job);
+    let misuses: [Misuse; 5] = [
+        |compute, _, data, _| drop(compute.read(data)),
+        |compute, _, data, _| drop(compute.poll_read(data)),
+        |compute, kernel, data, _| drop(compute.over(kernel, args(data.clone()))),
+        |compute, _, _, mut job| drop(compute.poll(&mut job)),
+        |compute, _, _, job| drop(compute.wait(job)),
+    ];
+    fn args(data: Data) -> Vec<Arg> {
+        vec![Arg::Each(data), Arg::Same(Rc::new([NEVER]))]
+    }
+    let kernel = kernel();
+    for (i, misuse) in misuses.into_iter().enumerate() {
+        let [(mut other, ..), (_own, data, job)] = [(); 2].map(|()| {
+            let fate = Rc::new(Fate::default());
+            fate.slow.set(3);
+            let mut compute = compute(&fate);
+            compute.only(Some(Place::Card));
+            let list = compute.list(1, inputs());
+            let job = compute.over(&kernel, args(list)).unwrap();
+            let data = compute.wait(job).unwrap();
+            // Another one that has only begun.
+            let mut job = compute.over(&kernel, args(data.clone())).unwrap();
+            assert!(compute.poll(&mut job).unwrap().is_none());
+            (compute, data, job)
+        });
+        let work = AssertUnwindSafe(|| misuse(&mut other, &kernel, &data, job));
+        let why = catch_unwind(work).expect_err("somebody else's list was taken");
+        let why = why.downcast_ref::<&str>().copied().unwrap_or_default();
+        assert!(why.contains("another `Compute`"), "{i}: {why}");
+    }
+}
+
+/// Whoever waits for a result that was given before would wait forever.
+#[test]
+fn a_job_gives_its_result_once() {
+    let (tell, told) = std::sync::mpsc::channel::<()>();
+    let thread = std::thread::spawn(move || {
+        let _tell = tell;
+        let mut compute = compute(&Rc::new(Fate::default()));
+        let list = compute.list(1, inputs());
+        let args = vec![Arg::Each(list), Arg::Same(Rc::new([NEVER]))];
+        let mut job = compute.over(&kernel(), args).unwrap();
+        while compute.poll(&mut job).unwrap().is_none() {}
+        assert!(compute.poll(&mut job).unwrap().is_none());
+        compute.wait(job).unwrap();
+    });
+    // The other end is gone as soon as the thread ends.
+    let end = told.recv_timeout(std::time::Duration::from_secs(20));
+    assert_eq!(end, Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+    let why = thread.join().expect_err("there was a second result");
+    assert_eq!(
+        why.downcast_ref::<&str>(),
+        Some(&"the job has given its result already")
+    );
 }
 
 #[test]

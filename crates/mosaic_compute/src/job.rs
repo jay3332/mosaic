@@ -125,6 +125,17 @@ impl Job {
         }
     }
 
+    /// Whether it belongs to the `Compute` with this trash.
+    pub(crate) fn is_of(&self, trash: &Trash) -> bool {
+        Rc::ptr_eq(&self.trash, trash)
+    }
+
+    /// Whether it has given its result, or said why there is none.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn is_done(&self) -> bool {
+        matches!(self.phase, Phase::Done)
+    }
+
     /// Where it is being computed.
     pub fn place(&self) -> Place {
         match self.phase {
