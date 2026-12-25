@@ -166,12 +166,14 @@ const others: List<Article> = asset.value("others.json")
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
 >> asset.content articles.json:5:73 `null`: an item of `tags` has to be a text, and this is `null`
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
->> asset.content articles.json:6:46 `true`: `price` has to be a number, and this is a boolean
+>> asset.content articles.json:6:30 `true`: `price` has to be a number, and this is a boolean
 >>   20:39 `value("articles.json")`: read as a `List<Article>` here
->>   note: there are 1 more in this file
->> warning asset.content others.json:2:48 `3`: `size` has 2 items, so nobody reads this one
+>> warning asset.content others.json:2:5 `"title"`: `title` is there again below, and only the last one counts
+>>   others.json:2:21 `"title"`: this one counts
 >>   21:37 `value("others.json")`: read as a `List<Article>` here
->> warning asset.content others.json:2:52 `"nothing_like_it"`: `Article` has no field `nothing_like_it`, so nobody reads this
+>> warning asset.content others.json:2:64 `3`: `size` has 2 items, so nobody reads this one
+>>   21:37 `value("others.json")`: read as a `List<Article>` here
+>> warning asset.content others.json:2:68 `"nothing_like_it"`: `Article` has no field `nothing_like_it`, so nobody reads this
 >>   21:37 `value("others.json")`: read as a `List<Article>` here
 >> asset.content others.json:3:41 `"spicy"`: `spicy` needs values
 >>   21:37 `value("others.json")`: read as a `List<Article>` here
@@ -322,8 +324,6 @@ name = "Rice"
 >> asset.missing 8:35 `"dishs.json"`: the package has no file `dishs.json`
 >>   fix (likely): write `dishes.json`: 8:35 `"dishs.json"` -> `"dishes.json"`
 >> asset.type 9:38 `value("dishes.json")`: what a file is read as has to be known here, and `T` depends on who calls this
->> asset.constant 10:51 `path`: the path of a file with a value is written out, as in `asset.value<Menu>("menu.toml")`
->>   note: its type is compared with the file here; `json.decode<T>(asset.text(path))` reads JSON whose path is computed
 
 ## many mistakes
 // file: main.mos
