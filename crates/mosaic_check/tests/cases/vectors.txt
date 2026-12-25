@@ -1,0 +1,110 @@
+Operators for `Point`, `float2`, `float3` and `float4`.
+
+## They work part by part
+
+func middle(a: Point, b: Point) -> Point = (a + b) * 0.5
+func scaled(a: Point, n: int, r: Ratio, s: float32) -> List<Point> = [a * n, 2 * a, a * r, a / 3, s * a, -a]
+func lit(color: float3, light: float3) -> float3 = color * light + 0.1 * color
+func toward(a: float2, b: float2) -> float2 = (b - a).normalized
+func blend(a: float4, b: float4) -> float4 = a.mix(b, 25%)
+const corner: Point = Point(4px, 2px) * 2 - Point(1px, 1px)
+
+func walked(from: Point, by: Point) -> Point {
+  var at = from
+  at += by
+  at -= Point.zero
+  at *= 2
+  at /= 3
+  return at
+}
+
+## Two points have no product
+
+func area(a: Point, b: Point) -> Point = a * b
+func ratio(a: Point, b: Point) -> Point = a / b
+func rest(a: float2, b: float2) -> float2 = a / b
+func left(a: float2) -> float2 = a % 2
+>> type.operator 2:42 `a * b`: `*` doesn't work on a `Point`
+>>   note: `+` and `-` work between two `Point`, and `*` and `/` with a `float`
+>> type.operator 3:43 `a / b`: `/` doesn't work on a `Point`
+>>   note: `+` and `-` work between two `Point`, and `*` and `/` with a `float`
+>> type.operator 4:45 `a / b`: `/` doesn't work on a `float2`
+>>   note: `+`, `-` and `*` work between two `float2`, and `*` and `/` with a `float`
+>> type.operator 5:34 `a % 2`: `%` doesn't work between a `float2` and a number
+>>   note: `+`, `-` and `*` work between two `float2`, and `*` and `/` with a `float`
+
+## Only two of the same type go together
+
+func moved(a: Point) -> Point = a + 4px
+func brighter(a: float3) -> float3 = a + 1
+func more(a: float2, n: int64) -> float2 = a + n
+func deeper(a: float3, b: float2) -> float3 = a + b
+func placed(a: Point, b: float2) -> Point = a + b
+func inverse(a: float3) -> float3 = 1 / a
+>> type.operator 2:33 `a + 4px`: `+` doesn't work between a `Point` and a `px`
+>>   note: `+` and `-` work between two `Point`, and `*` and `/` with a `float`
+>> type.operator 3:38 `a + 1`: `+` doesn't work between a `float3` and a number
+>>   note: `+`, `-` and `*` work between two `float3`, and `*` and `/` with a `float`
+>> type.operator 4:44 `a + n`: `+` doesn't work between a `float2` and an `int64`
+>>   note: `+`, `-` and `*` work between two `float2`, and `*` and `/` with a `float`
+>> type.operator 5:47 `a + b`: `+` doesn't work between a `float3` and a `float2`
+>>   note: `+`, `-` and `*` work between two `float3`, and `*` and `/` with a `float`
+>> type.operator 6:45 `a + b`: `+` doesn't work between a `Point` and a `float2`
+>>   note: `+` and `-` work between two `Point`, and `*` and `/` with a `float`
+>> type.operator 7:37 `1 / a`: `/` doesn't work between a number and a `float3`
+>>   note: `+`, `-` and `*` work between two `float3`, and `*` and `/` with a `float`
+
+## A place that is none
+
+func moved(a: Point?, by: Point) -> Point = a + by
+>> type.operator 2:45 `a + by`: `+` doesn't work between a `Point?` and a `Point`
+>>   2:45 `a`: this can be `none`
+>>   note: `??` gives another value in that case, and `if let` tests it
+
+## Large whole numbers
+
+func times(a: float2, n: int64) -> float2 = a * n
+func parts(a: float2, n: uint64) -> float2 = a / n
+>> type.operator 2:45 `a * n`: `*` doesn't work between a `float2` and an `int64`
+>>   fix (likely): make the `int64` a `float`: 2:49 `n` -> `n.to_float()`
+>> type.operator 3:46 `a / n`: `/` doesn't work between a `float2` and a `uint64`
+
+## Assignments
+
+func walked(from: Point) -> Point {
+  var at = from
+  at += 1px
+  at *= from
+  return at
+}
+>> type.operator 4:3 `at += 1px`: `+` doesn't work between a `Point` and a `px`
+>>   note: `+` and `-` work between two `Point`, and `*` and `/` with a `float`
+>> type.operator 5:3 `at *= from`: `*` doesn't work on a `Point`
+>>   note: `+` and `-` work between two `Point`, and `*` and `/` with a `float`
+
+## Own structs have none
+
+struct Vec { x: float, y: float }
+func sum(a: Vec, b: Vec) -> Vec = a + b
+func back(a: Vec) -> Vec = -a
+func size(a: Size, b: Size) -> Size = a + b
+>> type.operator 3:35 `a + b`: `+` doesn't work on a `Vec`
+>> type.operator 4:28 `-a`: a `Vec` has no negative, so `-` doesn't work on it
+>> type.operator 5:39 `a + b`: `+` doesn't work on a `Size`
+
+## The names belong to the library
+
+struct float2 { x: float }
+func first(float3: int) -> int = float3
+enum Kind { case float4 }
+>> name.reserved 2:8 `float2`: `float2` always means the built-in type, so nothing else can have this name
+>> name.reserved 3:12 `float3`: `float3` always means the built-in type, so nothing else can have this name
+>>   fix (likely): give it another name: 3:12 `float3` -> `float3_value`, 3:34 `float3` -> `float3_value`
+
+## Names of other languages
+
+func lit(color: vec3, light: Vector3) -> float3 = color * light
+>> name.unknown 2:17 `vec3`: there is no type `vec3` here
+>>   fix (certain): use `float3`: 2:17 `vec3` -> `float3`
+>> name.unknown 2:30 `Vector3`: there is no type `Vector3` here
+>>   fix (certain): use `float3`: 2:30 `Vector3` -> `float3`

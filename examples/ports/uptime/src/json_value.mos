@@ -153,15 +153,7 @@ struct Reader {
 
 test "every kind of value can be read and written" {
   for text in [
-    "null",
-    "true",
-    "false",
-    "21",
-    "-0.5",
-    "\"a\\n\\\"b\\\"\"",
-    "[]",
-    "{}",
-    "[1,[2,3],{\"a\":null}]",
+    "null", "true", "false", "21", "-0.5", "\"a\\n\\\"b\\\"\"", "[]", "{}", "[1,[2,3],{\"a\":null}]",
   ] {
     expect Json.parse(text).map(j => j.compact) == .ok(text)
   }

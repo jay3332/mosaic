@@ -844,3 +844,17 @@ component Names {
 >> type.operator 6:33 `names += names`: `+` doesn't work on a `List<string>`
 >>   fix (certain): use `append`: 6:33 `names += names` -> `names.append(names)`
 >> type.operator 7:33 `names += [1]`: `+` doesn't work between a `List<string>` and a `List<int>`
+
+## the last item of a copy
+
+func last(names: List<string>, more: List<string>?) -> string? {
+  var names = names
+  var more = more
+  let a = names.pop()
+  let b = more?.pop()
+  return a ?? b
+}
+func lost(more: List<string>?) {
+  var more = more
+  more?.pop()
+}

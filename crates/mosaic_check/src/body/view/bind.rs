@@ -7,7 +7,7 @@ use mosaic_syntax::ast;
 use super::super::members::Object;
 use super::super::names::Root;
 use super::super::{Body, place};
-use super::args::{EventOf, Use, Value};
+use super::args::{EventOf, Handled, Use, Value};
 use crate::comps::{Change, InstanceKind};
 use crate::effects::EffectKind;
 
@@ -30,6 +30,14 @@ enum Goal {
     Event(u32, TyId),
 }
 
+/// The name of an argument whose value starts at a place.
+fn name_before(text: &str, value: Span, name: Symbol) -> Option<Span> {
+    let before = text[..value.start as usize].trim_end().strip_suffix(':')?;
+    let before = before.trim_end();
+    let start = before.strip_suffix(name.as_str())?.len();
+    Some(Span::new(value.file, start as u32, before.len() as u32))
+}
+
 /// The event that reports changes of a property: `name_change`, or `change` if it only brings this property.
 fn reports(events: &[(Symbol, Vec<Symbol>)], prop: Symbol) -> Option<usize> {
     let own = format!("{prop}_change");
@@ -38,6 +46,34 @@ fn reports(events: &[(Symbol, Vec<Symbol>)], prop: Symbol) -> Option<usize> {
     }
     let is_it = |(name, params): &(Symbol, Vec<Symbol>)| *name == "change" && params[..] == [prop];
     events.iter().position(is_it)
+}
+
+impl<'a> Use<'a> {
+    /// A property that must have a value and has none, although an event says how it changes: `value` of a `Checkbox`.
+    pub fn unbound(&self) -> Option<Unbound> {
+        let events = self.events();
+        let params = self.sig.sig.params.iter().enumerate();
+        let mut missing =
+            params.filter(|(i, p)| !p.has_default && self.own.iter().all(|v| v.prop != *i));
+        missing.find_map(|(_, param)| {
+            let event = reports(&events, param.name)?;
+            let is_handled = |h: &Handled| h.event == EventOf::Own(event);
+            let is_open = !self.sig.events[event].optional && !self.handlers.iter().any(is_handled);
+            is_open.then_some(Unbound {
+                name: param.name,
+                event,
+            })
+        })
+    }
+}
+
+/// See [`Use::unbound`].
+#[derive(Clone, Copy)]
+pub(super) struct Unbound {
+    /// The property.
+    pub name: Symbol,
+    /// The place of the event, which nothing handles.
+    pub event: usize,
 }
 
 impl<'a> Body<'_, 'a> {
@@ -164,6 +200,23 @@ impl<'a> Body<'_, 'a> {
                 call.sig.sig.name
             ),
         );
+        // `checked: bind done` for `value: bind done`
+        if let Some(meant) = call.unbound().filter(|_| !own)
+            && let Some(at) = name_before(&self.c.project.sources.file(word.file).text, word, name)
+        {
+            let meant = meant.name;
+            self.report(
+                diagnostic
+                    .note(format!("what it changes is its `{meant}`"))
+                    .fix(
+                        FixStatus::Likely,
+                        format!("bind `{meant}`"),
+                        at,
+                        meant.as_str(),
+                    ),
+            );
+            return;
+        }
         let mut events = call.sig.events.iter();
         let brings_more = events.find(|e| {
             (e.sig.name == "change" || e.sig.name.as_str() == format!("{name}_change"))

@@ -70,7 +70,7 @@ context alpha: ‹int¦View› = ‹1¦Text("a")›
 service alpha { state n = 0; func up() { n += 1 } }
 component Bravo { consume alpha; Button("${alpha.n}", on click => { ‹alpha.up()¦alpha.n += 1› }) }
 === state.in_view
-component Alpha { state n = 0; computed m: int = run(‹() => { let k = 1; return 1 }¦() => { n = 1; return 1 }›); "$n $m" }
+component Alpha { state n = 0; computed m: int = «run(() => { ‹let k = 1¦n = 1›; return 1 })»; "$n $m" }
 === state.in_view
 component Alpha { event pick(n: int); Column { Button("a", on click => pick(1)); "${‹1¦run(() => { pick(2); return 1 })›}" } }
 === computed.cycle

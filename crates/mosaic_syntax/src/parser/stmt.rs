@@ -469,6 +469,7 @@ impl Parser<'_> {
             | T::Amp
             | T::Caret
             | T::Shl
+            | T::Gt
             | T::Plus
             | T::Minus
                 if self.same_line() =>

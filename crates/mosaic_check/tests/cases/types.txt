@@ -95,6 +95,37 @@ const b: Duration = 300
 >> type.mismatch 2:21 `300`: this is an `int`, and a `Duration` is expected
 >>   fix (likely): give it the unit `ms`: 2:24 `` -> `ms`
 
+## a float literal beside a float32
+func a(x: float32) -> float32 = min(x, 0.5)
+func b(x: float32) -> float32 = max(-1.5, x)
+func c(x: float32?) -> List<float32?> = [0.5, x]
+func d(x: float32, is_small: bool) -> float32 {
+  let size = if is_small { 0.5 } else { x }
+  let kind = match size { case 1.0 => x  case _ => (2.5) }
+  let of = (n: int) => {
+    if n == 0 { return 0.25 }
+    return kind
+  }
+  let all = [x, 1.5, 2, size]
+  return of(1) + all[0]
+}
+func e(x: float32) -> float32 = x.clamp(0.0, 1.0)
+
+## a float literal beside other numbers
+func a(x: float32, y: float) -> List<float> = [x, 0.5, y]
+func b(n: int) -> float = min(n, 0.5)
+func c(x: float32) -> float = max(0.5, 1.5)
+func d(x: float32) -> List<float> = [1.5, 2, 2.5]
+func e(x: float32, n: int) {
+  let mixed = [0.5, n, x]
+}
+>> type.no_join 2:34 `0.5`: this is a `float`, and the values before it are an `int`
+>>   2:31 `n`: an `int`
+>>   note: if both fit one type, write that type where the value goes
+>> type.no_join 6:21 `n`: this is an `int`, and the values before it are a `float`
+>>   6:16 `0.5`: a `float`
+>>   note: if both fit one type, write that type where the value goes
+
 ## the unit of something else
 const a: px = 2s
 >> type.mismatch 1:15 `2s`: this is a `Duration`, and a `px` is expected

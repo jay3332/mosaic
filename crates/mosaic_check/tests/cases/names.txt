@@ -19,6 +19,13 @@ func g(x: int?) -> bool = x == nil
 >> syntax.none 2:32 `nil`: `nil` is written `none`
 >>   fix (certain): write `none`: 2:32 `nil` -> `none`
 
+## the direction of the text is a fact
+component A {
+  computed is_mirrored = direction == .right_to_left
+  Text(match direction { case left_to_right => "left"; case right_to_left => if is_mirrored { "right" } else { "" } })
+}
+func f() -> bool = direction == .right_to_left
+
 ## duplicates
 func f() { }
 func f() { }
@@ -447,3 +454,23 @@ struct Dice {
 >> context.not_consumed 4:24 `random`: the service `random` is used, but nothing here says that it is needed
 >>   note: `needs` tells callers and tests what a function depends on
 >>   fix (certain): add `random` to `needs`: 4:21 `` -> ` needs { random }`
+
+## a name after its block
+
+func f(open: bool, items: List<int>) -> int {
+  if open {
+    let size = 3
+    print("$size")
+  }
+  for item in items {
+    print("$item")
+  }
+  return size + item
+}
+
+## what the parser didn't understand, once
+
+func f(x: int) -> int {
+  if x > 3 { return 1 }
+  throw "too small"
+}

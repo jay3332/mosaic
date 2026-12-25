@@ -1,0 +1,32 @@
+/// `clock.frame()` gives the time from the call to the next frame, and the turn after it has the time of that frame. So in a loop it gives the
+/// time between two frames.
+component App {
+  consume clock
+  Text("turning")
+  mount {
+    let start = clock.now()
+    for _ in 0..<3 {
+      let time = await clock.frame()
+      print("${time / 1ms}, at ${clock.now().since(start) / 1ms}")
+    }
+    await clock.sleep(10ms)
+    let time = await clock.frame()
+    print("${time / 1ms}, at ${clock.now().since(start) / 1ms}")
+  }
+}
+
+test "the time between two frames" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(20ms)
+  print("20")
+  clock.advance(100ms)
+}
+
+/* log
+16, at 16
+20
+16, at 32
+16, at 48
+16, at 74
+*/

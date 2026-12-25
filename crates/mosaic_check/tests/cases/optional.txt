@@ -305,3 +305,15 @@ func after(name: string?) -> int = if name ?? "" != "a" { 1 } else { 2 }
 >> type.mismatch 4:67 `(0.0 > 1.0)`: this is a `bool`, and a `float` is expected
 >> type.mismatch 5:47 `"" != "a"`: `!=` is worked out before `??`, so this is a `bool`
 >>   fix (certain): write `(name ?? "") != …`: 5:39 `` -> `(`, 5:49 `` -> `)`
+
+## what `!` and `??` belong to
+
+enum Mode { case light case dark }
+func tests(mode: Mode, count: int?, text: string) -> bool {
+  let a = !mode is .dark
+  let b = !text == "a"
+  let c = count ?? 0 > 3
+  let d = count ?? 0 == 3 && a
+  let e = !(mode is .dark) && (count ?? 0) > 3 && !a == b
+  return a && b && c && d && e
+}

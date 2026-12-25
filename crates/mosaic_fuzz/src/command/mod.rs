@@ -9,6 +9,10 @@ mod variants;
 
 use std::process::ExitCode;
 
+#[cfg(feature = "c")]
+use crate::compare::c::{C, Way};
+#[cfg(feature = "js")]
+use crate::compare::js::JavaScript;
 use crate::compare::outside::Outside;
 use crate::compare::parts::Parts;
 use crate::make::{self, Case, Features, Settings};
@@ -34,7 +38,9 @@ Kinds: pure      a function that uses all of the language without interfaces
   --size N --depth N     how large programs are
   --mixing N --stops N   how many of 100 programs have a feature, or stop
   --only a,b --without c the features
-  --parts syntax,check,interp,opt,window
+  --parts a,b            what they are compared with, instead of the first five: syntax check interp opt window;
+                         opt-dev, opt-speed, opt-size, window-opt-size and so on for one level of the optimizer;
+                         js js-dev and c c-gcc c-dev, if they are built in, for programs without an interface
   --backend name=command  also runs programs with a command: it gets the path of a file, runs the test in it, and writes
                          what it does as the README says. Can be given more than once
   --shrink               makes the first program of each kind of finding small
@@ -60,12 +66,31 @@ struct Options {
 }
 
 impl Options {
-    /// What programs are compared with.
-    fn parts(&self) -> Parts {
-        let parts = Parts::new(self.parts.clone());
-        (self.backends.iter()).fold(parts, |parts, (name, command)| {
-            parts.with(Outside::new(name, command.clone(), &std::env::temp_dir()))
-        })
+    /// What programs are compared with. Generators and their compilers only join if they are asked
+    /// for by their names, because they take much longer than all others.
+    fn parts(&self) -> Result<Parts, String> {
+        #[cfg_attr(
+            not(any(feature = "js", feature = "c")),
+            allow(unused_mut, reason = "this build has no generators")
+        )]
+        let mut parts = Parts::new(self.parts.clone());
+        #[cfg(feature = "js")]
+        for is_dev in [false, true] {
+            if self.parts.iter().any(|p| p == JavaScript::name(is_dev)) {
+                parts = parts.with(JavaScript::new(is_dev)?);
+            }
+        }
+        #[cfg(feature = "c")]
+        for way in Way::ALL {
+            if self.parts.iter().any(|p| p == way.name()) {
+                parts = parts.with(C::new(way)?);
+            }
+        }
+        Ok(
+            (self.backends.iter()).fold(parts, |parts, (name, command)| {
+                parts.with(Outside::new(name, command.clone(), &std::env::temp_dir()))
+            }),
+        )
     }
 }
 
@@ -201,7 +226,7 @@ fn answer(args: Vec<String>) -> ExitCode {
             #[cfg(feature = "check")]
             ["rules", _] => Ok(variants::rules_alone(&o)),
             #[cfg(feature = "check")]
-            ["run", "mistakes" | "changed"] => Ok(variants::run(&o)),
+            ["run", "mistakes" | "changed"] => variants::run(&o),
             #[cfg(feature = "check")]
             ["show", "mistakes" | "changed"] => variants::show(&o).map(|()| true),
             #[cfg(feature = "check")]

@@ -424,7 +424,8 @@ const r0 = spot(o, undefined, n0, [b => {
 ```
 
 - With `modal: true` the element is a `<dialog class="m L C">`, and the function is `openModal`, with the same arguments. If `modal` isn't a constant, there are two blocks.
-
+- It isn't opened with `showModal`, because then nothing in front of it could be used, such as a message. `openModal` puts an empty element right behind it, over everything else, which catches what a pointer does, and keeps the focus in it and in the layers in front of it.
+- With a `z`, `_z` is in that object too. If it changes, set it there and call `orderLayers()`.
 - `_anchor` is the number of the case of `Anchor`. If something of it changes, set it in that object; layers are placed again before the next frame after each turn, when their size or that of the window changes, and before each frame while one is open that is attached to a view, so also while something scrolls or moves.
 - `_dismiss` can be left out without a handler. The program decides: a layer that it doesn't close stays, whatever the browser would do.
 - A press on the parent counts as outside if the layer is modal, in the window, or at `.pointer`.
@@ -473,7 +474,7 @@ n0._motion = settle;                               // animate
 | `storage` | `getKept setKept removeKept`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
 | `files` | `yield* readText readBytes writeFile removeFile listFiles`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
 | `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
-| `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)` |
+| `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)` |
 | `window` | `setTitle openUrl closeWindow` |

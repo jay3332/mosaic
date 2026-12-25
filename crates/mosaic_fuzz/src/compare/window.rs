@@ -75,6 +75,14 @@ pub(super) fn ending(rt: &Runtime) -> Ending {
     }
 }
 
+/// Something can't be clicked. While views slide to their places, a person waits, but then other things happen too.
+fn hidden<T>(is_moving: bool) -> Result<T, Ending> {
+    if is_moving {
+        return Err(Ending::TooLong);
+    }
+    stop("test.gone")
+}
+
 fn stop<T>(code: &str) -> Result<T, Ending> {
     Err(Ending::Stop(code.to_string()))
 }
@@ -257,9 +265,12 @@ impl Person<'_> {
 
     fn click(&mut self, node: NodeId) -> Result<(), Ending> {
         self.reveal(node)?;
+        let now = self.now;
+        let is_moving = self.rt.frame(self.window, now).next;
+        let is_moving = is_moving.is_some_and(|next| next <= now);
         let scene = self.scene();
         let Some((at, size)) = scene.visible_part(node) else {
-            return stop("test.gone");
+            return hidden(is_moving);
         };
         let middle = Point::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
         let mut hit = scene.view_at(middle);
@@ -267,7 +278,7 @@ impl Person<'_> {
             hit = hit.and_then(|view| scene.parent(view));
         }
         if hit.is_none() {
-            return stop("test.gone");
+            return hidden(is_moving);
         }
         for action in [PointerAction::Move, PointerAction::Down, PointerAction::Up] {
             self.pointer(action, middle)?;
@@ -306,6 +317,7 @@ impl Person<'_> {
         let key = Key {
             named,
             text: Str::new(text),
+            base: Str::new(&text.to_lowercase()),
             modifiers,
             repeated: false,
             command: modifiers.control,
@@ -397,7 +409,7 @@ fn text(scene: &Scene) -> String {
     let mut all = String::new();
     let mut work = vec![(scene.root(), !front.is_empty())];
     while let Some((node, is_behind)) = work.pop() {
-        if is(node, PropId::Hidden) {
+        if is(node, PropId::Hidden) || is(node, PropId::Inert) {
             continue;
         }
         let kind = scene.kind(node);

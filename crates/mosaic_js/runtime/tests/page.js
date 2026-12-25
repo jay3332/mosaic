@@ -17,7 +17,7 @@ export const program = make => {
   let o;
   m.turn(() => {
     m.freshNodes().add(stage);
-    o = make(m.top);
+    o = m.top._root = make(m.top);
     m.placeNodes(o, stage, null);
   });
   // What follows happens to a page that has been seen.

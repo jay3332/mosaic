@@ -78,6 +78,7 @@ MOS_INLINE void mos_str_set_some(mos_str *slot, mos_str value) {
 mos_str mos_str_alloc(uint32_t bytes, uint32_t chars); // the text must be written before anything reads it
 mos_str mos_str_ascii(const char *text, uint32_t bytes);
 mos_str mos_str_utf8(const char *text, size_t bytes); // counts characters
+bool mos_utf8_valid(const char *text, size_t bytes);
 mos_str mos_str_of_char(mos_char c);
 
 bool mos_str_same(mos_str a, mos_str b);    // the slow half of mos_str_eq
@@ -142,6 +143,13 @@ mos_opt_i64 mos_i64_parse(mos_str text);
 mos_opt_f64 mos_f64_parse(mos_str text);
 mos_str mos_color_hex(uint32_t color);
 mos_opt_u32 mos_color_parse(mos_str text);
+// `2026-12-25T09:30:00.250Z`, `2026-12-25` and `09:30:00`. Reading gives milliseconds since 1970, days since 1970, and seconds since midnight.
+mos_str mos_instant_iso(double ms);
+mos_opt_f64 mos_instant_parse(mos_str text);
+mos_str mos_date_iso(int32_t year, int32_t month, int32_t day);
+mos_opt_i32 mos_date_parse(mos_str text);
+mos_str mos_time_iso(int32_t hour, int32_t minute, int32_t second);
+mos_opt_i32 mos_time_parse(mos_str text);
 // The library writes these with `slice` and `index_of`; here they copy nothing.
 bool mos_str_starts_with(mos_str s, mos_str part);
 bool mos_str_ends_with(mos_str s, mos_str part);
@@ -157,6 +165,7 @@ mos_bytes mos_str_to_bytes(mos_str s);
 mos_str mos_str_from_bytes(mos_bytes bytes); // null when they aren't UTF-8
 mos_strs mos_str_split(mos_str s, mos_str separator);
 mos_strs mos_str_graphemes(mos_str s);
+int32_t mos_str_cells(mos_str s); // of a terminal
 mos_str mos_strs_join(mos_strs parts, mos_str separator);
 
 bool mos_char_is_space(mos_char c);

@@ -14,10 +14,14 @@ component main.Page {
       pad_top = Insets.all(space.md).top
       pad_bottom = Insets.all(space.md).bottom
       border_end_width = 1.0px
+      border_end_color = color.line
+      border_end_style = .solid
       border_bottom_width = 1.0px
+      border_bottom_color = color.line
+      border_bottom_style = .solid
       border_start_width = 1.0px
-      border_color = color.line
-      border_style = .solid
+      border_start_color = color.line
+      border_start_style = .solid
       radius_top_start = Corners.all(radius.md).top_start
       radius_top_end = Corners.all(radius.md).top_end
       radius_bottom_end = Corners.all(radius.md).bottom_end
@@ -25,13 +29,9 @@ component main.Page {
       height = .length(30.0px)
       pad_end = space.sm
       border_top_width = Border.off.width
+      border_top_color = Border.off.color
+      border_top_style = Border.off.style
       pad_start = 0.0px
-      when all() {
-        border_color = if Border.off.width > 0.0px then some(Border.off.color) else none
-      }
-      when all() {
-        border_style = if Border.off.width > 0.0px then some(Border.off.style) else none
-      }
     }
   }
 }
@@ -67,11 +67,17 @@ component main.Page {
       pad_bottom = if @big then Insets.all(space.lg).bottom else 0.0px deps {@big}
       pad_start = if @big then Insets.all(space.lg).start else 0.0px deps {@big}
       border_top_width = if @big then 2.0px else Border.off.width deps {@big}
+      border_top_color = if @big then color.line else Border.off.color deps {@big}
+      border_top_style = if @big then .solid else Border.off.style deps {@big}
       border_end_width = if @big then 2.0px else Border.off.width deps {@big}
+      border_end_color = if @big then color.line else Border.off.color deps {@big}
+      border_end_style = if @big then .solid else Border.off.style deps {@big}
       border_bottom_width = if @big then 2.0px else Border.off.width deps {@big}
+      border_bottom_color = if @big then color.line else Border.off.color deps {@big}
+      border_bottom_style = if @big then .solid else Border.off.style deps {@big}
       border_start_width = if @big then 2.0px else Border.off.width deps {@big}
-      border_color = if @big then color.line else Border.off.color deps {@big}
-      border_style = if @big then .solid else Border.off.style deps {@big}
+      border_start_color = if @big then color.line else Border.off.color deps {@big}
+      border_start_style = if @big then .solid else Border.off.style deps {@big}
     }
   }
 }
@@ -945,9 +951,9 @@ gesture Page(least: px = 40px) {
 }
 =>
 component main.Page gesture {
+  state @phase: int = 0
   property @least: px = 40.0px
   state @from: px = 0.0px
-  state @phase: int = 0
   event done(by: px)
   phase 0 {
     on pointer_down => Page.on_pointer_down
@@ -956,6 +962,7 @@ component main.Page gesture {
   phase 1 {
     on pointer_up => Page.on_pointer_up
   }
+  block 0() {}
 }
 
 ## a view and a component with gestures

@@ -1699,7 +1699,7 @@
           "name": "storage.modifier.mosaic"
         },
         {
-          "match": "(?<![\\w.$])(?:static|mutating|pure|intrinsic)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
+          "match": "(?<![\\w.$])(?:private|static|mutating|pure|intrinsic)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
           "name": "storage.modifier.mosaic"
         },
         {

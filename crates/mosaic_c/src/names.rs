@@ -74,7 +74,7 @@ pub fn hash(text: &str) -> u64 {
 }
 
 /// Gives every global name once.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Names {
     used: HashMap<String, u32>,
 }

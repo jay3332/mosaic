@@ -1054,6 +1054,8 @@ fn a_lock_with_another_form() {
             let text = format!("format = {value}\n{rest}");
             let (lock, errors) = lock::Lock::read(FILE, &text);
             assert_eq!(lock.versions, []);
+            // Whoever writes it all the same loses nothing.
+            assert!(lock.write().ends_with(&text), "{}", lock.write());
             assert_eq!(errors.len(), 1, "{errors:?}");
             let fixed = is_fixed.then(|| format!("format = 1\n{rest}"));
             assert_eq!(

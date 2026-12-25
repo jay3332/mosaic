@@ -10,7 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
-use super::meant::ICON;
+use super::better::ICON;
 use super::names::Prefix;
 use super::target::known_types;
 use super::{Body, Want};
@@ -18,7 +18,7 @@ use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
-use crate::suggest::{Use, foreign};
+use crate::suggest::{Use, foreign, look_value};
 use crate::syms::sym;
 use crate::text::{is_inside, list_of_names, similar};
 
@@ -221,6 +221,14 @@ impl<'a> Body<'_, 'a> {
         let Some(comp) = self.comp() else {
             return;
         };
+        let before = Span::new(
+            name.span.file,
+            name.span.start.saturating_sub("self.".len() as u32),
+            name.span.start,
+        );
+        if self.c.text(before) == "self." && self.report_interaction(name, Some(before)) {
+            return;
+        }
         let instance = &self.c.comps[comp];
         let mut diagnostic = Diagnostic::error(
             "type.unknown_member",
@@ -250,6 +258,14 @@ impl<'a> Body<'_, 'a> {
         }
         self.uses_service(id);
         self.service_members_here(name.span, id);
+        if let Some((declared, home)) = self.c.private_of_service(id, name.name)
+            && home != self.env.module
+        {
+            let of = self.c.program.services[id].name;
+            let diagnostic = self.c.private_member(name, of.as_str(), declared, home);
+            self.report(diagnostic);
+            return Target::Error;
+        }
         let service = &self.c.services[id];
         match service.members.get(&name.name).copied() {
             Some(ServiceMember::Method(method)) => {
@@ -273,7 +289,12 @@ impl<'a> Body<'_, 'a> {
                 Target::Value(Expr::new(kind, ty, name.span))
             }
             None => {
-                let mut names: Vec<&str> = service.members.keys().map(|n| n.as_str()).collect();
+                let own = service.place.module == self.env.module;
+                let names = service
+                    .members
+                    .keys()
+                    .filter(|name| own || self.c.private_of_service(id, **name).is_none());
+                let mut names: Vec<&str> = names.map(|n| n.as_str()).collect();
                 names.sort_unstable();
                 let service = self.c.program.services[id].name;
                 let mut diagnostic = Diagnostic::error(
@@ -281,13 +302,30 @@ impl<'a> Body<'_, 'a> {
                     name.span,
                     format!("the service `{service}` has no member `{}`", name.name),
                 );
-                if let Some(better) = similar(name.name.as_str(), names) {
+                let word = name.name.as_str();
+                let elsewhere = match (service.as_str(), word) {
+                    ("router", "go" | "goto" | "go_to" | "navigate" | "open" | "to") => {
+                        Some("push")
+                    }
+                    ("router", "pop" | "go_back" | "goBack") => Some("back"),
+                    ("focus", "set" | "request" | "focus") => Some("to"),
+                    ("clock", "wait" | "delay") => Some("sleep"),
+                    ("files", "load" | "open") => Some("read"),
+                    ("files", "save") => Some("write"),
+                    ("random", "next" | "random") => Some("float"),
+                    _ => None,
+                };
+                let better = elsewhere.filter(|better| names.contains(better));
+                if let Some(better) = better.or_else(|| similar(word, names.iter().copied())) {
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
                         format!("use `{better}`"),
                         name.span,
                         better,
                     );
+                } else if !names.is_empty() {
+                    let list = crate::text::list_of_names(names.iter());
+                    diagnostic = diagnostic.note(format!("it has {list}"));
                 }
                 self.report(diagnostic);
                 Target::Error
@@ -314,7 +352,9 @@ impl<'a> Body<'_, 'a> {
                 span,
                 format!("`{text}` is only known in components"),
             )
-            .note(if self.is_constant {
+            .note(if self.is_constant && text == "dark" {
+                "constants are evaluated while compiling; an `app` has a `theme`, and a `dark_theme` for a system that is dark"
+            } else if self.is_constant {
                 "constants are evaluated while compiling"
             } else {
                 "a function gets it as an argument, from the component that calls it"
@@ -858,6 +898,10 @@ impl<'a> Body<'_, 'a> {
         );
         let names = self.c.member_names(ty, false, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+        // The list of all cases isn't one of them.
+        if matches!(self.c.kind(ty), Ty::Enum(..)) {
+            names.retain(|name| *name != "cases");
+        }
         let text = name.name.as_str();
         let icons = match shown == ICON {
             true => self.icons_for(text),
@@ -890,7 +934,9 @@ impl<'a> Body<'_, 'a> {
                     ))
                 }
             };
-        } else if let Some(better) = similar(text, names.iter().copied()) {
+        } else if let Some(better) = look_value(text, |meant| names.contains(&meant))
+            .or_else(|| similar(text, names.iter().copied()))
+        {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `.{better}`"),

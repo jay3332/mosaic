@@ -3,7 +3,7 @@
 use mosaic_base::{Diagnostic, FixStatus};
 
 use super::super::Parser;
-use super::super::expr::starts_operand;
+use super::super::expr::{COMPARISON, RANGE, starts_operand};
 use super::super::recover::is_closer;
 use crate::ast::{
     BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, FuncBody, If, Lambda, Pattern,
@@ -62,6 +62,14 @@ impl Parser<'_> {
                     };
                     StmtKind::While(cond, body)
                 }))
+            }
+            "do" | "repeat"
+                if next.kind == T::LBrace
+                    && self
+                        .pair(self.pos + 1)
+                        .is_some_and(|close| self.tokens[close + 1].kind == T::While) =>
+            {
+                Some(self.add_kind(Self::do_while))
             }
             "try" | "do" if next.kind == T::LBrace => {
                 self.report(
@@ -130,6 +138,25 @@ impl Parser<'_> {
             span: value.span,
             kind: ExprKind::Error,
         })
+    }
+
+    /// `do { … } while c`
+    #[cold]
+    fn do_while(&mut self) -> StmtKind {
+        let word = self.tok.span;
+        self.bump();
+        let body = self.beside(Self::block);
+        self.bump();
+        let cond = self.beside(|p| p.condition("`while`"));
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                word,
+                "a loop has its condition in front: `while c { … }`",
+            )
+            .note("One that runs at least once is `while true { …; if !c { break } }`."),
+        );
+        StmtKind::While(cond, body)
     }
 
     /// `throw e` or `raise e`
@@ -611,7 +638,7 @@ impl Parser<'_> {
                 },
             };
         }
-        if next.kind != T::Eq {
+        if next.kind != T::Eq && !(self.at(T::Gt) && next.kind == T::Ge) {
             return done(left);
         }
         let op = match self.tok.kind {
@@ -621,6 +648,7 @@ impl Parser<'_> {
             T::Pipe => BinaryOp::BitOr,
             T::Amp => BinaryOp::BitAnd,
             T::Caret => BinaryOp::BitXor,
+            T::Gt => BinaryOp::Shr,
             _ => BinaryOp::Shl,
         };
         let both = sign.to(next.span);
@@ -631,18 +659,35 @@ impl Parser<'_> {
         } else {
             FixStatus::Certain
         };
+        self.bump();
+        self.bump();
+        // Not `left ?? value`: with a copy of the target in it, the tree would double with each level of nesting.
+        let value = self.beside(|p| p.expr_after("`=`"));
+        let title = format!("write `{text}`");
+        let mut edits = vec![self.edit(both.start, both.end, text)];
+        // `a &&= b || c` changes `a` by all that follows.
+        let weaker = match value.kind {
+            ExprKind::Binary(inner, ..) if inner == op => {
+                op == BinaryOp::Shl || op == BinaryOp::Shr
+            }
+            ExprKind::Binary(inner, ..) => inner.precedence() <= op.precedence(),
+            ExprKind::Is(..) => COMPARISON <= op.precedence(),
+            ExprKind::Range { .. } => RANGE <= op.precedence(),
+            _ => false,
+        };
+        if weaker {
+            let span = value.span;
+            edits.push(self.edit(span.start, span.start, "("));
+            edits.push(self.edit(span.end, span.end, ")"));
+        }
         self.report(
             Diagnostic::error(
                 "syntax.operator",
                 both,
                 format!("there is no `{}`; name the target twice", self.slice(both)),
             )
-            .fix(status, format!("write `{text}`"), both, text.clone()),
+            .fix_edits(status, title, edits),
         );
-        self.bump();
-        self.bump();
-        // Not `left ?? value`: with a copy of the target in it, the tree would double with each level of nesting.
-        let value = self.beside(|p| p.expr_after("`=`"));
         Stmt {
             span: self.span_from(start),
             kind: StmtKind::Assign {

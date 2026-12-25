@@ -337,6 +337,16 @@ impl<'a> Checker<'a> {
         own.collect()
     }
 
+    /// The service or context with this name that a module could import.
+    pub fn need_elsewhere(&self, name: Symbol, from: ModuleId) -> Option<Def> {
+        let (found, _) = self.elsewhere(name, from, Wanted::Need);
+        let first = found.first()?;
+        self.modules[first.module]
+            .names
+            .get(&name)
+            .map(|entry| entry.def)
+    }
+
     /// Other modules that have a name: those that export it, and one that keeps it for itself.
     fn elsewhere(
         &self,

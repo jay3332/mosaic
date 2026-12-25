@@ -385,6 +385,34 @@ fn a_server_that_leads_to_http() {
     assert_eq!(server.stop(), ["/charts/info/refs"; 2]);
 }
 
+/// A setting that leads there isn't enough for a protocol without encryption that nobody needs any more.
+#[test]
+fn a_setting_that_leads_to_git() {
+    if is_child() {
+        let store = Store {
+            cache: PathBuf::from(variable("AT")).join("cache"),
+            offline: false,
+        };
+        let found = store.versions("https://example.invalid/charts");
+        let Err(Problem::Git(message)) = found else {
+            panic!("{found:?}");
+        };
+        assert!(message.contains("'git' not allowed"), "{message}");
+        return;
+    }
+    let folder = Folder::new("leads-to-git");
+    let settings = "[url \"git://127.0.0.1:1/\"]\n\tinsteadOf = https://example.invalid/\n";
+    folder.write("settings", settings);
+    let output = again(
+        "a_setting_that_leads_to_git",
+        &[
+            ("AT", &folder.at("")),
+            ("GIT_CONFIG_GLOBAL", &folder.at("settings")),
+        ],
+    );
+    assert_fine(&output);
+}
+
 /// Desktops and editors have programs that ask in a window, and which server wants a password is up to a stranger.
 #[test]
 #[cfg(unix)]

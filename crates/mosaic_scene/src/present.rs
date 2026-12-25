@@ -222,9 +222,8 @@ impl Scene {
     fn has_border(&self, ix: u32) -> bool {
         let node = &self.nodes[ix];
         let b = &node.layout.border;
-        node.look.border_color & 0xff != 0
-            && ([b.top, b.end, b.bottom, b.start].iter().any(|&w| w > 0.0)
-                || self.cells.has_lines(ix))
+        node.look.has_border([b.top, b.end, b.bottom, b.start])
+            || node.look.has_border(self.cells.lines(ix))
     }
 
     /// Finds out again how far nodes paint beyond their boxes.

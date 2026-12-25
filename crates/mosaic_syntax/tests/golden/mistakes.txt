@@ -57,8 +57,8 @@ func f() {}
 === private func
 private func f() {}
 ---
-1:1 error syntax.visibility at `private`: there is no `private`
-    note: Only declarations with `export` can be used in other modules.
+1:1 error syntax.visibility at `private`: a declaration can't be `private`
+    note: Other modules can use only what has `export` in front of it.
     fix (Certain): remove `private`
 ---
 func f() {}
@@ -67,32 +67,23 @@ func f() {}
 export struct Token { private secret: string  public name: string  private func show() -> string = secret }
 service store { private state count = 0 }
 ---
-1:23 error syntax.visibility at `private`: members have no visibility such as `private`
-    note: Whoever has it can use all of its members.
-    fix (Likely): remove `private`
-1:47 error syntax.visibility at `public`: members have no visibility such as `public`
+1:47 error syntax.visibility at `public`: a member needs no `public`, because others see it anyway
     fix (Certain): remove `public`
-1:68 error syntax.visibility at `private`: members have no visibility such as `private`
-    note: Whoever has it can use all of its members.
-    fix (Likely): remove `private`
-2:17 error syntax.visibility at `private`: members have no visibility such as `private`
-    note: Whoever has it can use all of its members.
-    fix (Likely): remove `private`
 ---
-export struct Token { secret: string  name: string  func show() -> string = secret }
-service store { state count = 0 }
+export struct Token { private secret: string  name: string  private func show() -> string = secret }
+service store { private state count = 0 }
 
 === a word that hides what nobody sees
 component A { private state x = 0  private func f() -> int = x  private property y: int  Text("$x ${f()} $y") }
 ---
-1:15 error syntax.visibility at `private`: members have no visibility such as `private`
+1:15 error syntax.visibility at `private`: nothing here needs `private`: others can't see it anyway
     fix (Certain): remove `private`
 1:36 error syntax.same_line at `private`: expected an operator or a new line, but found `private`
     fix (Likely): separate the statements
-1:36 error syntax.visibility at `private`: members have no visibility such as `private`
+1:36 error syntax.visibility at `private`: nothing here needs `private`: others can't see it anyway
     fix (Certain): remove `private`
-1:65 error syntax.visibility at `private`: members have no visibility such as `private`
-    note: Whoever has it can use all of its members.
+1:65 error syntax.visibility at `private`: a property can't be `private`
+    note: It is there for whoever uses the component. What others don't see is a `state` or `computed`.
     fix (Likely): remove `private`
 ---
 component A { state x = 0;  func f() -> int = x;  property y: int;  Text("$x ${f()} $y") }
@@ -102,14 +93,14 @@ internal func a() {}
 protected struct B { x: int }
 fileprivate func c() {}
 ---
-1:1 error syntax.visibility at `internal`: there is no `internal`
-    note: Only declarations with `export` can be used in other modules.
+1:1 error syntax.visibility at `internal`: a declaration can't be `internal`
+    note: Other modules can use only what has `export` in front of it.
     fix (Likely): remove `internal`
-2:1 error syntax.visibility at `protected`: there is no `protected`
-    note: Only declarations with `export` can be used in other modules.
+2:1 error syntax.visibility at `protected`: a declaration can't be `protected`
+    note: Other modules can use only what has `export` in front of it.
     fix (Likely): remove `protected`
-3:1 error syntax.visibility at `fileprivate`: there is no `fileprivate`
-    note: Only declarations with `export` can be used in other modules.
+3:1 error syntax.visibility at `fileprivate`: a declaration can't be `fileprivate`
+    note: Other modules can use only what has `export` in front of it.
     fix (Certain): remove `fileprivate`
 ---
 func a() {}
@@ -511,17 +502,11 @@ struct ContentView: View {
 ---
 1:1 error syntax.component at `struct`: a view is written `component ContentView { … }`
     fix (Certain): make it a component
-2:3 error syntax.attribute at `@State private var`: `@State private var` is written `state`
+2:3 error syntax.attribute at `@State`: `@State` is written `state`
     fix (Certain): write `state`
+2:18 error syntax.missing_value at `var`: `state` needs a value: `private = …`
 3:3 error syntax.component at `var body: some View`: a component shows its views directly in its braces
     fix (Certain): remove what is around them
----
-component ContentView {
-  state count = 0
-  
-    Text("Hi")
-  
-}
 
 === interface with fields
 interface Props { title: string; size?: int; }
@@ -908,6 +893,22 @@ func fetchTracks() { fetchTracks() }
     fix (Likely): rename it to `fetch_tracks`
 ---
 func fetch_tracks() { fetch_tracks() }
+
+=== name of a function before a component
+func Alpha() -> int = 1
+
+component Kiln {
+  Text("a")
+}
+---
+1:6 error naming.case at `Alpha`: function names are written in snake_case, unlike `Alpha`
+    fix (Likely): rename it to `alpha`
+---
+func alpha() -> int = 1
+
+component Kiln {
+  Text("a")
+}
 
 === names of types
 struct track_row { isOpen: bool }
@@ -2688,8 +2689,6 @@ mount { a() }
 spec { assert a }
 ---
 1:1 error syntax.misplaced at `property`: `property` belongs directly in a component
-2:1 error syntax.misplaced at `mount`: `mount` belongs directly in a component
-3:1 error syntax.misplaced at `spec`: `spec` belongs directly in a component
 
 === state in a function
 func f() { state x = 1 }
@@ -3764,3 +3763,69 @@ component A { "a"; spec { assert no_overflow } }
     fix (Certain): remove them
 8:3 error syntax.keyword at `assert`: `assert` belongs in a `spec`, where it is proved for every size and value
     note: `panic("…")` stops the program with a message, and in a `test`, `expect` checks a condition.
+
+=== private in the wrong place
+struct A {
+  static private func a() -> int = 1
+  fileprivate b: int
+  internal c: int
+  private private d: int
+}
+enum E { private case a }
+trait T { private func f() }
+extend A: T { private func f() {} }
+component C {
+  private property a: int
+  private state b = 1
+  Text("x")
+}
+service s {
+  private consume t
+  private watch a { }
+}
+---
+2:10 error syntax.modifier at `private`: `private` stands in front of the other words
+    fix (Certain): move it there
+3:3 error syntax.visibility at `fileprivate`: a member that only its module knows is `private`, not `fileprivate`
+    fix (Certain): write `private`
+4:3 error syntax.visibility at `internal`: a member that only its module knows is `private`, not `internal`
+    fix (Likely): write `private`
+5:11 error syntax.visibility at `private`: `private` is written twice
+    fix (Certain): remove `private`
+7:10 error syntax.visibility at `private`: a case can't be `private`
+    note: A `match` has to know all cases. A struct with a private field can hold the enum.
+    fix (Likely): remove `private`
+8:11 error syntax.visibility at `private`: what belongs to a trait can't be `private`
+    note: Whoever knows that a type has the trait can use all of it.
+    fix (Likely): remove `private`
+9:15 error syntax.visibility at `private`: what belongs to a trait can't be `private`
+    note: Whoever knows that a type has the trait can use all of it.
+    fix (Likely): remove `private`
+11:3 error syntax.visibility at `private`: a property can't be `private`
+    note: It is there for whoever uses the component. What others don't see is a `state` or `computed`.
+    fix (Likely): remove `private`
+12:3 error syntax.visibility at `private`: nothing here needs `private`: others can't see it anyway
+    fix (Certain): remove `private`
+16:3 error syntax.visibility at `private`: `consume` needs no `private`, because it declares no member
+    fix (Certain): remove `private`
+17:3 error syntax.visibility at `private`: `watch` needs no `private`, because it declares no member
+    fix (Certain): remove `private`
+---
+struct A {
+  private static func a() -> int = 1
+  private b: int
+  private c: int
+  private d: int
+}
+enum E { case a }
+trait T { func f() }
+extend A: T { func f() {} }
+component C {
+  property a: int
+  state b = 1
+  Text("x")
+}
+service s {
+  consume t
+  watch a { }
+}

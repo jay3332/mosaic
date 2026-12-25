@@ -2,9 +2,9 @@
 
 use objc2_app_kit::{NSEvent, NSEventModifierFlags};
 
-use super::super::keys::{plain, with_text};
+use super::super::keys::{Typed, only_text, plain, with_text};
 use crate::event::Key;
-use crate::key::{Modifiers, Physical, from_mac};
+use crate::key::{Modifiers, Physical, base_character, from_mac};
 
 /// The modifier keys held during an event.
 pub(super) fn modifiers(event: &NSEvent) -> Modifiers {
@@ -37,10 +37,17 @@ fn without_text(event: &NSEvent, pressed: bool) -> Key {
 /// Reads a press or release.
 pub(super) fn key(event: &NSEvent, pressed: bool) -> Key {
     // SAFETY: only used for events that have these.
-    let (all, own, repeat) = unsafe {
+    let (all, shift, option, plain, repeat) = unsafe {
+        let kept = NSEventModifierFlags::NSEventModifierFlagShift
+            | NSEventModifierFlags::NSEventModifierFlagOption
+            | NSEventModifierFlags::NSEventModifierFlagCapsLock;
         (
             event.characters(),
             event.charactersIgnoringModifiers(),
+            event.charactersByApplyingModifiers(NSEventModifierFlags(
+                event.modifierFlags().0 & kept.0,
+            )),
+            event.charactersByApplyingModifiers(NSEventModifierFlags(0)),
             event.isARepeat(),
         )
     };
@@ -49,7 +56,14 @@ pub(super) fn key(event: &NSEvent, pressed: bool) -> Key {
     let text = |t: Option<objc2::rc::Retained<objc2_foundation::NSString>>| {
         t.map(|t| t.to_string()).unwrap_or_default()
     };
-    with_text(key, &text(all), &text(own))
+    let base = base_character(&only_text(&text(plain)), key.physical);
+    let typed = Typed {
+        all: text(all),
+        shift: text(shift),
+        option: text(option),
+        base,
+    };
+    with_text(key, typed)
 }
 
 /// Which modifier key an event is about, and whether it is held now. None for other keys, such as Fn.
