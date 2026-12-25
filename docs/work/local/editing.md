@@ -1,6 +1,6 @@
 # Typing, its first steps
 Status: ready
-Updated: 2026-12-25 12:57 UTC
+Updated: 2026-12-25 13:04 UTC
 Paths: this report, `std/core/editing.mos`, `std/core/commands.mos`, `examples` (what uses a history), the tests of the library; `mosaic_shell`, `mosaic_rt`, `mosaic_scene`, `mosaic_play` and the codec of `mosaic_interp` (step 3); chapters 12 and 13; for step 2a what shows keys in `std/ui`, `mosaic_check/src/body/shortcuts.rs`, and every `keys: "…"` in `examples`, `site` and the galleries of `mosaic_cli` and `mosaic_tools`
 
 On [the third machine](machine-3.md). It builds steps 1, 3 and 2a of [`typing.md`](../../design/typing.md#16-in-which-order-it-is-built).
@@ -57,6 +57,8 @@ From 12:23 to 12:57 on a common state of the shared branch of 12:20 (`6fc7bc77e`
 | `cargo clippy … --all-targets --no-deps -- -D warnings` | Nothing, for `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_fuzz`, `mosaic_tools`, `mosaic_interp`, `mosaic_scene`, `mosaic_rt`, `mosaic_play`, `mosaic_preview`, `mosaic_shell`, `mosaic_lsp` and `mosaic_cli` |
 
 What fails there fails on the shared branch alone too, in its own `Whole` of 12:21.
+
+Then it took in the shared branch of 12:53, where the test of a full disk had the same correction in other words. The whole workspace compiles with it.
 
 ## Questions
 
