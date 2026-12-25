@@ -159,16 +159,17 @@ impl Square {
 
     fn sample(&self, d: Vec3) -> Vec3 {
         let [u, v] = unfold(d);
-        let size = self.size as f32;
-        between(&self.texels, self.size + 1, u * size, v * size)
+        let (size, row) = (self.size as f32, self.size + 1);
+        between(&self.texels, [row, row], u * size, v * size)
     }
 }
 
-/// Between four texels, whose middles are at whole numbers.
-fn between(texels: &[Vec3], row: usize, x: f32, y: f32) -> Vec3 {
-    let (x0, y0) = (x as usize, y as usize);
+/// Between four texels, whose middles are at whole numbers. There are so many in a row, and so many rows.
+fn between(texels: &[Vec3], [row, rows]: [usize; 2], x: f32, y: f32) -> Vec3 {
+    // At the last one, it is all of the second one of two.
+    let (x0, y0) = ((x as usize).min(row - 2), (y as usize).min(rows - 2));
     let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-    let i = (y0 * row + x0).min(texels.len() - row - 2);
+    let i = y0 * row + x0;
     let top = texels[i].mix(texels[i + 1], fx);
     let bottom = texels[i + row].mix(texels[i + row + 1], fx);
     top.mix(bottom, fy)
@@ -199,7 +200,7 @@ impl Panorama {
     /// Reads a picture in Radiance's format, whose files end with `.hdr`.
     ///
     /// # Errors
-    /// If it is damaged, too large, or has its rows in another order.
+    /// If it is damaged, too large, or has its rows in another order or other colors than red, green and blue.
     pub fn from_hdr(bytes: &[u8]) -> Result<Self, Error> {
         const END: Error = Error::Damaged("a panorama ends too early");
         if !bytes.starts_with(b"#?") {
@@ -207,6 +208,9 @@ impl Panorama {
         }
         // An empty line ends the header, and one more says the size.
         let start = bytes.windows(2).position(|w| w == b"\n\n").ok_or(END)? + 2;
+        if bytes[..start].windows(16).any(|w| w == b"=32-bit_rle_xyze") {
+            return Err(Error::Unsupported("a panorama with other colors".into()));
+        }
         let line = bytes[start..].iter().take(64).position(|&b| b == b'\n');
         let line = line.ok_or(END)?;
         let size = std::str::from_utf8(&bytes[start..start + line]).unwrap_or_default();
@@ -350,8 +354,11 @@ impl Panorama {
 enum Source {
     Even(Vec3),
     Studio,
-    Sky { sun: Vec3 },
-    Panorama(Panorama),
+    Sky {
+        sun: Vec3,
+    },
+    /// Empty when the sheet is there: that is all that is needed of it, and it can take hundreds of megabytes.
+    Panorama(Mutex<Panorama>),
 }
 
 /// Light that comes from all around.
@@ -444,7 +451,7 @@ impl Environment {
     /// If the size doesn't match the number of pixels, or is too large.
     pub fn panorama(picture: Panorama) -> Result<Arc<Self>, Error> {
         picture.check()?;
-        Ok(Self::new(Source::Panorama(picture)))
+        Ok(Self::new(Source::Panorama(Mutex::new(picture))))
     }
 
     /// A number that no other environment of this program has.
@@ -464,7 +471,10 @@ impl Environment {
             Source::Even(light) => return vec![*light; SHEET_WIDTH * SHEET_ROWS],
             Source::Studio => Square::new(size, studio),
             Source::Sky { sun } => Square::new(size, |d| sky(d, *sun)),
-            Source::Panorama(picture) => picture.square(size),
+            Source::Panorama(picture) => {
+                let mut picture = picture.lock().unwrap_or_else(|e| e.into_inner());
+                std::mem::take(&mut *picture).square(size)
+            }
         };
         let mut smaller = vec![sharp];
         while smaller[smaller.len() - 1].size > 8 {
@@ -571,7 +581,7 @@ fn look(sheet: &[Vec3], level: usize, uv: [f32; 2]) -> Vec3 {
     let (x, y, size) = square(level);
     between(
         sheet,
-        SHEET_WIDTH,
+        [SHEET_WIDTH, SHEET_ROWS],
         x as f32 + uv[0] * size as f32,
         y as f32 + uv[1] * size as f32,
     )
@@ -602,6 +612,30 @@ mod tests {
             let r = (1.0 - y * y).sqrt();
             vec3(r * c as f32, y, r * s as f32)
         })
+    }
+
+    #[test]
+    fn panoramas_go_when_the_sheet_is_there() {
+        let white = Panorama {
+            width: 4,
+            height: 2,
+            pixels: vec![Vec3::ONE; 8],
+        };
+        let e = Environment::panorama(white).unwrap();
+        assert!((falling(e.sheet(), Vec3::Y) - Vec3::ONE).length() < 1e-3);
+        let Source::Panorama(picture) = &e.source else {
+            panic!("it was made of one");
+        };
+        assert_eq!(picture.lock().unwrap().pixels.capacity(), 0);
+    }
+
+    #[test]
+    fn texels_are_what_they_were_made_of() {
+        let square = Square::new(8, |d| d);
+        for (i, &texel) in square.texels.iter().enumerate() {
+            let at = square.sample(Square::direction(8, i % 9, i / 9));
+            assert!((at - texel).length() < 1e-5, "{i}: {at:?} {texel:?}");
+        }
     }
 
     #[test]
@@ -747,5 +781,11 @@ mod tests {
             let file = format!("#?RADIANCE\n\n{size}\n");
             assert!(Panorama::from_hdr(file.as_bytes()).is_err());
         }
+        // Other colors aren't taken for red, green and blue.
+        let end = "\n\n-Y 1 +X 1\n\u{1}\u{2}\u{3}\u{4}";
+        let read = |head: &str| Panorama::from_hdr(format!("#?RADIANCE\n{head}{end}").as_bytes());
+        assert!(read("# was xyze\nFORMAT=32-bit_rle_rgbe").is_ok());
+        let error = read("FORMAT=32-bit_rle_xyze").unwrap_err();
+        assert!(matches!(error, Error::Unsupported(_)), "{error:?}");
     }
 }

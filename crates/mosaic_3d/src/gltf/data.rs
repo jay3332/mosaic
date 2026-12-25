@@ -12,6 +12,11 @@ pub(super) type Result<T> = std::result::Result<T, Error>;
 /// All that a file may make a program keep in memory. Small files can say that the same bytes are to be used many times.
 pub(super) const MOST: usize = 1 << 30;
 
+/// How much of that may be needed only for a while, all of it together. A small file can say that the same numbers are to be
+/// read again and again, and that hardly anything comes of them. Making a mesh takes up to six times what stays of it, so
+/// files whose numbers are read once never come this far.
+const PASSING: u64 = 8 << 30;
+
 /// The most names that an object can have. Looking for one goes through all of them, so files with many would take forever.
 const NAMES: usize = 256;
 
@@ -114,14 +119,17 @@ pub(super) fn weight(text: &str) -> usize {
             continue;
         }
         sum = sum.saturating_add(match b {
+            // However short it is, less isn't given out.
             b'"' => {
                 quoted = true;
-                0
+                32
             }
             // Lists have room for four items from the beginning, and twice as much as they need later.
             b'{' => 4 * size_of::<(String, Json)>(),
             b'[' => 4 * size_of::<Json>(),
             b',' => 2 * size_of::<Json>(),
+            // Where there are names, this comes on top of the commas.
+            b':' => 2 * size_of::<String>(),
             _ => 0,
         });
     }
@@ -223,6 +231,8 @@ pub(super) struct Data<'a> {
     unpacked: Vec<Option<Vec<u8>>>,
     /// How many bytes may still be used.
     pub left: usize,
+    /// How many may still be given back.
+    pub passing: u64,
 }
 
 /// Where numbers are.
@@ -305,6 +315,7 @@ impl<'a> Data<'a> {
             buffers: Vec::new(),
             unpacked: Vec::new(),
             left: MOST,
+            passing: PASSING,
         };
         data.spend(used, 1)?;
         for (i, buffer) in list(json, "buffers").iter().enumerate() {
@@ -368,6 +379,20 @@ impl<'a> Data<'a> {
             }
             None => Err(Error::TooLarge("a model")),
         }
+    }
+
+    /// Counts that everything is gone again that was counted since so many bytes were left.
+    pub fn give_back(&mut self, left: usize) -> Result<()> {
+        self.pass(left - self.left)?;
+        self.left = left;
+        Ok(())
+    }
+
+    /// Counts bytes that are needed only for a while.
+    pub fn pass(&mut self, bytes: usize) -> Result<()> {
+        let rest = self.passing.checked_sub(bytes as u64);
+        self.passing = rest.ok_or(Error::TooLarge("a model"))?;
+        Ok(())
     }
 
     /// A part of a buffer, and the distance between items if it has one.
@@ -510,5 +535,45 @@ mod tests {
         assert_eq!(unescape("a%20b%C3%A9%"), "a bé%");
         assert_eq!(unescape("%zz%é"), "%zz%é");
         assert_eq!(unescape("a%+5b"), "a%+5b");
+    }
+
+    /// The parts of a text take no more memory than was counted before they were made.
+    #[test]
+    fn a_text_is_counted() {
+        // Nothing that is given out takes less than 32 bytes.
+        fn text(s: &String) -> usize {
+            (s.capacity() + 8).max(32)
+        }
+        fn takes(j: &Json) -> usize {
+            match j {
+                Json::Str(s) => text(s),
+                Json::Arr(items) => {
+                    items.capacity() * size_of::<Json>() + items.iter().map(takes).sum::<usize>()
+                }
+                Json::Obj(fields) => {
+                    let inner = fields.iter().map(|(name, j)| text(name) + takes(j));
+                    fields.capacity() * size_of::<(String, Json)>() + inner.sum::<usize>()
+                }
+                _ => 0,
+            }
+        }
+        for one in [
+            "1",
+            "\"a\"",
+            "[]",
+            "{}",
+            "[1]",
+            r#"{"a":1}"#,
+            r#"{"a":"b"}"#,
+        ] {
+            for count in [1, 5, 9, 129] {
+                let items = vec![one; count].join(",");
+                let names: Vec<_> = (0..count).map(|i| format!("\"{i}\":{one}")).collect();
+                for whole in [format!("[{items}]"), format!("{{{}}}", names.join(","))] {
+                    let (is, counted) = (takes(&Json::parse(&whole).unwrap()), weight(&whole));
+                    assert!(is <= counted, "{count} times {one}: {is}, not {counted}");
+                }
+            }
+        }
     }
 }

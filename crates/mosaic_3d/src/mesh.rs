@@ -169,6 +169,29 @@ impl Parts {
         )
     }
 
+    /// Leaves out vertices that no triangle uses. Files can have one list of them for many meshes.
+    #[cfg(feature = "gltf")]
+    pub(crate) fn only_used(&mut self) -> Result<(), Error> {
+        self.check()?;
+        let mut places = vec![u32::MAX; self.positions.len()];
+        for &i in &self.indices {
+            places[i as usize] = i;
+        }
+        let used = places.iter().filter(|&&i| i != u32::MAX);
+        let order: Vec<u32> = used.copied().collect();
+        if order.len() == places.len() {
+            return Ok(());
+        }
+        for (new, &old) in (0..).zip(&order) {
+            places[old as usize] = new;
+        }
+        for i in &mut self.indices {
+            *i = places[*i as usize];
+        }
+        self.pick(&order);
+        Ok(())
+    }
+
     /// Whether all lists fit together.
     fn check(&self) -> Result<(), Error> {
         let n = self.positions.len();

@@ -266,10 +266,10 @@ impl Turn {
         if back == Vec3::ZERO {
             return Self::NONE;
         }
-        // Straight up or down: any side can be the upper one, so take the one that a small tilt would leave.
+        // Straight up or down: any side can be the upper one, so take the one with which right stays right.
         let right = up
             .cross(back)
-            .normalized_or(Vec3::Z.cross(back).normalized_or(Vec3::X));
+            .normalized_or((Vec3::X - back * back.x).normalized_or(Vec3::Z));
         Self::from_axes(right, back.cross(right), back)
     }
 
@@ -501,7 +501,7 @@ impl Matrix {
         self.x.dot(self.y.cross(self.z))
     }
 
-    /// The matrix that goes back, unless this one makes everything flat.
+    /// The matrix that goes back, unless this one makes everything flat, or so nearly that only rounding says how flat.
     pub fn inverse(&self) -> Option<Self> {
         // In 64 bits, because positions can be far away from each other.
         let wide = |v: Vec3| v.array().map(f64::from);
@@ -515,8 +515,11 @@ impl Matrix {
         let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let (x, y, z, at) = (wide(self.x), wide(self.y), wide(self.z), wide(self.at));
         let rows = [cross(y, z), cross(z, x), cross(x, y)];
-        let k = 1.0 / dot(x, rows[0]);
-        if !k.is_finite() {
+        let volume = dot(x, rows[0]);
+        let k = 1.0 / volume;
+        // The volume that these lengths have at right angles.
+        let most = (dot(x, x) * dot(y, y) * dot(z, z)).sqrt();
+        if volume.abs() <= most * 1e-4 || !k.is_finite() {
             return None;
         }
         let column = |i: usize| {
@@ -800,7 +803,8 @@ pub fn exp2(x: f32) -> f32 {
         return x;
     }
     let x = x.clamp(-126.0, 127.999);
-    let whole = floor(x + 0.5);
+    // The next one is too large for a number, while the result isn't yet.
+    let whole = floor(x + 0.5).min(127.0);
     let f = x - whole;
     // Within half a unit in the last place of a series for e^(f ln 2), for |f| <= 0.5.
     let p = 1.0
@@ -977,6 +981,19 @@ mod tests {
         let n = m.normals().vector(a.cross(b));
         assert!(n.dot(m.vector(a)).abs() < 1e-4 && n.dot(m.vector(b)).abs() < 1e-4);
         assert_eq!(Place::ORIGIN.scaled(0.0).matrix().inverse(), None);
+        // Something turned in something flat isn't exactly flat, because numbers are rounded.
+        for i in 0..100 {
+            let flat = |y: f32| Place {
+                turn: Turn::x(i as f32 * 7.0) * Turn::z(i as f32 * 3.0),
+                scale: vec3(1.3, y, 0.7),
+                ..Place::ORIGIN
+            };
+            let inner = Place::ORIGIN.turned(Turn::y(33.0) * Turn::x(i as f32 * 11.0));
+            let m = |y: f32| flat(y).matrix() * inner.matrix();
+            assert_eq!(m(0.0).inverse(), None);
+            let back = m(0.01).inverse().unwrap();
+            assert!((back.point(m(0.01).point(p)) - p).length() < 0.02);
+        }
     }
 
     #[test]

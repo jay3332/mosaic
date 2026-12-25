@@ -407,6 +407,7 @@ impl Mesh {
         if forms.is_empty() && bones.is_empty() {
             return None;
         }
+        let moves_tangents = forms.iter().any(|(form, _)| !form.tangents.is_empty());
         let mut vertices = self.vertices.clone();
         for (form, k) in forms {
             for (v, d) in vertices.iter_mut().zip(&form.positions) {
@@ -423,6 +424,13 @@ impl Mesh {
         if bones.is_empty() {
             for (v, old) in vertices.iter_mut().zip(&self.vertices) {
                 v.normal = v.normal.normalized_or(old.normal);
+            }
+            if moves_tangents {
+                for v in &mut vertices {
+                    let [x, y, z, sign] = v.tangent;
+                    let tangent = vec3(x, y, z).normalized_or(v.normal.across().0);
+                    v.tangent = tangent.with(sign);
+                }
             }
         } else {
             for (v, b) in vertices.iter_mut().zip(&self.bones) {
@@ -625,6 +633,34 @@ mod tests {
             pose.vertices[1].normal,
             vec3(1.0, 0.0, 1.0).normalized()
         ));
+    }
+
+    /// Painters expect tangents with length 1.
+    #[test]
+    fn tangents_of_forms() {
+        let form = |tangents| Form {
+            positions: vec![Vec3::X; 3],
+            normals: Vec::new(),
+            tangents,
+        };
+        let mesh = |tangents| {
+            let parts = Parts {
+                positions: vec![Vec3::ZERO, Vec3::X, Vec3::Y],
+                normals: vec![Vec3::Z; 3],
+                tangents: vec![[1.0, 0.0, 0.0, -1.0]; 3],
+                forms: vec![form(tangents)],
+                ..Parts::default()
+            };
+            Mesh::new(parts).unwrap()
+        };
+        let tangent = |mesh: Mesh| mesh.bend(&[0.5], &[]).unwrap().vertices[0].tangent;
+        let [x, y, z, sign] = tangent(mesh(vec![vec3(1.0, 2.0, 0.0); 3]));
+        assert!(
+            near(vec3(x, y, z), vec3(1.5, 1.0, 0.0).normalized()),
+            "{x} {y} {z}"
+        );
+        assert_eq!(sign, -1.0);
+        assert_eq!(tangent(mesh(Vec::new())), [1.0, 0.0, 0.0, -1.0]);
     }
 
     #[test]

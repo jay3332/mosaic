@@ -85,7 +85,9 @@ struct Random(u64);
 
 impl Random {
     fn new(seed: u32, index: u64) -> Self {
-        Self((u64::from(seed) << 40 ^ index).wrapping_mul(0x9e6c_63d0_676a_9a99))
+        // The upper bits of the seed go where no index comes to.
+        let seed = u64::from(seed) << 40 ^ u64::from(seed >> 24) << 32;
+        Self((seed ^ index).wrapping_mul(0x9e6c_63d0_676a_9a99))
     }
 
     fn next(&mut self) -> f32 {
@@ -281,6 +283,15 @@ mod tests {
         assert!(moved.count() >= a.len() - 2);
         let other = Particles { seed: 1, ..some() };
         assert_ne!(other.at(7.3), at(7.3));
+    }
+
+    #[test]
+    fn every_seed_is_another_one() {
+        let of = |seed: u32| Particles { seed, ..some() }.at(7.3);
+        for bit in 0..32 {
+            assert_ne!(of(1 << bit), of(0), "{bit}");
+            assert_ne!(of(1 << bit ^ 5), of(5), "{bit}");
+        }
     }
 
     #[test]

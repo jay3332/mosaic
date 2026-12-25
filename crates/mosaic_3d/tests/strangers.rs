@@ -13,7 +13,12 @@ use mosaic_3d::{
 /// Reads a text, whose buffer 0 has these numbers.
 fn read(json: &str, numbers: &[f32]) -> Result<Model, Error> {
     let bytes: Vec<u8> = numbers.iter().flat_map(|v| v.to_le_bytes()).collect();
-    Model::from_gltf(json.as_bytes(), |_| Some(bytes.clone()))
+    Model::from_gltf(complete(json).as_bytes(), |_| Some(bytes.clone()))
+}
+
+/// Adds the version, which every file has to say.
+fn complete(json: &str) -> String {
+    json.replacen('{', r#"{"asset":{"version":"2.0"},"#, 1)
 }
 
 /// A triangle in the plane of X and Y.
@@ -84,11 +89,40 @@ fn time_grows_with_the_file() {
         primitives.join(",")
     );
     let model = quickly("many materials", || {
-        Model::from_gltf(many.as_bytes(), |_| Some(picture.clone()))
+        Model::from_gltf(complete(&many).as_bytes(), |_| Some(picture.clone()))
     });
     let model = model.unwrap();
     let material = &model.nodes()[0].parts[19_999].1;
     assert!((material.coat - 0.502).abs() < 1e-3, "{}", material.coat);
+}
+
+/// A file of version 1 has other lists, and one that is something else has none of them, so both seemed to be empty models.
+#[test]
+fn other_versions() {
+    let read = |asset: &str| {
+        let json = format!(r#"{{"asset":{asset},"nodes":[{{}}]}}"#);
+        let model = Model::from_gltf(json.as_bytes(), |_| None);
+        model.map(|m| m.nodes().len()).map_err(|e| e.to_string())
+    };
+    for asset in [
+        r#"{"version":"2.0"}"#,
+        r#"{"version":"2.1"}"#,
+        r#"{"version":"3.0","minVersion":"2.0"}"#,
+    ] {
+        assert_eq!(read(asset), Ok(1), "{asset}");
+    }
+    let error = Err("not supported: versions of glTF other than 2".to_owned());
+    for asset in [
+        r#"{"version":"1.0"}"#,
+        r#"{"version":"20.0"}"#,
+        r#"{"version":"4.0","minVersion":"3.0"}"#,
+    ] {
+        assert_eq!(read(asset), error, "{asset}");
+    }
+    let error = Err("damaged: the file isn't glTF".to_owned());
+    for asset in ["{}", "[]", r#"{"version":2}"#] {
+        assert_eq!(read(asset), error, "{asset}");
+    }
 }
 
 #[test]
@@ -182,6 +216,28 @@ fn many_things_in_many_lights() {
     assert!(many > one / 2, "{one} {many}");
 }
 
+/// One or two corners are no triangle, and no reason to make triangles of everything that is there.
+#[test]
+fn corners_without_triangles() {
+    for mode in [4, 5, 6] {
+        for corners in [1, 2] {
+            for count in [4, 3000] {
+                let model = file(
+                    &format!(
+                        r#",{{"componentType":5126,"type":"VEC3","count":{count}}},{{"componentType":5125,"type":"SCALAR","count":{corners}}}"#
+                    ),
+                    &format!(
+                        r#""meshes":[{{"primitives":[{{"attributes":{{"POSITION":1}},"indices":2,"mode":{mode}}}]}}],"nodes":[{{"mesh":0}}]"#
+                    ),
+                );
+                let model = read(&model, &TRIANGLE).unwrap();
+                let triangles = model.nodes()[0].parts[0].0.triangles();
+                assert_eq!(triangles, 0, "mode {mode}, {corners} of {count}");
+            }
+        }
+    }
+}
+
 fn ahead(x: f32, y: f32, z: f32) -> Ray {
     Ray {
         from: vec3(x, y, z * 10.0),
@@ -269,4 +325,25 @@ fn materials_and_tangents() {
     // "When normals are not specified, the mesh primitive has implicit flat normals. The provided tangents are ignored."
     assert_eq!(mesh.vertices()[0].normal, Vec3::Z);
     assert_eq!(mesh.vertices()[0].tangent[..3], [1.0, 0.0, 0.0]);
+}
+
+/// The specification gives all of these a largest value, and formulas rely on it.
+#[test]
+fn numbers_that_are_too_large() {
+    let material = r#"{"normalTexture":{"index":0},"occlusionTexture":{"index":0,"strength":2},
+        "extensions":{"KHR_materials_clearcoat":{"clearcoatFactor":3,"clearcoatRoughnessFactor":-1}}}"#;
+    let model = format!(
+        r#"{{"images":[{{"uri":"a"}}],"textures":[{{"source":0}}],"materials":[{material}],
+        "meshes":[{{"primitives":[{{"attributes":{{}},"material":0}}]}}],"nodes":[{{"mesh":0}}]}}"#
+    );
+    let picture = mosaic_image::encode_png(&mosaic_image::Pixels {
+        width: 1,
+        height: 1,
+        data: vec![128, 128, 255, 255],
+    });
+    let picture = picture.unwrap();
+    let model = Model::from_gltf(complete(&model).as_bytes(), |_| Some(picture.clone())).unwrap();
+    let material = &model.nodes()[0].parts[0].1;
+    let is = [material.occlusion, material.coat, material.coat_roughness];
+    assert_eq!(is, [1.0, 1.0, 0.0]);
 }
