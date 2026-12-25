@@ -169,8 +169,16 @@ impl Parser<'_> {
             .rposition(|s| s.block < open)
             .map_or(0, |i| i + 1);
         let inside = self.recovery.strays.split_off(first);
-        let (mine, lost): (Vec<_>, Vec<_>) = inside.into_iter().partition(|s| s.block == open);
+        let (mut mine, lost): (Vec<_>, Vec<_>) = inside.into_iter().partition(|s| s.block == open);
         self.recovery.lost_strays.extend(lost);
+        // The value of one can hold another, as after an `if` without braces.
+        mine.sort_by_key(|s| s.span.start);
+        let mut end = 0;
+        mine.retain(|s| {
+            let apart = s.span.start >= end;
+            end = end.max(s.span.end);
+            apart
+        });
         let Some(one) = mine.first() else {
             return Vec::new();
         };

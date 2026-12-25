@@ -1123,3 +1123,77 @@ a + b) ) { , Some(1)] }
     1:26 expected `)` here
     fix (Likely): add `)`
 2:4 error syntax.expected at ``: expected a name after `let`, but the line ends
+
+=== closures from Rust whose last parameter has a type
+func f() {
+    xs.each(|a: int, b: int| g(a, b))
+    xs.map(|a: int?| a)
+}
+---
+2:13 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+3:12 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+---
+func f() {
+    xs.each((a: int, b: int) => g(a, b))
+    xs.map((a: int?) => a)
+}
+
+=== a closure that starts with an assignment to nothing
+func f() { xs.map { x in  ||= x + 1 } }
+---
+1:19 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
+    fix (Certain): put it in the parentheses
+1:27 error syntax.expected at `||`: expected an expression, but found `||`
+---
+func f() { xs.map(x => ||= x + 1) }
+1:24 error syntax.expected at `||`: expected an expression, but found `||`
+
+=== a property of a layout without a name
+layout A(a: int) {
+    property
+        property b: int
+    func f() { }
+}
+---
+2:5 error syntax.misplaced at `property`: what a `layout` takes stands in its parentheses: `layout A(a: int, b: int)`
+    3:9 and this
+2:13 error syntax.expected at ``: expected a name after `property`, but the line ends
+
+=== a closure from Rust whose type ends with a dot
+func f() { xs.each(|a: int
+., b: int| g(a, b)) }
+---
+1:20 error syntax.lambda at `|`: a function without a name is written `x => …`
+    fix (Certain): write `=>`
+2:2 error syntax.expected at `,`: expected a name after `.`, but found `,`
+---
+func f() { xs.each((a: int
+., b: int) => g(a, b)) }
+1:20 error syntax.lambda at `(a: int`: the parameters of a function must be names
+    note: Take a tuple apart in the body: `pair => { let (a, b) = pair … }`.
+1:22 error syntax.unexpected at `:`: `:` doesn't belong here
+2:5 error syntax.unexpected at `:`: `:` doesn't belong here
+
+=== arguments between braces, one in the value of another
+component A { Box { color: if
+pad: 1px
+{ red } } }
+---
+1:21 error syntax.argument at `color`: `color` goes in the parentheses: `Box(color: …)`
+    fix (Certain): move it into the parentheses
+1:30 error syntax.expected at ``: expected an expression after `if`, but the line ends
+3:1 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
+---
+component A { Box(color: if, pad: 1px) { { red } } }
+1:28 error syntax.expected at `,`: expected an expression after `if`, but found `,`
+1:33 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
+    fix (Certain): add braces
+1:42 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
+
+=== a guard without a condition
+func f() { guard else { return } }
+---
+1:12 error syntax.keyword at `guard`: `guard c else { … }` is written `if !c { … }`
+1:18 error syntax.expected at `else`: expected an expression after `guard`, but found `else`

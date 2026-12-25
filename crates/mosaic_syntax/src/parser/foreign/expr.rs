@@ -688,19 +688,17 @@ impl Parser<'_> {
             self.expected("an expression");
             return self.missing_expr();
         }
+        self.recovery.closing_bar = Some(end - 1);
         let mut params = Vec::new();
         while self.pos < end {
             let named = self.tok.kind.is_name() || self.at(T::Underscore);
             if named && matches!(self.prev.kind, T::Pipe | T::Comma | T::Amp) {
                 params.push(plain_param(self.ident()));
-                if self.eat(T::Colon)
-                    && let Some(after) = self.scan_type(self.pos, 0)
-                {
+                if self.eat(T::Colon) && self.scan_type(self.pos, 0).is_some() {
                     let ty = self.ty();
                     if let Some(param) = params.last_mut() {
                         param.ty = Some(ty);
                     }
-                    debug_assert!(self.pos <= after);
                 }
             } else {
                 self.bump();
@@ -904,7 +902,9 @@ impl Parser<'_> {
             one_line.then_some(body_start),
             sign.end,
         );
-        let span = Span::new(self.file, body_start.min(end), end);
+        // A value that is missing stands after the token before.
+        let start = stmts.first().map_or(end, |s| s.span.start);
+        let span = Span::new(self.file, start.min(body_start).min(end), end);
         let body = if one_line
             && let Some(crate::ast::Stmt {
                 kind: crate::ast::StmtKind::Expr(_),

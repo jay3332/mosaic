@@ -70,6 +70,8 @@ pub(super) struct State {
     pub(super) comma: Option<usize>,
     /// The last `e ?? return`.
     pub(super) leaving: Option<super::foreign::Leaving>,
+    /// The second `|` of the last `|x: T| e`, which doesn't go on with the type.
+    pub(super) closing_bar: Option<usize>,
     /// The token after the last block that stood on its own.
     pub(super) bare_block: Option<usize>,
     /// What to change in the `[T]` or `T[]` being read, for one diagnostic about all that are in it.

@@ -245,18 +245,20 @@ impl Parser<'_> {
         let to = value.span.end;
         let mut or_else = self.missing_block();
         if self.eat(T::Else) {
-            let edits = vec![
-                self.edit(word.start, from, "if !("),
-                self.edit(to, self.tok.span.start, ") "),
-            ];
-            self.report(
-                Diagnostic::error(
-                    "syntax.keyword",
-                    word,
-                    "`guard c else { … }` is written `if !c { … }`",
-                )
-                .fix_edits(FixStatus::Certain, "write `if`", edits),
+            let mut diagnostic = Diagnostic::error(
+                "syntax.keyword",
+                word,
+                "`guard c else { … }` is written `if !c { … }`",
             );
+            // A condition that is missing stands before the `else`.
+            if from < to {
+                let edits = vec![
+                    self.edit(word.start, from, "if !("),
+                    self.edit(to, self.tok.span.start, ") "),
+                ];
+                diagnostic = diagnostic.fix_edits(FixStatus::Certain, "write `if`", edits);
+            }
+            self.report(diagnostic);
             or_else = self.beside(Self::block);
         } else {
             self.expected("`else`");
@@ -638,7 +640,8 @@ impl Parser<'_> {
                 },
             };
         }
-        if next.span.start != sign.end {
+        // Without a target, that was said.
+        if next.span.start != sign.end || left.span.start == left.span.end {
             return done(left);
         }
         if matches!(self.tok.kind, T::Plus | T::Minus) {
