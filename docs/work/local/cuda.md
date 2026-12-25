@@ -1,6 +1,6 @@
 # Kernels through CUDA
 Status: working
-Updated: 2026-12-25 10:45 UTC
+Updated: 2026-12-25 10:46 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 
 ## Done
@@ -45,20 +45,74 @@ Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
   takes 17 ms and 5 ms, with `float32.sin` 42 and 22, with `float32.pow` 101 and 80.
 
 ## How far the card's own functions are off
-`float` takes them, and `float32` except for `sin`, `exp` and `pow`. For all 2³² arguments, or 2²⁸ random pairs, in units in the last place of the exact result:
+`float` takes them, and `float32` too except for `sin`, `exp` and `pow`. This is for all 2³² arguments, or 2³² random pairs with `a` from 2⁻⁸ to 2⁸ and `b` the
+same with both signs. A unit is one in the last place of the exact result, so the nearest number is off by at most 0.5.
 
-TABLE_FAR
+| Function | Not the nearest number | Off by more than one unit | At most |
+| --- | --- | --- | --- |
+| `sin`, `cos` | 9.9 %, 10.0 % | 0.29 %, 0.28 % | 1.50, 1.51 |
+| `tan` | 19.5 % | 4.4 % | 3.10 |
+| `exp` | 3.7 % | 0.42 % | 1.93 |
+| `ln`, `log2` | 1.7 %, 0.28 % | none | 0.86, 0.92 |
+| `log10`, which is `log2` times a constant | 27.6 % | 8.5 % | 2.20 |
+| `sqrt` | none | none | 0.5 |
+| `cbrt` | 12.8 % | 0.008 % | 1.17 |
+| `hypot` | 12.6 % | 8 pairs | 1.01 |
+| `pow` | 4.3 % | 0.002 % | 2.23, and 0.91 with exponents up to 4 |
+| `asin`, `acos`, `atan`, in radians | 5.1 %, 1.5 %, 7.2 % | 0.28 %, 0.58 %, 1.4 % | 2.33, 2.30, 2.19 |
+| `atan2`, in radians | 39.3 % | 7.8 % | 3.07 |
+| `float32.sin`, `float32.exp` | none | none | 0.5 |
+| `float32.pow` | 31 pairs | none | 0.50 |
+
+- None gives infinity or no number where the exact result is a number, or the other way round. Zeros have the right sign.
+- `float32.sin` is the nearest number up to 1.4e21. From there on `math.mos` itself isn't: see *For others*. With CUDA it gives what `math.mos` gives.
+- Angles are in degrees in Mosaic. So the last four functions of `float` were multiplied by 57.29578, and for this table by its inverse: two more roundings.
 
 ## What exact functions take
-TABLE_LONG
+In billions a second, with NVRTC. *Lists*: a kernel that reads a number, computes this and writes a number, for 16,777,216 of them. *Alone*: a loop that does
+nothing else.
 
-- Three of four are computed twice as fast as the kernel gets its lists, so in a kernel an exact function takes TODO
+| Function | Lists: the card's own, ours | Alone: the card's own, ours |
+| --- | --- | --- |
+| `sin` | 363, 267 | 1263, 399 |
+| `exp` | 383, 311 | 3635, 530 |
+| `pow(b)` | 312, 177 | 422, 205 |
+| `pow(2.4)` | 337, 198 | 530, 219 |
+
+- So an exact function takes 1.2 to 1.8 times as long in a kernel that does nothing else, and 2.1 to 6.9 times alone. Only with 64 bits, as in `math.mos`,
+  it would be 14 billion sines, 19 billion exponentials and 9 billion powers a second.
+- Not sure with 32 bits, and computed again with 64: 0.10 % of the sines, 0.02 % of the exponentials, 0.10 to 1.0 % of the powers, and 5.4 % where exponents are
+  whole or half numbers up to 40, because those results are often exact.
+- The card's own functions against what we wrote before: `asin`, `acos` and `atan` are 9 to 11 times as fast, `cbrt` 5, `atan2` 2.3, `hypot` 1.7, and those that
+  only lost the checks around them 1.1 to 2.2 times.
 
 ## How it was tested
-TODO
+On the card in [`machine-8.md`](https://github.com/jay3332/mosaic/blob/local/machine-8/docs/work/local/machine-8.md), with CUDA 12.8 and the driver 580.159.04 (CUDA 13.0). NVRTC makes PTX for `compute_52`, which is what it does if
+nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
+
+| What | What came out |
+| --- | --- |
+| `cargo test -p mosaic_shader`, 09:49 UTC | Passes with NVRTC and `nvcc`, except for a test that was wrong itself. What came later hasn't been built yet |
+| `MOSAIC_CASES=20000 MOSAIC_SEED=77 cargo test -p mosaic_shader --test cuda functions_do` | Passes: 3,040,000 runs with each compiler |
+| `MOSAIC_NVCC=/none MOSAIC_SEED=9000 MOSAIC_SEEDS=60 MOSAIC_CASES=400 cargo test -p mosaic_shader --test cuda random` | Passes: 1,440,000 runs |
+| `cargo test -p mosaic_shader --test cuda_functions -- --ignored --nocapture --test-threads 1` | The tables above |
 
 ## Questions
 None. What I would like somebody to decide is under *For others*.
 
 ## For others
-TODO
+- **`float32.sin` in `std/core/math.mos` isn't the nearest number for 10.5 % of all `float32`**: all from 1.43e21 on, for which `quarter_turns` loses digits. The sine
+  of 1.0987114376326584e31 is -0.358435929, and it gives -0.3584377. The comment at `float32.sin` promises the nearest for "all but a few arguments in a
+  billion". `src/math.rs` in `mosaic_ir` does the same, and so does `mo_wide_turns` in `cuda.txt`, on purpose: whoever corrects one corrects all three.
+- **`docs/design/gpu.md`, line 45** says that `sin`, `pow` and the like are the graphics card's. With CUDA that isn't so any more for `float32`.
+- **Counting rounds costs up to half of a tight loop.** `repeat` in `lower/stmt.rs` counts each round. If a loop took all of its rounds at once when it begins, and
+  gave back at `break` and `return` what it didn't need, a kernel that only adds takes 0.59 of the time, and the kernel for blurring in `whole.mos` 0.88 to 0.98.
+  This was measured with texts that I changed by hand, only with CUDA.
+- **A sum that is checked by one comparison**, `(r < a) != (b < 0)`, and `/` and `%` without the ways around Metal's compiler may be faster in the other languages
+  as well: `mo_add_int`, `mo_quotient` and `mo_left` in `cuda.txt`. Only measured with CUDA.
+- **The language has no fused multiply-add.** All of `-fmad=false` is a price for that: a polynomial takes 1.6 times as long. A function `float32.multiply_add`
+  that rounds once is one instruction on these cards and on processors.
+- `0.1.to_float32()` and other constants of `float` in a sum are rounded to 32 bits first in all languages, so `(0.1 + 0.2).to_float32()` can be one unit off.
+- The quick ways with pairs of 32 bits in `cuda.txt` would work with Metal too, but where they aren't sure they need 64 bits, which Metal doesn't have.
+- `small_near_vectors` and `small_near_mixed` in `tests/cases.mos` failed for every language with `MOSAIC_CASES=20000`, because the test measured in units of the
+  result. Where `a + b * t` nearly cancels, `float` with 32 bits is off by a unit of `a`. Corrected on this branch in `tests/common/mod.rs` (`size_of_parts`).
