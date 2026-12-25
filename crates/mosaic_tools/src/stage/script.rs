@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use mosaic_base::diagnostic::closest;
 use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
-use mosaic_check::{Asset, Checked};
+use mosaic_check::{Asset, Checked, Seen};
 use mosaic_interp::Look;
 use mosaic_interp::tools::{Given, Setup};
 use mosaic_ir::expr::Const;
@@ -61,6 +61,11 @@ impl Script {
         });
         known.borrow_mut().push(script.clone());
         script
+    }
+
+    /// The files besides the modules that it was made of.
+    pub(crate) fn seen(&self) -> &[Seen] {
+        &self.checked.seen
     }
 
     fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
@@ -157,8 +162,9 @@ impl Play {
             return Err(errors());
         }
         if script.errors().next().is_some() {
-            key.left_out =
-                with_importers(workspace, script.errors().map(|d| d.span.file).collect());
+            // The file of a module, also for what is wrong in a file with data that it reads.
+            let wrong = script.errors().map(|d| d.place_in_code().file).collect();
+            key.left_out = with_importers(workspace, wrong);
             if key.left_out.contains(&shown) {
                 return Err(errors());
             }

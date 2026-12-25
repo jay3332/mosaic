@@ -71,12 +71,7 @@ impl Watcher {
 
     /// Looks at what the program is made of now. This checks it, if nobody has yet.
     pub fn follow(&mut self, workspace: &Workspace) {
-        self.follow_seen(workspace, workspace.seen());
-    }
-
-    /// The same where somebody has checked the program already, and knows which files besides its modules matter.
-    pub fn follow_seen(&mut self, workspace: &Workspace, seen: &[Seen]) {
-        let seen = seen.iter().cloned();
+        let seen = workspace.seen().into_iter();
         let (listed, files): (Vec<_>, Vec<_>) = seen.partition(Seen::is_folder);
         let files = files.iter().map(|seen| seen.place().to_owned());
         self.look_at(

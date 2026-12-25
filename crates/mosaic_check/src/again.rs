@@ -1,6 +1,6 @@
 //! Taking back what was found in code that is checked more than once.
 
-use mosaic_base::{Diagnostic, SourceMap, Span};
+use mosaic_base::Span;
 
 use crate::checker::Checker;
 use crate::text::is_inside;
@@ -48,7 +48,7 @@ impl Checker<'_> {
         let outside = |s: Span| !is_inside(s, code);
         keep(&mut self.diagnostics, before.diagnostics, |d| {
             // A circle is only found once, while the type of a cell isn't known yet.
-            outside(place_of(d)) || matches!(d.code, "computed.cycle" | "state.order")
+            outside(d.place_in_code()) || matches!(d.code, "computed.cycle" | "state.order")
         });
         let index = &mut self.index;
         keep(&mut index.references, before.references, |r| outside(r.0));
@@ -63,15 +63,6 @@ impl Checker<'_> {
         keep(&mut self.pending_proofs, before.proofs, |p| {
             outside(p.value.span)
         });
-    }
-}
-
-/// Where the code is that a diagnostic is about. What is wrong in a file with data has its last label there.
-fn place_of(diagnostic: &Diagnostic) -> Span {
-    let label = diagnostic.labels.last();
-    match label.filter(|_| SourceMap::is_found(diagnostic.span.file)) {
-        Some(label) => label.span,
-        None => diagnostic.span,
     }
 }
 

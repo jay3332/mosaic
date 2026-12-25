@@ -1,6 +1,6 @@
 //! Problems found in a program, with enough structure for tools to act on them.
 
-use crate::source::Span;
+use crate::source::{SourceMap, Span};
 
 /// How serious a diagnostic is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Hash, PartialOrd, Ord)]
@@ -126,6 +126,14 @@ impl Diagnostic {
     /// Makes a warning.
     pub fn warning(code: &'static str, span: Span, message: impl Into<String>) -> Self {
         Self::new(Severity::Warning, code, span, message)
+    }
+    /// Where the code is that this is about. What is wrong in a file with data, such as `dishes.json`, has its last label at the code that reads it.
+    pub fn place_in_code(&self) -> Span {
+        let label = self.labels.last();
+        match label.filter(|_| SourceMap::is_found(self.span.file)) {
+            Some(label) => label.span,
+            None => self.span,
+        }
     }
     /// Adds a related place.
     #[must_use]

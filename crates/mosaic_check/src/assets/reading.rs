@@ -18,7 +18,7 @@ const OF_SYSTEMS: [&str; 3] = [".DS_Store", "Thumbs.db", "desktop.ini"];
 
 /// A file or folder that the program depends on besides its modules, as it was when the program was checked. It is also there
 /// for something that is missing, since the program is another one once it is there.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Seen {
     /// The folder of the package, or the one that `mosaic.toml` has a name for.
     package: PathBuf,
@@ -28,7 +28,7 @@ pub struct Seen {
     state: State,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 enum State {
     Missing,
     File {

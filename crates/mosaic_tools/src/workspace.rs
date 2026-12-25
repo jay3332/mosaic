@@ -4,7 +4,7 @@
 mod tests;
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::{env, fs};
@@ -207,17 +207,34 @@ impl Workspace {
         (problems, seen)
     }
 
-    /// The files and folders besides the modules that the program depends on, such as those that `asset` names.
-    pub fn seen(&self) -> &[Seen] {
-        self.problems().1
+    /// The files and folders besides the modules that the program depends on, such as those that `asset` names. This checks it, if
+    /// nobody has yet.
+    pub fn seen(&self) -> Vec<Seen> {
+        let known = self.known_seen();
+        known.unwrap_or_else(|| self.problems().1.to_vec())
+    }
+
+    /// The same, each once, if the program was checked for whatever reason.
+    fn known_seen(&self) -> Option<Vec<Seen>> {
+        let checked = self.found.checked.get().map(|checked| &checked.seen[..]);
+        let problems = self.found.problems.get().map(|(_, seen)| &seen[..]);
+        let scripts = self.found.scripts.borrow();
+        let all = checked.into_iter().chain(problems);
+        let all: Vec<&[Seen]> = all
+            .chain(scripts.iter().map(|script| script.seen()))
+            .collect();
+        if all.is_empty() {
+            return None;
+        }
+        let mut known = HashSet::new();
+        let seen = all.into_iter().flatten();
+        Some(seen.filter(|one| known.insert(*one)).cloned().collect())
     }
 
     /// Whether what is known is out of date, because of a file that isn't a module.
     fn is_outdated(&self) -> bool {
-        let checked = self.found.checked.get().map(|checked| &checked.seen);
-        let problems = self.found.problems.get().map(|(_, seen)| seen);
-        let mut seen = checked.into_iter().chain(problems).flatten();
-        seen.any(Seen::has_changed)
+        let seen = self.known_seen().unwrap_or_default();
+        seen.iter().any(Seen::has_changed)
     }
 
     /// Whether the package can't be read, or these files of it can't be understood. What they mean isn't looked at.
