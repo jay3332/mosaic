@@ -443,8 +443,12 @@ mo_Long mo_cut(uint h, uint l, uint n) {
   return r;
 }
 
-// `a * b + c`, rounded once. In GLSL, WGSL and HLSL `fma` may round twice, so this computes with whole numbers: the product has 48 bits, and
-// of what is smaller, only 64 count.
+// `a * b + c`, rounded once. In GLSL, WGSL and HLSL `fma` may round twice, so this computes with whole numbers. A graphics card needs about 60
+// times as long for it as for `a * b + c`.
+// - Numbers below 1.2e-38 have no first bit. Those of the product get one from being a `float` for a moment.
+// - `p` is the product and `q` is `c`, both with 62 bits, where the last one is worth 2^(e - 150). The smaller one is cut to that.
+// - `first` is the place of the first bit of the sum. Without the bits that follow another one, no `float` is rounded up to a power of two.
+// - `away` is how many bits are too many. Below 1.2e-38 there are more. Two of them stay, to round with.
 float mo_multiply_add(float a, float b, float c) {
   uint x = native_as_uint(a);
   uint y = native_as_uint(b);
@@ -460,7 +464,6 @@ float mo_multiply_add(float a, float b, float c) {
     if (differs) { return 0.0; }
     return mo_float(negative);
   }
-  // As a `float`, a number that is too small for a first bit gets one.
   int xe = int(x >> 23u);
   if (xe == 0) {
     x = native_as_uint(float(x));
@@ -486,7 +489,6 @@ float mo_multiply_add(float a, float b, float c) {
   uint y0 = y & 4095u;
   uint middle = ((x1 * y0) + (x0 * y1)) + ((x0 * y0) >> 12u);
   uint bottom = x * y;
-  // Both with 62 bits, where the last one is worth 2^(e - 150).
   mo_Long p;
   p.h = (((x1 * y1) + (middle >> 12u)) << 6u) | ((bottom >> 18u) & 63u);
   p.l = bottom << 14u;
@@ -525,9 +527,7 @@ float mo_multiply_add(float a, float b, float c) {
     l = 0u;
     e = e - 32;
   }
-  // The place of the first bit: without the bits that follow another one, no `float` is rounded up to the next power of two.
   int first = int(native_as_uint(float(h - (h & (h >> 1u)))) >> 23u) - 127;
-  // Two bits more than there will be. Below 1.2e-38 there are fewer.
   int away = first + 9;
   if (away < (1 - e)) { away = 1 - e; }
   e = e + away;
