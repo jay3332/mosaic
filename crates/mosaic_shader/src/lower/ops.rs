@@ -7,9 +7,10 @@ use super::body::{Body, Val};
 use crate::shape::{Kind, Shape};
 
 /// `!a`. The driver of NVIDIA for OpenGL (580.159.04) turns `!(a < b)` into `a >= b`, although neither is true for NaN, and computes `!(a != b)`
-/// with 16 bits, so that 1000.1 is equal to 1000.2. It leaves this alone.
+/// with 16 bits, so that 1000.1 is equal to 1000.2. Mesa 26.2 does the first too, also with `(a < b) == false` and with a choice between two
+/// values. Both leave numbers alone.
 pub(super) fn not(a: &str) -> String {
-    format!("({a} == false)")
+    format!("((uint({a}) ^ 1u) != 0u)")
 }
 
 impl Body<'_, '_> {

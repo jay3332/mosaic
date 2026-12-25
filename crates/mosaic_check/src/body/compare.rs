@@ -114,6 +114,17 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic.fix(FixStatus::Certain, title, at, new));
             return;
         }
+        // `system.platform == "web"`
+        for (value, other, e) in [(left, right, a), (right, left, b)] {
+            if let Ty::Func { params, ret, .. } = self.c.kind(value.ty)
+                && params.is_empty()
+                && *ret == other.ty
+            {
+                let fixed = diagnostic.fix(FixStatus::Likely, "call it", e.span.at_end(), "()");
+                self.report(fixed);
+                return;
+            }
+        }
         // One side converts to the other.
         for (value, ty, e, name) in [(left, right.ty, a, &y), (right, left.ty, b, &x)] {
             let is_number = matches!(
@@ -163,7 +174,6 @@ impl<'a> Body<'_, 'a> {
             }
             let found = self.value(value, None);
             if self.c.has_error(found.ty) {
-                self.has_no_none(value, None);
                 return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
             }
             if !matches!(self.c.kind(found.ty), Ty::Optional(_) | Ty::Never) {

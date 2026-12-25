@@ -95,9 +95,7 @@ impl<'a> Body<'_, 'a> {
         joined: Option<Span>,
         binding: Option<BlockId>,
     ) -> Expr {
-        let written = value;
         let value = self.value(value, None);
-        self.has_no_none(written, None);
         let ty = value.ty;
         let errors = self.c.diagnostics.len();
         self.binding = binding;
@@ -527,6 +525,7 @@ impl<'a> Body<'_, 'a> {
         };
         let (values, ty) = self.branch_values(&[then, otherwise], before, want);
         self.after_test(i, reported);
+        self.lanes_chosen(i, or_else, span, reported);
         if ty == TypeTable::ERROR {
             return self.error(span);
         }

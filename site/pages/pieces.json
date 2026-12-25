@@ -10,6 +10,6 @@
   { "name": "Coding agents", "says": "A server and three skills", "done": true },
   { "name": "Windows", "says": "Being tested on three systems" },
   { "name": "Web", "says": "Most examples can be built, and are being tested" },
-  { "name": "Native programs", "says": "The same by way of C" },
+  { "name": "Native programs", "says": "Most examples can be built, and are being tested" },
   { "name": "Proofs", "says": "Being tested" }
 ]

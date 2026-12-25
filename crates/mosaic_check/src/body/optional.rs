@@ -12,6 +12,7 @@ use super::call::after;
 use super::ops::is_test;
 use super::proof::has_errors;
 use super::{Body, Ret, Want};
+use crate::text::is_inside;
 
 const VALUE_OF: &str = "use the value, which is `none` after an error";
 
@@ -50,7 +51,6 @@ impl<'a> Body<'_, 'a> {
         let task_ok = self.task_ok;
         let link = self.optional_link(first);
         let is_error = self.c.has_error(link.value.ty);
-        let is_never = link.value.ty == TypeTable::NEVER;
         let (rest, held) = self.behind_link(link, |this| {
             this.chain(e, if is_error { None } else { want })
         });
@@ -58,14 +58,7 @@ impl<'a> Body<'_, 'a> {
             return self.error(e.span);
         }
         let Some((local, held)) = held else {
-            // Whoever writes `?.` expects an optional, so what is done with the value would only repeat the mistake.
-            if !matches!(self.c.kind(rest.ty), Ty::Optional(_)) && !self.c.has_error(rest.ty) {
-                self.never_none = Some(e.span);
-            }
-            return match is_never || rest.ty == TypeTable::VOID {
-                true => rest,
-                false => self.error(e.span),
-            };
+            return rest;
         };
         if self.skipping.0 != e.span {
             self.skipping = (e.span, Vec::new());
@@ -126,7 +119,7 @@ impl<'a> Body<'_, 'a> {
         }
         if !matches!(self.c.kind(found.ty), Ty::Optional(_) | Ty::Never) {
             let question = Span::new(name.file, object.span.end, name.start);
-            found = self.never_optional(found, object.span, question);
+            found = self.never_none(found, object.span, question);
         }
         let Ty::Optional(inner) = *self.c.kind(found.ty) else {
             return always(found);
@@ -254,49 +247,9 @@ impl<'a> Body<'_, 'a> {
         Expr::new(ExprKind::Block(vec![stmt], None), TypeTable::VOID, span)
     }
 
-    /// The value is tested for `none`. If it is a chain with a `?.` on something that is never `none`, and what comes out of it isn't either, then `.`
-    /// alone would only lead to the next message, unless what stands at `unused` goes too.
-    pub(super) fn has_no_none(&mut self, value: &ast::Expr, unused: Option<Span>) {
-        let mut value = value;
-        while let ast::ExprKind::Paren(inner) = &value.kind {
-            value = inner;
-        }
-        let value = value.span;
-        if self.never_none != Some(value) {
-            return;
-        }
-        for diagnostic in &mut self.c.diagnostics {
-            let at = diagnostic.span;
-            if diagnostic.code != "type.not_optional"
-                || (at.file, at.start) != (value.file, value.start)
-                || at.end >= value.end
-            {
-                continue;
-            }
-            match unused {
-                None => {
-                    diagnostic.fixes.clear();
-                    let note =
-                        "with `.` alone, there is always a value, so there is nothing to test";
-                    diagnostic.notes.push(note.into());
-                }
-                Some(span) => {
-                    for fix in &mut diagnostic.fixes {
-                        fix.status = FixStatus::Likely;
-                        fix.title += ", and remove what is for `none`";
-                        fix.edits.push(Edit {
-                            span,
-                            text: String::new(),
-                        });
-                    }
-                }
-            }
-        }
-    }
-
     /// `?.` on something that is never `none`, where `question` contains the `?`. Gives what was probably meant, with
     /// which the chain goes on.
-    fn never_optional(&mut self, value: Expr, span: Span, question: Span) -> Expr {
+    fn never_none(&mut self, value: Expr, span: Span, question: Span) -> Expr {
         let shown = self.show(value.ty);
         let message = format!("this is a `{shown}`, which is never `none`");
         let diagnostic = Diagnostic::error("type.not_optional", span, message);
@@ -434,6 +387,22 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// For `a?.b ?? c` where `a` is never `none`: what was reported for the `?.` says it all, if its fix removes the `??` too.
+    fn without_other_value(&mut self, chain: Span, whole: Span) -> bool {
+        let last = self.c.diagnostics.iter_mut().rev().find(|d| {
+            d.code == "type.not_optional" && d.span.start == chain.start && is_inside(d.span, chain)
+        });
+        let Some(fix) = last.and_then(|d| d.fixes.first_mut()) else {
+            return false;
+        };
+        fix.title.push_str(" and no `??`");
+        fix.edits.push(Edit {
+            span: Span::new(whole.file, chain.end, whole.end),
+            text: String::new(),
+        });
+        true
+    }
+
     /// The first `?.` in a chain whose left side wasn't evaluated yet, with that side and the name after it.
     pub(super) fn first_optional(&self, e: &'a ast::Expr) -> Option<First<'a>> {
         let mut found = None;
@@ -522,8 +491,6 @@ impl<'a> Body<'_, 'a> {
         };
         let left = self.without_refinement(left);
         if self.c.has_error(left.ty) {
-            let after = Span::new(span.file, a.span.end, span.end);
-            self.has_no_none(a, Some(after));
             self.value(b, Some(TypeTable::ERROR));
             return self.error(span);
         }
@@ -539,7 +506,7 @@ impl<'a> Body<'_, 'a> {
                 self.none_while_loading(a.span, &shown);
                 return self.error(span);
             }
-            if !is_never {
+            if !is_never && !self.without_other_value(a.span, span) {
                 let text = self.c.text(a.span).to_string();
                 let message = format!(
                     "this is a `{shown}`, which is never `none`, so `??` has nothing to replace"
