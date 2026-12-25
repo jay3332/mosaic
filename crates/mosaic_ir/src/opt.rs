@@ -22,6 +22,7 @@ pub mod evaluate;
 mod facts;
 mod inline;
 mod intrinsic;
+mod json;
 mod shape;
 mod simplify;
 mod tail;

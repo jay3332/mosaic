@@ -58,7 +58,7 @@ Scroll
       Column role=list
         Row role=list_item
           Row role=checkbox label="Buy milk" checked=on opacity=0.6
-            Box background=token 31 border_color=token 31
+            Box background=token 31 border_top_color=token 31 border_end_color=token 31 border_bottom_color=token 31 border_start_color=token 31
               Icon
             Column
               Text text="Buy milk"
@@ -74,7 +74,7 @@ Scroll
                 Text text="Delete Buy milk"
         Row role=list_item
           Row role=checkbox label="Call Ana" checked=off opacity=1
-            Box background=token 3 border_color=token 28
+            Box background=token 3 border_top_color=token 28 border_end_color=token 28 border_bottom_color=token 28 border_start_color=token 28
             Column
               Text text="Call Ana"
           Box role=button label="Edit Call Ana"
@@ -118,7 +118,7 @@ Scroll
       Column role=list
         Row role=list_item
           Row role=checkbox label="Buy milk" checked=on opacity=0.6
-            Box background=token 31 border_color=token 31
+            Box background=token 31 border_top_color=token 31 border_end_color=token 31 border_bottom_color=token 31 border_start_color=token 31
               Icon
             Column
               Text text="Buy milk"
@@ -168,7 +168,7 @@ Scroll
       Column role=list
         Row role=list_item
           Row role=checkbox label="Call Ana now" checked=off opacity=1
-            Box background=token 3 border_color=token 28
+            Box background=token 3 border_top_color=token 28 border_end_color=token 28 border_bottom_color=token 28 border_start_color=token 28
             Column
               Text text="Call Ana now"
           Box role=button label="Edit Call Ana now"

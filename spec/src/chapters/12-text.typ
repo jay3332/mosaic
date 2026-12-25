@@ -138,11 +138,13 @@ A `TextInput` with one line is as high as one line. With `multiline` it is as hi
 
 == Overflow <text-overflow>
 
+`max_lines` is the greatest number of lines that are shown. `none`, the default, is one line with `.ellipsis` and any number otherwise. 0, or less, is any number in every case.
+
 #table(
   columns: (auto, 1fr, 1fr),
   table.header[`overflow`][Lines][Least width],
   [`.wrap`], [broken as above; with `max_lines` above 0, lines after that many aren't shown], [widest part that can't be broken],
-  [`.ellipsis`], [with `max_lines` of 0 or 1, one line that isn't broken; otherwise as `.wrap`. If something isn't shown, the last line ends in "…"], [0],
+  [`.ellipsis`], [with `max_lines` of 1, or without it, one line that isn't broken; otherwise as `.wrap`. If something isn't shown, the last line ends in "…"], [0],
   [`.clip`], [only hard lines; with `max_lines` above 0, at most that many], [0],
 )
 

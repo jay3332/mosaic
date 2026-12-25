@@ -1,0 +1,186 @@
+//! The library that every program with windows is linked with: `libmosaic_rt.a`, from the crate `mosaic_rt`.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use mosaic_ir::Optimize;
+
+use super::Error;
+use crate::driver;
+use crate::target::{System, Target};
+
+/// Where a program can be seen.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Front {
+    /// In windows, or in the canvas of a page.
+    Window,
+    /// In a terminal.
+    Terminal,
+    /// Nowhere: it paints pictures and does what a script says. For tests.
+    Hidden,
+}
+
+/// Where the library comes from.
+#[derive(Clone, Copy, Debug)]
+pub enum Library<'a> {
+    /// This file. It was made for the same target, with everything that the program needs.
+    File(&'a Path),
+    /// Cargo builds it from the source of Mosaic, which is in this folder.
+    Source(&'a Path),
+}
+
+/// The crates that the library is made of.
+const CRATES: &[&str] = &[
+    "abi", "base", "image", "ir", "layout", "locale", "paint", "rt", "scene", "shell", "text",
+    "tui",
+];
+
+/// What the library is made with. Everything else that it can do isn't in it.
+fn features(system: System, fronts: &[Front]) -> String {
+    if system == System::Wasm {
+        return "runtime,bundled-fonts".to_owned();
+    }
+    let mut all = vec!["shaping", "images"];
+    if matches!(system, System::Linux { .. } | System::Android) {
+        all.push("picture-emoji");
+    }
+    for front in fronts {
+        match front {
+            Front::Window => {
+                all.extend(["desktop", "accessibility"]);
+                if matches!(system, System::Linux { .. }) {
+                    all.extend(["x11", "wayland"]);
+                }
+            }
+            Front::Terminal => all.push("terminal"),
+            // The same letters on every machine.
+            Front::Hidden => all.extend(["headless", "bundled-fonts"]),
+        }
+    }
+    all.join(",")
+}
+
+/// What the linker needs besides the library.
+pub(super) fn needs(system: System) -> &'static [&'static str] {
+    match system {
+        System::Linux { .. } => &["-lm", "-lpthread", "-ldl"],
+        System::Android => &["-shared", "-landroid", "-llog", "-ldl", "-lm"],
+        System::Windows { gnu: true } => &[
+            "-lkernel32",
+            "-lntdll",
+            "-luserenv",
+            "-lws2_32",
+            "-ldbghelp",
+        ],
+        System::Windows { gnu: false } => &[
+            "kernel32.lib",
+            "ntdll.lib",
+            "userenv.lib",
+            "ws2_32.lib",
+            "dbghelp.lib",
+        ],
+        System::MacOs => &[
+            "-Wl,-framework,AppKit",
+            "-Wl,-framework,CoreFoundation",
+            "-Wl,-framework,CoreGraphics",
+            "-Wl,-framework,Foundation",
+            "-Wl,-framework,IOSurface",
+            "-Wl,-framework,QuartzCore",
+            "-Wl,-framework,UserNotifications",
+            "-lobjc",
+            "-liconv",
+        ],
+        System::Ios { .. } => &[
+            "-Wl,-framework,UIKit",
+            "-Wl,-framework,CoreFoundation",
+            "-Wl,-framework,CoreGraphics",
+            "-Wl,-framework,Foundation",
+            "-Wl,-framework,IOSurface",
+            "-Wl,-framework,QuartzCore",
+            "-Wl,-framework,UserNotifications",
+            "-lobjc",
+            "-liconv",
+        ],
+        System::Wasm => &[],
+    }
+}
+
+impl Library<'_> {
+    /// The library for a target. What was built before is in the cache.
+    pub(super) fn get(
+        self,
+        target: Target,
+        level: Optimize,
+        fronts: &[Front],
+        cache: &Path,
+    ) -> Result<PathBuf, Error> {
+        let root = match self {
+            Self::File(path) => return Ok(path.to_owned()),
+            Self::Source(root) => root,
+        };
+        let level = match level {
+            Optimize::Balanced => "balanced",
+            Optimize::Speed => "speed",
+            Optimize::Size => "size",
+            Optimize::Memory => "memory",
+        };
+        let features = features(target.system, fronts);
+        let mut parts = vec![
+            target.rust_name().to_owned(),
+            level.to_owned(),
+            features.clone(),
+        ];
+        stamps(root, &mut parts);
+        let library = driver::kept(cache, &parts, "library.a")?;
+        if library.exists() {
+            return Ok(library);
+        }
+        let made = driver::kept(cache, &[std::process::id().to_string()], "new.a")?;
+        let mut command = Command::new("python3");
+        command
+            .arg(root.join("crates/mosaic_rt/tools/build.py"))
+            .arg(&made)
+            .args(["--optimize", level, "--features", &features])
+            .args(["--target", target.rust_name()]);
+        let failed = |message: String| Error::Library {
+            command: format!("{command:?}"),
+            message,
+        };
+        let done = Command::new(command.get_program())
+            .args(command.get_args())
+            .output()
+            .map_err(|error| failed(error.to_string()))?;
+        if !done.status.success() {
+            return Err(failed(
+                String::from_utf8_lossy(&done.stderr).trim().to_owned(),
+            ));
+        }
+        std::fs::rename(&made, &library).map_err(|error| failed(error.to_string()))?;
+        Ok(library)
+    }
+}
+
+/// Everything that changes when the source of the library does.
+fn stamps(root: &Path, out: &mut Vec<String>) {
+    let mut work: Vec<PathBuf> = Vec::new();
+    for name in CRATES {
+        let folder = root.join(format!("crates/mosaic_{name}"));
+        out.push(driver::stamp(&folder.join("Cargo.toml")));
+        work.push(folder.join("src"));
+    }
+    out.push(driver::stamp(&root.join("Cargo.lock")));
+    while let Some(folder) = work.pop() {
+        let Ok(files) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        let mut paths: Vec<_> = files.flatten().map(|file| file.path()).collect();
+        paths.sort();
+        for path in paths {
+            if path.is_dir() {
+                work.push(path);
+            } else {
+                out.push(format!("{} {}", path.display(), driver::stamp(&path)));
+            }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+// Chapter 3, "Names": two types with one name are one mistake, and what uses the name isn't another one.
+
+struct Pair<T> {
+  a: T
+  func twice() -> Pair<T> = Pair(a)
+}
+
+struct Pair<T> {
+  a: T
+  func twice() -> Pair<T> = Pair(a)
+}
+
+func main() { print("${Pair(1).twice().a}") }
+
+// error name.duplicate in line 8

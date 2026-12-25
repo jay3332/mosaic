@@ -3,7 +3,6 @@
 //! Each function here is called by the generator of code when it meets something of theirs.
 
 use mosaic_base::{BitSet, Span};
-use mosaic_ir::style::Constant;
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{BlockId, Code, CompUse, Expr, ExprKind, FuncId, ThemeId, TokenId, Ty, TyId};
 
@@ -80,21 +79,16 @@ impl<'p> Gen<'p> {
 
     /// The value of a token that is the same in every theme that the program can have.
     fn fixed_token(&mut self, id: TokenId) -> Option<Expr> {
-        let plan = self.view_facts();
-        let mut themes = plan.themes.iter();
-        let first = &self.program.themes[*themes.next()?].values[id];
-        let constant = Constant::new(first)?;
-        themes
-            .all(|theme| {
-                let value = &self.program.themes[*theme].values[id];
-                Constant::new(value).as_ref() == Some(&constant)
-            })
-            .then(|| first.clone())
+        use mosaic_base::Idx;
+        let facts = self.view_facts();
+        let first = *facts.themes.first()?;
+        (!facts.varying.contains(id.index())).then(|| self.program.themes[first].values[id].clone())
     }
 
     /// The theme for the code that is being generated.
     fn theme_here(&mut self) -> js::Expr {
         self.uses(crate::runtime::Part::THEME);
+        self.body.cells.ask_theme();
         if !self.has_theme_parts() {
             return self.of_runtime("ownTheme").member("_v");
         }
@@ -127,17 +121,27 @@ impl<'p> Gen<'p> {
         let value = self.token(id);
         let is_fixed = self.fixed_token(id).is_some();
         let bits = if is_fixed { 0 } else { self.theme_bits() };
+        if bits != 0 {
+            self.body.cells.ask_theme();
+        }
         (value, bits)
     }
 
     /// The bit for the theme, if a code reads tokens that aren't always the same.
     pub(super) fn bits_of_tokens(&self, code: &Code) -> u32 {
         let bits = self.theme_bits();
-        if bits != 0 && reads_tokens(self.program, &code.expr) {
+        if bits != 0 && self.reads_tokens(&code.expr) {
+            self.body.cells.ask_theme();
             bits
         } else {
             0
         }
+    }
+
+    /// Whether a value depends on which theme is in force.
+    pub(super) fn reads_tokens(&self, e: &Expr) -> bool {
+        let facts = self.views.facts.as_ref();
+        facts.is_some_and(|facts| reads_tokens(self.program, &facts.varying, e))
     }
 
     /// The bits that say that the theme is another one, for the code of views here.
@@ -738,16 +742,18 @@ fn in_test(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Whether a value depends on the theme, also through functions.
-pub(super) fn reads_tokens(program: &mosaic_ir::Program, e: &Expr) -> bool {
+/// Whether a value depends on the theme, also through functions. `varying` has the tokens that aren't the same everywhere.
+pub(super) fn reads_tokens(program: &mosaic_ir::Program, varying: &BitSet, e: &Expr) -> bool {
     struct Search<'p> {
         program: &'p mosaic_ir::Program,
+        varying: &'p BitSet,
         seen: BitSet,
         found: bool,
     }
     impl Visitor for Search<'_> {
-        fn token_id(&mut self, _: &TokenId) {
-            self.found = true;
+        fn token_id(&mut self, id: &TokenId) {
+            use mosaic_base::Idx;
+            self.found |= self.varying.contains(id.index());
         }
         fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
             use mosaic_base::Idx;
@@ -759,6 +765,7 @@ pub(super) fn reads_tokens(program: &mosaic_ir::Program, e: &Expr) -> bool {
     }
     let mut search = Search {
         program,
+        varying,
         seen: BitSet::new(),
         found: false,
     };

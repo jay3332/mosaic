@@ -35,6 +35,11 @@ impl LayerNode {
             Below | BelowEnd | BelowCenter | Above | AboveCenter | After | Before
         )
     }
+
+    /// Whether its anchor is the window, and neither a view nor the pointer.
+    pub fn is_in_window(&self) -> bool {
+        !self.is_beside_parent() && self.anchor != Anchor::Pointer
+    }
 }
 
 /// The sizes that a layer's own depend on.
@@ -158,8 +163,9 @@ impl Scene {
                 }
                 self.mark_paint(ix, Flags::MOVED);
             }
+            let beside = self.nodes[ix].layout.beside;
             if let Some(layer) = self.nodes[ix].layer_mut()
-                && layer.limits != limits
+                && (layer.limits != limits || layer.is_in_window() == beside)
             {
                 layer.limits = limits;
                 self.adjust_layout(ix);

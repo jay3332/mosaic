@@ -332,7 +332,9 @@ fn with_everything_else() {
 
     // With an ellipsis the sign isn't the last one on the line. Without one it is.
     let mut short = |text, width| {
-        let p = page.lay_out(text, width, |s| s.overflow = Overflow::Ellipsis);
+        let p = page.lay_out(text, width, |s| {
+            (s.overflow, s.max_lines) = (Overflow::Ellipsis, 1);
+        });
         (p.is_truncated(), p.lines()[0].range().len(), p.size().width)
     };
     assert_eq!(short("東京」", 50.0), (false, 3, 50.0));
