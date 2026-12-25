@@ -16,6 +16,7 @@ Paths: `docs/design/tools.md` (options), `crates/mosaic_preview`, `crates/mosaic
 - **What is wrong lies over all windows, and goes away in all of them** when it is put away in one. A mistake is about the program: every window then shows the last version that worked, and after a stop none goes on. Over one window alone, the others would look right though they are old or dead, and nobody who writes in an editor sees which one is in front.
 - **In a terminal there is only the first window**, because the spec says so and the built program does the same. Nothing of the others runs. `mosaic run` says that once, and how to see another one: `mosaic run <file>:<Component>`. Keys for going from one window to the next would show something that the program never has there.
 - `--size` is for the first window. The others have what the program says.
+- **Tools see and use all windows** of a program that runs, and `mosaic run --hidden` has them too. `mosaic tree 1` shows each, `mosaic try 1` goes to the one that has the view, and `resize` is for that one. `local/live` had left that out for this part.
 
 ### How the windows were tested
 RESULTS
@@ -56,7 +57,7 @@ With the shared branch at `ab4539ea9`, on Linux only.
 ## To go on
 Previews and samples, when question 1 has an answer.
 
-The tools of `mosaic mcp` are in `local/live`, so they are not done here.
+The tools of `mosaic mcp` came with `local/live`, so they are not done here.
 
 ## For others
 **Changed in `mosaic_interp`**, because `run` can't do without it. The first two are as in built programs:
@@ -68,12 +69,11 @@ The tools of `mosaic mcp` are in `local/live`, so they are not done here.
 
 The interpreter still makes all windows when its platform is `web`, where the spec has only the first one. Tools and tests run under that name, so this isn't changed.
 
-**Whoever joins `local/live`** (`git merge-tree` at `11596ea8e` has conflicts in `preview.rs`, `shown.rs` and `window.rs`; nobody has built it). `Shown` and `Preview` have several windows now, and everything is about one of them, as in `Session`: `use_window(number)` before `event`, `frame`, `asks`, `next` and so on. What belongs to one window is in `Pane` (`shown.rs`) and `View` (`preview.rs`).
-- `unpainted` and `title` of `Preview` belong into `View`. A tool that makes frames has to set `is_painted` to false in all of them: that is `paint_all`, in place of `is_new`.
-- `Preview::tell` can call `use_window` with the window of the question. Then `is_elsewhere`, "this window isn't open" for all but the first, and `windows.retain(…)` can go, there and in `live.rs`, and each title comes from its own `View`.
-- `Shown::arrange` replaces `is_new = true; has_turned = true` after a program is loaded, and `is_another` comes after it. `Live::next` is only needed for the first window.
-- `wanted_size` in `window.rs` is for one window: ask it in the loop over `views` in `after`, and let it say which.
-- `hidden.rs` shows only the first window. It needs a loop over `shown.windows()`, with a size for each, wherever `has_other_windows()` says so, like `arrange` in `window.rs`, and `Wish::Close(number)` has to close that one.
+**Whoever joins `local/live-2`** (seen at `3bdc3b56e`). `Shown` and `Preview` have several windows, and everything is about one of them, as in `Session`: `use_window(number)` before `event`, `frame`, `asks`, `next` and so on. What belongs to one window is in `Pane` (`shown.rs`) and `View` (`preview.rs`).
+- `unpainted` is in `View`: `self.view().unpainted` in `arrange`. In place of `is_new` there is `paint_all` for all windows.
+- `Waiting::is_open` has to begin with `program.use_window(asked_about(question))`, as here, before it looks at a size or calls `look_out`.
+- `Shown::arrange` calls `Live::anew`, so `is_another` is gone.
+- In `after` of `window.rs`, the time for `wake_at` is worked out over all windows. `next_for_tools` belongs there too if one of them is due.
 
 **`mosaic_shell` and `mosaic_rt`**: a window without `width` and `height` is 960 by 640, with `run` and when it is built. The table in chapter 20 says 1280 by 800.
 

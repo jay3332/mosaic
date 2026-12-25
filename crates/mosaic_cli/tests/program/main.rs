@@ -13,6 +13,7 @@ mod live;
 mod lsp;
 mod prove;
 mod render;
+mod running;
 mod seeing;
 mod shells;
 mod tests;

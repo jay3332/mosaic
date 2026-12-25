@@ -436,6 +436,7 @@ impl<'a> Checker<'a> {
         if self.used.lacks_icons {
             return None;
         }
+        self.assets.extend(self.project.fonts());
         let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,

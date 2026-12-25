@@ -17,10 +17,12 @@ use mosaic_shell::{
 };
 
 use mosaic_text::FontDb;
+use mosaic_tools::live::Trace;
 use mosaic_tools::run::system::Wish;
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
 
+use crate::live::Live;
 use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
@@ -145,8 +147,10 @@ impl Windows {
             },
             dog,
             stack: STACK,
+            trace: Trace::default(),
         };
-        Shown::new(around, self.orders.clone(), false)
+        let live = Live::open(self.show.hello.clone(), &self.bell, false);
+        Shown::new(around, self.orders.clone(), false, live)
     }
 
     /// Shows what has come of the files since the last time.
@@ -262,6 +266,12 @@ impl Windows {
             let Some(shown) = &mut self.shown else {
                 return;
             };
+            if let Some((number, size)) = shown.wanted_size() {
+                let mut views = self.views.iter();
+                if let Some(view) = views.find(|view| view.number == number) {
+                    cx.set_size(view.window, Size::new(size.width, size.height));
+                }
+            }
             let wishes = shown.wishes();
             let mut asks = Vec::new();
             for view in &self.views {
@@ -502,7 +512,8 @@ impl App for Windows {
         let frame = shown.frame(target.time);
         let changed = self.paint(&mut target, &frame);
         if std::mem::take(&mut self.is_first) {
-            self.show.tell_shown();
+            let number = self.shown.as_ref().and_then(Shown::number);
+            self.show.tell_shown(number);
         }
         self.after(cx);
         changed

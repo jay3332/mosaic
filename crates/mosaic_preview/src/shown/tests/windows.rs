@@ -1,6 +1,11 @@
 //! Somebody uses a program with several windows.
 
 use std::collections::BTreeMap;
+use std::thread;
+
+use mosaic_live::Connection;
+use mosaic_tools::stage::{Attempt, Seen, Steps};
+use mosaic_tools::{Answer, Style};
 
 use super::*;
 
@@ -17,8 +22,13 @@ struct Desk {
 
 impl Desk {
     fn new(folder: &Folder) -> Self {
+        Self::open_with(folder, None)
+    }
+
+    /// The same with a door for tools.
+    fn open_with(folder: &Folder, places: Option<&Places>) -> Self {
         let mut desk = Self {
-            screen: Screen::new(&folder.0, &folder.0),
+            screen: Screen::open(&folder.0, &folder.0, places),
             at: String::new(),
             pictures: BTreeMap::new(),
             titles: Vec::new(),
@@ -80,6 +90,12 @@ impl Desk {
                     }));
                 }
             }
+        }
+        if let Some((number, size)) = self.screen.shown.wanted_size() {
+            let windows = self.screen.shown.windows();
+            let window = windows.iter().find(|(other, _)| *other == number);
+            let (_, name) = window.expect("it is open");
+            self.to(name).resize(size.width as u32, size.height as u32);
         }
         // Until nothing moves in any of them.
         while self.paint_due() {
@@ -316,4 +332,59 @@ fn windows_come_and_go_with_the_changes_of_a_program() {
     desk.change(&folder, &format!("{service}export {part}"));
     assert_eq!(desk.open(), [""]);
     assert_eq!(desk.has("alone 0 of 0"), [true]);
+}
+
+/// What a tool does in one window can be seen in the others, and each picture is as if a person had done it.
+#[test]
+fn a_tool_uses_every_window() {
+    let folder = Folder::new("tool-windows", TWO);
+    let doors = Folder::new("tool-windows-door", "");
+    let places = Places::only(doors.0.join("live")).patient(LONG);
+    let mut desk = Desk::open_with(&folder, Some(&places));
+    desk.click("Side", Role::Button, "Own");
+    let number = desk.screen.shown.number().expect("there is a door");
+    let use_it = || {
+        let open = || Connection::open(&places, number).expect("the program is there");
+        let text = |answer: &dyn Answer| answer.text(Style::default());
+        let tree = |window| text(&Seen::running(&mut open(), window).expect("it answers"));
+        let mut said = vec![tree(None)];
+        for actions in [
+            "click button \"Shared\"; resize 420x300",
+            "click button \"Close\"",
+        ] {
+            let steps = Steps::read(actions).expect("they are actions");
+            let mut attempt = Attempt::running(open(), Some(1)).expect("it answers");
+            attempt.act_all(&steps, true);
+            said.push(text(&attempt.end()));
+            said.push(tree(None));
+        }
+        said
+    };
+    let said = thread::scope(|scope| {
+        let tool = scope.spawn(use_it);
+        while !tool.is_finished() {
+            thread::sleep(Duration::from_millis(2));
+            let screen = &mut desk.screen;
+            screen.now += 1000.0 / 60.0;
+            screen.shown.pass(screen.now);
+            desk.after();
+        }
+        tool.join().expect("the tool is content")
+    });
+    let parts = [
+        &["main 0 of 0", "side 1 of 0", "Beside"][..],
+        &["side 1 of 1"],
+        &["main 0 of 1", "side 1 of 1", "420x300"],
+        &["closed the window"],
+        &["main 0 of 1"],
+    ];
+    for (said, parts) in said.iter().zip(parts) {
+        for part in parts {
+            assert!(said.contains(part), "{part} in {said}");
+        }
+        assert!(!said.contains("can't be done"), "{said}");
+    }
+    assert!(!said[4].contains("side"), "{}", said[4]);
+    assert_eq!(desk.open(), [""]);
+    assert_eq!(desk.has("main 0 of 1"), [true]);
 }
