@@ -1,6 +1,6 @@
 # A fourth machine
 Status: off
-Updated: 2026-12-25 19:33 UTC
+Updated: 2026-12-25 21:36 UTC
 Paths: docs/work/local/machine-4.md
 
 ## Done
@@ -50,20 +50,16 @@ On 25 December, by the plan of 18:32 UTC. Nothing is only here: every branch was
 
 | Branch | Last commit | State | Goes to |
 | --- | --- | --- | --- |
-| `local/attack-12-13-fixes` | `95c6e4b0d` | `ready`. 29 more findings of chapters 12 and 13 are not begun, in order in the report | The Mac |
-| `local/attack-fix-layout` | `df980d0bb` | `ready`, with two questions. Three findings are not begun | The Mac |
-| `local/browsers` | `7ae32fe9e` | `ready`: the first half, with a question. The second half, Firefox and WebKit for all examples, older browsers and jobs in `whole.yml`, stands in the report with its tools | The cloud |
-| `local/race-web` | `e58954964` | `ready`. One shape of program still grows with the square up to 256 calls | The cloud |
+| `local/attack-12-13-fixes` | `95c6e4b0d` | Joined. 29 more findings of chapters 12 and 13 are not begun, in order in the report | The Mac |
+| `local/attack-fix-layout` | `df980d0bb` | Joined, with two questions. Three findings are not begun | The Mac |
+| `local/browsers` | `7d9164f5f` | `ready`: the first half, with a question. The tests are green in Chromium, Firefox and WebKitGTK, and what still differs is listed with a small program for each. The second half, files in older browsers, real Safari and jobs in `whole.yml`, stands in the report with its tools. Joins without a collision with the shared branch of 20:55 UTC | The cloud |
+| `local/race-web` | `7fd1e41a3` | `ready`, but it collides with the shared branch of 20:55 UTC in seven files, one of them a choice between two ways. The report says which, and what the shared branch costs without it: 28 s in place of 0.4 s for 120 components of one shape. That shape still grows with the square up to 256 calls | The cloud |
 
 All others of this machine are joined: `scene3d`, `meshopt`, `look-text`, `languages`, `words`, `texts`, `direction`, `rivals`.
 
 **Not begun:** the messages of `words` in more languages.
 
-**What to know about these four together.**
-
-- `attack-12-13-fixes` meets `attack-fix-layout` nowhere that git can't solve.
-- `browsers` has `attack-fix-layout` in it already, up to its last commit. Joining `browsers` brings both.
-- `race-web` comes last. It collides with `browsers` in `mosaic_js/src/css/mod.rs`, and with `attack-fix-layout` in `css/web.rs` and `mosaic_check/src/comps/rules/sizes.rs`. In each of them both sides stay. What to look at stands in its report, under *For others*. Run `cargo test -p mosaic_js --test growth` after that.
+**What to know about the two that aren't joined.** `browsers` first, `race-web` last. What to look at stands in its report, under *For others*. Run `cargo test -p mosaic_js --test growth` after that.
 
 **Red on all of them, and on the shared branch:** `rules_between_the_parts` in `mosaic_js/tests/seams.rs`, where the page with pictures isn't ready after 30 s.
 
