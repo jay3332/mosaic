@@ -625,6 +625,58 @@ component A {
 >>   27:7 `await clock.sleep(1s)`: the run that has made the change stops here
 >>   note: change `unsent` as the last thing, or watch another state, such as a number that goes up when there is something to do
 
+## a watch with a loop that never begins
+const longest = 10s
+component Running {
+  consume clock
+  property playing: bool = true
+  property on: bool
+  state elapsed = 0s
+  state count = 0
+  state running = false
+  computed rests = count == 0 || !running
+  Text("${elapsed / 1s} $count", on click { elapsed = 0s; running = !running; count += 1 })
+  watch elapsed < longest {
+    count = 1
+    while elapsed < longest { let passed = await clock.frame(); elapsed += passed }
+  }
+  watch self.playing { while playing { await clock.sleep(1s) } }
+  watch (rests, count) => run()
+  watch (rests, count) { while rests { await clock.sleep(1s) } }
+  watch count < 3 || running { while count < 3 || running { await clock.sleep(1s) } }
+  watch running { while running { await clock.sleep(1s) } }
+  watch on { while on { await clock.sleep(1s) } }
+  watch elapsed { while elapsed < longest { await clock.sleep(1s) } }
+  async func run() { while rests { await clock.sleep(1s) } }
+}
+component Started {
+  consume clock
+  state running = true
+  Text("a", on click => running = !running)
+  mount { await run() }
+  watch running { while running { await clock.sleep(1s) } }
+  async func run() { while running { await clock.sleep(1s) } }
+}
+component Later {
+  consume clock
+  state running = true
+  Text("a", on click => running = !running)
+  mount { running = false }
+  watch running { while running { await clock.sleep(1s) } }
+}
+>> warning watch.never_starts 11:9 `elapsed < longest`: `elapsed < longest` is `true` from the start, and a `watch` doesn't run for the first value, so its loop doesn't begin
+>>   13:11 `elapsed < longest`: this loop asks for the same
+>>   fix (likely): start it when the component appears: 11:3 `` -> `state on_screen = false\n  mount { on_screen = true }\n  `, 11:9 `elapsed < longest` -> `on_screen && elapsed < longest`
+>> warning watch.never_starts 15:14 `playing`: `playing` is `true` from the start unless it is given, and a `watch` doesn't run for the first value, so its loop doesn't begin
+>>   15:30 `playing`: this loop asks for the same
+>>   fix (likely): start it when the component appears: 15:3 `` -> `state on_screen2 = false\n  mount { on_screen2 = true }\n  `, 15:14 `playing` -> `on_screen2 && playing`
+>> warning watch.never_starts 17:10 `rests`: `rests` is `true` from the start, and a `watch` doesn't run for the first value, so its loop doesn't begin
+>>   17:32 `rests`: this loop asks for the same
+>>   fix (likely): start it when the component appears: 17:3 `` -> `state on_screen3 = false\n  mount { on_screen3 = true }\n  `, 17:10 `rests` -> `on_screen3 && rests`
+>> warning watch.never_starts 18:9 `count < 3 || running`: `count < 3 || running` is `true` from the start, and a `watch` doesn't run for the first value, so its loop doesn't begin
+>>   18:38 `count < 3 || running`: this loop asks for the same
+>>   fix (likely): start it when the component appears: 18:3 `` -> `state on_screen4 = false\n  mount { on_screen4 = true }\n  `, 18:9 `count < 3 || running` -> `on_screen4 && (count < 3 || running)`
+
 ## a watch that corrects what it watches in the end
 struct Timer { left: int, pace: Duration }
 component A {

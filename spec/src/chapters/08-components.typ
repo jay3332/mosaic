@@ -348,12 +348,13 @@ Services are consumed and provided in the same way. #Sec("async-services") and #
 Both blocks may use `await`, and may write state, call events and use services. `needs { … }` after the keyword names services that only this block uses.
 
 #error-rule("watch.type")[The expression after `watch` has a type whose values can't be compared.]
+#error-rule("watch.never_starts", severity: "warning")[The value after `watch`, or a part of the tuple after it, is also the condition of a `while` that stands directly in the block. It is `true` with the first values of the states and the default values of the properties, and no `mount` of the component reads or writes what it depends on.]
 #error-rule("watch.stops_itself", severity: "warning")[The value after `watch` is a state, a part of one, how many items a state has, or a tuple with one of these. The block changes it, itself or by a call, and can come to an `await` after that, where the run is cancelled because the next one starts. The `await`s in a `while` whose condition asks for a state that is a `bool`, an enum or an optional don't count, since a change mostly ends that loop.]
 
 #example[Every second, until the clock is removed.
 ```mosaic
 component Clock {
-  property running: bool = true
+  property running: bool
   consume clock, log
   state seconds = 0
   Text("$seconds s")

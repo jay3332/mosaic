@@ -81,6 +81,8 @@ component Charlie { consume alpha; "$alpha" }
 component Bravo { provide alpha = ‹2¦"b"› { Charlie() } }
 === watch.type
 component Alpha { state a = 1; state f: List<() -> int> = [() => 1]; watch «‹a¦f›» { print("a") }; "$a ${f.count}" }
+=== watch.never_starts warning
+component Alpha { state n = 0; Button("$n", on click => n = 0); watch «n ‹>¦<› 5» { while n ‹>¦<› 5 { n += 1 } } }
 === watch.stops_itself warning
 component Alpha { consume clock; state a = 1; state b = 1; watch a { «‹b¦a› += 1»; await clock.sleep(1s) }; "$a $b" }
 === component.semantics

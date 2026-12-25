@@ -295,6 +295,7 @@ impl<'a> Checker<'a> {
             mosaic_ir::effects::compute(&mut self.program);
             self.stale_lambdas();
             self.lost_changes();
+            self.idle_watches();
             self.component_rules();
             self.primitives();
         }
