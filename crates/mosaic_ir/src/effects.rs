@@ -449,7 +449,7 @@ fn from_cell(e: &Expr) -> bool {
 impl Visitor for Scan<'_> {
     fn expr(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Cell(id) => self.read(*id),
+            ExprKind::Cell(id) | ExprKind::Known(id) => self.read(*id),
             // A cell of another instance, which may be different the next time.
             ExprKind::Field(of, _) if is_service(self.program, of.ty) => {
                 self.act();
@@ -477,6 +477,11 @@ impl Visitor for Scan<'_> {
                 self.edges.push(Edge::Makes(func.0 as usize));
             }
             ExprKind::Closure(func, _) => self.call(*func),
+            // What the work does happens in another turn, but starting it isn't nothing.
+            ExprKind::Background(func, _) => {
+                self.call(*func);
+                self.act();
+            }
             ExprKind::CallValue(callee, _) => {
                 let is_async = matches!(
                     self.program.types.get(callee.ty),
