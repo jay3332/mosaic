@@ -478,7 +478,8 @@ struct Reader {
   mutating func table() -> bool {
     let c = chars[next]
     if indent >= 4 || c != '|' && c != ':' && c != '-' { return false }
-    let head = lines[lines.count - 1]
+    // There is none if all lines so far were definitions.
+    let head = lines.last else { return false }
     if !line.contains("|") && !head.contains("|") { return false }
     let columns = columns() else { return false }
     let names = cells(head, start: starts[starts.count - 1])

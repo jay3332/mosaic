@@ -366,6 +366,7 @@ test "links" {
   expect drawn("[a](/b) and [**c** d](/e \"Title\")") == "p([a](/b) and [*c*](/e)[ d](/e))"
   expect drawn("[a][b], [B] and [c]\n\n[b]: https://b.example")
     == "p([a](https://b.example), [B](https://b.example) and [c])"
+  expect drawn("[b]: c\n--") == "p(--)"
   expect drawn("[a](<b c>) [a](b(c)) [a](b c)") == "p([a](b c) [a](b(c)) [a](b c))"
   expect drawn("[a [b](/c) d](/e)") == "p([a [b](/c) d](/e))"
   // Where it leads is a question for the program: this one leads nowhere.
