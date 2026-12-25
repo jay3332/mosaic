@@ -66,7 +66,7 @@ nothing in a package is run.
   limits for the size of a file, for all files together, and for how deep something nests. Texts of a package can't end a comment or a string of the
   block.
 - **Declarations can say more than there is.** `code` looks for the exports in the code itself, as text. What isn't there is left out, and what
-  only the default export has, is taken from there.
+  only the default export has, is taken from there. If the declarations have two names for one thing, the one that the code surely has is taken.
 
 ## The rules
 

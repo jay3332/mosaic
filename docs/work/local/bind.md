@@ -1,6 +1,6 @@
 # Declarations for foreign libraries
 Status: working
-Updated: 2026-12-25 00:32 UTC
+Updated: 2026-12-25 09:22 UTC
 Paths: as on the board: new crate `crates/mosaic_bind`
 
 ## Done
@@ -29,13 +29,13 @@ Paths: as on the board: new crate `crates/mosaic_bind`
 - Classes as handles with functions, properties, static members, events with their names, and one handle for a family of classes that extend each other. Options as structs, with their functions as parameters. Forms of a function joined. Values that need it are changed on the way: `Record` and `Map`, `RegExp`, `URL`, `null`, lists, errors.
 - Values without a type in Mosaic are a `JsValue`, which JSON makes. What can't be said is left out, with a reason.
 - What the declarations have and the code doesn't is left out, as far as the text of the code says it.
-- The rules are in `tests/js/rules.txt` as small cases, and four packages of our own are in `tests/js` with their whole output.
+- The rules are in `tests/js/rules.txt` as small cases, and six packages of our own are in `tests/js` with their whole output.
 
 ## How it was tested
 
 In the container of the fifth machine: gcc 13.3, clang 18.1, Node 22, Ubuntu 24.04. Other tasks were building at the same time, with a load of 15 to 35 on 4 cores.
 
-- `cargo test -p mosaic_bind`: 80 passed. Without `MOSAIC_BIND_PROJECT`, the tests with real packages say that they did nothing. `cargo clippy -p mosaic_bind --all-targets --no-deps -- -D warnings` and `cargo fmt -p mosaic_bind --check`: nothing.
+- `cargo test -p mosaic_bind`: 81 passed. Without `MOSAIC_BIND_PROJECT`, the tests with real packages say that they did nothing. `cargo clippy -p mosaic_bind --all-targets --no-deps -- -D warnings` and `cargo fmt -p mosaic_bind --check`: nothing.
 - Each output goes to `mosaic_check` and fails on warnings too, goes through the formatter without a change, and is made twice for the headers in `tests/c`.
 
 **C**
@@ -63,7 +63,7 @@ In the container of the fifth machine: gcc 13.3, clang 18.1, Node 22, Ubuntu 24.
 | --- | ---: | ---: | ---: | ---: |
 | three 0.188.0 | 3959 | 220 | 3492 | 4602 |
 | lodash-es 4.18.1 | 2409 | 362 | 2381 | 4178 |
-| maplibre-gl 6.23.1 | 1261 | 239 | 1112 | 1962 |
+| maplibre-gl 6.23.1 | 1263 | 237 | 1114 | 1966 |
 | chart.js 4.6.4 | 982 | 226 | 864 | 1326 |
 | leaflet 1.9.4 | 836 | 116 | 762 | 1082 |
 | zod 4.6.7 | 628 | 555 | 577 | 562 |
@@ -77,12 +77,20 @@ In the container of the fifth machine: gcc 13.3, clang 18.1, Node 22, Ubuntu 24.
 | idb-keyval 6.3.0 | 13 | 5 | 11 | 0 |
 | nanoid 6.0.2 | 6 | 1 | 4 | 0 |
 
-- **Compared with the packages themselves**, in Node 22 and in Chromium: `MOSAIC_BIND_PROJECT=folder cargo test -p mosaic_bind --test js whole_packages`. With what these packages need, it is @TEN@. The checker accepts each output.
-- **What differs there is where the types of a package aren't true**, or where a value needs something to happen first. @types/d3-scale has functions for `scaleSequentialQuantile` that the code lacks, highlight.js says that a `RegExp` is a text, luxon says `string` for settings that are `null`, and `Command.args` of commander isn't there before `parse`. Such a function stops the program with a message when it is called. The text of the code doesn't show these.
+- **Compared with the packages themselves**, in Node 22 and in Chromium: `MOSAIC_BIND_PROJECT=folder cargo test -p mosaic_bind --test js whole_packages`. The checker accepts each output.
+
+  | Project | Packages with types | Declared | Expressions called | Members looked at | of these not seen | Packages that differ | Not loaded |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | those above with what they need | 85 | 19417 | 17027 | 22184 | 3652 | 16 | 1 |
+  | many others | 475 | 61150 | 46756 | 53630 | 10983 | 50 | 18 |
+
+  "Not seen" means that nothing could be made that has the member, so nothing is known about it. "Not loaded" are packages that need something that isn't there, or that take too long. The second row ran before the last merge and the last two corrections, which change what is written for four of its packages.
+- **What differs in the first row was read line by line.** Everywhere the types of the package aren't true, or a value needs something to happen first: @types/d3-scale has functions for `scaleSequentialQuantile` that the code lacks, highlight.js says that a `RegExp` is a text, luxon says `string` for settings that are `null`, and `Command.args` of commander isn't there before `parse`. Such a function stops the program with a message when it is called.
+- **What differs in the second row was read up to 13 lines for each package.** There is one mistake of the tool: `compileToFunction` and `createBaseVNode` of vue are only there as `compile` and `createElementVNode`, because `vue/index.mjs` says `export * from './index.js'`, and that is older code whose names aren't read.
 - **Programs**: 18 in Mosaic with real packages, 5 of them in a page, with 49 results. All are as written at their ends. They use the real blocks, through the checker, `mosaic_ir` and `mosaic_js`, as a released program.
 - **The reader compared with TypeScript 6.0.3**, file by file: 18428 files give the same, and 6 are broken for both.
 - Types without an end, circles, links that lead out, enormous files, and declarations with random mistakes: nothing hangs or fails (`tests/hostile.rs`).
-- **Speed**, released, time of the processor, the best of 7 with a load of 22: three 0.62 s, maplibre-gl 0.58 s, chart.js 0.45 s, leaflet 0.14 s, highlight.js 0.01 s. **zod needs 1.2 s and lodash-es 2.9 s**, which is more than a second.
+- **Speed**, released, before the last changes, time of the processor, the best of 7 with a load of 22: three 0.62 s, maplibre-gl 0.58 s, chart.js 0.45 s, leaflet 0.14 s, highlight.js 0.01 s. **zod needs 1.2 s and lodash-es 2.9 s**, which is more than a second.
 
 Never run: Visual Studio's compiler, macOS, Windows. No program in Mosaic has called a library in C through one of these files yet.
 
@@ -125,5 +133,5 @@ What the specification, chapter 18, makes impossible or awkward. Nothing of this
 ## To go on
 
 - **Finished**: both halves, with their tests, and the command `mosaic bind` in `mosaic_cli`.
-- **Next**: what the README has under "Not built yet". Then `foreign`, for which the list above says what chapter 18 lacks.
+- **Next**: names behind `export * from` older code (`all_names` in `src/js/code.rs` gives up there; vue shows it), then what the README has under "Not built yet". Then `foreign`, for which the list above says what chapter 18 lacks.
 - **Waits for an answer**: questions 1 to 4 above. What is built does what stands behind "Meanwhile".
