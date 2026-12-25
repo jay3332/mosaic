@@ -411,7 +411,7 @@ impl Lower {
                 let parts = parts.iter().map(|part| match part {
                     ast::StrPart::Text(text) => string(text),
                     ast::StrPart::Expr(e) => {
-                        let value = self.expr(env, e, None);
+                        let value = self.expr(env, e, wants_some(e));
                         if value.ty == T::STR {
                             value
                         } else {
@@ -744,6 +744,14 @@ impl Lower {
             let count = self.library("list.count", &[value.ty], T::INT);
             return make(ExprKind::Call(count, vec![], vec![value]), T::INT);
         }
+        if let (Ty::List(_), "is_empty") = (self.kind(value.ty), name.as_str()) {
+            let count = self.library("list.count", &[value.ty], T::INT);
+            let count = make(ExprKind::Call(count, vec![], vec![value]), T::INT);
+            return builder::eq(count, builder::int(0));
+        }
+        if let (Ty::Str, "is_empty") = (self.kind(value.ty), name.as_str()) {
+            return builder::eq(value, builder::string(""));
+        }
         if let (Ty::List(item), "last") = (self.kind(value.ty), name.as_str()) {
             let count = self.library("list.count", &[value.ty], T::INT);
             let count = make(ExprKind::Call(count, vec![], vec![value.clone()]), T::INT);
@@ -760,6 +768,11 @@ impl Lower {
         let (i, ty) = self.field_of(value.ty, name);
         make(ExprKind::Field(Box::new(value), i), ty)
     }
+}
+
+/// Lets `if` give a value where nothing says of which type.
+pub fn wants_some(e: &ast::Expr) -> Option<TyId> {
+    matches!(e.kind, ast::ExprKind::If(_)).then_some(T::ERROR)
 }
 
 fn operator(op: ast::BinaryOp) -> BinaryOp {

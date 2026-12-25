@@ -286,6 +286,7 @@ fn a_terminal_has_only_the_first_window() {
 #[test]
 fn a_window_closes_itself() {
     let source = r#"
+service window { intrinsic func close() }
 service desk {
   consume window
   func leave() { window.close() }

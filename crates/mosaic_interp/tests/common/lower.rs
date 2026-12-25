@@ -661,7 +661,8 @@ impl Lower {
                 }
                 let want = decl.ty.as_ref().map(|ty| self.ty(ty));
                 let mut env = Env::new(Some(id), T::VOID);
-                let code = self.code(&mut env, &decl.value, want);
+                let some = want.or_else(|| super::expr::wants_some(&decl.value));
+                let code = self.code(&mut env, &decl.value, some);
                 let ty = match self.kind(code.expr.ty) {
                     // The function of a service.
                     Ty::Task(result) if kind == 1 => self.load(result, T::NEVER),
