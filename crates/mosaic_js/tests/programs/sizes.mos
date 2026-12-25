@@ -226,3 +226,46 @@ test "many conditions change one size" {
     print("$seed: ${bounds.x}, ${bounds.width} x ${bounds.height}")
   }
 }
+
+/// Conditions of which some change two things that have nothing to do with each other: what one of them says about the padding counts only as long as no
+/// later one says something else, whatever is said about the height.
+component Mixed {
+  property on: int
+
+  func has(part: int) -> bool = (on >> part) & 1 == 1
+
+  Box(width: .fill, height: 200px) {
+    Row(width: 40px, height: 30px) {
+      Column(
+        id: "mixed",
+        width: 50%,
+        height: 20px,
+        when self.width < 300px && has(7) { set min_height = 57px },
+        when self.width < 800px && has(8) { set height = 27px },
+        when has(0) { set max_width = 72px },
+        when has(1) { set width = .hug  set gap = raw 3px },
+        when self.width >= 600px { set width = 120px },
+        when has(2) { set height = 71px },
+        when has(3) { set align_self = .start },
+        when self.width >= 800px { set min_height = 21px  set pad = raw 3px },
+        when has(4) { set height = 78px },
+        when has(1) { set pad = raw 7px },
+        when has(8) && has(7) { set pad = raw 3px },
+        when has(5) { set min_height = 41px  set width = .hug },
+      ) {
+        Box(width: 30%, height: 10px)
+      }
+      Box(id: "beside_mixed", width: 5px, height: 7px)
+    }
+  }
+}
+
+test "conditions that change two things" {
+  for on in 0..<64 {
+    let view = render Mixed(on: on + 128 * (on % 4))
+    for width in [1000px, 700px, 500px, 250px] {
+      view.resize(width: width, height: 500px)
+      print("$on $width: ${view.by_id("mixed").bounds.width} x ${view.by_id("mixed").bounds.height}, ${view.by_id("beside_mixed").bounds.x}")
+    }
+  }
+}
