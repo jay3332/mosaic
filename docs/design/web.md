@@ -119,4 +119,6 @@ Compressed with brotli. The first four are the examples of the runtime, written 
 
 Output is written without spaces and with short names by the compiler itself. `--dev` writes readable code with source maps to `.mos` files. No npm package or other tool is needed to build.
 
+Packages that an `extern js` names come from `node_modules`, as files of their own in `packages`, with their licenses. Scripts of the program itself are in `scripts`. They stay as they are; only the addresses that they import from become relative paths. Only what is really imported comes along, but nothing is taken out of a file. Packages for `require` are refused, and so is what needs Node.
+
 `bench/web` compares creating, updating, swapping and removing rows, start time and memory with hand-written DOM code, Solid, Svelte and React.

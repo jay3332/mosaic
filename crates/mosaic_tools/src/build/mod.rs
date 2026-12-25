@@ -52,6 +52,8 @@ pub struct Options {
     pub develop: bool,
     /// Say what takes the space.
     pub explain: bool,
+    /// The path of a page on its server, such as `/shop/`. Without it, `/`.
+    pub base: Option<String>,
 }
 
 /// What is in the folder of a target, or what is wrong with the program.
@@ -118,6 +120,14 @@ pub struct Wrong {
 /// the [answer](Ended).
 pub fn build(path: &Path, options: &Options) -> Result<Ended, Failure> {
     let begun = Instant::now();
+    if let Some(base) = &options.base {
+        let is_plain = |c: char| c.is_ascii_alphanumeric() || "/-._~%".contains(c);
+        if !base.starts_with('/') || base.starts_with("//") || !base.chars().all(is_plain) {
+            let message = format!("`--base` can't be `{}`", printable(base));
+            return Err(Failure::usage(message)
+                .hint("It is the path of the page on its server, such as `/shop/`."));
+        }
+    }
     let workspace = &Workspace::open(path)?;
     let project = workspace.project();
     let mut checked = mosaic_check::check(project);

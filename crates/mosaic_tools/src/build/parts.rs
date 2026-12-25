@@ -427,6 +427,31 @@ pub fn of_script(script: &str, map: &str) -> Vec<Part> {
     sum.parts()
 }
 
+/// Adds the scripts that aren't Mosaic, by their package.
+pub fn with_scripts(parts: Vec<Part>, files: &[(String, Vec<u8>)]) -> Vec<Part> {
+    let mut sum = Sum::default();
+    for part in parts {
+        for (name, size) in part.of {
+            sum.add(part.name, &name, size);
+        }
+    }
+    let is_script = |path: &str| {
+        [".js", ".mjs", ".json"]
+            .iter()
+            .any(|end| path.ends_with(end))
+    };
+    for (path, bytes) in files.iter().filter(|(path, _)| is_script(path)) {
+        let mut parts = path.splitn(4, '/').skip(1);
+        let name = match (parts.next(), parts.next()) {
+            (Some(scope), Some(name)) if scope.starts_with('@') => format!("{scope}/{name}"),
+            (Some(name), _) if path.starts_with("packages/") => name.to_owned(),
+            _ => path.clone(),
+        };
+        sum.add("Packages and scripts", &name, bytes.len() as u64);
+    }
+    sum.parts()
+}
+
 /// The numbers in a piece of `mappings`: digits with 5 bits, the first of which has the sign.
 fn numbers(segment: &str) -> Vec<i64> {
     let mut all = Vec::new();

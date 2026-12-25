@@ -20,6 +20,15 @@ fn makes_a_page() {
     let ran = folder.run(&["build", "-t", "web", "--develop"]);
     assert_eq!(ran.code, Some(0), "{}", ran.err);
     assert!(folder.path().join("dist/web/app.js.map").exists());
+    let map = folder.read("dist/web/app.js.map");
+    assert!(
+        map.contains("\"src/main.mos\""),
+        "{}",
+        &map[..map.len().min(400)]
+    );
+    let place = folder.path().file_name().expect("a name").to_string_lossy();
+    assert!(!map.contains(&*place), "the map says where it was built");
+    assert!(!folder.read("dist/web/app.js").contains(&*place));
 }
 
 #[test]
@@ -54,7 +63,7 @@ fn takes_files_along() {
     assert_eq!(folder.read("dist/web/assets/a b.svg"), picture);
     assert!(
         folder
-            .read("dist/web/ui/twice.js")
+            .read("dist/web/scripts/ui/twice.js")
             .contains("export const twice")
     );
 }
@@ -107,11 +116,14 @@ fn says_what_is_in_the_way() {
     folder.write("src/main.mos", format!("{APP}extern js \"marked\" version \"18\" {{\n  pure func parse(text: string) -> string\n}}\n").replace("\"Hello\"", "Text(parse(\"a\"))"));
     let ran = folder.run(&["build", "-t", "web"]);
     assert!(
-        ran.err.contains("the program uses `marked`"),
+        ran.err.contains("`marked` isn't there"),
         "{}{}",
         ran.out,
         ran.err
     );
+    let ran = folder.run(&["build", "-t", "web", "--base", "shop"]);
+    assert!(ran.err.contains("such as `/shop/`"), "{}", ran.err);
+    assert_eq!(ran.code, Some(2));
 }
 
 /// Compiles the library with windows and text the first time, unless `MOSAIC_LIBRARY` or the cache has it.
@@ -230,4 +242,35 @@ fn says_what_takes_the_space_in_a_page() {
         "{sum}, {}",
         script.len()
     );
+}
+
+#[test]
+fn takes_packages_along() {
+    let main = "app Small {\n  window Main { Hello() }\n}\nextern js \"twice\" version \"1\" {\n  pure func twice(text: string) -> string\n}\n\
+                component Hello {\n  state n = \"a\"\n  Button(on click => n = twice(n)) { n }\n}\n";
+    let folder = Folder::new(&[
+        ("mosaic.toml", MANIFEST),
+        ("src/main.mos", main),
+        (
+            "node_modules/twice/package.json",
+            "{\"name\":\"twice\",\"version\":\"1.0.0\",\"module\":\"twice.js\"}",
+        ),
+        (
+            "node_modules/twice/twice.js",
+            "export { twice } from './more';\n",
+        ),
+        (
+            "node_modules/twice/more.js",
+            "export const twice = text => text + text;\n",
+        ),
+        ("node_modules/twice/LICENSE", "MIT"),
+    ]);
+    let ran = folder.run(&["build", "-t", "web", "--base", "/shop/", "--explain-size"]);
+    assert_eq!(ran.code, Some(0), "{}{}", ran.out, ran.err);
+    assert!(ran.out.contains("Packages and scripts"), "{}", ran.out);
+    let script = folder.read("dist/web/app.js");
+    assert!(script.contains("\"./packages/twice/twice.js\""), "{script}");
+    let first = folder.read("dist/web/packages/twice/twice.js");
+    assert_eq!(first, "export { twice } from \"./more.js\";\n");
+    assert_eq!(folder.read("dist/web/packages/twice/LICENSE"), "MIT");
 }

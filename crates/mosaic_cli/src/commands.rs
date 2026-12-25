@@ -121,6 +121,12 @@ pub const COMMANDS: &[Command] = &[
                 value: None,
             },
             Opt {
+                name: "base",
+                letter: None,
+                about: "The path of the page on its server, if it isn't `/`: `/shop/`",
+                value: Some(Value::Word("path", Vec::new)),
+            },
+            Opt {
                 name: "explain-size",
                 letter: None,
                 about: "Say what takes the space",
