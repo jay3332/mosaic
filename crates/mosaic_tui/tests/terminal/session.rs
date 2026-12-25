@@ -12,19 +12,12 @@ use super::emulator::Emulator;
 
 /// Where cargo puts the examples. It makes them for `cargo test`, but not for `cargo test --test terminal`.
 pub fn example(name: &str) -> PathBuf {
-    let own = std::env::current_exe().unwrap();
-    let path = own
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .join("examples")
-        .join(name);
-    assert!(
-        path.exists(),
-        "first run `cargo build -p mosaic_tui --examples`"
-    );
-    path
+    let test = std::env::current_exe().unwrap();
+    // How deep below `target/debug` tests are differs between versions of Cargo.
+    test.ancestors()
+        .map(|folder| folder.join("examples").join(name))
+        .find(|path| path.is_file())
+        .expect("first run `cargo build -p mosaic_tui --examples`")
 }
 
 /// A running program.
