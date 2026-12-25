@@ -357,17 +357,17 @@ const STORIES: &[Story] = &[
         "drag image 80,40; shortcut z; shortcut y",
         &[
             &[
-                "App.lines: [] -> [Line(",
+                "App.drawing.value: [] -> [Line(",
                 "and 9 before it",
                 "\"Drawing with 0 lines\" -> \"Drawing with 1 lines\"",
                 "- Text \"Draw something\"",
             ],
             &[
-                "App.lines",
+                "App.drawing.value",
                 "App.undone",
                 "button \"Redo\", no longer disabled",
             ],
-            &["App.lines", "button \"Redo\", now disabled"],
+            &["App.drawing.value", "button \"Redo\", now disabled"],
         ],
     ),
     (
