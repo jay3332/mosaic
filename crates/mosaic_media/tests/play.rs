@@ -483,6 +483,63 @@ fn a_jump_shows_where_it_goes_until_it_is_there() {
     assert!((seconds(player.state().position) - 15.2).abs() < 0.001);
 }
 
+/// Counts how often somebody reads.
+struct Counted {
+    bytes: Vec<u8>,
+    count: Arc<AtomicUsize>,
+}
+
+impl Input for Counted {
+    fn read_at(&mut self, at: u64, into: &mut [u8]) -> io::Result<usize> {
+        self.count.fetch_add(1, Ordering::Relaxed);
+        let rest = self.bytes.get(at as usize..).unwrap_or_default();
+        let count = rest.len().min(into.len());
+        into[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    }
+
+    fn length(&mut self) -> Option<u64> {
+        Some(self.bytes.len() as u64)
+    }
+}
+
+#[test]
+fn it_decodes_a_lot_at_once_and_then_sleeps() {
+    let (_sound, memory, mut player, _) = desk();
+    let count = Arc::new(AtomicUsize::new(0));
+    let reads = Arc::clone(&count);
+    // Eight channels, so that a second is many bytes and no buffer hides when it reads.
+    let silence = file(RATE, std::iter::repeat_n(0.0, 8 * 10 * RATE as usize));
+    let mut bytes = silence.to_vec();
+    bytes[22] = 8;
+    bytes[28..32].copy_from_slice(&(RATE * 32).to_le_bytes());
+    bytes[32] = 32;
+    let source = Source::new("counted", move || {
+        Ok(Box::new(Counted {
+            bytes: bytes.clone(),
+            count: Arc::clone(&count),
+        }) as Box<dyn Input>)
+    });
+    player.play(track(1, source), Duration::ZERO);
+    memory.hear(RATE as usize);
+    let mut wakes = 0;
+    let mut before = reads.load(Ordering::Relaxed);
+    // Eight seconds.
+    for _ in 0..750 {
+        memory.hear(512);
+        let mut now = reads.load(Ordering::Relaxed);
+        wakes += usize::from(now != before);
+        // Until it sleeps again.
+        while now != before {
+            before = now;
+            std::thread::sleep(Duration::from_millis(3));
+            now = reads.load(Ordering::Relaxed);
+        }
+    }
+    // Half of the ring is 32,768 frames.
+    assert!((8..60).contains(&wakes), "{wakes}");
+}
+
 #[test]
 fn threads_end_with_the_player() {
     let (sound, memory, mut player, _) = desk();
