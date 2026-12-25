@@ -36,4 +36,7 @@ The programs were combinations of four costs on the processor, cards of 64 to 10
 - Browsers: not measured.
 
 ## For others
-- `local/vulkan` adds a price for connecting to job.rs and lib.rs (`price`, `missed`, `PRICE`). With this branch, it can set `Compute::preparing` to that price instead: `Cost::choose` waits until the card could have saved it.
+- `local/vulkan` (at `46a1fdc77`) changes the same lines in two places. Joining them wasn't tried, only looked at:
+  - `job.rs`, `try_card`: the lines of this branch, without `price` and `missed` (also in `lib.rs`). `with_vulkan` sets `preparing: vulkan::PRICE` instead. Then the card is opened when it could have saved that and a try, which is 12 ms. As long as another thread opens it, lists stay here and nothing is forgotten.
+  - `costs.rs`, `costs_survive_a_text`: the lines of this branch, with the second argument of `key`.
+  - Its test `a_card_has_its_price` sets `price`, which becomes `preparing`. With 0 it expects the card at the first list of 10 ms. It comes at the second one, because a try costs 12 ms.
