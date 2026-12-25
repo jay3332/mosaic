@@ -611,11 +611,16 @@ impl<'a> Browser<'a> {
             }
             Expr::Call(call) => self.call_expr(call, scope)?.unwrap_or(V::Undefined),
             Expr::New(call) => {
-                let Expr::Global(name) = &call.callee else {
-                    return asks("a class");
+                let name = match &call.callee {
+                    Expr::Global(name) => *name,
+                    // `Intl.Segmenter`
+                    Expr::Member(of, part, _) if let Expr::Global(of) = **of => {
+                        Symbol::new(&format!("{of}.{}", part.text))
+                    }
+                    _ => return asks("a class"),
                 };
                 let args = self.exprs(&call.args, scope)?;
-                self.make(*name, args)?
+                self.make(name, args)?
             }
             Expr::Member(..) | Expr::Index(..) => self
                 .chained(e, scope)?

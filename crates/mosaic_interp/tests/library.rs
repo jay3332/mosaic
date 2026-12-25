@@ -324,6 +324,12 @@ fn optional() {
 }
 
 #[test]
+fn const_funcs() {
+    let source = include_str!("library/const_funcs.mos");
+    check("const_funcs.mos", source, "");
+}
+
+#[test]
 fn regex() {
     check_functions("regex.mos", include_str!("library/regex.mos"), "");
 }

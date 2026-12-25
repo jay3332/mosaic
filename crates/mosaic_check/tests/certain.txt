@@ -51,6 +51,7 @@ syntax.expected: write `…`
 syntax.handler: remove `…`
 syntax.handler: write `…`
 syntax.keyword: write `…`
+syntax.local_function: make it a value
 syntax.misplaced: move it there
 syntax.modifier: remove `…`
 syntax.none: write `…`
