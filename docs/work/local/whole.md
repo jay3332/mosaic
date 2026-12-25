@@ -1,6 +1,6 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 04:56 UTC
+Updated: 2026-12-25 04:54 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means the small corrections on `local/whole`. The task itself goes on.
@@ -16,18 +16,19 @@ Round 1, on `c4bad27`, was stopped at its end when the shared branch moved, beca
 
 ## `local/join`
 
-It is the shared branch at `145ef2e` with everything that has been pushed until 04:22 UTC. All of it compiles, with all tests and without a warning. Its tests haven't run yet, apart from those of the language server and the scene.
+It is the shared branch at `145ef2e` with everything that has been pushed until 04:22 UTC. All of it compiles, with all tests and without a warning. Its tests haven't run yet. Those of the language server and the scene have passed on the state before the last merges.
 
 | Branch | What it changes | What I had to decide |
 | --- | --- | --- |
-| `look`, `5f45bce` | The third round: what the pictures have shown | Only expected texts collided |
-| `look-package`, `9c21e37` | What a tag says of versions that are there already, and a setting that leads to `git://` | |
-| `look-syntax`, `62f4daf` | Members belong in a component whose first line is broken, and parentheses around the value of `a &&= b \|\| c` | The fix keeps the status from `messages-3`: only likely if the target calls something |
-| `preview`, `28b2d59` | Values that are made up, and the themes of the library | |
-| `quick-interp`, `a284ab0`, `desktops`, `dcae2b6`, `playground`, `3abf388` | Small corrections and reports | |
-| `language-2`, `c943d27` | Points and the new `float2`, `float3` and `float4` can be added, scaled and multiplied | |
-| `hunt`, `47b5e31` | More that the fuzzer knows, and names in the empty block of a view stay | **Two of its commits aren't in it in effect**, see below |
-| `core-2`, `8c537c2` | More of the library in Rust and C, `overwrite: false` for files, and waiting until somebody else has changed one | Previews and the playground answer the new requests: a new file only where there is none, and nobody else changes one |
+| `look`, `5f45bce` | A tab can have a number, the hours of a day stand in two halves where people count to twelve, dates in small text have the line of small text, and functions of the library aren't called unused while they wait to be used | Only expected texts collided |
+| `look-package`, `9c21e37` | One moved tag of each repository is reported before a second one of any, and what no command did is gone | |
+| `look-syntax`, `62f4daf` | The parser knows more of other languages: `a ?: b`, `a if c else b`, `when (a) { … }`, `case a, b`, `>>=` and loops with their condition at the end. It says where `needs`, `async` and bounds stand, and refuses a size without a width and a height | The fix for `a &&= b \|\| c` has the parentheses from here and the status from `messages-3`: only likely if the target calls something |
+| `preview`, `28b2d59` | Previews get values that are made up, and the themes of the library | |
+| `quick-interp`, `a284ab0` | Rows are made and removed with fewer allocations, and integers go into texts without texts of their own | |
+| `language-2`, `c943d27` | `private` for members, and points and the new `float2`, `float3` and `float4` can be added, scaled and multiplied | |
+| `hunt`, `47b5e31` | The fuzzer compares numbers, constants, clicks and watches more exactly, the names in the empty block of a view stay, and only a function whose own braces show views is taken for a component | **What it changes about waiting for no time isn't in the join**: question 1 |
+| `core-2`, `8c537c2` | JSON with moments, days, times, any value and names in other spellings, `trim_start`, `trim_end`, `swap`, `wrapping_add`, `cells`, exact sines of usual angles, float literals beside a `float32`, `router.back(to:)`, what `share.send` did, `files.write(overwrite: false)`, and `files.changed` and `storage.changed` | Previews and the playground answer the new requests: a new file only where there is none, and nobody else changes one |
+| `desktops`, `dcae2b6`, `playground`, `3abf388` | Only their reports | |
 
 `words` is joined on this machine and compiles too. It is pushed when the tests of the checker have run.
 
