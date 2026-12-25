@@ -314,8 +314,9 @@ impl Printer {
                 self.line_indent =
                     self.column + columns(line) - columns(line.trim_start_matches(' '));
             }
-            // Line breaks are `\n` whatever the file uses. No comment ends with `\r`.
-            self.out.push_str(line.strip_suffix('\r').unwrap_or(line));
+            // Line breaks are `\n` whatever the file uses. No comment ends with `\r`, and some files have two in front
+            // of a line feed.
+            self.out.push_str(line.trim_end_matches('\r'));
             self.column += columns(line);
         }
         self.gap = match after {

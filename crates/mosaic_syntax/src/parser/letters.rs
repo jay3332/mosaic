@@ -163,7 +163,8 @@ fn own_name(item: &Item) -> Option<Span> {
 fn mixed(text: &str) -> Option<(char, &'static str)> {
     let is_latin = |c: char| {
         matches!(c, 'A'..='Z' | 'a'..='z' | 'ª' | 'º' | '\u{c0}'..='\u{2b8}' | '\u{1e00}'..='\u{1eff}'
-            | '\u{2c60}'..='\u{2c7f}' | '\u{a722}'..='\u{a7ff}' | '\u{fb00}'..='\u{fb06}' | '\u{ff21}'..='\u{ff5a}')
+            | '\u{2c60}'..='\u{2c7f}' | '\u{a722}'..='\u{a7ff}' | '\u{fb00}'..='\u{fb06}' | '\u{ff21}'..='\u{ff3a}'
+            | '\u{ff41}'..='\u{ff5a}')
     };
     let script = |c: char| match c {
         '\u{370}'..='\u{3e1}' | '\u{3f0}'..='\u{3ff}' | '\u{1f00}'..='\u{1fff}' | '\u{2126}' => {
@@ -240,14 +241,14 @@ impl Parser<'_> {
                     *first,
                     format!("this name isn't in the composed form, so it isn't the name `{better}` that it looks like"),
                 )
-                .note("A letter with an accent can be one character or two, and most keyboards write one.");
+                .note("Some letters can be written in several ways that look the same, such as one with an accent.");
                 if name.is_shared {
                     warning =
                         warning.note("Other files that use the name have to be changed as well.");
                 }
                 let is_twice = forms[better.as_str()] > 1;
                 if is_twice {
-                    warning = warning.note("The file has the other name, too.");
+                    warning = warning.note("The file has another name that would become the same.");
                 }
                 // The sign for Kelvin becomes a letter of ASCII, and those names weren't looked at.
                 let is_free = !is_twice && !better.is_ascii();

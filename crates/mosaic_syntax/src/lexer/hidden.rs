@@ -151,9 +151,23 @@ impl Lexer<'_> {
     /// another way, where there is one.
     fn turned(&mut self, span: Span, what: &str, escape: Option<fn(char) -> String>) {
         let better = escape.unwrap_or(|_| String::new());
-        let (Some(first), edits) = self.edits(span, turns, better) else {
+        let (Some(first), mut edits) = self.edits(span, turns, better) else {
             return;
         };
+        let mut status = FixStatus::Likely;
+        if escape.is_some() {
+            // An escape means the same.
+            status = FixStatus::Certain;
+            for edit in &mut edits {
+                let before = self.text_of(self.span(span.start as usize, edit.span.start as usize));
+                let signs = before.bytes().rev().take_while(|b| *b == b'\\').count();
+                // Behind a `\` that is no escape, which has a fix of its own, it needs no other one.
+                if signs % 2 == 1 {
+                    edit.span.start -= 1;
+                    status = FixStatus::Likely;
+                }
+            }
+        }
         let number = |c: char| format!("U+{:04X}", u32::from(c));
         let found = if let Some((at, c)) = unturned(self.text_of(span)) {
             let start = span.start as usize + at;
@@ -183,13 +197,12 @@ impl Lexer<'_> {
             )
             .note("With such characters code can look like a comment, and a comment like code.")
         };
-        // An escape means the same.
-        let found = if escape.is_some() {
-            found.fix_edits(FixStatus::Certain, "write it as an escape", edits)
+        let title = if escape.is_some() {
+            "write it as an escape"
         } else {
-            found.fix_edits(FixStatus::Likely, "remove it", edits)
+            "remove it"
         };
-        self.add(found);
+        self.add(found.fix_edits(status, title, edits));
     }
 
     /// The whole line of the `//` comment `span`, also the white space at its end.
