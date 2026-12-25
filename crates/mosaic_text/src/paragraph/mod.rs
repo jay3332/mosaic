@@ -4,6 +4,7 @@ mod block;
 mod edit;
 mod lines;
 mod runs;
+mod signs;
 #[cfg(test)]
 mod tests;
 
@@ -505,6 +506,7 @@ impl Paragraph {
             runs: Few::None,
             glyphs: Vec::new(),
             segments: Vec::new(),
+            signs: Vec::new(),
         };
         self.blocks[block].shaped.as_ref().unwrap_or(&EMPTY)
     }
