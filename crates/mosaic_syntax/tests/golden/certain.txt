@@ -746,3 +746,20 @@ func f(){ if exists key in keys { } if exists a, b in c { a == b } { } }
 ---
 4:35 error syntax.expected at `}`: expected an expression after `{`, but found `}`
 4:37 error syntax.expected at `if`: expected `{`, but found `if`
+
+=== the size of a view
+test "a" { let b = render C() at (1px, 2px) at (1px, 2px)
+let c = render C() at (1px)
+let d = render C() at (1px, 2px, 3px)
+let e = render C() at ()
+let e = render C() at }
+---
+1:45 error syntax.expected at `at (1px, 2px)`: a `render` has one size
+    1:31 it is here
+2:20 error syntax.expected at `at (1px)`: the size of a view has a width and a height: `at (640px, 480px)`
+3:20 error syntax.expected at `at (1px, 2px, 3px)`: the size of a view has a width and a height: `at (640px, 480px)`
+4:20 error syntax.expected at `at ()`: the size of a view has a width and a height: `at (640px, 480px)`
+4:23 error syntax.expected at `()`: `()` is not a value; an expression is missing
+    note: A function without parameters is written `() => …`.
+5:20 error syntax.same_line at `at`: expected an operator or a new line, but found `at`
+    fix (Likely): separate the statements

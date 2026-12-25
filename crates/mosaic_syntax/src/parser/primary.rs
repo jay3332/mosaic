@@ -820,6 +820,12 @@ impl Parser<'_> {
                         Diagnostic::error("syntax.expected", span, "a `render` has one size")
                             .label(first, "it is here");
                     self.report(error);
+                } else if !matches!(&at, Some(Expr { kind: ExprKind::Tuple(sizes), .. }) if sizes.len() == 2)
+                    && !self.quiet()
+                {
+                    let message =
+                        "the size of a view has a width and a height: `at (640px, 480px)`";
+                    self.report(Diagnostic::error("syntax.expected", span, message));
                 }
                 first[1] = first[1].or(Some(span));
             } else {
