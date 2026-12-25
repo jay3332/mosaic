@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
-Status: working
-Updated: 2026-12-25 11:23 UTC
+Status: joined
+Updated: 2026-12-25 11:54 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, the crate `crates/mosaic_preview`, commands in `crates/mosaic_cli/src/commands/`, and what stands under *For others*
 
 ## Done
@@ -30,7 +30,7 @@ Release builds of 25 Dec, 03:27 to 07:03, not measured again since. Others compi
 - For `counter.mos`, half of the instructions are for parsing the library, and for `mail` a third. Most of its text are the drawings of icons, so not to parse these would be the next step.
 
 ## To go on
-Everything is pushed, and nothing is half done. Two tests are red, see *How it was tested*.
+Everything is pushed, and nothing is half done.
 
 | Command | Where |
 |---|---|
@@ -40,7 +40,7 @@ Everything is pushed, and nothing is half done. Two tests are red, see *How it w
 | `run` | `crates/mosaic_preview`, whose `README.md` has a table of its files, and `mosaic_tools::run` for files, network, storage and the watchdog |
 
 What comes next, in the order of what helps most:
-1. **`mosaic run --target web`.** Chapter 1 of the guide says that it opens a browser, and the command says that it can't yet and names `mosaic build`. It is possible now: `mosaic build` made pages of 18 of the 23 programs that were tried at 10:20 (`examples/*.mos`, `mail` and `apps`). Of the other five, three need an `app`, and two are not made for the web. Missing is a small server in `mosaic_preview` that builds with `mosaic_tools::build` after each change (half a second for a small program) and tells the page to load again. The page needs a way to show mistakes, and state would be lost.
+1. **`mosaic run --target web`** is in `local/build-4`, and has to be joined with `run` here: see question 1. The guide says until then that it comes next.
 2. **The tools `render`, `tree` and `try` of `mosaic mcp`** can use `Subject::find`, `Surroundings::read`, `Shots::sheet`, `Steps::read` and `Attempt`.
 3. Previews and values from the samples of tests, as soon as the language has them. Until then `--props` takes their place.
 4. In `run`: more than the first window of an app, C functions, painting with a graphics card, `--json` in terminals. The command says so where it matters.
@@ -50,20 +50,19 @@ Tried, and didn't work: `kill -INT` for a command that a script has started in t
 ## How it was tested
 On Linux in a container with 4 cores, which others used at the same time. **Not tested: macOS and Windows.** For these, `mosaic_tui` was only compiled (`cargo check --target`).
 
-**With the shared branch at `dcc1c2a2`**, until `87a406aed`, each crate with `cargo test --no-fail-fast -p <crate>`, 10:51 to 11:23 UTC, load 13 to 22. The red ones were corrected and then run again, not everything from the start. `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` are clean for these four:
+**With the shared branch at `6cefacd0`**, `cargo test --no-fail-fast` of the four crates in one go, 11:31 to 11:54 UTC. `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` are clean.
 
 | | Passed | Failed | Left out |
 |---|---|---|---|
-| `mosaic_tools` | 190, and 10 examples in the documentation | 0 | |
-| `mosaic_cli`, `program` | 92 | 0 | `build::makes_programs`, which needs minutes |
-| `mosaic_cli`, `terminal`, in a pseudo terminal | 30 | **2** | `stage::stage`, which needs a script |
-| `mosaic_cli`, the command itself | 5 | 0 | |
+| `mosaic_tools` | 194, and 10 examples in the documentation | **1** | |
+| `mosaic_cli`, the command itself | 4 | 1, corrected | |
+| `mosaic_cli`, `program` | 95 | 2, corrected | `build::makes_programs`, which needs minutes |
+| `mosaic_cli`, `terminal`, in a pseudo terminal | 32 | 0 | `stage::stage`, which needs a script |
 | `mosaic_preview` | 15 | 0 | |
 | `mosaic_tui` | 32, 114 and 2 | 0 | |
 
-The two that are red don't come from here, as far as the files say. The shared branch itself was not run:
-- `everything::every_example_runs`: `album`, `checkout` and `invite_row` export components with types that aren't exported, which the checker refuses since the last merge. `local/join` has the correction, and the one for four chapters of the guide.
-- `gallery::choices` expects `◉  Medium`, and the library draws `● Medium`. The test came with "Save unfinished work: the nine engineers at 09:42", and nothing in `std` came with it. Whoever draws the choices has to say which one is right.
+- **Still red**: `docs::tests::an_example_is_of_the_thing_itself`. Asked for `Font.size`, `mosaic docs` shows `ink.font.size * 0.36` out of `examples/ports/piano_roll`, and the test wants a `Font(…)`. Its code, the library and the examples are those of the shared branch.
+- The three that are corrected were red there, too: `mosaic build` and `mosaic test` exist, and a list of the command still said that they don't; a missing unit is only a likely fix since this morning, so the test asks with `--all`. They ran again alone: 3 passed.
 
 `mosaic_check`, `mosaic_interp` and `mosaic_scene` were not run.
 
@@ -84,7 +83,7 @@ What this found, and what is corrected, with a test for each:
 Earlier today: sway at a scale of 1.5, Sixel in xterm, dark and light. Kitty and iTerm2 only by the bytes that they get, in tests.
 
 ## Questions
-1. **Shall `mosaic run --target web` be made here?** See *To go on*. Meanwhile the command says what it can't do, and programs that are only for the web run in a window.
+1. **`mosaic run --target web`** comes with `local/build-4`, in `mosaic_tools/src/run/page` and `commands/run.rs`. `seeing` has rewritten the same `run.rs` and moved the terminal into `mosaic_preview`. Shall `build-4` fit its page to that when it takes the shared branch in? Meanwhile the command here says what it can't do yet.
 2. **May these go into `tools.md`?** They are built and in the help. For `try`: the actions `focus` and `back`, `--from`, `--go-on`, `--tree`, `--render end` or `each`, `--out`. For `render`: `--after` (for `tree` too), several `--theme`, `--locale`, `--text-scale` and `--props`, `--out` with a folder or `-`, the folder `.mosaic`, pictures in terminals, at most 1568 pixels, columns, and leaving out what is empty. For all: `--size 390` without a height. Meanwhile they stay as they are.
 
 ## For others
