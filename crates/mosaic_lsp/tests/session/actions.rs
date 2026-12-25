@@ -220,3 +220,14 @@ fn views_get_containers_and_lose_them() {
         );
     }
 }
+
+#[test]
+fn changes_have_the_line_breaks_of_the_file() {
+    let start = "component A {\r\n  Row {\r\n    Text(\"a\")\r\n    Text(\"b\")\r\n  }\r\n}\r\n";
+    let mut session = Session::new(start);
+    let found = actions(&mut session, "Text(\"a\")\r\n    Text(\"b\")", None);
+    assert!(found.iter().any(|(_, new)| new.matches('\n').count() > 6));
+    for (title, new) in found {
+        assert_eq!(new.matches('\n').count(), new.matches("\r\n").count(), "{title}: {new:?}");
+    }
+}
