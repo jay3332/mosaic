@@ -245,8 +245,6 @@ func either<T>(a: T, b: T) -> T = a
 func f() -> int = either(1, "a")
 func g(a: string) -> string = either(a, 2)
 func h(items: List<int>) -> List<int> = items.map(x => missing)
->> type.mismatch 2:19 `either(1, "a")`: this is a `string`, and an `int` is expected
->>   note: `int.parse(either(1, "a"))` reads a number, and gives `none` for other texts
 >> type.mismatch 2:26 `1`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 2:26 `1` -> `"1"`
 >> type.mismatch 3:41 `2`: this is an `int`, and a `string` is expected

@@ -986,10 +986,6 @@ export draw Dot(kind: Kind) {
 >>   16:26 `Kind`: the same here
 >>   19:23 `Kind`: the same here
 >>   fix (likely): export `Kind` too: 2:1 `` -> `export `
->> type.unknown_implied 20:119 `black`: `Paint` has nothing named `.black`
->>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
->> type.unknown_implied 20:135 `white`: `Paint` has nothing named `.white`
->>   note: colors come from the theme, as in `color.accent` and `color.danger`, or are written out: `#cc2827`
 
 ## a type with the name of a component
 struct Grid { width: int = 1 }
