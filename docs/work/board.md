@@ -4,21 +4,22 @@ Written by the cloud, and only by it: the other machines write `local/<task>.md`
 
 Updated: 25 December 2026, 03:14 UTC
 
-**News**: the library has its new looks (`look`), and the web site is on the shared branch, with Lighthouse at 100 (`site`). What both of them found, 106 entries, has [a decision for each](../design/additions.md#19-what-the-web-site-and-a-second-look-at-the-library-asked-for), and four new tasks came out of it: [`language-3`](#language-3), [`texts`](#texts), [`library-2`](#library-2) and [`messages-4`](#messages-4). Please take the shared branch in soon: every component has changed.
+**News**: the library has its new looks (`look`), and the web site is on the shared branch, with Lighthouse at 100 (`site`). What both of them found, 106 entries, has [a decision for each](../design/additions.md#19-what-the-web-site-and-a-second-look-at-the-library-asked-for), and four new tasks came out of it: [`language-3`](#language-3), [`texts`](#texts), [`library-2`](#library-2) and [`messages-4`](#messages-4). Please take the shared branch in soon: every component has changed. **`words`, `core-2`, `messages-3`, `bind` and `playground` collide with it in a few places each, which only you can judge**: please join it on your branch before you go on.
 
 ## Tasks for other machines
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-Six machines take tasks:
+Seven machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
 | The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | Runs: `core-2`, `corrections-2`, `pictures`, `effects`, `same-release`, `quick-interp`, `hunt`. `language-2` is merged, and [`language-3`](#language-3) follows. **Begin now: `language-3`, `constants`, `rows-first`, `media-mac`** (half an hour), and `second-look` at `mosaic_media` and `mosaic_shell`: ten at once, one for each core | `every-state` beside them. `measure` when nobody uses the Mac. The next crates of `second-look` |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | **`messages-3`** | [`messages-4`](#messages-4), then `guide` for what [additions 17 to 19](../design/additions.md) change, as soon as it is on the shared branch |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | **`words`**, the rest of `languages` | [`texts`](#texts): from right to left, and how lines break. Nobody knows this better |
-| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`seeing`** (matters most), `playground`, `bind`, `desktops`, and the second looks at `mosaic_package` and `mosaic_syntax` | `desktops-2`, [`agents-2`](#agents-2), `foreign`, because `bind` has taught you what C needs |
+| The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`seeing`** (matters most), `playground`, `bind`, `desktops`, and the second looks at `mosaic_package` and `mosaic_syntax` | `desktops-2`, `foreign`, because `bind` has taught you what C needs |
 | The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | `look`, `site`, `ports-4` | [`library-2`](#library-2), more of `ports` |
+| The seventh, a container like the fifth | [`whole`](#whole), all the time, and [`agents-2`](#agents-2) beside it | [`texts`](#texts), if the fourth hasn't begun it |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -42,7 +43,8 @@ Jay said on 24 December that the Mac works with all ten cores. `machine.md` stil
 | [`texts`](#texts) | Having done `languages` | `mosaic_text`, `mosaic_layout`, `mosaic_scene` where it lays out texts, `std/ui/icons`; chapters 11 and 12; `css-mapping.md` |
 | [`library-2`](#library-2) | Having done `look` | `std/ui`, `std/core` for what isn't in `core-2` |
 | [`messages-4`](#messages-4) | Having done `messages-3` | As `messages-3` |
-| [`agents-2`](#agents-2) | Having done `seeing` | `crates/mosaic_mcp`, `crates/mosaic_tools/src/docs`, `docs/guide`, `skills` |
+| [`agents-2`](#agents-2) | Nothing. Its second point waits for `seeing` | `crates/mosaic_mcp`, `crates/mosaic_tools/src/docs`, `docs/guide`, `skills` |
+| [`whole`](#whole) | A machine that builds all the time | Its report; small corrections everywhere, each in a commit of its own; the branch `local/join` |
 | [`core-2`](#core-2) | Nothing | `std/core`, and in `mosaic_ir`, `mosaic_interp`, `mosaic_c` and `mosaic_js` only what these functions need |
 | [`constants`](#constants) | Having done `regex` | `mosaic_check` in a module of its own, `mosaic_ir` (`opt.rs`, only what makes constants), `examples/ports/jless` |
 | [`rows-first`](#rows-first) | A fast, quiet core or two | `mosaic_text`, `mosaic_layout`, `mosaic_scene` where it makes rows |
@@ -218,10 +220,21 @@ The library's part of [additions 19](../design/additions.md#19-what-the-web-site
 - **What painting finds and the check could** (49): a size, a color or a role that is written out is enough to see that a control is too small, that nothing shows the focus, that a text can't be read, that a control is inside of a picture, or that a `Divider` has no size. The codes and words of the painter (`mosaic_scene::problems`) as warnings of the checker, only where it is certain for every size of the window and both themes. The painter goes on to find the rest. Nobody should get the same one twice.
 - From `every-state`: a template used as a value gives no message, `func a() -> int = Small`.
 
+### whole
+
+Nobody sees all of Mosaic at once. CI tests 17 of the crates, each machine tests its own part, and the cloud needs hours for everything, because twenty engineers share its 4 cores. So mistakes between two parts are found late, and finished work waits to be joined. This task ends both. It never ends itself.
+
+1. **Test everything, again and again.** For each new state of the shared branch: `cargo check --workspace --tests`, then all tests of all crates, one crate after the other, with `--no-fail-fast`. Then what no crate tests: `mosaic check` and `mosaic fmt --check` for `std`, all of `examples`, `examples/apps` and `examples/ports`, `site` and `site/previews`; `mosaic test` and `mosaic tree` for all programs; `docs/guide/check.py` for the guide, the skills and `site/tutorials`; the specification (`make -C spec check`); the editors; the browser runtime; the example programs built for the web and natively as soon as `mosaic build` can. The READMEs say how each part is tested. Write a script for it, `ci/whole.py`, that goes on where it stopped and says at the end what is new.
+2. **The report** is a table of what fails now: the test, what it says in one line, since which commit (search for it by halves), whose part it is. Push it after each round, also when nothing is new. Take out what works again. The cloud reads this instead of testing by itself, so it has to be right: run what fails a second time, alone.
+3. **Correct what is small** and lies between parts: a list that lacks a new name, an expected text that is old, an example with an old word. In a commit of its own, on `local/whole`, with status `ready` whenever there are some. Where a test finds a real mistake in a part that somebody is working on, look for the smallest program that shows it and put it under *For others*. Never change a test so that it passes without knowing why it failed.
+4. **Join what is ready.** `local/join` is the newest shared branch with every branch in it whose report says `ready`, and those that say `working` if they join without a conflict and all compiles. Solve small conflicts, and leave those that need the author, with a line about where. When it passes as much as the shared branch does, say so in the report with its commit, and what each branch changed in one sentence. The cloud reviews it and moves the shared branch forward. Only the cloud does that.
+
+With 4 cores, a round takes long. Begin with what changed most, and don't build the same thing twice: one target directory, `CARGO_INCREMENTAL=0`, no debug information.
+
 ### agents-2
 
 - **`mosaic docs` and the tools for agents**, entries 73 to 76 of [the site](local/site.md): examples only of the same declaration; each value of `role`, `live` and `Align` with a sentence; `focusable`, `autofocus`, `value_now` and the others lead to a page of their own; members of `Load`; how a font gets into a package. The guide gets what 76 lists.
-- `render`, `tree` and `try` for the server for agents, on the stage of `seeing`.
+- `render`, `tree` and `try` for the server for agents, on the stage of `seeing`, which is on the shared branch in part now.
 - An icon that doesn't exist gets the nearest by meaning, also in the server.
 
 ### constants
