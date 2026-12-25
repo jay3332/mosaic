@@ -6,7 +6,7 @@ import screens.inbox.{Inbox}
 import screens.message.{MessageScreen}
 
 theme Postcard {
-  look { hue = 45.0  accent_hue = 28.0  roundness = 1.4  title_font = "system_serif" }
+  look { hue = 45.0  accent_hue = 50.0  roundness = 1.4  title_font = "system_serif" }
 }
 
 app Mail {
@@ -25,12 +25,13 @@ component Shell {
 
   SidebarLayout(
     title: "Postcard",
-    navigation: Column(gap: space.xxs) {
+    navigation: Column(gap: space.md) {
       Button(use Primary, icon: .pencil, on click => writing = true) { "Write" }
-      Box(height: space.sm)
-      NavItem("Inbox", to: "/", icon: .inbox, count: mail.unread)
-      NavItem("Sent", to: "/folder/sent", icon: .send)
-      NavItem("Archive", to: "/folder/archive", icon: .archive)
+      Column(gap: space.xxs) {
+        NavItem("Inbox", href: "/", icon: .inbox, count: mail.unread)
+        NavItem("Sent", href: "/folder/sent", icon: .send)
+        NavItem("Archive", href: "/folder/archive", icon: .archive)
+      }
     },
   ) {
     Router()

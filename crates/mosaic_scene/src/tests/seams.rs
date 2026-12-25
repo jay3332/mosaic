@@ -374,7 +374,7 @@ fn a_view_becomes_a_component() {
     world.check();
     let ix = world.scene.nodes.find(node).expect("there");
     assert_eq!(world.scene.value(ix, PropId::Background), Value::Color(RED));
-    world.scene.watch_size(node);
+    world.scene.watch_size(node, true, false);
     world.check();
     let other = world.add(block(10.0, 10.0, BLUE));
     world.check();

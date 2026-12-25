@@ -1,0 +1,148 @@
+//! The search: a field, and below it what was found.
+
+import load.{load}
+import search.{Found, Index, excerpt, search, words_of}
+import sizes.{sizes}
+import theme.{letters}
+
+/// Whether the search is open. The bar at the top opens it, and so do the keys of the whole site.
+export service finder {
+  state is_open = false
+  func open() { is_open = true }
+  func close() { is_open = false }
+}
+
+export component Finder {
+  consume finder, http, router, sizes
+  async computed index = load<Index>("search")
+  state query = ""
+  /// The position of what Enter opens.
+  state at = 0
+  computed words = words_of(query)
+  computed found = search(index.value ?? Index(), words)
+
+  Layer(
+    role: .dialog,
+    label: "Search",
+    anchor: .window_top,
+    modal: true,
+    scrim: color.scrim,
+    width: min(760px, window.width),
+    on dismiss => finder.close(),
+    exit: Transition(opacity: 0%, motion: motion.quick),
+  ) {
+    Column(
+      background: color.line,
+      pad: sizes.joint,
+      gap: sizes.joint,
+      max_height: min(720px, window.height),
+      on key(k) {
+        if k.is(.down) {
+          at = min(at + 1, max(found.count - 1, 0))
+        } else if k.is(.up) {
+          at = max(at - 1, 0)
+        } else if k.is(.enter) {
+          if let chosen = found.get(at) { go(chosen) }
+        } else {
+          return false
+        }
+        return true
+      },
+    ) {
+      TextInput(
+        value: query,
+        role: .combo_box,
+        label: "Search",
+        placeholder: "Search",
+        placeholder_color: color.text_muted,
+        autofocus: true,
+        focus_ring: .clear,
+        pad_x: sizes.tile,
+        pad_y: raw 18px,
+        font: letters(26px, 1.4, -0.02, 500),
+        color: color.text,
+        background: color.surface,
+        on change(text) {
+          query = text
+          at = 0
+        },
+      )
+      if !found.is_empty {
+        Scroll(role: .list_box, label: "Found") {
+          Column(gap: sizes.joint) {
+            for (i, page) in found.enumerated() key page.to {
+              Answer(
+                page,
+                words: words,
+                is_chosen: i == at,
+                on hover(inside) => if inside { at = i },
+                on click => go(page),
+              )
+            }
+          }
+        }
+      }
+      match index {
+        case loading => Remark("Loading …")
+        case failed(_) => Remark("The list of pages could not be loaded.")
+        case ready(_) => if !words.is_empty && found.is_empty { Remark("Nothing has all of these words.") }
+      }
+    }
+  }
+
+  func go(page: Found) {
+    router.push(page.to)
+    finder.close()
+  }
+}
+
+/// A page that was found, with the words that were looked for.
+component Answer {
+  property page: Found
+  property words: List<string>
+  property is_chosen: bool
+  consume sizes
+  computed quiet: Color = if is_chosen { color.on_accent } else { color.text_muted }
+
+  Column(
+    role: .option,
+    selected: is_chosen,
+    href: page.to,
+    gap: raw 2px,
+    pad_x: sizes.tile,
+    pad_y: raw 12px,
+    background: if is_chosen { color.accent } else { color.surface },
+    color: if is_chosen { color.on_accent } else { color.text },
+  ) {
+    Row(gap: raw 12px, align: .baseline) {
+      Text(page.title, font: sizes.body_font.semibold)
+      Text(page.heading, font: sizes.body_font, color: quiet, fill: true)
+      Text(page.section, font: font.caption, color: quiet)
+    }
+    if page.text != "" {
+      Text(font: font.caption, color: quiet, overflow: .ellipsis) {
+        for word in excerpt(page.text, words) {
+          Span(
+            word.text,
+            font: if word.style == .strong { font.caption.semibold } else { font.caption },
+            color: if word.style == .strong && !is_chosen { color.text } else { quiet },
+          )
+        }
+      }
+    }
+  }
+}
+
+component Remark {
+  property text: string
+  consume sizes
+  Text(
+    text,
+    role: .status,
+    font: sizes.body_font,
+    color: color.text_muted,
+    background: color.surface,
+    pad_x: sizes.tile,
+    pad_y: raw 16px,
+  )
+}

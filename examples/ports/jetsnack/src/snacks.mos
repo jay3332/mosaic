@@ -74,10 +74,7 @@ export const related =
 export const inspired_by_cart = picks.with(id: "inspired", name: "Inspired by your cart")
 
 /// Cents as dollars: `$2.99`.
-export func format_price(cents: int) -> string {
-  let whole = cents.abs() / 100
-  return "${if cents < 0 { "-" } else { "" }}$${whole.grouped()}.${(cents.abs() % 100).padded(2)}"
-}
+export func format_price(cents: int) -> string { return (float(cents) / 100.0).money("USD") }
 
 /// `1 item`, `3 items`.
 export func count_text(count: int) -> string = if count == 1 { "1 item" } else { "$count items" }

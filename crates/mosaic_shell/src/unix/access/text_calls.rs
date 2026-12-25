@@ -1,6 +1,6 @@
 //! Answers questions about the text of an element, and requests to change it.
 
-use accesskit::{Action, ActionData, Point};
+use accesskit::{Action, ActionData};
 
 use super::calls::{Answer, Element, Origin, request};
 use super::text::{self, Unit};
@@ -89,7 +89,9 @@ impl Element<'_> {
             }
             "GetCharacterExtents" => {
                 let at = body.i32()?;
-                let range = text::range(node, at, at.checked_add(1)?);
+                // After the last character there still is a caret, which magnifiers follow.
+                let range =
+                    text::range(node, at, at.checked_add(1)?).or_else(|| text::range(node, at, at));
                 self.write_area(w, range.and_then(|r| text::bounds(&r)), Origin::read(body)?);
                 "iiii"
             }
@@ -99,9 +101,8 @@ impl Element<'_> {
                 "iiii"
             }
             "GetOffsetAtPoint" => {
-                let (x, y) = (body.i32()?, body.i32()?);
-                let from = self.origin(Origin::read(body)?);
-                let at = Point::new(f64::from(x) + from.x, f64::from(y) + from.y);
+                let at = (body.i32()?, body.i32()?);
+                let at = self.place(at, Origin::read(body)?);
                 let at = node.transform().inverse() * at;
                 w.i32(node.text_position_at_point(at).to_global_usv_index() as i32);
                 "i"

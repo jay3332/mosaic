@@ -1,0 +1,16 @@
+//! paint 274 fit
+
+export component Preview {
+  state seats = 2
+  state booking = false
+  Column(gap: space.md) {
+    Row(gap: space.sm) {
+      Button(use Primary, icon: .ticket, busy: booking, on click => booking = true) { "Book $seats seats" }
+      Button(icon: .plus, on click => seats += 1) { "One more" }
+    }
+    Row(gap: space.sm) {
+      Button(use Danger, icon: .trash, on click => booking = false) { "Cancel booking" }
+      Button(use Quiet, on click => seats = 2) { "Start over" }
+    }
+  }
+}

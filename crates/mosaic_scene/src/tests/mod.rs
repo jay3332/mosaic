@@ -511,7 +511,7 @@ impl Spec {
                 scene.listen(node, event);
             }
             if spec.watched {
-                scene.watch_size(node);
+                scene.watch_size(node, true, true);
             }
             if let Some(parent) = parent {
                 scene.insert(parent, node, None);

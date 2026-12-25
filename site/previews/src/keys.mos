@@ -1,0 +1,14 @@
+//! paint 280 fit
+
+const shortcuts = [("Search", "⌘K"), ("New note", "⌘N"), ("Move line up", "⌥↑"), ("Close", "Esc")]
+
+export component Preview {
+  Column(gap: space.md) {
+    for (what, keys) in shortcuts {
+      Row {
+        Text(what, fill: true)
+        Keys(keys)
+      }
+    }
+  }
+}

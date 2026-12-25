@@ -1,0 +1,54 @@
+//! Services that leave values to their implementations.
+
+service session {
+  state token: string?
+  computed signed_in: bool
+  computed greeting = if signed_in { "Hello ${token ?? "you"}" } else { "Who are you?" }
+  func login(name: string)
+  func forget() { token = none }
+}
+
+service Local for session {
+  property first: string? = none
+  state token: string? = first
+  computed signed_in = token != none
+  func login(name: string) { token = name }
+}
+
+/// Remembers by itself who is there.
+service Fake for session {
+  state token: string? = none
+  state signed_in = false
+  func login(name: string) { signed_in = name != "" }
+}
+
+component Door {
+  consume session
+  Column {
+    Text("${session.greeting}, ${session.signed_in}")
+    Button(on click => session.login("Ada")) { "In" }
+    Button(on click => session.forget()) { "Out" }
+  }
+}
+
+test "values of an implementation" {
+  let view = render Door() with { session: Local() }
+  expect view.text.contains("Who are you?, false")
+  view.find(.button, "In").click()
+  expect view.text.contains("Hello Ada, true")
+  view.find(.button, "Out").click()
+  expect view.text.contains("Who are you?, false")
+}
+
+test "another implementation" {
+  let view = render Door() with { session: Fake() }
+  view.find(.button, "In").click()
+  expect view.text.contains("Hello you, true")
+  view.find(.button, "Out").click()
+  expect view.text.contains("Hello you, true")
+}
+
+test "a value from outside" {
+  let view = render Door() with { session: Local(first: "Eve") }
+  expect view.text.contains("Hello Eve, true")
+}

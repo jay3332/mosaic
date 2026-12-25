@@ -1,0 +1,6 @@
+//! A disk that is only in memory, with the folders that the program looks for.
+import disk.{MemoryDisk, disk}
+
+app Fakes {
+  provide disk = MemoryDisk()
+}

@@ -85,7 +85,7 @@ test "descriptions with mistakes" {
   expect fault("!bcaae,1,1,1,0,1,0,1,1") == "Tent or non-tent placed off the grid"
 }
 
-/// Four by four, with trees at (1, 0), (0, 2) and (3, 2). Tents belong at (0, 0), (1, 2) and
+/// Four by four, with trees at (1px, 0px), (0, 2) and (3, 2). Tents belong at (0px, 0px), (1, 2) and
 /// (3, 1) or the like.
 func small() -> Tents = Tents.start(TentsParams(w: 4, h: 4), "afbd,1,1,0,1,1,1,1,0")
 

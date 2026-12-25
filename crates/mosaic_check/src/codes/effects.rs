@@ -282,8 +282,8 @@ service right {
     ),
     error(
         "service.incomplete",
-        "The implementation lacks a function",
-        "A service says what every implementation can do. Functions without a body in the service need one in each implementation.",
+        "The implementation lacks a function or value",
+        "A service says what every implementation has and can do. Functions without a body and values without `= …` in the service need them in each implementation.",
         r#"
 service payments {
   async func charge(cents: int) -> bool

@@ -573,6 +573,19 @@ impl Drawing {
         matches!(self.steps[..], [Step::Pixels(_)])
     }
 
+    /// Calls a function with every picture that it shows.
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        for step in &self.steps {
+            match step {
+                Step::FillRect(_, paint, _)
+                | Step::FillCircle(_, _, paint)
+                | Step::FillPath(_, paint) => fill::each_image(paint, f),
+                Step::Image(image, _) => f(*image),
+                _ => {}
+            }
+        }
+    }
+
     /// Whether it shows a picture.
     pub fn shows(&self, image: ImageRef) -> bool {
         self.steps.iter().any(|step| match step {

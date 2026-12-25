@@ -96,7 +96,7 @@ SwiftUI decides by type too, with a type of its own (`LocalizedStringKey`): ther
 - An entry with `""` counts as missing.
 - **A component and a text of one word can have the same name**, `Settings`, and TOML has only one key for both. `[Settings]` is the component then, and in it the key `""` stands for the text `Settings` itself, wherever it is. Tools write that by themselves.
 - In languages without spaces, `$countファイル` would be a hole named `countファイル`. The checker knows that the text has `$count`, and the fix `${count}ファイル` is certain.
-- **Packages bring their own files**, and so does the library: `Cancel`, `Previous month`, `Choose a date`. A program gets those of its languages, and may replace one: `[Dialog]` and `"Cancel" = "Doch nicht"`. With `language = "de"` and no other file, a program written in German gets the library's German texts and German dates.
+- **Packages bring their own files**, and so does the library: `Cancel`, `Previous month`, `Choose a year`. A program gets those of its languages, and may replace one: `[Dialog]` and `"Cancel" = "Doch nicht"`. With `language = "de"` and no other file, a program written in German gets the library's German texts and German dates.
 
 **Why TOML.** `mosaic.toml` has it already, a text is one line, and nothing in it needs explaining. Translators' tools work with it: `translate-toolkit`, which Weblate uses, reads the files above and changes single entries without touching comments, order and inline tables (tried with 3.21.4, for both of its TOML formats).
 For all others there is `mosaic languages --export de.po`, or `.xliff`, and `--import`, both without loss.

@@ -573,3 +573,76 @@ fn pixels_have_the_right_type() {
         }
     }
 }
+
+/// `pressed(1)`, where `pressed` changes a value of a type parameter through a function of a trait. `refined` gives it a
+/// value of a refinement type.
+fn pressed(refined: bool) -> Result<Program, Box<mosaic_base::Diagnostic>> {
+    let mut b = Builder::new();
+    let this = b.ty(Ty::SelfTy);
+    let press = b.declare("Hand.press", &[("self", this), ("n", T::INT)], T::VOID);
+    b.program.funcs[press].inout_self = true;
+    let of = b.program.traits.push(Trait {
+        name: "Hand".into(),
+        generics: vec![],
+        methods: vec![press],
+        span: Span::default(),
+    });
+    let own = b.declare("press", &[("self", T::INT), ("n", T::INT)], T::VOID);
+    b.program.funcs[own].inout_self = true;
+    b.program.funcs[own].locals[LocalId(0)].mutable = true;
+    b.define(own, |f| {
+        steps(vec![assign(LocalId(0), add(f.param(0), f.param(1)))])
+    });
+    b.program.impls.push(Impl {
+        of,
+        args: vec![],
+        generics: vec![],
+        ty: T::INT,
+        methods: vec![own],
+    });
+    let u = b.param(0, "U");
+    let pressed = b.func("pressed", &[("start", u)], u, |f| {
+        let (hand, start) = f.var("hand", f.param(0));
+        let change = f.call_mut(press, hand, vec![int(2)]);
+        let change = Expr {
+            ty: T::VOID,
+            ..change
+        };
+        block(vec![start, discard(change)], f.get(hand))
+    });
+    b.generics(pressed, &["U"]);
+    b.program.funcs[pressed].generics[0].bounds = vec![(of, vec![])];
+    let mut ty = T::INT;
+    if refined {
+        let small = b.func("small", &[("self", T::INT)], T::BOOL, |f| {
+            lt(f.param(0), int(2))
+        });
+        let small = b.program.refined.push(Refined {
+            name: "Small".into(),
+            base: T::INT,
+            condition: small,
+            span: Span::default(),
+        });
+        ty = b.ty(Ty::Refined(small));
+    }
+    let c = b.component("C");
+    let x = b.prop(c, "x", ty, None);
+    let value = b.code(|_| {
+        let kind = ExprKind::Call(pressed, vec![ty], vec![cell(x, ty)]);
+        make(kind, ty)
+    });
+    b.cell(c, "y", ty, CellKind::Computed(value));
+    let p = b.finish();
+    assert_valid(&p, Stage::Checked);
+    mono(p)
+}
+
+#[test]
+fn changes_through_a_type_parameter_stay() {
+    let p = pressed(false).unwrap();
+    assert_valid(&p, Stage::Mono);
+    let text = print::func(&p, find(&p, "pressed<int>")[0]);
+    assert!(text.contains("press#"), "{text}");
+    // `int` knows nothing about the condition of a type that narrows it.
+    assert_eq!(pressed(true).unwrap_err().code, "generic.missing");
+}

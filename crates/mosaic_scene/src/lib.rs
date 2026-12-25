@@ -94,7 +94,7 @@ pub use cells::{
     CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLetter, CellsLines,
     CellsPicture, CellsText, CellsTint, Underline,
 };
-pub use dump::{Called, Checks, Problem, ProblemKind};
+pub use dump::{Called, Checks, Line, Place, Problem, ProblemKind, Scrolled};
 pub use event::*;
 pub use host::{ArrangeCx, Frame, Host, Move};
 pub use mosaic_layout::UNLIMITED;

@@ -19,7 +19,8 @@ use crate::mesh::{Bones, Form, Mesh, Parts, Vertex};
 use crate::model::{Between, Change, Channel, Clip, Model, Node, Skin};
 use crate::view::Lens;
 use data::{
-    Data, Result, extension, finite, list, number, numbers, object, split, text, whole, whole_or,
+    Data, MOST, Result, check, extension, finite, list, number, numbers, object, split, text,
+    weight, whole, whole_or,
 };
 use surfaces::{Made, Surfaces};
 
@@ -42,6 +43,9 @@ const KNOWN: [&str; 16] = [
     "KHR_node_visibility",
     "KHR_texture_transform",
 ];
+
+/// What a mesh takes in every place where it is shown: about what `Scene` and `Frame` keep for it.
+const SHOWN: usize = 640;
 
 /// The meshes of a node.
 type Shapes = Vec<(Arc<Mesh>, Arc<Material>)>;
@@ -67,11 +71,14 @@ impl Model {
         mut file: impl FnMut(&str) -> Option<Vec<u8>>,
     ) -> std::result::Result<Self, Error> {
         let (text, own) = split(bytes)?;
-        let json = std::str::from_utf8(text)
-            .ok()
-            .map(|t| t.trim_start_matches('\u{feff}'));
-        let json = json.and_then(|t| Json::parse(t).ok());
-        let json = json.ok_or(Error::Damaged("the file isn't glTF"))?;
+        let text = std::str::from_utf8(text).unwrap_or_default();
+        let text = text.trim_start_matches('\u{feff}');
+        let used = weight(text);
+        if used > MOST {
+            return Err(Error::TooLarge("a model"));
+        }
+        let json = Json::parse(text).map_err(|_| Error::Damaged("the file isn't glTF"))?;
+        check(&json, &KNOWN)?;
         for name in list(&json, "extensionsRequired") {
             let name = name.as_str().unwrap_or_default();
             if !KNOWN.contains(&name) {
@@ -79,7 +86,7 @@ impl Model {
             }
         }
         let mut loader = Loader {
-            data: Data::new(&json, own, &mut file)?,
+            data: Data::new(&json, own, &mut file, used)?,
             surfaces: Surfaces::new(&json),
             meshes: vec![None; list(&json, "meshes").len()],
         };
@@ -178,8 +185,7 @@ fn light(j: &Json) -> Option<Light> {
 }
 
 /// The corners of triangles, from three ways to list them.
-fn triangles(mode: usize, corners: Vec<u32>) -> Vec<u32> {
-    let mut corners = corners;
+fn triangles(mode: usize, mut corners: Vec<u32>) -> Vec<u32> {
     match mode {
         // A strip: every other triangle goes the other way around.
         5 => (2..corners.len())
@@ -217,7 +223,18 @@ impl Loader<'_> {
             return Err(Error::Damaged("a node is in itself"));
         }
         let scene = list(json, "scenes").get(whole_or(json, "scene", 0)?);
-        let shown = scene.map(|s| list(s, "nodes"));
+        let shown = scene.map(|s| {
+            let mut shown = vec![false; all.len()];
+            for node in list(s, "nodes") {
+                let node = node.as_i64().and_then(|n| usize::try_from(n).ok());
+                if let Some(shown) = node.and_then(|n| shown.get_mut(n)) {
+                    *shown = true;
+                }
+            }
+            shown
+        });
+        // With what is computed for each of them while it moves.
+        self.data.spend(all.len(), size_of::<Node>() + 128)?;
         let mut places = vec![0; all.len()];
         let mut visible: Vec<bool> = Vec::with_capacity(all.len());
         let mut nodes = Vec::with_capacity(all.len());
@@ -225,9 +242,9 @@ impl Loader<'_> {
             places[index] = place as u32;
             let own = extension(&all[index], "KHR_node_visibility");
             let own = own.and_then(|v| v.get("visible")) != Some(&Json::Bool(false));
-            let around = match (parent, shown) {
+            let around = match (parent, &shown) {
                 (Some(p), _) => visible[p as usize],
-                (None, Some(shown)) => shown.contains(&Json::Num(index as f64)),
+                (None, Some(shown)) => shown[index],
                 (None, None) => true,
             };
             visible.push(own && around);
@@ -235,7 +252,7 @@ impl Loader<'_> {
         }
         let skins = list(json, "skins").iter();
         let skins = skins
-            .map(|s| self.skin(s, &places))
+            .map(|s| self.skin(s, &places, &nodes))
             .collect::<Result<_>>()?;
         let clips = list(json, "animations").iter();
         let clips = clips
@@ -278,7 +295,8 @@ impl Loader<'_> {
             node.forms = (0..count).map(share).collect();
             node.skin = whole(j, "skin")?.map(|s| s as u32);
             if visible {
-                node.parts = self.mesh(mesh)?;
+                self.mesh(mesh)?;
+                node.parts = self.shapes(mesh, node.skin)?;
             }
         }
         if visible && let Some(own) = extension(j, "KHR_lights_punctual") {
@@ -300,7 +318,7 @@ impl Loader<'_> {
         let scale = self.optional::<3>(lists, "SCALE")?;
         let count = at.len().max(turn.len()).max(scale.len());
         let parts = std::mem::take(&mut nodes[place as usize].parts);
-        let each = size_of::<Node>() + size_of_val(&parts[..]);
+        let each = size_of::<Node>() + 128 + parts.len() * SHOWN;
         self.data.spend(count, each)?;
         nodes.extend((0..count).map(|i| Node {
             parent: Some(place),
@@ -325,9 +343,28 @@ impl Loader<'_> {
         Ok(list.into_iter().map(Vec3::from).collect())
     }
 
-    fn mesh(&mut self, index: usize) -> Result<Shapes> {
-        if let Some(made) = &self.meshes[index] {
-            return Ok(made.clone());
+    /// The meshes with this number, which were made before, for one more node.
+    fn shapes(&mut self, index: usize, skin: Option<u32>) -> Result<Shapes> {
+        let made = self.meshes[index].as_deref().unwrap_or_default();
+        self.data.spend(made.len(), SHOWN)?;
+        let skins = list(self.data.json, "skins");
+        let bones = skin.and_then(|s| skins.get(s as usize));
+        let bones = bones.map_or(0, |s| list(s, "joints").len());
+        self.data.spend(bones, size_of::<Matrix>())?;
+        for (mesh, _) in made {
+            // Every node bends them for itself. Forms take time then, but no memory.
+            if skin.is_some() || mesh.forms() > 0 {
+                let each = size_of::<Vertex>().saturating_add(mesh.forms() * 4);
+                self.data.spend(mesh.vertices().len(), each)?;
+            }
+        }
+        Ok(made.to_vec())
+    }
+
+    /// Makes the meshes with this number, unless they are there already.
+    fn mesh(&mut self, index: usize) -> Result<()> {
+        if self.meshes[index].is_some() {
+            return Ok(());
         }
         let mut out = Vec::new();
         for j in list(&list(self.data.json, "meshes")[index], "primitives") {
@@ -344,13 +381,20 @@ impl Loader<'_> {
             let made = self
                 .surfaces
                 .material(whole(j, "material")?, &mut self.data)?;
+            let left = self.data.left;
             let parts = self.parts(j, mode, &made)?;
-            self.data
-                .spend(parts.positions.len(), size_of::<Vertex>() * 2)?;
-            out.push((Arc::new(Mesh::new(parts)?), made.material));
+            let (count, each) = parts.needs();
+            self.data.spend(count, each)?;
+            let mesh = Mesh::new(parts)?;
+            // The lists that it was made from are gone.
+            self.data.left = left;
+            let (count, each) = mesh.keeps();
+            self.data.spend(count, each)?;
+            self.data.spend(mesh.indices().len(), 16)?;
+            out.push((Arc::new(mesh), made.material));
         }
-        self.meshes[index] = Some(out.clone());
-        Ok(out)
+        self.meshes[index] = Some(out);
+        Ok(())
     }
 
     fn parts(&mut self, j: &Json, mode: usize, made: &Made) -> Result<Parts> {
@@ -358,10 +402,15 @@ impl Loader<'_> {
         let positions = self.vectors(lists, "POSITION")?;
         let corners = match whole(j, "indices")? {
             Some(i) => self.data.whole::<1>(i)?.into_flattened(),
-            None => (0..positions.len() as u32).collect(),
+            None => {
+                self.data.spend(positions.len(), 4)?;
+                (0..positions.len() as u32).collect()
+            }
         };
+        if mode != 4 {
+            self.data.spend(corners.len(), 12)?;
+        }
         let indices = triangles(mode, corners);
-        self.data.spend(indices.len(), 4)?;
         let [first, second] = made.sets.map(|set| format!("TEXCOORD_{set}"));
         let uvs = self.optional::<2>(lists, &first)?;
         let more_uvs = if first == second {
@@ -432,7 +481,7 @@ impl Loader<'_> {
         Ok(out)
     }
 
-    fn skin(&mut self, j: &Json, places: &[u32]) -> Result<Skin> {
+    fn skin(&mut self, j: &Json, places: &[u32], nodes: &[Node]) -> Result<Skin> {
         let mut bones = Vec::new();
         for joint in list(j, "joints") {
             let joint = joint.as_i64().and_then(|i| usize::try_from(i).ok());
@@ -444,10 +493,38 @@ impl Loader<'_> {
         let back = self.optional::<16>(j, "inverseBindMatrices")?;
         let mut back: Vec<Matrix> = back.iter().map(matrix).collect();
         if back.is_empty() {
+            self.data.spend(bones.len(), size_of::<Matrix>())?;
             back.resize(bones.len(), Matrix::IDENTITY);
         }
         back.truncate(bones.len());
-        Ok(Skin { bones, back })
+        let root = match whole(j, "skeleton")? {
+            Some(root) => places.get(root).copied(),
+            None => self.around(&bones, nodes)?,
+        };
+        Ok(Skin { bones, back, root })
+    }
+
+    /// The nearest node that all of some nodes are in, which can be one of them.
+    fn around(&mut self, of: &[u32], nodes: &[Node]) -> Result<Option<u32>> {
+        let Some((&first, others)) = of.split_first() else {
+            return Ok(None);
+        };
+        let mut root = first;
+        for &other in others {
+            let (mut other, mut steps) = (other, 0);
+            // Parents come before what is in them.
+            while root != other {
+                let last = if root > other { &mut root } else { &mut other };
+                let Some(parent) = nodes[*last as usize].parent else {
+                    return Ok(None);
+                };
+                *last = parent;
+                steps += 1;
+            }
+            // Many bones that are deep down would take long.
+            self.data.spend(steps, 16)?;
+        }
+        Ok(Some(root))
     }
 
     fn clip(&mut self, j: &Json, places: &[u32], nodes: &[Node]) -> Result<Clip> {

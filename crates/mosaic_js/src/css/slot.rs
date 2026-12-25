@@ -44,6 +44,8 @@ pub enum Format {
     Tracking,
     /// `font-variant-numeric` of a font.
     Figures,
+    /// `font-variant-ligatures` of a font.
+    Ligatures,
     /// `grid-template-columns`
     Columns,
     /// The number of columns.
@@ -152,6 +154,7 @@ impl Reading {
             Format::Font => value::font(e),
             Format::Tracking => value::tracking(e),
             Format::Figures => figures(value::tabular(e)).into(),
+            Format::Ligatures => ligatures(value::ligatures(e)).into(),
             Format::Columns => value::columns(e).0,
             Format::ColumnCount => value::columns(e).1.unwrap_or(1).to_string(),
             Format::Motion => Motion::new(e).text(),
@@ -193,6 +196,7 @@ impl Reading {
             Format::Font => call("fontText", ""),
             Format::Tracking => format!("{v}.$tracking+'px'"),
             Format::Figures => format!("{v}.$tabular?'tabular-nums':'normal'"),
+            Format::Ligatures => format!("{v}.$ligatures?'normal':'none'"),
             Format::Columns => call("columnsText", ""),
             Format::ColumnCount => call("columnCount", ""),
             Format::Motion => call("motionText", ""),
@@ -202,6 +206,10 @@ impl Reading {
 
 const fn figures(tabular: bool) -> &'static str {
     if tabular { "tabular-nums" } else { "normal" }
+}
+
+const fn ligatures(on: bool) -> &'static str {
+    if on { "normal" } else { "none" }
 }
 
 /// Something about a value that decides which rules apply.

@@ -168,6 +168,8 @@ pub(crate) struct Own {
     pub stuck: Point,
     /// Size the program last heard of, if it has.
     pub reported: Option<Size>,
+    /// Whether the program uses the width and the height of a component whose root this is.
+    pub used: (bool, bool),
     /// Width that conditions inside it go by.
     pub width: f32,
     /// How a transition changes its look now.

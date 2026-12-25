@@ -170,6 +170,7 @@ fn every_step_of_a_canvas() {
         1.0.into(),
         true.into(),
         false.into(),
+        false.into(),
     ]);
     let scene_font = || Font {
         family: Str::new("sans"),
@@ -179,6 +180,7 @@ fn every_step_of_a_canvas() {
         tracking: 1.0,
         italic: true,
         tabular: false,
+        ligatures: false,
     };
     let commands = vec![
         case(0, vec![floats(&[10.0, 10.0])]),
@@ -440,9 +442,15 @@ fn what_is_behind_only_while_an_effect_paints() {
     let at = Value::structure([0.0, 0.0].map(Value::Float));
     let args = vec![Value::Handle(Rc::new(Handle::Behind)), at];
     let behind = mosaic_paint::Backdrop::NONE;
-    let mut call = |outside| call_with(&mut no_library(), outside, "layer.at", args.clone());
-    assert_eq!(call(Outside::Behind(&behind)), Ok(Value::Color(0)));
-    assert_eq!(stop(call(Outside::Nothing)), Code::Unsupported);
+    let color = call_with(
+        &mut no_library(),
+        Outside::Behind(&behind),
+        "layer.at",
+        args.clone(),
+    );
+    assert_eq!(color, Ok(Value::Color(0)));
+    let nothing = call_with(&mut no_library(), Outside::Nothing, "layer.at", args);
+    assert_eq!(stop(nothing), Code::Unsupported);
 }
 
 #[test]

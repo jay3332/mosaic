@@ -22,6 +22,7 @@ pub struct IntrinsicInfo {
 
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
+    "Layer.at",
     "ago_text",
     "asset",
     "char.code",
@@ -54,6 +55,7 @@ const TOTAL: &[&str] = &[
     "float.sqrt",
     "float.to_float32",
     "image.bytes",
+    "image.pixels",
     "image.url",
     "int.from",
     "int.parse",

@@ -3,6 +3,7 @@
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::version::Version;
 
@@ -10,11 +11,13 @@ use super::version::Version;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Problem {
     /// The repository has only these versions.
-    NoTag(Vec<Version>),
+    NoTag(Arc<[Version]>),
     /// Two tags for the version name different commits.
     TwoTags(String, String),
     /// They would have to be fetched, but that isn't wanted.
     Offline,
+    /// They would have to be fetched, but this went wrong with too many others already.
+    NotTried,
     /// `git` isn't installed.
     NoGit,
     /// `git` failed and says this.
@@ -25,6 +28,8 @@ pub enum Problem {
     CommitGone(String),
     /// The files don't have the hash in `mosaic.lock`, but this one.
     Changed(String),
+    /// The system has no folder for the cache, and nobody has named one.
+    NoPlace,
     /// The cache can't be used.
     Cache(PathBuf, String),
 }
@@ -56,11 +61,16 @@ impl fmt::Display for Problem {
                 f,
                 "it isn't in the cache, and nothing is fetched while offline"
             ),
+            Self::NotTried => write!(f, "nobody asked for it, because too many others failed"),
             Self::NoGit => write!(f, "`git` isn't installed"),
             Self::Git(message) => write!(f, "`git` says: {message}"),
             Self::Refused(why) => write!(f, "it can't be used: {why}"),
             Self::CommitGone(commit) => write!(f, "it doesn't have the commit {commit} any more"),
             Self::Changed(found) => write!(f, "its files have the hash {found} now"),
+            Self::NoPlace => write!(
+                f,
+                "there is no place for its files, and `MOSAIC_CACHE` can name one"
+            ),
             Self::Cache(place, message) => {
                 write!(f, "`{}` can't be used: {message}", place.display())
             }

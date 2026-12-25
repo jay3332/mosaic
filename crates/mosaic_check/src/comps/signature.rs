@@ -377,7 +377,22 @@ impl<'a> Checker<'a> {
             }
             MemberKind::State(decl) => {
                 let kind = CellKind::State(no_code(decl.value.span));
-                self.declare_value(comp, decl, kind, Change::Assigned, of, parent, &scope)
+                let named = (decl.name, decl.ty.as_ref(), Some(&decl.value));
+                self.declare_value(comp, named, kind, Change::Assigned, of, parent, &scope)
+            }
+            // Only the code that a service has itself is checked with it.
+            MemberKind::Open {
+                is_computed,
+                name,
+                ty,
+            } => {
+                let code = no_code(name.span);
+                let (kind, change) = match is_computed {
+                    true => (CellKind::Computed(code), Change::Derived),
+                    false => (CellKind::State(code), Change::Assigned),
+                };
+                let named = (*name, Some(ty), None);
+                self.declare_value(comp, named, kind, change, of, parent, &scope)
             }
             MemberKind::Computed { is_async, decl } => {
                 let kind = match is_async {
@@ -388,7 +403,8 @@ impl<'a> Checker<'a> {
                     },
                     false => CellKind::Computed(no_code(decl.value.span)),
                 };
-                self.declare_value(comp, decl, kind, Change::Derived, of, parent, &scope)
+                let named = (decl.name, decl.ty.as_ref(), Some(&decl.value));
+                self.declare_value(comp, named, kind, Change::Derived, of, parent, &scope)
             }
             MemberKind::Func(ast) => {
                 let docs = docs.or(ast.docs.as_deref());
@@ -461,14 +477,14 @@ impl<'a> Checker<'a> {
     fn declare_value(
         &mut self,
         comp: CompId,
-        decl: &'a ast::Const,
+        (name, written, value): (Ident, Option<&'a ast::Type>, Option<&'a ast::Expr>),
         kind: CellKind,
         change: Change,
         of: Written<'a>,
         parent: DefinitionId,
         scope: &TypeScope,
     ) -> (Ident, InstanceName) {
-        let ty = match &decl.ty {
+        let ty = match written {
             Some(written) => {
                 let ty = self.written(written, scope);
                 if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
@@ -481,11 +497,11 @@ impl<'a> Checker<'a> {
             None => TypeTable::ERROR,
         };
         let docs = of.member.docs.as_deref();
-        let def = self.define_member(decl.name, docs, parent, ty);
-        let cell = self.member_cell(comp, decl.name, ty, kind, Some(&decl.value), of, def);
-        self.comps[comp].cells[cell].typed = decl.ty.is_some();
+        let def = self.define_member(name, docs, parent, ty);
+        let cell = self.member_cell(comp, name, ty, kind, value, of, def);
+        self.comps[comp].cells[cell].typed = written.is_some();
         let kind = InstanceKind::Cell(cell, change);
-        (decl.name, InstanceName { def, kind })
+        (name, InstanceName { def, kind })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -520,6 +536,19 @@ impl<'a> Checker<'a> {
         self.new_cell(comp, cell, info)
     }
 
+    /// Whether a member of an implementation is written in the service and not in the implementation.
+    pub(super) fn is_taken_over(&self, comp: CompId, member: Span) -> bool {
+        let Sort::Service(service) = self.comps[comp].sort else {
+            return false;
+        };
+        let place = self.services[service].place;
+        let is_in = |span: Span| {
+            span.file == member.file && span.start <= member.start && member.end <= span.end
+        };
+        place.ast.name.span != self.program.comps[comp].span
+            && place.ast.members.iter().any(|m| is_in(m.span))
+    }
+
     /// `consume store`
     fn consume(&mut self, comp: CompId, name: Ident, what: Needed, members: &mut Members) {
         if let Some((_, first)) = members.get(&name.name) {
@@ -534,10 +563,18 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        let same = self.comps[comp].consumed.iter().find(|c| {
+        let same = self.comps[comp].consumed.iter().position(|c| {
             c.name.name == name.name && c.name.span != Span::default() && c.is_everywhere
         });
-        if let Some(first) = same.map(|c| c.name.span) {
+        if let Some(at) = same
+            && self.comps[comp].consumed[at].what == what
+            && self.is_taken_over(comp, self.comps[comp].consumed[at].name.span)
+        {
+            // An implementation may say again what the service consumes.
+            self.comps[comp].consumed[at].name = name;
+            return;
+        }
+        if let Some(first) = same.map(|at| self.comps[comp].consumed[at].name.span) {
             self.report(
                 Diagnostic::error(
                     "component.duplicate_member",
