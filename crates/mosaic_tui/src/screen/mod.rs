@@ -349,7 +349,9 @@ impl Screen {
         Look {
             fg: self.capabilities.foreground,
             bg: self.capabilities.background,
+            surface: self.surface.unwrap_or_default(),
             depth: self.capabilities.colors,
+            joins: self.capabilities.joins,
         }
     }
 
@@ -698,7 +700,16 @@ impl Screen {
             text::REST => self.out.bytes.push(b' '),
             c if c & text::CLUSTER != 0 => {
                 let letters = self.clusters.get(c & !text::CLUSTER);
-                self.out.bytes.extend_from_slice(letters.as_bytes());
+                // While lines don't wrap, tmux takes the last column for the one after the letter that is there, and puts
+                // marks on the letter before.
+                let wraps = x + columns >= width && letters.chars().skip(1).all(is_mark);
+                if wraps {
+                    self.out.text("\x1b[?7h");
+                }
+                self.out.text(letters);
+                if wraps {
+                    self.out.text("\x1b[?7l");
+                }
                 is_certain = false;
             }
             c => {
@@ -756,6 +767,13 @@ fn has_certain_width(c: char) -> bool {
     matches!(c as u32,
         0x20..=0x7e | 0xa0..=0xac | 0xae..0x300 | 0x370..0x483 | 0x48A..0x530 | 0x2010..0x2027 | 0x2500..0x25A0
         | 0x2800..0x2900 | 0x3041..0x3097 | 0x30A1..0x3100 | 0x4E00..0xA000 | 0xAC00..0xD7A4)
+}
+
+/// Whether a character has no cell of its own in any terminal. Of the rest, some terminals would put it into the next line.
+fn is_mark(c: char) -> bool {
+    matches!(c as u32,
+        0x300..0x370 | 0x483..0x488 | 0x591..0x5BE | 0x64B..0x660 | 0x670 | 0x93C | 0x941..0x949 | 0x94D | 0xE31
+        | 0xE34..0xE3B | 0xE47..0xE4F | 0x1DC0..0x1DF6 | 0x20D0..0x20F1 | 0x3099 | 0x309A | 0xFE0E | 0xFE0F | 0xFE20..0xFE27)
 }
 
 /// The nearest character that the console of Linux has.

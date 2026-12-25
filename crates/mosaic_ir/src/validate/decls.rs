@@ -250,8 +250,8 @@ impl<'a> Validator<'a> {
                 };
                 let (a, b) = (param_types(declared_f, 0), param_types(f, 0));
                 let fits = a.len() == b.len()
-                    && (a.iter().zip(&b)).all(|(a, b)| matches(&program.types, *a, env, *b))
-                    && matches(&program.types, declared_f.ret, env, f.ret)
+                    && (a.iter().zip(&b)).all(|(a, b)| matches(program, *a, env, *b))
+                    && matches(program, declared_f.ret, env, f.ret)
                     && f.is_async == declared_f.is_async
                     && f.inout_self == declared_f.inout_self;
                 self.ensure(fits, || {
@@ -366,6 +366,10 @@ impl<'a> Validator<'a> {
         let linked = &self.program.externs[library].funcs[index as usize];
         self.ensure(linked.func == id, || {
             "isn't the function listed in its library".into()
+        });
+        let is_plain = self.program.funcs[id].params == 0 && !self.program.funcs[id].is_async;
+        self.ensure(!linked.is_const || is_plain, || {
+            "reads a constant, so it has no parameters".into()
         });
     }
 
@@ -581,11 +585,18 @@ impl<'a> Validator<'a> {
             f.defaults.is_empty() || f.defaults.len() == f.params as usize,
             || "doesn't have a default for each parameter".into(),
         );
+        // Functions about views can only be called from specs.
+        let is_fact = |ty: &TyId| {
+            matches!(
+                program.types.get(*ty),
+                Ty::ViewRef | Ty::StateRef(_) | Ty::TransitionRef(_)
+            )
+        };
         let at = At {
             comp: f.owner.map(|(comp, _)| comp),
             block: f.owner.map(|(_, block)| block),
             generics: f.generics.len(),
-            spec: false,
+            spec: f.locals.iter().any(|local| is_fact(&local.ty)),
         };
         if let Some((comp, block)) = f.owner {
             let blocks = &program.comps[comp].blocks;

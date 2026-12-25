@@ -133,7 +133,7 @@ func alpha(a: ‹(int) -> int¦(n: int) -> int›) -> int = a(1)
 === syntax.type
 func alpha(a: () -> ‹void¦()›) -> int = 1
 === syntax.event
-component Alpha { event pick‹()¦›; Button("alpha", on press => pick()) }
+component Alpha { event pick‹()¦›; Button("alpha", on click => pick()) }
 === syntax.duplicate
 kernel alpha(n: int) -> int { reference = n; ‹¦reference = n + 0› }
 === syntax.extern
@@ -178,9 +178,9 @@ func alpha(a: bool) -> int = match a { case true => 1; ‹case _¦default› => 
 === syntax.arm
 func alpha(a: bool) -> int = match a { case true ‹=>¦:› 1; case _ => 2 }
 === syntax.handler view
-Button("alpha", ‹on press => {}¦onPress: () => {}›)
+Button("alpha", ‹on click => {}¦onPress: () => {}›)
 === syntax.handler view
-Button("alpha", ‹on press => print("a")¦on press: print("a")›)
+Button("alpha", ‹on click => print("a")¦on click: print("a")›)
 === syntax.mode view
 Row(pad: ‹raw if dark { 1px } else { 2px }¦if dark { raw 1px } else { 2px }›) { "alpha" }
 === syntax.missing_comma stmt

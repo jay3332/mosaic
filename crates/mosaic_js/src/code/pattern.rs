@@ -129,7 +129,7 @@ impl<'p> Gen<'p> {
                 match c {
                     Const::Void => None,
                     Const::Bool(true) => Some(value),
-                    Const::Bool(false) => Some(value.not()),
+                    Const::Bool(false) => Some(value.negated()),
                     c => {
                         let c = self.constant(c, ty);
                         is(value, c)
@@ -501,7 +501,7 @@ impl<'p> Gen<'p> {
             at,
         }];
         self.out
-            .push(Stmt::new(Js::If(test.not(), then, Vec::new())));
+            .push(Stmt::new(Js::If(test.negated(), then, Vec::new())));
     }
 }
 

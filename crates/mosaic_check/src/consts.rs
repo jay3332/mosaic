@@ -5,6 +5,7 @@ use mosaic_ir::opt::evaluate::{Evaluator, Outcome, Why};
 use mosaic_ir::{Expr, FuncId, GlobalId, Ty, TyId, TypeTable};
 
 use crate::checker::{Checker, GlobalState, Mention};
+use crate::decl::Owner;
 use crate::effects::{Effect, EffectKind, does_what};
 use crate::hash::Map;
 
@@ -91,6 +92,8 @@ impl<'a> Checker<'a> {
                     "has effects"
                 } else if does.prints {
                     "prints"
+                } else if matches!(self.funcs[func].owner, Owner::Extern(_)) {
+                    "comes from a library, which is only there when the program runs"
                 } else {
                     "needs something that isn't there yet"
                 };
@@ -163,8 +166,8 @@ impl<'a> Checker<'a> {
                 *bad = Some(ty);
                 return;
             }
-            Ty::Func { is_async, ret, .. } => {
-                if is_async || ret == TypeTable::VOID {
+            Ty::Func { .. } => {
+                if self.is_action(ty) {
                     *bad = Some(ty);
                 }
                 return;

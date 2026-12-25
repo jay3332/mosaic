@@ -16,7 +16,7 @@ service FakeWindow for window {
 }
 
 test "finds documents" {
-  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   // Without what is hidden, ignored, or no Markdown.
   expect view.find_all(.list_item).map(item => item.label)
     == ["README.md", "docs/deep/Old Notes.markdown", "docs/plan.md"]
@@ -27,7 +27,7 @@ test "finds documents" {
 }
 
 test "finds all documents" {
-  let view = render Main() at (640px, 640px) with { files: FakeFiles() }
+  let view = render Main() with { files: FakeFiles() } at (640px, 640px)
   view.type("o")
   view.type("--all")
   view.press(.enter)
@@ -39,7 +39,7 @@ test "finds all documents" {
 }
 
 test "opens a document and goes back" {
-  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   view.type("jj")
   view.press(.enter)
   expect view.find(.article, "docs/plan.md").text.contains("two") && view.has(.heading, "Plan")
@@ -52,14 +52,14 @@ test "opens a document and goes back" {
 }
 
 test "follows a link to another document" {
-  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   view.press(.enter)
   view.find(.link, "the plan").click()
   expect view.has(.article, "docs/plan.md")
 }
 
 test "filters" {
-  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   view.type("/")
   view.type("docs")
   expect view.find_all(.list_item).count == 2 && view.text.contains("3 local")
@@ -74,7 +74,7 @@ test "filters" {
 }
 
 test "help in the pager" {
-  let view = render Main() at (640px, 384px) with { files: FakeFiles() }
+  let view = render Main() with { files: FakeFiles() } at (640px, 384px)
   view.press(.enter)
   view.find(.button, "Help").click()
   expect view.has(.region, "Keys") && view.text.contains("go to bottom")
@@ -151,7 +151,7 @@ test "an edit that can't be saved" {
 }
 
 test "opens what is typed" {
-  let view = render Main() at (640px, 384px) with { files: FakeFiles(), http: FakeWeb() }
+  let view = render Main() with { files: FakeFiles(), http: FakeWeb() } at (640px, 384px)
   let ask = (line: string) => {
     view.type("o")
     view.type(line)

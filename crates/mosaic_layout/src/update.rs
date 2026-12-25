@@ -5,12 +5,13 @@ use mosaic_abi::{Align, Extent, NodeKind};
 use crate::{
     Rect, Size, Tree, Widths,
     child::Child,
+    custom::Answer,
     flex::{self, Item},
     grid::{Spanning, Track},
     heights::{Line, column_item},
     tree::{Flags, length},
     wants::{Main, Model, Place, Tall, Wants},
-    widths::is_leaf,
+    widths::{around_children, is_leaf},
 };
 
 /// Computes layout. Keeps the memory it works with, so use one for the life of a tree.
@@ -30,9 +31,12 @@ pub struct Layout<I> {
     pub(crate) trying: u32,
     window: Size,
     pub(crate) rtl: bool,
-    /// How many `layout`s are running inside each other.
-    pub(crate) nesting: u32,
     pub(crate) too_deep: Option<I>,
+    /// The `layout`s that ran in this update, and where the sizes of their children begin in `asked`.
+    pub(crate) runs: Vec<(I, usize)>,
+    /// For each child of these, the size in `answers` that its program asked for last.
+    pub(crate) asked: Vec<u32>,
+    pub(crate) answers: Vec<Answer>,
 
     // Working memory of the passes.
     /// Nodes to visit, last one first, and whether what is inside was visited. Passes that run inside other passes use the end of it.
@@ -58,8 +62,10 @@ impl<I> Default for Layout<I> {
             trying: 0,
             window: Size::default(),
             rtl: false,
-            nesting: 0,
             too_deep: None,
+            runs: Vec::new(),
+            asked: Vec::new(),
+            answers: Vec::new(),
             order: Vec::new(),
             items: Vec::new(),
             lines: Vec::new(),
@@ -115,7 +121,7 @@ impl<I: Copy + Eq> Layout<I> {
         self.changed.retain(|(other, _)| *other != id);
     }
 
-    /// A `layout` that didn't run because it was inside 64 others. Its children are hidden.
+    /// A `layout` that the last update didn't run because it is inside 64 others. Its children are hidden.
     pub fn too_deep(&self) -> Option<I> {
         self.too_deep
     }
@@ -133,6 +139,9 @@ impl<I: Copy + Eq> Layout<I> {
     ) -> &[I] {
         self.moved.clear();
         self.too_deep = None;
+        self.runs.clear();
+        self.asked.clear();
+        self.answers.clear();
         let turned = self.rtl != rtl;
         self.rtl = rtl;
         let window = Size {
@@ -219,6 +228,10 @@ impl<I: Copy + Eq> Layout<I> {
             if tree.kind(root) == NodeKind::Layer {
                 cache.set(Flags::LAYER);
             }
+            if cache.around.replace(0) != 0 {
+                // It was in a `layout` before.
+                cache.clear(Flags::VALID);
+            }
             if (all || !cache.has(Flags::VALID)) && !cache.has(Flags::ON_PATH) {
                 cache.set(Flags::ON_PATH);
                 self.found.push((root, cache.height.get()));
@@ -273,7 +286,12 @@ impl<I: Copy + Eq> Layout<I> {
         self.found
             .sort_unstable_by_key(|&(id, _)| tree.cache(id).depth());
         for (id, height) in self.found.drain(..) {
-            tree.cache(id).height.set(height);
+            let cache = tree.cache(id);
+            cache.height.set(height);
+            if cache.around.get() > 0 {
+                // A program may ask for its size before its turn comes.
+                cache.clear(Flags::WIDTHS.and(Flags::HEIGHT).and(Flags::ARRANGED));
+            }
             self.path.push(id);
         }
     }
@@ -302,11 +320,12 @@ impl<I: Copy + Eq> Layout<I> {
             return;
         }
         let Some((parent, main)) = parent else {
-            self.refresh_content(tree, id);
+            self.refresh_content(tree, id, 0);
             return;
         };
+        let around = around_children(tree.kind(parent), tree.cache(parent));
         let before = seen(tree, id, main);
-        self.refresh_content(tree, id);
+        self.refresh_content(tree, id, around);
         if cache.has(Flags::CHANGED) || seen(tree, id, main) != before {
             tree.cache(parent).clear(Flags::VALID);
         }
@@ -364,6 +383,8 @@ impl<I: Copy + Eq> Layout<I> {
     /// Gives a root its height, and its place in the window or, for a layer, no place yet.
     fn place_root<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
         let root = Child::new(tree, id, Main::Vertical);
+        // It may have been in a `layout` before that didn't place it.
+        root.cache.clear(Flags::HIDDEN);
         let space = self.window.height;
         let width = root.cache.width.get();
         let mut rect = Rect::new(0.0, 0.0, width, 0.0);

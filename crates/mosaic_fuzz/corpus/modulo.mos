@@ -1,0 +1,6 @@
+// `modulo` gives a "remainder that is never negative", also for a negative number on the right.
+
+func main() { print("${9.modulo(-2)} ${(-89).modulo(-102)} ${(-7).modulo(3)}") }
+
+// prints "1 13 2"
+// ends

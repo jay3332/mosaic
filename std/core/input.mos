@@ -138,4 +138,4 @@ export enum DropItem {
 }
 
 /// Only in gestures: takes over everything that is pressed on the view. Others get `pointer_cancel`, nothing scrolls, and no click follows.
-export intrinsic func claim()
+export intrinsic func claim() needs {}

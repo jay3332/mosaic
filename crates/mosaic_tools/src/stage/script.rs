@@ -358,15 +358,17 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         let mut themes = program.themes.iter_enumerated();
         themes.find(|(_, t)| t.name == name).map(|(id, _)| id)
     };
-    let (theme, dark_theme) = match (&around.theme, &program.app) {
-        (Some(name), _) => (called(name), None),
+    // Light and dark, and the same in a terminal.
+    let names = match (&around.theme, &program.app) {
+        (Some(name), _) => [name.as_str(); 4],
         (None, Some(_)) => return,
-        (None, None) => (called("Base"), called("BaseDark")),
+        (None, None) => ["Base", "BaseDark", "TerminalTheme", "TerminalThemeDark"],
     };
-    let Some(theme) = theme else {
+    let Some(first) = called(names[0]) else {
         return;
     };
-    let dark_theme = dark_theme.unwrap_or(theme);
+    let themes = names.map(|name| called(name).unwrap_or(first));
+    let [theme, dark_theme, terminal_theme, terminal_dark_theme] = themes;
     let app = program.app.take().unwrap_or_else(|| App {
         name: Symbol::new(""),
         id: String::new(),
@@ -376,7 +378,8 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
         targets: Vec::new(),
         theme,
         dark_theme,
-        terminal_theme: theme,
+        terminal_theme,
+        terminal_dark_theme,
         fidelity: Default::default(),
         optimize: Default::default(),
         provides: Vec::new(),
@@ -387,6 +390,8 @@ fn use_theme(program: &mut Program, around: &Surroundings) {
     program.app = Some(App {
         theme,
         dark_theme,
+        terminal_theme,
+        terminal_dark_theme,
         ..app
     });
 }

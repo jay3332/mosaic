@@ -12,6 +12,7 @@ use super::form::{
 };
 use super::layout::{Main, as_child, axis, has_ratio, main_axis, of_content};
 use super::look::needs_helper;
+use super::shortest::shortest;
 use super::state::{Columns, Inside, Reader, Size, State};
 use super::view::{Block, Change, View, ViewId};
 use super::when::{When, together};
@@ -80,6 +81,8 @@ pub(crate) struct Web<'a, 'p> {
     pub forms: HashMap<ViewId, Form>,
     /// Icons whose height is a padding that follows from the width, in some state. By node.
     pub padded: HashSet<ViewId>,
+    /// Views with an element of their own around them. Not by node: where a view is depends on the call.
+    pub boxed: HashSet<ViewId>,
     /// The only `Column` in a scroll that stands for what holds the children, with the scroll.
     pub merged: HashMap<ViewId, ViewId>,
     /// The nodes in which a view is.
@@ -123,6 +126,7 @@ impl<'a, 'p> Web<'a, 'p> {
             content: HashMap::new(),
             forms: HashMap::new(),
             padded: HashSet::new(),
+            boxed: HashSet::new(),
             merged: HashMap::new(),
             parents,
             group,
@@ -447,6 +451,30 @@ impl<'a, 'p> Web<'a, 'p> {
             }
             self.forms.insert(node, form);
         }
+        self.find_boxes();
+    }
+
+    /// Finds the views in scrolls for both axes whose height follows from their width. Safari finds the height before it makes such a view as wide as its
+    /// content, unless it is in an element of its own.
+    fn find_boxes(&mut self) {
+        let props = [SIZE, &[PropId::AlignSelf, PropId::MinWidth, PropId::Sticky]].concat();
+        let is_wide = |node: &ViewId| {
+            let blocks = self.blocks_of(*node);
+            let usual = self.state(*node, blocks.iter().filter(|block| block.is_always()));
+            self.form(*node) == Form::ScrollSelf && axis(&usual) == Axis::Both
+        };
+        let boxed = self.parents.iter().filter(|(view, parents)| {
+            let kind = self.kind(**view);
+            parents.iter().all(is_wide)
+                && !self.window.contains(view)
+                && !self.can(**view, &props, &|state| !follows_wide(kind, state))
+        });
+        self.boxed = boxed.map(|(view, _)| *view).collect();
+    }
+
+    /// How many elements are between that of a view around this one that holds the children, and that of this view.
+    pub fn steps_to(&self, around: ViewId, view: ViewId) -> usize {
+        self.form(around).content() + usize::from(self.boxed.contains(&view))
     }
 
     /// Whether the height of an icon follows from its width in some state, where that isn't just a length.
@@ -550,15 +578,7 @@ impl<'a, 'p> Web<'a, 'p> {
             }
         };
         if scrolls_itself {
-            let props = [SIZE, &[PropId::AlignSelf, PropId::MinWidth, PropId::Sticky]].concat();
-            let is_wide = |child: &Child| {
-                let kind = self.kind(child.view);
-                child.always && !self.can(child.view, &props, &|state| !follows_wide(kind, state))
-            };
-            return match children {
-                [child] if axis == Axis::Both && is_wide(child) => Form::ScrollBoxed,
-                _ => Form::ScrollSelf,
-            };
+            return Form::ScrollSelf;
         }
         let sticks = |state: &State<'_, 'p>| state.case(PropId::Sticky).unwrap_or(0) != 0;
         let has_least = |state: &State<'_, 'p>| {
@@ -775,118 +795,5 @@ impl<'a, 'p> Web<'a, 'p> {
             }
         }
         false
-    }
-}
-
-/// The shortest condition that holds in the rows with `true`, and not in those with `false`.
-fn shortest(whens: &[When], rows: &[Option<bool>]) -> When {
-    if !rows.contains(&Some(true)) {
-        return When::never();
-    }
-    if !rows.contains(&Some(false)) {
-        return When::always();
-    }
-    // Most conditions change nothing. Without them there is much less to look at.
-    let without = |i: usize| -> Option<Vec<Option<bool>>> {
-        let bit = 1 << i;
-        let both = (0..rows.len() / 2).map(|row| {
-            let low = row & (bit - 1) | (row & !(bit - 1)) << 1;
-            match (rows[low], rows[low | bit]) {
-                (Some(a), Some(b)) if a != b => None,
-                (a, b) => Some(a.or(b)),
-            }
-        });
-        both.collect()
-    };
-    if let Some((i, fewer)) = (0..whens.len()).rev().find_map(|i| Some((i, without(i)?))) {
-        let mut rest = whens.to_vec();
-        rest.remove(i);
-        return shortest(&rest, &fewer);
-    }
-    // Terms as bits: which conditions count, and which of these hold.
-    let every = rows.len() - 1;
-    let mut terms: HashSet<(usize, usize)> = (0..rows.len())
-        .filter(|row| rows[*row] != Some(false))
-        .map(|row| (every, row))
-        .collect();
-    let mut prime: Vec<(usize, usize)> = Vec::new();
-    while !terms.is_empty() {
-        let mut next = HashSet::new();
-        for &(counts, holds) in &terms {
-            let mut is_prime = true;
-            for bit in (0..whens.len())
-                .map(|i| 1 << i)
-                .filter(|bit| counts & bit != 0)
-            {
-                if terms.contains(&(counts, holds ^ bit)) {
-                    next.insert((counts & !bit, holds & !bit));
-                    is_prime = false;
-                }
-            }
-            if is_prime {
-                prime.push((counts, holds));
-            }
-        }
-        terms = next;
-    }
-    // Few and positive ones first.
-    prime.sort_by_key(|(counts, holds)| {
-        (
-            counts.count_ones(),
-            (counts & !holds).count_ones(),
-            *counts,
-            *holds,
-        )
-    });
-    let mut left: Vec<usize> = (0..rows.len())
-        .filter(|row| rows[*row] == Some(true))
-        .collect();
-    let mut out = When::never();
-    while !left.is_empty() {
-        let covers = |(counts, holds): &(usize, usize), row: usize| row & counts == *holds;
-        let best = prime
-            .iter()
-            .rev()
-            .max_by_key(|term| left.iter().filter(|row| covers(term, **row)).count());
-        let Some(&(counts, holds)) = best else {
-            break;
-        };
-        left.retain(|row| !covers(&(counts, holds), *row));
-        let mut when = When::always();
-        for (i, part) in whens.iter().enumerate() {
-            match (counts >> i & 1, holds >> i & 1) {
-                (0, _) => {}
-                (_, 1) => when = when.and(part),
-                _ => when = when.and(&part.not()),
-            }
-        }
-        out = out.or(when);
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::when::Fact;
-    use super::*;
-
-    #[test]
-    fn conditions_are_short() {
-        let of = |name: &str| When::fact(Fact::Page(name.into()));
-        let [a, b, c] = ["a", "b", "c"].map(of);
-        let whens = [a.clone(), b.clone(), c];
-        let table =
-            |f: fn(usize) -> Option<bool>| shortest(&whens, &(0..8).map(f).collect::<Vec<_>>());
-        assert!(table(|_| Some(true)).is_always());
-        assert!(table(|_| Some(false)).is_never());
-        assert_eq!(table(|row| Some(row & 1 != 0)), a);
-        assert_eq!(table(|row| Some(row & 3 == 3)), a.clone().and(&b));
-        assert_eq!(table(|row| Some(row & 3 != 0)), a.clone().or(b.clone()));
-        assert_eq!(
-            table(|row| Some(row & 1 != 0 && row & 2 == 0)),
-            a.clone().and(&b.not())
-        );
-        // What can't be doesn't make it longer.
-        assert_eq!(table(|row| (row & 3 != 3).then_some(row & 1 != 0)), a);
     }
 }

@@ -292,6 +292,69 @@ fn an_endless_edge_of_a_scroll_leaves_its_baseline_a_number() {
 }
 
 #[test]
+fn an_endless_baseline_of_a_text() {
+    for ascent in [f32::INFINITY, f32::NEG_INFINITY, f32::MAX, f32::NAN] {
+        for kind in [NodeKind::Row, NodeKind::Flow, NodeKind::Grid] {
+            let style = LayoutStyle {
+                align: Some(Align::Baseline),
+                ..LayoutStyle::default()
+            };
+            let mut arena = Arena::default();
+            arena.add(None, kind, style);
+            for _ in 0..2 {
+                let text = arena.text(0, &[5.0]);
+                arena.nodes[text as usize].words.ascent = ascent;
+            }
+            arena.add(Some(0), NodeKind::Canvas, LayoutStyle::default());
+            arena.layout(0, WINDOW, false);
+            for id in 0..4 {
+                let y = arena.rect(id).y;
+                assert!(y.abs() <= UNLIMITED, "{kind:?} {ascent} {id}: {y}");
+            }
+        }
+    }
+}
+
+#[test]
+fn sizes_that_multiply_stop_at_the_largest() {
+    use NodeKind::*;
+    // Ten times as large as the view around it, 40 times.
+    for kind in [Row, Column, Box, Grid, Flow, Scroll] {
+        let large = LayoutStyle {
+            width: Extent::Ratio(10.0),
+            height: Extent::Ratio(10.0),
+            ..LayoutStyle::default()
+        };
+        let mut arena = chain(40, |_| (kind, large.clone()));
+        *arena.style_mut(0) = LayoutStyle::default();
+        arena.layout(0, WINDOW, false);
+        for id in 0..arena.nodes.len() as u32 {
+            let r = arena.rect(id);
+            let sane = |v: f32| (0.0..=UNLIMITED).contains(&v);
+            assert!(sane(r.width) && sane(r.height), "{kind:?} {id}: {r:?}");
+            assert!(r.x.is_finite() && r.y.is_finite(), "{kind:?} {id}: {r:?}");
+        }
+    }
+
+    // Every grid is eight times as wide as what is in it.
+    let mut arena = Arena::default();
+    let row = arena.add(None, Row, LayoutStyle::default());
+    let mut at = row;
+    for _ in 0..45 {
+        let style = LayoutStyle {
+            width: Extent::Hug,
+            columns: Tracks::Count(8),
+            ..LayoutStyle::default()
+        };
+        at = arena.add(Some(at), Grid, style);
+    }
+    arena.text(at, &[10.0]);
+    let beside = arena.text(row, &[50.0]);
+    arena.layout(row, WINDOW, false);
+    assert_eq!((arena.rect(1).width, arena.rect(beside).x), (750.0, 750.0));
+}
+
+#[test]
 fn trees_without_anything() {
     use NodeKind::*;
     for kind in [
@@ -333,4 +396,92 @@ fn a_very_wide_row() {
     let sum: f64 = (1..=50_000).map(|id| f64::from(arena.rect(id).width)).sum();
     assert!((sum - 1e6).abs() < 1.0, "{sum}");
     assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}
+
+/// A grid with columns of 10px, for views that cover this many columns and rows. Those that cover one row are 10px high.
+fn grid_of(columns: usize, spans: &[(u16, u16)]) -> Arena {
+    let mut arena = Arena::default();
+    let grid = LayoutStyle {
+        columns: Tracks::List(vec![Extent::Px(10.0); columns].into()),
+        align: Some(Align::TopStart),
+        ..LayoutStyle::default()
+    };
+    arena.add(None, NodeKind::Grid, grid);
+    for &(column_span, row_span) in spans {
+        let style = LayoutStyle {
+            height: Extent::Px(10.0 * f32::from(row_span)),
+            column_span,
+            row_span,
+            ..LayoutStyle::default()
+        };
+        arena.add(Some(0), NodeKind::Canvas, style);
+    }
+    arena
+}
+
+#[test]
+fn cells_are_filled_in_order() {
+    for seed in 0..3000 {
+        let mut rng = Rng(seed);
+        let columns = 1 + rng.below(5);
+        let spans: Vec<(u16, u16)> = (0..rng.below(16))
+            .map(|_| (1 + rng.below(columns) as u16, 1 + rng.below(6) as u16))
+            .collect();
+        let arena = grid_of(columns, &spans);
+        arena.layout(0, WINDOW, false);
+        // Cell by cell, as the specification says it.
+        let mut taken = std::collections::HashSet::new();
+        let (mut row, mut column) = (0, 0);
+        for (id, &(wide, high)) in (1..).zip(&spans) {
+            let (wide, high) = (usize::from(wide), usize::from(high));
+            loop {
+                if columns - column < wide {
+                    (row, column) = (row + 1, 0);
+                    continue;
+                }
+                match (column..column + wide).rfind(|&c| taken.contains(&(row, c))) {
+                    Some(last) => column = last + 1,
+                    None => break,
+                }
+            }
+            for r in row..row + high {
+                taken.extend((column..column + wide).map(|c| (r, c)));
+            }
+            assert_eq!(
+                arena.rect(id).x,
+                column as f32 * 10.0,
+                "seed {seed}, view {id}"
+            );
+            column += wide;
+        }
+    }
+}
+
+#[test]
+fn high_and_wide_views_in_a_grid_take_no_longer_than_others() {
+    let time = |spans: &[(u16, u16)]| {
+        let arena = grid_of(1000, spans);
+        let start = std::time::Instant::now();
+        arena.layout(0, WINDOW, false);
+        start.elapsed().as_secs_f64()
+    };
+    // Below each high one, a thousand rows have no room for the next.
+    let beside: Vec<_> = (0..2000).flat_map(|_| [(1, 1000), (1000, 1)]).collect();
+    assert!(time(&beside) < 1.0);
+    // Each covers another number of rows.
+    let all: Vec<_> = (0..4000)
+        .map(|i| (1 + i * 7 % 1000, 1 + i % 1000))
+        .collect();
+    assert!(time(&all) < 1.0);
+}
+
+#[test]
+fn more_columns_than_can_be_counted() {
+    let arena = grid_of(65_600, &[(1, 1); 65_600]);
+    arena.layout(0, WINDOW, false);
+    // Those that are left over go to the next row, and not on top of the first ones.
+    let (first, over) = (arena.rect(1), arena.rect(65_536));
+    assert_eq!((first.x, first.y), (0.0, 0.0));
+    assert_eq!((over.x, over.y), (0.0, 10.0));
+    assert_eq!(arena.rect(65_535).x, 655_340.0);
 }

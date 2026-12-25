@@ -3,7 +3,7 @@
 use mosaic_abi::{Align, Justify};
 
 use crate::{
-    Layout, NodeCache, Rect, Tree,
+    Layout, NodeCache, Rect, Tree, UNLIMITED,
     child::{Child, Rooms, inside},
     flex,
     heights::{Line, column_item},
@@ -178,8 +178,11 @@ impl<I: Copy + Eq> Layout<I> {
             }
             Model::Grid => self.place_grid(tree, id, room),
             Model::Custom => {
-                if full.height != cache.natural_height.get() || cache.has(Flags::RTL) != self.rtl {
+                // At its own height, its children are where they were when that was found, unless it ran again since.
+                if full.height != cache.natural_height.get() {
                     self.run_custom(tree, id, room.width, room.height);
+                } else if cache.has(Flags::RAN_FOR_HEIGHT) || cache.has(Flags::RTL) != self.rtl {
+                    self.run_custom(tree, id, room.width, UNLIMITED);
                 }
                 for child in inside(tree, id) {
                     if !child.cache.has(Flags::ARRANGED) && !child.cache.is_hidden() {
