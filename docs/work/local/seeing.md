@@ -1,6 +1,6 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
-Updated: 2026-12-25 03:45 UTC
+Updated: 2026-12-25 04:50 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new commands in `crates/mosaic_cli/src/commands/`, and small commits where they are registered
 
 ## Done
@@ -44,6 +44,12 @@ Where the instructions go, in percent:
 - `mail` has a theme of its own. The backgrounds of the library are looked at in it. Before this and the last merge, `mail` took 157 million instructions; how much each of the two adds wasn't measured.
 - Parsing the library on two threads was left, by an estimate and not by a measurement: it would save about 6 ms, and names would get other numbers in each run, although `Symbol` is ordered by number.
 - The next step would be not to parse the drawings of all icons: `std/icons/lucide.mos` was 630 of 821 kB when this was counted.
+
+## To go on
+### `render`
+- Written, but not compiled yet and not registered: `crates/mosaic_tools/src/stage/render/` (`mod.rs` takes the shots, `sheet.rs` arranges them, `pen.rs` writes labels, `answer.rs` is what the command says) and `crates/mosaic_cli/src/commands/render.rs`.
+- To register: `mod render;` and `pub use render::{File, Picture, Rendered, SIDE, Shot, Shots};` in `stage/mod.rs`, `mosaic_text.workspace = true` in the `Cargo.toml` of `mosaic_tools`, `Session::rescale(scale)` in `crates/mosaic_interp/src/tools/session.rs` (sets `setup.scale` and tells the windows), and the command in `crates/mosaic_cli/src/commands.rs` like `tree`, with `--out` (`-o`).
+- Next: compile, look at pictures, tests in `crates/mosaic_cli/tests/program/render.rs`, pictures in terminals, very tall components in columns, several themes and states, speed.
 
 ## How it was tested
 - `mosaic_tools`: 126 tests and 7 examples in the documentation pass, among them those of the stage. Each exported component of `std` without type parameters is shown without a stop.
