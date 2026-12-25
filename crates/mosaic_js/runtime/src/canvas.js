@@ -245,7 +245,7 @@ export const drawText = (c, text, at, font, color, align) => {
   c.fillStyle = colorOf(color);
   c.direction = readsFromRight(text) ? 'rtl' : 'ltr';
   // How much of the text is on the left of the point.
-  const pieces = piecesOf(text, font), before = align === 1 ? .5 : +((align === 2) !== isMirrored());
+  const pieces = piecesOf(text, font), before = align === 1 ? .5 : +((align === 2) !== isMirrored(c.canvas));
   if (pieces.length < 2) {
     c.textAlign = ['left', 'center', 'right'][before * 2];
     c.fillText(text, at.$x, at.$y);

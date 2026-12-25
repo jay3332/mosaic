@@ -93,7 +93,7 @@ export const lastExit = b => elementsOf(b).forEach(el => {
 /** What was seen there: for each of these views its place, whether that is near what is visible, and for `exit` its box. */
 export const seen = new Map;
 /** From the top start corner of the parent. */
-export const placeIn = (own, outer) => [isMirrored() ? own.right - outer.right : own.x - outer.x, own.y - outer.y];
+export const placeIn = (own, outer, parent) => [isMirrored(parent) ? own.right - outer.right : own.x - outer.x, own.y - outer.y];
 export const lookAt = (state, parent) => {
   if (state) return;
   if (!parent.isConnected) return void stages.delete(parent);
@@ -106,7 +106,7 @@ export const lookAt = (state, parent) => {
       || goes                                                   //?EXIT
     )) continue;
     outer ||= parent.getBoundingClientRect();
-    const own = el.getBoundingClientRect(), at = { _at: placeIn(own, outer), _near: isNear(own), _box: undefined };
+    const own = el.getBoundingClientRect(), at = { _at: placeIn(own, outer, parent), _near: isNear(own), _box: undefined };
     seen.set(el, at);
     if (goes && (at._near || el._layer)) {                      //?EXIT
       const { width, height } = getComputedStyle(el);           //?EXIT
@@ -207,7 +207,7 @@ export const moves = () => {
   const list = [...seen].filter(([el]) => el._motion && !el._leaves && stages.get(el.parentNode) > 1);
   list.forEach(([el]) => el._gliding && el._gliding._animation.cancel());
   return list.map(([el, was]) => {
-    const own = el.getBoundingClientRect(), way = was._near || isNear(own) ? placeIn(own, el.parentNode.getBoundingClientRect()).map((x, i) => x - was._at[i]) : [],
+    const own = el.getBoundingClientRect(), way = was._near || isNear(own) ? placeIn(own, el.parentNode.getBoundingClientRect(), el.parentNode).map((x, i) => x - was._at[i]) : [],
       goes = way.some(x => Math.abs(x) > .01) && !lessMotion();
     return () => {
       el._gliding = goes && goOn(play(el, { transform: `translate(${-way[0]}px,${-way[1]}px)` }, {}, el._motion, { composite: 'add' }), el._motion, way, el._gliding);

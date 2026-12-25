@@ -23,13 +23,14 @@ use crate::{
 /// The fact about the surroundings.
 const NAME: &str = "direction";
 
-/// The name of the context, which nobody can write.
-const HERE: &str = "direction of a view";
+/// The name of the context. One that a program declares can have it, too, but has a place where it was written.
+const HERE: &str = "view_direction";
 
 impl Program {
     /// Whether a context holds the direction of the views around an instance, as an optional.
     pub(crate) fn is_direction(&self, id: ContextId) -> bool {
-        self.contexts[id].name == HERE
+        let context = &self.contexts[id];
+        context.name == HERE && context.span == Span::default()
     }
 
     /// Whether no view has a direction of its own that can be another one than from left to right.
@@ -71,7 +72,7 @@ pub(crate) fn resolve(program: &mut Program) {
         given.0
     };
     // `mono` runs again after the optimizer.
-    let is_done = program.contexts.iter().any(|context| context.name == HERE);
+    let is_done = (program.contexts.indices()).any(|id| program.is_direction(id));
     if is_done || !program.comps.iter().any(is_given) {
         return;
     }
