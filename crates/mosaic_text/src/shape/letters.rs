@@ -565,9 +565,11 @@ mod tests {
     #[test]
     fn what_rules_can_reach() {
         let all: String = (' '..='~').collect();
-        // Signs move up next to capital letters and digits, "x" becomes a cross between digits, and arrows are drawn.
-        let apart = ["->", "=>", "5-", "-5", "A-", "5x", "A:", "(A"];
-        let together = ["th", "fi", "To", "AV", "e-", "s,", ". ", "19", "a:", " N"];
+        // Signs move up next to capital letters and digits. This copy draws no arrows and no crosses.
+        let apart = ["5-", "-5", "A-", "A:", "(A"];
+        let together = [
+            "th", "fi", "To", "AV", "e-", "s,", ". ", "19", "a:", " N", "->", "=>", "5x",
+        ];
         check(crate::assets::INTER, &all, &apart, &together);
         // This one only has arrows and the like.
         let apart = ["->", "!=", "||"];
