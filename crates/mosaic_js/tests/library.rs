@@ -162,7 +162,7 @@ fn compare(name: &str, original: &Program) {
                 .iter()
                 .chain([&f.ret])
                 .all(|ty| is_data(&program, *ty));
-            if !is_plain || !has_data {
+            if !is_plain || !has_data || std::env::var("ONLY").is_ok_and(|n| n != f.name.as_str()) {
                 continue;
             }
             functions += 1;
@@ -192,19 +192,12 @@ fn compare(name: &str, original: &Program) {
         };
         let mut runtime = Runtime::new(Rc::clone(&program), Box::new(Memory::default()), limits);
         let mut wanted = Vec::new();
-        let mut last = None;
-        eprintln!("\nCALLS {name} {mode} {}", calls.len());
         for (call, shown, id) in &calls {
             printed(&mut runtime);
+            eprintln!("CALL {mode} {shown}");
             let begin = std::time::Instant::now();
-            if last != Some(*id) {
-                eprint!("{} ", program.funcs[*id].name);
-                last = Some(*id);
-            }
             let called = runtime.call(*call, &mut []);
-            if begin.elapsed().as_millis() > 800 {
-                eprintln!("\nSLOW {} ms {}", begin.elapsed().as_millis(), shown.chars().take(300).collect::<String>());
-            }
+            eprintln!("  took {} ms", begin.elapsed().as_millis());
             let end = match called {
                 Ok(value) => End::Value(show(&program, program.funcs[*call].ret, &value) + ";"),
                 Err(trap) if matches!(trap.code(), Code::Interrupted | Code::Unsupported) => {
@@ -244,7 +237,6 @@ fn compare(name: &str, original: &Program) {
                 }
             };
             let file = format!("m{i}");
-            eprintln!("\nNODE {name} {i}");
             let found = run(&folder, &[(file.clone(), text)]);
             for ((_, shown, _, wanted, prints), found) in there.iter().zip(&found[&file]) {
                 let is_same = found.printed == *prints
