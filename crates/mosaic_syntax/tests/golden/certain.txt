@@ -1177,20 +1177,17 @@ func f() { xs.each((a: int
 2:5 error syntax.unexpected at `:`: `:` doesn't belong here
 
 === arguments between braces, one in the value of another
-component A { Box { color: if
-pad: 1px
-{ red } } }
+component A { Box { color: if a
+  set width: 1px } }
 ---
+1:13 error syntax.unclosed at `{`: this `{` is never closed
+    fix (Likely): add the missing `}`
 1:21 error syntax.argument at `color`: `color` goes in the parentheses: `Box(color: …)`
-    fix (Certain): move it into the parentheses
-1:30 error syntax.expected at ``: expected an expression after `if`, but the line ends
-3:1 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
----
-component A { Box(color: if, pad: 1px) { { red } } }
-1:28 error syntax.expected at `,`: expected an expression after `if`, but found `,`
-1:33 error syntax.colon_block at `:`: a body goes between `{` and `}`; indentation has no meaning
-    fix (Certain): add braces
-1:42 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
+    fix (Likely): move it into the parentheses
+1:32 error syntax.expected at ``: expected `{`, but the line ends
+    fix (Likely): add `{`
+2:7 error syntax.same_line at `width`: expected an operator or a new line, but found `width`
+    fix (Likely): separate the statements
 
 === a guard without a condition
 func f() { guard else { return } }
