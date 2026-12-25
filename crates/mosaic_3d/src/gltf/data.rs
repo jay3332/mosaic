@@ -13,7 +13,7 @@ pub(super) type Result<T> = std::result::Result<T, Error>;
 pub(super) const MOST: usize = 1 << 30;
 
 /// How much of that may be needed only for a while, all of it together. A small file can say that the same numbers are to be
-/// read again and again, and that hardly anything comes of them. Making a mesh takes up to five times what stays of it, so
+/// read again and again, and that hardly anything comes of them. Making a mesh takes up to six times what stays of it, so
 /// files whose numbers are read once never come this far.
 const PASSING: u64 = 8 << 30;
 
