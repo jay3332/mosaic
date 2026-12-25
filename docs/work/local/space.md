@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 15:37 UTC
+Updated: 2026-12-25 15:48 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
@@ -106,8 +106,8 @@ All other findings are in the design, or in the plan below.
 ### Step 1
 **The chart of boxes** is `crates/mosaic_interp/tests/space/chart.mos`: three cities with twelve bars each, in groups, and a button that turns the camera. It is the first program of the design as far as this step goes.
 
-- `cargo test -p mosaic_interp --features check --test space` runs its test twice, without and with the optimizer: the first run makes two pictures, and the second one finds the same pixels. Four more tests: a picture follows the state, things come from slots and functions, the camera sees everything, and the tree has the things.
-- By hand, with the command that the workflow `Tool` made from `307673b4b`: `mosaic check` finds no problem, `mosaic test` passes twice (0.29 and 0.37 s), `mosaic tree` has a line for each bar, and I looked at `mosaic render --size 700x480,390 --dark both`: the bars stand where they should, nothing is cut, and both looks are right.
+- `cargo test -p mosaic_interp --features check --test space` runs its test twice, without and with the optimizer: the first run makes two pictures, and the second one finds the same pixels. Six more tests: a picture follows the state, what isn't said has its default, colors come from the theme, things come from slots and functions, the camera sees everything, and the tree has the things.
+- By hand, with the command that the workflow `Tool` made from `be178608a`, which has the shared branch of 14:55 UTC: `mosaic check` finds no problem, `mosaic test` passes twice (0.09 s each), `mosaic tree` has a line for each bar, and I looked at `mosaic render --size 700x480,390 --dark both`: the bars stand where they should, nothing is cut, and both looks are right.
 - `mosaic run --target terminal` and `mosaic build` with `--target web`, `linux` and `terminal` refuse it with `program.unsupported` at the `Scene3D`, and leave no program. For the web an empty `dist/chart` stays, as after everything that a page can't have yet.
 - `mosaic run --target web` refuses it too. When a scene comes into a page that is open, the page keeps the last program that worked, and the terminal says why (`live.rs`).
 - `mosaic fix` puts five missing names into one import, after which the program has no problems. In a file that isn't formatted, it makes five imports, as it does for names of any module today.
@@ -134,25 +134,25 @@ I compared the messages, and not only the names. For the states before `dd972407
 
 **A program without a scene**
 
-- For the web, `hello`, `counter`, `todo`, `dashboard` and `sketch` of `examples/` are the same bytes as before, with `--optimize balanced` and `size`: 1,297 for hello world.
+- For the web, `hello`, `counter`, `todo`, `dashboard`, `sketch` and `chat` of `examples/` are the same bytes as before, with `--optimize balanced` and `size` (`diff -r` of what both commands build, `dd9724077` and `be178608a`): 1,297 for hello world.
 - `mosaic check` and `mosaic tree` take as long as before: between 0.6 % less and 3.1 % more processor time in five comparisons of 25 runs each, in turns, on 12 threads (hello world: 51.7 and 52.1 ms to check, 59.0 and 60.3 ms to draw). The least times lie between 3.5 % less and 2.2 % more, so nothing can be told from noise. The memory is the same but for 0.6 MB.
-- The command itself has 36.55 MB instead of 36.08, because it can show scenes.
-- **Native programs and terminals** have the same speed, and at most 384 bytes more with `--optimize size`. Compiled by turns from the same example with both commands on GitHub's x64 machine (run 51803769281, with `ab4539ea9`), in bytes:
+- The command itself has 40.48 MB instead of 40.03, because it can show scenes (`be178608a` and `dd9724077`, both built by `Tool`).
+- **Native programs and terminals** have the same speed. With `--optimize balanced` their files are as large as before, and with `size` they have at most 400 bytes more. Compiled by turns with both commands from the same examples, on GitHub's x64 machine (run 51805345139, `dd9724077` and `be178608a`), in bytes:
 
   | Example | Optimized for | Before | Now |
   | --- | --- | --- | --- |
-  | `hello`, terminal | size | 895,016 | 895,400 |
-  | | balanced | 1,277,832 | 1,277,832 |
-  | `hello`, Linux | size | 1,986,864 | 1,987,232 |
-  | | balanced | 2,744,824 | 2,744,824 |
-  | `dashboard`, terminal | size | 1,106,088 | 1,106,424 |
-  | | balanced | 1,530,160 | 1,534,256 |
-  | `dashboard`, Linux | size | 2,188,128 | 2,188,464 |
-  | | balanced | 2,997,152 | 2,997,152 |
+  | `hello`, terminal | size | 905,128 | 905,528 |
+  | | balanced | 1,290,176 | 1,290,176 |
+  | `hello`, Linux | size | 1,995,088 | 1,995,408 |
+  | | balanced | 2,753,072 | 2,753,072 |
+  | `dashboard`, terminal | size | 1,115,800 | 1,116,152 |
+  | | balanced | 1,538,408 | 1,538,408 |
+  | `dashboard`, Linux | size | 2,195,872 | 2,196,224 |
+  | | balanced | 3,005,400 | 3,005,400 |
 
-  A file grows by whole pages of 4 kB. The code of `hello` for Linux is 304 bytes larger, and its data 152. That is mostly a few more kinds of values, which every program has to know how to throw away. Without the feature `space` it was 1,136 bytes.
-- `hello` for Linux paints its first picture with 254,932,753 instructions instead of 254,933,270 (counted by valgrind), the same picture, and the same 14.0 MB.
-- `build.yml` built all examples for the web, windows and terminals on Linux, macOS and Windows (51799681859, against the shared branch's own run, before the feature `space`). For the web all 32 have the same size. Of the others most do, and the rest have up to 5 kB more on Linux, 17 on macOS and 2 on Windows.
+  A file grows by whole pages of 4 kB, so what is inside says more: 272 bytes of code and 152 of data in `hello` for Linux. These are the few more kinds of nodes and values that every program has to know how to copy and throw away. Without the feature `space` it was 1,136 bytes of code. A second version of `mosaic_scene/src/space.rs` that has nothing in it would take out about half of the rest. That didn't seem worth a file.
+- **The first picture** of a program for Linux takes as many instructions as before, counted by valgrind in the same run: 254,932,872 and 254,933,318 for `hello`, 291,414,671 and 291,415,994 for `dashboard`, 269,997,504 and 269,998,963 for `todo`. The pictures are the same, and so is the memory (14.0 MB for `hello`).
+- `build.yml` built all examples for the web, windows and terminals on Linux, macOS and Windows (51799681859 at `1b621051b`, against the shared branch's own run at `ab4539ea9`, and before there was the feature `space`). For the web all 32 have the same size. Of the others most do, and the rest have up to 5 kB more on Linux, 17 on macOS and 2 on Windows.
 
 **The specification**: `spec/build.py --check` with Typst finds no reference that leads nowhere, and I looked at the two pages of chapter 21. `check_grammar.py` accepts all programs, `properties.py --check` and `diagnostics.py --check` find their files up to date, and `git apply --check docs/work/local/space-spec.patch` says that the rest still fits.
 
