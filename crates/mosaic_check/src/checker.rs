@@ -392,15 +392,20 @@ impl<'a> Checker<'a> {
             self.finish_sized();
             self.finish_apps();
             self.what_targets_have();
-            self.unused_imports();
+            if !self.is_for_show() {
+                self.unused_imports();
+            }
             self.drop_shapes();
             self.drop_template_shapes();
             mosaic_ir::effects::compute(&mut self.program);
-            self.stale_lambdas();
-            self.lost_changes();
+            if !self.is_for_show() {
+                // These only warn.
+                self.stale_lambdas();
+                self.lost_changes();
+                self.idle_watches();
+                self.unheard_events();
+            }
             self.check_themes();
-            self.idle_watches();
-            self.unheard_events();
             self.component_rules();
             self.primitives();
             self.shaders();
@@ -409,7 +414,7 @@ impl<'a> Checker<'a> {
         }
         self.check_literals();
         self.index.finish();
-        if self.look.files.is_none() {
+        if self.look.files.is_none() && !self.is_for_show() {
             self.unused_declarations();
         }
         self.finish_diagnostics();

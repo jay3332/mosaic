@@ -45,19 +45,21 @@ fn is_used(program: &Program, service: &str) -> bool {
     used.any(|id| program.services[*id].name == service)
 }
 
-/// What can take the place of services that are used and that nothing provides, for each the first one.
-pub(super) fn missing_services(play: &stage::Play) -> Vec<(String, String)> {
+/// What can take the place of services that are used and that nothing provides, for each the first one. `is_free` says which services nobody
+/// has chosen anything for.
+pub(super) fn missing_services(
+    play: &stage::Play,
+    is_free: impl Fn(&str) -> bool,
+) -> Vec<(String, String)> {
+    let program = &play.program;
+    let provided = program.app.iter().flat_map(|app| &app.provides);
+    let provided: Vec<_> = provided.map(|(id, _)| program.services[*id].name).collect();
     let open = play.open_services().iter().filter(|(service, _)| {
-        let mut provided = play.setup.services.iter();
-        !provided.any(|(known, _)| known == service) && is_used(&play.program, service)
+        is_free(service)
+            && is_used(program, service)
+            && !provided.iter().any(|name| *name == service.as_str())
     });
-    let is_provided = |service: &str| {
-        let provided = play.program.app.iter().flat_map(|app| &app.provides);
-        let mut names = provided.map(|(id, _)| play.program.services[*id].name);
-        names.any(|name| name == service)
-    };
-    let first = open.filter(|(service, _)| !is_provided(service));
-    let first = first.filter_map(|(service, all)| Some((service.clone(), all.first()?.clone())));
+    let first = open.filter_map(|(service, all)| Some((service.clone(), all.first()?.clone())));
     first.collect()
 }
 

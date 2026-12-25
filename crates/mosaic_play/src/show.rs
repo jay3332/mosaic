@@ -173,19 +173,17 @@ impl Play {
             file: self.workspace.sources().file(component.file).path.clone(),
             name: component.name.clone(),
         });
-        let mut play = match self.prepare(&subject, &wanted.around) {
+        let prepared = match wanted.is_on_stage {
+            true => self.with_stand_ins(&subject, &mut wanted.around),
+            false => self.prepare(&subject, &wanted.around, false),
+        };
+        let mut play = match prepared {
             Ok(play) => play,
             Err(answer) => return answer,
         };
-        if wanted.is_on_stage {
-            let missing = choices::missing_services(&play);
-            if !missing.is_empty() {
-                wanted.around.services.extend(missing);
-                play = match self.prepare(&subject, &wanted.around) {
-                    Ok(play) => play,
-                    Err(answer) => return answer,
-                };
-            }
+        if !wanted.is_on_stage && !play.left_out.is_empty() {
+            // Whoever isn't told which files are left out has to hear what is wrong with them.
+            return Ok(problems(&self.workspace.report(View::default())));
         }
         play.setup.still = false;
         // What was chosen for a property that is gone isn't wrong. It can come back.
@@ -256,12 +254,46 @@ impl Play {
         found.map(Some).ok_or_else(|| NOTHING.to_owned())
     }
 
+    /// The program as [`prepare`](Self::prepare) makes it, with stand-ins for the services that it uses and nothing provides, which are then in
+    /// `around`.
+    fn with_stand_ins(
+        &self,
+        subject: &Subject,
+        around: &mut Surroundings,
+    ) -> std::result::Result<stage::Play, Result> {
+        let chosen = around.services.clone();
+        let is_free = |service: &str| !chosen.iter().any(|(known, _)| known == service);
+        // Most often they are those from before, and then the program is made only once.
+        let before = self.shown.as_ref().map(|shown| &shown.play);
+        let before = before.filter(|play| play.subject == *subject);
+        let missing = before.map(|play| choices::missing_services(play, is_free));
+        let mut stand_ins = missing.unwrap_or_default();
+        for _ in 0..3 {
+            around.services.clone_from(&chosen);
+            around.services.extend(stand_ins.iter().cloned());
+            match self.prepare(subject, around, true) {
+                Ok(play) => {
+                    // They can need others.
+                    let missing = choices::missing_services(&play, is_free);
+                    if missing == stand_ins {
+                        return Ok(play);
+                    }
+                    stand_ins = missing;
+                }
+                Err(_) if !stand_ins.is_empty() => stand_ins.clear(),
+                Err(answer) => return Err(answer),
+            }
+        }
+        self.prepare(subject, around, true)
+    }
+
     /// The program with only what is shown, or what to answer if it can't be. If only something around it is different, nothing is
     /// done again.
     fn prepare(
         &self,
         subject: &Subject,
         around: &Surroundings,
+        is_quick: bool,
     ) -> std::result::Result<stage::Play, Result> {
         let is_chosen = around.theme.is_some() || !around.services.is_empty();
         let known = self
@@ -272,6 +304,8 @@ impl Play {
             Some((play, version)) if version == self.version && play.subject == *subject => {
                 play.with(&self.workspace, around)
             }
+            // Nobody waits for more than that after every letter.
+            _ if is_quick => stage::Play::quickly(&self.workspace, subject, around),
             _ => stage::Play::new(&self.workspace, subject, around),
         };
         play.map_err(|refusal| match refusal {

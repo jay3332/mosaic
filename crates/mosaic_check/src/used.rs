@@ -160,12 +160,12 @@ impl Checker<'_> {
         if !wanted.is_empty() {
             let comps = self.comps.iter_enumerated();
             let named =
-                comps.filter(|(_, c)| wanted.contains(&c.name) && self.modules[c.module].is_std);
+                comps.filter(|(_, c)| wanted.contains(&c.name) && self.is_known_right(c.module));
             for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
                 self.uses_comp(id);
             }
             let funcs = self.funcs.iter_enumerated();
-            let funcs = funcs.filter(|(_, f)| self.modules[f.module].is_std);
+            let funcs = funcs.filter(|(_, f)| self.is_known_right(f.module));
             let named = funcs.filter(|(id, _)| wanted.contains(&self.program.funcs[*id].name));
             for id in named.map(|(id, _)| id).collect::<Vec<_>>() {
                 self.uses(Mention::Func(id));

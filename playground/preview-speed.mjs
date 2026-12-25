@@ -13,8 +13,8 @@ const files = many(), packages = [{ name: 'many', uri: 'file:///many', folder: '
 const middle = all => all.sort((a, b) => a - b)[all.length >> 1].toFixed(1).padStart(7);
 console.log(`${Object.keys(files).length} files, ${times} changes. The best and the median in ms, on the clock and of the processor`);
 
-for (const [component, path] of [[null, 'board/columns.mos'], ['board.columns.Columns', 'board/columns.mos'], ['player.main.Main', 'player/now.mos'], ['single.counter.Counter', 'single/counter.mos'], ['sheet.main.Main', 'sheet/formula.mos']]) {
-  const player = open(compiled), file = path in files ? path : Object.keys(files).find(name => name.startsWith(path.split('/')[0]));
+for (const [component, path] of [[null, 'player/main.mos'], ['board.columns.Columns', 'board/columns.mos'], ['notes.main.Main', 'notes/markup.mos'], ['single.counter.Counter', 'single/counter.mos'], ['sheet.main.Main', 'sheet/formula.mos']]) {
+  const player = open(compiled), file = path;
   const begin = performance.now();
   const around = { do: 'show', component, stage: true, packages, now: 0 };
   let answer = player.ask({ ...around, files: Object.entries(files).map(([path, text]) => ({ path, text })) });
@@ -31,7 +31,7 @@ for (const [component, path] of [[null, 'board/columns.mos'], ['board.columns.Co
     const text = `${files[file]}\nfunc typed${'x'.repeat(i % 20)}() -> int = ${i}\n`;
     const processor = process.cpuUsage(), start = performance.now();
     answer = player.ask({ ...around, files: [{ path: file, text }], gone: [], now });
-    if (!answer.ok) throw Error(JSON.stringify(answer));
+    if (!answer.ok || answer.left_out.length) throw Error(JSON.stringify(answer));
     const shown = performance.now();
     player.ask({ do: 'frame', now });
     const end = performance.now(), used = process.cpuUsage(processor);
