@@ -145,7 +145,7 @@ mod tests {
             "mail",
             "apps/board",
         ] {
-            projects.push((name, load(&folder.join(name)).project));
+            projects.push((name, load(folder.join(name)).project));
         }
         for (name, project) in projects {
             let less = check_with(&project, &[], &used_icons(&project));
