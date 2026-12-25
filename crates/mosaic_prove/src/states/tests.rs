@@ -410,6 +410,7 @@ fn visit(source: &str, name: &str) -> Outcome {
             .to_any(&[spot(class, None)])
             .is_err()
         {
+            println!("no run gets to {:?}", explored.classes[class]);
             continue;
         }
         outcome.found += 1;

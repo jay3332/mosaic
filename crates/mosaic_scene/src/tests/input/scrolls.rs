@@ -621,6 +621,7 @@ fn items_stay_while_they_are_needed() {
     assert_eq!(stage.scene.focused(), Some(item(&stage, 14)));
     assert!((0.0..=180.0).contains(&place(&stage, 14).y));
     stage.shift(NamedKey::Tab);
+    settle(&mut stage, "a");
     assert_eq!(stage.scene.focused(), Some(third));
 
     // Only its own end takes it away, or that of the focus.

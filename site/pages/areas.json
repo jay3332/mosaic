@@ -20,6 +20,7 @@
   "std/core/regex.mos": "Regular expressions",
   "std/core/numbers.mos": "Numbers",
   "std/core/math.mos": "Mathematics",
+  "std/core/vectors.mos": "Vectors",
   "std/core/collections.mos": "Lists, maps and sets",
   "std/core/types.mos": "Types",
   "std/core/dates.mos": "Time and dates",

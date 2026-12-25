@@ -40,6 +40,12 @@ pub(super) fn reduce(cell: &Cell, look: &Look, page: u32) -> Cell {
                 // What is chosen on white must not be white.
                 out.bg = 7 << 8 | NUMBERED;
             }
+            let page = numbered(if page == OWN { look.bg } else { page }, ansi);
+            if cell.attrs & attr::MARK != 0 && (out.bg == OWN || out.bg == page) {
+                // So few colors have none for something a little lighter or darker.
+                let n = if is_dark(look.bg) { 8 } else { 7 };
+                out.bg = n << 8 | NUMBERED;
+            }
             let behind = if out.bg == OWN {
                 numbered(look.bg, ansi)
             } else {

@@ -145,7 +145,13 @@ impl App for Program {
         turns::arrivals();
         let time = target.time;
         let frame = turns::frame(0, time);
-        at_work(0, |scene| target.show(scene, &frame));
+        at_work(0, |scene| {
+            // A light program in a dark terminal gets a background of its own.
+            let surface = scene.backdrop();
+            let screen = target.screen();
+            screen.set_surface(surface);
+            target.show(scene, &frame);
+        });
         cx.follow(&frame, time);
         self.after(cx);
     }

@@ -25,16 +25,21 @@ service store {
 }
 
 service journal {
-  func write(line: string) {}
+  state last: string = ""
+  func write(line: string) { last = line }
 }
 
 service Numbered for journal {
   state made = say("make journal")
-  state lines: List<string> = []
-  func write(line: string) { lines.push(line) }
-  watch lines.last { print("${lines.count}: ${lines.last ?? ""}") }
+  state last: string = ""
+  state count = 0
+  func write(line: string) {
+    count += 1
+    last = line
+  }
+  watch last { print("$count: $last") }
   mount {
-    defer print("journal ends with ${lines.count} lines")
+    defer print("journal ends with $count lines")
     print("journal")
   }
 }

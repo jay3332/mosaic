@@ -18,6 +18,7 @@ pub mod services;
 pub mod target;
 pub mod types;
 pub mod views;
+pub mod whole;
 
 use mosaic_base::SourceMap;
 use mosaic_ir::{FuncId, Program};
@@ -30,6 +31,7 @@ pub use host::{Host, NoHost};
 pub use items::{Item, Needs, Op};
 pub use target::Target;
 pub use views::Roots;
+pub use whole::{Whole, build};
 
 /// The C text of a program.
 #[derive(Clone, Debug, Default)]
