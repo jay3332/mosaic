@@ -343,16 +343,15 @@ impl Runtime {
 
     /// `focus.to` and `focus.clear`: remembered until the turn is over. Belongs to the component that called.
     pub(crate) fn request_focus(&mut self, id: Option<Str>) {
-        let caller = self
-            .stack
-            .frames
-            .iter()
-            .rev()
-            .filter_map(|frame| frame.scope.as_ref());
-        let caller = caller
+        self.wanted_focus = Some((id, self.caller().cloned()));
+    }
+
+    /// The instance of a component whose code runs, if need be through functions of services. Nothing if a service runs by itself.
+    pub(crate) fn caller(&self) -> Option<&Rc<Scope>> {
+        (self.stack.frames.iter().rev())
+            .filter_map(|frame| frame.scope.as_ref())
             .map(|scope| scope.instance())
-            .find(|scope| scope.plan.implements.is_none());
-        self.wanted_focus = Some((id, caller.cloned()));
+            .find(|scope| scope.plan.implements.is_none())
     }
 
     /// Gives the focus to where the turn wanted it.

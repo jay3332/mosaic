@@ -147,6 +147,11 @@ impl Cx<'_> {
         self.runtime.part_default(id, case, part)
     }
 
+    /// The window of the instance whose code called, or the first one if a service calls by itself.
+    pub fn window(&self) -> u32 {
+        (self.runtime.caller()).map_or(0, |scope| scope.inst().window)
+    }
+
     /// `focus.to` and, without an id, `focus.clear`: acts when the turn is over. The last call in a turn wins.
     pub fn focus(&mut self, id: Option<Str>) {
         self.runtime.request_focus(id);

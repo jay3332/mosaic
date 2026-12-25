@@ -19,3 +19,17 @@ Paths: `spec/src/chapters/14-execution.typ`, `spec/src/chapters/15-async.typ`, `
 | 35 | Proposals after `watch {`, `onMount {` and `emit done()` |
 
 [`choices.md`](../../design/choices.md) says what this implementation chose where the specification leaves a choice.
+
+## What isn't here
+- **Pages and native programs don't follow the rule of 1, 2, 3, 8, 9, 11 and 18 yet**, so for once they differ from the interpreter: they stop where they stopped before. Four scenarios of `spec/model/scenarios` show it, and `stops.mos` of the interpreter's tests. The tests of `mosaic_js` (`tests/views.rs`) and `mosaic_c` (`tests/programs/blocks.rs`) leave these out by name; take a name out of the list to see what is missing. This is for the cloud, see *To go on*.
+- 5, 7, 10, 12, 15, 16, 17, 20, 27 (the message), 28 (the check), 29 to 34 and 36: nobody has begun them. 5 and 7 are serious. They are all in `mosaic_check`, except for 10 and 29.
+
+## To go on
+**For whoever has `mosaic_js` and `mosaic_c`** (both had the same four scenarios wrong at 19:30 UTC):
+1. **Asking isn't reading.** A computed value, a `let` or a default whose code stops while something asks whether it has changed gets a mark, *no value*, which counts as a change. The program stops where it is read. The interpreter does it in `still_stops` and `refresh_here` in `runtime/cells.rs`, with `NO_VALUE`. For C, `MOS_TRY` in `include/mosaic/base.h` catches a stop already, for refinements.
+2. **Putting off.** A `watch` whose value can't be worked out, and an `async computed` whose inputs or arguments can't, are left for the next round. If a round had nothing else to do, the first of them starts all the same. `put_off` in `runtime/turns.rs`, `load_has_all` in `runtime/tasks.rs`.
+3. **The inputs of an `async computed`**: `mosaic_ir/src/text.rs` gives them to every generator, so only a value that is missing is new.
+4. **View code depends on what its text names**, and not on what it has read last: `a_condition_names_more_than_it_reads.mos`.
+
+## How it was tested
+On Linux, joined with the shared branch `88340004` and [chapters 18 to 20](attack-18-20-fixes.md):
