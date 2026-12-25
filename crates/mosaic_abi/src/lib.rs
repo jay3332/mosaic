@@ -1063,7 +1063,7 @@ mod tests {
     #[test]
     fn numbers_stay() {
         let new = [PropId::Loop, PropId::Stagger, PropId::SharedAt];
-        assert_eq!(new.map(|prop| prop as u8 - PropId::Theme as u8), [1, 2, 3]);
+        assert_eq!(new.map(|prop| prop as u8 - PropId::Mirror as u8), [1, 2, 3]);
         let cues = [Cue::Alone, Cue::WithParent, Cue::InSight, Cue::ByScroll];
         assert_eq!(cues.map(|cue| cue as u8), [0, 1, 2, 3]);
     }
