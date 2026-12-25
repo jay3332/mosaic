@@ -1,20 +1,21 @@
 # Two wrong results and a crash in NVIDIA's compiler for Vulkan
 
-Three compute shaders of 10 to 20 lines, for NVIDIA. Two of them give wrong whole numbers without any message, and the third one ends the process that makes
+Four compute shaders of 10 to 20 lines, for NVIDIA. Two of them give wrong whole numbers without any message, and the other two end the process that makes
 the pipeline. All are valid for `spirv-val`, and none does anything that Vulkan leaves undefined.
 
 | | Shader | What happens |
 | --- | --- | --- |
 | 1 | `branch.comp`: a short `if` that changes two variables, one from the other | Wrong whenever the condition is true: 32 of 64 rows |
 | 2 | `product.comp`: `((x * x) & 255) + x` where `x` is a product plus 8 | The product is missing: 48 of 64 rows are wrong |
-| 3 | `loops.comp`: a loop to `i & 3` in a loop over `i` | `vkCreateComputePipelines` ends with SIGILL |
+| 3 | `sum.comp`: `for (int i = 0; i < m; i++) { sum += i; }` | `vkCreateComputePipelines` ends with SIGILL |
+| 4 | `loops.comp`: a loop to `i & 3` in a loop over `i` | The same, also from a page with WebGPU |
 
 Seen with an NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition and driver 580.159.04 on Linux (x86-64), on 25 December 2026. Other cards and
-drivers weren't tried. `VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT` changes none of the three.
+drivers weren't tried. `VK_PIPELINE_CREATE_DISABLE_OPTIMIZATION_BIT` changes none of the four (`NO_OPT=1 ./run …`).
 
-It doesn't depend on who writes the SPIR-V: 1 and 3 happen through glslang, naga and Tint (WebGPU in Chrome), 2 through glslang and Tint; naga wasn't tried for that.
-Programs like 1 are right in OpenGL with the same driver, with Mesa's lavapipe, and in CUDA through `ptxas` (none of 6,606 was wrong). Programs like 3 are right in OpenGL. 2 wasn't
-tried in any of these.
+It doesn't depend on who writes the SPIR-V: 1, 2 and 4 happen through glslang, naga and Tint (WebGPU in Chrome). 3 happens through glslang, while naga and Tint give each loop a
+bound of its own, and then it is right. Programs like 1 are right in OpenGL with the same driver, with Mesa's lavapipe, and in CUDA through `ptxas` (none of 6,606 was wrong). Programs like 4 are
+right in OpenGL. 2 and 3 weren't tried in any of these.
 
 ## How to run them
 
@@ -74,7 +75,7 @@ What we know from thousands of random programs like this one:
 
 - It needs a branch that changes at least two values, and one has to be computed from another one that changes. What follows an early `break`, `continue`
   or `return` counts as a side of the branch, also in the next rounds of the loop. Two branches with the same condition count as one, also if they are in two
-  functions that are called one after the other.
+  functions that are called one after the other, and so do two of which one sets what the other asks: `if (d) { s = s + z; f = 1; } if (f == 1) { y = s + 5; }`.
 - Of 1,200 random programs of one kind, 2 to 16 are wrong, with whole numbers and with `float`. `if`, `select` and `switch` end alike.
 - `spirv-opt -O` moves it: this shader is right afterwards, and others are still wrong.
 - It's right if the branch has a memory barrier for the subgroup, or a store that never happens.
@@ -216,9 +217,39 @@ row 5, number b54cda26: aa66d138, and aa66d178 is right
 The machine code computes `b * c + 8` with one `IMAD` and stores that. `(x * x) & 255` isn't there, as if it was known to be 0. It is, for the rows that are
 right.
 
-From what we tried, it needs `x * z + x`, also with a mask around the product, where `x` and `z` are both a product or a sum plus an even constant. In this shader `b + 8` in
-place of `b * c + 8` was right, and so were `^ x` or another variable in place of the last `+ x`. A longer chain has it without a mask: `x = b + 8; x = x * x + 8; x = x * x; r = x + (b - c);`
-gives `b - c`. It's right if the product or one of its factors goes through `^ u`, where `u` is a 0 from a uniform.
+It is common. Of 1,200 random programs that multiply variables with each other, add constants and mask, 22 were wrong with two to four variables, and 57 with up to five variables and more statements. Of 600 programs with five
+statements such as `x = y * z + 8` or `x = y * y + x`, 53 were wrong through glslang, and 63 of 600 others in Chrome. All of these have only whole numbers, no branch and no loop.
+
+These are some of the smallest ones, where `b`, `c` and `d` come from the buffer:
+
+```glsl
+x = b * c + 8;     r = ((x * x) & 255) + x;
+x = b * 5 + 8;     r = ((x * x) & 255) + x;
+x = b * c + 65536; r = x * x + x;
+x = b * c;         y = b + 256; r = y * y + x;
+x = b + 8;         x = x * x + 8; x = x * x; r = x + (b - c);   // gives b - c
+```
+
+Both factors are a sum with a constant each time. The masks say more. We tried 1 to 32 bits in `((x * y) & mask) + x` with `x = b * c + K1` and `y = b * e + K2`. If `K1` and `K2` end with n1 and n2 zero
+bits, the product is missing for every mask of up to 2 * (n1 + n2) bits:
+
+| K1 and K2 | 2, 2 | 4, 4 | 8, 1 | 8, 8 | 8, 16 | 16, 16 | 256, 256 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Missing up to | 4 bits | 8 | 6 | 12 | 14 | 16 | all 32 |
+
+Nothing is known of `b * c`, so no bit of the product is certain. It looks as if the compiler counts the zero bits at the end of `a + K` as it would for `a * K`, by adding those of `a` and `K`, and takes that twice. Only
+the smaller of the two numbers is certain. `x = (b + 4) * (c + 1) + 4` fits that as well: `x * x` is missing for up to 24 bits.
+
+The compiler makes such products itself, too:
+
+```glsl
+x = b * e + 8; r = ((x * c + x * 8) & 255) + x;             // as x * (c + 8)
+if (e == 8) { x = b * c + e; r = ((x * x) & 255) + x; }     // e is 8 there, also after e > 7 && e < 9
+for (int i = 0; i < (c & 7); i++) { r += b * e + 65536; }   // as (rounds - 1) * v + v: r is v for 2 to 7 rounds
+```
+
+In the shader above, `b + 8` in place of `b * c + 8` is right, and so are `^ x` or another variable in place of the last `+ x`. It's right if one of the factors has no constant in it, and if every factor that isn't straight from the
+buffer goes through `^ u`, where `u` is a 0 from a uniform. We tried that with thousands of random programs, and only sums over a loop as above were still wrong.
 
 <details>
 <summary>The same as SPIR-V</summary>
@@ -305,7 +336,130 @@ gives `b - c`. It's right if the product or one of its factors goes through `^ u
 
 </details>
 
-## 3. The compiler ends the process
+## 3. A sum over the counter of a loop ends the process
+
+```glsl
+#version 450
+layout(local_size_x = 1) in;
+layout(std430, binding = 0) buffer Numbers { int n[]; };
+
+void main() {
+  uint row = gl_GlobalInvocationID.x;
+  int m = n[row] & 1023;
+  int sum = 0;
+  for (int i = 0; i < m; i++) {
+    sum += i;
+  }
+  n[row] = sum;
+}
+```
+
+```
+vkCreateComputePipelines ends the process with SIGILL
+```
+
+The end of the loop only has to be unknown: `b & 7`, `b & 1023`, `min(b & 65535, 100)` and the number of the row all do it. `sum += i * i` does it as well, and so does `sum += v; v += 1`. A constant end is fine, and so are
+`sum += i * 2`, `sum += b` and `sum += v; v += 2`.
+
+We only see it from outside, but it looks as if the compiler puts a formula in place of the loop, `m * (m - 1) / 2`, whose product needs 33 bits, and then can't make code for a number of that size. `sum += i * 2` needs no
+division by 2.
+
+<details>
+<summary>The same as SPIR-V</summary>
+
+```
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %gl_GlobalInvocationID
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource GLSL 450
+               OpName %main "main"
+               OpName %row "row"
+               OpName %gl_GlobalInvocationID "gl_GlobalInvocationID"
+               OpName %m "m"
+               OpName %Numbers "Numbers"
+               OpMemberName %Numbers 0 "n"
+               OpName %_ ""
+               OpName %sum "sum"
+               OpName %i "i"
+               OpDecorate %gl_GlobalInvocationID BuiltIn GlobalInvocationId
+               OpDecorate %_runtimearr_int ArrayStride 4
+               OpDecorate %Numbers BufferBlock
+               OpMemberDecorate %Numbers 0 Offset 0
+               OpDecorate %_ Binding 0
+               OpDecorate %_ DescriptorSet 0
+               OpDecorate %gl_WorkGroupSize BuiltIn WorkgroupSize
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+%_ptr_Function_uint = OpTypePointer Function %uint
+     %v3uint = OpTypeVector %uint 3
+%_ptr_Input_v3uint = OpTypePointer Input %v3uint
+%gl_GlobalInvocationID = OpVariable %_ptr_Input_v3uint Input
+     %uint_0 = OpConstant %uint 0
+%_ptr_Input_uint = OpTypePointer Input %uint
+        %int = OpTypeInt 32 1
+%_ptr_Function_int = OpTypePointer Function %int
+%_runtimearr_int = OpTypeRuntimeArray %int
+    %Numbers = OpTypeStruct %_runtimearr_int
+%_ptr_Uniform_Numbers = OpTypePointer Uniform %Numbers
+          %_ = OpVariable %_ptr_Uniform_Numbers Uniform
+      %int_0 = OpConstant %int 0
+%_ptr_Uniform_int = OpTypePointer Uniform %int
+   %int_1023 = OpConstant %int 1023
+       %bool = OpTypeBool
+      %int_1 = OpConstant %int 1
+     %uint_1 = OpConstant %uint 1
+%gl_WorkGroupSize = OpConstantComposite %v3uint %uint_1 %uint_1 %uint_1
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+        %row = OpVariable %_ptr_Function_uint Function
+          %m = OpVariable %_ptr_Function_int Function
+        %sum = OpVariable %_ptr_Function_int Function
+          %i = OpVariable %_ptr_Function_int Function
+         %14 = OpAccessChain %_ptr_Input_uint %gl_GlobalInvocationID %uint_0
+         %15 = OpLoad %uint %14
+               OpStore %row %15
+         %24 = OpLoad %uint %row
+         %26 = OpAccessChain %_ptr_Uniform_int %_ %int_0 %24
+         %27 = OpLoad %int %26
+         %29 = OpBitwiseAnd %int %27 %int_1023
+               OpStore %m %29
+               OpStore %sum %int_0
+               OpStore %i %int_0
+               OpBranch %32
+         %32 = OpLabel
+               OpLoopMerge %34 %35 None
+               OpBranch %36
+         %36 = OpLabel
+         %37 = OpLoad %int %i
+         %38 = OpLoad %int %m
+         %40 = OpSLessThan %bool %37 %38
+               OpBranchConditional %40 %33 %34
+         %33 = OpLabel
+         %41 = OpLoad %int %i
+         %42 = OpLoad %int %sum
+         %43 = OpIAdd %int %42 %41
+               OpStore %sum %43
+               OpBranch %35
+         %35 = OpLabel
+         %44 = OpLoad %int %i
+         %46 = OpIAdd %int %44 %int_1
+               OpStore %i %46
+               OpBranch %32
+         %34 = OpLabel
+         %47 = OpLoad %uint %row
+         %48 = OpLoad %int %sum
+         %49 = OpAccessChain %_ptr_Uniform_int %_ %int_0 %47
+               OpStore %49 %48
+               OpReturn
+               OpFunctionEnd
+```
+
+</details>
+
+## 4. A loop in a loop ends the process, also in a browser
 
 ```glsl
 #version 450
@@ -333,7 +487,7 @@ It happens if a loop can end at the last 2 to 4 bits of something that the loop 
 shaders. The end of the outer loop must not be known: with `i < 9` in place of `i < m` this one is fine. Five different bodies of the inner loop made no difference. Of 1,909 small functions with loops in
 loops, 516 ended the process through naga and 348 through glslang.
 
-In a browser this is the process for all graphics, so any page with WebGPU can end it.
+This one also happens where each loop has a bound of its own, as naga and Tint write it. In a browser it ends the process for all graphics, so any page with WebGPU can do that.
 
 <details>
 <summary>The same as SPIR-V</summary>
@@ -457,7 +611,7 @@ In a browser this is the process for all graphics, so any page with WebGPU can e
 
 ```c
 // cc run.c -o run -lvulkan
-// ./run branch.spv, ./run product.spv or ./run loops.spv
+// ./run branch.spv, and the same with product.spv, sum.spv and loops.spv
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -478,6 +632,11 @@ static unsigned expected(const char *name, unsigned row, unsigned b) {
   if (strstr(name, "product")) {
     unsigned x = b * (row + 3) + 8;
     return ((x * x) & 255) + x;
+  }
+  if (strstr(name, "sum")) {
+    unsigned m = b & 1023, sum = 0;
+    for (unsigned i = 0; i < m; i++) sum += i;
+    return sum;
   }
   for (unsigned i = 0, m = b & 15; i < m; i++) for (unsigned j = 0; j < (i & 3); j++) b += j;
   return b;
