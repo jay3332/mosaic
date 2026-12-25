@@ -1,0 +1,505 @@
+// What only CUDA has, in its own words: this is C++ and not the dialect. It takes the place of what has the same name in `library.txt`. As
+// there, a block comes after everything that it uses, and only what a program uses becomes part of it.
+//
+// The text for a pixel has none of this, because `mosaic_c` makes C of it.
+
+// As in the other file. It is here because helpers in this one use it.
+__device__ static inline void mo_stop(mo_Run& run, uint code) {
+  if (run.stop == 0u) { run.stop = code; }
+}
+
+// Whether a sum fits is one comparison if the sign of `b` is known, as in `x + 1`. A long loop with it takes 0.4 to 0.8 of the time that the way
+// with bits takes.
+__device__ static inline int mo_add_int(mo_Run& run, int a, int b, uint site) {
+  int r = (int)((uint)a + (uint)b);
+  if ((r < a) != (b < 0)) { mo_stop(run, site + 1u); }
+  return r;
+}
+
+__device__ static inline int mo_sub_int(mo_Run& run, int a, int b, uint site) {
+  int r = (int)((uint)a - (uint)b);
+  if ((r > a) != (b < 0)) { mo_stop(run, site + 1u); }
+  return r;
+}
+
+// The card's own functions are right for zeros, infinity and NaN, so they have nothing around them.
+__device__ static inline float mo_sin(float v) {
+  return sinf(v);
+}
+
+__device__ static inline float mo_cos(float v) {
+  return cosf(v);
+}
+
+__device__ static inline float mo_tan(float v) {
+  return tanf(v);
+}
+
+__device__ static inline float mo_exp(float v) {
+  return expf(v);
+}
+
+__device__ static inline float mo_ln(float v) {
+  return logf(v);
+}
+
+__device__ static inline float mo_log2(float v) {
+  return log2f(v);
+}
+
+// `log10f` isn't here, because it isn't exact for a billion, and the library says that powers of 10 are.
+
+// A square is exact.
+__device__ static inline float mo_pow(float v, float y) {
+  return y == 2.0f ? v * v : powf(v, y);
+}
+
+__device__ static inline float mo_cbrt(float v) {
+  return cbrtf(v);
+}
+
+__device__ static inline float mo_hypot(float a, float b) {
+  return hypotf(a, b);
+}
+
+// Exact, too.
+__device__ static inline float mo_rem_float(float a, float b) {
+  return fmodf(a, b);
+}
+
+// For colors.
+__device__ static inline float mo_cube_root(float v) {
+  return v <= 0.0f ? 0.0f : cbrtf(v);
+}
+
+// Without the ways around mistakes of another compiler. Nobody divides by 0.
+__device__ static inline uint mo_quotient(uint a, uint b) {
+  return a / b;
+}
+
+__device__ static inline uint mo_left(uint a, uint b) {
+  return a % b;
+}
+
+// Angles are in degrees. They are exact where `math.mos` says so, and that needs the first case of the next two.
+__device__ static inline float mo_asin(float v) {
+  return fabsf(v) == 0.5f ? 60.0f * v : asinf(v) * 57.2957802f;
+}
+
+__device__ static inline float mo_acos(float v) {
+  return fabsf(v) == 0.5f ? 90.0f - 60.0f * v : acosf(v) * 57.2957802f;
+}
+
+__device__ static inline float mo_atan(float v) {
+  return atanf(v) * 57.2957802f;
+}
+
+__device__ static inline float mo_atan2(float v, float x) {
+  return atan2f(v, x) * 57.2957802f;
+}
+
+// From here on, `float32.sin`, `exp` and `pow`, which give the same bits as `std/core/math.mos`.
+//
+// Most cards compute with 64 bits at 1/64 of their speed. So each function first computes with pairs of numbers with 32 bits, and knows how
+// far they can be off. Where that could change the last digit of the result, the function of `math.mos` computes it again with 64 bits. That
+// is about one argument in a thousand, and one in a hundred if `pow` has a large exponent.
+//
+// `fmaf` and `fma` round once. All else is rounded after each step, which takes `-fmad=false`.
+
+// A number as the sum of two, of which `h` is by far the larger.
+struct mo_Pair {
+  float h;
+  float l;
+};
+
+__device__ static inline mo_Pair mo_pair(float h, float l) {
+  mo_Pair p = {h, l};
+  return p;
+}
+
+// The sum of two numbers of which the first is larger, exactly. Then `h` is the number nearest to it.
+__device__ static inline mo_Pair mo_joined(float h, float l) {
+  float s = h + l;
+  return mo_pair(s, l - (s - h));
+}
+
+// The product of two numbers, exactly.
+__device__ static inline mo_Pair mo_times(float a, float b) {
+  float h = a * b;
+  return mo_pair(h, fmaf(a, b, -h));
+}
+
+// The product of two pairs.
+__device__ static inline mo_Pair mo_pairs_times(mo_Pair a, mo_Pair b) {
+  mo_Pair p = mo_times(a.h, b.h);
+  return mo_pair(p.h, fmaf(a.h, b.l, fmaf(a.l, b.h, p.l)));
+}
+
+// The sum of two pairs of which the first is larger.
+__device__ static inline mo_Pair mo_pairs_plus(mo_Pair a, mo_Pair b) {
+  mo_Pair s = mo_joined(a.h, b.h);
+  return mo_pair(s.h, (s.l + b.l) + a.l);
+}
+
+// Whether `h` is the number nearest to what a pair stands for, although the pair is off by up to `margin - 1` of half of its last digit.
+__device__ static inline bool mo_is_sure(mo_Pair p, float margin) {
+  return fmaf(p.l, margin, p.h) == p.h;
+}
+
+// `mo_Pair` with 64 bits, for the functions of `math.mos`.
+struct mo_Wide {
+  double h;
+  double l;
+};
+
+__device__ static inline mo_Wide mo_wide(double h, double l) {
+  mo_Wide p = {h, l};
+  return p;
+}
+
+__device__ static inline mo_Wide mo_wide_plus(double a, double b) {
+  double s = a + b;
+  double part = s - a;
+  return mo_wide(s, (a - (s - part)) + (b - part));
+}
+
+__device__ static inline mo_Wide mo_wide_less(mo_Wide a, double b) {
+  mo_Wide s = mo_wide_plus(a.h, -b);
+  return mo_wide_plus(s.h, s.l + a.l);
+}
+
+// `quarter_turns`: what is left of `x` without them.
+__device__ static inline mo_Wide mo_wide_turns(double x, int& quadrant) {
+  mo_Wide left = mo_wide(x, 0.0);
+  double count, size;
+  do {
+    size = 1.0;
+    while (fabs(left.h) / size > 1000000.0) { size *= 1024.0; }
+    count = floor(left.h / size * 0.6366197723675814 + 0.5);
+    double turns = count * size;
+    left = mo_wide_less(left, turns * 1.5707963267341256);
+    left = mo_wide_less(left, turns * 6.077100506303966e-11);
+    left = mo_wide_less(left, turns * 2.0222662487111665e-21);
+    left = mo_wide_less(left, turns * 8.4784276603689e-32);
+  } while (size != 1.0);
+  quadrant = (int)count & 3;
+  return left;
+}
+
+// `sin_of_quadrant`
+__device__ static inline double mo_wide_sin(int quadrant, mo_Wide a) {
+  double z = a.h * a.h;
+  double w = z * z;
+  double value;
+  if ((quadrant & 1) == 0) {
+    double r = 0.00833333333332249 + z * (-0.0001984126982985795 + z * 2.7557313707070068e-6)
+      + z * w * (-2.5050760253406863e-8 + z * 1.58969099521155e-10);
+    double v = z * a.h;
+    value = a.h - ((z * (0.5 * a.l - v * r) - a.l) - v * -0.16666666666666632);
+  } else {
+    double r = z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-5))
+      + w * w * (-2.7557314351390663e-7 + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11));
+    double half = 0.5 * z;
+    double rest = 1.0 - half;
+    value = rest + (((1.0 - rest) - half) + (z * r - a.h * a.l));
+  }
+  return quadrant >= 2 ? -value : value;
+}
+
+// `float.sin`, which `float32.sin` takes from 1e8 on.
+__device__ static inline float mo_sin_huge(float v) {
+  if (isnan(v) || isinf(v)) { return v - v; }
+  int quadrant;
+  mo_Wide left = mo_wide_turns(v, quadrant);
+  return (float)mo_wide_sin(quadrant, left);
+}
+
+// `float32.sin`
+__device__ static __noinline__ float mo_sin_slow(float v) {
+  if (!(fabsf(v) < 100000000.0f)) { return mo_sin_huge(v); }
+  double x = v;
+  double count = floor(x * 0.6366197723675814 + 0.5);
+  double a = (x - count * 1.5707963109016418) - count * 1.5893254773528196e-8;
+  int quadrant = (int)count & 3;
+  double z = a * a;
+  double w = z * z;
+  double value;
+  if ((quadrant & 1) == 0) {
+    double r = 0.00833333333332249 + z * (-0.0001984126982985795 + z * 2.7557313707070068e-6)
+      + z * w * (-2.5050760253406863e-8 + z * 1.58969099521155e-10);
+    value = a + z * a * (-0.16666666666666632 + z * r);
+  } else {
+    double r = z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-5))
+      + w * w * (-2.7557314351390663e-7 + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11));
+    value = 1.0 - 0.5 * z + z * r;
+  }
+  return (float)(quadrant >= 2 ? -value : value);
+}
+
+// The sine, if that is sure. `x` is what is left without quarter turns, and `z` its square. Then the sine is `x + x * s` or, after an odd
+// number of quarter turns, `1 + s`, with the first six terms of the series of both.
+__device__ static inline bool mo_sin_quick(float v, float& r) {
+  float count = rintf(v * 0.63661975f);
+  // A quarter turn has three parts. Without the first one, what is left is exact.
+  mo_Pair part = mo_times(count, 7.54978942e-8f);
+  float a = fmaf(count, -1.57079625f, v);
+  mo_Pair x = mo_pair(a - part.h, 0.0f);
+  float b = x.h - a;
+  x.l = fmaf(count, -5.39030253e-15f, ((a - (x.h - b)) - (part.h + b)) - part.l);
+  int quadrant = (int)count & 3;
+  bool is_odd = (quadrant & 1) != 0;
+  mo_Pair z = mo_times(x.h, x.h);
+  z.l = fmaf(x.h + x.h, x.l, z.l);
+  float c = is_odd ? 2.0876757e-9f : 1.60590438e-10f;
+  c = fmaf(c, z.h, is_odd ? -2.75573192e-7f : -2.50521084e-8f);
+  c = fmaf(c, z.h, is_odd ? 2.48015873e-5f : 2.75573192e-6f);
+  c = fmaf(c, z.h, is_odd ? -1.38888889e-3f : -1.98412698e-4f);
+  mo_Pair s = mo_times(c, z.h);
+  s.l = fmaf(c, z.l, s.l);
+  s = mo_pairs_plus(is_odd ? mo_pair(4.16666679e-2f, -1.24176553e-9f) : mo_pair(8.33333377e-3f, -4.34617203e-10f), s);
+  s = mo_pairs_plus(is_odd ? mo_pair(-0.5f, 0.0f) : mo_pair(-0.166666672f, 4.96705388e-9f), mo_pairs_times(s, z));
+  s = mo_pairs_times(s, z);
+  if (!is_odd) { s = mo_pairs_times(x, s); }
+  s = mo_pairs_plus(is_odd ? mo_pair(1.0f, 0.0f) : x, s);
+  s = mo_joined(s.h, s.l);
+  r = quadrant >= 2 ? -s.h : s.h;
+  return mo_is_sure(s, 1.001f);
+}
+
+__device__ static inline float mo_sin_float32(float v) {
+  if (fabsf(v) < 0.0004f) { return v; }
+  float r;
+  if (fabsf(v) < 100000.0f && mo_sin_quick(v, r)) { return r; }
+  return mo_sin_slow(v);
+}
+
+// 2 to the power `k`, with 64 bits.
+__device__ static inline double mo_wide_power(int k) {
+  return __longlong_as_double((long long)(k + 1023) << 52);
+}
+
+// `exp_narrow` in `math.mos`.
+__device__ static inline double mo_exp_wide(double x) {
+  if (isnan(x)) { return x; }
+  if (x > 89.0) { return 1e300; }
+  if (x < -104.0) { return 0.0; }
+  double k = floor(x * 1.4426950408889634 + 0.5);
+  double r = (x - k * 0.6931471803691238) - k * 1.9082149292705877e-10;
+  double t = r * r;
+  double c = r - t * (0.16666666666666602 + t * (-0.0027777777777015593 + t * (6.613756321437934e-5
+    + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))));
+  return (1.0 + (r + r * c / (2.0 - c))) * mo_wide_power((int)k);
+}
+
+__device__ static __noinline__ float mo_exp_slow(float v) {
+  return (float)mo_exp_wide(v);
+}
+
+// e to the power `x`, if that is sure. The result has to be at least 2 to the power -126. Without powers of 2, half of what is left is so small that
+// a few terms of the series are enough, and its power is squared.
+__device__ static inline bool mo_exp_quick(mo_Pair x, float margin, float& r) {
+  float count = rintf(x.h * 1.44269504f);
+  // The first difference is exact.
+  x = mo_joined(fmaf(count, -0.693147182f, x.h), fmaf(count, 1.90465432e-9f, x.l));
+  x = mo_pair(x.h * 0.5f, x.l * 0.5f);
+  mo_Pair z = mo_times(x.h, x.h);
+  float c = fmaf(x.h, 2.48015873e-5f, 1.98412698e-4f);
+  c = fmaf(c, x.h, 1.38888889e-3f);
+  c = fmaf(c, x.h, 8.33333377e-3f);
+  c = fmaf(c, x.h, 4.16666679e-2f);
+  mo_Pair cube = mo_times(z.h, x.h);
+  cube.l = fmaf(z.l, x.h, cube.l);
+  mo_Pair s = mo_joined(1.0f, x.h);
+  s = mo_pairs_plus(s, mo_pair(z.h * 0.5f, z.l * 0.5f));
+  s = mo_pairs_plus(s, mo_pairs_times(cube, mo_pair(0.166666672f, -4.96705388e-9f)));
+  s = mo_joined(s.h, fmaf(z.h * z.h, c, fmaf(x.l, s.h, s.l)));
+  s = mo_pairs_times(s, s);
+  s = mo_joined(s.h, s.l);
+  r = __uint_as_float(__float_as_uint(s.h) + ((uint)(int)count << 23));
+  return mo_is_sure(s, margin);
+}
+
+__device__ static inline float mo_exp_float32(float v) {
+  float r;
+  if (v >= -87.0f && v <= 88.7f && mo_exp_quick(mo_pair(v, 0.0f), 1.00075f, r)) { return r; }
+  return mo_exp_slow(v);
+}
+
+// More pairs with 64 bits.
+__device__ static inline mo_Wide mo_wide_times(double a, double b) {
+  double h = a * b;
+  return mo_wide(h, fma(a, b, -h));
+}
+
+__device__ static inline mo_Wide mo_wides_plus(mo_Wide a, mo_Wide b) {
+  mo_Wide s = mo_wide_plus(a.h, b.h);
+  return mo_wide_plus(s.h, s.l + (a.l + b.l));
+}
+
+__device__ static inline mo_Wide mo_wides_times(mo_Wide a, mo_Wide b) {
+  mo_Wide p = mo_wide_times(a.h, b.h);
+  return mo_wide_plus(p.h, p.l + (a.h * b.l + a.l * b.h));
+}
+
+// `x` as `m * 2^k` with `m` from 0.7 to 1.4.
+__device__ static inline double mo_wide_split(double x, double& k) {
+  long long word = __double_as_longlong(x);
+  double m = __longlong_as_double((word & 0xfffffffffffffll) | 0x3ff0000000000000ll);
+  k = (double)((int)(word >> 52) - 1023);
+  if (m > 1.4142135623730951) {
+    k += 1.0;
+    return m / 2.0;
+  }
+  return m;
+}
+
+// `ln_narrow`
+__device__ static inline double mo_ln_wide(double x) {
+  double n;
+  double f = mo_wide_split(x, n) - 1.0;
+  double s = f / (2.0 + f);
+  double half = 0.5 * f * f;
+  double z = s * s;
+  double w = z * z;
+  double even = w * (0.3999999999940942 + w * (0.22222198432149784 + w * 0.15313837699209373));
+  double odd = z * (0.6666666666666735 + w * (0.2857142874366239 + w * (0.1818357216161805 + w * 0.14798198605116586)));
+  return n * 0.6931471803691238 - ((half - (s * (half + (odd + even)) + n * 1.9082149292705877e-10)) - f);
+}
+
+// `ln_pair`
+__device__ static inline mo_Wide mo_ln_wides(double x) {
+  double n;
+  double m = mo_wide_split(x, n);
+  mo_Wide below = mo_wide_plus(m, 1.0);
+  double above = m - 1.0;
+  double first = above / below.h;
+  mo_Wide p = mo_wide_times(first, below.h);
+  mo_Wide s = mo_wide_plus(first, (((above - p.h) - p.l) - first * below.l) / below.h);
+  mo_Wide z = mo_wides_times(s, s);
+  double c = z.h;
+  double tail = 0.1111111111111111 + c * (0.09090909090909091 + c * (0.07692307692307693 + c * (0.06666666666666667
+    + c * (0.058823529411764705 + c * (0.05263157894736842 + c * (0.047619047619047616 + c * (0.043478260869565216
+    + c * (0.04 + c * (0.037037037037037035 + c * 0.034482758620689655)))))))));
+  mo_Wide r = mo_wides_plus(mo_wide(0.14285714285714285, 7.93016446160826e-18), mo_wide_times(c, tail));
+  r = mo_wides_plus(mo_wide(0.2, -1.1102230246251566e-17), mo_wides_times(z, r));
+  r = mo_wides_plus(mo_wide(0.3333333333333333, 1.850371707708594e-17), mo_wides_times(z, r));
+  mo_Wide half = mo_wides_plus(s, mo_wides_times(mo_wides_times(s, z), r));
+  mo_Wide whole = mo_wides_plus(mo_wide(n * 0.6931471803691238, 0.0), mo_wide_times(n, 1.9082149292705877e-10));
+  return mo_wides_plus(whole, mo_wide(2.0 * half.h, 2.0 * half.l));
+}
+
+// `float.pow`, whose result becomes a `float32`.
+__device__ static inline float mo_pow_wide(double v, double y) {
+  float infinity = __uint_as_float(2139095040u);
+  float nan = __uint_as_float(2143289344u);
+  if (y == 0.0 || v == 1.0) { return 1.0f; }
+  if (isnan(v) || isnan(y)) { return nan; }
+  if (y == 1.0) { return (float)v; }
+  if (y == 2.0) { return (float)(v * v); }
+  double x = fabs(v);
+  bool is_whole = floor(y) == y;
+  bool is_odd = is_whole && floor(y * 0.5) != y * 0.5;
+  float sign = is_odd && __double_as_longlong(v) < 0 ? -1.0f : 1.0f;
+  if (x == 0.0 || isinf(x)) { return sign * ((x == 0.0) == (y > 0.0) ? 0.0f : infinity); }
+  if (v < 0.0 && !is_whole) { return nan; }
+  if (x == 1.0) { return sign; }
+  if (isinf(y)) { return (x > 1.0) == (y > 0.0) ? infinity : 0.0f; }
+  mo_Wide ln = mo_ln_wides(x);
+  double rough = y * ln.h;
+  if (rough > 89.0) { return sign * infinity; }
+  if (rough < -104.0) { return sign * 0.0f; }
+  // `exp_sum`
+  mo_Wide p = mo_wide_times(y, ln.h);
+  double k = floor(p.h * 1.4426950408889634 + 0.5);
+  double high = p.h - k * 0.6931471803691238;
+  double low = k * 1.9082149292705877e-10 - (p.l + y * ln.l);
+  double r = high - low;
+  double t = r * r;
+  double c = r - t * (0.16666666666666602 + t * (-0.0027777777777015593 + t * (6.613756321437934e-5
+    + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))));
+  return sign * (float)((1.0 - ((low - (r * c) / (2.0 - c)) - high)) * mo_wide_power((int)k));
+}
+
+__device__ static __noinline__ float mo_pow_slow(float v, double y) {
+  double x = v;
+  if (v > 0.0f && !isinf(v) && fabs(y) < 1e30) {
+    double twice = y * 2.0;
+    if (twice >= 0.0 && twice <= 32.0 && floor(twice) == twice) {
+      int left = (int)twice;
+      double r = (left & 1) != 0 ? sqrt(x) : 1.0;
+      for (left >>= 1; left > 0; left >>= 1) {
+        if ((left & 1) != 0) { r *= x; }
+        x *= x;
+      }
+      return (float)r;
+    }
+    double power = y * mo_ln_wide(x);
+    if (power > -86.0) { return (float)mo_exp_wide(power); }
+  }
+  return mo_pow_wide(x, y);
+}
+
+// The natural logarithm of a number that isn't too small for all its digits. The pair is off by less than 0.76 * 2^-40 of itself, for every
+// number. `s` is `(m - 1) / (m + 1)`, and the logarithm of `m` is twice the series `s + s^3 / 3 + s^5 / 5` and so on.
+__device__ static inline mo_Pair mo_ln_quick(float x) {
+  int k = (int)(__float_as_uint(x) - 0x3f3504f3u) >> 23;
+  float m = __uint_as_float(__float_as_uint(x) - ((uint)k << 23));
+  float above = m - 1.0f;
+  float below = m + 1.0f;
+  float part = 1.0f / below;
+  float first = above * part;
+  mo_Pair s = mo_pair(first, fmaf(-first, m - (below - 1.0f), fmaf(-first, below, above)) * part);
+  mo_Pair z = mo_times(s.h, s.h);
+  z.l = fmaf(s.h + s.h, s.l, z.l);
+  float c = fmaf(z.h, 5.88235306e-2f, 6.66666701e-2f);
+  c = fmaf(c, z.h, 7.69230798e-2f);
+  c = fmaf(c, z.h, 9.09090936e-2f);
+  c = fmaf(c, z.h, 0.111111112f);
+  c = fmaf(c, z.h, 0.142857149f);
+  mo_Pair r = mo_times(c, z.h);
+  r.l = fmaf(c, z.l, r.l);
+  r = mo_pairs_plus(mo_pair(0.2f, -2.98023224e-9f), r);
+  r = mo_pairs_plus(mo_pair(0.333333343f, -9.93410776e-9f), mo_pairs_times(r, z));
+  s = mo_pair(s.h + s.h, s.l + s.l);
+  s = mo_pairs_plus(s, mo_pairs_times(s, mo_pairs_times(r, z)));
+  // The logarithm of 2 has two parts, and a product with the first one is exact.
+  float n = (float)k;
+  s = mo_pairs_plus(mo_pair(n * 0.693145752f, n * 1.42860677e-6f), s);
+  return mo_joined(s.h, s.l);
+}
+
+// `v` to the power `y`, if that is sure. The exponential is off by less than 6.7e-4 of half of the last digit, and the logarithm by 2.3e-5 of it
+// for each 1 in the exponent.
+__device__ static inline bool mo_pow_quick(float v, mo_Pair y, float& r) {
+  if (y.h == 2.0f && y.l == 0.0f) {
+    r = v * v;
+    return true;
+  }
+  uint sign = 0u;
+  if (v < 0.0f && fabsf(y.h) < 16777216.0f && y.l == 0.0f && rintf(y.h) == y.h) {
+    sign = (uint)(int)y.h << 31;
+    v = -v;
+  }
+  if (!(v >= 1.17549435e-38f && v <= 3.40282347e38f)) { return false; }
+  mo_Pair x = mo_ln_quick(v);
+  mo_Pair p = mo_times(y.h, x.h);
+  p.l = fmaf(y.l, x.h, fmaf(y.h, x.l, p.l));
+  if (!(p.h > -86.5f && p.h < 88.7f)) { return false; }
+  bool is_sure = mo_exp_quick(p, fmaf(fabsf(p.h), 2.5e-5f, 1.00075f), r);
+  r = __uint_as_float(__float_as_uint(r) ^ sign);
+  return is_sure;
+}
+
+__device__ static inline float mo_pow_float32(float v, float y) {
+  float r;
+  if (mo_pow_quick(v, mo_pair(y, 0.0f), r)) { return r; }
+  return mo_pow_slow(v, y);
+}
+
+// For a constant, which has all of its digits.
+__device__ static inline float mo_pow_float32(float v, double y) {
+  float r;
+  float h = (float)y;
+  if (mo_pow_quick(v, mo_pair(h, (float)(y - (double)h)), r)) { return r; }
+  return mo_pow_slow(v, y);
+}

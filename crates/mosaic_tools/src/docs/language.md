@@ -148,7 +148,7 @@ component Save {
 
 ## import, as, export
 
-A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. The library needs no import.
+A file is a module. `export` shows something to others, together with the types that it names. `import cards.row.{Row as CardRow}` reads `src/cards/row.mos`. The library needs no import, except for `markdown`: `import markdown.{Markdown}`.
 
 ```mosaic
 export struct Song { title: string }
@@ -412,6 +412,22 @@ component Timer {
 }
 ```
 
+## page
+
+What is true of the page that the component is shown on: `title`, `description`, `picture`, `listed`, `about` and `also`. The title is that of the window on every target, and the rest is for search engines and links. Of several components that say something, the inner one counts. It has no layout and no effect.
+
+```mosaic
+component Recipe {
+  property name: string
+  property about: string
+  page(title: name, description: about)
+  Column(gap: space.md) {
+    Heading(name)
+    Text(about)
+  }
+}
+```
+
 ## context, provide, consume
 
 A `context` is a value for a part of the tree: `provide` sets it for everything inside, and `consume` reads it. `consume` also asks for a service, and `provide clock = TestClock() { … }` puts another one in its place.
@@ -582,8 +598,11 @@ app Shop {
   route "/" => Text("Home")
   route "/product/:id" => Text("Product ${route.id}")
   window Main(width: 960px, min_width: 320px) { Router() }
+  on stop(problem) { storage.set("problem", problem.message) }
 }
 ```
+
+`on stop` runs once when the program has stopped, to save something. Nothing goes on afterwards.
 
 ## test, render, expect, with, at
 
@@ -920,6 +939,20 @@ component Panel {
 
 component Shelf {
   Panel(title: "Books", actions: Badge("New")) { Text("Emma") }
+}
+```
+
+## self.hovered, self.pressed, self.focused
+
+Whether the pointer, a press or the focus is somewhere in this component, for something inside that changes with it. For the look of one view itself, `when hovered { … }` is enough.
+
+```mosaic
+component Card {
+  property title: string
+  Column(pad: space.md, background: color.surface) {
+    Text(title, color: if self.hovered { color.accent } else { color.text })
+    if self.hovered || self.focused { Text("Open") }
+  }
 }
 ```
 

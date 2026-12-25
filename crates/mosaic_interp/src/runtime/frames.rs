@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, Interaction};
 use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
     ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
@@ -12,6 +12,7 @@ use super::Runtime;
 use super::turns::ROUNDS;
 use crate::context::Outside;
 use crate::instance::{Flags, Scope};
+use crate::platform::enlarged;
 use crate::task::Pending;
 use crate::value::{ChildHandle, Handle, Image};
 use crate::views::{Item, NodeView, Shown};
@@ -85,6 +86,10 @@ impl Runtime {
             }
         }
         self.fire_timers(None);
+        self.go_on_with_known();
+        if self.sliced_at < self.time {
+            self.slice_works();
+        }
         self.make_frame(window, self.time)
     }
 
@@ -342,6 +347,36 @@ impl Host for Runtime {
         });
     }
 
+    fn state_changed(&mut self, scene: &mut Scene, node: NodeId) {
+        let states = [
+            Interaction::Hovered,
+            Interaction::Pressed,
+            Interaction::Focused,
+        ];
+        let holding = states.iter().filter(|what| scene.is(node, **what));
+        let state = holding.fold(0, |all, what| all | 1 << *what as u8);
+        self.with_scene(scene, |rt, window| {
+            let Some(view) = rt.view_of(window, node) else {
+                return;
+            };
+            let asking: Vec<Rc<Scope>> = (view.asking.borrow().iter())
+                .filter(|asking| !asking.gone.get() && asking.inst().state.get() != state)
+                .cloned()
+                .collect();
+            if asking.is_empty() {
+                return;
+            }
+            rt.turn("the pointer, a press or the focus", |rt| {
+                for scope in &asking {
+                    scope.inst().state.set(state);
+                    scope.inst().state_changed.set(rt.now.next());
+                    super::changes::mark(scope, &scope.plan.state_readers);
+                }
+                Ok(())
+            });
+        });
+    }
+
     fn items(&mut self, scene: &mut Scene, node: NodeId, ranges: &[std::ops::Range<u32>]) {
         self.with_scene(scene, |rt, window| {
             let Some(view) = rt.view_of(window, node) else {
@@ -376,9 +411,18 @@ impl Host for Runtime {
 
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
         let source: Option<Rc<Image>> = self.images.get(image).cloned();
-        if let Some(source) = source
-            && let Some(picture) = self.platform.picture(image, &source)
-        {
+        let Some(source) = source else { return };
+        match self.platform.picture(image, &source) {
+            Some(picture) => scene.set_image(image, Some(picture)),
+            // Only those from the network can come later.
+            None if !matches!(*source, Image::Url(_)) => scene.no_image(image),
+            None => {}
+        }
+    }
+
+    fn larger_image_wanted(&mut self, scene: &mut Scene, image: ImageRef, width: u32, height: u32) {
+        let picture = scene.image(image);
+        if let Some(picture) = picture.and_then(|own| enlarged(own, (width, height))) {
             scene.set_image(image, Some(picture));
         }
     }
