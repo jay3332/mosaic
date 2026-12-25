@@ -212,7 +212,7 @@ pub(super) const COMPONENTS: &[Foreign] = &[
     near(
         "Stepper",
         "NumberField(…)",
-        "`NumberField` changes a number with two buttons, and `Steps` shows how far along somebody is.",
+        "`NumberField` takes a whole number, typed or changed with two buttons, and `Steps` shows how far along somebody is.",
     ),
     near(
         "Form",
