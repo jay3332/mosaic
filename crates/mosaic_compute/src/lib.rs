@@ -44,7 +44,7 @@ mod opengl;
 mod processor;
 #[cfg(test)]
 mod tests;
-#[cfg(feature = "vulkan")]
+#[cfg(all(feature = "vulkan", not(target_arch = "wasm32")))]
 mod vulkan;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -61,7 +61,7 @@ use data::{Node, State, Trash, Waste};
 
 pub use data::Data;
 pub use job::Job;
-#[cfg(feature = "vulkan")]
+#[cfg(all(feature = "vulkan", not(target_arch = "wasm32")))]
 pub use mosaic_vulkan;
 pub use processor::{Column, Reference};
 
@@ -281,8 +281,8 @@ impl Compute {
     /// On Linux, Windows and Android this needs the feature `vulkan`, and takes the first card that isn't only imitated by the processor. Without the
     /// feature there is [`Compute::with_opengl`] for a context that the program has.
     pub fn new() -> Self {
-        #[cfg(feature = "vulkan")]
-        if !cfg!(any(target_vendor = "apple", target_arch = "wasm32")) {
+        #[cfg(all(feature = "vulkan", not(target_arch = "wasm32")))]
+        if !cfg!(target_vendor = "apple") {
             return Self::with_vulkan(|card| !card.is_software);
         }
         Self::with(
@@ -300,7 +300,7 @@ impl Compute {
 
     /// Computes with Vulkan from 1.1 on, and the first card for which this is true. Another thread opens it, which takes more than a tenth of a second,
     /// and until then kernels run on the processor.
-    #[cfg(feature = "vulkan")]
+    #[cfg(all(feature = "vulkan", not(target_arch = "wasm32")))]
     pub fn with_vulkan(
         may_use: impl Fn(&mosaic_vulkan::Card) -> bool + Send + Sync + 'static,
     ) -> Self {

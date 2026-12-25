@@ -30,7 +30,7 @@ pub enum Place {
 
 /// Memory for numbers.
 ///
-/// Give it back with [`Device::free`](crate::Device::free). It goes away with its device otherwise.
+/// Give it back with [`Device::free`](crate::Device::free) before the device goes away. The validation layer finds those that were forgotten.
 pub struct Buffer {
     /// What Vulkan calls it.
     pub handle: vk::Buffer,

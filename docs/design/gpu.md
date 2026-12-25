@@ -126,7 +126,7 @@ never sees. Numbers with 16 bits arrive as integers and are converted in the sha
 
 **Functions of programs** become SPIR-V in the tools: the crate `mosaic_spirv` uses `naga`, and adds `NoContraction` to sums, differences and products, which are then the processor's bit for bit. Of 14 million results here none was
 different, but a card may take numbers below 2^-126 for 0, as this one does. Without it, 12 % of `a * b + c` differ. Quotients differ in 30 % and roots in 17 % of all cases, so kernels with them stay `nearly`. Kernels that are exact
-in this way also ask for rounding to even, and where a driver doesn't promise that, the processor computes them. Kernels that divide must not ask for it: both together end the compiler of this driver with SIGILL. Kernels with more
+in this way also ask for rounding to even, and where a driver doesn't promise that, the processor computes them. Kernels with quotients, roots or angles don't ask for it: a division or a tangent together with it ends the compiler of this driver with SIGILL. Kernels with more
 buffers than a card takes go to the processor too: 4 are promised, and the largest have 8.
 
 **`Device`** changes little. `Shader` gets a field for the packed words. `Depth::Ignore` is only for passes without distances, so the background of a scene takes `Test`, which looks the same because it is painted first.

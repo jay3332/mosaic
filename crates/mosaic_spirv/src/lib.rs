@@ -9,7 +9,9 @@
 //! they also do for a tangent.
 
 use naga::back::spv;
+use naga::front::{glsl, wgsl};
 use naga::valid::{Capabilities, ValidationFlags, Validator};
+use naga::{Module, ShaderStage};
 
 // Numbers from the specification of SPIR-V.
 const HEADER: usize = 5;
@@ -36,15 +38,50 @@ const KEEPS_ZERO_AND_NAN: u32 = 4466;
 const ROUNDS_TO_NEAREST: u32 = 4467;
 const FROM_ABILITY_TO_MODE: u32 = 5;
 
+/// What stands before the shaders of pictures. The numbers of the device are at binding 0, and the textures from 1 on. They are only read texel by
+/// texel, so there are no samplers. Positions are those of Metal: y goes up.
+const GIVEN: &str = "#version 450
+#define gl_VertexID gl_VertexIndex
+layout(set = 0, binding = 0) uniform Numbers { vec4 target; vec4 u[16]; };
+layout(set = 0, binding = 1) uniform texture2D t0;
+layout(set = 0, binding = 2) uniform texture2D t1;
+layout(set = 0, binding = 3) uniform texture2D t2;
+layout(set = 0, binding = 4) uniform texture2D t3;
+layout(set = 0, binding = 5) uniform texture2D t4;
+";
+const PLACE: &str =
+    "vec4 place(vec2 p) { return vec4(p.x * target.x - 1.0, 1.0 - p.y * target.y, 0.0, 1.0); }\n";
+const PIXEL: &str = "vec2 pixel() { return gl_FragCoord.xy; }\n";
+
 /// Translates a kernel for Vulkan from 1.1 on: the text that `mosaic_shader::Kernel` has for WebGPU. Its function is still called `mo_main`.
 ///
 /// # Errors
 /// If it isn't right, with the place.
-pub fn kernel(wgsl: &str) -> Result<Vec<u32>, String> {
-    let module = naga::front::wgsl::parse_str(wgsl).map_err(|e| e.emit_to_string(wgsl))?;
+pub fn kernel(text: &str) -> Result<Vec<u32>, String> {
+    let module = wgsl::parse_str(text).map_err(|e| e.emit_to_string(text))?;
+    words(&module, text)
+}
+
+/// Translates a shader for pictures: both texts that `mosaic_shader::Pixel` has for OpenGL, for corners and for pixels. Their functions are called `main`.
+///
+/// # Errors
+/// If one of them isn't right, with the place.
+pub fn pixel([corners, pixels]: [&str; 2]) -> Result<[Vec<u32>; 2], String> {
+    let translate = |stage, help: &str, text: &str| {
+        let text = [GIVEN, help, text].concat();
+        let module = glsl::Frontend::default().parse(&glsl::Options::from(stage), &text);
+        words(&module.map_err(|e| e.emit_to_string(&text))?, &text)
+    };
+    Ok([
+        translate(ShaderStage::Vertex, PLACE, corners)?,
+        translate(ShaderStage::Fragment, PIXEL, pixels)?,
+    ])
+}
+
+fn words(module: &Module, text: &str) -> Result<Vec<u32>, String> {
     let info = Validator::new(ValidationFlags::all(), Capabilities::empty())
-        .validate(&module)
-        .map_err(|e| e.emit_to_string(wgsl))?;
+        .validate(module)
+        .map_err(|e| e.emit_to_string(text))?;
     let options = spv::Options {
         // What every Vulkan from 1.1 on reads.
         lang_version: (1, 3),
@@ -53,7 +90,7 @@ pub fn kernel(wgsl: &str) -> Result<Vec<u32>, String> {
         force_loop_bounding: false,
         ..Default::default()
     };
-    let words = spv::write_vec(&module, &info, &options, None).map_err(|e| e.to_string())?;
+    let words = spv::write_vec(module, &info, &options, None).map_err(|e| e.to_string())?;
     Ok(exactly(&words))
 }
 
@@ -128,7 +165,7 @@ fn exactly(words: &[u32]) -> Vec<u32> {
         if op == ATOMIC_LEAST {
             out[at + 5] = zero;
         }
-        // A kernel has one entry point, which its modes follow.
+        // There is one entry point, which its modes follow.
         if op == ENTRY_POINT {
             for &ability in &abilities {
                 let mode = ability - FROM_ABILITY_TO_MODE;

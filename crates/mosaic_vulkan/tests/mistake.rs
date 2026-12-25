@@ -35,5 +35,7 @@ fn the_validation_layer_sees_mistakes() {
         (device.vk.vkCmdCopyBuffer)(commands, from.handle, to.handle, 1, &raw const half);
     }
     let messages = check::messages().join("\n");
-    assert!(messages.contains("SYNC-HAZARD"), "{messages}");
+    assert!(messages.contains("WRITE_AFTER_WRITE"), "{messages}");
+    device.free(from);
+    device.free(to);
 }

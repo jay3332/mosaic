@@ -1,12 +1,12 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 09:30 UTC
+Updated: 2026-12-25 09:55 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
 - **One design out of two** is [chapter 5 of `gpu.md`](../../design/gpu.md#5-vulkan): the decisions, why, what was rejected, and five steps.
 - **Kernels run with Vulkan** (step 1), on the card and on lavapipe, compared with the interpreter: all 152 functions of `cases.mos`, lists, whole lists, stops, losses. `Compute::new()` finds the card without a window if the crate has the feature `vulkan`. `mosaic_vulkan` has the loader, cards, a device, memory, submissions and errors, and `mosaic_spirv` makes the modules.
-- **What the first runs found**: a tangent ends the compiler of the driver like a division when rounding to even is asked for; `naga` 27 asks for atomic operations in a way that isn't allowed; a large buffer that went away took the piece of memory with it that should stay. All three are corrected, but the corrections haven't been compiled yet.
+- **What the first runs found**: a tangent ends the compiler of the driver like a division when rounding to even is asked for; `naga` 27 asks for atomic operations in a way that isn't allowed; a large buffer that went away took the piece of memory with it that should stay; loaders of 2022 refuse the newer way to ask the validation layer about synchronization. All of this is corrected.
 - **Mesa's software before version 25 ends loops too early**: after 65,535 rounds of eight items together (`LP_MAX_TGSI_LOOP_ITERATIONS`), and says nothing. `too_many_rounds` gives something else there, with Vulkan and with OpenGL. The test leaves it out for these versions.
 - **The two designs didn't contradict each other.** One said that Vulkan needs 215 to 300 ms to open, the other 130 to 160. Run in turns, their programs need the same, and the second one's takes 145 ms in a quiet moment and 252 in a busy one. For memory, one gave what a program has in proportion (PSS), the other what is resident and what is its own. Both are right.
 - **Rounding to even can't be asked for everywhere**, as was planned: `RoundingModeRTE` and a division in one kernel end the compiler of the driver 580.159.04 with SIGILL.
@@ -43,13 +43,19 @@ From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR
 
 **Nobody has tried yet:** any window; Windows, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
 
-**Tested so far, without the validation layer** (`cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute`, 09:20 UTC):
+**Kernels, 09:50 UTC**, with the validation layer 1.4.370 and its checks of synchronization, which said nothing. The programs of `cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute --no-run`, through `small`, with
+
+```sh
+SDK=~/mosaic-work/dl/vulkansdk/1.4.370.0/x86_64; ICD=/usr/share/vulkan/icd.d
+export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib SPIRV_VAL=$SDK/bin/spirv-val VK_ICD_FILENAMES=$ICD/nvidia_icd.json:$ICD/lvp_icd.x86_64.json
+```
 
 | What | What came out |
 | --- | --- |
-| `mosaic_compute`, unit tests, `lists`, `whole` | Pass on the card and on lavapipe |
-| `functions`, all 152 functions | Pass on lavapipe but `too_many_rounds`. On the card each in a process of its own: only `small_near_tan` ends with SIGILL |
-| `functions`, random ones, seeds 1 to 10 on the card | 1 to 5, 7 and 9 pass. 6 (`small_random4`, `small_random40`), 8 (`small_random5`, `small_random59`) and 10 (`small_random5`) end the process with SIGILL, in the compiler of the driver |
+| `mosaic_vulkan`: six tests with every card | Pass on the card and on lavapipe (Mesa 23.2.1) |
+| `mosaic_compute`, unit tests, `whole` | Pass on both |
+| `functions`, all 152 functions | 50,463 runs on the card and 50,063 on lavapipe, 279 of them stop, all as in the interpreter |
+| `functions`, random ones, seeds 1 to 10 (still without the layer) | All pass on lavapipe. On the card 1 to 5, 7 and 9 pass. 6 (`small_random4`, `small_random40`), 8 (`small_random5`, `small_random59`) and 10 (`small_random5`) end the process with SIGILL, in the compiler of the driver |
 | `cargo check -p mosaic_vulkan -p mosaic_compute --features mosaic_compute/vulkan --target x86_64-pc-windows-gnu`, and `mosaic_compute` for `wasm32-unknown-unknown` | No error and no warning |
 
 ## How to go on

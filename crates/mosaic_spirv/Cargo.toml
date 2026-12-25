@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-naga = { version = "27", default-features = false, features = ["spv-out", "wgsl-in"] }
+naga = { version = "27", default-features = false, features = ["glsl-in", "spv-out", "wgsl-in"] }
 
 [dev-dependencies]
 mosaic_base.workspace = true

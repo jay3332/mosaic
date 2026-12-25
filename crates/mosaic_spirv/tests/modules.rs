@@ -1,19 +1,19 @@
-//! Kernels of every function that the tests of `mosaic_shader` have, and of random ones.
+//! Kernels of every function that the tests of `mosaic_shader` have, and of random ones, and all shaders for pictures.
 //!
 //! `spirv-val` of the SDK of Vulkan reads the result, if it is there. `SPIRV_VAL` says where, if it isn't in the usual places. `MOSAIC_WRITE` is a folder
 //! for all modules.
 
 #[path = "../../mosaic_shader/tests/common/mod.rs"]
-#[allow(dead_code)]
 mod common;
 
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+use common::effect::{effects, with_layer};
 use common::random::{random_cases, seeds};
 use common::{Case, cases};
 use mosaic_ir::Program;
-use mosaic_shader::Kernel;
+use mosaic_shader::{Kernel, OnStop, Pixel};
 
 /// The instructions of a module: the number of each, and all its words.
 fn instructions(words: &[u32]) -> Vec<(u16, &[u32])> {
@@ -128,6 +128,35 @@ fn random_kernels_are_right() {
         let (program, cases) = random_cases(seed, 60, true);
         assert!(translate(&program, &cases) > 60, "seed {seed}");
     }
+}
+
+/// Every function that can be one, with and without pictures, and effects.
+#[test]
+fn shaders_for_pictures_are_right() {
+    let programs = [
+        common::compile(include_str!("../../mosaic_shader/tests/pixel.mos")),
+        effects(),
+        with_layer(include_str!("../../mosaic_gpu/tests/programs.mos")),
+    ];
+    let (mut all, mut effects, mut reads) = (0, 0, 0);
+    for program in &programs {
+        for (func, decl) in program.funcs.iter_enumerated() {
+            let Ok(pixel) = Pixel::new(program, func, OnStop::Magenta) else {
+                continue;
+            };
+            let name = decl.name.as_str();
+            let texts = [0, 1].map(|i| pixel.glsl[i].as_str());
+            let [corners, pixels] =
+                mosaic_spirv::pixel(texts).unwrap_or_else(|why| panic!("{name}: {why}"));
+            validate(&format!("{name}-corners"), &corners);
+            validate(name, &pixels);
+            all += 1;
+            effects += usize::from(pixel.is_effect);
+            reads += usize::from(pixel.pictures > 0);
+        }
+    }
+    println!("{all} shaders, {effects} of them effects, {reads} read pictures");
+    assert!(all > 10 && effects > 4 && reads > 0);
 }
 
 /// Only what is exact anyway asks for a way to round.

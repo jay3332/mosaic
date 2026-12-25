@@ -28,8 +28,6 @@ impl Library {
             return libc::dlsym(self.0, name.as_ptr());
             #[cfg(windows)]
             return GetProcAddress(self.0, name.as_ptr());
-            #[cfg(not(any(unix, windows)))]
-            return std::ptr::null();
         }
     }
 }
@@ -52,11 +50,6 @@ fn open(name: &CStr) -> *mut c_void {
             LOAD_LIBRARY_SEARCH_SYSTEM32,
         )
     }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn open(_: &CStr) -> *mut c_void {
-    std::ptr::null_mut()
 }
 
 #[cfg(windows)]
