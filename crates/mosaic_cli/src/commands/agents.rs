@@ -5,7 +5,7 @@ use std::io::ErrorKind;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 
-use mosaic_mcp::Project;
+use mosaic_mcp::{Project, install};
 use mosaic_tools::files::describe;
 use mosaic_tools::{Exit, Failure};
 
@@ -42,6 +42,14 @@ pub fn mcp(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
     output.write(&format!("http://{address}{}\n", mosaic_mcp::PATH))?;
     mosaic_mcp::serve_http(&listener, project).map_err(failed)?;
     Ok(Exit::Fine)
+}
+
+/// Lists the guides, or copies them.
+pub fn skills(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    match call.value("install") {
+        Some(folder) => output.answer(&install::install(Path::new(&folder))?),
+        None => output.answer(&install::guides()),
+    }
 }
 
 fn no_folder(folder: &Path, reason: &str) -> Failure {

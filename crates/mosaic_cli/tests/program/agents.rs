@@ -1,0 +1,127 @@
+//! `mosaic mcp` and `mosaic skills`. `mosaic_mcp` has the tests of what the server answers and of what is written.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::Stdio;
+
+use mosaic_base::json::Json;
+use mosaic_base::obj;
+
+use crate::common::Folder;
+
+fn call(tool: &str, arguments: Json) -> String {
+    let params = obj! { "name" => tool, "arguments" => arguments };
+    let begin =
+        obj! { "jsonrpc" => "2.0", "id" => 1, "method" => "initialize", "params" => obj! {} };
+    let call = obj! { "jsonrpc" => "2.0", "id" => 2, "method" => "tools/call", "params" => params };
+    format!("{begin}\n{call}\n")
+}
+
+#[test]
+fn serves_an_agent() {
+    let folder = Folder::package("func f() -> string = 1\n");
+    folder.write("src/deep/other.mos", "func g() {}\n");
+    let input = call("check", obj! {});
+    let first = folder.run_with(&["mcp"], &input).ended(0);
+    assert_eq!(first.lines().count(), 2);
+    // Paths begin in the project, wherever it was started.
+    assert!(
+        first.contains(r#""text":"src/main.mos:1:22 error type.mismatch"#),
+        "{first}"
+    );
+    assert_eq!(
+        folder.run_with(&["mcp", "src/deep"], &input).ended(0),
+        first
+    );
+    // It ends with its agent.
+    assert_eq!(folder.run_with(&["mcp"], "").ended(0), "");
+    let failure = folder.run(&["mcp", "nowhere"]).ended(2);
+    assert!(failure.contains("no folder `nowhere`"), "{failure}");
+}
+
+#[test]
+fn serves_over_http() {
+    let folder = Folder::package("func f() {}\n");
+    let mut command = folder.command(&["mcp", "--http", "0"]);
+    let mut server = command
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the program starts");
+    let mut line = String::new();
+    BufReader::new(server.stdout.take().expect("it is piped"))
+        .read_line(&mut line)
+        .expect("a line");
+    let address = line
+        .trim_end()
+        .strip_prefix("http://")
+        .and_then(|line| line.strip_suffix("/mcp"));
+    let address = address.expect("an address");
+    assert!(address.starts_with("127.0.0.1:"));
+    let body = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"check"}}"#;
+    let mut stream = TcpStream::connect(address).expect("it listens");
+    let head = format!(
+        "POST /mcp HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\nContent-Type: application/json"
+    );
+    write!(
+        stream,
+        "{head}\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    )
+    .expect("it reads");
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("an answer");
+    server.kill().expect("it runs");
+    server.wait().expect("it ends");
+    assert!(
+        answer.starts_with("HTTP/1.1 200 OK") && answer.contains("no problems"),
+        "{answer}"
+    );
+    let failure = folder.run(&["mcp", "--http", "x"]).ended(2);
+    assert!(failure.contains("isn't a port"), "{failure}");
+}
+
+#[test]
+fn installs_the_guides() {
+    // The home folder is one of those here, so that nothing of whoever runs the tests is looked at.
+    let folder = Folder::new(&[("home/.cline/a", ""), ("project/mosaic.toml", "")]);
+    let run = |words: &[&str]| {
+        let mut command = folder.command(words);
+        command.current_dir(folder.path().join("project"));
+        for name in ["HOME", "USERPROFILE"] {
+            command.env(name, folder.path().join("home"));
+        }
+        let output = command.output().expect("the program starts");
+        (
+            output.status.code(),
+            String::from_utf8(output.stdout).expect("text"),
+        )
+    };
+    let (code, text) = run(&["skills"]);
+    assert_eq!(code, Some(0));
+    assert!(
+        text.contains("mosaic-design") && text.contains("mosaic skills --install ."),
+        "{text}"
+    );
+    let (code, text) = run(&["skills", "--install", "."]);
+    assert_eq!((code, text.lines().count()), (Some(0), 6), "{text}");
+    assert!(text.starts_with("added .agents/skills/mosaic\n"), "{text}");
+    assert!(
+        folder
+            .read("project/.claude/skills/mosaic/SKILL.md")
+            .starts_with("---\nname: mosaic\n")
+    );
+    let (_, text) = run(&["skills", "--install", "../home"]);
+    assert_eq!(text.matches("added").count(), 9, "{text}");
+    folder.write("project/.claude/skills/mosaic/SKILL.md", "mine");
+    let (code, text) = run(&["skills", "--install", "."]);
+    assert_eq!(code, Some(1));
+    assert!(text.contains("changed .claude/skills/mosaic\n"), "{text}");
+    assert_eq!(
+        folder.read("project/.claude/skills/mosaic/SKILL.md"),
+        "mine"
+    );
+    let (_, text) = run(&["skills", "--json"]);
+    let json = Json::parse(&text).expect("JSON");
+    let count = |path: &str| json.at(path).and_then(Json::as_arr).map(<[Json]>::len);
+    assert_eq!((count("skills"), count("installed")), (Some(3), Some(15)));
+}
