@@ -1665,6 +1665,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 out.score += 4;
                 break;
             }
+            let seen = match &seen.head {
+                // `min<T extends DateTime[]>(...dates: T)`
+                Head::Generic(generic, env) if param.is_rest => self
+                    .types
+                    .default_of(generic, env)
+                    .map_or(seen, |limit| self.types.see(&limit)),
+                _ => seen,
+            };
             let seen = if param.is_rest && !matches!(seen.head, Head::List(_)) {
                 Head::List(Head::Any.into()).into()
             } else {
@@ -1680,7 +1688,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 .parts(&seen)
                 .iter()
                 .any(|it| matches!(it.head, Head::Number | Head::List(_)));
-            let inner = if is_simple {
+            let says_nothing = matches!(
+                &*label,
+                "value" | "val" | "v" | "x" | "n" | "num" | "number" | "arg" | "newValue"
+            );
+            let inner = if is_simple && says_nothing && params.len() == 1 {
+                // `date.month(value)` and `date.setMonth(value)`
+                target.foreign.clone()
+            } else if is_simple {
                 label.clone()
             } else {
                 format!("{hint}{}", upper_camel(&label))
@@ -1731,6 +1746,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             };
             let crossed = match crossed {
                 Ok(it) => it,
+                // `use(...plugins)` without any does nothing, but `later()` without values for the function still calls it.
+                Err(why)
+                    if param.is_rest
+                        && (i + 1 < params.len() || i == 0 && !target.wish.ends_with("_call")) =>
+                {
+                    return Err(why);
+                }
                 // `list.filter()` without its predicate is nothing that somebody would call.
                 Err(KEPT) if i == 0 && target.me.is_some() => return Err(KEPT),
                 Err(why) if is_optional || self.can_be_none(&param.ty) => {
@@ -1747,6 +1769,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 Err(why) => return Err(why),
             };
             if let Some(only) = &crossed.only {
+                // `removeHook('beforeSanitize')` is less than its name says.
+                let is_text = !param.is_optional && only.starts_with('\'');
+                out.score -= if is_text { 3 } else { 0 };
                 out.args.push(if param.is_optional {
                     "undefined".into()
                 } else {

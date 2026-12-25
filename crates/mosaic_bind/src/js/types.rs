@@ -1537,12 +1537,23 @@ impl<'a, 'w> Types<'a, 'w> {
 
     /// `keyof T`
     fn keys(&self, of: &Seen<'a>) -> Seen<'a> {
-        if matches!(of.head, Head::Any) {
+        // `pick<T, K extends keyof T>(from: T, ...names: K[])` is for names of any object.
+        let is_generic = matches!(of.head, Head::Generic(..));
+        let of = match &of.head {
+            Head::Generic(generic, env) => &self
+                .default_of(generic, env)
+                .map_or(Head::Any.into(), |limit| self.see(&limit)),
+            _ => of,
+        };
+        if matches!(of.head, Head::Any) || is_generic && matches!(of.head, Head::AnyObject) {
             return Head::String.into();
         }
         let Some(object) = self.object(of) else {
             return Head::Computed.into();
         };
+        if is_generic && object.props.is_empty() && object.index.is_none() {
+            return Head::String.into();
+        }
         let mut out: Vec<Seen<'a>> = object
             .props
             .iter()
@@ -1718,8 +1729,27 @@ impl<'a, 'w> Types<'a, 'w> {
             }
             _ => None,
         };
+        let unknown = || {
+            let see = |ty| self.see(&T::Written(ty, env.clone()));
+            let is_there = match yes {
+                Ty::Name(path, _) if path.rest.is_empty() => {
+                    env.is_generic(path.first) || self.world.path(env.scope, path).is_some()
+                }
+                _ => true,
+            };
+            let (yes, no) = (see(yes), see(no));
+            let is_text = |it: &Seen<'a>| matches!(it.head, Head::String | Head::IsText(_));
+            match no.head {
+                // `string extends T ? string : Capitalize<T>`
+                _ if is_text(&yes) && is_text(&no) => Head::String.into(),
+                // `Intl.Options extends { calendar?: infer T } ? T : "buddhist" | "chinese"` is for older versions of
+                // TypeScript.
+                Head::Union(_) if !is_there => no,
+                _ => Head::Computed.into(),
+            }
+        };
         let Some(parts) = self.known_parts(&seen) else {
-            return Head::Computed.into();
+            return unknown();
         };
         // For a union, each member is asked.
         let parts = if bare.is_some() || parts.len() == 1 {
@@ -1736,7 +1766,7 @@ impl<'a, 'w> Types<'a, 'w> {
             let mut found = Vec::new();
             let limit = T::Written(limit, env.clone());
             let Some(is) = self.is_a(&part, &limit, &mut found) else {
-                return Head::Computed.into();
+                return unknown();
             };
             let ty = if is {
                 let env = found

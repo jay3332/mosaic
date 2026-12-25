@@ -2211,9 +2211,17 @@ fn holds(ty: &Type, index: usize, through_none: bool) -> bool {
 
 /// A number whose name says that it is a whole one.
 pub(super) fn number_called(name: &str) -> Type {
+    let name = name.split('(').next().unwrap_or(name);
     let name = name.rsplit('.').next().unwrap_or(name);
     let name = name.strip_suffix("Result").unwrap_or(name);
-    let ends = ["count", "Count", "index", "Index", "indices", "Indices"];
+    // `setMonth`
+    let name = match name.strip_prefix("set").or(name.strip_prefix("get")) {
+        Some(rest) if rest.starts_with(|c: char| c.is_uppercase()) => &decapitalized(rest),
+        _ => name,
+    };
+    let ends = [
+        "count", "Count", "index", "Index", "indices", "Indices", "idx", "Idx",
+    ];
     let is_date = matches!(
         name,
         "year"
@@ -2233,6 +2241,12 @@ pub(super) fn number_called(name: &str) -> Type {
     } else {
         Type::Float
     }
+}
+
+fn decapitalized(name: &str) -> String {
+    let mut chars = name.chars();
+    let first = chars.next().map(|c| c.to_ascii_lowercase());
+    first.into_iter().chain(chars).collect()
 }
 
 fn is_whole(text: &str) -> bool {
