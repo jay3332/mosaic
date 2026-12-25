@@ -143,7 +143,9 @@ export extend float {
       let (sum, rest, last) = product_plus(self, b, c)
       return nearest(sum, rest, last)
     }
-    if !(self.abs() < float.infinity && b.abs() < float.infinity) || self == 0.0 || b == 0.0 { return self * b + c }
+    if !(self.abs() < float.infinity && b.abs() < float.infinity) || self == 0.0 || b == 0.0 {
+      return self * b + c
+    }
     if !(c.abs() < float.infinity) { return c }
     return if c == 0.0 { self * b } else { far_product_plus(self, b, c) }
   }
@@ -319,7 +321,9 @@ func far_product_plus(a: float, b: float, c: float) -> float {
     if sum * sign < large {
       result = (sum * sign + large) - large
       let half = sum * sign - result
-      if half.abs() * 9007199254740992.0 == large && have_one_sign(half, (rest + last) * sign) { result += half * 2.0 }
+      if half.abs() * 9007199254740992.0 == large && have_one_sign(half, (rest + last) * sign) {
+        result += half * 2.0
+      }
     }
     result = result * power_of_two(-300) * power_of_two(k + 300)
   } else {

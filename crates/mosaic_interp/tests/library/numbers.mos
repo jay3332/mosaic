@@ -236,5 +236,7 @@ test "a product and a sum that are rounded once" {
   expect 1e308.multiply_add(2.0, -1e308) == 1e308 && 1e200.multiply_add(1e200, -1e300) == float.infinity
   expect 1e200.multiply_add(1e200, -float.infinity) == -float.infinity
   expect (0.0 / 0.0).multiply_add(1.0, 1.0).is_nan() && float.infinity.multiply_add(0.0, 1.0).is_nan()
-  expect 3.0.multiply_add(0.0, 2.0) == 2.0 && 3.0.multiply_add(2.0, 0.0) == 6.0 && 3.0.multiply_add(2.0, -6.0) == 0.0
+  expect 3.0.multiply_add(0.0, 2.0) == 2.0
+    && 3.0.multiply_add(2.0, 0.0) == 6.0
+    && 3.0.multiply_add(2.0, -6.0) == 0.0
 }
