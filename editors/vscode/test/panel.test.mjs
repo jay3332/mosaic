@@ -376,6 +376,25 @@ test('properties and theme can be chosen, and the program goes on', options, asy
   assert.equal(await line().isVisible(), false);
 });
 
+test('a text that may be missing can be written without quotes', options, async () => {
+  page = await editor.open({ start: { chosen: { isOpen: true } } });
+  await say(page, { 'main.mos': `export component Card {
+  property title: string?
+  Text(title ?? "nobody")
+}
+` }, { component: 'main.Card' });
+  await shows('main.Card');
+  const field = page.locator('#choices').getByLabel('title', { exact: true });
+  const chosen = async text => {
+    await field.fill(text);
+    return page.evaluate(() => heard.findLast(({ type }) => type === 'choose').chosen.props['main.Card'].title);
+  };
+  assert.equal(await field.inputValue(), 'null');
+  assert.deepEqual([await chosen('12 cups'), await chosen('"null"'), await chosen('null')], ['12 cups', 'null', null]);
+  assert.equal(await chosen('"half'), null);
+  assert.equal(await field.getAttribute('aria-invalid'), 'true');
+});
+
 test('a view leads to its line with Alt, and is marked before', options, async () => {
   page = await editor.open();
   await say(page, { 'main.mos': CARD }, { component: 'main.Card' });
