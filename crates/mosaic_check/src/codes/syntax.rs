@@ -513,7 +513,7 @@ func label(count: int) -> string = match count {
     error(
         "syntax.too_deep",
         "Too many levels",
-        "Brackets, blocks and signs can be nested 256 levels deep, which is far more than anybody can read. Give parts of it a name.",
+        "Brackets, blocks, signs and calls can be nested 250 levels deep, which is far more than anybody can read. Give parts of it a name.",
         concat!(
             "func f(a: bool) -> bool = ",
             "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",

@@ -597,7 +597,8 @@ Where a file doesn't match the grammar and no other rule in this chapter applies
 
 == Limits <grammar-limits>
 
-The #term[nesting depth] of a place is the number of these around it: brackets of every kind, unary operators, lambdas, quantifiers, `if`s in an `else`, and `?` in types.
+The #term[nesting depth] of a place is the number of these around it: brackets of every kind, operators, calls, members, indexes, lambdas, quantifiers, statements, arms of a `match`, `if`s in an `else`, and `?` and `->` in types.
+An operator, a call, a member or an index in front of the place in the same expression counts as one around it. So `a + b + c` has a depth of 2 at `c`, and `a.b(c)` one of 3.
 
-#limit("Nesting of expressions, blocks, types and patterns", "256")[An implementation accepts every file with a nesting depth of at most 256, and rejects any other.]
-#error-rule("syntax.too_deep")[Something is nested more than 256 levels deep.]
+#limit("Nesting of expressions, blocks, types and patterns", "250")[An implementation accepts every file with a nesting depth of at most 250. It may reject any other.]
+#error-rule("syntax.too_deep")[Something is nested more than 250 levels deep, and the implementation has no room for it.]
