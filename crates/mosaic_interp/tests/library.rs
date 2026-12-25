@@ -236,13 +236,13 @@ fn code_brings_only_the_languages_that_it_shows() {
         let program = finished(shown);
         words.map(|word| program.contains(word))
     };
-    assert_eq!(brought("Code(\"x\", block: true)"), [false; 5]);
+    assert_eq!(brought("Code(name, block: true)"), [false; 5]);
     assert_eq!(
-        brought("Code(\"x\", block: true, language: \"python\")"),
+        brought("Code(name, block: true, language: \"python\")"),
         [false, false, false, false, true]
     );
     assert_eq!(
-        brought("Code(\"x\", block: true, language: name)"),
+        brought("Code(name, block: true, language: name)"),
         [true; 5]
     );
 }
