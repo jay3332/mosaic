@@ -12,9 +12,9 @@ What painting and kernels need of Vulkan in common: the library, the cards, a de
   kernel that hangs leaves the windows alone, and pictures don't wait for kernels where a card has only one queue.
 - **Memory comes in pieces of 4 to 64 MB**, which buffers share. `free` gives a buffer back when the card is done with everything that was collected until
   then, so nobody has to count that. If the processor reaches all memory of the card, as with a resizable BAR, it writes there directly.
-- **A card is lost** if the driver says so, or if somebody waits ten seconds for the oldest submission. From then on everything returns `Error::Lost` at once, for
-  everybody who shares it, and what the devices have stays until the program ends, because nobody knows what the card still uses. `Device::open` opens
-  the card again.
+- **A card is lost** if the driver says so, or if somebody waits ten seconds for the oldest submission. From then on everything returns `Error::Lost`
+  at once, for everybody who shares it, and what the devices have stays until the program ends, because nobody knows what the card still uses.
+  `Device::open` opens the card again.
 
 ## Names
 

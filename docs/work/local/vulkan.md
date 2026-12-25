@@ -77,6 +77,7 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 
 What the next steps can use:
 - `Device::open(&card, vk::QUEUE_GRAPHICS_BIT)` is a device for painting, which all windows share. `Shared::queue` gives its queue, also for showing pictures, while nobody else has it.
+- Painting has to turn on more than kernels do. `Shared::new` in `shared.rs` makes the device: `dynamicRendering` and `synchronization2` of 1.3 go into its features, and `VK_KHR_swapchain` into its extensions, if `work` is painting. `Instance::get` in `card.rs` makes the instance, once for the whole program: the extensions for surfaces (`VK_KHR_surface`, and one for Wayland, X11 or Windows) have to be asked for there, if the loader lists them. That needs `vkEnumerateInstanceExtensionProperties` in `vk.py`.
 - `mosaic_vulkan::Device` has one queue, and makes buffers. Textures need the same blocks of memory, but not in one block with buffers. To use more of Vulkan, add its names to the lists in `crates/mosaic_vulkan/tools/vk.py`, and run that.
 - A device that goes away ends the test if the validation layer has said something. Turn on the feature `check` of `mosaic_vulkan` for tests, as `mosaic_compute` does, and set the variables above.
 - `mosaic_spirv::pixel` translates both texts of `mosaic_shader::Pixel::glsl`, with the bindings of step 2.
