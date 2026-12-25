@@ -462,7 +462,11 @@ fn many_versions_of_the_same() {
         let found = folder
             .store()
             .get_within(&url, &needed, &Room::new(100, 3 << 20));
-        assert_eq!(found.iter().filter(|files| files.is_ok()).count(), 2);
+        assert_eq!(
+            found.iter().filter(|files| files.is_ok()).count(),
+            2,
+            "{found:?}"
+        );
         let expected = "the packages of the program are too large together";
         assert_eq!(found[2], refused(expected));
     }
@@ -471,7 +475,11 @@ fn many_versions_of_the_same() {
         let found = folder
             .store()
             .get_within(&url, &needed, &Room::new(3, 1 << 40));
-        assert_eq!(found.iter().filter(|files| files.is_ok()).count(), 3);
+        assert_eq!(
+            found.iter().filter(|files| files.is_ok()).count(),
+            3,
+            "{found:?}"
+        );
         let expected = "the program has too many packages";
         assert_eq!(found[3], refused(expected));
     }

@@ -71,7 +71,7 @@ A `mosaic.toml` has at most 256 kB, a `mosaic.lock` 16 MB.
 
 `add` and `update` write the file only if the packages could be found with it. If somebody else changes it in the meantime, they start again with the new text. Several commands at once wait for each other. Editors don't, so what they save in the moment between the last look and the new file, some microseconds, would be lost.
 
-`mosaic.lock` is written only when nothing is wrong with any package: a mistake can hide a dependency, and without its entry the next build would take whatever commit the tag names by then. What others write there during a download stays.
+`mosaic.lock` is written only when every package could be read and has no mistake (except for packages that depend on each other in a circle, which hides nothing): a mistake can hide a dependency, and without its entry the next build would take whatever commit the tag names by then. What others write there during a download stays.
 
 ## Tests
 
