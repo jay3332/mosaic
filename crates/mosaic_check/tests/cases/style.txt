@@ -612,7 +612,7 @@ component A {
 >> type.mismatch 8:52 `"full"`: this is a `string`, and a `Corners` is expected
 >>   fix (certain): use `radius.full`: 8:52 `"full"` -> `radius.full`
 >> type.mismatch 9:20 `"1px solid red"`: this is a `string`, and a `Border` is expected
->>   note: a border is a color, `color.line`, and another width than 1px stands beside it: `Border(color.line, 2px)`
+>>   fix (likely): write `color.line`: 9:20 `"1px solid red"` -> `color.line`
 >> type.mismatch 9:45 `"md"`: this is a `string`, and a `Shadow` is expected
 >>   fix (certain): use `shadow.md`: 9:45 `"md"` -> `shadow.md`
 >> type.mismatch 9:59 `"8px"`: this is a `string`, and a `Corners` is expected

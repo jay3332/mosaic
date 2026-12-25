@@ -164,7 +164,10 @@ fn read(text: &str, target: &str) -> Option<Css> {
             css.note = is_relative.then_some(REM);
             Some(css)
         }
-        "Ratio" => Css::write(Likely, share(text)?),
+        "Ratio" => {
+            let status = if text.ends_with('%') { Certain } else { Likely };
+            Css::write(status, share(text)?)
+        }
         "Font" => font(text),
         _ => None,
     }
