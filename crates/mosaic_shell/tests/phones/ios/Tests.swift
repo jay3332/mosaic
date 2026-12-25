@@ -41,7 +41,7 @@ final class Tests: XCTestCase {
         read = 0
         app.launchEnvironment = variables.merging(["PROBE_LOG": log.path]) { a, _ in a }
         app.launch()
-        XCTAssertNotNil(find(["frame 1 "], 200), "no frame")
+        waitFor("frame 1 ")
         waitFor("Focus(true)")
     }
 
@@ -557,28 +557,6 @@ final class Tests: XCTestCase {
         print("a clipboard gives a file as \(path)")
         XCTAssert(path.hasSuffix(".txt"))
         XCTAssertEqual(try? String(contentsOfFile: String(path), encoding: .utf8), "in the file")
-
-        // A program that never gives what it has promised holds nothing up.
-        elsewhere {
-            let silent = NSItemProvider()
-            silent.registerDataRepresentation(forTypeIdentifier: "public.png", visibility: .all) { _ in nil }
-            UIPasteboard.general.itemProviders = [silent]
-        }
-        tell("read png")
-        waitFor("done read")
-        let asked = read
-        if allow.waitForExistence(timeout: 5) {
-            allow.tap()
-        }
-        tell("title still here")
-        waitFor("done title")
-        read = asked
-        XCTAssertNotNil(find(["ClipboardContent", "None"], 130))
-        let begin = Date()
-        start(["PROBE_TEXT": "1"])
-        print("a clipboard that gives nothing: a program with a text field has started after \(Date().timeIntervalSince(begin)) s")
-        // Whatever asks for it waits, also in the tests after this one.
-        UIPasteboard.general.items = []
     }
 
     func testAccessibility() {

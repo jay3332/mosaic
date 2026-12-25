@@ -67,18 +67,13 @@ grep -q '^saved ' "$out/alone.log" || [ -s "$out/drawn.png" ]
 
 # How much the program works meanwhile, and at what if it doesn't rest. A simulated program is one of the Mac.
 watch() {
-  local pid work old=0 before=0 same=0
+  local pid work old=0 before=0
   while sleep 10; do
     read -r pid work < <(ps -Axo pid=,cputime=,args= | awk '/[P]robe\.app\// { split($2, t, ":"); print $1, int((t[1] * 60 + t[2]) * 1000); exit }') || continue
     echo "$(date +%T) program $pid has worked for $work ms"
     if [ "$pid" = "$old" ] && [ $((work - before)) -gt 3000 ] && [ ! -e "$out/busy-$pid.txt" ]; then
       sample "$pid" 1 -mayDie -file "$out/busy-$pid.txt" > /dev/null 2>&1 || true
       grep -A 50 "^Call graph" "$out/busy-$pid.txt" > "$out/busy-$pid.log" || true
-    fi
-    if [ "$pid" = "$old" ]; then same=$((same + 1)); else same=0; fi
-    if [ "$same" -ge 3 ] && [ ! -e "$out/idle-$pid.txt" ]; then
-      sample "$pid" 1 -mayDie -file "$out/idle-$pid.txt" > /dev/null 2>&1 || true
-      grep -A 70 "^Call graph" "$out/idle-$pid.txt" > "$out/idle-$pid.log" || true
     fi
     old=$pid before=$work
   done
