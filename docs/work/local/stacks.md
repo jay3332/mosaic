@@ -1,5 +1,5 @@
 # Themes that lie on each other, the first steps
-Status: ready
+Status: working
 Updated: 2026-12-25 12:20 UTC
 Paths: this report; for step 0 `std/ui/theme.mos` and `std/core/style.mos`; for steps 1, 2a and 2d a new file `crates/mosaic_ir/src/stacks.rs`, and where `mosaic_interp`, `mosaic_check` and `mosaic_prove` ask what a token is in a theme
 
