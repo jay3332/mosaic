@@ -523,15 +523,17 @@ fn find(words: Words, wanted: &Wanted, file: usize, uses: &mut Vec<Use>) {
             continue;
         }
         let length = without_indent(text, from, to).len();
-        // One of several arguments leaves open what they are for, and a case what it is a case of.
-        let is_part = matches!(words.before(start), T::LParen | T::LBracket | T::Comma)
-            || tokens[start].kind == T::Case;
+        // One of several arguments leaves open what they are for, and a case what it is a case of. `raw` says that this is an
+        // exception.
+        let is_poor = matches!(words.before(start), T::LParen | T::LBracket | T::Comma)
+            || tokens[start].kind == T::Case
+            || tokens[start..=end].iter().any(|t| t.kind == T::Raw);
         uses.push(Use {
             // Many arguments teach more, and long lines are hard to read.
             score: (richness * 40) as i64
                 - length as i64
                 - lines as i64 * 10
-                - if is_part { 40 } else { 0 },
+                - if is_poor { 40 } else { 0 },
             file,
             name: tokens[name].span.start,
             from,

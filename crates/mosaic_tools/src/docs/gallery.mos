@@ -11,6 +11,7 @@ component Gallery {
   state people = [Person("Ana", 31), Person("Ben", 27)]
   state name = ""
   state guests = 2
+  state wants_plan = false
   state day: Date? = none
   state time: Time? = none
   state city: string? = none
@@ -24,6 +25,44 @@ component Gallery {
   state is_searching = false
 
   Column {
+    // Row
+    Row(gap: space.sm) {
+      Avatar(name: "Ana")
+      "Ana plays the cello."
+    }
+
+    // Column
+    Column(gap: space.md, pad: space.lg) {
+      Heading("Lisbon", level: 2)
+      "Three days in May"
+    }
+
+    // Box
+    Box(width: .fill, height: 240px, align: .center) { "In the middle" }
+
+    // Grid
+    Grid(columns: .fit(min: 240px), gap: space.md) {
+      for person in people key person.name {
+        Card { person.name }
+      }
+    }
+
+    // Flow
+    Flow(gap: space.sm) {
+      for person in people key person.name { Badge(person.name) }
+    }
+
+    // Text
+    Text("The train leaves at nine.", font: font.small, color: color.text_muted)
+
+    // Image
+    Image(
+      image.url("https://example.com/lisbon.jpg"),
+      label: "The castle above the city",
+      width: .fill,
+      aspect: 1.5,
+    )
+
     // Page
     Page(
       title: "Settings",
@@ -63,6 +102,9 @@ component Gallery {
         }
       }
     }
+
+    // Checkbox
+    Checkbox(label: "Send me the plan", value: bind wants_plan)
 
     // NumberField
     NumberField(label: "Guests", value: bind guests, low: 1, high: 8)
