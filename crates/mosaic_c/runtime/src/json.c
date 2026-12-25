@@ -3,6 +3,36 @@
 
 #include <math.h>
 
+// The next character of a name in the way that `names` says, or 0 at its end. `json_name` in `mosaic_ir` has the rule.
+static char next_of(uint8_t names, const char *name, const char **at) {
+  const char *p = (*at)++;
+  char c = *p, next = c ? p[1] : 0;
+  bool small = next >= 'a' && next <= 'z', first = p == name;
+  if (c == '_' && !first && p[-1] != '_' && (small || (next >= 'A' && next <= 'Z') || (next >= '0' && next <= '9'))) {
+    if (names == MOS_NAMES_KEBAB) return '-';
+    ++*at;
+    return small ? (char)(next - 32) : next;
+  }
+  return first && names == MOS_NAMES_PASCAL && c >= 'a' && c <= 'z' ? (char)(c - 32) : c;
+}
+
+static bool is_named(uint8_t names, const char *name, const char *text, uint32_t bytes) {
+  const char *at = name, *end = text + bytes;
+  for (char c; (c = next_of(names, name, &at)); text++)
+    if (text == end || *text != c) return false;
+  return text == end;
+}
+
+static mos_str named(uint8_t names, const char *name) {
+  size_t length = strlen(name), bytes = 0;
+  if (!names) return mos_str_utf8(name, length);
+  char *room = mos_alloc(length + 1);
+  for (const char *at = name; (room[bytes] = next_of(names, name, &at));) bytes++;
+  mos_str s = mos_str_utf8(room, bytes);
+  mos_free(room, length + 1);
+  return s;
+}
+
 // Writing -------------------------------------------------------------------------------------------------------------
 
 static char *more(mos_writer *w, uint32_t bytes) {
@@ -25,7 +55,7 @@ void mos_json_begin(mos_writer *w, bool pretty) {
   w->room = 116;
   w->out = mos_alloc(sizeof(mos_text) + w->room);
   w->out->owners = 1, w->out->bytes = 0;
-  w->depth = 0, w->pretty = pretty, w->first = true;
+  w->depth = 0, w->pretty = pretty, w->first = true, w->names = MOS_NAMES_SAME;
 }
 
 mos_str mos_json_text(mos_writer *w) {
@@ -107,8 +137,21 @@ static void quoted(mos_writer *w, const char *text, uint32_t bytes) {
 
 static void colon(mos_writer *w) { mos_json_raw(w, ": ", w->pretty ? 2 : 1); }
 
+// A name with its quotes, which needs no escapes.
+static void put_named(mos_writer *w, const char *name, uint32_t bytes) {
+  char *p = more(w, bytes + 2), *start = p;
+  *p++ = '"';
+  for (const char *at = name; (*p = next_of(w->names, name, &at));) p++;
+  *p++ = '"';
+  w->out->bytes -= bytes + 2 - (uint32_t)(p - start);
+}
+
 void mos_json_name(mos_writer *w, const char *name, uint32_t bytes) {
   mos_json_item(w);
+  if (w->names) {
+    put_named(w, name, bytes);
+    return colon(w);
+  }
   char *p = more(w, bytes + 2);
   p[0] = p[bytes + 1] = '"';
   memcpy(p + 1, name, bytes);
@@ -121,19 +164,27 @@ void mos_json_key(mos_writer *w, mos_str key) {
   colon(w);
 }
 
+static void key_of_digits(mos_writer *w, const char *text, uint32_t bytes) {
+  mos_json_item(w);
+  quoted(w, text, bytes);
+  colon(w);
+}
 void mos_json_key_i64(mos_writer *w, int64_t key) {
   char text[MOS_NUMBER_ROOM];
-  mos_json_name(w, text, mos_write_i64(text, key));
+  key_of_digits(w, text, mos_write_i64(text, key));
 }
 void mos_json_key_u64(mos_writer *w, uint64_t key) {
   char text[MOS_NUMBER_ROOM];
-  mos_json_name(w, text, mos_write_u64(text, key));
+  key_of_digits(w, text, mos_write_u64(text, key));
 }
 void mos_json_key_case(mos_writer *w, const char *name) { mos_json_name(w, name, (uint32_t)strlen(name)); }
 
 void mos_json_str(mos_writer *w, mos_str s) { quoted(w, s->text, s->bytes); }
 
-void mos_json_name_value(mos_writer *w, const char *name) { quoted(w, name, (uint32_t)strlen(name)); }
+void mos_json_name_value(mos_writer *w, const char *name) {
+  if (w->names) put_named(w, name, (uint32_t)strlen(name));
+  else quoted(w, name, (uint32_t)strlen(name));
+}
 
 void mos_json_char(mos_writer *w, mos_char c) {
   mos_str s = mos_str_of_char(c);
@@ -187,7 +238,7 @@ static bool in_name(mos_reader *r, mos_str given_name) {
   }
   return false;
 }
-bool mos_json_in(mos_reader *r, const char *name) { return in_name(r, mos_str_utf8(name, strlen(name))); }
+bool mos_json_in(mos_reader *r, const char *name) { return in_name(r, named(r->names, name)); }
 bool mos_json_in_item(mos_reader *r, uint32_t index) { return in_name(r, mos_str_of_i64(index)); }
 
 static bool fail_with(mos_reader *r, const char *before, const char *text, size_t bytes, const char *after) {
@@ -196,7 +247,13 @@ static bool fail_with(mos_reader *r, const char *before, const char *text, size_
   mos_str_drop(a), mos_str_drop(b), mos_str_drop(c);
   return false;
 }
-bool mos_json_no_field(mos_reader *r, const char *name) { return fail_with(r, "there is no \"", name, strlen(name), "\""), mos_json_in(r, name); }
+static bool fail_named(mos_reader *r, const char *before, const char *name, const char *after) {
+  mos_str s = named(r->names, name);
+  fail_with(r, before, s->text, s->bytes, after);
+  mos_str_drop(s);
+  return false;
+}
+bool mos_json_no_field(mos_reader *r, const char *name) { return fail_named(r, "there is no \"", name, "\""), mos_json_in(r, name); }
 bool mos_json_no_item(mos_reader *r, uint32_t index) { return mos_json_bad(r, "too few items"), mos_json_in_item(r, index); }
 bool mos_json_refused(mos_reader *r, const char *type) { return fail_with(r, "the value isn't a `", type, strlen(type), "`"); }
 
@@ -286,7 +343,7 @@ static uint32_t check_plain(const mos_reader *r, uint32_t at) {
 }
 
 bool mos_json_start(mos_reader *r, mos_str text) {
-  *r = (mos_reader){text->text, {0, 0}, NULL, 0, 0, text->bytes, {NULL, NULL}};
+  *r = (mos_reader){text->text, {0, 0}, NULL, 0, 0, text->bytes, {NULL, NULL}, MOS_NAMES_SAME};
   uint32_t open[DEEPEST], depth = 0, at = skip_blank(r, 0);
   // `value`: one must follow. `start`: directly after a bracket, where the end may follow too.
   bool value = true, start = false;
@@ -444,6 +501,14 @@ static mos_str string_at(const mos_reader *r, uint32_t at) {
 static bool string_is(const mos_reader *r, uint32_t at, const char *name) {
   const char *p = r->text + at + 1;
   uint32_t left = r->bytes - at - 1;
+  if (r->names) {
+    uint32_t bytes = ordinary(p, left);
+    if (p[bytes] == '"') return is_named(r->names, name, p, bytes);
+    mos_str s = string_at(r, at);
+    bool same = s && is_named(r->names, name, s->text, s->bytes);
+    if (s) mos_str_drop(s);
+    return same;
+  }
   size_t length = strlen(name); // names need no escapes
   if (left > length && p[length] == '"' && memcmp(p, name, length) == 0) return true;
   if (p[ordinary(p, left)] == '"') return false;
@@ -669,7 +734,7 @@ bool mos_json_read_variant(mos_reader *r, const mos_json_case *cases, uint32_t c
   const mos_json_case *c = cases;
   while (c < cases + count && !string_is(r, key.at, c->name)) c++;
   if (c == cases + count) return no_case(r, key.at);
-  if (c->payload != payload) return fail_with(r, "\"", c->name, strlen(c->name), payload ? "\" has no values, so it is written as a text" : "\" needs values");
+  if (c->payload != payload) return fail_named(r, "\"", c->name, payload ? "\" has no values, so it is written as a text" : "\" needs values");
   *out = (uint8_t)(c - cases);
   if (!payload) return true;
   // Of several with this name the last one counts.

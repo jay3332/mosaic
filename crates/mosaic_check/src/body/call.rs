@@ -329,9 +329,9 @@ impl<'a> Body<'_, 'a> {
         }
         let lang = &self.c.lang;
         let json = match () {
-            () if lang.encode == Some(func) && called.given.get(1) != Some(&true) => {
-                Some(JsonOp::Encode)
-            }
+            // With more than the value, it is a call like others.
+            () if called.given.iter().skip(1).any(|is_given| *is_given) => None,
+            () if lang.encode == Some(func) => Some(JsonOp::Encode),
             () if lang.decode == Some(func) => Some(JsonOp::Decode),
             () => None,
         };

@@ -25,6 +25,7 @@ mod views;
 use std::collections::{HashMap, VecDeque};
 
 use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
+use mosaic_ir::const_intrinsics::JsonNames;
 use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
@@ -123,6 +124,8 @@ pub struct Gen<'p> {
     funcs: HashMap<FuncId, Var>,
     globals: HashMap<GlobalId, constants::Place>,
     helpers: HashMap<(Helper, TyId), Var>,
+    /// How the JSON that is made or read now has its names.
+    names: JsonNames,
     todo: VecDeque<Todo>,
     /// Finished items, sorted later.
     items: Vec<(Order, Item)>,
@@ -171,13 +174,13 @@ enum Helper {
     /// A text for a key.
     Key,
     /// A value as JSON.
-    Write,
+    Write(JsonNames),
     /// A value from JSON.
-    Read,
+    Read(JsonNames),
     /// The name of a key in JSON.
-    WriteKey,
+    WriteKey(JsonNames),
     /// A key from its name in JSON.
-    ReadKey,
+    ReadKey(JsonNames),
     /// A text for people, when a test fails.
     Show,
     /// An object for a foreign function.
@@ -276,6 +279,7 @@ impl<'p> Gen<'p> {
             funcs: HashMap::new(),
             globals: HashMap::new(),
             helpers: HashMap::new(),
+            names: JsonNames::Same,
             todo: VecDeque::new(),
             items: Vec::new(),
             packages: HashMap::new(),
@@ -463,10 +467,10 @@ impl<'p> Gen<'p> {
             Helper::Same => "same",
             Helper::Compare => "compare",
             Helper::Key => "keyOf",
-            Helper::Write => "write",
-            Helper::Read => "read",
-            Helper::WriteKey => "nameOf",
-            Helper::ReadKey => "readKey",
+            Helper::Write(_) => "write",
+            Helper::Read(_) => "read",
+            Helper::WriteKey(_) => "nameOf",
+            Helper::ReadKey(_) => "readKey",
             Helper::Show => "show",
             Helper::Give => "give",
             Helper::Take => "take",
@@ -484,10 +488,10 @@ impl<'p> Gen<'p> {
             Helper::Same => self.equality(ty, equal::Relation::Same),
             Helper::Compare => self.comparison(ty),
             Helper::Key => self.key_function(ty),
-            Helper::Write => self.json_writer(ty),
-            Helper::Read => self.json_reader(ty),
-            Helper::WriteKey => self.json_key_writer(ty),
-            Helper::ReadKey => self.json_key_reader(ty),
+            Helper::Write(names) => self.with_names(names, |g| g.json_writer(ty)),
+            Helper::Read(names) => self.with_names(names, |g| g.json_reader(ty)),
+            Helper::WriteKey(names) => self.with_names(names, |g| g.json_key_writer(ty)),
+            Helper::ReadKey(names) => self.with_names(names, |g| g.json_key_reader(ty)),
             Helper::Show => self.show_function(ty),
             Helper::Give => self.struct_giver(ty),
             Helper::Take => self.struct_taker(ty),

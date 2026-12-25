@@ -180,14 +180,20 @@ impl<'p> Fun<'_, 'p> {
             }
             "set.from" => self.set_from(args, e),
             "encode" | "json.encode" => {
-                let vals = self.operands(&[(&args[0], Want::Pass), (&args[1], Want::Lent)]);
+                let vals = self.operands(&[
+                    (&args[0], Want::Pass),
+                    (&args[1], Want::Lent),
+                    (&args[2], Want::Lent),
+                ]);
                 let mut vals = vals.into_iter();
-                match (vals.next(), vals.next()) {
-                    (Some(value), Some(pretty)) => self.encode_val(value, args[0].ty, &pretty.text),
+                match (vals.next(), vals.next(), vals.next()) {
+                    (Some(value), Some(pretty), Some(names)) => {
+                        self.encode_val(value, args[0].ty, &pretty.text, Some(&names.text))
+                    }
                     _ => Val::constant("MOS_EMPTY", Own::Static),
                 }
             }
-            "decode" | "json.decode" => self.decode(&args[0], e.ty),
+            "decode" | "json.decode" => self.decode(&args[0], Some(&args[1]), e.ty),
             "panic" => {
                 let val = self.wanted(&args[0], Want::Lent);
                 if !self.is_dead {

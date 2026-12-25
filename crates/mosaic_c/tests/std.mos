@@ -258,6 +258,23 @@ func map_json(m: Map<string, List<int?>>) -> string = json.encode(m)
 func number_json(a: float, b: int64, c: uint64, d: float32) -> string = json.encode((a, b, c, d))
 func row_back(r: Row) -> bool = match json.decode<Row>(json.encode(r)) { case ok(x) => x == r  case error(_) => false }
 func shape_back(s: Shape) -> bool = match json.decode<Shape>(json.encode(s)) { case ok(x) => x == s  case error(_) => false }
+enum SentBy {
+  case web_push
+  case text_message(phone_number: string, retry_after: int?)
+  case by_hand(Row)
+}
+struct Named {
+  some_words: string
+  line_2: Map<string, int>
+  _own_id: int?
+  sent_by: List<SentBy> = []
+}
+func named_json(n: Named, pretty: bool, names: json.Names) -> string = json.encode(n, pretty: pretty, names: names)
+func camel_json(n: Named) -> string = json.encode(n, names: .camel)
+func named_back(n: Named, names: json.Names) -> bool = json.decode<Named>(json.encode(n, names: names), names: names) == .ok(n)
+func pascal_back(n: Named) -> bool = json.decode<Named>(json.encode(n, names: .pascal), names: .pascal) == .ok(n)
+/// Names of another kind than expected: what is said about them, and where.
+func named_wrong(n: Named, a: json.Names, b: json.Names) -> string = match json.decode<Named>(json.encode(n, names: a), names: b) { case ok(x) => "${x == n}"  case error(e) => "${e.message} ${e.path}" }
 func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message} ${e.path}" }
 
 /// One branch gives the list away, and the others, which are an `if` themselves, have to end it.

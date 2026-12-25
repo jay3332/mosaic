@@ -1,15 +1,27 @@
 //! Making values of JSON.
 
-use mosaic_ir::const_intrinsics::{parse_color, parse_int};
+use std::borrow::Cow;
+
+use mosaic_ir::const_intrinsics::{JsonNames, json_name, parse_color, parse_int};
 use mosaic_ir::{Dim, EnumId, IntTy, RefinedId, StructId, Ty, TyId, TypeTable};
 
 use super::tape::{Kind, Tape};
 use crate::foreign::holds;
 use crate::{Code, Cx, Fields, Map, Set, Trap, Value};
 
-pub(super) fn decode(cx: &mut Cx<'_>, ty: TyId, text: &str) -> Result<Value, Trap> {
+pub(super) fn decode(
+    cx: &mut Cx<'_>,
+    ty: TyId,
+    text: &str,
+    names: JsonNames,
+) -> Result<Value, Trap> {
     let read = match Tape::new(text) {
-        Ok(tape) => Reader { cx, tape: &tape }.value(ty, 0),
+        Ok(tape) => Reader {
+            cx,
+            tape: &tape,
+            names,
+        }
+        .value(ty, 0),
         Err(message) => bad(message),
     };
     match read {
@@ -78,6 +90,7 @@ impl<T> At for Read<T> {
 struct Reader<'a, 'c, 't> {
     cx: &'a mut Cx<'c>,
     tape: &'a Tape<'t>,
+    names: JsonNames,
 }
 
 impl Reader<'_, '_, '_> {
@@ -311,15 +324,15 @@ impl Reader<'_, '_, '_> {
         }
         let tape = self.tape;
         let fields = &self.cx.program().structs[id].fields;
-        let names: Vec<(&str, TyId)> = fields
+        let names: Vec<(Cow<'_, str>, TyId)> = fields
             .iter()
-            .map(|field| (field.name.as_str(), field.ty))
+            .map(|field| (json_name(field.name.as_str(), self.names), field.ty))
             .collect();
         let found = entries_by_name(tape, part, &names);
         let mut values = vec![None; names.len()];
         for (field, value) in found {
-            let (name, ty) = names[field];
-            values[field] = Some(self.value(ty, value).at(|| name.to_owned())?);
+            let (name, ty) = &names[field];
+            values[field] = Some(self.value(*ty, value).at(|| name.to_string())?);
         }
         let mut fields = Vec::with_capacity(names.len());
         for (i, value) in values.into_iter().enumerate() {
@@ -328,17 +341,17 @@ impl Reader<'_, '_, '_> {
                 None if self.cx.program().structs[id].fields[i].default.is_some() => {
                     self.cx.field_default(id, i)?
                 }
-                None => self.missing(names[i])?,
+                None => self.missing(&names[i])?,
             });
         }
         Ok(Value::Struct(fields.into()))
     }
 
     /// What an entry that isn't there gives.
-    fn missing(&self, (name, ty): (&str, TyId)) -> Read {
-        match self.cx.ty(ty) {
+    fn missing(&self, (name, ty): &(Cow<'_, str>, TyId)) -> Read {
+        match self.cx.ty(*ty) {
             Ty::Optional(_) => Ok(Value::None),
-            _ => bad(format!("there is no {name:?}")).at(|| name.to_owned()),
+            _ => bad(format!("there is no {name:?}")).at(|| name.to_string()),
         }
     }
 
@@ -346,7 +359,7 @@ impl Reader<'_, '_, '_> {
     fn case(&self, id: EnumId, part: usize) -> Read<u32> {
         let name = self.string(part)?;
         let cases = &self.cx.program().enums[id].cases;
-        match cases.iter().position(|case| case.name.as_str() == name) {
+        match (cases.iter()).position(|case| json_name(case.name.as_str(), self.names) == name) {
             Some(case) => Ok(case as u32),
             None => bad(format!("there is no case {name:?}")),
         }
@@ -358,7 +371,8 @@ impl Reader<'_, '_, '_> {
             let case = self.case(id, part)?;
             let declared = &self.cx.program().enums[id].cases[case as usize];
             if !declared.payload.is_empty() {
-                return bad(format!("\"{}\" needs values", declared.name.as_str()));
+                let name = json_name(declared.name.as_str(), self.names);
+                return bad(format!("\"{name}\" needs values"));
             }
             return Ok(Value::Enum(case, Fields::default()));
         }
@@ -381,18 +395,18 @@ impl Reader<'_, '_, '_> {
         };
         let case = self.case(id, key)?;
         let declared = &self.cx.program().enums[id].cases[case as usize];
-        let name = declared.name.as_str();
+        let name = json_name(declared.name.as_str(), self.names);
         if declared.payload.is_empty() {
             return bad(format!(
                 "\"{name}\" has no values, so it is written as a text"
             ));
         }
-        let entries = entries_by_name(self.tape, part, &[(name, TypeTable::VOID)]);
+        let entries = entries_by_name(self.tape, part, &[(name.clone(), TypeTable::VOID)]);
         let (_, value) = entries[0];
         let payload = declared.payload.clone();
         let parts = match &*payload {
-            [(None, ty)] => vec![self.value(*ty, value).at(|| name.to_owned())?],
-            _ => self.payload(&payload, value).at(|| name.to_owned())?,
+            [(None, ty)] => vec![self.value(*ty, value).at(|| name.to_string())?],
+            _ => self.payload(&payload, value).at(|| name.to_string())?,
         };
         Ok(Value::Enum(case, parts.into()))
     }
@@ -407,30 +421,31 @@ impl Reader<'_, '_, '_> {
         }
         let positions: Vec<String> = (0..payload.len()).map(|i| i.to_string()).collect();
         let named = payload.iter().zip(&positions);
-        let names: Vec<(&str, TyId)> = named
-            .map(|((name, ty), position)| {
-                (
-                    name.as_ref()
-                        .map_or(position.as_str(), |name| name.as_str()),
-                    *ty,
-                )
+        let names: Vec<(Cow<'_, str>, TyId)> = named
+            .map(|((name, ty), position)| match name {
+                Some(name) => (json_name(name.as_str(), self.names), *ty),
+                None => (position.as_str().into(), *ty),
             })
             .collect();
         let mut values = vec![None; names.len()];
         for (i, value) in entries_by_name(self.tape, part, &names) {
-            let (name, ty) = names[i];
-            values[i] = Some(self.value(ty, value).at(|| name.to_owned())?);
+            let (name, ty) = &names[i];
+            values[i] = Some(self.value(*ty, value).at(|| name.to_string())?);
         }
         let parts = values.into_iter().zip(&names);
         parts
-            .map(|(value, name)| value.map_or_else(|| self.missing(*name), Ok))
+            .map(|(value, name)| value.map_or_else(|| self.missing(name), Ok))
             .collect()
     }
 }
 
 /// The parts with the values for the names, with the positions of those, in the order of the text. The last entry with a name counts, and
 /// entries with other names are left out.
-fn entries_by_name(tape: &Tape<'_>, object: usize, names: &[(&str, TyId)]) -> Vec<(usize, usize)> {
+fn entries_by_name(
+    tape: &Tape<'_>,
+    object: usize,
+    names: &[(Cow<'_, str>, TyId)],
+) -> Vec<(usize, usize)> {
     const NONE: usize = usize::MAX;
     let mut last = vec![NONE; names.len()];
     let mut entries = Vec::with_capacity(names.len());

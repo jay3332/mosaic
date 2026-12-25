@@ -10,7 +10,21 @@ export struct JsonError {
   path: string
 }
 
-/// A value as JSON.
-export intrinsic func encode<T: Codable>(value: T, pretty: bool = false) -> string
-/// The value in a JSON text.
-export intrinsic func decode<T: Codable>(text: string) -> Result<T, JsonError>
+/// How the names of fields and cases are written in a text. In a program they are written in snake_case, and many services write them in another way.
+///
+/// The keys of a `Map` are values and not names, so they always stay as they are.
+export enum Names {
+  /// As in the program: `tag_list`.
+  case same
+  /// `tagList`
+  case camel
+  /// `tag-list`
+  case kebab
+  /// `TagList`
+  case pascal
+}
+
+/// A value as JSON. With `names: .camel`, the field `tag_list` is written as `tagList`.
+export intrinsic func encode<T: Codable>(value: T, pretty: bool = false, names: Names = .same) -> string
+/// The value in a JSON text. With `names: .camel`, the field `tag_list` is read from `tagList`.
+export intrinsic func decode<T: Codable>(text: string, names: Names = .same) -> Result<T, JsonError>

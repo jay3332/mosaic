@@ -9,6 +9,9 @@
 #include "map.h"
 #include "str.h"
 
+// How names of fields and cases are written, in the order of `Names`: as they are given here, tagList, tag-list or TagList.
+enum { MOS_NAMES_SAME, MOS_NAMES_CAMEL, MOS_NAMES_KEBAB, MOS_NAMES_PASCAL };
+
 // Writing -------------------------------------------------------------------------------------------------------------
 
 typedef struct mos_writer {
@@ -16,6 +19,7 @@ typedef struct mos_writer {
   uint32_t room; // for text
   uint32_t depth;
   bool pretty, first;
+  uint8_t names; // MOS_NAMES_…, which may be changed after mos_json_begin
 } mos_writer;
 
 // `mos_writer w; mos_json_begin(&w, pretty); T_write(&w, &value); mos_str text = mos_json_text(&w);`
@@ -58,6 +62,7 @@ typedef struct mos_reader {
   mos_json_box *boxes;
   uint32_t box_count, box_room, bytes;
   mos_json_error error;
+  uint8_t names; // MOS_NAMES_…, which may be changed after mos_json_start
 } mos_reader;
 
 // `mos_reader r; bool ok = mos_json_start(&r, text) && T_read(&r, &value); mos_json_stop(&r);`. Without `ok`, `r.error` is the caller's.

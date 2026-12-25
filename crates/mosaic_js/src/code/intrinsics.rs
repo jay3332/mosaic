@@ -5,7 +5,7 @@
 use mosaic_base::Span;
 use mosaic_ir::intrinsics::normalized;
 use mosaic_ir::proofs::Range;
-use mosaic_ir::{CellId, Conversion, Expr, ExprKind, IntTy, JsonOp, Ty, TyId};
+use mosaic_ir::{CellId, Conversion, Expr, ExprKind, IntTy, Ty, TyId};
 
 use super::expr::Held;
 use super::ops::fround;
@@ -335,10 +335,13 @@ impl<'p> Gen<'p> {
             "color.alpha" => binary(Binary::BitAnd, next(), int(255)),
             // JSON
             "encode" | "json.encode" => {
-                let (value, pretty) = (next(), next());
-                self.json(JsonOp::Encode, value, types[0], ret, Some(pretty), at)
+                let (value, pretty, names) = (next(), next(), next());
+                self.encode(value, types[0], Some(pretty), Some(names), at)
             }
-            "decode" | "json.decode" => self.json(JsonOp::Decode, next(), types[0], ret, None, at),
+            "decode" | "json.decode" => {
+                let (text, names) = (next(), next());
+                self.decode(text, ret, Some(names), at)
+            }
             "clock.now" => {
                 let now = self.call("turnTime", Vec::new(), at);
                 self.struct_of(ret, vec![now])

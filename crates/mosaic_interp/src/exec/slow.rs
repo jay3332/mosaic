@@ -272,7 +272,9 @@ impl Runtime {
                     span,
                 };
                 let value = match what {
-                    JsonOp::Encode => crate::json::encode(&cx, ty, &value, false)?,
+                    JsonOp::Encode => {
+                        crate::json::encode(&cx, ty, &value, false, Default::default())?
+                    }
                     JsonOp::Decode => {
                         let mosaic_ir::Ty::Enum(id, _) = cx.ty(ty) else {
                             return Err(Trap::new(
@@ -281,7 +283,7 @@ impl Runtime {
                             ));
                         };
                         let ty = cx.program().enums[*id].cases[0].payload[0].1;
-                        crate::json::decode(&mut cx, ty, value.as_str())?
+                        crate::json::decode(&mut cx, ty, value.as_str(), Default::default())?
                     }
                 };
                 set(self, d, value)

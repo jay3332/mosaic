@@ -41,3 +41,68 @@ test "a float32 is the same in JSON" {
   let part = (68.0 * 5.0 / 9.0).to_float32()
   expect json.encode((part, 0.5)) == "[37.77778,0.5]" && json.decode<float32>(json.encode(part)) == .ok(part)
 }
+
+enum Channel {
+  case web_push
+  case text_message(phone_number: string, retry_after: int?)
+}
+
+struct Article {
+  title: string
+  tag_list: List<string>
+  line_2: string = "none"
+  read_count: Map<string, int>
+  _id: int?
+  sent_by: List<Channel> = []
+  limits: Map<Quota, int> = [:]
+}
+
+enum Quota {
+  case per_day
+  case per_month
+}
+
+func article() -> Article {
+  return Article(title: "Tides", tag_list: ["sea_side"], line_2: "x", read_count: ["last_week": 2], _id: 7, sent_by: [.web_push, .text_message(phone_number: "1", retry_after: none)], limits: [.per_day: 3])
+}
+
+/// Which one is only known when the program runs.
+func in_turn(i: int) -> json.Names = [json.Names.same, .camel, .kebab, .pascal][i % 4]
+
+test "names are written as others write them" {
+  let camel = json.encode(article(), names: .camel)
+  expect camel == "{\"title\":\"Tides\",\"tagList\":[\"sea_side\"],\"line2\":\"x\",\"readCount\":{\"last_week\":2},\"_id\":7,\"sentBy\":[\"webPush\",{\"textMessage\":{\"phoneNumber\":\"1\",\"retryAfter\":null}}],\"limits\":{\"perDay\":3}}"
+  let kebab = json.encode(article(), names: .kebab)
+  expect kebab == "{\"title\":\"Tides\",\"tag-list\":[\"sea_side\"],\"line-2\":\"x\",\"read-count\":{\"last_week\":2},\"_id\":7,\"sent-by\":[\"web-push\",{\"text-message\":{\"phone-number\":\"1\",\"retry-after\":null}}],\"limits\":{\"per-day\":3}}"
+  let pascal = json.encode(article(), names: .pascal)
+  expect pascal == "{\"Title\":\"Tides\",\"TagList\":[\"sea_side\"],\"Line2\":\"x\",\"ReadCount\":{\"last_week\":2},\"_id\":7,\"SentBy\":[\"WebPush\",{\"TextMessage\":{\"PhoneNumber\":\"1\",\"RetryAfter\":null}}],\"Limits\":{\"PerDay\":3}}"
+  expect json.encode(article(), names: .same) == json.encode(article())
+  expect json.decode<Article>(camel, names: .camel) == .ok(article())
+  expect json.decode<Article>(kebab, names: .kebab) == .ok(article())
+  expect json.decode<Article>(pascal, names: .pascal) == .ok(article())
+  let all = [json.encode(article()), camel, kebab, pascal]
+  for i in 0..<4 {
+    expect json.encode(article(), names: in_turn(i)) == all[i]
+    expect json.decode<Article>(all[i], names: in_turn(i)) == .ok(article())
+  }
+  expect json.encode(["a_b": 1], pretty: true, names: .camel) == "{\n  \"a_b\": 1\n}"
+}
+
+/// Where the text is wrong.
+func place(read: Result<Article, json.JsonError>) -> string = match read {
+  case ok(_) => "ok"
+  case error(e) => e.path
+}
+
+test "names in messages are those of the text" {
+  for (text, wrong) in [
+    ("{\"title\": \"a\", \"tag_list\": [], \"readCount\": {}}", "tagList"),
+    ("{\"title\": \"a\", \"tagList\": [\"b\", 1], \"readCount\": {}}", "tagList.1"),
+    ("{\"title\": \"a\", \"tagList\": [], \"readCount\": {}, \"sentBy\": [{\"textMessage\": {\"phoneNumber\": 1}}]}", "sentBy.0.textMessage.phoneNumber"),
+    ("{\"title\": \"a\", \"tagList\": [], \"readCount\": {}, \"sentBy\": [\"web_push\"]}", "sentBy.0"),
+  ] {
+    expect place(json.decode<Article>(text, names: .camel)) == wrong
+  }
+  // A name with an escape in it is the same name.
+  expect json.decode<Article>("{\"title\": \"a\", \"tag\\u004cist\": [], \"readCount\": {}}", names: .camel).value?.title == "a"
+}

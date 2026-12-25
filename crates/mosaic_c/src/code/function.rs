@@ -337,9 +337,11 @@ impl<'p> Cx<'p> {
         let (ok, bad) = (self.layouts.case_name(id, 0), self.layouts.case_name(id, 1));
         out.need_all(self, &needs);
         out.push(&format!(
-            "static {name} {function}(mos_str text) {{\n  \
+            "static {name} {function}(mos_str text, uint8_t names) {{\n  \
              mos_reader reader;\n  {value_name} value = {{0}};\n  \
-             bool ok = mos_json_start(&reader, text) && {read};\n  \
+             bool ok = mos_json_start(&reader, text);\n  \
+             reader.names = names;\n  \
+             ok = ok && {read};\n  \
              mos_json_stop(&reader);\n  \
              if (ok) return ({name}){{.tag = {ok}, .as.{} = value}};\n  \
              return ({name}){{.tag = {bad}, .as.{} = ({error_name}){{reader.error.message, reader.error.path}}}};\n}}\n",

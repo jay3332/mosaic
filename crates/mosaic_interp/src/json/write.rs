@@ -2,7 +2,9 @@
 
 use std::fmt::Write;
 
-use mosaic_ir::const_intrinsics::{color_hex, float_to_string, float32_to_string};
+use mosaic_ir::const_intrinsics::{
+    JsonNames, color_hex, float_to_string, float32_to_string, json_name,
+};
 use mosaic_ir::{Program, Ty, TyId};
 
 use super::DEEPEST;
@@ -14,12 +16,14 @@ pub(super) fn encode(
     ty: TyId,
     value: &Value,
     pretty: bool,
+    names: JsonNames,
 ) -> Result<String, Trap> {
     let mut writer = Writer {
         program,
         out: String::new(),
         depth: 0,
         pretty,
+        names,
     };
     writer.value(ty, value)?;
     room_for(writer.out.len(), 1)?;
@@ -31,6 +35,7 @@ struct Writer<'p> {
     out: String,
     depth: usize,
     pretty: bool,
+    names: JsonNames,
 }
 
 type Done = Result<(), Trap>;
@@ -88,7 +93,7 @@ impl Writer<'_> {
             (Ty::Set(item), Value::Set(set)) => self.array(set.iter().map(|value| (*item, value))),
             (Ty::Map(key, item), Value::Map(map)) => {
                 self.entries('{', '}', map.iter(), |this, (name, value)| {
-                    this.key(&key_text(program, *key, name)?);
+                    this.key(&key_text(program, *key, name, this.names)?);
                     this.value(*item, value)
                 })
             }
@@ -96,25 +101,25 @@ impl Writer<'_> {
                 let fields = program.structs[*id].fields.iter().zip(parts.iter());
                 let fields = fields.filter(|(_, value)| !matches!(value, Value::None));
                 self.entries('{', '}', fields, |this, (field, value)| {
-                    this.key(field.name.as_str());
+                    this.name(field.name.as_str());
                     this.value(field.ty, value)
                 })
             }
             (Ty::Enum(id, _), Value::Enum(case, payload)) => {
                 let case = &program.enums[*id].cases[*case as usize];
                 if case.payload.is_empty() {
-                    self.string(case.name.as_str());
+                    self.string(&json_name(case.name.as_str(), self.names));
                     return Ok(());
                 }
                 self.entries('{', '}', [()].into_iter(), |this, ()| {
-                    this.key(case.name.as_str());
+                    this.name(case.name.as_str());
                     if let ([(None, ty)], [value]) = (&*case.payload, payload.as_slice()) {
                         return this.value(*ty, value);
                     }
                     let parts = case.payload.iter().zip(payload.iter()).enumerate();
                     this.entries('{', '}', parts, |this, (i, ((name, ty), value))| {
                         match name {
-                            Some(name) => this.key(name.as_str()),
+                            Some(name) => this.name(name.as_str()),
                             None => this.key(&i.to_string()),
                         }
                         this.value(*ty, value)
@@ -172,6 +177,11 @@ impl Writer<'_> {
         }
     }
 
+    /// The name of a field or a case.
+    fn name(&mut self, name: &str) {
+        self.key(&json_name(name, self.names));
+    }
+
     fn key(&mut self, name: &str) {
         self.string(name);
         self.out.push_str(if self.pretty { ": " } else { ":" });
@@ -207,16 +217,16 @@ impl Writer<'_> {
 }
 
 /// A key of a map as text.
-fn key_text(program: &Program, ty: TyId, key: &Value) -> Result<String, Trap> {
+fn key_text(program: &Program, ty: TyId, key: &Value, names: JsonNames) -> Result<String, Trap> {
     Ok(match (program.types.get(ty), key) {
-        (Ty::Refined(id), _) => return key_text(program, program.refined[*id].base, key),
+        (Ty::Refined(id), _) => return key_text(program, program.refined[*id].base, key, names),
         (_, Value::Str(text)) => text.as_str().to_owned(),
         (_, Value::Int(number)) => number.to_string(),
         (_, Value::UInt64(number)) => number.to_string(),
-        (Ty::Enum(id, _), Value::Enum(case, _)) => program.enums[*id].cases[*case as usize]
-            .name
-            .as_str()
-            .to_owned(),
+        (Ty::Enum(id, _), Value::Enum(case, _)) => {
+            let case = &program.enums[*id].cases[*case as usize];
+            json_name(case.name.as_str(), names).into_owned()
+        }
         (_, other) => {
             return Err(Trap::new(
                 Code::Unsupported,
