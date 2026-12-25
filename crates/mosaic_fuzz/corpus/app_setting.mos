@@ -1,0 +1,8 @@
+// Chapter 20, "Apps": a setting has a value of another type.
+
+app Alpha {
+  title = 2
+  window Main() { "alpha" }
+}
+
+// error type.mismatch in line 4
