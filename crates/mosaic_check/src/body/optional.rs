@@ -564,7 +564,7 @@ impl<'a> Body<'_, 'a> {
             // Whether the whole is an optional depends on it.
             return self.error(span);
         }
-        let has_value = is_choice && has_value(&right, is_double);
+        let has_value = is_choice && !is_double && has_value(&right);
         if has_value {
             take_value(&mut right, inner);
         }
@@ -800,17 +800,13 @@ fn has_branches(e: &ast::Expr) -> bool {
     }
 }
 
-/// Whether every branch of an optional is a value that was made an optional only because one is expected. In an optional of an optional,
-/// `none` can be such a value.
-fn has_value(e: &Expr, is_double: bool) -> bool {
+/// Whether every branch of an optional is a value that was made an optional only because one is expected.
+fn has_value(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Convert(Conversion::Wrap | Conversion::FromNever, _) => true,
-        ExprKind::None => is_double,
-        ExprKind::Block(_, Some(value)) => has_value(value, is_double),
-        ExprKind::If(_, then, Some(other)) => {
-            has_value(then, is_double) && has_value(other, is_double)
-        }
-        ExprKind::Match(_, arms) => arms.iter().all(|arm| has_value(&arm.body, is_double)),
+        ExprKind::Block(_, Some(value)) => has_value(value),
+        ExprKind::If(_, then, Some(other)) => has_value(then) && has_value(other),
+        ExprKind::Match(_, arms) => arms.iter().all(|arm| has_value(&arm.body)),
         _ => e.ty == TypeTable::NEVER,
     }
 }
