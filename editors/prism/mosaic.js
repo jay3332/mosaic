@@ -115,7 +115,7 @@
     argument: pattern(START + NAME + '(?=\\s*:)', { alias: 'attr-name' }),
     color: { pattern: /#[0-9a-fA-F]{3,8}\b/, alias: 'number' },
     number: pattern(
-      START + '(?:0x[0-9a-fA-F_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?(?:%|' + NAME + ')?)',
+      '(?<![\\p{L}\\p{N}_$]|[^.]\\.)(?:0x[0-9a-fA-F_]+|0b[01_]+|\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d+)?(?:%|' + NAME + ')?)',
       { inside: { unit: pattern('(\\d)(?!x[\\da-fA-F]|b[01]|[eE][+-]?\\d)(?:%|\\p{L}' + WORD + '*)$', { lookbehind: true }) } }
     ),
     // `.center`, but not the member in `a.center`, `f().x`, `a?.b` or `"text".count`, whose string is a token already.

@@ -347,11 +347,11 @@
           "name": "constant.other.color.rgb-value.hex.mosaic"
         },
         {
-          "match": "(?<![\\w.$])0x[0-9a-fA-F][0-9a-fA-F_]*\\b",
+          "match": "(?<![\\w$])0x[0-9a-fA-F][0-9a-fA-F_]*\\b",
           "name": "constant.numeric.hex.mosaic"
         },
         {
-          "match": "(?<![\\w.$])0b[01][01_]*\\b",
+          "match": "(?<![\\w$])0b[01][01_]*\\b",
           "name": "constant.numeric.binary.mosaic"
         },
         {

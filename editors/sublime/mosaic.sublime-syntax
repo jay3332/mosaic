@@ -162,9 +162,9 @@ contexts:
       scope: constant.language.none.mosaic
     - match: '#\w+'
       scope: constant.other.color.rgb-value.hex.mosaic
-    - match: '(?<![\w.$])0x[0-9a-fA-F][0-9a-fA-F_]*\b'
+    - match: '(?<![\w$])0x[0-9a-fA-F][0-9a-fA-F_]*\b'
       scope: constant.numeric.hex.mosaic
-    - match: '(?<![\w.$])0b[01][01_]*\b'
+    - match: '(?<![\w$])0b[01][01_]*\b'
       scope: constant.numeric.binary.mosaic
     - match: '(?<![\w$])(\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d[\d_]*)?)(%|[\p{L}_]\w*)?'
       captures:
