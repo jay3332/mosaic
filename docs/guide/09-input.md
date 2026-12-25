@@ -166,7 +166,7 @@ export component App {
 
 ![Three titles below each other, the first one on a blue ground, and a small gray line about keys](book-keys.png)
 
-- A handler around a field gets a letter before it is typed. If it answers `true` to `k.text == "b"`, nobody can write a "b" in that field. Take a `k.shortcut(…)` there.
+- A handler around a field gets a letter before it is typed. If it answers `true` to `k.text == "b"`, nobody can write a "b" in that field. Use a `k.shortcut(…)` there.
 - A button that turns itself off or goes away when it is pressed loses the focus, and then nothing has it. The views around it get a `blur`: a game that pauses `on blur` pauses when its own "Play" button goes away. The next Tab goes on from there.
 - `focus_group: .vertical` on a container makes a list one stop for Tab, and the arrow keys go through what is inside. Menus and tabs of the library do that.
 - `focus.to("name")` moves the focus to the view with `id: "name"`: to the first field with a mistake, or to what comes after such a button. `focus` is a service: write `consume focus` in the component, as in [the next chapter](10-shared-state.md).
@@ -176,7 +176,7 @@ export component App {
 
 About one person in six has a disability, and everybody has one sometimes: a broken arm, bright sun, a child asleep. Mosaic insists on the most important things and does others by itself.
 
-- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. An `IconButton` or a view with an `on click` that has none is a mistake, and the program isn't built.
+- **Everything that can be pressed has a name.** It is the text inside, or `label: "Close"`. A `Box`, a `Row` or an `IconButton` that has none is a mistake, and the program isn't built. `mosaic tree` finds a `Button` that has none.
 - **Pictures have a `label`,** or say `label: .decorative`.
 - **`role` says what something is,** when it isn't a button: `role: .slider`, `role: .tab`, `role: .list`. Library components have the right ones.
 - **`live: .polite`** on a text that changes by itself, such as "3 results", has it read aloud.
