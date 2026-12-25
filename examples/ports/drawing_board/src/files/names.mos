@@ -1,0 +1,71 @@
+//! What things are called in files.
+
+import elements.element.{Arrowhead, Dash, Kind, Meeting, Roundness, Side}
+import sloppy.sketcher.{Fill}
+
+export extend Arrowhead {
+  computed written: string = if is_count { "cardinality_$name" } else { name }
+}
+
+/// Heads have had other names in the past.
+export func head_named(text: string?) -> Arrowhead? = match text ?? "" {
+  case "dot" => .circle
+  case "crowfoot_one" => .one
+  case "crowfoot_many" => .many
+  case "crowfoot_one_or_many" => .one_or_many
+  case _ => Arrowhead.cases.find(h => h.written == text)
+}
+
+export func kind_named(text: string?) -> Kind = match text ?? "" {
+  case "draw" => .line
+  case "unknown" => .unknown
+  case _ => Kind.cases.find(k => k.written == text) ?? .unknown
+}
+
+export extend Fill {
+  computed written: string = if self == .cross_hatch { "cross-hatch" } else { name }
+}
+export func fill_named(text: string?) -> Fill = Fill.cases.find(f => f.written == text) ?? .solid
+export func dash_named(text: string?) -> Dash = Dash.cases.find(d => d.name == text) ?? .solid
+
+export extend Meeting {
+  computed written: string = name
+}
+
+export extend Side {
+  computed written_across: string = match self {
+    case start => "left"
+    case center => "center"
+    case end => "right"
+  }
+  computed written_down: string = match self {
+    case start => "top"
+    case center => "middle"
+    case end => "bottom"
+  }
+}
+export func across_named(text: string?) -> Side = Side.cases.find(s => s.written_across == text) ?? .start
+export func down_named(text: string?) -> Side = Side.cases.find(s => s.written_down == text) ?? .start
+
+/// The number of a way to round corners, and how large the corners are.
+export func roundness_numbered(number: float?, value: float?) -> Roundness? = match (number ?? 0.0).round() {
+  case 1 => .legacy
+  case 2 => .proportional
+  case 3 => .adaptive(value)
+  case _ => none
+}
+
+test "names of files are found again" {
+  expect Arrowhead.cases.all(h => head_named(h.written) == h)
+  expect Kind.cases.all(k => kind_named(k.written) == k)
+  expect Fill.cases.all(f => fill_named(f.written) == f)
+  expect Side.cases.all(s => across_named(s.written_across) == s && down_named(s.written_down) == s)
+}
+
+test "should strip/normalize legacy arrowheads" {
+  expect head_named("dot") == .circle
+  expect head_named("crowfoot_many") == .many
+  expect head_named("cardinality_one_or_many") == .one_or_many
+  expect head_named(none) == none
+  expect head_named("hat") == none
+}

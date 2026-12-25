@@ -10,7 +10,7 @@ use mosaic_abi::EventId;
 use mosaic_base::{BitSet, Idx, IndexVec, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompKind, ContextId, Expr, FuncId, HandlerEvent,
-    Local, LocalId, Program, ServiceId, text,
+    Local, LocalId, Program, ServiceId, Sides,
 };
 
 use crate::cells::CellPlace;
@@ -51,11 +51,13 @@ pub(crate) struct CompPlan {
     pub size_readers: Readers,
     /// What depends on facts about the window and the system.
     pub environment_readers: Readers,
-    /// The scene has to watch the size of its root.
-    pub uses_size: bool,
+    /// The sides that it hears of when the size of its root changes. If there is one, the scene has to watch it.
+    pub uses_size: Sides,
     pub gesture: Option<GesturePlan>,
     /// The function that draws or places, and what it reads.
     pub look: Option<(FuncId, Box<[Dep]>)>,
+    /// What the `pixel` of a drawing reads itself.
+    pub pixel_cells: Vec<CellId>,
     /// What its place in the tree has as long as its root view waits for its size.
     pub stand_in: OnceCell<mosaic_scene::StyleDef>,
 }
@@ -190,8 +192,7 @@ impl CompPlan {
         }
 
         let (mut states, mut loads) = (Vec::new(), Vec::new());
-        let (mut uses_size, mut contexts) =
-            (source.facts.styles.borrow().uses_size(comp), Vec::new());
+        let mut contexts = Vec::new();
         for (id, cell) in decl.cells.iter_enumerated() {
             match &cell.kind {
                 CellKind::State(code) => states.push((index(id), planner.quick(code, root))),
@@ -204,20 +205,18 @@ impl CompPlan {
                         .cells
                         .iter_enumerated()
                         .find(|(_, c)| matches!(c.kind, CellKind::LastValue(of) if of == id));
-                    let text = (text.as_deref().cloned())
-                        .unwrap_or_else(|| text::load(program, comp, &call.expr));
+                    let text = text.as_deref().cloned().unwrap_or_default();
                     loads.push(LoadPlan {
                         cell: index(id),
                         last: last.map(|(id, _)| index(id)),
                         call: planner.quick(call, root),
                         fallible: *fallible,
                         inputs: text.inputs,
-                        waits: text.waits,
+                        waits: call.needs_size,
                         id,
                         span: call.expr.span,
                     });
                 }
-                CellKind::SelfWidth | CellKind::SelfHeight => uses_size = true,
                 CellKind::Context(context) if !contexts.contains(context) => {
                     contexts.push(*context)
                 }
@@ -274,7 +273,7 @@ impl CompPlan {
             theme_readers: Readers::default(),
             size_readers: Readers::default(),
             environment_readers: Readers::default(),
-            uses_size,
+            uses_size: decl.uses_size.unwrap_or_default(),
             gesture: match &decl.kind {
                 CompKind::Gesture { phase, phases } => Some(GesturePlan {
                     phase: index(*phase),
@@ -292,6 +291,7 @@ impl CompPlan {
                 _ => None,
             },
             look: None,
+            pixel_cells: Vec::new(),
             stand_in: OnceCell::new(),
             loads,
             watches,
@@ -307,7 +307,10 @@ impl CompPlan {
         plan.blocks = blocks;
         plan.note_readers(planner, reads);
         if let CompKind::Draw(func) | CompKind::Layout(func) = &decl.kind {
-            let reads = reads::of_func(source, comp, *func);
+            let reads = reads::of_func(source, comp, decl.pixel.map_or(*func, |pixel| pixel.func));
+            if decl.pixel.is_some() {
+                plan.pixel_cells.clone_from(&reads.direct);
+            }
             plan.look = Some((*func, planner.deps(&reads, root)));
             plan.note(decl, &reads, &|readers| {
                 readers.blocks.insert(root.index());
@@ -377,8 +380,10 @@ impl CompPlan {
         if reads.theme {
             f(&mut self.theme_readers);
         }
-        if reads.width {
+        if reads.width || reads.waits {
             f(&mut self.size_readers);
+        }
+        if reads.width {
             f(&mut self.environment_readers);
         }
     }
@@ -406,20 +411,10 @@ impl<'p> Planner<'p> {
 
     /// Prepares pure code that stands in a block.
     pub(crate) fn piece(self, code: &Code, block: BlockId) -> Piece {
-        self.piece_of(&code.expr, &code.locals, block)
-    }
-
-    pub(crate) fn piece_of(
-        self,
-        expr: &Expr,
-        locals: &IndexVec<LocalId, Local>,
-        block: BlockId,
-    ) -> Piece {
-        let reads = self.reads_of(expr);
         Piece {
-            code: self.quick_of(expr, locals, block),
-            deps: self.deps(&reads, block),
-            waits: reads.size,
+            code: self.quick(code, block),
+            deps: self.deps(&self.reads(code), block),
+            waits: code.needs_size,
         }
     }
 

@@ -33,3 +33,9 @@ export const visit = (words, options, seen) => {
   some.forEach((word, i) => { if (seen((name ?? '-') + word, i) !== undefined) throw Error('void gives nothing') });
   return some.map(word => word.charCodeAt(0));
 };
+export const draw = look => {
+  const { size, name, wide } = { size: 1, name: 'a', ...look };
+  return `${name}${size}${wide ? '!' : ''}`;
+};
+export const told = (...all) => all.length;
+export const walk = (items, visit) => items.reduce((sum, n) => sum + (visit ? visit(n) : n), 0);

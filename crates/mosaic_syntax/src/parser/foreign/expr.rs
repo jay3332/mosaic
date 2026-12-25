@@ -16,6 +16,8 @@ pub(in super::super) enum ClosureNames {
     Named(usize),
     /// `{ $0 … }`
     Numbered,
+    /// `{ it … }`, from Kotlin, or without any parameter.
+    Implied { it: bool },
 }
 
 /// `e ?? return x`, which `let` can still make something of.
@@ -165,7 +167,9 @@ impl Parser<'_> {
         let close = self.pair(self.pos)?;
         // The end of the parameters, after a type if there is one.
         let mut end = close + 1;
-        loop {
+        // Each brace of a long list looks for it.
+        let limit = close + 64;
+        while end < limit {
             match self.tokens.get(end)?.kind {
                 T::RParen => break,
                 T::LParen | T::LBracket | T::LBrace => end = self.pair(end)? + 1,
@@ -263,12 +267,7 @@ impl Parser<'_> {
                 return Some(self.match_expr());
             }
             "try" if word_follows && next.kind.is_word() => {
-                self.drop_word(
-                    "syntax.try",
-                    "there is no `try`; a function that can fail returns a `Result`".to_owned(),
-                    Some("Postfix `?` passes an error on: `let text = read(path)?`."),
-                );
-                return Some(self.unary_again());
+                return Some(self.prefix_try());
             }
             "fn" | "function" | "fun" | "lambda" | "def" if next.kind == T::LParen && same_line => {
                 return self.at_function_literal().then(|| self.function_literal());
@@ -295,10 +294,37 @@ impl Parser<'_> {
         }
     }
 
-    fn unary_again(&mut self) -> Expr {
-        match self.deeper(|p| p.binary(9)) {
+    /// `try f()`, from Swift, which passes an error on as `f()?` does.
+    #[cold]
+    fn prefix_try(&mut self) -> Expr {
+        let word = self.tok.span;
+        self.bump();
+        let from = self.tok.span.start;
+        let value = match self.deeper(|p| p.binary(9)) {
             Some(expr) => expr,
             None => self.missing_expr(),
+        };
+        let span = self.span_from(from);
+        let mut edits = vec![self.edit(word.start, from, "")];
+        let has_mark = matches!(value.kind, ExprKind::Try(_));
+        if !has_mark {
+            edits.push(self.edit(span.end, span.end, "?"));
+        }
+        self.report(
+            Diagnostic::error(
+                "syntax.try",
+                word,
+                "there is no `try`; a function that can fail returns a `Result`",
+            )
+            .note("Postfix `?` passes an error on: `let text = read(path)?`.")
+            .fix_edits(FixStatus::Certain, "write `?` after it", edits),
+        );
+        if has_mark || !self.wrap() {
+            return value;
+        }
+        Expr {
+            span,
+            kind: ExprKind::Try(Box::new(value)),
         }
     }
 
@@ -378,16 +404,19 @@ impl Parser<'_> {
     #[cold]
     pub(in super::super) fn string_prefix(&mut self, prefix: Ident) {
         let mut edits = vec![self.edit(prefix.span.start, prefix.span.end, "")];
-        if matches!(prefix.name.as_str(), "f" | "F") {
-            self.python_braces(&mut edits);
-        }
         let is_raw = matches!(prefix.name.as_str(), "r" | "R");
-        let text = self.slice(self.tok.span);
-        if is_raw && self.at(T::Str) && !self.tok.broken && text.starts_with('"') {
-            // Its text stays as it is.
-            edits[0].text.push('#');
-            let end = self.tok.span.end;
-            edits.push(self.edit(end, end, "#"));
+        let is_python = matches!(prefix.name.as_str(), "f" | "F");
+        let mut status = Some(FixStatus::Certain);
+        match prefix.name.as_str() {
+            "f" | "F" => status = self.python_braces(&mut edits),
+            "r" | "R" => {
+                if !self.raw_marks(&mut edits) {
+                    status = Some(FixStatus::Likely);
+                }
+            }
+            "s" | "u" | "U" | "L" => {}
+            // Bytes, or something else that isn't a text.
+            _ => status = Some(FixStatus::Likely),
         }
         let note = if is_raw {
             "In `#\"…\"#` nothing is special, neither `\\` nor `$`."
@@ -396,40 +425,76 @@ impl Parser<'_> {
         } else {
             "Every string is written the same way; `\\` starts an escape."
         };
-        let edits_braces = edits.len() > 1;
-        self.report(
-            Diagnostic::error(
-                "syntax.quotes",
-                prefix.span,
-                format!("strings have no prefix such as `{}`", prefix.name),
-            )
-            .note(note)
-            .fix_edits(
-                FixStatus::Certain,
-                if edits_braces && is_raw {
-                    "write `#\"…\"#`".to_owned()
-                } else if edits_braces {
-                    "write a Mosaic string".to_owned()
-                } else {
-                    format!("remove `{}`", prefix.name)
-                },
-                edits,
-            ),
-        );
+        let title = if edits.len() == 1 {
+            format!("remove `{}`", prefix.name)
+        } else if is_raw {
+            "write `#\"…\"#`".to_owned()
+        } else {
+            "write a Mosaic string".to_owned()
+        };
+        let mut diagnostic = Diagnostic::error(
+            "syntax.quotes",
+            prefix.span,
+            format!("strings have no prefix such as `{}`", prefix.name),
+        )
+        .note(note);
+        if is_python && status != Some(FixStatus::Certain) {
+            diagnostic = diagnostic.note(
+                "A value has no format after `:`; functions make the text, as in `${x.fixed(2)}`.",
+            );
+        }
+        if let Some(status) = status {
+            diagnostic = diagnostic.fix_edits(status, title, edits);
+        }
+        self.report(diagnostic);
     }
 
-    /// Adds the `$` to `{…}` in the string at the current token, an f-string.
-    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) {
-        let start = self.tok.span.start;
+    /// Where the string at the current token starts and ends.
+    fn string_here(&mut self) -> (u32, u32) {
         let last = if self.at(T::Str) {
             self.pos
         } else {
             self.pair(self.pos).unwrap_or(self.pos)
         };
-        let end = self.tokens[last].span.end;
+        (self.tok.span.start, self.tokens[last].span.end)
+    }
+
+    /// Puts `#` around the string at the current token, a raw one, if something in it would be special. False if nobody
+    /// knows where it ends.
+    fn raw_marks(&mut self, edits: &mut Vec<Edit>) -> bool {
+        let (start, end) = self.string_here();
+        let text = &self.text[start as usize..end as usize];
+        // From Rust, with its own marks.
+        if text.starts_with('#') {
+            return true;
+        }
+        if self.tok.broken {
+            return false;
+        }
+        if text.contains(['\\', '$']) {
+            let quotes = text.len() - text.trim_end_matches('"').len();
+            let inside = &text[..text.len() - quotes];
+            let mut marks = "#".to_owned();
+            while inside.contains(&format!("\"{marks}")) {
+                marks.push('#');
+            }
+            edits[0].text = marks.clone();
+            edits.push(self.edit(end, end, &marks));
+            self.drop_diagnostics(start, end);
+        }
+        true
+    }
+
+    /// Adds the `$` to `{…}` in the string at the current token, an f-string. `None` if a value has a format that nothing
+    /// stands for here.
+    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) -> Option<FixStatus> {
+        let (start, end) = self.string_here();
         let text = &self.text[start as usize..end as usize];
         let mut bytes = text.bytes().zip(start..).peekable();
+        let mut status = Some(FixStatus::Certain);
         let mut depth = 0u32;
+        // Brackets in the value, and where it begins.
+        let (mut inner, mut value) = (0u32, start);
         while let Some((b, at)) = bytes.next() {
             let doubled =
                 bytes.next_if(|(next, _)| *next == b && matches!(b, b'{' | b'}') && depth == 0);
@@ -439,15 +504,43 @@ impl Parser<'_> {
                 b'{' => {
                     if depth == 0 {
                         edits.push(self.edit(at, at, "$"));
+                        (inner, value) = (0, at + 1);
                     }
                     depth += 1;
                 }
                 b'}' => depth = depth.saturating_sub(1),
+                b'(' | b'[' => inner += 1,
+                b')' | b']' => inner = inner.saturating_sub(1),
+                b':' | b'!' if depth == 1 && inner == 0 => {
+                    let rest = &self.text[at as usize + 1..end as usize];
+                    let format = &rest[..rest.find('}').unwrap_or(0)];
+                    if b == b'!' && !matches!(format, "r" | "s" | "a") {
+                        continue;
+                    }
+                    let value = &self.text[value as usize..at as usize];
+                    let is_simple = value
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"_.()".contains(&b));
+                    let digits = format.strip_prefix('.').and_then(|f| f.strip_suffix('f'));
+                    match digits.filter(|d| d.len() == 1 && is_simple) {
+                        Some(digits) => {
+                            let after = at + 1 + format.len() as u32;
+                            edits.push(self.edit(at, after, format!(".fixed({digits})")));
+                            status = status.and(Some(FixStatus::Likely));
+                        }
+                        None => status = None,
+                    }
+                }
                 _ => {}
             }
         }
-        self.braces_in_strings
-            .retain(|b| b.span.start < start || b.span.end > end);
+        // They are in the order of the source. Without a name they say nothing.
+        let found = &mut self.braces_in_strings;
+        let first = found.partition_point(|b| b.span.start < start);
+        for brace in found[first..].iter_mut().take_while(|b| b.span.end <= end) {
+            brace.name = "".into();
+        }
+        status
     }
 
     // Functions as values.
@@ -455,7 +548,8 @@ impl Parser<'_> {
     /// At `func`, `fn` or `function` with `(`: true when a body follows the parameters.
     fn at_function_literal(&self) -> bool {
         let mut depth = 0u32;
-        for (i, token) in self.tokens.iter().enumerate().skip(self.pos + 1) {
+        let tokens = self.tokens.iter().enumerate().skip(self.pos + 1);
+        for (i, token) in tokens.take(256) {
             match token.kind {
                 T::LParen => depth += 1,
                 T::RParen => {
@@ -638,27 +732,64 @@ impl Parser<'_> {
         numbered.then_some(ClosureNames::Numbered)
     }
 
-    /// Reports the closure that ends here. `one_line` is where its body starts if that is one expression on the line
-    /// of the brace, `sign` the end of its `in` or `->`.
+    /// At `{` after `a.b`, which can't be a component: whether what follows reads `it`.
+    pub(in super::super) fn implied_closure(&self) -> ClosureNames {
+        let mut before = [T::LBrace; 2];
+        let mut depth = 0u32;
+        // Where another closure begins, which has an `it` of its own.
+        let mut inner = None;
+        let mut it = false;
+        for token in self.tokens[self.pos + 1..].iter().take(256) {
+            match token.kind {
+                T::LBrace => {
+                    if before == [T::Dot, T::Ident] {
+                        inner.get_or_insert(depth);
+                    }
+                    depth += 1;
+                }
+                T::RBrace if depth == 0 => break,
+                T::RBrace => {
+                    depth -= 1;
+                    inner.take_if(|start| *start == depth);
+                }
+                T::Ident if before[1] != T::Dot && inner.is_none() => {
+                    it |= self.slice(token.span) == "it";
+                }
+                _ => {}
+            }
+            before = [before[1], token.kind];
+        }
+        ClosureNames::Implied { it }
+    }
+
+    /// Reports the closure of the brace at `open`, which ends here. `one_line` is where its body starts if that is one
+    /// expression on the line of the brace, `sign` the end of its `in` or `->`.
     #[cold]
     #[inline(never)]
     fn report_closure(
         &mut self,
-        brace: Span,
+        open: usize,
         callee: &Expr,
         params: &[Param],
         one_line: Option<u32>,
         sign: u32,
     ) {
-        let mut diagnostic = closure_mistake(brace);
+        let mut diagnostic = closure_mistake(self.tokens[open].span);
         let close = self.prev.span;
-        if self.prev.kind == T::RBrace {
-            let args = match &callee.kind {
-                ExprKind::Call(call) if call.children.is_none() => call
-                    .args_span
-                    .map(|s| (s.end, call.args.as_ref().is_some_and(Vec::is_empty))),
-                _ => None,
-            };
+        let args = match &callee.kind {
+            ExprKind::Call(call) if call.children.is_none() => {
+                call.args_span.map(|s| (s, call.args.as_ref()))
+            }
+            _ => None,
+        };
+        // Without its `}`, or the `)` before it, nobody knows what belongs to it.
+        let last = self
+            .pair(open)
+            .filter(|last| self.tokens[*last].span == close);
+        if let Some(last) = last
+            && args.is_none_or(|(s, _)| self.closes(open - 1, s.start))
+        {
+            let args = args.map(|(s, args)| (s.end, args.is_some_and(Vec::is_empty)));
             let head = lambda_head(params);
             let (start, before) = match args {
                 Some((end, true)) => (end - 1, ""),
@@ -666,7 +797,7 @@ impl Parser<'_> {
                 None => (callee.span.end, "("),
             };
             let edits = if let Some(body) = one_line {
-                let body_end = self.tokens[self.pos - 2].span.end;
+                let body_end = self.tokens[last - 1].span.end;
                 vec![
                     self.edit(start, body, format!("{before}{head} => ")),
                     self.edit(body_end, close.end, ")"),
@@ -677,8 +808,13 @@ impl Parser<'_> {
                     self.edit(close.start, close.end, "})"),
                 ]
             };
-            diagnostic =
-                diagnostic.fix_edits(FixStatus::Certain, "put it in the parentheses", edits);
+            // Without a parameter it can also be children of something that should have another name.
+            let status = if params.is_empty() {
+                FixStatus::Likely
+            } else {
+                FixStatus::Certain
+            };
+            diagnostic = diagnostic.fix_edits(status, "put it in the parentheses", edits);
         }
         self.report(diagnostic);
     }
@@ -692,21 +828,37 @@ impl Parser<'_> {
             self.too_deep();
             return callee;
         }
-        let ClosureNames::Named(count) = names else {
-            self.report(closure_mistake(brace).note("Name its parameter: `$0` is not available."));
-            self.skip_one();
-            return callee;
+        let mut params = Vec::new();
+        let count = match names {
+            ClosureNames::Named(count) => count,
+            ClosureNames::Numbered => {
+                let note = "Name its parameter: `$0` is not available.";
+                self.report(closure_mistake(brace).note(note));
+                self.skip_one();
+                return callee;
+            }
+            ClosureNames::Implied { it } => {
+                if it {
+                    params.push(plain_param(Ident {
+                        name: "it".into(),
+                        span: brace.at_end(),
+                    }));
+                }
+                0
+            }
         };
         self.bump();
-        let mut params = Vec::new();
         while self.pos < open + count {
             if let Some(name) = self.binding_name() {
                 params.push(plain_param(name));
             }
             self.eat(T::Comma);
         }
-        let sign = self.tok.span;
-        self.bump();
+        let mut sign = brace;
+        if count > 0 {
+            sign = self.tok.span;
+            self.bump();
+        }
         let first = self.pos;
         let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
         let body_start = self.tok.span.start;
@@ -714,7 +866,9 @@ impl Parser<'_> {
             .beside(|p| p.deeper(|p| p.stmts(open)))
             .unwrap_or_default();
         self.ctx = outer;
-        let end = if self.prev.kind == T::RBrace {
+        // Without its own `}` the last one can belong to a statement.
+        let last = stmts.last().map_or(0, |s| s.span.end);
+        let end = if self.prev.kind == T::RBrace && self.prev.span.start >= last {
             self.prev.span.start
         } else {
             self.prev.span.end
@@ -724,7 +878,7 @@ impl Parser<'_> {
                 .iter()
                 .any(|t| t.newline_before);
         self.report_closure(
-            brace,
+            open,
             &callee,
             &params,
             one_line.then_some(body_start),
@@ -800,17 +954,18 @@ impl Parser<'_> {
             self.bump();
         }
         let edit = self.edit(span.start, end, "");
-        let diagnostic = if sign == T::Plus {
-            Diagnostic::error("syntax.operator", span, "a sign `+` is not needed")
+        let (diagnostic, status) = if sign == T::Plus {
+            let message = "a sign `+` is not needed";
+            let diagnostic = Diagnostic::error("syntax.operator", span, message);
+            (diagnostic, FixStatus::Certain)
         } else {
-            Diagnostic::error(
-                "syntax.reference",
-                span,
-                "there are no references or pointers",
-            )
-            .note("Every value is passed by value; copies are cheap.")
+            let message = "there are no references or pointers";
+            let diagnostic = Diagnostic::error("syntax.reference", span, message);
+            // Whoever gets a reference may be meant to change what is behind it.
+            let note = "Every value is passed by value; copies are cheap.";
+            (diagnostic.note(note), FixStatus::Likely)
         };
-        self.report(diagnostic.fix_edits(FixStatus::Certain, "remove it", vec![edit]));
+        self.report(diagnostic.fix_edits(status, "remove it", vec![edit]));
         match self.deeper(Self::primary) {
             Some(expr) => expr,
             None => self.missing_expr(),

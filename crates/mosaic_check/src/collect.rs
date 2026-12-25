@@ -708,6 +708,9 @@ impl<'a> Checker<'a> {
                 item.span,
                 format!("import {inner}"),
             );
+        } else if let Some(moved) = self.imported_elsewhere(diagnostic.clone(), module, item, name)
+        {
+            diagnostic = moved;
         } else {
             let names = self.modules[target].names.iter();
             let names = names.filter(|(_, e)| e.exported && e.import.is_none());

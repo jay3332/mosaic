@@ -174,7 +174,7 @@ export component SignOut {
 export component NotFound {
   Page(title: "Page Not Found") {
     EmptyState(title: "Not Found", text: "There is nothing at this address.", icon: .compass) {
-      Link("Home", to: Place.home.path)
+      Link("Home", href: Place.home.path)
     }
   }
 }
@@ -184,6 +184,6 @@ export component SignInFirst {
   property title: string
   property message: string
   Page(title: title) {
-    EmptyState(title: message, icon: .key_round) { Link("Sign in", to: Place.sign_in.path) }
+    EmptyState(title: message, icon: .key_round) { Link("Sign in", href: Place.sign_in.path) }
   }
 }

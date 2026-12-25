@@ -2,16 +2,15 @@
 
 use mosaic_base::{BitSet, Idx};
 
-use crate::{
-    BlockId, CellKind, CompId, Component, Program, StyleCond, View,
-    visit::{Visitor, read},
-};
+use crate::{BlockId, CompId, Component, Program, View};
 
 /// Facts about all components of a program, by [`CompId`].
 #[derive(Debug)]
 pub(super) struct Facts {
-    /// Instances use their size.
-    own: BitSet,
+    /// Instances use their width.
+    width: BitSet,
+    /// Instances use their height.
+    height: BitSet,
     /// The root node can be one whose size is used by the component or one that it calls as its root view.
     root: BitSet,
 }
@@ -19,15 +18,19 @@ pub(super) struct Facts {
 impl Facts {
     pub fn new(program: &Program) -> Self {
         let mut facts = Self {
-            own: BitSet::new(),
+            width: BitSet::new(),
+            height: BitSet::new(),
             root: BitSet::new(),
         };
         let mut callers: Vec<Vec<CompId>> = vec![Vec::new(); program.comps.len()];
         let mut work = Vec::new();
         for (id, comp) in program.comps.iter_enumerated() {
-            let own = uses_size(comp);
-            if own {
-                facts.own.insert(id.index());
+            let sides = comp.uses_size.unwrap_or_default();
+            if sides.width {
+                facts.width.insert(id.index());
+            }
+            if sides.height {
+                facts.height.insert(id.index());
             }
             let mut roots = Roots::default();
             if !comp.blocks.is_empty() {
@@ -37,7 +40,7 @@ impl Facts {
                 callers[called.index()].push(id);
             }
             // The root of a `View` that is given can be anything.
-            if own || roots.unknown {
+            if sides.any() || roots.unknown {
                 work.push(id);
             }
         }
@@ -50,27 +53,19 @@ impl Facts {
     }
 
     pub fn uses_size(&self, comp: CompId) -> bool {
-        self.own.contains(comp.index())
+        self.uses_width(comp) || self.uses_height(comp)
+    }
+
+    pub fn uses_width(&self, comp: CompId) -> bool {
+        self.width.contains(comp.index())
+    }
+
+    pub fn uses_height(&self, comp: CompId) -> bool {
+        self.height.contains(comp.index())
     }
 
     pub fn root_uses_size(&self, comp: CompId) -> bool {
         self.root.contains(comp.index())
-    }
-}
-
-fn uses_size(comp: &Component) -> bool {
-    struct Find(bool);
-    impl Visitor for Find {
-        fn style_cond(&mut self, cond: &StyleCond) {
-            self.0 |= matches!(cond, StyleCond::SelfWidth(..));
-            read::walk_style_cond(self, cond);
-        }
-    }
-    let cell = |kind: &CellKind| matches!(kind, CellKind::SelfWidth | CellKind::SelfHeight);
-    comp.cells.iter().any(|c| cell(&c.kind)) || {
-        let mut find = Find(false);
-        find.component(comp);
-        find.0
     }
 }
 

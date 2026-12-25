@@ -7,6 +7,7 @@
 //! Code of a component or service sees its members. Views are lowered by the same [`Body`], in [`view`]: every value in them
 //! is a [`mosaic_ir::Code`] with locals of its own, and names that views introduce are cells of the component.
 
+mod address;
 mod arguments;
 mod asset;
 mod assigned;
@@ -23,6 +24,7 @@ mod func_value;
 mod gesture;
 mod held;
 mod here;
+mod hidden;
 mod infer;
 mod instance;
 mod items;
@@ -55,7 +57,7 @@ mod unused;
 mod vectors;
 mod view;
 
-use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
+use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
     BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId,
     PatternVar, StmtKind, ThemeId, Ty, TyId, TypeTable,
@@ -108,6 +110,8 @@ struct Variable {
     item_of: Option<ItemOf>,
     /// The whole number that it starts with, which alone says that it is an `int`.
     start: Option<Span>,
+    /// The place that it is a copy of, if that can change itself.
+    copy_of: Option<Span>,
 }
 
 /// A list that a loop goes through, for messages about changing its items.
@@ -172,6 +176,10 @@ struct Frame {
     is_wrong: bool,
     /// `e?` returned `none` from a lambda whose result nobody has said.
     returns_none: bool,
+    /// The last statement of the function.
+    last: Option<Span>,
+    /// The name behind a dot at the start of a line, if that was reported as meant for a line of its own.
+    goes_on: Option<Span>,
     /// Code that must not leave: the expression after `defer`.
     in_defer: bool,
     /// There is a loop around that `defer`.
@@ -387,6 +395,8 @@ impl<'c, 'a> Body<'c, 'a> {
             sync_wanted: false,
             is_wrong: false,
             returns_none: false,
+            last: None,
+            goes_on: None,
             in_defer: false,
             defer_in_loop: false,
             loops: Vec::new(),
@@ -405,7 +415,10 @@ impl<'c, 'a> Body<'c, 'a> {
         self.frame().effects.push(Effect { kind, span });
         // What a `Write` changes is known where it is written.
         let changes = match kind {
-            EffectKind::Call(func) => self.c.may_change_state(func),
+            EffectKind::Call(func) => {
+                self.c.uses(Mention::Func(func));
+                self.c.may_change_state(func)
+            }
             EffectKind::Emit(_)
             | EffectKind::Action
             | EffectKind::Wait
@@ -418,6 +431,7 @@ impl<'c, 'a> Body<'c, 'a> {
     }
 
     fn mention(&mut self, what: Mention, span: Span) {
+        self.c.uses(what);
         self.frame().uses.push((what, span));
     }
 
@@ -468,6 +482,7 @@ impl<'c, 'a> Body<'c, 'a> {
             like_case: false,
             item_of: None,
             start: None,
+            copy_of: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
@@ -520,6 +535,7 @@ impl<'c, 'a> Body<'c, 'a> {
             like_case: false,
             item_of: None,
             start: None,
+            copy_of: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
@@ -601,12 +617,33 @@ impl<'c, 'a> Body<'c, 'a> {
                         *span,
                         test.clone(),
                     ),
-                    None => diagnostic.fix(
-                        FixStatus::Certain,
-                        "use `_` where a value isn't needed",
-                        var.span,
-                        "_",
-                    ),
+                    None => {
+                        let mut all = vec![var.span];
+                        if var.kind == VarKind::Pattern {
+                            // The other alternatives have the name too.
+                            let others = self.c.index.references.iter().rev();
+                            let others =
+                                others.filter(|(span, def)| *def == var.def && *span != var.span);
+                            all.extend(others.map(|(span, _)| *span));
+                        }
+                        let edits = all.into_iter().map(|span| Edit {
+                            span,
+                            text: "_".into(),
+                        });
+                        // Somebody gave a name to a whole value in order to use it.
+                        let text = &self.c.project.sources.file(var.span.file).text;
+                        let before = text[..var.span.start as usize].trim_end();
+                        let status = if before.ends_with("let") || before.ends_with("var") {
+                            FixStatus::Likely
+                        } else {
+                            FixStatus::Certain
+                        };
+                        diagnostic.fix_edits(
+                            status,
+                            "use `_` where a value isn't needed",
+                            edits.collect(),
+                        )
+                    }
                 });
             }
         }
@@ -809,6 +846,7 @@ impl<'a> Body<'_, 'a> {
 
     /// The code of a function or lambda in `{ }`, which gives its result with `return`.
     fn function_block(&mut self, block: &'a ast::Block, ret: TyId, name: Option<Symbol>) -> Expr {
+        self.frame().last = block.stmts.last().map(|stmt| stmt.span);
         let code = self.steps(block);
         self.block_ends(block, code, ret, name)
     }
@@ -838,6 +876,13 @@ impl<'a> Body<'_, 'a> {
         ret: TyId,
         name: Option<Symbol>,
     ) {
+        // The last line was reported, and it gives the result once it is a line of its own.
+        let frame = self.frame();
+        if let (Some(last), Some(name)) = (frame.last, frame.goes_on)
+            && crate::text::is_inside(name, last)
+        {
+            return;
+        }
         let end = Span::new(
             block.span.file,
             block.span.end.saturating_sub(1),
@@ -869,7 +914,11 @@ impl<'a> Body<'_, 'a> {
             )
             .note("the result of a block is what stands after `return`")
             .fix(
-                FixStatus::Certain,
+                // Something else is wrong with it, and it may never give a value.
+                match self.c.has_error(value.ty) {
+                    true => FixStatus::Likely,
+                    false => FixStatus::Certain,
+                },
                 "return it",
                 e.span.at_start(),
                 "return ",

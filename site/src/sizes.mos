@@ -1,0 +1,66 @@
+//! What a wider window makes larger.
+//!
+//! A token can't follow the window, and a tile with a theme of its own should keep the sizes of its page. So the sizes aren't in the theme:
+//! a page finds out how wide the window is and provides them for everything on it.
+
+import theme.{letters}
+
+export struct Sizes {
+  /// From the edge of a tile to what is in it.
+  tile: px
+  /// Between two tiles.
+  joint: px = 2px
+  /// How high the bar at the top is.
+  bar: px = 60px
+  title: px
+  text: px = 17px
+  code: px
+  /// The sentences beside programs, and where one can go next.
+  say: px = 26px
+
+  computed title_font: Font = letters(title, 1.02, -0.04, 600)
+  /// For titles of more than a few words.
+  computed long_title_font: Font = letters(title * 0.68, 1.08, -0.03, 600)
+  computed lead_font: Font = letters(text * 1.28, 1.38, -0.01)
+  computed heading_font: Font = letters(text * 1.6, 1.15, -0.025, 500)
+  computed subheading_font: Font = letters(text * 1.2, 1.25, -0.015, 500)
+  computed body_font: Font = letters(text, 1.5)
+  computed say_font: Font = letters(say, 1.12, -0.022, 500)
+  computed code_font: Font = Font(look.code_font, size: code, line: code * 1.62)
+  /// Code inside a sentence. It leaves the height of the line as it is.
+  computed inline_code_font: Font = Font(look.code_font, size: text * 0.92, line: text * 1.5)
+}
+
+/// The sizes for a window of this width.
+export func page_sizes(width: px) -> Sizes = if width >= 1920px {
+  Sizes(tile: 32px, title: 108px, text: 20px, code: 16px)
+} else if width >= 1600px {
+  Sizes(tile: 28px, title: 96px, text: 19px, code: 15.5px)
+} else if width >= 1200px {
+  Sizes(tile: 24px, title: 80px, text: 18px, code: 14.5px)
+} else if width >= 768px {
+  Sizes(tile: 20px, bar: if width >= 1024px { 60px } else { 56px }, title: 68px, code: 14px)
+} else if width >= 480px {
+  Sizes(tile: 18px, bar: if width >= 600px { 56px } else { 52px }, title: 56px, code: 13px)
+} else {
+  Sizes(tile: 18px, bar: 52px, title: 44px, code: 13px)
+}
+
+/// The first page has wider joints, and grows further.
+export func first_sizes(width: px) -> Sizes {
+  let usual = page_sizes(width)
+  return usual.with(
+    joint: if width >= 768px { 6px } else if width >= 600px { 5px } else { 4px },
+    text: if width >= 1600px { width * 1.2% } else { usual.text },
+    say: if width >= 768px { max(26px, width * 2.65%) } else { 26px },
+    code: if width >= 1200px {
+      width * 1.27%
+    } else if width >= 768px {
+      max(13.5px, width * 1.14%)
+    } else {
+      13px
+    },
+  )
+}
+
+export context sizes: Sizes = page_sizes(1280px)

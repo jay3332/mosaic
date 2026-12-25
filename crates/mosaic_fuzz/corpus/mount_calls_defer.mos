@@ -1,0 +1,32 @@
+// Chapter 8, "Mount": a `defer` directly in a `mount` runs when the instance is removed, and every other one at the end of its
+// block. That of a function therefore runs when the function ends, also if the optimizer puts it in place of the call.
+
+component App {
+  state is_busy = true
+  func load() {
+    defer is_busy = false
+    print("loads")
+  }
+  func show() {
+    defer print("shown")
+    print("busy: $is_busy")
+  }
+  mount { load() }
+  mount { show() }
+  mount { if !is_busy { defer print("a block ends"); print("a block") } }
+  mount {
+    defer print("gone")
+    show()
+  }
+  Text("$is_busy")
+}
+
+// prints "loads"
+// prints "busy: false"
+// prints "shown"
+// prints "a block"
+// prints "a block ends"
+// prints "busy: false"
+// prints "shown"
+// prints "gone"
+// ends

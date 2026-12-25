@@ -1,0 +1,66 @@
+2026-03-14 06:58:12 INFO Shop opened on port 8080
+2026-03-14 06:58:46 INFO Order 1031: 3 baguettes
+2026-03-14 06:59:51 INFO Order 1032: a walnut loaf
+2026-03-14 06:59:57 INFO Order 1033: 4 pretzels
+2026-03-14 07:00:08 INFO Order 1034: a sourdough
+2026-03-14 07:00:47 DEBUG Saved in 19 ms
+2026-03-14 07:01:04 INFO Order 1035: 2 rye breads
+2026-03-14 07:02:30 DEBUG Saved in 18 ms
+2026-03-14 07:03:08 WARN Only 3 rye breads left
+2026-03-14 07:03:51 INFO Order 1036: a sourdough
+2026-03-14 07:04:06 DEBUG Saved in 11 ms
+2026-03-14 07:05:35 INFO Order 1037: an apple cake
+2026-03-14 07:06:01 ERROR Order 1038 is not saved
+  The disk is full: /var/shop/orders
+  at save (orders.js:88)
+  at close (till.js:31)
+2026-03-14 07:06:02 INFO Order 1038 is tried again
+2026-03-14 07:06:03 DEBUG Saved in 12 ms
+2026-03-14 07:06:42 INFO Order 1039: 4 pretzels
+2026-03-14 07:06:46 INFO Order 1039 is paid
+2026-03-14 07:08:03 DEBUG Saved in 10 ms
+2026-03-14 07:09:12 INFO Order 1040: 3 baguettes
+2026-03-14 07:10:32 INFO Order 1041: 12 rolls
+2026-03-14 07:10:56 INFO Order 1042: 4 pretzels
+2026-03-14 07:11:05 INFO Order 1043: 12 rolls
+2026-03-14 07:12:29 WARN The oven answers slowly: 2.4 s
+2026-03-14 07:13:39 INFO Order 1044: 12 rolls
+2026-03-14 07:15:12 INFO Order 1045: an apple cake
+2026-03-14 07:15:24 INFO Order 1046: an apple cake
+2026-03-14 07:16:49 DEBUG Saved in 10 ms
+2026-03-14 07:17:16 INFO Order 1047: a sourdough
+2026-03-14 07:18:41 INFO Order 1048: a sourdough
+2026-03-14 07:18:57 DEBUG Saved in 17 ms
+2026-03-14 07:19:30 INFO Order 1049: an apple cake
+2026-03-14 07:19:49 INFO Order 1050: 6 rolls
+2026-03-14 07:20:30 INFO Order 1051: 2 rye breads
+2026-03-14 07:21:19 DEBUG Saved in 10 ms
+2026-03-14 07:22:49 INFO Order 1051 is paid
+2026-03-14 07:22:55 INFO Order 1052: a sourdough
+2026-03-14 07:23:18 DEBUG Saved in 12 ms
+2026-03-14 07:24:41 DEBUG Saved in 7 ms
+2026-03-14 07:25:22 INFO Order 1053: 12 rolls
+2026-03-14 07:26:03 INFO Order 1054: 3 baguettes
+2026-03-14 07:27:23 INFO Order 1054 is paid
+2026-03-14 07:28:09 INFO Order 1055: a sourdough
+2026-03-14 07:28:18 INFO Order 1056: a sourdough
+2026-03-14 07:29:08 INFO Order 1056 is paid
+2026-03-14 07:30:25 INFO Order 1057: an apple cake
+2026-03-14 07:31:23 INFO Order 1057 is paid
+2026-03-14 07:31:41 INFO Order 1058: 2 rye breads
+2026-03-14 07:32:06 INFO Order 1059: 6 rolls
+2026-03-14 07:33:27 INFO Order 1060: 12 rolls
+2026-03-14 07:34:45 INFO Order 1061: 2 rye breads
+2026-03-14 07:35:04 DEBUG Saved in 10 ms
+2026-03-14 07:36:00 DEBUG Saved in 9 ms
+2026-03-14 07:37:05 INFO Order 1062: 12 rolls
+2026-03-14 07:38:01 INFO Order 1063: an apple cake
+2026-03-14 07:38:58 INFO Order 1064: 3 baguettes
+2026-03-14 07:39:29 INFO Order 1065: 2 rye breads
+2026-03-14 07:39:37 INFO Order 1066: an apple cake
+2026-03-14 07:40:48 INFO Order 1067: an apple cake
+2026-03-14 07:41:45 DEBUG Saved in 8 ms
+2026-03-14 07:42:30 INFO Order 1068: a sourdough
+2026-03-14 07:43:46 INFO Order 1069: 3 baguettes
+2026-03-14 07:45:13 DEBUG Saved in 18 ms
+2026-03-14 07:46:48 DEBUG Saved in 13 ms

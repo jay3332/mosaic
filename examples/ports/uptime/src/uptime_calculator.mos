@@ -1,0 +1,168 @@
+//! How many beats were up, per minute, hour and day, and what follows from it. Nothing here asks for the time: every question says when it is.
+
+import status.{Status}
+
+/// How many minutes, hours and days are kept.
+export const kept_minutes: int = 24 * 60
+const kept_hours: int = 30 * 24
+export const kept_days: int = 365
+
+export enum Unit {
+  case minute
+  case hour
+  case day
+
+  computed seconds: int = match self {
+    case minute => 60
+    case hour => 3600
+    case day => 86400
+  }
+
+  computed kept: int = match self {
+    case minute => kept_minutes
+    case hour => kept_hours
+    case day => kept_days
+  }
+
+  /// The second in which the unit around a moment begins. Days are those of UTC.
+  func start(at: Instant) -> int {
+    let second = (at.ms / 1000.0).floor()
+    return second - second % seconds
+  }
+}
+
+/// All beats of one unit of time.
+export struct Bucket {
+  /// The second in which it begins, since 1970.
+  start: int
+  up: int = 0
+  /// Those that wait for another try count as down here.
+  down: int = 0
+  maintenance: int = 0
+  /// Of those that were up, in ms.
+  average_ping: float = 0
+  lowest_ping: float = 0
+  highest_ping: float = 0
+
+  computed is_empty: bool = up == 0 && down == 0 && maintenance == 0
+
+  mutating func add(status: Status, ping: float?) {
+    match status {
+      case maintenance { maintenance += 1 }
+      case up {
+        up += 1
+        if let took = ping {
+          average_ping = if up == 1 { took } else { (average_ping * float(up - 1) + took) / float(up) }
+          lowest_ping = if up == 1 { took } else { min(lowest_ping, took) }
+          highest_ping = if up == 1 { took } else { max(highest_ping, took) }
+        }
+      }
+      case down | pending { down += 1 }
+    }
+  }
+}
+
+/// The answer to "how much of the time was it up?".
+export struct Uptime {
+  /// From 0 to 1.
+  share: float = 0
+  average_ping: float? = none
+}
+
+/// The buckets of one unit, the oldest first. Units without beats have none.
+extend List<Bucket> {
+  mutating func add(status: Status, ping: float?, at: Instant, unit: Unit) {
+    let start = unit.start(at)
+    // Nearly always the last one, or a new one after it. A clock that was put back finds its place too.
+    var place = self.count
+    while place > 0 && self[place - 1].start > start { place -= 1 }
+    if place > 0 && self[place - 1].start == start {
+      self[place - 1].add(status, ping)
+      return
+    }
+    var bucket = Bucket(start)
+    bucket.add(status, ping)
+    self.insert(bucket, at: place)
+    if self.count > unit.kept { let _ = self.remove(0) }
+  }
+
+  /// Those of the last units, with the one that has just begun, the newest first.
+  func latest(count: int, unit: Unit, now: Instant) -> List<Bucket> {
+    let last = unit.start(now)
+    let first = last - unit.seconds * (count - 1)
+    var found: List<Bucket> = []
+    var i = self.count - 1
+    while i >= 0 && self[i].start >= first {
+      if self[i].start <= last { found.push(self[i]) }
+      i -= 1
+    }
+    return found
+  }
+}
+
+export struct UptimeCalculator {
+  minutes: List<Bucket> = []
+  hours: List<Bucket> = []
+  days: List<Bucket> = []
+
+  mutating func add(status: Status, ping: float?, at: Instant) {
+    minutes.add(status, ping, at, .minute)
+    hours.add(status, ping, at, .hour)
+    days.add(status, ping, at, .day)
+  }
+
+  func buckets(unit: Unit) -> List<Bucket> = match unit {
+    case minute => minutes
+    case hour => hours
+    case day => days
+  }
+
+  /// Everything that is known about the last units, the newest first.
+  func latest(count: int, unit: Unit, now: Instant) -> List<Bucket> = buckets(unit).latest(count, unit, now)
+
+  /// How much of the last units it was up. The current one counts as a whole. If there was no beat in all that time, the last known one counts.
+  func uptime(count: int, unit: Unit, now: Instant) -> Uptime {
+    let found = latest(count, unit, now)
+    let known = if found.all(b => b.up == 0 && b.down == 0) {
+      // Not when it was only being repaired: the original remembers the last bucket and not the last answer.
+      buckets(unit).last.map(b => [b]) ?? []
+    } else {
+      found
+    }
+    let up = known.map(b => b.up).sum()
+    let all = up + known.map(b => b.down).sum()
+    if all == 0 { return Uptime() }
+    let pings = known.map(b => b.average_ping * float(b.up)).sum()
+    return Uptime(share: float(up) / float(all), average_ping: if up == 0 { none } else { pings / float(up) })
+  }
+
+  computed is_empty: bool = days.is_empty
+
+  func last_24_hours(now: Instant) -> Uptime = uptime(24 * 60, .minute, now)
+  func last_7_days(now: Instant) -> Uptime = uptime(7 * 24, .hour, now)
+  func last_30_days(now: Instant) -> Uptime = uptime(30, .day, now)
+  func last_year(now: Instant) -> Uptime = uptime(365, .day, now)
+
+  /// The same for a length of time in letters: `90m`, `24h`, `30d`, `2w`, `3M` or `1y`. In the original badges ask for this and for 7 days.
+  /// Here only the tests do.
+  func over(duration: string, now: Instant) -> Result<Uptime, string> {
+    let digits = duration.slice(0, duration.count - 1)
+    let count = if digits.chars().all(c => c.is_digit()) { int.parse(digits) } else { none }
+    let number = count else { return .error("Invalid duration: $duration") }
+    let letter = duration.slice(duration.count - 1)
+    let (length, unit): (int, Unit) = match letter {
+      case "m" => (1, .minute)
+      case "h" => (1, .hour)
+      case "d" => (1, .day)
+      case "w" => (7, .day)
+      case "M" => (30, .day)
+      case "y" => (365, .day)
+      case _ => return .error("Unsupported unit ($letter) for badge duration $duration")
+    }
+    // Dividing instead of multiplying, because a long number wouldn't fit
+    if number > unit.kept / length {
+      return .error("The maximum number of ${unit.name}s is ${unit.kept}")
+    }
+    return .ok(uptime(number * length, unit, now))
+  }
+}

@@ -112,7 +112,18 @@ impl Scene {
         }
         painter.save();
         painter.clip_rrect(&to_px(clip).into());
-        painter.fill_rect(to_px(clip), Color::hex(self.backdrop));
+        if let Some(color) = self.backdrop {
+            if color & 0xff != 0xff {
+                // What was painted before must not shine through.
+                let behind = if self.themes[0].dark {
+                    0xff
+                } else {
+                    0xffff_ffff
+                };
+                painter.fill_rect(to_px(clip), Color::hex(behind));
+            }
+            painter.fill_rect(to_px(clip), Color::hex(color));
+        }
         let geometry = Geometry {
             nodes: &self.nodes,
             old: &self.old,
@@ -627,6 +638,7 @@ fn paints_once(node: &Node) -> bool {
     let content = match &node.content {
         Content::None | Content::Span(_) | Content::Lazy(_) => 0,
         Content::Image(_) | Content::Icon(_) => 1,
+        Content::Canvas(drawing) if drawing.is_only_pixels() => 1,
         Content::Text(text)
             if text.underline || text.strikethrough || text.selected.0 < text.selected.1 =>
         {

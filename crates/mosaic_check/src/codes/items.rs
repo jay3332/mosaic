@@ -248,7 +248,7 @@ func double(number: int) -> int = number * 2
     warning(
         "name.unused",
         "Nothing uses the name",
-        "A value was given a name, and nobody asks for it. Either something was forgotten, or the name isn't needed: then write `_` in its place, or remove the line.",
+        "A value was given a name, and nobody asks for it. Either something was forgotten, or the name isn't needed: then write `_` in its place, or remove the line. In a package with an `app`, which no other package uses, this is also said of declarations, of properties that no call gives, and of tokens.",
         r#"
 func area(width: int, height: int) -> int {
   let size = width * height

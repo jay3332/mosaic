@@ -14,6 +14,10 @@ const a: List<int>= []
 ---
 const a = p.0.1 + p?.0
 ---
+const a = p?
+  .0
+  .1
+---
 const a = 1..<b.count
 ---
 const a = 1.5.floor() + 2.abs()

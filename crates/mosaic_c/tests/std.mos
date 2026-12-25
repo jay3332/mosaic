@@ -289,6 +289,14 @@ func row_back(r: Row) -> bool = match json.decode<Row>(json.encode(r)) { case ok
 func shape_back(s: Shape) -> bool = match json.decode<Shape>(json.encode(s)) { case ok(x) => x == s  case error(_) => false }
 // The character that is wrong can be written in several ways.
 func decode_text(s: string) -> string = match json.decode<List<int>>(s) { case ok(xs) => "${xs.count}"  case error(e) => "${e.message.split("' in line").last ?? ""} ${e.path}" }
+func nulls_back(n: int) -> string { let read = json.decode<Map<string, int?>>("{\"a\": null, \"b\": $n}").value ?? [:]; return "${json.encode(read)} ${read["a"] == none} ${(read["a"] ?? 7) == none} ${read == ["a": none, "b": n]}" }
+
+// Functions of a trait that change their value.
+trait Hand { mutating func press(n: int) -> int?  mutating func twice(n: int) { press(n); self.press(n) } }
+struct Finger { presses: int, names: List<string> }
+extend Finger: Hand { mutating func press(n: int) -> int? { presses = wrapping_add(presses, n); names.push("$n"); return if presses < 0 { none } else { presses } } }
+func pressed<U: Hand>(start: U, n: int) -> (U, int?) { var hands = [start, start]; hands[1].twice(n); let last = hands[1].press(n); return (hands[1], last) }
+func pressed_finger(f: Finger, n: int) -> (Finger, int?) = pressed(f, n)
 
 /// One branch gives the list away, and the others, which are an `if` themselves, have to end it.
 func given_in_one_branch(xs: List<int>, n: int) -> int {
@@ -311,6 +319,13 @@ func unreached(n: int) -> int {
   for _ in ['a'] { out += 1 }
   let x = match out { case 6 => 113 >> 42  case 7 => 5 / 0  case 8 => 2147483647 + 1  case _ => out }
   return x + n % 10
+}
+
+// Pictures.
+func pictures(width: int, colors: Bytes, others: Bytes) -> (bool, bool, bool, bool, bool, int) {
+  let one = image.pixels(colors, width: width)
+  let seen = [one: 1, image.pixels(others, width: 2): 2, image.bytes(colors): 3]
+  return (one == image.pixels(colors.concat([]), width: width), one == image.pixels(colors, width: 2), one == image.pixels(others, width: width), one == image.bytes(colors), seen[one] == 1, seen.count)
 }
 
 /// Functions with the names that the generator gives to its own.

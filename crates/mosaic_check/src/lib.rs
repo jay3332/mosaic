@@ -7,6 +7,7 @@ mod assets;
 mod body;
 mod bounds;
 mod checker;
+mod circles;
 pub mod codes;
 mod collect;
 mod comps;
@@ -49,6 +50,8 @@ mod themes;
 mod tokens;
 mod traits;
 mod types;
+mod unused;
+mod used;
 
 pub use apps::start;
 pub use assets::Asset;
@@ -61,3 +64,4 @@ pub use look::{
 pub use package::load;
 pub use project::{PackageId, Project};
 pub use themes::list::{TokenEntry, TokenValue, token_values};
+pub use used::{check_for, diagnose};

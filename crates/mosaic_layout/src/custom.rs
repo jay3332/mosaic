@@ -112,6 +112,8 @@ impl<T: Tree> Children<'_, T> {
         let measures = changes || !cache.has(Flags::WIDTHS.and(Flags::HEIGHT));
         if measures {
             self.layout.measure(self.tree, id);
+            // That gives boxes to what is inside.
+            self.layout.hidden.push(id);
         }
         let height = child.own_height() * child.room();
         if measures {
@@ -211,7 +213,11 @@ impl<I: Copy + Eq> Layout<I> {
             Cow::Borrowed(all)
         };
         for &child in ids.iter() {
-            tree.cache(child).set(Flags::HIDDEN);
+            let cache = tree.cache(child);
+            if !cache.is_hidden() {
+                self.hidden.push(child);
+                cache.set(Flags::HIDDEN);
+            }
         }
         tree.cache(id)
             .put(Flags::RAN_FOR_HEIGHT, height < UNLIMITED);

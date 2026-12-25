@@ -2,11 +2,42 @@
 //!
 //! What they give is defined by [`mosaic_ir::const_intrinsics`], which the compiler uses for constants, so both always agree.
 
-use mosaic_ir::{IntTy, const_intrinsics as c};
+use mosaic_ir::{IntTy, const_intrinsics as c, math};
 
-use super::Intrinsic::Now;
+use super::Intrinsic::{self, Now};
 use super::Table;
 use crate::{Code, Trap, Value};
+
+macro_rules! math {
+    ($name:ident) => {
+        Now(|_, a| Ok(math::$name(a[0].as_float()).into()))
+    };
+    ($name:ident, 2) => {
+        Now(|_, a| Ok(math::$name(a[0].as_float(), a[1].as_float()).into()))
+    };
+}
+
+/// `math.mos` in Rust, by the names of its functions.
+const MATH: &Table = &[
+    ("deg.cos", math!(cos_degrees)),
+    ("deg.sin", math!(sin_degrees)),
+    ("float.cbrt", math!(cbrt)),
+    ("float.cos", math!(cos)),
+    ("float.exp", math!(exp)),
+    ("float.hypot", math!(hypot, 2)),
+    ("float.ln", math!(ln)),
+    ("float.log10", math!(log10)),
+    ("float.log2", math!(log2)),
+    ("float.pow", math!(pow, 2)),
+    ("float.sin", math!(sin)),
+    ("float.tan", math!(tan)),
+];
+
+/// The version of a function of `math.mos` in Rust, which gives the same bits.
+pub(crate) fn quick_math(name: &str) -> Option<Intrinsic> {
+    let entry = MATH.iter().find(|(known, _)| *known == name)?;
+    Some(entry.1)
+}
 
 pub(super) const TABLE: &Table = &[
     ("float.ceil", Now(|_, a| whole(c::ceil, "ceil", &a[0]))),

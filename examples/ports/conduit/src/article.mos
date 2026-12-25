@@ -4,7 +4,7 @@ import api.{comments, delete_article, follow, like, load, outbox, story, submit}
 import article_list.{Tags}
 import buttons.{FollowButton, HeartButton}
 import comments.{Comments}
-import models.{Article, Author, Bond, Slug, Story}
+import models.{Article, Author, Slug, Story}
 import optimistic.{Optimistic}
 import page.{Page}
 import people.{Byline}
@@ -115,13 +115,7 @@ component StoryBar {
     if session.cred != none {
       Flow(gap: space.sm) {
         if article.author.bond is .me {
-          Button(
-            use Small,
-            icon: .pencil,
-            role: .link,
-            href: Place.edit_article(article.slug).path,
-            on click {},
-          ) { "Edit Article" }
+          Button(use Small, icon: .pencil, href: Place.edit_article(article.slug).path) { "Edit Article" }
           Button(use Small, icon: .trash, color: color.text_danger, on click => asking = true) {
             "Delete Article"
           }

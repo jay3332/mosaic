@@ -436,7 +436,7 @@ impl Parser<'_> {
             (self.beside(Self::block), false)
         } else if self.starts_operand() {
             let value = self.expr();
-            let diagnostic = foreign_handler(word, &event, &value);
+            let diagnostic = foreign_handler(word, self.slice(word), &event, &value);
             self.report(diagnostic);
             match value.kind {
                 ExprKind::Lambda(lambda) => {
@@ -527,11 +527,17 @@ fn known_event(name: &str) -> Option<&'static str> {
 /// the name of a well-known event.
 pub fn handler_like_property(name: Ident, value: &Expr) -> Option<Diagnostic> {
     let event = foreign_event(name.name.as_str())?;
-    Some(foreign_handler(name.span, &event, value))
+    let written = name.name.as_str();
+    Some(foreign_handler(name.span, written, &event, value))
 }
 
-/// The message for `onClick: value`, where `name` is `onClick`.
-fn foreign_handler(name: Span, event: &str, value: &Expr) -> Diagnostic {
+/// The message for `onClick: value`, where `name` is the place of `onClick`, and `written` the name itself.
+fn foreign_handler(name: Span, written: &str, event: &str, value: &Expr) -> Diagnostic {
+    // `hover` comes twice, and says with a `bool` which of the two it is.
+    let status = match event {
+        "hover" if !written.to_lowercase().ends_with("hover") => FixStatus::Likely,
+        _ => FixStatus::Certain,
+    };
     let edit = |start: u32, end: u32, text: String| Edit {
         span: Span::new(name.file, start, end),
         text,
@@ -540,13 +546,14 @@ fn foreign_handler(name: Span, event: &str, value: &Expr) -> Diagnostic {
     match &value.kind {
         ExprKind::Lambda(lambda) => {
             let params: Vec<Ident> = lambda.params.iter().map(|p| p.name).collect();
-            let sign = match lambda.body.kind {
-                ExprKind::Block(_) => " ",
+            // `() => x = 1` has a block without braces.
+            let sign = match &lambda.body.kind {
+                ExprKind::Block(b) if b.stmts.first().is_none_or(|s| s.span != b.span) => " ",
                 _ => " => ",
             };
             let text = format!("on {event}{}{sign}", name_list(&params));
             let edits = vec![edit(start, lambda.body.span.start, text)];
-            written_with_on(name, event, FixStatus::Certain, edits)
+            written_with_on(name, event, status, edits)
         }
         // A function is passed: the handler calls it.
         ExprKind::Name(_) | ExprKind::Member { .. } => {
@@ -560,7 +567,7 @@ fn foreign_handler(name: Span, event: &str, value: &Expr) -> Diagnostic {
         }
         _ => {
             let edits = vec![edit(start, value.span.start, format!("on {event} => "))];
-            written_with_on(name, event, FixStatus::Certain, edits)
+            written_with_on(name, event, status, edits)
         }
     }
 }

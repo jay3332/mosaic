@@ -1,0 +1,58 @@
+//! What is heard when. Notes are given out ahead of time, so the position that is shown is looked up here.
+
+/// A piece of the song that is heard from one time to another, in milliseconds.
+export struct Stretch {
+  from_time: float
+  to_time: float
+  from: float
+  to: float
+}
+
+/// Pieces of the song in the order in which they are heard. Loops, jumps and changes of the tempo are only more
+/// pieces here.
+export struct Timeline {
+  /// Heard before the first piece.
+  start: float
+  stretches: List<Stretch> = []
+
+  /// Adds a piece, and forgets those that were over before `keep_after`.
+  mutating func add(stretch: Stretch, keep_after: float) {
+    let next = stretches.drop(1).concat([stretch])
+    stretches = stretches.zip(next).filter(p => p.1.from_time > keep_after).map(p => p.0).concat([stretch])
+  }
+
+  /// The tick that is heard at a time, not rounded. Between two pieces it stays at the end of the first.
+  func tick_at(time: float) -> float {
+    let stretch = stretches.filter(s => s.from_time <= time).last ?? stretches.first else { return start }
+    if time >= stretch.to_time { return stretch.to }
+    if time <= stretch.from_time { return stretch.from }
+    return stretch.from
+      + (stretch.to - stretch.from) * (time - stretch.from_time) / (stretch.to_time - stretch.from_time)
+  }
+}
+
+/// Goes back from 200 to 100 at the time 1100, then nothing is heard until 1200.
+const looped: Timeline = Timeline(
+  start: 0.0,
+  stretches: [
+    Stretch(from_time: 1000.0, to_time: 1100.0, from: 100.0, to: 200.0),
+    Stretch(from_time: 1100.0, to_time: 1150.0, from: 100.0, to: 150.0),
+    Stretch(from_time: 1200.0, to_time: 1300.0, from: 150.0, to: 350.0),
+  ],
+)
+
+test "before the first segment" { expect looped.tick_at(900.0) == 100.0 }
+test "inside a segment" { expect looped.tick_at(1050.0) == 150.0 }
+test "just before a jump" { expect looped.tick_at(1099.0) == 199.0 }
+test "at a jump" { expect looped.tick_at(1100.0) == 100.0 }
+test "in a gap" { expect looped.tick_at(1175.0) == 150.0 }
+test "in a segment of another tempo" { expect looped.tick_at(1250.0) == 250.0 }
+test "after the last segment" { expect looped.tick_at(2000.0) == 350.0 }
+
+test "a timeline without pieces stays where it is" { expect Timeline(start: 480.0).tick_at(99999.0) == 480.0 }
+
+test "pieces that are over are forgotten" {
+  var timeline = looped
+  timeline.add(Stretch(from_time: 1300.0, to_time: 1400.0, from: 350.0, to: 450.0), keep_after: 1220.0)
+  expect timeline.stretches.map(s => s.from_time) == [1200.0, 1300.0]
+}

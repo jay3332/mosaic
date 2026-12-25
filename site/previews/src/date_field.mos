@@ -1,0 +1,10 @@
+//! paint 346 470 --click Arrival
+
+export component Preview {
+  state arrival: Date? = Date(2027, 5, 14)
+  state departure: Date? = Date(2027, 5, 23)
+  Row(gap: space.md, pad_x: space.lg) {
+    DateField(label: "Arrival", value: bind arrival, latest: departure, fill: true)
+    DateField(label: "Departure", value: bind departure, earliest: arrival, fill: true)
+  }
+}

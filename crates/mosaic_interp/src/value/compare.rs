@@ -143,10 +143,13 @@ fn lists<'a>(a: &'a List, b: &'a List, how: Relation, depth: u32, later: &mut La
     }
 }
 
-fn same_image(a: &Image, b: &Image) -> bool {
+pub(crate) fn same_image(a: &Image, b: &Image) -> bool {
     match (a, b) {
         (Image::Url(a), Image::Url(b)) | (Image::Asset(a), Image::Asset(b)) => a == b,
         (Image::Bytes(a), Image::Bytes(b)) => a.same(b) || a.to_bytes() == b.to_bytes(),
+        (Image::Pixels(width, a), Image::Pixels(other, b)) => {
+            width == other && (a.same(b) || a.to_bytes() == b.to_bytes())
+        }
         _ => false,
     }
 }
@@ -243,6 +246,7 @@ fn hash_deep(value: &Value, depth: u32) -> u64 {
         V::Image(image) => match &**image {
             Image::Url(text) | Image::Asset(text) => hash_text(text),
             Image::Bytes(bytes) => mix(16, bytes.len() as u64),
+            Image::Pixels(width, colors) => mix(mix(19, *width as u64), colors.len() as u64),
         },
         V::Theme(theme) => mix(17, u64::from(theme.id.0)),
         // Can't be keys.

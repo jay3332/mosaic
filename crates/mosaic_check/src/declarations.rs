@@ -561,47 +561,64 @@ impl<'a> Checker<'a> {
                 },
                 _ => continue,
             };
-            if reported.contains(&ty) || self.is_finite(ty, &mut Vec::new(), &mut finite) {
-                continue;
+            if !reported.contains(&ty) {
+                self.finite_type(ty, ast_name, &mut finite, &mut reported);
             }
-            // Only types on the circle are reported, and once for all of them.
-            let mut path = Vec::new();
-            if !self.circle(ty, ty, &mut path, &mut finite) {
-                continue;
-            }
-            for (step, _) in &path {
-                reported.insert(*step);
-            }
-            let through: Vec<String> = path.iter().map(|(ty, _)| self.show(*ty)).collect();
-            let mut diagnostic = Diagnostic::error(
-                "type.infinite",
-                ast_name.span,
-                if path.len() == 1 {
-                    format!(
-                        "every `{}` would contain another one, without end",
-                        ast_name.name
-                    )
-                } else {
-                    format!(
-                        "every `{}` would contain another one, through {}",
-                        ast_name.name,
-                        list_of_names(through[1..].iter())
-                    )
-                },
-            );
-            if let Some((_, Some(span))) = path.first() {
-                diagnostic = diagnostic
-                    .label(*span, "this part")
-                    .note("an optional or a list can be empty, which ends it")
-                    .fix(
-                        FixStatus::Likely,
-                        "make this part optional",
-                        span.at_end(),
-                        "?",
-                    );
-            }
-            self.report(diagnostic);
         }
+    }
+
+    /// Reports a type that would never end, for one that is made after the others.
+    pub fn has_end(&mut self, ty: TyId, name: ast::Ident) {
+        self.finite_type(ty, name, &mut Set::default(), &mut Set::default());
+    }
+
+    fn finite_type(
+        &mut self,
+        ty: TyId,
+        name: ast::Ident,
+        finite: &mut Set<TyId>,
+        reported: &mut Set<TyId>,
+    ) {
+        if self.is_finite(ty, &mut Vec::new(), finite) {
+            return;
+        }
+        // Only types on the circle are reported, and once for all of them.
+        let mut path = Vec::new();
+        if !self.circle(ty, ty, &mut path, finite) {
+            return;
+        }
+        for (step, _) in &path {
+            reported.insert(*step);
+        }
+        let through: Vec<String> = path.iter().map(|(ty, _)| self.show(*ty)).collect();
+        let mut diagnostic = Diagnostic::error(
+            "type.infinite",
+            name.span,
+            if path.len() == 1 {
+                format!(
+                    "every `{}` would contain another one, without end",
+                    name.name
+                )
+            } else {
+                format!(
+                    "every `{}` would contain another one, through {}",
+                    name.name,
+                    list_of_names(through[1..].iter())
+                )
+            },
+        );
+        if let Some((_, Some(span))) = path.first() {
+            diagnostic = diagnostic
+                .label(*span, "this part")
+                .note("an optional or a list can be empty, which ends it")
+                .fix(
+                    FixStatus::Likely,
+                    "make this part optional",
+                    span.at_end(),
+                    "?",
+                );
+        }
+        self.report(diagnostic);
     }
 
     /// The types that every value of a type contains, with the places where they are written. For an enum these are lists,

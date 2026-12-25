@@ -20,23 +20,16 @@ export component Inbox {
         text: if query == "" { "New messages show up here." } else { "Nothing matches “$query”." },
         icon: .mail_open,
       ),
-      row: letter => LetterRow(letter: letter, on open => router.push("/message/${letter.id}")),
+      row: letter => LetterRow(letter: letter),
+      selectable: true,
+      on select(letter) => router.push("/message/${letter.id}"),
     )
   }
 }
 
 component LetterRow {
   property letter: Letter
-  event open()
-  Row(
-    pad_x: space.lg,
-    pad_y: space.md,
-    gap: space.md,
-    cursor: .pointer,
-    label: "${letter.from}: ${letter.subject}",
-    when hovered { set background = color.hover },
-    on click => open(),
-  ) {
+  Row(pad_x: space.lg, pad_y: space.md, gap: space.md) {
     Avatar(name: letter.from)
     Column(fill: true, gap: space.xxs) {
       Text(letter.from, font: if letter.read { font.small } else { font.label.semibold }, overflow: .ellipsis)
@@ -47,6 +40,7 @@ component LetterRow {
         overflow: .ellipsis,
       )
     }
+    Text(letter.sent.text(.day_short), font: font.caption, color: color.text_muted)
     if !letter.read { Dot(tone: .accent) }
   }
 }

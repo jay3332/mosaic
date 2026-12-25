@@ -537,6 +537,19 @@ impl<'a> Checker<'a> {
         self.new_cell(comp, cell, info)
     }
 
+    /// Whether a member of an implementation is written in the service and not in the implementation.
+    pub(super) fn is_taken_over(&self, comp: CompId, member: Span) -> bool {
+        let Sort::Service(service) = self.comps[comp].sort else {
+            return false;
+        };
+        let place = self.services[service].place;
+        let is_in = |span: Span| {
+            span.file == member.file && span.start <= member.start && member.end <= span.end
+        };
+        place.ast.name.span != self.program.comps[comp].span
+            && place.ast.members.iter().any(|m| is_in(m.span))
+    }
+
     /// `consume store`
     fn consume(&mut self, comp: CompId, name: Ident, what: Needed, members: &mut Members) {
         if let Some((_, first)) = members.get(&name.name) {
@@ -551,10 +564,18 @@ impl<'a> Checker<'a> {
             );
             return;
         }
-        let same = self.comps[comp].consumed.iter().find(|c| {
+        let same = self.comps[comp].consumed.iter().position(|c| {
             c.name.name == name.name && c.name.span != Span::default() && c.is_everywhere
         });
-        if let Some(first) = same.map(|c| c.name.span) {
+        if let Some(at) = same
+            && self.comps[comp].consumed[at].what == what
+            && self.is_taken_over(comp, self.comps[comp].consumed[at].name.span)
+        {
+            // An implementation may say again what the service consumes.
+            self.comps[comp].consumed[at].name = name;
+            return;
+        }
+        if let Some(first) = same.map(|at| self.comps[comp].consumed[at].name.span) {
             self.report(
                 Diagnostic::error(
                     "component.duplicate_member",
@@ -663,12 +684,7 @@ impl<'a> Checker<'a> {
             let func = self.new_func(Symbol::new(&full), ast.name.span, info);
             self.index.definitions[of].meaning = Meaning::Func(func);
             let is_pixel = pixel.is_some_and(|pixel| std::ptr::eq(pixel, ast));
-            self.behind_at = self
-                .after_params(ast)
-                .filter(|_| is_pixel)
-                .map(|end| Span::new(end.file, ast.name.span.end, end.start));
             self.function(func, &scope, &[], None);
-            self.behind_at = None;
             self.program.funcs[func].owner = Some((comp, BlockId(0)));
             self.program.comps[comp].funcs.push((ast.name.name, func));
             if ast.name.name == wanted {
@@ -682,6 +698,10 @@ impl<'a> Checker<'a> {
         }
         if let Some(func) = shader {
             main = self.paint_of_shader(comp, func);
+            self.program.comps[comp].pixel = Some(mosaic_ir::Pixel {
+                func,
+                behind: self.program.funcs[func].params == 3,
+            });
             self.comps[comp].used.insert(Symbol::new("pixel"));
         }
         if let Some(main) = main {

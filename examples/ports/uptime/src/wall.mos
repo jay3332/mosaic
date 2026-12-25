@@ -1,0 +1,67 @@
+//! The clock on the wall. Views can't ask a clock, because it has another answer each time, but they can look at this one.
+
+import wording.{date_time}
+
+/// How far the clocks of a place were from UTC, and when they were changed. So a moment of last summer is shown with the time of last summer.
+export struct Zone {
+  first: Duration = 0ms
+  /// From when on, and how far then.
+  changes: List<(Instant, Duration)> = []
+
+  func offset(at: Instant) -> Duration = changes.filter(c => c.0.ms <= at.ms).last?.1 ?? first
+
+  /// Asks for each day from `start` on, and looks closer where two days differ.
+  static func from(start: Instant, days: int, offset: (Instant) -> Duration) -> Zone {
+    var zone = Zone(offset(start))
+    var known = zone.first
+    for day in 0..<days {
+      var before = start.plus(24h * day)
+      var after = before.plus(24h)
+      let next = offset(after)
+      if next == known { continue }
+      while after.since(before) > 1min {
+        let between = before.plus(after.since(before) / 2.0)
+        if offset(between) == known { before = between } else { after = between }
+      }
+      zone.changes.push((after, next))
+      known = next
+    }
+    return zone
+  }
+}
+
+export service wall {
+  consume clock
+  /// Close enough to the real time for everything that is shown in minutes.
+  state now: Instant = clock.now()
+  /// Two years back and one ahead: this is as far as anything here is likely to reach.
+  state zone: Zone = Zone.from(now.plus(-24h * 730), days: 1100, offset: at => clock.utc_offset(at: at))
+
+  computed today: Date = Date.at(now, zone.offset(now))
+
+  mount {
+    while true {
+      await clock.sleep(5s)
+      now = clock.now()
+    }
+  }
+
+  func offset(at: Instant) -> Duration = zone.offset(at)
+  func text(at: Instant) -> string = date_time(at, zone.offset(at))
+}
+
+test "the clocks change twice a year" {
+  // 26 October 2025, 1:00 UTC, and 29 March 2026, 1:00 UTC
+  let (winter, summer) = (Instant(1761440400000.0), Instant(1774746000000.0))
+  let real = (at: Instant) => if at.ms >= winter.ms && at.ms < summer.ms { 1h } else { 2h }
+  let zone = Zone.from(Instant(1750000000000.0), days: 400, offset: real)
+  expect zone.changes.count == 2
+  for change in [winter, summer] {
+    expect zone.offset(change.plus(-1min)) == real(change.plus(-1min))
+    expect zone.offset(change.plus(1min)) == real(change.plus(1min))
+  }
+}
+
+test "a place that never changes its clocks" {
+  expect Zone.from(Instant(0.0), days: 400, offset: _ => 5h + 30min) == Zone(5h + 30min)
+}

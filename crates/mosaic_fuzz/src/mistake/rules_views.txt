@@ -1,9 +1,13 @@
+=== link.nowhere warning view
+Link("a", href: "‹/¦›alpha")
+=== link.nowhere warning view
+Text { Span("a", href: ‹"https://example.org"¦"example.org"›) }
 === component.duplicate_member
 component Alpha { state n = 0; state ‹m¦n› = 1; "$n" }
 === component.self
 component Alpha { state n = 0; "$‹{self.n}¦{[self].count}›" }
 === component.root
-component Alpha { state n = 0‹; "$n"¦› }
+component «Alpha» { state n = 0‹; "$n"¦› }
 === component.root
 component Alpha { ‹Column { "a"; "b" }¦"a"; "b"› }
 === component.root
@@ -44,19 +48,18 @@ Button("alpha", on click => {}‹¦, on click => {}›)
 component Alpha { event pick(n: int); Button("alpha", on click => pick(1)) }
 component Bravo { Alpha(on pick‹(n)¦(n, m)› => {}) }
 === bind.property
-component Alpha { property a: int; event ‹change¦other›(a: int); Button("$a", on click => ‹change¦other›(a + 1)) }
+component Alpha { property a: int; ‹event change(a: int); ¦›Button("$a", on click => ‹change(a + 1)¦{}›) }
 component Bravo { state n = 0; «Alpha(a: bind n)» }
 === bind.target
 component Bravo { state n = ""; computed m = n; Column { TextField("bravo", value: bind ‹n¦m›); "$m" } }
 === bind.target
 component Bravo { state n = ""; Column { ‹¦let m = "a"; ›TextField("bravo", value: bind ‹n¦m›) } }
 === bind.type
-type Word = string where self.count >= 1
-component Bravo { state n‹¦: Word› = "a"; TextField("bravo", value: «bind n») }
+component Bravo { state n = ‹""¦1›; TextField("bravo", value: «bind n») }
 === state.order
 component Alpha { ‹state b = 1; ¦›state a = «‹b¦b›»; ‹¦state b = 1; ›"$a $b" }
 === state.view
-component Alpha { state «a: ‹int¦View›» = ‹1¦Text("a")›; ‹"$a"¦"a"› }
+component Alpha { state «a»: ‹int¦View› = ‹1¦Text("a")›; ‹"$a"¦"a"› }
 === state.view
 context alpha: ‹int¦View› = ‹1¦Text("a")›
 === state.not_owner
@@ -65,7 +68,7 @@ component Bravo { consume alpha; Button("${alpha.n}", on click => { ‹alpha.up(
 === state.in_view
 component Alpha { state n = 0; computed m: int = run(‹() => { let k = 1; return 1 }¦() => { n = 1; return 1 }›); "$n $m" }
 === state.in_view
-component Alpha { event pick(n: int); Column { Button("a", on click => pick(1)); ‹"b"¦run(() => { pick(2); return "b" })› } }
+component Alpha { event pick(n: int); Column { Button("a", on click => pick(1)); "${‹1¦run(() => { pick(2); return 1 })›}" } }
 === computed.cycle
 component Alpha { computed «a: int = ‹1¦b›»; computed «b: int = a»; "$b" }
 === computed.cycle
@@ -107,7 +110,7 @@ component Bravo { Column { «for a in [1, 2]‹ key a¦› { Alpha(label: "$a") 
 Row(gap: space.‹md¦huge›) { "alpha" }
 === token.no_theme
 const seventeen = ‹1px¦space.md›
-=== token.no_theme
+=== token.no_theme open
 func alpha() -> px = space.md
 const eighteen = ‹1px¦alpha()›
 === theme.cycle
@@ -126,16 +129,16 @@ template Alpha for Row { set gap = space.md }
 component Bravo { Row(use ‹Alpha¦Charlie›) { "a" } }
 === template.unknown
 template Alpha for Row { set gap = space.md }
-component Bravo { «‹Row¦Box›(use Alpha)» { "a" } }
+component Bravo { ‹Row¦Box›(use «Alpha») { "a" } }
 === template.property
 template Alpha for Row { set ‹gap = space.md¦gaps = 1› }
-=== template.property
+=== template.property open
 template Alpha for Row { set width = ‹10px¦"a"› }
 === template.property
 template Alpha for Row { set ‹pad = space.md¦theme = Base› }
 === template.cycle
 template Alpha for Row { set gap = space.md‹¦; use Bravo› }
-template Bravo for Row { use Alpha }
+template Bravo for Row { use «Alpha» }
 === template.duplicate
 template Alpha for Row { set gap = space.md }
 template «‹Bravo¦Alpha›» for Row { set gap = space.sm }
@@ -158,13 +161,13 @@ template Alpha for Row { set gap = ‹space.md¦3px› }
 draw «Alpha»(a: float) { func ‹paint¦painting›(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, 1px * a, #ff0000) } }
 component Bravo { Alpha(a: 1.0) }
 === layout.function
-layout Alpha(a: px) { func «arrange»(all: Children, room: ‹Limits¦Size›) -> Size = Size(a, room.width) }
+layout Alpha(a: px) { func «arrange»(all: Children, «room»: ‹Limits¦Size›) -> Size = Size(a, room.width) }
 component Bravo { Alpha(a: space.md) { "a" } }
 === layout.cyclic
 component Alpha { Row(‹width: .fill¦gap: space.md›) { "${«self.width»}" } }
 === layout.cyclic
 component Alpha { Row(width: .fill, ‹gap¦min_width›: raw if «self.width» > 9px { 1px } else { 2px }) { "a" } }
-=== layout.overflow warning
+=== layout.overflow warning prove
 component Alpha { «Row(width: 100px) { Box(width: ‹60px¦160px›) { "a" } }» }
 === text.children view
 Text { "a"; ‹Span("b")¦Row { "b" }› }
@@ -173,4 +176,4 @@ Text‹("a")¦(text: "a") { "b" }›
 === text.children view
 Column { ‹Text("a")¦Span("a")› }
 === access.no_label view
-«TextInput(value: "a", ‹label: "b", ¦›on change => {})»
+«TextInput»(value: "a", ‹label: "b", ¦›on change => {})

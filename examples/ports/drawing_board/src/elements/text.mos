@@ -1,0 +1,324 @@
+//! How wide a text is, and where its lines break.
+
+import elements.element.{Words}
+import vec.{Vec}
+
+/// The fonts of a text. The original brings nine own ones, which aren't copied. The nearest is used.
+export enum Family {
+  case rounded
+  case normal
+  case code
+
+  /// The family that stands for a font of a file.
+  static func of(font: int) -> Family = match font {
+    case 2 => .normal
+    case 6 => .normal
+    case 9 => .normal
+    case 10 => .normal
+    case 3 => .code
+    case 8 => .code
+    case _ => .rounded
+  }
+
+  computed label: string = match self {
+    case rounded => "Rounded"
+    case normal => "Normal"
+    case code => "Code"
+  }
+
+  /// The font of the system that shows it.
+  computed face: string = match self {
+    case rounded => "system_rounded"
+    case normal => "system"
+    case code => "system_mono"
+  }
+
+  /// The number that new texts get in files.
+  computed number: int = match self {
+    case rounded => 5
+    case normal => 6
+    case code => 8
+  }
+}
+
+/// The height of a line in fonts of files, times the size.
+export func line_height_of(font: int) -> float = match font {
+  case 2 => 1.15
+  case 9 => 1.15
+  case 7 => 1.15
+  case 3 => 1.2
+  case _ => 1.25
+}
+
+/// The widths of characters at a size of 1. The board measures them when it starts.
+export struct Letters {
+  measured: Map<Family, Map<string, float>> = [:]
+
+  func width_of(character: string, family: Family) -> float {
+    if let known = measured[family] {
+      if let width = known[character] { return width }
+    }
+    if character == "\t" { return 8.0 * width_of(" ", family) }
+    let code = character.chars().first?.code ?? 32
+    if code >= 0x1100 && is_wide(code) { return 1.0 }
+    if family == .code { return 0.6 }
+    return if code >= 32 && code < 127 { float(usual[code - 32]) / 1000.0 } else { 0.56 }
+  }
+
+  func line_width(line: string, words: Words) -> float {
+    let family = Family.of(words.font)
+    return line.graphemes().fold(0.0, (sum, c) => sum + width_of(c, family)) * words.size
+  }
+
+  /// The size of a text, whose lines are already broken. An empty line is as wide as a space.
+  func size(text: string, words: Words) -> Vec {
+    let lines = text.split("\n")
+    let wide = lines.fold(0.0, (most, l) => max(most, line_width(if l == "" { " " } else { l }, words)))
+    return Vec(wide, float(lines.count) * words.size * words.line_height)
+  }
+
+  /// The text with the line breaks that it needs to be at most so wide.
+  func wrapped(text: string, words: Words, width: float) -> string {
+    if width < 0.0 || !(width < float.infinity) { return text }
+    return text
+      .split("\n")
+      .flat_map(line => {
+        if line_width(line, words) <= width { return [line] }
+        return broken(line, words, width)
+      })
+      .join("\n")
+  }
+
+  func broken(line: string, words: Words, width: float) -> List<string> {
+    var out: List<string> = []
+    var current = ""
+    var used = 0.0
+    for token in tokens_of(line) {
+      let own = line_width(token, words)
+      if is_blank(token) || used + own <= width {
+        current += token
+        used += own
+        continue
+      }
+      if current != "" { out.push(without_end(current)) }
+      current = ""
+      used = 0.0
+      for (i, part) in broken_word(token, words, width).enumerated() {
+        if i > 0 { out.push(current) }
+        current = part
+        used = line_width(part, words)
+      }
+    }
+    if current == "" { return out }
+    out.push(fitted_end(current, words, width))
+    return out
+  }
+
+  /// A word that is too long breaks where the line is full.
+  func broken_word(word: string, words: Words, width: float) -> List<string> {
+    let family = Family.of(words.font)
+    var out: List<string> = []
+    var (current, used) = ("", 0.0)
+    for c in word.graphemes() {
+      let own = width_of(c, family) * words.size
+      if current != "" && used + own > width {
+        out.push(current)
+        current = ""
+        used = 0.0
+      }
+      current += c
+      used += own
+    }
+    return out.concat([current])
+  }
+
+  /// Of the spaces at the end of the last line, only those that fit stay.
+  func fitted_end(line: string, words: Words, width: float) -> string {
+    if line_width(line, words) <= width { return line }
+    var out = without_end(line)
+    if out == "" { out = line.slice(0, 1) }
+    for c in line.slice(out.count).graphemes() {
+      if line_width(out + c, words) > width { break }
+      out += c
+    }
+    return out
+  }
+}
+
+/// The widths of a common font, from the space to the tilde. They count until the real ones are measured.
+const usual = [
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556,
+  556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278,
+  500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469,
+  556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500,
+  278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+]
+
+/// One kind of line break, and no tabs.
+export func tidy(text: string) -> string =
+  text.replace("\t", with: "        ").replace("\r\n", with: "\n").replace("\r", with: "\n")
+
+/// Without spaces at the end.
+func without_end(text: string) -> string {
+  let chars = text.chars()
+  let last = chars.enumerated().filter(c => !c.1.is_space()).last?.0 ?? -1
+  return text.slice(0, last + 1)
+}
+
+func is_blank(text: string) -> bool = text.chars().first?.is_space() ?? false
+
+/// What a character is for line breaks. Chinese, Japanese and Korean break between characters.
+enum Sort {
+  case blank
+  case hyphen
+  case letter
+  case opening
+  case closing
+  case east
+  case east_opening
+  case east_closing
+  case money
+  case picture
+}
+
+/// Signs of other blocks that are pictures too.
+const old_pictures = "©®‼⁉™ℹ↔↕↖↗↘↙↩↪⌚⌛⌨⏏⏩⏪⏫⏬⏭⏮⏯⏰⏱⏲⏳⏸⏹⏺Ⓜ▪▫▶◀◻◼◽◾✔✖✝✡✨✳✴❄❇❌❎❓❔❕❗❣❤➕➖➗➡➰➿⤴⤵⬅⬆⬇⬛⬜⭐⭕〰〽㊗㊙"
+
+func sort_of(character: string) -> Sort {
+  let first = character.chars().first else { return .blank }
+  if first.is_space() { return .blank }
+  if character == "-" { return .hyphen }
+  if "<([{".contains(character) { return .opening }
+  if ">)]}.,:;!?…/".contains(character) { return .closing }
+  if "（［｛〈《｟｢「『【〖〔〘〚＜〝".contains(character) { return .east_opening }
+  if "）］｝〉》｠｣」』】〗〕〙〛＞。．，、〟‥？！：；・〜〞".contains(character) { return .east_closing }
+  if "￥￦￡￠＄".contains(character) { return .money }
+  let code = first.code
+  if code < 0x80 { return .letter }
+  if (code >= 0x1f000 && code < 0x20000) || (code >= 0x2600 && code < 0x2713) { return .picture }
+  if old_pictures.contains("$first") { return .picture }
+  // Letters and digits as wide as Chinese ones are letters all the same.
+  if code >= 0xff01 && code < 0xff66 && !"＃＆＊＋－／＼＝＾｀｜".contains(character) { return .letter }
+  return if is_wide(code) { .east } else { .letter }
+}
+
+/// The scripts whose characters are as wide as they are high.
+func is_wide(code: int) -> bool =
+  (code >= 0x1100 && code < 0x1200)
+  || (code >= 0x2e80 && code < 0xa4d0)
+  || (code >= 0xac00 && code < 0xd7b0)
+  || (code >= 0xf900 && code < 0xfb00)
+  || (code >= 0xff01 && code < 0xfff0)
+  || (code >= 0x1f000 && code < 0x40000)
+
+func breaks(before: Sort, after: Sort) -> bool {
+  if before == .picture || after == .picture || before == .blank || after == .blank { return true }
+  if before == .hyphen { return true }
+  let is_open = before == .opening || before == .east_opening
+  if (after == .east || after == .money) && !is_open { return true }
+  if before == .east && after != .hyphen && after != .closing && after != .east_closing { return true }
+  if after == .east_opening && !is_open { return true }
+  if before == .east_closing && after != .east_closing && after != .closing { return true }
+  return before == .closing && after == .opening
+}
+
+/// The pieces between which a line can break.
+export func tokens_of(line: string) -> List<string> {
+  var out: List<string> = []
+  var current = ""
+  var before = Sort.letter
+  for c in line.graphemes() {
+    let sort = sort_of(c)
+    if current != "" && breaks(before, sort) {
+      out.push(current)
+      current = ""
+    }
+    current += c
+    before = sort
+  }
+  return if current == "" { out } else { out.concat([current]) }
+}
+
+/// Every character is 10 wide, as in the tests of the original.
+func even() -> Letters {
+  var widths: Map<string, float> = [:]
+  for code in 32..<127 {
+    if let c = char.from_code(code) { widths["$c"] = 1.0 }
+  }
+  return Letters([.rounded: widths])
+}
+const ten = Words(size: 10.0)
+func wrap(text: string, width: float) -> string = even().wrapped(text, ten, width)
+
+test "should wrap the text correctly when word length is exactly equal to max width" {
+  expect wrap("Hello Excalidraw", 100.0) == "Hello\nExcalidraw"
+}
+
+test "should return the text as is if max width is invalid" {
+  expect wrap("Hello Excalidraw", -1.0) == "Hello Excalidraw"
+  expect wrap("Hello Excalidraw", float.infinity) == "Hello Excalidraw"
+}
+
+test "should show the text correctly when max width reached" {
+  expect wrap("Hello😀", 10.0) == "H\ne\nl\nl\no\n😀"
+}
+
+test "should not wrap number when wrapping line" {
+  expect wrap("don't wrap this number 99,100.99", 300.0) == "don't wrap this number\n99,100.99"
+}
+
+test "should trim whitespaces at the end that don't fit" {
+  expect wrap("Hello     ", 50.0) == "Hello"
+  expect wrap("Hello     ", 60.0) == "Hello "
+  expect wrap("  Hello  World", 90.0) == "  Hello\nWorld"
+  expect wrap("   Hello  World            ", 90.0) == "   Hello\nWorld    "
+  expect wrap("Hello   Wo rl  d                     ", 100.0) == "Hello   Wo\nrl  d     "
+}
+
+test "should support multiple (multi-codepoint) emojis" {
+  expect wrap("😀🗺🔥👩🏽‍🦰👨‍👩‍👧‍👦🇨🇿", 1.0) == "😀\n🗺\n🔥\n👩🏽‍🦰\n👨‍👩‍👧‍👦\n🇨🇿"
+}
+
+test "should wrap the text correctly when text contains hyphen" {
+  expect wrap("Hello thereusing-now", 100.0) == "Hello\nthereusing\n-now"
+  expect wrap("a non-profit organization that also", 110.0) == "a non-\nprofit\norganizatio\nn that also"
+}
+
+test "should break words and lines" {
+  let text = "Hippopotomonstrosesquippedaliophobia        ??????"
+  expect wrap(text, 400.0) == "Hippopotomonstrosesquippedaliophobia\n??????"
+  expect wrap(text, 300.0) == "Hippopotomonstrosesquippedalio\nphobia        ??????"
+  expect wrap(text, 180.0) == "Hippopotomonstrose\nsquippedaliophobia\n??????"
+}
+
+test "should break before and after a regular CJK character" {
+  expect wrap("HelloたWorld", 50.0) == "Hello\nた\nWorld"
+  expect wrap("HelloたWorld", 60.0) == "Helloた\nWorld"
+  expect wrap("Hello た。", 70.0) == "Hello\nた。"
+  expect wrap("Hello「たWorld」", 60.0) == "Hello\n「た\nWorld」"
+  expect wrap("「Helloた」World", 70.0) == "「Hello\nた」World"
+}
+
+test "a price stays together, and so do wide letters" {
+  expect tokens_of("Price￥100") == ["Price", "￥100"]
+  expect tokens_of("（￥１００）") == ["（￥１００）"]
+  expect tokens_of("ＡＢＣ") == ["ＡＢＣ"]
+}
+
+test "a line can break around a picture, but not around every sign" {
+  expect tokens_of("one⭐two❤️three") == ["one", "⭐", "two", "❤️", "three"]
+  expect tokens_of("done✓now") == ["done✓now"]
+}
+
+test "a tab is eight spaces" { expect tidy("a\tb\r\nc\rd") == "a        b\nc\nd" }
+
+test "should tokenize latin" {
+  expect tokens_of("a non-profit range-of, that")
+    == ["a", " ", "non-", "profit", " ", "range-", "of,", " ", "that"]
+  expect tokens_of("99,100.99") == ["99,100.99"]
+}
+
+test "an empty line has a height, and the width of a space" {
+  expect even().size("Hello\n\n", ten) == Vec(50.0, 37.5)
+  expect even().size("", ten) == Vec(10.0, 12.5)
+}

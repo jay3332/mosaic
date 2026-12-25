@@ -129,12 +129,17 @@ impl Parser<'_> {
     pub(super) fn primitive(&mut self, word: &'static str) -> Primitive {
         self.bump();
         let name = self.type_name(&format!("`{word}`"), word);
+        self.no_type_params(&format!("a `{word}`"));
         let after_name = self.prev.span.end;
+        let open = self.pos;
         let mut params = self.optional_params();
-        // Where another parameter would be written, and what stands before it.
-        let place = match self.prev.span.end {
-            end if end == after_name => (end, "("),
-            end => (end - 1, if params.is_empty() { "" } else { ", " }),
+        // Where another parameter would be written, and what stands before it. Nobody knows without the `)`.
+        let place = match self.prev.span {
+            last if last.end == after_name => Some((last.end, "(")),
+            last => self
+                .pair(open)
+                .filter(|close| self.tokens[*close].span == last)
+                .map(|_| (last.end - 1, if params.is_empty() { "" } else { ", " })),
         };
         let mut properties = Vec::new();
         let mut funcs = Vec::new();
@@ -187,11 +192,12 @@ impl Parser<'_> {
         &mut self,
         word: &str,
         name: Ident,
-        (at, before): (u32, &str),
+        place: Option<(u32, &str)>,
         properties: &[(Span, Span, bool)],
     ) {
         let written: Vec<&str> = properties.iter().map(|p| self.slice(p.1)).collect();
         let written = written.join(", ");
+        let (at, before) = place.unwrap_or((name.span.end, "("));
         // With what is there already.
         let there = &self.text[name.span.end as usize..at as usize];
         let shown = match written.contains('\n') || there.contains('\n') {
@@ -209,7 +215,7 @@ impl Parser<'_> {
         for (word, ..) in &properties[1..] {
             diagnostic = diagnostic.label(*word, "and this");
         }
-        if properties.iter().all(|p| !p.2) {
+        if place.is_some() && properties.iter().all(|p| !p.2) {
             let end = if before == "(" { ")" } else { "" };
             let mut edits = vec![self.edit(at, at, format!("{before}{written}{end}"))];
             for (word, rest, _) in properties {
@@ -243,6 +249,7 @@ impl Parser<'_> {
     pub(super) fn gesture(&mut self) -> Gesture {
         self.bump();
         let name = self.type_name("`gesture`", "gesture");
+        self.no_type_params("a `gesture`");
         let params = self.optional_params();
         let mut members = Vec::new();
         let mut phases = Vec::new();
@@ -281,6 +288,7 @@ impl Parser<'_> {
     pub(super) fn platform(&mut self) -> Platform {
         self.bump();
         let name = self.type_name("`platform`", "platform view");
+        self.no_type_params("a `platform` view");
         let mut members = Vec::new();
         let mut impls = Vec::new();
         self.members("`property`, `event`, `impl` or `}`", |p, _| {

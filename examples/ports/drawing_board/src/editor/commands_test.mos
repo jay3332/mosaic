@@ -1,0 +1,139 @@
+//! Tests of grouping, locking, copying, and moving with the keys.
+
+import editor.editor.{Editor}
+import elements.board.{Board}
+import elements.element.{Element, Words}
+import elements.selection.{Selection}
+import vec.{Vec}
+
+test "should group and ungroup, and keep the group together" {
+  var editor = commands_with(["a", "b", "c"])
+  editor.select(Selection.of(["a", "c"]))
+  editor.group()
+  expect editor.board.all.map(e => e.id) == ["b", "a", "c"]
+  expect editor.chosen == ["a", "c"] && editor.selection.groups.count == 1 && !editor.can_group
+  editor.ungroup()
+  expect editor.board.all.all(e => e.groups.is_empty) && editor.chosen == ["a", "c"]
+}
+
+test "deleting inside of an open group selects the next one" {
+  var editor = commands_with(["a", "b", "c"])
+  editor.select(Selection.of(["a", "b", "c"]))
+  editor.group()
+  let name = editor.selection.groups.to_list()[0]
+  editor.select(Selection.of(["b"]).with(open: name))
+  editor.delete_selected()
+  expect editor.chosen == ["a"] && editor.selection.open == name
+  editor.delete_selected()
+  expect editor.chosen == ["c"] && editor.selection.open == none
+}
+
+test "duplicates go a little to the side" {
+  var editor = commands_with(["a"])
+  editor.select_one("a")
+  editor.duplicate()
+  expect editor.board.all.map(e => (e.x, e.y)) == [(0.0, 0.0), (10.0, 10.0)]
+  expect editor.chosen == [editor.board.all[1].id]
+}
+
+test "arrow keys move by one, by five, and along the grid" {
+  var editor = commands_with(["a"])
+  editor.select_one("a")
+  editor.nudge(Vec(1.0, 0.0), held_shift: false)
+  editor.nudge(Vec(0.0, 1.0), held_shift: true)
+  expect editor.board.get("a")?.at == Vec(1.0, 5.0)
+  editor.has_grid = true
+  editor.nudge(Vec(1.0, 0.0), held_shift: false)
+  expect editor.board.get("a")?.at == Vec(21.0, 5.0)
+}
+
+test "should lock multiple elements as one, and unlock them" {
+  var editor = commands_with(["a", "b", "c"])
+  editor.select(Selection.of(["a", "b"]))
+  editor.toggle_lock()
+  expect editor.chosen == [] && editor.board.get("a")?.is_locked == true
+  expect editor.board.get("a")?.groups == editor.board.get("b")?.groups
+  expect editor.board.get("a")?.groups.count == 1 && editor.can_unlock_all
+  editor.unlock_all()
+  expect editor.board.all.all(e => !e.is_locked && e.groups.is_empty) && editor.chosen == ["a", "b"]
+}
+
+test "binds a text to a shape, and takes it out again" {
+  var editor = commands_with(["a"])
+  editor.board.put(Element(
+    id: "t",
+    kind: .text,
+    x: 300.0,
+    y: 0.0,
+    width: 40.0,
+    height: 25.0,
+    words: Words(text: "Hello", original: "Hello"),
+  ))
+  editor.select(Selection.of(["a", "t"]))
+  expect editor.can_bind_text
+  editor.bind_text()
+  let label = editor.board.get("t")
+  expect label?.words.container == "a" && editor.chosen == ["a"]
+  expect label?.box.center == Vec(50.0, 50.0)
+  editor.unbind_text()
+  expect editor.board.get("t")?.words.container == none && editor.board.get("a")?.label == none
+  expect editor.chosen == ["a", "t"]
+}
+
+test "wraps a text in a rectangle, and arrows go to the rectangle" {
+  var editor = commands_with([])
+  editor.board.put(Element(
+    id: "t",
+    kind: .text,
+    x: 0.0,
+    y: 0.0,
+    width: 40.0,
+    height: 25.0,
+    arrows: ["x"],
+    words: Words(text: "Hello", original: "Hello"),
+  ))
+  editor.select_one("t")
+  editor.wrap_text()
+  let shape = editor.board.all[0]
+  expect shape.kind == .rectangle && (shape.x, shape.y, shape.width, shape.height) == (-5.0, -5.0, 50.0, 35.0)
+  expect shape.label == "t" && shape.arrows == ["x"] && editor.chosen == [shape.id]
+}
+
+test "Escape goes one step out at a time" {
+  var editor = commands_with(["a", "b"])
+  editor.select(Selection.of(["a", "b"]))
+  editor.group()
+  let name = editor.selection.groups.to_list()[0]
+  editor.select(Selection.of(["b"]).with(open: name))
+  editor.escape()
+  expect editor.selection.open == none && editor.chosen == ["a", "b"]
+  editor.escape()
+  expect editor.chosen == []
+  editor.take(.eraser)
+  editor.escape()
+  expect editor.tool == .selection
+}
+
+func commands_with(ids: List<string>) -> Editor {
+  var editor = Editor()
+  editor.open(Board.of(
+    ids
+      .enumerated()
+      .map(
+        b => Element(id: b.1, kind: .rectangle, x: float(b.0) * 200.0, y: 0.0, width: 100.0, height: 100.0),
+      ),
+  ))
+  return editor
+}
+
+test "opening a file can be undone" {
+  var editor = commands_with(["a", "b"])
+  editor.select_one("a")
+  let file = Board.of([Element(id: "new", kind: .ellipse, x: 5.0, y: 5.0, width: 50.0, height: 50.0)])
+  editor.replace(file, background: "#f8f9fa")
+  expect editor.board.all.map(e => e.id) == ["new"] && editor.background == "#f8f9fa" && !editor.has_selection
+  editor.undo()
+  expect editor.board.all.map(e => e.id) == ["a", "b"] && editor.background == "#ffffff"
+  editor.redo()
+  expect editor.board.all.map(e => e.id) == ["new"]
+}

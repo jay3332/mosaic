@@ -4,7 +4,7 @@ import cells.{clusters}
 import flatjson.{FlatJson, Range}
 import line.{Line, LineNumber}
 import parser.{parse}
-import pieces.{Found, Look, Piece, Strip}
+import pieces.{Found, Piece, Strip}
 import viewer.{Mode}
 
 func read(json: string) -> FlatJson = match parse(json) {
@@ -66,80 +66,83 @@ test "arrows in data" {
   expect collapsed.arrow(100).text == "    ▷ "
 }
 
-func looks_like(strip: Strip, pieces: List<Piece>, cells: int) {
-  expect strip.pieces == pieces
-  expect strip.cells == cells
-}
+func looks_like(strip: Strip, pieces: List<Piece>, cells: int) -> bool =
+  strip.pieces == pieces && strip.cells == cells
 
 test "names" {
   let line = Line(read("""{ "hello": 1, "french fry": 2, "": 3 }"""), row: 1, width: 100)
-  looks_like(line.with(mode: .line).label(100), [Piece("\"hello\"", .key), Piece(": ", .plain)], 9)
-  looks_like(line.label(100), [Piece("hello", .key), Piece(": ", .plain)], 7)
-  looks_like(line.with(is_focused: true).label(100), [Piece("hello", .focused_key), Piece(": ", .plain)], 7)
+  expect looks_like(line.with(mode: .line).label(100), [Piece("\"hello\"", .key), Piece(": ", .plain)], 9)
+  expect looks_like(line.label(100), [Piece("hello", .key), Piece(": ", .plain)], 7)
+  expect looks_like(
+    line.with(is_focused: true).label(100),
+    [Piece("hello", .focused_key), Piece(": ", .plain)],
+    7,
+  )
   // What JavaScript wouldn't take keeps its quotes, and so does an empty name.
-  looks_like(line.with(row: 2).label(100), [Piece("\"french fry\"", .key), Piece(": ", .plain)], 14)
-  looks_like(line.with(row: 3).label(100), [Piece("\"\"", .key), Piece(": ", .plain)], 4)
+  expect looks_like(line.with(row: 2).label(100), [Piece("\"french fry\"", .key), Piece(": ", .plain)], 14)
+  expect looks_like(line.with(row: 3).label(100), [Piece("\"\"", .key), Piece(": ", .plain)], 4)
 }
 
 test "numbers of list items" {
   var json = read("[8]")
   json.rows[1].index_in_parent = 12345
   let line = Line(json, row: 1, width: 100)
-  looks_like(line.label(100), [Piece("[12345]", .dimmed), Piece(": ", .plain)], 9)
-  looks_like(
+  expect looks_like(line.label(100), [Piece("[12345]", .dimmed), Piece(": ", .plain)], 9)
+  expect looks_like(
     line.with(is_focused: true).label(100),
     [Piece("[12345]", .focused_index), Piece(": ", .plain)],
     9,
   )
 }
 
-func fills(strip: Strip, text: string, cells: int) {
-  expect strip.text == text
-  expect strip.cells == cells
-}
+func fills(strip: Strip, text: string, cells: int) -> bool = strip.text == text && strip.cells == cells
 
 test "names without enough room" {
   var json = read(numbers)
   json.rows[3].index_in_parent = 12345
   let line = Line(json, row: 1, width: 100)
   let quoted = line.with(mode: .line)
-  fills(quoted.label(7), "\"h…\": ", 6)
-  fills(quoted.label(6), "\"…\": ", 5)
-  fills(quoted.label(5), "", 0)
-  fills(line.label(5), "h…: ", 4)
-  fills(line.label(4), "…: ", 3)
-  fills(line.label(3), "", 0)
+  expect fills(quoted.label(7), "\"h…\": ", 6)
+  expect fills(quoted.label(6), "\"…\": ", 5)
+  expect fills(quoted.label(5), "", 0)
+  expect fills(line.label(5), "h…: ", 4)
+  expect fills(line.label(4), "…: ", 3)
+  expect fills(line.label(3), "", 0)
   let item = line.with(row: 3)
-  fills(item.label(7), "[1…]: ", 6)
-  fills(item.label(6), "[…]: ", 5)
-  fills(item.label(5), "", 0)
+  expect fills(item.label(7), "[1…]: ", 6)
+  expect fills(item.label(6), "[…]: ", 5)
+  expect fills(item.label(5), "", 0)
 }
 
 test "values" {
   let line = Line(read("\"hello\" null"), row: 0, width: 100)
-  looks_like(line.value(100), [Piece("\"hello\"", .text)], 7)
-  looks_like(line.with(row: 1, has_comma: true).value(100), [Piece("null", .null), Piece(",", .plain)], 5)
+  expect looks_like(line.value(100), [Piece("\"hello\"", .text)], 7)
+  expect looks_like(
+    line.with(row: 1, has_comma: true).value(100),
+    [Piece("null", .null), Piece(",", .plain)],
+    5,
+  )
 }
 
 test "values without enough room" {
   let line = Line(read("""["hello", "", true]"""), row: 1, width: 100)
-  fills(line.value(4), "\"h…\"", 4)
-  fills(line.value(3), "\"…\"", 3)
-  fills(line.value(2), "", 0)
+  expect fills(line.value(4), "\"h…\"", 4)
+  expect fills(line.value(3), "\"…\"", 3)
+  expect fills(line.value(2), "", 0)
   let empty = line.with(row: 2)
-  fills(empty.value(2), "\"\"", 2)
-  fills(empty.value(1), "", 0)
+  expect fills(empty.value(2), "\"\"", 2)
+  expect fills(empty.value(1), "", 0)
   let with_comma = line.with(row: 3, has_comma: true)
-  fills(with_comma.value(3), "t…,", 3)
-  fills(with_comma.value(2), "…,", 2)
-  fills(with_comma.value(1), "", 0)
+  expect fills(with_comma.value(3), "t…,", 3)
+  expect fills(with_comma.value(2), "…,", 2)
+  expect fills(with_comma.value(1), "", 0)
   // A single `…` becomes a `>` at the edge.
-  fills(line.with(row: 3).value(1), "", 0)
+  expect fills(line.with(row: 3).value(1), "", 0)
 }
 
 test "preview of an object" {
   let line = Line(read("""{"a": 1, "d": {"x": true}, "b c": null}"""), row: 0, width: 100)
-  fills(line.with(mode: .line).preview(0, 54), """(3) {"a": 1, "d": {…}, "b c": null}""", 35)
+  expect fills(line.with(mode: .line).preview(0, 54), """(3) {"a": 1, "d": {…}, "b c": null}""", 35)
   let cases: List<(int, int, string)> = [
     (54, 31, """(3) {a: 1, d: {…}, "b c": null}"""),
     (30, 30, """(3) {a: 1, d: {…}, "b c": nu…}"""),
@@ -152,7 +155,7 @@ test "preview of an object" {
     (12, 7, "(3) {…}"),
     (6, 0, ""),
   ]
-  for (room, cells, text) in cases { fills(line.preview(0, room), text, cells) }
+  for (room, cells, text) in cases { expect fills(line.preview(0, room), text, cells) }
   // The dots have the color of what is around them.
   expect line.preview(0, 20).pieces == [Piece("(3) ", .count), Piece("{a: 1, d: …, …}", .dimmed)]
 }
@@ -175,16 +178,16 @@ test "preview of a list" {
     (9, 7, "(5) […]"),
     (6, 0, ""),
   ]
-  for (room, cells, text) in cases { fills(line.preview(0, room), text, cells) }
+  for (room, cells, text) in cases { expect fills(line.preview(0, room), text, cells) }
 }
 
 test "preview of an only child" {
   let object = Line(read("""{"a": [1, {"x": true}, null, "hello", true]}"""), row: 0, width: 100)
-  fills(object.preview(0, 38), """(1) {a: [1, {…}, null, "hello", true]}""", 38)
-  fills(object.preview(0, 37), """(1) {a: [1, {…}, null, "hello", tr…]}""", 37)
+  expect fills(object.preview(0, 38), """(1) {a: [1, {…}, null, "hello", true]}""", 38)
+  expect fills(object.preview(0, 37), """(1) {a: [1, {…}, null, "hello", tr…]}""", 37)
   let list = Line(read("""[{"a": 1, "d": {"x": true}, "b c": null}]"""), row: 0, width: 100)
-  fills(list.preview(0, 33), """(1) [{a: 1, d: {…}, "b c": null}]""", 33)
-  fills(list.preview(0, 32), """(1) [{a: 1, d: {…}, "b c": nu…}]""", 32)
+  expect fills(list.preview(0, 33), """(1) [{a: 1, d: {…}, "b c": null}]""", 33)
+  expect fills(list.preview(0, 32), """(1) [{a: 1, d: {…}, "b c": nu…}]""", 32)
 }
 
 test "marks for what was found" {

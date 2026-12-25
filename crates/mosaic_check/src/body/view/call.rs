@@ -21,7 +21,7 @@ use super::sheet::{Own, Styling, alone, moved};
 use super::style::Ranked;
 use super::template::has_use;
 use crate::checker::Checker;
-use crate::comps::{ViewSig, ViewTarget};
+use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::OtherId;
 use crate::templates::Used;
 
@@ -122,6 +122,7 @@ impl<'a> Body<'_, 'a> {
         let Some(comp) = call.sig.comp() else {
             return;
         };
+        self.c.uses_comp(comp);
         let props = self.props(&call, &styling.own, slot);
         let mut usage = CompUse {
             comp,
@@ -464,6 +465,7 @@ impl<'a> Body<'_, 'a> {
             locals,
             expr: Expr::new(kind, ty, span),
             deps: Default::default(),
+            needs_size: false,
         })
     }
 
@@ -605,7 +607,23 @@ impl<'a> Body<'_, 'a> {
             }
             out.extend(self.one_handler(call, handled.event, None, Some(handled.ast)));
         }
+        out.extend(self.led_away(call));
         out
+    }
+
+    /// With an `href`, a click has something to do already, so nobody has to handle `click`. An empty handler stands for it.
+    fn led_away(&mut self, call: &Use<'a>) -> Option<Handler> {
+        let mut values = call.own.iter().chain(&call.universal);
+        if !values.any(|v| v.name == "href") {
+            return None;
+        }
+        let needs = |e: &EventSig| e.sig.name == "click" && e.sig.params.is_empty() && !e.optional;
+        let event = EventOf::Own(call.sig.events.iter().position(needs)?);
+        let is_handled = call.handlers.iter().any(|h| h.event == event);
+        if is_handled {
+            return None;
+        }
+        self.one_handler(call, event, None, None)
     }
 
     fn one_handler(
@@ -731,6 +749,9 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn service_arguments(&mut self, sig: &Rc<ViewSig>, given: Given<'a>) -> Vec<(CellId, Expr)> {
+        if let Some(comp) = sig.comp() {
+            self.c.uses_comp(comp);
+        }
         let Some(hidden) = self.hidden_properties(sig, given) else {
             return Vec::new();
         };

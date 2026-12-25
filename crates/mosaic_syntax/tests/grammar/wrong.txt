@@ -316,6 +316,11 @@ import a.b as c
 ---
 test { }
 ---
+app A {
+  provide
+  b = c
+}
+---
 const a = #"b"
 ---
 const a = ##"b"#

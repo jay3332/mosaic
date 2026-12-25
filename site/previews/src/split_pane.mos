@@ -1,0 +1,40 @@
+//! paint 354 360
+//! wide 612 220
+
+struct Letter { from: string, about: string, text: string }
+
+const letters = [
+  Letter("Marta", "The boat", "The new mast is up. We sail to the island on Friday. Bring a warm jacket."),
+  Letter("Jonas", "Plums again", "Both trees are full this year. Bring baskets, and all your empty jars."),
+  Letter("Aunt Ida", "Your visit", "The key was in the teapot. The stove works, the roof nearly does."),
+]
+
+export component Preview {
+  state at = 0
+  let list = Column(role: .list_box, label: "Letters", focus_group: .vertical, pad: space.sm) {
+    for (i, letter) in letters.enumerated() {
+      ListRow(
+        title: letter.from,
+        text: letter.about,
+        pad_x: space.sm,
+        radius: radius.md,
+        role: .option,
+        selected: i == at,
+        background: if i == at { color.accent_soft } else { .clear },
+        on click => at = i,
+      )
+    }
+  }
+  let letter = Column(pad: space.lg, gap: space.sm) {
+    Heading(letters[at].about)
+    Text(letters[at].text)
+  }
+  SplitPane(
+    axis: if self.width < 480px { .vertical } else { .horizontal },
+    size: 220px,
+    first: list,
+    second: letter,
+    border: color.line,
+    radius: radius.lg,
+  )
+}

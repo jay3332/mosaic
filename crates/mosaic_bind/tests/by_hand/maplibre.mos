@@ -1,0 +1,40 @@
+//! Maps, the part that a page with one map needs.
+
+export extern js "maplibre-gl" version "6" {
+  /// A map on the page. It has no `close:`, because it goes on being there when no variable has it any more.
+  type MaplibreMap = "Map"
+
+  type Marker = "Marker"
+
+  struct MapOptions {
+    /// The `id` of the element that the map goes into.
+    container: string
+    /// The address of the style.
+    style: string? = none
+    zoom: float? = none
+    /// Longitude and latitude.
+    center: (float, float)? = none
+  }
+
+  struct FlyToOptions { center: (float, float)? = none, zoom: float? = none }
+
+  struct MarkerOptions { color: string? = none, scale: float? = none }
+
+  func new_map(options: MapOptions) -> MaplibreMap = "(options) => new module.Map(options)"
+
+  /// Takes the map off the page.
+  func map_remove(map: MaplibreMap) = "(map) => map.remove()"
+  func map_get_zoom(map: MaplibreMap) -> float = "(map) => map.getZoom()"
+  func map_set_zoom(map: MaplibreMap, zoom: float) = "(map, zoom) => { map.setZoom(zoom) }"
+  func map_fly_to(map: MaplibreMap, options: FlyToOptions) = "(map, options) => { map.flyTo(options) }"
+
+  /// Calls `listener` for each event of a type, such as `move`.
+  func map_on(map: MaplibreMap, type: string, listener: () -> void) =
+    "(map, type, listener) => { map.on(type, () => listener()) }"
+
+  func new_marker(options: MarkerOptions? = none) -> Marker = "(options) => new module.Marker(options)"
+  func marker_set_lng_lat(marker: Marker, lnglat: (float, float)) =
+    "(marker, lnglat) => { marker.setLngLat(lnglat) }"
+  func marker_add_to(marker: Marker, map: MaplibreMap) = "(marker, map) => { marker.addTo(map) }"
+  func marker_remove(marker: Marker) = "(marker) => { marker.remove() }"
+}

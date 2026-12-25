@@ -459,12 +459,14 @@ impl Element<'_> {
     }
 
     /// Where the numbers for places start, in pixels of the window.
-    pub(super) fn origin(&self, origin: Origin) -> Point {
+    fn origin(&self, origin: Origin) -> Point {
+        let (scale, above) = self.access.units(self.window);
         match origin {
-            Origin::Window => Point::ZERO,
+            Origin::Window => Point::new(0.0, -above * scale),
+            // Wayland doesn't say where windows are.
             Origin::Screen => {
                 let (x, y) = self.access.position(self.window);
-                Point::new(-f64::from(x), -f64::from(y))
+                Point::new(-f64::from(x), -f64::from(y) - above * scale)
             }
             Origin::Parent => {
                 let parent = self
@@ -476,17 +478,31 @@ impl Element<'_> {
         }
     }
 
-    pub(super) fn write_area(&self, w: &mut Writer, area: Option<Rect>, origin: Origin) {
+    /// The numbers that others know something in the window by: a corner, and the size.
+    fn numbers(&self, area: Option<Rect>, origin: Origin) -> [i32; 4] {
         let area = area.unwrap_or_default();
         let from = self.origin(origin);
-        for v in [
+        let (scale, _) = self.access.units(self.window);
+        [
             area.x0 - from.x,
             area.y0 - from.y,
             area.width(),
             area.height(),
-        ] {
-            w.i32(v.round() as i32);
+        ]
+        .map(|v| (v / scale).round() as i32)
+    }
+
+    pub(super) fn write_area(&self, w: &mut Writer, area: Option<Rect>, origin: Origin) {
+        for v in self.numbers(area, origin) {
+            w.i32(v);
         }
+    }
+
+    /// A place that others name, in pixels of the window.
+    pub(super) fn place(&self, (x, y): (i32, i32), origin: Origin) -> Point {
+        let from = self.origin(origin);
+        let (scale, _) = self.access.units(self.window);
+        Point::new(f64::from(x) * scale + from.x, f64::from(y) * scale + from.y)
     }
 
     fn accessible(&self, member: &str, body: &mut Reader<'_>, w: &mut Writer) -> Answer {
@@ -603,16 +619,14 @@ impl Element<'_> {
         let area = node.bounding_box();
         Some(match member {
             "Contains" => {
-                let (x, y) = (body.i32()?, body.i32()?);
-                let from = self.origin(Origin::read(body)?);
-                let at = Point::new(f64::from(x) + from.x, f64::from(y) + from.y);
+                let at = (body.i32()?, body.i32()?);
+                let at = self.place(at, Origin::read(body)?);
                 w.bool(area.is_some_and(|a| a.contains(at)));
                 "b"
             }
             "GetAccessibleAtPoint" => {
-                let (x, y) = (body.i32()?, body.i32()?);
-                let from = self.origin(Origin::read(body)?);
-                let at = Point::new(f64::from(x) + from.x, f64::from(y) + from.y);
+                let at = (body.i32()?, body.i32()?);
+                let at = self.place(at, Origin::read(body)?);
                 let at = node.transform().inverse() * at;
                 match node.node_at_point(at, &filter) {
                     Some(found) => self.access.reference(w, &self.path_of(&found)),
@@ -627,16 +641,15 @@ impl Element<'_> {
                 "(iiii)"
             }
             "GetPosition" => {
-                let from = self.origin(Origin::read(body)?);
-                let at = area.unwrap_or_default().origin();
-                w.i32((at.x - from.x).round() as i32);
-                w.i32((at.y - from.y).round() as i32);
+                let [x, y, ..] = self.numbers(area, Origin::read(body)?);
+                w.i32(x);
+                w.i32(y);
                 "ii"
             }
             "GetSize" => {
-                let area = area.unwrap_or_default();
-                w.i32(area.width().round() as i32);
-                w.i32(area.height().round() as i32);
+                let [.., width, height] = self.numbers(area, Origin::Window);
+                w.i32(width);
+                w.i32(height);
                 "ii"
             }
             "GetLayer" => {
@@ -660,11 +673,8 @@ impl Element<'_> {
                 "b"
             }
             "ScrollToPoint" => {
-                let from = self.origin(Origin::read(body)?);
-                let to = Point::new(
-                    f64::from(body.i32()?) + from.x,
-                    f64::from(body.i32()?) + from.y,
-                );
+                let origin = Origin::read(body)?;
+                let to = self.place((body.i32()?, body.i32()?), origin);
                 let data = ActionData::ScrollToPoint(to);
                 requests.push(request(
                     self.window,

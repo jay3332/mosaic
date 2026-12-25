@@ -92,7 +92,7 @@ impl<'a> Checker<'a> {
             } else {
                 FixStatus::Likely
             };
-            let edit = self.add_import(module, &first.path, name.name);
+            let edit = self.add_import(module, &first.path, text);
             let title = format!("import it from `{}`", first.path);
             self.report(diagnostic.fix_edits(status, title, vec![edit]));
             return;
@@ -122,17 +122,30 @@ impl<'a> Checker<'a> {
 
         let used = match wanted {
             Wanted::Type | Wanted::Trait => Use::Type,
-            Wanted::Need => Use::Value,
-            Wanted::Value if text.starts_with(char::is_uppercase) => Use::Component,
-            Wanted::Value => Use::Value,
+            Wanted::Value if self.is_like_view(name.span) => Use::Component,
+            Wanted::Value | Wanted::Need => Use::Value,
         };
-        if let Some(foreign) = foreign(text, used) {
+        // `int32.max` and `f32(x)`
+        let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 1));
+        let number = foreign(text, Use::Type).filter(|f| {
+            let is_number = ["int", "uint", "float"]
+                .iter()
+                .any(|n| f.write.starts_with(n));
+            wanted == Wanted::Value && is_number && f.fix.is_some()
+        });
+        let known = foreign(text, used);
+        let known = match next {
+            "." => number.or(known),
+            "(" => known.or(number),
+            _ => known,
+        };
+        if let Some(foreign) = known {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
             }
-            if foreign.same {
+            if let Some(status) = foreign.fix {
                 diagnostic = diagnostic.fix(
-                    FixStatus::Certain,
+                    status,
                     format!("use `{}`", foreign.write),
                     name.span,
                     foreign.write,
@@ -145,7 +158,6 @@ impl<'a> Checker<'a> {
         }
 
         // A type by itself is no value.
-        let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 1));
         let is_type_fine = wanted != Wanted::Value || matches!(next, "(" | "." | "<");
         let is_wanted =
             |def: Def| wanted.accepts(def) && (is_type_fine || !matches!(def, Def::Type(_)));
@@ -161,9 +173,17 @@ impl<'a> Checker<'a> {
             return;
         }
 
+        // Neither is a component, for a name that is written as one of a value.
+        let after = &file[name.span.end as usize..];
+        let is_alone = matches!(wanted, Wanted::Value)
+            && text.starts_with(char::is_lowercase)
+            && !after.starts_with(['(', '{', '.', '<'])
+            && !after.starts_with(" {");
         let accepted = |names: &Map<Symbol, Entry>| {
             let names = names.iter().filter(|(_, e)| is_wanted(e.def));
-            names.map(|(n, _)| n.as_str()).collect::<Vec<_>>()
+            let names = names.map(|(n, _)| n.as_str());
+            let names = names.filter(|n| !is_alone || !n.starts_with(char::is_uppercase));
+            names.collect::<Vec<_>>()
         };
         let mut own = accepted(&self.modules[module].names);
         own.extend(locals.iter().map(|n| n.as_str()));
@@ -185,6 +205,17 @@ impl<'a> Checker<'a> {
             diagnostic = diagnostic.note(SIGN);
         }
         self.report(diagnostic);
+    }
+
+    /// Whether a name is written as a view is: with `(…)` or `{ … }` behind it, at the beginning of a statement or of
+    /// what is behind a `=>`.
+    fn is_like_view(&self, name: Span) -> bool {
+        let text = &self.project.sources.file(name.file).text;
+        let after = &text[name.end as usize..];
+        let before = &text[..name.start as usize];
+        let line = before.trim_end_matches([' ', '\t']);
+        (after.starts_with(['(', '{']) || after.starts_with(" {"))
+            && (line.is_empty() || line.ends_with(['\n', '{', '}', ';']) || line.ends_with("=>"))
     }
 
     /// Reports a name such as `T` that is meant as a type parameter, once for the item that should declare it.
@@ -331,8 +362,64 @@ impl<'a> Checker<'a> {
         (found, hidden)
     }
 
+    /// Adds to the message about an import which module has a name, if the module that is written hasn't.
+    pub fn imported_elsewhere(
+        &self,
+        diagnostic: Diagnostic,
+        module: ModuleId,
+        item: &ast::Item,
+        name: Ident,
+    ) -> Option<Diagnostic> {
+        let ItemKind::Import(import) = &item.kind else {
+            return None;
+        };
+        let (mut found, mut hidden) = self.elsewhere(name.name, module, Wanted::Value);
+        if found.is_empty() && hidden.is_none() {
+            (found, hidden) = self.elsewhere(name.name, module, Wanted::Trait);
+        }
+        let Some(first) = found.first() else {
+            let (path, span) = hidden?;
+            return Some(diagnostic.label(span, "declared here").note(format!(
+                "the module `{path}` has it, but doesn't `export` it"
+            )));
+        };
+        let paths = list_of_names(found.iter().map(|e| &e.path));
+        let (status, note) = match found.len() {
+            1 => (FixStatus::Certain, format!("the module {paths} exports it")),
+            _ => (
+                FixStatus::Likely,
+                format!("the modules {paths} export something with this name"),
+            ),
+        };
+        let diagnostic = diagnostic.note(note);
+        let title = format!("import it from `{}`", first.path);
+        let names = import.names.as_ref()?;
+        if let ([start, ..], [_]) = (&import.path[..], &names[..]) {
+            let end = import.path.last()?.span;
+            return Some(diagnostic.fix(status, title, start.span.to(end), first.path.clone()));
+        }
+        let at = names.iter().position(|one| one.name.span == name.span)?;
+        let span = |i: usize| {
+            let one = names.get(i)?;
+            Some(one.name.span.to(one.alias.unwrap_or(one.name).span))
+        };
+        // With the comma after it, or the one before the last name.
+        let own = span(at)?;
+        let without = match (span(at + 1), at.checked_sub(1).and_then(span)) {
+            (Some(next), _) => Span::new(own.file, own.start, next.start),
+            (None, Some(before)) => Span::new(own.file, before.end, own.end),
+            (None, None) => own,
+        };
+        let without = Edit {
+            span: without,
+            text: String::new(),
+        };
+        let with = self.add_import(module, &first.path, self.text(own));
+        Some(diagnostic.fix_edits(status, title, vec![without, with]))
+    }
+
     /// The edit that makes `name` of the module at `path` known in `module`.
-    fn add_import(&self, module: ModuleId, path: &str, name: Symbol) -> Edit {
+    fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
         let ast = self.modules[module].ast;
         for item in &ast.items {
             let ItemKind::Import(import) = &item.kind else {

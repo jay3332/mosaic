@@ -141,12 +141,16 @@ impl<'a> Checker<'a> {
         lost
     }
 
+    /// Files with code that isn't checked, or can't be read. A name may well be used there.
+    pub fn partly_checked(&self) -> Set<FileId> {
+        let modules = self.partial.iter();
+        modules.map(|m| self.modules[*m].file).collect()
+    }
+
     /// Leaves out what only follows from something else, adds what the parser found, and sorts by place.
     pub fn finish_diagnostics(&mut self) {
         let confused = self.broken.confused();
-        // In code that isn't checked or can't be read, a name may well be used.
-        let partial = self.partial.iter().map(|m| self.modules[*m].file);
-        let partial: Set<FileId> = partial.collect();
+        let partial = self.partly_checked();
         let lost = self.without_items();
         // What is wrong itself isn't unused as well.
         let wrong: Set<(FileId, u32)> = self

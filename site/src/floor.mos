@@ -1,0 +1,36 @@
+//! The floor that every page is laid on: twelve columns, one joint, and nothing outside of a tile.
+
+import sizes.{sizes}
+
+/// From this width on, two or three tiles lie beside each other.
+export const tablet: px = 600px
+/// From here on, a page has a bar at its side.
+export const laptop: px = 768px
+/// From here on, a page has room for everything.
+export const desk: px = 1024px
+
+/// Tiles beside and below each other, with a joint of the same thickness between all of them. It has no color itself: what one sees
+/// between the tiles is what the floor lies on.
+export component Floor {
+  property columns: int = 12
+  property children: View
+  consume sizes
+  Grid(columns: columns, gap: sizes.joint) { children }
+}
+
+/// A tile with text or controls. How large it is follows from the floor, so it says only how far its content stays from the edge.
+export component Tile {
+  property children: View
+  property gap: px = space.text
+  /// `.between` puts the last thing in it at the bottom.
+  property justify: Justify = .start
+  consume sizes
+  Column(pad: sizes.tile, gap: self.gap, justify: self.justify, background: color.surface) { children }
+}
+
+/// How many of the twelve columns something covers: on a phone, on a tablet, and on a desk.
+export template Cells(phone: int = 12, tab: int = 12, full: int = 12) for View {
+  set column_span = phone
+  when window.width >= tablet { set column_span = tab }
+  when window.width >= desk { set column_span = full }
+}

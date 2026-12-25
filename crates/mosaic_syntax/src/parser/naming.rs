@@ -157,7 +157,7 @@ impl Parser<'_> {
                     edits,
                 );
             }
-            self.diagnostics.push(diagnostic);
+            self.report(diagnostic);
         }
     }
 
@@ -178,7 +178,7 @@ impl Parser<'_> {
                 continue;
             }
             let text = self.slice(brace.span);
-            self.diagnostics.push(
+            self.report(
                 Diagnostic::warning(
                     "syntax.interpolation",
                     brace.span,
@@ -202,7 +202,7 @@ impl Parser<'_> {
         let marker = |at: u32| self.edit(at, at + 3, "///");
         let mut edits = vec![marker(comment.span.start)];
         edits.extend(late.map(|c| marker(c.span.start)));
-        self.diagnostics.push(
+        self.report(
             Diagnostic::error(
                 "syntax.module_doc",
                 comment.span,

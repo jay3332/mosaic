@@ -53,6 +53,10 @@ impl Parser<'_> {
             } else if p.at_type_then_name() {
                 fields.push(p.misordered_field(is_private));
                 p.eat(T::Comma);
+            } else if p.tok.kind.is_name()
+                && (p.nth_token(1).newline_before || p.nth(1) == T::RBrace)
+            {
+                fields.push(p.untyped_field(is_private));
             }
         });
         Struct {
@@ -99,6 +103,28 @@ impl Parser<'_> {
         })
     }
 
+    /// `name` alone, while typing.
+    #[cold]
+    fn untyped_field(&mut self, is_private: bool) -> Field {
+        let name = self.ident();
+        self.declare(name, Case::Snake, "field");
+        let text = name.name;
+        self.structural(|_| {
+            Diagnostic::error(
+                "syntax.missing_type",
+                name.span,
+                format!("the field `{text}` needs its type: `{text}: T`"),
+            )
+        });
+        Field {
+            docs: None,
+            name,
+            ty: self.missing_type(),
+            default: None,
+            is_private,
+        }
+    }
+
     /// A constant, computed value or function in a type or `extend`.
     pub(super) fn type_member(
         &mut self,
@@ -112,6 +138,10 @@ impl Parser<'_> {
         let is_private = modifiers.hiding == Hiding::Private;
         if self.at(T::Ident) {
             self.foreign_func_word();
+        }
+        if modifiers.is_static && matches!(self.tok.kind, T::Let | T::Var) && self.nth(1).is_word()
+        {
+            self.read_as_const();
         }
         match self.tok.kind {
             T::Func => {
@@ -145,7 +175,7 @@ impl Parser<'_> {
                     None
                 } else if self.at(T::LBrace) && !name.name.is_empty() {
                     Some(self.block_after(name, "`computed`"))
-                } else if self.expect(T::Eq) {
+                } else if self.arrow_for_equals("`computed`") || self.expect(T::Eq) {
                     Some(self.beside(|p| p.expr_after("`=`")))
                 } else {
                     None

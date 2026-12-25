@@ -6,14 +6,25 @@
 import home.{Shell}
 import places.{Section}
 
+/// Begins at one address, as for somebody who has followed a link into the shop.
+service Visit for router {
+  property start: string
+  state history: List<string> = [start]
+  computed path: string = history.last ?? "/"
+  computed can_go_back: bool = history.count > 1
+  func push(path: string) { history.push(path) }
+  func replace(path: string) { history = history.take(history.count - 1).concat([path]) }
+  func back() { let _ = history.pop() }
+}
+
 test "app launches" {
-  let view = render Shell() at (390, 844)
+  let view = render Shell() at (390px, 844px)
   expect view.find(.tab, "Home").selected
   expect view.has(.heading, "Our picks")
 }
 
 test "app can navigate to all screens" {
-  let view = render Shell() at (390, 844)
+  let view = render Shell() at (390px, 844px)
   view.find(.tab, "Search").click()
   expect view.has(.heading, "Categories")
   view.find(.tab, "My cart").click()
@@ -23,7 +34,7 @@ test "app can navigate to all screens" {
 }
 
 test "app can navigate to detail page" {
-  let view = render Shell() at (390, 844)
+  let view = render Shell() at (390px, 844px)
   view.find_all(.button).find(b => b.label == "Chips")?.click()
   expect view.text.contains("Lorem ipsum")
   view.find(.button, "Back").click()
@@ -33,7 +44,7 @@ test "app can navigate to detail page" {
 
 test "a section keeps its place and its words" {
   let clock = TestClock()
-  let view = render Shell() with { clock } at (390, 844)
+  let view = render Shell() with { clock } at (390px, 844px)
   view.find(.tab, "Search").click()
   view.by_id("query").type("cheese")
   clock.advance(200ms)
@@ -49,7 +60,7 @@ test "a section keeps its place and its words" {
 
 test "a suggestion is searched, and an answer that comes late doesn't count" {
   let clock = TestClock()
-  let view = render Shell() with { clock } at (390, 844)
+  let view = render Shell() with { clock } at (390px, 844px)
   // The answer to the empty field, with all snacks, stays until the next one is there
   clock.advance(200ms)
   view.find(.tab, "Search").click()
@@ -68,7 +79,7 @@ test "a suggestion is searched, and an answer that comes late doesn't count" {
 
 test "messages wait for each other" {
   let clock = TestClock()
-  let view = render Shell() with { clock } at (390, 844)
+  let view = render Shell() with { clock } at (390px, 844px)
   view.find(.tab, "My cart").click()
   for _ in 0..<9 {
     view.find_all(.button).find(b => b.label == "Increase")?.click()
@@ -82,9 +93,77 @@ test "messages wait for each other" {
   expect !view.text.contains("couldn’t")
 }
 
+test "what is taken out of the cart is gone, and costs nothing" {
+  let view = render Shell() at (390px, 844px)
+  view.find(.tab, "My cart").click()
+  expect view.text.contains("$58.13")
+  view.find_all(.button).filter(b => b.label == "Remove item")[0].click()
+  expect view.has(.heading, "Order (2 items)")
+  expect view.text.contains("$48.15")
+  // The kulfi is there once
+  view.find_all(.button).filter(b => b.label == "Decrease")[1].click()
+  expect view.has(.heading, "Order (1 item)")
+  view.find(.button, "Remove item").click()
+  expect view.has(.heading, "Order (0 items)")
+  expect view.text.contains("Subtotal $0.00")
+}
+
+test "a row leaves the cart if it is pushed far enough" {
+  let clock = TestClock()
+  let view = render Shell() with { clock } at (390px, 844px)
+  view.find(.tab, "My cart").click()
+  let row = view.find_all(.button).filter(b => b.label == "Gingerbread")[0]
+  row.drag(Point(-30px, 0px))
+  clock.advance(1s)
+  expect view.has(.heading, "Order (3 items)")
+  row.drag(Point(-200px, 0px))
+  clock.advance(249ms)
+  expect view.has(.heading, "Order (3 items)")
+  clock.advance(1ms)
+  expect view.has(.heading, "Order (2 items)")
+}
+
+test "filters stay, and the order begins anew" {
+  let view = render Shell() at (390px, 844px)
+  view.find(.button, "Filters").click()
+  expect view.find(.radio, "Our favorite (default)").checked
+  expect view.find(.button, "Reset").disabled
+  view.find(.radio, "Rating").click()
+  expect !view.find(.radio, "Our favorite (default)").checked
+  view.find(.button, "Reset").click()
+  expect view.find(.radio, "Our favorite (default)").checked
+  view.find(.radio, "Rating").click()
+  view.find(.checkbox, "\$\$").click()
+  view.press(.escape)
+  expect !view.has(.dialog)
+  view.find(.button, "Filters").click()
+  expect view.find(.checkbox, "\$\$").checked
+  expect view.find(.radio, "Our favorite (default)").checked
+  view.find(.button, "Close").click()
+  expect !view.has(.dialog)
+}
+
+test "nobody can order less than nothing" {
+  let view = render Shell() at (390px, 844px)
+  view.find_all(.button).find(b => b.label == "Chips")?.click()
+  view.find(.button, "Increase").click()
+  expect view.text.contains("Qty 2")
+  for _ in 0..<3 { view.find(.button, "Decrease").click() }
+  expect view.text.contains("Qty 0")
+}
+
+test "somebody who comes right to a snack gets to the start page from there" {
+  let router = Visit(start: "/snack/picks/28")
+  let view = render Shell() with { router } at (390px, 844px)
+  expect view.has(.heading, "Mango")
+  view.find(.button, "Back").click()
+  expect router.history == ["/home/feed"]
+  expect view.find(.tab, "Home").selected
+}
+
 test "every section fits a small window" {
   for section in Section.cases {
-    let view = render Shell() at (320, 568)
+    let view = render Shell() at (320px, 568px)
     view.find(.tab, section.title).click()
     for tab in view.find_all(.tab) { expect tab.bounds.x >= 0px && tab.bounds.right <= 320px }
   }

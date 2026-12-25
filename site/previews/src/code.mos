@@ -1,0 +1,18 @@
+//! paint 354 fit
+
+const script = """
+  tar -czf photos.tar.gz photos/
+  cp photos.tar.gz /mnt/backup/
+  echo "Saved at $(date +%H:%M)"
+  """
+
+export component Preview {
+  Column(gap: space.md) {
+    Row(gap: space.xs) {
+      Text("Save this as")
+      Code("backup.sh")
+      Text("and run it every night:")
+    }
+    Code(script, block: true)
+  }
+}

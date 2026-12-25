@@ -27,6 +27,22 @@ impl Checker<'_> {
         let references = self.index.references.len();
         let (mut generics, names) = self.generics(&ast.generics, &TypeScope::module(module));
         let scope = self.declared_scope(module, &names);
+        // It is there before its cases are, because an event can have the events of its own component in it.
+        let name = Symbol::new(&format!("{}.Event", ast.name.name));
+        let made = self.program.enums.push(Enum {
+            name,
+            generics: generics.clone(),
+            cases: Vec::new(),
+            span: ast.name.span,
+        });
+        self.enums.push(Place {
+            ast: None,
+            module,
+            exported: false,
+            def,
+        });
+        self.enum_names.push(names.clone());
+        self.event_enums.insert(id, made);
         self.bounds(&ast.generics, &mut generics, &scope);
         let mut cases = Vec::new();
         let mut defs = Vec::new();
@@ -50,21 +66,11 @@ impl Checker<'_> {
         self.settle(duties, &mut generics);
         self.diagnostics.truncate(reported);
         self.index.references.truncate(references);
-        let name = Symbol::new(&format!("{}.Event", ast.name.name));
-        let made = self.program.enums.push(Enum {
-            name,
-            generics: generics.clone(),
-            cases,
-            span: ast.name.span,
-        });
-        self.enums.push(Place {
-            ast: None,
-            module,
-            exported: false,
-            def,
-        });
-        self.enum_names.push(names.clone());
+        self.program.enums[made].generics.clone_from(&generics);
+        self.program.enums[made].cases = cases;
         let ty = self.enum_type(made);
+        let span = ast.name.span;
+        self.has_end(ty, ast::Ident { name, span });
         let block = self.extends.push(Extend {
             module,
             seen: Visibility::Everywhere,
@@ -79,7 +85,6 @@ impl Checker<'_> {
         for (i, (name, def)) in defs.into_iter().enumerate() {
             self.member(block, name, TypeMemberKind::Case(i as u32), def, false);
         }
-        self.event_enums.insert(id, made);
         Some(made)
     }
 

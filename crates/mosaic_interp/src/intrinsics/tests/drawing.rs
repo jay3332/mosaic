@@ -6,8 +6,8 @@ use std::slice::from_ref;
 use mosaic_abi::{Extent, NodeKind, PropId};
 use mosaic_paint::{Cap, Path, Pixmap, Point as PathPoint, Renderer};
 use mosaic_scene::{
-    ArrangeCx, Canvas, EventData, Font, Host, Input, NodeId, Paint, Point, Rect, Scene, Size, Stop,
-    Str, Stroke, StyleDef, StyleValue,
+    ArrangeCx, Canvas, EventData, Font, Heard, Host, Input, NodeId, Paint, Point, Rect, Scene,
+    Size, Stop, Str, Stroke, StyleDef, StyleValue,
 };
 
 use super::*;
@@ -60,7 +60,9 @@ impl Host for World<'_> {
     fn draw(&mut self, _: NodeId, canvas: &mut Canvas<'_>, _: Size) {
         self.draw.as_mut().unwrap()(canvas);
     }
-    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size) {}
+    fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
+        Heard::once(again)
+    }
     fn items(&mut self, _: &mut Scene, _: NodeId, _: std::ops::Range<u32>) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
@@ -170,6 +172,7 @@ fn every_step_of_a_canvas() {
         1.0.into(),
         true.into(),
         false.into(),
+        false.into(),
     ]);
     let scene_font = || Font {
         family: Str::new("sans"),
@@ -179,6 +182,7 @@ fn every_step_of_a_canvas() {
         tracking: 1.0,
         italic: true,
         tabular: false,
+        ligatures: false,
     };
     let commands = vec![
         case(0, vec![floats(&[10.0, 10.0])]),
@@ -433,6 +437,22 @@ fn pictures_have_numbers() {
     assert_eq!(known(1).map(Value::Image), Some(picture_of("a")));
     assert_eq!(known(2).map(Value::Image), Some(picture_of("b")));
     assert_eq!(known(3).map(Value::Image), None);
+}
+
+#[test]
+fn what_is_behind_only_while_an_effect_paints() {
+    let at = Value::structure([0.0, 0.0].map(Value::Float));
+    let args = vec![Value::Handle(Rc::new(Handle::Behind)), at];
+    let behind = mosaic_paint::Backdrop::NONE;
+    let color = call_with(
+        &mut no_library(),
+        Outside::Behind(&behind),
+        "layer.at",
+        args.clone(),
+    );
+    assert_eq!(color, Ok(Value::Color(0)));
+    let nothing = call_with(&mut no_library(), Outside::Nothing, "layer.at", args);
+    assert_eq!(stop(nothing), Code::Unsupported);
 }
 
 #[test]

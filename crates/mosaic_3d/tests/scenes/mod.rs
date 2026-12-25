@@ -295,6 +295,7 @@ pub fn moving() -> (Scene, View) {
     let skin = Skin {
         bones: vec![1, 2],
         back: back.to_vec(),
+        root: Some(1),
     };
     let nod = Channel {
         node: 2,
