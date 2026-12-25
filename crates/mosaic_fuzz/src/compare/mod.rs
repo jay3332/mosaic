@@ -20,9 +20,9 @@ pub mod js;
 pub mod levels;
 #[cfg(feature = "check")]
 pub mod mistakes;
-pub mod outside;
 #[cfg(all(feature = "c", feature = "interp"))]
 pub mod native;
+pub mod outside;
 #[cfg(feature = "js")]
 pub mod page;
 pub mod parts;
@@ -137,7 +137,8 @@ impl Outcome {
     /// Takes what a test has said about the screen out of what the program has printed: see [`Watch`](crate::make::Watch).
     fn with_seen_apart(mut self) -> Self {
         let is_seen = |line: &String| line.starts_with(crate::print::SEEN);
-        self.trees.extend(self.lines.extract_if(.., |line| is_seen(line)));
+        self.trees
+            .extend(self.lines.extract_if(.., |line| is_seen(line)));
         self
     }
 
@@ -157,7 +158,9 @@ fn all_pixels(name: &str, picture: &mosaic_paint::Pixmap) -> String {
     let start = u64::from(picture.width()) << 32 | u64::from(picture.height());
     let mixed = picture.pixels().iter().fold(start, |all, pixel| {
         // As in FNV, but with a whole pixel at a time.
-        (all ^ u64::from(*pixel)).wrapping_mul(0x0000_0100_0000_01b3).rotate_left(23)
+        (all ^ u64::from(*pixel))
+            .wrapping_mul(0x0000_0100_0000_01b3)
+            .rotate_left(23)
     });
     format!("{}the pixels of {name}: {mixed:016x}", crate::print::SEEN)
 }

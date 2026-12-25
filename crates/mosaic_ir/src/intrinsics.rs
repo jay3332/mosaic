@@ -47,7 +47,9 @@ pub fn is_from_library(func: &Func) -> bool {
     };
     let given = func.locals.raw.iter().skip(func.captures as usize);
     let given = given.take(func.params as usize);
-    given.map(|param| param.name.as_str()).eq(params.iter().copied())
+    given
+        .map(|param| param.name.as_str())
+        .eq(params.iter().copied())
 }
 
 /// What passes may assume about an intrinsic.

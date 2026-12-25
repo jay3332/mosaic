@@ -162,8 +162,23 @@ fn edges() {
 #[test]
 fn parts() {
     let steps = [
-        "warm", "wait 80", "dusk", "wait 50", "open", "all", "wait 70", "dusk", "wait 100",
-        "warm", "wait 1000", "all", "wait 120", "warm", "wait 60", "open", "wait 1000",
+        "warm",
+        "wait 80",
+        "dusk",
+        "wait 50",
+        "open",
+        "all",
+        "wait 70",
+        "dusk",
+        "wait 100",
+        "warm",
+        "wait 1000",
+        "all",
+        "wait 120",
+        "warm",
+        "wait 60",
+        "open",
+        "wait 1000",
     ];
     compare("parts", (500.0, 500.0), &steps);
 }

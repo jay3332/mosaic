@@ -49,9 +49,11 @@ fn watched(program: &Program, app: usize, script: &[Action], watch: Watch) -> St
     let is_moving = watch == Watch::Moving;
     let app = program.name(program.parts[app].name);
     let mut out = String::from("test \"script\" {\n");
-    let has_clock = is_moving || script.iter().any(|a| {
-        matches!(a, Action::Advance(_)) || matches!(a, Action::Raw(text) if text.contains("clock."))
-    });
+    let has_clock = is_moving
+        || script.iter().any(|a| {
+            matches!(a, Action::Advance(_))
+                || matches!(a, Action::Raw(text) if text.contains("clock."))
+        });
     let has_view =
         watch != Watch::Nothing || script.iter().any(|a| !matches!(a, Action::Advance(_)));
     if has_clock {
@@ -72,7 +74,10 @@ fn watched(program: &Program, app: usize, script: &[Action], watch: Watch) -> St
     };
     let picture = |name: &str| match watch {
         Watch::Nothing => String::new(),
-        _ => format!("  print(\"{}picture ${{view.matches_picture(\"{name}\")}}\")\n", "\\u{2}"),
+        _ => format!(
+            "  print(\"{}picture ${{view.matches_picture(\"{name}\")}}\")\n",
+            "\\u{2}"
+        ),
     };
     out.push_str(&picture("first"));
     out.push_str(look);

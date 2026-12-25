@@ -168,8 +168,15 @@ impl Native {
             return;
         }
         let now = SystemTime::now();
-        for file in std::fs::read_dir(&self.cache).into_iter().flatten().flatten() {
-            let is_library = file.path().extension().is_some_and(|e| e == "a" || e == "lock");
+        for file in std::fs::read_dir(&self.cache)
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let is_library = file
+                .path()
+                .extension()
+                .is_some_and(|e| e == "a" || e == "lock");
             // What is used has a new time.
             let time = file.metadata().and_then(|m| m.modified()).ok();
             let age = time.and_then(|time| now.duration_since(time).ok());
@@ -195,7 +202,10 @@ impl Native {
         command
             .args(["--run", &test.to_string()])
             .current_dir(&folder)
-            .env("ASAN_OPTIONS", "allocator_may_return_null=1:max_allocation_size_mb=256")
+            .env(
+                "ASAN_OPTIONS",
+                "allocator_may_return_null=1:max_allocation_size_mb=256",
+            )
             .env("UBSAN_OPTIONS", "print_stacktrace=1");
         let ran = process::run(&mut command, LIMIT)?;
         let mut outcome = outcome(&ran);
@@ -242,7 +252,9 @@ fn ending(ran: &process::Ran) -> Ending {
         let what = what.split(" 0x").next().unwrap_or(what);
         return broken(what.split(" on ").next().unwrap_or(what));
     }
-    let stop = errors.iter().find_map(|line| line.strip_prefix("stopped: "));
+    let stop = errors
+        .iter()
+        .find_map(|line| line.strip_prefix("stopped: "));
     match stop.and_then(|stop| stop.split_once(':')) {
         Some((code, _)) => Ending::Stop(code.to_owned()),
         None if status.success() && errors.is_empty() => Ending::Fine,
@@ -317,7 +329,11 @@ impl Batch for Native {
             }
         });
         Ok(process::Ran {
-            output: done.into_inner().expect("nobody panics with it").concat().into(),
+            output: done
+                .into_inner()
+                .expect("nobody panics with it")
+                .concat()
+                .into(),
             errors: String::new(),
             status: Some(std::process::ExitStatus::default()),
         })

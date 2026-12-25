@@ -14,10 +14,10 @@ use std::process::ExitCode;
 
 #[cfg(feature = "c")]
 use crate::compare::c::{C, Way};
-#[cfg(all(feature = "c", feature = "interp"))]
-use crate::compare::native::{self, Native};
 #[cfg(feature = "js")]
 use crate::compare::js::JavaScript;
+#[cfg(all(feature = "c", feature = "interp"))]
+use crate::compare::native::{self, Native};
 use crate::compare::outside::Outside;
 #[cfg(feature = "js")]
 use crate::compare::page::Page;

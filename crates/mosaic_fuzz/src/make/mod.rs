@@ -311,7 +311,11 @@ pub fn interface(seed: u64, settings: Settings) -> Case {
         let case = g.interface_program();
         if let Some(mut case) = case.filter(|c| nested::has_nested(&c.program) == settings.nested) {
             if settings.watched {
-                case.watch = if g.chance(30) { Watch::Moving } else { Watch::Views };
+                case.watch = if g.chance(30) {
+                    Watch::Moving
+                } else {
+                    Watch::Views
+                };
                 if case.watch == Watch::Moving {
                     case.expected = None;
                 }
