@@ -394,6 +394,15 @@ impl<'a> Checker<'a> {
             // All of them again, with those that were too much work.
             found = self.evaluate_generic();
         } else {
+            // A path in it that can't be computed says more, and where.
+            slow.retain(|slow| {
+                let of = slow.place_in_code();
+                let is_told = |d: &Diagnostic| {
+                    let at = d.place_in_code();
+                    d.is_error() && at.file == of.file && of.start <= at.start && at.end <= of.end
+                };
+                !self.diagnostics.iter().any(is_told)
+            });
             found.append(&mut slow);
         }
         self.diagnostics.extend(found);

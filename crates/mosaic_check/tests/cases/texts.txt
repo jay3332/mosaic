@@ -344,7 +344,6 @@ cover: ric.jpg
 >> warning asset.kind a.md:5:78 `a.md`: no kind of asset has the ending `.md`
 >>   3:24 `files<Post>("posts")`: this text is read here
 >>   note: pictures end with `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` and `.svg`
->>   note: `asset.text("posts/a.md")` is the text of a file
 >> warning asset.missing a.md:13:8 `pot.jpg`: the package has no file `posts/pot.jpg`
 >>   3:24 `files<Post>("posts")`: this text is read here
 >>   fix (likely): write `rice.jpg`: a.md:13:8 `pot.jpg` -> `rice.jpg`
@@ -413,6 +412,7 @@ dey: 2026-12-25
 >>   note: so this list is empty
 >> asset.missing 5:54 `"posts/$year"`: the package has no folder `posts/2028`
 >>   note: there is `posts/2025`
+>>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 >> asset.constant 8:53 `year`: this path is only known when the program runs: `year` is a property
 >>   note: files are read when the program is built; give the component the list of texts itself, with `markdown.files(…)` where it is used
 >> asset.type 10:64 `files("posts/$year")`: what a file is read as has to be known here, and `T` depends on who calls this
@@ -461,8 +461,10 @@ component App {
 { "nam": "Beans" }
 >> asset.missing 3:52 `"$name.json"`: the package has no file `peas.json`
 >>   note: there is `beans.json`
+>>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 >> asset.missing 3:52 `"$name.json"`: the package has no file `corn.txt.json`
 >>   note: the path starts at the folder of `mosaic.toml`
+>>   note: every path that can come out is read, also one that an `if` leaves out; `filter` the list to leave some out
 >> asset.constant 6:28 `name`: this path is only known when the program runs: `name` is state
 >>   note: files are read when the program is built; read all of them in a constant and choose from it: `const all = names.map(name => (name, asset.value(name)))`
 >> asset.content beans.json:1:3 `"nam"`: `Dish` has no field `nam`, and `name` is missing
