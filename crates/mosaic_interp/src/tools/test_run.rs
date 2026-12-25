@@ -31,6 +31,8 @@ pub struct TestOptions {
     pub step_limit: Option<u64>,
     /// The folders of modules, for `matches_picture`.
     pub folders: HashMap<FileId, PathBuf>,
+    /// Where the pictures are that the program names with `asset`, by these names.
+    pub assets: HashMap<String, PathBuf>,
     /// Makes the fonts of windows.
     pub fonts: fn() -> FontDb,
     /// The fonts of the package, which are used before those.
@@ -46,6 +48,7 @@ impl Default for TestOptions {
             time_limit: Duration::from_secs(10),
             step_limit: None,
             folders: HashMap::new(),
+            assets: HashMap::new(),
             fonts: FontDb::bundled,
             own_fonts: Vec::new(),
         }
@@ -288,6 +291,7 @@ fn run_one(
     let run = || {
         let mut platform = Memory::default();
         platform.folders.clone_from(&options.folders);
+        platform.assets.clone_from(&options.assets);
         let (fonts, own) = (options.fonts, options.own_fonts.clone());
         let settings = Options {
             fonts: Rc::new(move || {

@@ -259,7 +259,7 @@ So a checkbox is `Buy milk, checkbox, not checked`. Real screen readers use othe
 `expect e` evaluates `e`, which has the type `bool`, once. If it is `false`, the test fails.
 The message shows the source of `e`. If `e` is a comparison, it also has the values of both sides, and for `&&` the first part that is `false`.
 
-*Pictures.* `matches_picture("name")` paints the window as with `.exact` fidelity and compares it with the file `name.png` in the folder of the module. The result is `true` if both have the same size and the same colors in all pixels.
+*Pictures.* `matches_picture("name")` paints the window as with `.exact` fidelity and compares it with the file `name.png` in the folder of the module. The result is `true` if both have the same size and the same colors in all pixels. Pictures that the program names with `asset` are there in a test, and those from addresses aren't.
 If there is no such file, it is written, and the result is `true`. If the result is `false`, the new picture is written to `name.new.png`.
 
 == Exploration <tests-explore>

@@ -1,6 +1,7 @@
 //! What is said about tests, without the program `mosaic` around it. Its own tests have the rest.
 
 use super::*;
+use crate::testing::TestFolder;
 
 #[test]
 fn long_values_are_cut_around_the_difference() {
@@ -162,4 +163,16 @@ test "opens" {
         );
         assert!(!text.contains("Tooltip"), "{text}");
     }
+}
+
+#[test]
+fn pictures_of_the_package_are_there() {
+    let main = "test \"a logo\" {\n  let view = render Image(asset(\"logo.png\"), label: \"The logo\", width: 100px)\n  expect view.find(.image, \"The logo\").bounds.height == 70px\n}\n";
+    let folder = TestFolder::package(main);
+    let logo = mosaic_paint::Pixmap::new(20, 14);
+    folder.write("logo.png", mosaic_paint::png::encode(&logo));
+    let workspace = Workspace::open(folder.path()).unwrap();
+    let tested = run(&workspace, None, None).unwrap();
+    let text = tested.text(Style::default());
+    assert_eq!((tested.passed, tested.failed), (1, 0), "{text}");
 }

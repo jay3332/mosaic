@@ -112,18 +112,23 @@ pub trait Platform: Any {
     /// program has in memory.
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         let _ = image;
-        match source {
-            Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
-            Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
-            Image::Values(width, values) => picture_of_values(*width, values),
-            Image::Url(_) | Image::Asset(_) => None,
-        }
+        made_picture(source)
     }
 
     /// Calls a foreign function that isn't `async`. [`crate::foreign`] says what it gets and gives, and has a table for this.
     fn foreign(&mut self, function: &Name, arguments: &[Value]) -> Result<Value, Trap> {
         let _ = arguments;
         Err(function.missing(Code::Unsupported))
+    }
+}
+
+/// A picture that the program has in memory.
+fn made_picture(source: &Image) -> Option<Picture> {
+    match source {
+        Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
+        Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
+        Image::Values(width, values) => picture_of_values(*width, values),
+        Image::Url(_) | Image::Asset(_) => None,
     }
 }
 

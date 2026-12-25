@@ -225,9 +225,6 @@ impl Stage {
                 ..Surroundings::default()
             };
         } else {
-            for (image, picture) in outside(&mut self.session).take_wanted() {
-                self.session.runtime().set_picture(image, picture);
-            }
             self.session.set_look(Look {
                 dark: around.dark,
                 reduced_motion: around.reduced_motion,

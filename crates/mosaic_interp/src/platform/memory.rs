@@ -5,13 +5,15 @@ use std::path::PathBuf;
 
 use mosaic_base::FileId;
 use mosaic_paint::Pixmap;
-use mosaic_scene::Str;
+use mosaic_scene::{ImageRef, Picture, Str};
 
 use super::{
     Answer, FileFailure, HttpFailure, HttpResponse, OperationId, Platform, Request, Sharing,
+    decode_picture, made_picture,
 };
 use crate::foreign::{Name, Table};
 use crate::random::Random;
+use crate::value::Image;
 use crate::{Code, Trap, Value};
 
 /// Has storage, files and a clipboard, all empty at first, and nothing else: messages of the system and sharing give `false`, and nobody
@@ -44,6 +46,8 @@ pub struct Memory {
     pub language: String,
     /// The folders of modules, for the pictures of tests. Those of other modules are only kept here.
     pub folders: HashMap<FileId, PathBuf>,
+    /// Where the pictures are that come with the program, by the names that it has for them. Others aren't there.
+    pub assets: HashMap<String, PathBuf>,
     /// Files with pictures that weren't there before a test, in order.
     pub new_pictures: Vec<PathBuf>,
     /// Files with pictures that are different from the approved ones, in order.
@@ -86,6 +90,7 @@ impl Default for Memory {
             opened: Vec::new(),
             titles: Vec::new(),
             closed: Vec::new(),
+            assets: HashMap::new(),
             foreign: Table::default(),
             name: "web".to_owned(),
             language: "en-US".to_owned(),
@@ -323,6 +328,16 @@ impl Platform for Memory {
 
     fn print(&mut self, line: &str) {
         self.printed.push(line.to_owned());
+    }
+
+    fn picture(&mut self, _: ImageRef, source: &Image) -> Option<Picture> {
+        match source {
+            Image::Asset(name) => {
+                let file = std::fs::read(self.assets.get(name.as_str())?).ok()?;
+                decode_picture(&file)
+            }
+            _ => made_picture(source),
+        }
     }
 
     fn matches_picture(
