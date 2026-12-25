@@ -1176,15 +1176,10 @@ test "a word that is wider than a phone breaks beside a box and a circle" {
   expect circles.find(.radio, word).bounds.width <= 320px
 }
 
-component NarrowBoxes {
-  Column(width: 150px) {
-    Checkbox(label: "接收关于新产品和特别优惠的电子邮件通知", value: false, on change(_) {}, id: "signs")
-    Checkbox(label: "kubernetes-cluster-production-europe-west", value: false, on change(_) {}, id: "hyphens")
-  }
-}
-
 test "signs of Chinese and parts with hyphens go to the next line before anything sticks out" {
-  let view = render NarrowBoxes()
-  expect view.by_id("signs").bounds.width <= 150px
-  expect view.by_id("hyphens").bounds.width <= 150px
+  for label in ["接收关于新产品和特别优惠的电子邮件通知", "kubernetes-cluster-production-europe-west"] {
+    let box = render Checkbox(label: label, value: false)
+    box.resize(width: 150px, height: 200px)
+    expect box.find(.checkbox, label).bounds.width <= 150px
+  }
 }
