@@ -403,6 +403,27 @@ func unknown(text: string) {
 >>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
 >> name.unknown 23:24 `nothing`: there is no name `nothing` here
 
+## variables from outside of a lambda, on the right of `??` in it
+func filled(xs: List<int?>, n: int, other: int?) -> List<int?> = xs.map(x => x ?? if n > 1 { other } else { n })
+
+## views in a lambda, on the right of `??`
+component Noted {
+  property note: ((int) -> View)? = none
+  property n: int?
+  let shown: ((int) -> View)? = note ?? if n == none { none } else { x => {
+    let t = "a$x"
+    Text(t, when hovered { set color = color.danger })
+  } }
+  let second = n ?? 4
+  Column {
+    if let shown = shown { shown(second) }
+    (note ?? if n == none { x => Text("none $x $second") } else { x => {
+      let t = "b$x $second"
+      Text(t)
+    } })(2)
+  }
+}
+
 ## a mistake on the right side of `??` says nothing about the left side
 func a(n: int?, on: bool) -> int = n ?? (if on { 1 })
 func b(n: int?, on: bool) -> int = n ?? (if on {} else {})
