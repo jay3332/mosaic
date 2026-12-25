@@ -221,7 +221,7 @@ Each of them gets a case in `tests/cases`, like the ones that are there. Read th
 
 ### second-look
 
-Somebody who didn't write a part reads it as an enemy would: with inputs that nobody expects, at the edges, several at once, stopped in the middle. For `mosaic_bundle` this found seven serious mistakes in an hour, in code whose tests all passed. Next, one after the other, each on a branch `local/look-<crate>`: `mosaic_package`, `mosaic_gpu` with `metal`, `mosaic_text`, `mosaic_layout`. For each mistake: how to see it, what it means for people, the correction with a test. Also say what you tried that held.
+Somebody who didn't write a part reads it as an enemy would: with inputs that nobody expects, at the edges, several at once, stopped in the middle. For `mosaic_bundle` this found seven serious mistakes in an hour, in code whose tests all passed. Next, one after the other, each on a branch `local/look-<crate>`: `mosaic_package`, `mosaic_gpu` with `metal`, `mosaic_text`, `mosaic_layout` (these four have begun), then `mosaic_syntax` (sources from strangers: the playground and packages), `mosaic_media`, `mosaic_shell`, `mosaic_shader`, `mosaic_compute`, `mosaic_3d` (models from strangers), `mosaic_solver`. For each mistake: how to see it, what it means for people, the correction with a test. Also say what you tried that held.
 
 ### languages
 
