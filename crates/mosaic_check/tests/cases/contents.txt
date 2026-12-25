@@ -441,6 +441,29 @@ rice = 3
 >> asset.content stars.toml:1:8 `0`: `soup` has to be a `Stars`, which is only for `self >= 1 && self <= 5`
 >>   3:41 `value("stars.toml")`: read here
 
+## half of a character
+// file: main.mos
+struct Dish { name: string; emoji: string = "" }
+const dishes: List<Dish> = asset.value("dishes.json")
+const all: Map<string, int> = asset.value("names.json")
+const json: Json = asset.value("json.json")
+// file: dishes.json
+[{ "name": "Soup \ud83c" }, { "name": "Tea \ud83c\udf75", "emoji": "\udf75" }]
+// file: names.json
+{ "a\ud83c": 1, "b": 2 }
+// file: json.json
+[{ "\udf75": 1 }, "\ud83c\ud83c"]
+>> asset.content dishes.json:1:12 `"Soup \ud83c"`: the text has half of a character in it
+>>   2:34 `value("dishes.json")`: read as a `List<Dish>` here
+>> asset.content dishes.json:1:68 `"\udf75"`: the text has half of a character in it
+>>   2:34 `value("dishes.json")`: read as a `List<Dish>` here
+>> asset.content names.json:1:3 `"a\ud83c"`: the text has half of a character in it
+>>   3:37 `value("names.json")`: read as a `Map<string, int>` here
+>> asset.content json.json:1:4 `"\udf75"`: the text has half of a character in it
+>>   4:26 `value("json.json")`: read as a `Json` here
+>> asset.content json.json:1:19 `"\ud83c\ud83c"`: the text has half of a character in it
+>>   4:26 `value("json.json")`: read as a `Json` here
+
 ## pictures in a file
 // file: main.mos
 struct Dish { name: string; photo: image; more: List<image> = [] }

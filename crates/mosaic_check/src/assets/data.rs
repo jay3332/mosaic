@@ -41,8 +41,6 @@ pub(crate) enum Kind<'t> {
     /// As JSON writes it, or `inf` and `nan`.
     Number(Cow<'t, str>),
     Text(Cow<'t, str>),
-    /// A text with half of a character in it, which only JSON can say.
-    HalfText,
     List(Vec<Data<'t>>),
     /// An object or a table.
     Object(Vec<Entry<'t>>),
@@ -63,7 +61,7 @@ impl Kind<'_> {
             Self::Null => "`null`",
             Self::Bool(_) => "a boolean",
             Self::Number(_) => "a number",
-            Self::Text(_) | Self::HalfText => "a text",
+            Self::Text(_) => "a text",
             Self::List(_) => "a list",
             Self::Object(_) => "an object",
         }
@@ -77,12 +75,14 @@ pub(crate) fn read(format: Format, file: FileId, text: &str) -> Result<Data<'_>,
             // Some editors put a mark at the start.
             let json = text.strip_prefix(MARK).unwrap_or(text);
             let before = text.len() - json.len();
-            match Tape::new(json) {
-                Ok(tape) => Ok(Json { file, before, tape }.part(0)),
-                Err(wrong) => {
-                    let at = before + wrong.at;
-                    Err(vec![not_json(file, text, at, &wrong.message)])
-                }
+            let tape = Tape::new(json)
+                .map_err(|wrong| vec![not_json(file, text, before + wrong.at, &wrong.message)])?;
+            let json = Json { file, before, tape };
+            let halves = json.half_texts();
+            if halves.is_empty() {
+                Ok(json.part(0))
+            } else {
+                Err(halves)
             }
         }
         Format::Toml => {
@@ -137,16 +137,13 @@ impl<'t> Json<'t> {
             tape::Kind::True => Kind::Bool(true),
             tape::Kind::False => Kind::Bool(false),
             tape::Kind::Number => Kind::Number(tape.number(at).into()),
-            tape::Kind::Text(_) => tape.string(at).map_or(Kind::HalfText, Kind::Text),
+            tape::Kind::Text(_) => Kind::Text(self.text(at)),
             tape::Kind::List => Kind::List(tape.inside(at).map(|at| self.part(at)).collect()),
             tape::Kind::Object => {
-                // As when the program runs, nobody finds an entry whose name has half of a character.
-                let entries = tape.entries(at).filter_map(|(key, value)| {
-                    Some(Entry {
-                        name: tape.string(key)?,
-                        span: self.span(key),
-                        value: self.part(value),
-                    })
+                let entries = tape.entries(at).map(|(key, value)| Entry {
+                    name: self.text(key),
+                    span: self.span(key),
+                    value: self.part(value),
                 });
                 Kind::Object(entries.collect())
             }
@@ -155,6 +152,22 @@ impl<'t> Json<'t> {
             span: self.span(at),
             kind,
         }
+    }
+
+    fn text(&self, part: usize) -> Cow<'t, str> {
+        self.tape.string(part).expect("only whole characters")
+    }
+
+    /// Texts and names with half of a character in them, as in `"\ud83d"`. No type can have one.
+    fn half_texts(&self) -> Vec<Diagnostic> {
+        let tape = &self.tape;
+        let is_half =
+            |at: &usize| tape.kind(*at) == tape::Kind::Text(true) && tape.string(*at).is_none();
+        let halves = (0..tape.after(0)).filter(is_half);
+        let message = "the text has half of a character in it";
+        halves
+            .map(|at| Diagnostic::error("asset.content", self.span(at), message))
+            .collect()
     }
 
     fn span(&self, part: usize) -> Span {

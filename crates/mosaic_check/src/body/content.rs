@@ -295,7 +295,7 @@ impl Reader<'_, '_, '_, '_> {
             }
             Kind::Bool(_) => JsonCase::Bool,
             Kind::Number(_) => JsonCase::Number,
-            Kind::Text(_) | Kind::HalfText => JsonCase::Text,
+            Kind::Text(_) => JsonCase::Text,
             Kind::List(_) => JsonCase::List,
             Kind::Object(_) => JsonCase::Object,
         } as u32;
@@ -356,7 +356,6 @@ impl Reader<'_, '_, '_, '_> {
     fn string<'d>(&mut self, data: &'d Data<'_>, subject: Subject<'_>) -> Read<&'d str> {
         match &data.kind {
             Kind::Text(text) => Ok(text),
-            Kind::HalfText => self.wrong(data.span, "the text has half of a character in it"),
             _ => self.expected("a text", data, subject),
         }
     }
@@ -699,7 +698,6 @@ impl Reader<'_, '_, '_, '_> {
                 }
                 return Ok(self.make(ExprKind::Variant(case, Vec::new()), ty));
             }
-            Kind::HalfText => return self.string(data, subject).and(Err(Wrong)),
             Kind::Object(entries) => entries,
             _ => {
                 let mut cases = self.body.c.program.enums[id].cases.iter();
