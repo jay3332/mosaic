@@ -192,9 +192,20 @@ fn compare(name: &str, original: &Program) {
         };
         let mut runtime = Runtime::new(Rc::clone(&program), Box::new(Memory::default()), limits);
         let mut wanted = Vec::new();
+        let mut last = None;
+        eprintln!("\nCALLS {name} {mode} {}", calls.len());
         for (call, shown, id) in &calls {
             printed(&mut runtime);
-            let end = match runtime.call(*call, &mut []) {
+            let begin = std::time::Instant::now();
+            if last != Some(*id) {
+                eprint!("{} ", program.funcs[*id].name);
+                last = Some(*id);
+            }
+            let called = runtime.call(*call, &mut []);
+            if begin.elapsed().as_millis() > 800 {
+                eprintln!("\nSLOW {} ms {}", begin.elapsed().as_millis(), shown.chars().take(300).collect::<String>());
+            }
+            let end = match called {
                 Ok(value) => End::Value(show(&program, program.funcs[*call].ret, &value) + ";"),
                 Err(trap) if matches!(trap.code(), Code::Interrupted | Code::Unsupported) => {
                     continue;
@@ -233,6 +244,7 @@ fn compare(name: &str, original: &Program) {
                 }
             };
             let file = format!("m{i}");
+            eprintln!("\nNODE {name} {i}");
             let found = run(&folder, &[(file.clone(), text)]);
             for ((_, shown, _, wanted, prints), found) in there.iter().zip(&found[&file]) {
                 let is_same = found.printed == *prints
