@@ -36,7 +36,7 @@ export component Main {
   }
 
   Column(width: .fill, height: 100%) {
-    Scroll(width: .fill, height: 100%) {
+    Scroll(fill: true) {
       Page(title: "Settings", max_width: 720px) {
         Section("You") {
           RowGroup {
