@@ -116,11 +116,22 @@ fn contents_of_a_slot_dont_look_for_each_other() {
     let css = std::fs::read_to_string(app.folder.join("app.css")).expect("a style sheet");
     let mut found = 0;
     for rule in css.split('}').filter(|rule| !rule.contains(".app:")) {
-        let names = [".first", ".second", ".third"];
-        let selectors = rule.split('{').next().unwrap_or_default();
-        for selector in selectors.split(", ") {
-            let named = names.iter().filter(|name| selector.contains(**name));
-            let named = named.count();
+        for selector in rule
+            .split('{')
+            .next()
+            .into_iter()
+            .flat_map(|s| s.split(", "))
+        {
+            // A class that says what a view does now, as in `first-tag2-0`, can be shared.
+            let classes = selector.split('.').filter(|class| !class.contains("-tag"));
+            let is_in =
+                |class: &str| ["first", "second", "third"].map(|name| class.starts_with(name));
+            let mut named = [false; 3];
+            for class in classes {
+                let now = is_in(class);
+                (0..3).for_each(|i| named[i] |= now[i]);
+            }
+            let named = named.into_iter().filter(|is_named| *is_named).count();
             assert!(named < 2, "{selector}");
             found += named;
         }

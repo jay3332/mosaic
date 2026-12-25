@@ -248,7 +248,7 @@ component Saved {
     error(
         "theme.contrast",
         "The text is hard to read",
-        "A color named `on_x` is for text on `x`, and the `text` colors are for text on the surfaces. Each pair needs enough contrast to be read by nearly everyone: 4.5 to 1. The message names the nearest color that has enough.",
+        "A color named `on_x` is for text on `x`, and the `text` colors and those of the group `code` are for text on the surfaces. Each pair needs enough contrast to be read by nearly everyone: 4.5 to 1. The message names the nearest color that has enough.",
         r#"
 theme Sun {
   color {

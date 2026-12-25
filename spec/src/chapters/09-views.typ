@@ -205,7 +205,7 @@ Which of several values wins is defined in #sec("style-precedence").
 ```mosaic
 component Tag {
   property color: Color
-  Row(background: self.color, on click => print("tag")) { "tag" }
+  Row(background: color, on click => print("tag")) { "tag" }
 }
 
 component Example {
