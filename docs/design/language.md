@@ -91,7 +91,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
 | `(A, B)` | tuple; `.0`, `.1` |
 | `(A, B) -> R`, `async (A) -> R` | functions |
 | `View` | a piece of interface. `View` may be empty |
-| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel |
+| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, `image.values(numbers, width: 2)` for one `float32` of each |
 | `void`, `never` | no value; does not return |
 
 **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a
@@ -148,6 +148,8 @@ Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums wh
 
 **Generics.** `struct Pair<A, B>`, `func first<T>(items: List<T>) -> T?`, constraints `<T: Comparable + Describable>`.
 Type arguments are inferred, or written `parse<int>("4")`: `<` directly after a name begins them when what follows reads as types, `>` and `(` or a children block. Generic code is specialized per type.
+A type argument also follows from the trait of another one: for `func ending<P, S: Puzzle<P>>(of: S)`, `ending(net)` finds that `P` is `int` if
+`Net` has one implementation of `Puzzle`, `Puzzle<int>`. With several, nothing follows. A trait has functions only, and no types of its own.
 
 **Traits** declare methods; `extend Track: Describable { … }` implements one, and `extend Track { … }` adds methods.
 Implementing a trait requires owning the trait or the type (package level). Functions added to a type of another package are visible only in the package that adds them. Built-in traits, implemented automatically when every
@@ -564,7 +566,9 @@ platform MapView {
 
 A `layout` needs `arrange`, and a `draw` needs `paint` or `pixel`, with exactly these types (`layout.function`). Other functions in them are helpers.
 `func pixel(at: Point, size: Size) -> Color` gives each pixel its color and runs on the graphics card, so it can't use everything (`gpu.unsupported`). With `behind: Layer` as well it is an effect, which sees what is behind it: `behind.at(p)`.
+It reads pictures that the `draw` has as parameters: `picture.at(x, y)` with parts of the width and the height, smooth between the pixels or with `smooth: false` in cells, and `picture.value(x, y)` for a picture of numbers from `image.values`. Only `pixel` and what it calls can read them.
 `Path.parse(text) -> Path?` reads the `d` of a path in SVG, for `canvas.fill_path` and `stroke_path`.
+`canvas.clip` takes a `Rect` or a `Path`. With `fill_rule: .even_odd`, a second outline in the first one is a hole, there and in `fill_path`.
 
 All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
 `child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.
@@ -664,6 +668,8 @@ component CartButton {
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
   provided wherever the app can reach a use (`service.missing`).
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
+- `await files.changed(path)` and `await storage.changed(key)` end with the next change by somebody else. What the program itself writes doesn't count, and nothing is lost between two calls.
+- JSON: `json.encode(x, names: .camel)` writes `tag_list` as `tagList` (also `.kebab`, `.pascal`), and `json.decode` reads it with the same argument. `Instant`, `Date` and `Time` are texts as in RFC 3339. `json.Json` is any value, and a `Json?` is the way to send a `null`.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
 and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many; where an async function is asked for, `i => load(i)` stands for `async i => await load(i)`. A task belongs to the component instance or service whose function it runs, and is cancelled when that is removed: a cancelled task stops at its current `await`, and its `defer`s run. So `store.add(x)` in a handler goes on when the screen is closed, because `add` is a function of the service, and `await store.add(x)` doesn't, because it is a part of the handler. A function of a module runs for its caller.

@@ -191,7 +191,7 @@ export default grammar({
     struct_declaration: $ => seq(
       optional($.modifiers),
       'struct',
-      // `float2` is the only kind of name in lower case, and only the standard library declares it.
+      // The library has some with a small letter: `float2`.
       field('name', choice($.type_identifier, alias($.identifier, $.type_identifier))),
       optional(field('type_parameters', $.type_parameters)),
       field('body', $.struct_body),
@@ -897,7 +897,7 @@ export default grammar({
     escape_sequence: _ => token.immediate(/\\(u\{[^}"\r\n]*\}|[^\r\n])/),
     interpolation: $ => choice(
       seq(alias(token.immediate('$'), '$'), choice(
-        alias($._name_in_text, $.identifier), $.type_identifier, alias(token.immediate(prec(2, 'self')), $.self),
+        alias($._name_in_text, $.identifier), $.type_identifier, alias(token.immediate(prec(1, 'self')), $.self),
       )),
       seq(alias($._interpolation_open, '${'), $.expression, '}'),
     ),

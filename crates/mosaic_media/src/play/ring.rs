@@ -13,6 +13,8 @@ pub(super) struct Ring {
     read: AtomicU64,
     /// How many frames of silence came after the last one.
     after: AtomicU64,
+    /// How many frames of silence went to the device since a frame was read.
+    quiet: AtomicU64,
     /// Whether there is enough to begin, or to go on after there was nothing. The writer sets it, and the reader takes it
     /// back when it runs out.
     is_ready: AtomicBool,
@@ -31,6 +33,7 @@ impl Ring {
             written: AtomicU64::new(0),
             read: AtomicU64::new(0),
             after: AtomicU64::new(0),
+            quiet: AtomicU64::new(0),
             is_ready: AtomicBool::new(false),
             is_complete: AtomicBool::new(false),
             is_beginning,
@@ -61,6 +64,16 @@ impl Ring {
     /// Counts silence after the last frame. Only for the thread that reads.
     pub fn add_silence(&self, count: usize) {
         self.after.fetch_add(count as u64, Ordering::Release);
+    }
+
+    /// How many frames of silence went to the device since the last one that was read.
+    pub fn quiet(&self) -> u64 {
+        self.quiet.load(Ordering::Acquire)
+    }
+
+    /// Counts silence during a pause. Only for the thread that reads.
+    pub fn add_quiet(&self, count: usize) {
+        self.quiet.fetch_add(count as u64, Ordering::Release);
     }
 
     /// Whether the next frame that is read is the beginning of a track.
@@ -113,6 +126,9 @@ impl Ring {
             let place = &self.frames[(read as usize + i) & (self.size() - 1)];
             let side = |side: &AtomicU32| f32::from_bits(side.load(Ordering::Relaxed));
             each(i, [side(&place[0]), side(&place[1])]);
+        }
+        if count > 0 {
+            self.quiet.store(0, Ordering::Release);
         }
         self.read.store(read + count as u64, Ordering::Release);
         count

@@ -57,7 +57,7 @@ The task of this port was to find out which parts of such a program fit into Mos
 | `curl`, `vorticity`, `divergence`, `pressure`, `gradient_subtract`, `shading` | Fits in a roundabout way. A kernel gets one item of each list and can't look at the ones beside it, so the neighbors come as lists of their own in which everything has moved by a cell. Making these lists isn't a kernel. |
 | `advection`, `sunrays`, `bloom_blur`, `bloom_final`, `blur`, `copy` | Doesn't fit a card. They read from places that depend on the cell or on the smoke itself. By the specification, a whole grid may be an argument that is the same for all cells, but the part of Mosaic that writes for cards has room for 60 such numbers. |
 
-Nothing calls these kernels. A program that does stops today, and `mosaic check` doesn't look into one. So that they aren't only a guess, a script made ordinary functions of all 11 and ran a frame with them, with the lists of neighbors made in a loop. The pressure, the movement and the shaded smoke were the same as in the program, to the last digit. The light with glow and rays was the same within 0.002, which is what the table for the brightness allows. The script isn't in this folder.
+Only `src/kernels_tests.mos` calls these kernels: on the processor, where they run today, they are no faster than the functions. So that they aren't only a guess, a script made ordinary functions of all 11 and ran a frame with them, with the lists of neighbors made in a loop. The pressure, the movement and the shaded smoke were the same as in the program, to the last digit. The light with glow and rays was the same within 0.002, which is what the table for the brightness allows. The script isn't in this folder.
 
 **What is only painted** is the glow, the rays, light and shade, and the checkerboard.
 
@@ -93,7 +93,7 @@ Nothing calls these kernels. A program that does stops today, and `mosaic check`
 
 `mosaic check` finds no problems, and `mosaic fmt --check` nothing to format.
 
-All 53 tests pass.
+All 56 tests pass.
 
 - Each formula of `shaders.mos` with numbers that were worked out from the shader by hand.
 - A splat that spreads evenly to all sides, and is round in a wide window. Smoke that keeps its amount while nothing moves and nothing fades. When it moves, it never gets brighter, but its amount changes: from 13.9 to 10.4 in a small window after five frames, the same in the model. The original's way to move it doesn't keep it. A push that carries the smoke along, with an eddy on each side that is the mirror of the other. Smoke that is squeezed at a wall.

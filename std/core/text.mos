@@ -68,6 +68,8 @@ export extend string {
   func pad_end(width: int, with: char = ' ') -> string = "$self${"$with".repeated(max(width - count, 0))}"
   /// With its first character in upper case.
   func capitalized() -> string = "${slice(0, 1).upper()}${slice(1)}"
+  /// The same text. Languages can choose between forms of it by an enum or a `bool`: `"$name added a photo".by(person.gender)`.
+  func by<T>(choice: T) -> Words = self
   /// First letters of up to `limit` words: `"Ana de Vries".initials()` is `"AD"`.
   func initials(limit: int = 2) -> string = words().take(limit).map(w => w.slice(0, 1).upper()).join("")
 }

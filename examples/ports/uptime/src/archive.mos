@@ -39,3 +39,22 @@ export service StoredArchive for archive {
 }
 
 func record_key(id: int) -> string = "record.$id"
+
+test "the archive of the system gives back what it was given" with { archive: StoredArchive() } {
+  let now = Instant(1760011200000.0)
+  expect archive.load_setup(now) == Setup()
+  expect archive.load_record(1, now) == Record()
+  let setup = Setup(last_id: 7)
+  archive.save_setup(setup)
+  archive.save_record(1, Record())
+  expect archive.load_setup(now) == setup
+  expect storage.get("record.1") != none
+  archive.remove_record(1)
+  expect storage.get("record.1") == none
+}
+
+test "a setup that can't be read is put aside" with { archive: StoredArchive() } {
+  storage.set("setup", "{")
+  expect archive.load_setup(Instant(0.0)) == Setup()
+  expect storage.get("setup.unreadable") == "{"
+}

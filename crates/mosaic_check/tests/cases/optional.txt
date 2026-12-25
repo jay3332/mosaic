@@ -332,3 +332,31 @@ component Page {
     Button("Open", on click => selected = Mail(title: "a", from: none))
   }
 }
+>> type.not_comparable 3:19 `a > 3`: values of type `int?` have no order, because it isn't `Comparable`
+>>   3:19 `a`: this can be `none`
+>>   3:6 `a != none`: this doesn't change the type of `a`
+>>   note: `if let a = a { … }` gives the value itself a name
+>>   fix (likely): give the value a name where it is tested: 3:6 `a != none &&` -> `let a = a,`
+>> type.operator 3:34 `a + 1`: `+` doesn't work between an `int?` and a number
+>>   3:34 `a`: this can be `none`
+>>   3:6 `a != none`: this doesn't change the type of `a`
+>>   note: `if let a = a { … }` gives the value itself a name
+>>   fix (likely): give the value a name where it is tested: 3:6 `a != none &&` -> `let a = a,`
+>> type.optional 5:12 `count`: this is a `string?`, which can be `none` and then has no `count`
+>>   4:6 `b == none`: this doesn't change the type of `b`
+>>   note: `let b = b else { … }` leaves if there is none, and gives the value itself a name
+>>   fix (likely): give the value a name where it is tested: 4:3 `if b == none ` -> `let b = b else `
+>> type.operator 10:10 `a + 1`: `+` doesn't work between an `int?` and a number
+>>   10:10 `a`: this can be `none`
+>>   9:6 `a == none`: this doesn't change the type of `a`
+>>   note: `let a = a else { … }` leaves if there is none, and gives the value itself a name
+>> type.optional 12:57 `count`: this is a `string?`, which can be `none` and then has no `count`
+>>   12:33 `m.from != none`: this doesn't change the type of `m.from`
+>>   note: `if let from = m.from { … }` gives the value itself a name
+>> type.optional 16:41 `title`: this is a `Mail?`, which can be `none` and then has no `title`
+>>   16:8 `selected != none`: this doesn't change the type of `selected`
+>>   note: `if let selected = selected { … }` gives the value itself a name
+>>   fix (likely): give the value a name where it is tested: 16:8 `selected != none` -> `let selected = selected`
+>> type.optional 17:82 `title`: this is a `Mail?`, which can be `none` and then has no `title`
+>>   17:38 `selected == none`: this doesn't change the type of `selected`
+>>   note: `let selected = selected else { … }` leaves if there is none, and gives the value itself a name

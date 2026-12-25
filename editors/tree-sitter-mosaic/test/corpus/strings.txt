@@ -275,3 +275,48 @@ A word after a dollar sign is a name, whatever the text says next
     (string_content)
     (interpolation
       (type_identifier))))
+
+================================================================================
+Words of the language in an interpolation
+================================================================================
+
+let a = "$event on $day, $state in $view"
+let b = "$self is $mount $Self"
+let c = "$selfish and $eventual"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (identifier))))
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (self))
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (type_identifier))))
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (identifier)))))

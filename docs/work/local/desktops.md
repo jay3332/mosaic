@@ -1,12 +1,12 @@
 # GNOME and KDE
 Status: working
-Updated: 2026-12-25 04:11 UTC
+Updated: 2026-12-25 04:44 UTC
 Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 
 `mosaic_shell` now runs in the real GNOME and KDE, with tests that start both without a display. For a merge you need to know:
 
-- **The shared branch already has this work up to `6b1c1430`.** What is left are the commits after it: two corrections (`3b3b8dc2` for windows that are raised in Phoc and Wayfire, `bd9def77` so that no message bus is left running), more tests, and the README.
-- **The workflow doesn't install GNOME and KDE yet.** On GitHub their tests say `skipped` and pass, so they have only run in one container, by hand. The lines for the workflow are under *For others*.
+- **The shared branch already has the code up to `d4a8a027`.** Newer are this report and the workflow.
+- **`.github/workflows/shell.yml` installs GNOME and KDE now** (`0b1e7b54`). GitHub's `ubuntu-latest` is Ubuntu 26.04 meanwhile, with GNOME 50.1, KWin 6.6.4 and sway 1.11. The test that failed there, `devices_and_displays_come_and_go`, is corrected by `2190da76` of the shared branch, which is taken in here.
 - **Outside of the paths** are two changes: the README of the crate, and the documentation of `WindowState::maximized` in `src/event.rs`.
 - **`WindowState::maximized` is only true for a window that is maximized**, and no longer for one that is tiled, such as in a half of the screen.
 - **Programs for Linux are about 75 kB larger**: 891,760 bytes with everything, 713,536 without accessibility, 620,936 with Wayland alone, 549,896 with X11 alone.
@@ -27,7 +27,7 @@ Paths: as on the board: `crates/mosaic_shell/src/unix` and the tests for it
 **Preferences and dialogs**
 
 - Without a portal, or when it says nothing for two seconds, preferences come from `gsettings` in GNOME and `kdeglobals` in KDE, also while the program runs.
-- Only the portal itself is believed. Before, any program on the message bus could end a dialog with files of its choice, or change light to dark.
+- Signals are only believed when the portal itself has sent them. Before, any program on the message bus, also one in a Flatpak, could end a dialog with files of its choice, or change light to dark. Answers to our calls can still be forged, but not out of a Flatpak: see *For the next engineer*.
 - Dialogs end when the portal ends or is replaced, and when our program ends. A portal that hangs is given up after 25 s. KDE gets `kdialog` before `zenity`.
 - A zero byte in a title or a text closed the connection to the message bus.
 
@@ -50,12 +50,12 @@ On Ubuntu 24.04 in a container with 4 cores and no graphics card, with the share
 | | |
 | --- | --- |
 | `cargo fmt -p mosaic_shell --check`, `cargo clippy -p mosaic_shell --all-targets --no-deps -- -D warnings` | Clean. Clippy also with six other sets of features, and for Linux on arm64, riscv64, 32-bit x86 and musl, FreeBSD, Windows, macOS and Android |
-| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell`, three times, the last with everything merged, with GNOME 46.0 and KWin 5.27.11 from Ubuntu | All pass, and none is skipped: 81 in the library, access 3, android 2, desktop 14, exchange 6, gnome 13, kde 7, rare 14, wayland 15, writing 3, x11 10, documentation 2. It takes 8 minutes here |
-| access, exchange, gnome, kde and writing with GNOME 50.6 and KWin 6.6.6 from NixOS | 30 pass, 1 is skipped (KWin 6.6 as a window in sway can't turn off a display), and **1 fails**: `text_is_copied_in_kde`. It needs a clipboard manager, and the only one here is the klipper of Plasma 5. In KWin 6.6 that doesn't keep the text of `wl-copy` either, which it does in 5.27. The part of the test without klipper passes. This ran before the last merge of the shared branch, which changed nothing in `mosaic_shell` |
+| `MOSAIC_ALL_TESTS=1 cargo test -p mosaic_shell`, three times, the last on `d4a8a027`, with GNOME 46.0 and KWin 5.27.11 from Ubuntu | All pass, and none is skipped: 81 in the library, access 3, android 2, desktop 14, exchange 6, gnome 13, kde 7, rare 14, wayland 15, writing 3, x11 10, documentation 2. It takes 8 minutes here |
+| access, exchange, gnome, kde and writing with GNOME 50.6 and KWin 6.6.6 from NixOS | 30 pass, 1 is skipped (KWin 6.6 as a window in sway can't turn off a display), and **1 fails**: `text_is_copied_in_kde`. It needs a clipboard manager, and the only one here is the klipper of Plasma 5. In KWin 6.6 that doesn't keep the text of `wl-copy` either, which it does in 5.27. The part of the test without klipper passes. This ran on `6b31e90e`, and `mosaic_shell` is the same since |
 | `cargo test -p mosaic_shell --test desktop -- --ignored`: the portal that hangs, which takes 25 s | Passes |
 | wayland, desktop and x11 with the variables of a dark KDE around them | All pass. Before, three failed |
 | `pictures_are_exact_at_every_scale` in GNOME, two at a time, 16 runs | All pass. Before, about 1 of 16 failed, so 16 runs alone prove little. The log of a failure showed the reason: the test looked for the window while it still moved |
-| `cargo test -p mosaic_rt --features test-host` | All 48 pass, before the last merge |
+| `cargo test -p mosaic_rt --features test-host` | 48 pass and **1 fails**: `todo`, on the shared branch, not because of this work: see *For others* |
 | The first three tests of gnome and kde with GNOME 47.2, 48.2, 49.4, 51.1 and KWin 6.5.6 | They passed before the last corrections, and haven't run since |
 | `cargo test -p mosaic_shell --features gpu --test gpu`, with Mesa's software | **8 pass and 2 fail**, as on the shared branch before this work: see *For others* |
 
@@ -73,16 +73,17 @@ None. The two of before (accent color and text size; selection, sleep, types on 
 
 ## For others
 
-1. **`.github/workflows/shell.yml`**, with the merge or before: add `gnome-shell pipewire gir1.2-gdkpixbuf-2.0 gir1.2-gtk-4.0 dconf-service xwayland kwin-wayland kwin-wayland-backend-virtual breeze gir1.2-ibus-1.0 fcitx5 fcitx5-pinyin plasma-workspace` to the `apt-get install` of Ubuntu, and `MOSAIC_ALL_TESTS: 1` to the environment of its `cargo test`, so that a missing package is seen. Nobody has tried it there. When it runs, the second sentence of "What was tested where" in the crate's README can go.
+1. **`.github/workflows/shell.yml`**: `MOSAIC_ALL_TESTS: 1` in the environment of its `cargo test` would show a missing package. It isn't set, because KWin 6 takes no pictures without a graphics device, and those tests say `skipped`. When the run is green, the second sentence of "What was tested where" in the crate's README can go.
 2. `crates/mosaic_shell/src/options.rs`: the documentation could say that the smallest size counts when it is larger than the largest. It is so in Wayland. X11 leaves it to the window manager.
 3. `crates/mosaic_shell/tests/gpu.rs`: `windows_change_when_it_is_ready`, on X11 and in sway, fails on a machine without `/dev/dri`, because `Choice::Best` doesn't look for a driver then. It could say `skipped`.
-4. `App::title`: an example that cuts long titles would help. The bar gives the program the free width, and cuts what is longer without dots.
+4. `crates/mosaic_rt/tests/programs.rs`: `todo` fails each time since `c4bad279` of the shared branch or a little before, in line 226 of what it prints: the field "Edit item" is `focused` now, and `tests/expected/todo.txt` doesn't say so. It passed on `6b31e90e`. Probably that comes from the newer rules for `autofocus`, and then the file has to be written again with `MOSAIC_ACCEPT=1`. Whoever made these rules should decide that.
+5. `App::title`: an example that cuts long titles would help. The bar gives the program the free width, and cuts what is longer without dots.
 
 ## For the next engineer
 
 Decisions:
 
-- Answers to our own calls aren't compared with the sender. Whoever wants to forge one needs the number of the call.
+- Answers to our own calls aren't compared with the sender. The bus delivers forged ones, and the numbers of calls are easy to guess. But `xdg-dbus-proxy` 0.1.5, through which programs in a Flatpak talk, lets only their signals through, not answers that nobody has asked for (tried with both). Programs outside of a sandbox can change the user's files anyway. If that should count, too, the sender has to be compared for each service that we call, and not only for the portal.
 - Each copy has one more type, `application/x-mosaic-copy-…`. By that the program knows its own text again.
 - `gsettings` is started once for each of four groups. One call for everything prints 900 lines and takes as long, 50 to 70 ms on a thread.
 - We check themes of pointers ourselves, because libwayland-cursor before 1.23, which Ubuntu 24.04 has, follows a circle until the stack is full.
@@ -118,3 +119,7 @@ The tests:
 
 - KWin 6 takes no pictures without a graphics device. KWin 6.4 to 6.7 run as a window in sway instead, and others say `skipped`.
 - Wheels can't be played in KWin, and the end of a movement on a trackpad can't in GNOME.
+
+## To go on
+
+The work is finished. What remains is the run on GitHub with GNOME 50 and KWin 6.6 (`gh api -X POST repos/jay3332/mosaic/actions/workflows/shell.yml/dispatches -f ref=local/desktops`): 51725551467 is the first one. `local/desktops-2` goes on from this branch.

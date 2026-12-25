@@ -150,8 +150,6 @@ features! {
     bindings,
     /// `watch`.
     watches,
-    /// `-` before unsigned numbers.
-    unsigned_minus,
     /// Every form of `a ?? b` that is still an optional: `a` can be an optional in an optional, and `b`
     /// `none`, an `if` or a `match`.
     nested_none,

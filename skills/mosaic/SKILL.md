@@ -80,6 +80,7 @@ test "adds an item" {
 | `useEffect` on change | `watch query { … }` |
 | `null`, `undefined`, `nil` | `none`, and `T?`: `x ?? y`, `if let v = x { … }` |
 | `'text'` | `"text"`. Single quotes are one character |
+| `t("cart.title")`, `NSLocalizedString`, files of keys | `"Your cart"`. The text is the key, and `languages/de.toml` has the translation |
 | `"€$price"`, `toLocaleString`, date formatters | `price.money("EUR")`, `n.text()`, `day.text(.long)`, `names.listed()`, which know the person's language |
 | `#3b82f6`, `16px` for a gap | `color.accent`, `space.lg`. `raw #3b82f6` is a deliberate exception |
 | `setTimeout` | `await clock.sleep(300ms)` with `consume clock`, so that tests control time |
@@ -116,6 +117,7 @@ Each file in `screens/` is a program with a test. They have no look of their own
 | [components.md](references/components.md) | What the library has, and when to use which |
 | [input.md](references/input.md) | Keyboard, focus, drag, gestures, accessibility |
 | [testing.md](references/testing.md) | Tests, fakes, specs, budgets |
+| [translating.md](references/translating.md) | More than one language: `languages/de.toml`, `Words`, forms for numbers. Read before translating |
 | [targets.md](references/targets.md) | Web, native, terminal, size and speed, calling C, Rust and JavaScript |
 
 To make something look good, use the skill `mosaic-design`. To turn React, SwiftUI, Tailwind or HTML into Mosaic, use `mosaic-port`.

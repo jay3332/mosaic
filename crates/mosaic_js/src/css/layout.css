@@ -117,7 +117,8 @@ img.ratio { width: fit-content; }
 
 /* Canvases: the view itself, or `.over` in it. `.rel` is what elements that don't take part in layout are placed in. */
 .rel { position: relative; }
-canvas { display: block; contain: size; }
+canvas { display: block; }
+canvas:not(.pic) { contain: size; }
 .over { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; padding: inherit; }
 .B:not(.al) > canvas:not(.hy, .as) { align-self: stretch; }
 

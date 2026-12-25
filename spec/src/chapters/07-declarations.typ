@@ -167,7 +167,10 @@ An `extend T { … }` adds members to a type (#sec("types-traits")). Where they 
 
 - With `export`, wherever `T` is used, if `T` is declared in the same package. If it isn't, in every module of the package with the `extend`, and nowhere else.
 - Without `export`, only in the module with the `extend`.
-- What an `extend T: Trait` gives is known in the whole program, with or without `export`.
+- What an `extend T: Trait` gives is known in its package and in every package that uses this one, with or without `export`.
+
+That a type has a trait is known in the whole program. But no `extend` changes what a name or a call means in the packages below, such as the standard library.
+A function of the type itself or of an `extend` can use some members only with `self.` (#sec("declarations-lookup")).
 
 No import is needed. Two members with the same name for one type are an error if both can be seen in one place and the exception for functions in #sec("types-traits") doesn't apply; this includes the members that the type has itself.
 
@@ -181,7 +184,7 @@ A name that doesn't stand after a `.` is looked up in these places, in this orde
 + *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `px` `fr` `deg` `image` `void` `never`. They always mean the type.
 + *Local names*, from the innermost block outward: what `let`, `var`, `for`, patterns and lambdas bind, then parameters, then the names in `needs`, then type parameters.
 + *Groups of tokens*, such as `color`, in components, templates, themes, and functions that take part in a theme (#sec("style-tokens")). A package knows the groups of the standard library, of its own themes, and of the packages that it uses, but not those of packages that use it.
-+ *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, as for `self.name`, except in `static` functions and constants.
++ *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, except in `static` functions and constants. These are the members of the type itself, what the standard library adds to it, and what an `extend` adds that is in the same module, or has `export` and can be seen here. What an `extend T: Trait` without `export` in another module gives needs `self.`, so that no other file changes what a name means.
 + *Names of the module*: its items and what it imports, with equal rank.
 + *The prelude.*
 

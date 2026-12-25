@@ -474,14 +474,20 @@ class KdeInSway(Kde):
         }
 
     def displays(self, scales):
+        def sway(*words):
+            subprocess.run(["swaymsg", *words], check=True, stdout=subprocess.DEVNULL)
+
         def attempt():
-            # KWin only looks at the scale when the size changes, and sway doesn't always say the scale first. Then it takes another change.
-            for wanted in [1.0] * len(scales), scales:
-                for i, scale in enumerate(wanted):
-                    subprocess.run(["swaymsg", "output", f"HEADLESS-{i + 1}", "scale", str(scale)], check=True, stdout=subprocess.DEVNULL)
-                end = time.time() + 1
-                while not self.has(wanted) and time.time() < end:
-                    time.sleep(0.02)
+            # KWin only looks at the scale when the size changes. Some versions of sway say the scale first and others the size, and
+            # then it takes another size, which edges around all windows give.
+            for i, scale in enumerate(scales):
+                sway("output", f"HEADLESS-{i + 1}", "scale", str(scale))
+            for edge in 2, 0:
+                time.sleep(0.1)
+                sway("gaps", "outer", "all", "set", str(edge))
+            end = time.time() + 1
+            while not self.has(scales) and time.time() < end:
+                time.sleep(0.02)
             return self.has(scales)
 
         if not self.has(scales):

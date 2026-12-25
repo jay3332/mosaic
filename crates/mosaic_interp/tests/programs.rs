@@ -823,6 +823,7 @@ mounted at 10
     );
 }
 
+/// So the watch of the store doesn't hear any more what the session changes there last.
 #[test]
 fn all_services_end_in_one_turn() {
     check(

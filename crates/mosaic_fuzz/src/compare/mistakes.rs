@@ -70,7 +70,7 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
             "statement.unreachable",
             "syntax.parens",
         ];
-        said.is_warning && usual.contains(&said.code)
+        said.is_foreseen || said.is_warning && usual.contains(&said.code)
     };
     let is_meant =
         |said: &Said| said.code == code && is_there(&mistake.wrong[said.at.0], &said.at.1);

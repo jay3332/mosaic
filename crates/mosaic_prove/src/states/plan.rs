@@ -18,7 +18,11 @@ use crate::answer::{Input, Shown};
 use crate::boxes::NodeId;
 use crate::exec::{Leaves, Machine, Moment, Waits};
 use crate::scope::Scope;
+use crate::text::Text;
 use crate::value::{List, Value};
+
+/// Where the tag of the person's language comes from.
+const LANGUAGE: &str = "locale.tag";
 
 /// How deep values are looked into.
 pub(super) const DEEPEST: usize = 6;
@@ -108,6 +112,10 @@ impl Walk<'_, '_> {
         wishes.push(sizes.to_vec());
         let dark = m.dark();
         wishes.push(vec![!dark]);
+        if let Some(Value::Str(tag)) = seen(m, LANGUAGE).map(|tag| m.settle(&tag)) {
+            let own = Text::constant(&m.own_tag());
+            wishes.push(vec![m.texts.equal(&mut m.g.cx, &tag, &own)]);
+        }
         let names: Vec<String> = {
             let comp = &m.program.comps[self.comp];
             let props = comp.props.iter().map(|prop| comp.cells[prop.cell].name);
@@ -217,6 +225,14 @@ impl Walk<'_, '_> {
         given.size = size.each_ref().map(Rational::to_f64);
         let dark = m.dark();
         given.dark = model.holds(&dark);
+        given.language = m.own_tag();
+        if let Some(tag) = seen(m, LANGUAGE) {
+            let fixed = m.fixed(model, &tag, TypeTable::STR);
+            pins.push(m.pin(&tag, &fixed));
+            if let Fixed::Text(tag) = fixed {
+                given.language = tag;
+            }
+        }
         pins.push(if given.dark { dark } else { !dark });
         for (name, is_set) in [
             ("reduced_motion", &mut given.reduced_motion),
@@ -398,6 +414,12 @@ impl Walk<'_, '_> {
                     value: value.shown(program, ty),
                 });
             }
+        }
+        if world.given.language != m.own_tag() {
+            inputs.push(Input {
+                path: LANGUAGE.into(),
+                value: Shown::Text(world.given.language.clone()),
+            });
         }
         for (name, is_set) in [
             ("dark", world.given.dark),

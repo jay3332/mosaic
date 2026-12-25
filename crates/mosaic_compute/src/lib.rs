@@ -73,7 +73,7 @@ pub struct Shader {
     pub pixels: Cow<'static, str>,
     /// How many words a result has.
     pub result: usize,
-    /// How many words an item has, for each parameter that is a list.
+    /// How many words an item has, for each parameter that is a list, also if it is [one for all](Arg::Whole).
     pub lists: Cow<'static, [usize]>,
     /// Whether results are the same as on the processor, to the last bit.
     pub exact: bool,
@@ -189,6 +189,8 @@ pub enum Arg {
     Each(Data),
     /// The words of one value for all items.
     Same(Rc<[u32]>),
+    /// A list that every item can read anywhere. A reference gets all of its words, as [`Column::Same`].
+    Whole(Data),
 }
 
 /// Something that computes.
@@ -401,7 +403,9 @@ impl Compute {
         let mut items = None;
         let mut widths = Vec::new();
         for arg in &args {
-            if let Arg::Each(data) = arg {
+            if let Arg::Whole(data) = arg {
+                widths.push(data.words());
+            } else if let Arg::Each(data) = arg {
                 widths.push(data.words());
                 let first = *items.get_or_insert(data.len());
                 if first != data.len() {

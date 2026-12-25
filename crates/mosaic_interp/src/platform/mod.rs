@@ -14,7 +14,7 @@ use mosaic_paint::Pixmap;
 use mosaic_scene::{ImageRef, Picture, Str};
 
 pub use memory::{Files, Memory};
-pub use pictures::{compare_picture, decode_picture, picture_from};
+pub use pictures::{compare_picture, decode_picture, picture_from, picture_of_values};
 
 use crate::foreign::Name;
 use crate::value::Image;
@@ -112,6 +112,7 @@ pub trait Platform: Any {
         match source {
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
             Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
+            Image::Values(width, values) => picture_of_values(*width, values),
             Image::Url(_) | Image::Asset(_) => None,
         }
     }

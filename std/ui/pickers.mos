@@ -111,7 +111,7 @@ template Entry(marked: bool = false) for Row {
 
 /// The words of an entry. The letters that somebody has typed stand out.
 component EntryText {
-  property text: string
+  property text: Words
   property query: string = ""
   computed parts: List<(string, bool)> = run(() => {
     let places = Set.from(match_in(text, query)?.places ?? [])
@@ -158,9 +158,9 @@ component EntryPanel {
 
 /// Entries that have the keyboard themselves, with the arrow keys, Home, End, Page Up, Page Down, and letters that jump.
 component Entries<T: Equatable> {
-  property label: string
+  property label: Words
   property items: List<T>
-  property name: (T) -> string
+  property name: (T) -> Words
   property row: ((T) -> View)?
   property value: T?
   /// In a list that opens: the entry that it begins with. There the arrow keys only move, and Enter chooses. In others they choose at once.
@@ -257,10 +257,10 @@ func jump(names: List<string>, typed: string, at: int) -> int? {
 /// In a `Sheet` that closes with a choice: `on change(c) => chapter = c, on choose(_) => open = false`.
 export component ListBox<T: Equatable> {
   /// What is chosen here, for assistive technology.
-  property label: string
+  property label: Words
   property items: List<T>
   /// The words for an item.
-  property name: (T) -> string
+  property name: (T) -> Words
   property value: T?
   /// Something else than words, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
@@ -284,16 +284,16 @@ export component ListBox<T: Equatable> {
 ///
 /// `use Quiet` leaves the outline out until the pointer is over it, for one in each row of a table or a list. `use Small` makes it lower.
 export component Select<T: Equatable> {
-  property label: string
+  property label: Words
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   property value: T?
   /// Something else than words, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
-  property placeholder: string = "Choose"
-  property hint: string = ""
-  property error: string = ""
+  property placeholder: Words = "Choose"
+  property hint: Words = ""
+  property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   /// `use Small` sets it.
@@ -455,16 +455,16 @@ layout QuietPlace(by: px) {
 
 /// One choice out of many, found by typing.
 export component Combobox<T: Equatable> {
-  property label: string
+  property label: Words
   property options: List<T>
   /// The words for an option.
-  property name: (T) -> string
+  property name: (T) -> Words
   property value: T?
   /// Something else than words in the list, such as a flag or a picture beside the name.
   property row: ((T) -> View)? = none
-  property placeholder: string = "Search"
-  property hint: string = ""
-  property error: string = ""
+  property placeholder: Words = "Search"
+  property hint: Words = ""
+  property error: Words = ""
   /// Keeps the label for assistive technology only.
   property hide_label: bool = false
   /// Most options shown at once.
@@ -620,21 +620,21 @@ export component Combobox<T: Equatable> {
 
 /// Something a `CommandPalette` can do.
 export struct Command {
-  title: string
+  title: Words
   /// Commands with the same group are shown together.
-  group: string = ""
+  group: Words = ""
   icon: IconData? = none
   /// Its shortcut, such as "⌘K".
   keys: string = ""
   /// More words to find it by.
-  words: string = ""
+  words: Words = ""
   run: () -> void
 }
 
 /// Every command of an app, found by typing. Show it with `if`, usually after `k.shortcut("k")`.
 export component CommandPalette {
   property commands: List<Command>
-  property placeholder: string = "What do you want to do?"
+  property placeholder: Words = "What do you want to do?"
   event close()
   consume focus
   state query = ""
