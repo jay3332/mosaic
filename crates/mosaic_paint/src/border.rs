@@ -298,7 +298,9 @@ fn straight(
     // end where the other sides do.
     let snap = m.is_upright() && dash * scale >= 0.999;
     // Where the gaps between tiny dots have to be adjusted, that is less visible in a corner than in the middle.
-    let half = if dash * scale < 1.5 { 0.01 } else { 0.5 };
+    // Dashes also end exactly in the middle of a pixel, and all of them get it. A little more than a half, because otherwise the way in which numbers
+    // are rounded would decide, and a border would change when it is moved by whole pixels.
+    let half = if dash * scale < 1.5 { 0.01 } else { 0.500_001 };
     let edge = |at: f64| {
         if snap && at > 0.0 && at < length {
             ((start + at * scale + half).floor() - start) / scale
