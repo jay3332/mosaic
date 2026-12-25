@@ -50,6 +50,7 @@ impl<'a> Body<'_, 'a> {
         let task_ok = self.task_ok;
         let link = self.optional_link(first);
         let is_error = self.c.has_error(link.value.ty);
+        let is_never = link.value.ty == TypeTable::NEVER;
         let (rest, held) = self.behind_link(link, |this| {
             this.chain(e, if is_error { None } else { want })
         });
@@ -57,7 +58,11 @@ impl<'a> Body<'_, 'a> {
             return self.error(e.span);
         }
         let Some((local, held)) = held else {
-            return rest;
+            // Whoever writes `?.` expects an optional, so what is done with the value would only repeat the mistake.
+            return match is_never || rest.ty == TypeTable::VOID {
+                true => rest,
+                false => self.error(e.span),
+            };
         };
         if self.skipping.0 != e.span {
             self.skipping = (e.span, Vec::new());
@@ -485,6 +490,10 @@ impl<'a> Body<'_, 'a> {
             let before = self.flow.fork();
             let other = self.value(b, (!is_never).then_some(ty));
             self.flow.back(before);
+            if self.loaded_type(left.ty).is_some() {
+                self.none_while_loading(a.span, &shown);
+                return self.error(span);
+            }
             if !is_never {
                 let text = self.c.text(a.span).to_string();
                 let message = format!(

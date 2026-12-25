@@ -2,7 +2,7 @@
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Ty, TyId};
-use mosaic_syntax::ast::{self, ItemKind, TypeKind, TypeMember};
+use mosaic_syntax::ast::{self, ItemKind, MemberKind, TypeKind, TypeMember};
 
 use crate::checker::{Checker, GlobalState};
 use crate::decl::{Def, ModuleId, TypeDef};
@@ -28,9 +28,7 @@ impl<'a> Checker<'a> {
             }
             ItemKind::Func(f) => self.no_private_in_func(f, &scope, &[]),
             ItemKind::Kernel(k) => {
-                for ty in k.params.iter().filter_map(|p| p.ty.as_ref()) {
-                    self.no_private(ty, &scope, &[]);
-                }
+                self.no_private_in_params(&k.params, &scope, &[]);
                 self.no_private(&k.ret, &scope, &[]);
             }
             ItemKind::Struct(s) => {
@@ -66,8 +64,8 @@ impl<'a> Checker<'a> {
             ItemKind::Service(s) if s.implements.is_none() => {
                 for member in s.members.iter().filter(|m| !m.is_private) {
                     match &member.kind {
-                        ast::MemberKind::Func(f) => self.no_private_in_func(f, &scope, &[]),
-                        ast::MemberKind::State(d) | ast::MemberKind::Computed { decl: d, .. } => {
+                        MemberKind::Func(f) => self.no_private_in_func(f, &scope, &[]),
+                        MemberKind::State(d) | MemberKind::Computed { decl: d, .. } => {
                             if let Some(ty) = &d.ty {
                                 self.no_private(ty, &scope, &[]);
                             }
@@ -77,7 +75,51 @@ impl<'a> Checker<'a> {
                     }
                 }
             }
+            ItemKind::Service(s) => self.no_private_for_users(&s.members, &scope, &[]),
+            ItemKind::Component(c) => {
+                self.no_private_bounds(&c.generics, &scope);
+                self.no_private_for_users(&c.members, &scope, &c.generics);
+            }
+            ItemKind::Gesture(g) => {
+                self.no_private_in_params(&g.params, &scope, &[]);
+                self.no_private_for_users(&g.members, &scope, &[]);
+            }
+            ItemKind::Template(t) => self.no_private_in_params(&t.params, &scope, &[]),
+            ItemKind::Layout(p) | ItemKind::Draw(p) => {
+                self.no_private_in_params(&p.params, &scope, &[]);
+            }
             _ => {}
+        }
+    }
+
+    /// Properties and events are what others see of a component. The rest is its own.
+    fn no_private_for_users(
+        &mut self,
+        members: &'a [ast::Member],
+        scope: &TypeScope,
+        generics: &[ast::Generic],
+    ) {
+        for member in members {
+            match &member.kind {
+                MemberKind::Property(p) => {
+                    self.no_private_in_params(std::slice::from_ref(p), scope, generics);
+                }
+                MemberKind::Event { params, .. } => {
+                    self.no_private_in_params(params, scope, generics);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn no_private_in_params(
+        &mut self,
+        params: &'a [ast::Param],
+        scope: &TypeScope,
+        generics: &[ast::Generic],
+    ) {
+        for ty in params.iter().filter_map(|p| p.ty.as_ref()) {
+            self.no_private(ty, scope, generics);
         }
     }
 
