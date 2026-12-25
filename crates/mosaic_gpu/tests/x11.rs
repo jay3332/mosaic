@@ -10,7 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::ptr::NonNull;
 use std::sync::atomic::AtomicBool;
 
-use common::compare;
+use common::{compare, left_out};
 use mosaic_gpu::{Gpu, Prepared, Window};
 use mosaic_paint::{Color, IRect, Painter, Pixmap, RRect, Rect, Renderer};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
@@ -204,7 +204,7 @@ fn reset_strategy(gpu: &Gpu) -> c_int {
 fn a_window_that_is_resized_early() {
     let (mut width, mut height) = (300, 200);
     let Some(desktop) = Desktop::start(width, height) else {
-        eprintln!("skipped: no X server");
+        left_out("no X server");
         return;
     };
     let display = NonNull::new(desktop.display);
@@ -213,7 +213,7 @@ fn a_window_that_is_resized_early() {
     // SAFETY: display and window exist until the end of the test.
     let gpu = match unsafe { Gpu::new(display, handle) } {
         Ok(gpu) => gpu,
-        Err(reason) => return eprintln!("skipped: {reason}"),
+        Err(reason) => return left_out(reason),
     };
     let driver = gpu.info().driver;
     eprintln!("painted by {driver}");
@@ -272,7 +272,7 @@ fn a_window_without_es() {
 #[test]
 fn what_is_prepared_fits_the_windows() {
     let Some(desktop) = Desktop::start(100, 100) else {
-        eprintln!("skipped: no X server");
+        left_out("no X server");
         return;
     };
     let display = NonNull::new(desktop.display);
@@ -281,7 +281,7 @@ fn what_is_prepared_fits_the_windows() {
     // SAFETY: display and window exist until the end of the test.
     let gpu = match unsafe { Gpu::new(display, handle) } {
         Ok(gpu) => gpu,
-        Err(reason) => return eprintln!("skipped: {reason}"),
+        Err(reason) => return left_out(reason),
     };
     // The environment is the same for all threads, so this needs a process.
     let out = Command::new(std::env::current_exe().unwrap())

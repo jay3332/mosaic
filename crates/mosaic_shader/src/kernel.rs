@@ -14,7 +14,7 @@ use crate::{
 
 /// Words that a kernel can be given for the parameters that are the same for all items.
 const MOST_WORDS: usize = 60;
-/// Before them: the first item to compute, and how many. The other two are free.
+/// Before them: the first item to compute, how many, a zero that compilers don't know, and one that is free.
 const RANGE_WORDS: usize = 4;
 /// Buffers that every device has room for: 8, without those for results and stops.
 const MOST_LISTS: usize = 6;
@@ -25,7 +25,7 @@ const ROW: u32 = 2048;
 
 /// A function that runs for every item of lists, in every form that `mosaic_compute` can use.
 ///
-/// - `metal` has the kernel `mo_main`. Buffer 0 has the numbers: the first item, how many there are, two unused words, and then the
+/// - `metal` has the kernel `mo_main`. Buffer 0 has the numbers: the first item, how many there are, two words that are 0, and then the
 ///   [parameters](Self::params) that are the same for all, padded to four words. Buffer 1 is the least position that stopped, 2 the result,
 ///   and the lists follow in their order.
 /// - `compute` is GLSL 4.30 and ES 3.10 without the line with the version. The numbers are the uniform `mo_c`, and the bindings 0, 1 and
@@ -429,8 +429,17 @@ fn web(module: &Module, params: &[Param]) -> String {
             )
         })
         .collect();
+    // See `branches.rs`.
+    let keep = if module.text.contains("mo_keep();") {
+        format!(
+            "fn mo_keep() {{ if ({} != 0u) {{ mo_o[0] = 0u; }} }}\n",
+            number(Language::Wgsl, 2)
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "{}@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, {}>;\n@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;\n@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;\n{lists}@compute @workgroup_size({GROUP}) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {{\n  let mo_id = mo_g.x;\n{}}}\n",
+        "{}{keep}@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, {}>;\n@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;\n@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;\n{lists}@compute @workgroup_size({GROUP}) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {{\n  let mo_id = mo_g.x;\n{}}}\n",
         module.text,
         groups(params),
         buffers(

@@ -1,0 +1,9 @@
+# What tests may leave out because something is missing that not every computer has, each as a pattern of the reason. Whatever else
+# is missing makes a test fail, because one that can't run proves nothing: see `ci/left_out.py`.
+
+# They take long, measure something or are for looking at something by hand, and say so themselves.
+ignored*
+
+# Two tests of `mosaic_gpu` that only a graphics card made of software can do. The tests for Linux have one.
+a real graphics processor may find that much memory
+only software has everything in the memory of the process

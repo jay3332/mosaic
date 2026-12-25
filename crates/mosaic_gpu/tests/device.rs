@@ -902,7 +902,7 @@ fn memory_is_given_back_at_once() {
         return;
     };
     if !gpu.info().software || common::resident() == 0 {
-        return eprintln!("skipped: only software has everything in the memory of the process");
+        return common::left_out("only software has everything in the memory of the process");
     }
     const PART: u32 = 1 << 20;
     const PARTS: u32 = 160;

@@ -11,7 +11,7 @@ mod common;
 
 use calls::{Call, Manner, Random, play, shrink};
 use checked::checked;
-use common::compare;
+use common::{compare, left_out};
 use mosaic_gpu::device::{Format, TextureInfo};
 use mosaic_gpu::{Canvas, Gpu, Load, Lost, Stats, Target};
 use mosaic_paint::{
@@ -884,7 +884,7 @@ fn without_memory_everything_has_to_be_made_again() {
         return;
     };
     if !gpu.info().software {
-        return eprintln!("skipped: a real graphics processor may find that much memory");
+        return left_out("a real graphics processor may find that much memory");
     }
     let huge = TextureInfo::new(16384, 16384, Format::Rgba32f);
     let made = gpu.with_renderer(|r| {

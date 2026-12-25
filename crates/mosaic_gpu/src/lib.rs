@@ -17,6 +17,9 @@ pub mod device;
 mod fake;
 #[cfg(not(target_vendor = "apple"))]
 mod gl;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 mod map;
 #[cfg(target_vendor = "apple")]
 mod metal;

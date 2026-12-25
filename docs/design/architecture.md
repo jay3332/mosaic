@@ -29,11 +29,13 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_prove` | Specs → goals, counterexamples, fixes, state graph, refinement obligations | syntax (tokens, for fixes), ir, layout, interp, solver |
 | `mosaic_layout` | The layout model | abi |
 | `mosaic_text` | Fonts, shaping, line breaking, paragraphs, editing geometry | small font crates |
+| `mosaic_font` | Fonts that a package brings: WOFF2, and fewer letters. Only for tools | text, `skera`, `brotli` |
 | `mosaic_paint` | Software rasterizer, kernels, PNG | nothing |
 | `mosaic_gpu` | The same painter on graphics cards | paint |
 | `mosaic_3d` | Scenes in space: meshes, glTF, materials, lights, particles, on graphics cards and without | paint; gpu, base and image as features |
 | `mosaic_shader` | Functions as GLSL, WGSL, Metal, HLSL and CUDA, and which can't be | base, ir |
 | `mosaic_image` | Image decoding | small decoders |
+| `mosaic_live` | What a running program and a tool say to each other, how they find each other, and who may | base, abi |
 | `mosaic_locale` | Numbers, dates, plural, lists and units as people write them in 118 languages, in Rust and JavaScript | nothing |
 | `mosaic_scene` | Retained tree, style, layout and paint scheduling, animation, hit testing, focus, accessibility tree | abi, layout, text, paint |
 | `mosaic_interp` | Runs IR on a scene | ir, scene |

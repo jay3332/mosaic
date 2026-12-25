@@ -1,5 +1,9 @@
 //! Comparing pictures with those of the software renderer.
 
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
+
+pub use left_out::left_out;
 use mosaic_paint::Pixmap;
 
 /// How far a picture is from what it should be.
@@ -67,6 +71,6 @@ pub fn compare(right: &Pixmap, other: &Pixmap) -> Difference {
 /// The driver to test, which may be one that is only software.
 pub fn gpu() -> Option<mosaic_gpu::Gpu> {
     mosaic_gpu::Gpu::offscreen()
-        .inspect_err(|reason| eprintln!("skipped: {reason}"))
+        .inspect_err(|reason| left_out(reason))
         .ok()
 }

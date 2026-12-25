@@ -227,6 +227,14 @@ app A { window Main { Shown() } }
 >> warning language.unused de.toml:3:1 `"Cancell"`: this text isn't in the program
 >>   5:10 `"Cancel"`: this one is nearly the same, and has no translation
 
+## a text that only the tests of the library have
+# file: main.mos
+export component Shown { "Cancel" }
+# file: languages/de.toml
+"Save" = "Sichern"
+"Cancel" = "Abbrechen"
+>> warning language.unused de.toml:1:1 `"Save"`: this text isn't in the program
+
 ## nothing is unused while the program has a mistake
 # file: main.mos
 component Shown {
@@ -249,3 +257,74 @@ struct Words { list: List<string> }
 component Shown { property words: Words; Text(words.list[0]) }
 app A { window Main { Shown(Words(["one"])) } }
 # file: languages/en.toml
+
+## a package without an app needs translations for what it shows itself
+// file: main.mos
+export component Shown {
+  property save: () -> void
+  Column {
+    Button("Save", on click => save())
+    Text("Cancel")
+  }
+}
+# file: languages/de.toml
+"Save" = "Sichern"
+"Search" = "Suchen"
+>> warning language.missing 5:10 `"Cancel"`: 1 of 2 texts isn't in German
+>>   note: `mosaic languages de` shows them all, for translating them
+>> warning language.unused de.toml:2:1 `"Search"`: this text isn't in the program
+
+## a package without an app, with a text of the library
+// file: main.mos
+export component Shown {
+  state query = ""
+  SearchField(bind query)
+}
+# file: languages/de.toml
+"Search" = "Suchen"
+
+## texts of a package without an app
+// file: main.mos
+export func title() -> Words = "Save"
+export context heading: Words = "Heading"
+export service names { func first() -> Words = "First" }
+export const last: Words = "Last"
+test "a" {
+  let v = render Text("Only here")
+  expect v.text == "Only here"
+}
+# file: languages/de.toml
+"Save" = "Sichern"
+"Heading" = "Titel"
+"First" = "Erster"
+"Last" = "Letzter"
+"Only here" = "Nur hier"
+
+## texts that are made in several ways
+// file: main.mos
+component Page {
+  property count: int = 2
+  let name = if count == 1 { "one" } else { "many" }
+  Column {
+    Text(name)
+    Text(if count == 1 { "One file" } else { "$count files" })
+    Text("Total: " + "$count")
+    Text(["a", "b"].join(", "))
+  }
+}
+app Demo { window Main { Page() } }
+# file: languages/de.toml
+"One file" = "Eine Datei"
+>> warning name.unused 2:12 `count`: nothing in this program gives the property `count` of `Page`, so it always has its default
+>> warning language.plain 3:30 `"one"`: this text is shown, but it isn't translated
+>>   3:45 `"many"`: this one too
+>>   3:7 `name`: `name` is a `string`
+>>   note: write `raw` before a text that is the same in every language
+>>   fix (likely): make `name` a `Words`: 3:11 `` -> `: Words`
+>> warning language.missing 6:46 `"$count files"`: 3 of 4 texts aren't in German
+>>   8:11 `"a"`: this one too
+>>   8:16 `"b"`: this one too
+>>   note: `mosaic languages de` shows them all, for translating them
+>> warning language.pieces 7:10 `"Total: " + "$count"`: this text is made of pieces, and other languages order them differently
+>>   7:10 `"Total: "`: a piece
+>>   note: write one text with holes: `"Delete $name"`

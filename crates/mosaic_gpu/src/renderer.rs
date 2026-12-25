@@ -1070,13 +1070,14 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::left_out::left_out;
 
     /// If one of them doesn't work, the rest of a picture is still painted. So this says why it is wrong.
     #[test]
     fn all_programs_work() {
         let gpu = match crate::Gpu::offscreen() {
             Ok(gpu) => gpu,
-            Err(reason) => return eprintln!("skipped: {reason}"),
+            Err(reason) => return left_out(reason),
         };
         let work = gpu.with_renderer(|r| Program::ALL.map(|program| r.pipeline(program).is_some()));
         let error = gpu.with_renderer(|r| r.error.take()).unwrap();

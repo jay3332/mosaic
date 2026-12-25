@@ -36,7 +36,10 @@ fn known() -> Vec<String> {
 
 /// Compares programs, and stops at the first finding that isn't known.
 fn compare(count: u64, make: impl Fn(u64) -> Case) {
-    let mut parts = Parts::default();
+    compare_with(Parts::default(), count, make);
+}
+
+fn compare_with(mut parts: Parts, count: u64, make: impl Fn(u64) -> Case) {
     let known = known();
     let seeds: Vec<u64> = (0..count).collect();
     for seeds in seeds.chunks(TOGETHER) {
@@ -89,6 +92,35 @@ fn programs_do_what_is_known_about_them() {
 #[test]
 fn interfaces_do_what_is_known_about_them() {
     on_large_stack(|| compare(96, |seed| interface(seed, Settings::default())));
+}
+
+/// In Node, with the stand-in for a browser that `mosaic_js` has. It doesn't lay out, so the programs don't ask for sizes.
+#[cfg(feature = "js")]
+#[test]
+fn interfaces_do_the_same_as_pages() {
+    use mosaic_fuzz::compare::page::Page;
+    let mut settings = Settings {
+        measures: false,
+        ..Settings::default()
+    };
+    // Arrow keys do nothing for a slider in a page yet. `mosaic-fuzz run ui --parts interp,page` finds that.
+    settings.allowed.scenes = false;
+    on_large_stack(move || {
+        let mut parts = Parts::default();
+        for is_dev in [false, true] {
+            parts = parts.with(Page::new(is_dev).expect("Node.js is there"));
+        }
+        compare_with(parts, 48, |seed| interface(seed, settings));
+    });
+}
+
+#[test]
+fn optionals_of_optionals_do_what_is_known_about_them() {
+    let settings = Settings {
+        nested: true,
+        ..Settings::default()
+    };
+    on_large_stack(move || compare(48, |seed| pure(seed, settings)));
 }
 
 #[test]

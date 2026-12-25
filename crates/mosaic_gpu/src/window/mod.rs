@@ -642,6 +642,7 @@ impl Drop for Window {
 #[cfg(all(test, not(any(target_arch = "wasm32", target_vendor = "apple"))))]
 mod tests {
     use super::*;
+    use crate::left_out::left_out;
 
     /// Painting the same wouldn't show it, because a context compiles again what it can't take.
     #[test]
@@ -649,13 +650,13 @@ mod tests {
         let stop = AtomicBool::new(false);
         let prepared = match Prepared::new(None, true, &stop) {
             Ok(prepared) => prepared,
-            Err(reason) => return eprintln!("skipped: {reason}"),
+            Err(reason) => return left_out(reason),
         };
         // Pipelines share some.
         let count = prepared.programs.compiled.take();
         assert!(count > 0);
         if prepared.programs.len() == 0 {
-            return eprintln!("skipped: this driver doesn't give compiled programs away");
+            return left_out("this driver doesn't give compiled programs away");
         }
         assert_eq!(prepared.programs.len(), count);
         let programs = Rc::new(RefCell::new(prepared.programs));
