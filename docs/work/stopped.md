@@ -67,7 +67,7 @@ What the cloud's engineers did in the crates themselves is in the shared branch,
 | Prover | A limit for the first round of a search was going in, because `PointerMenu` in `ports/drawing_board` and `Frame` and `Screens` in `ports/uptime` take 20 to 45 s. Of the library, 35 components aren't proved to fit; whether `PhotoViewer` really is too wide was open |
 | Editor server and command | The comparison of names for completion had just become faster, and its tests were running |
 | Terminal | Three things in `std/ui` look wrong with 16 colors on white: the entry that is marked in a palette, the key beside it, and the ring of a slider |
-| Random programs | The long runs with the newest state had just begun. `const.stops`: look whether a constant that would stop is always told |
+| Random programs | The long runs ran for three hours, and [what they found](findings/random-programs.md) is open. `const.stops`: look whether a constant that would stop is always told |
 
 ## What `Whole` says
 
@@ -114,7 +114,8 @@ The last run was for `e5ccad36c` on 25 December. **Green**: programs, guide and 
 - The generator of `mosaic_fuzz/tests/facts.rs` writes programs that the checker refuses now (`effect.not_pure`, in 89 of 1,024): the generator has to learn the rule. In `tests/facts/open.txt`, the second program of `5-6.5` is found now ("wrong value: elsewhere"), so look whether it is corrected. `every_mistake_of_the_tables_is_found` in `tests/parts.rs` is right: nothing is said about `Text("a", max_lines: none)` (`style.none`).
 - `out += "x"` in a loop copies the whole text each time in the interpreter. `Countdown(from: 1000000h)` stops the program.
 - `clip: true` around something wider is refuted by the prover, though it is meant. 65 % of the library is proved to fit, and the test asks for 85.
-- Seeds that find something: `ui` 900463 (`event.unheard`) and 2310017 (Shift+Tab after a row was replaced), `mistakes` 2373143 and 2378176, the optimizer with `FIRST_SEED=1012762`.
+- What five long runs of random programs found on the last day is in [`random-programs.md`](findings/random-programs.md). **Nobody has looked at it yet**: C and the interpreter differ in one program, and the checker makes an invalid typed form of five.
+- Other seeds that find something: `ui` 900463 (`event.unheard`) and 2310017 (Shift+Tab after a row was replaced), `mistakes` 2373143 and 2378176, the optimizer with `FIRST_SEED=1012762`.
 - An argument that is the same constant in every call could go into the function: the plan is in [`library-4.md`](local/library-4.md).
 - `mosaic why` says nothing about a stop when a program stops before it shows anything. `cargo` goes on when `mosaic build` is stopped.
 - Items of `extern` aren't looked at by the checker for names that nobody uses.
