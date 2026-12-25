@@ -38,7 +38,10 @@ pub struct Tree {
 /// One view of a [`Tree`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct TreeLine {
-    /// Everything about it. As text, that is a line without an end.
+    /// Its number in the program, which means no other view as long as the program runs.
+    pub number: u64,
+    /// Everything about it. As text, that is a line without an end. Its node means nothing here, because programs count their views in ways
+    /// of their own.
     pub view: Line,
     /// Where the program makes it.
     pub source: Option<Source>,
@@ -57,6 +60,7 @@ pub struct More {
 
 /// A line while it isn't decided yet what is left out.
 struct Draft {
+    number: u64,
     view: Line,
     source: Option<Source>,
     /// The program makes it, or the file that somebody looks at.
@@ -87,6 +91,7 @@ impl Tree {
                 view.role = Role::TextField;
             }
             Draft {
+                number: about.number,
                 source: about.place.clone(),
                 is_own: about.is_own,
                 is_left_out: false,
@@ -110,6 +115,7 @@ impl Tree {
             around.push(view.depth);
             view.depth = around.len();
             lines.push(TreeLine {
+                number: draft.number,
                 view,
                 source: draft.source,
                 more: None,
@@ -127,7 +133,7 @@ impl Tree {
     /// The line of a view, if it has one.
     pub(super) fn line_of(&self, view: u64) -> Option<&TreeLine> {
         let mut lines = self.lines.iter();
-        lines.find(|line| line.view.node.to_u64() == view)
+        lines.find(|line| line.number == view)
     }
 
     /// As text, with where each view is in the source at the end of its line.
@@ -213,7 +219,7 @@ impl fmt::Display for TreeLine {
 fn line_of(view: &View) -> Line {
     let point = |[x, y]: [f32; 2]| Point::new(x, y);
     Line {
-        node: NodeId::from_u64(view.number),
+        node: NodeId::from_u64(u64::MAX).expect("it isn't 0"),
         depth: view.depth as usize,
         name: Str::new(&view.name),
         role: view.role,
@@ -400,7 +406,6 @@ fn fold(lines: Vec<TreeLine>) -> Vec<TreeLine> {
                 off(a.x, from_a.x, b.x, from_b.x) || off(a.y, from_a.y, b.y, from_b.y)
             });
             let mut other = b.view.clone();
-            other.node = a.view.node;
             if let (Place::At(at, _), Place::At(other, _)) = (a.view.place, &mut other.place) {
                 *other = at;
             }

@@ -105,15 +105,20 @@ fn sent(keys: &Keys) -> mosaic_live::Keys {
 
 /// An action as the session does it.
 fn action_of(act: &Act) -> Result<Action, String> {
-    let on = |view: &u64| Target::View(NodeId::from_u64(*view));
+    let on = |view: &u64| match NodeId::from_u64(*view) {
+        Some(view) => Ok(Target::View(view)),
+        None => Err(format!("no view has the number {view}")),
+    };
     let far = |by: &[f32; 2]| Point::new(by[0], by[1]);
     Ok(match act {
-        Act::Click { view, times: 1 } => Action::Click(on(view)),
-        Act::Click { view, times: 2 } => Action::DoubleClick(on(view)),
+        Act::Click { view, times: 1 } => Action::Click(on(view)?),
+        Act::Click { view, times: 2 } => Action::DoubleClick(on(view)?),
         Act::Click { times, .. } => return Err(format!("nobody clicks {times} times")),
-        Act::Hover(view) => Action::Hover(on(view)),
-        Act::Focus(view) => Action::Focus(on(view)),
-        Act::Type { view, text } => Action::Type(view.as_ref().map(on), text.clone()),
+        Act::Hover(view) => Action::Hover(on(view)?),
+        Act::Focus(view) => Action::Focus(on(view)?),
+        Act::Type { view, text } => {
+            Action::Type(view.as_ref().map(on).transpose()?, text.clone())
+        }
         Act::Press(keys) if keys.command => Action::Shortcut(keys.key.clone()),
         Act::Press(keys) => {
             let plain = Keys::parse(&keys.key).map_err(|wrong| wrong.0)?;
@@ -127,8 +132,8 @@ fn action_of(act: &Act) -> Result<Action, String> {
                 ..plain
             })
         }
-        Act::Drag { view, by } => Action::Drag(on(view), far(by)),
-        Act::Scroll { view, by } => Action::Scroll(on(view), far(by)),
+        Act::Drag { view, by } => Action::Drag(on(view)?, far(by)),
+        Act::Scroll { view, by } => Action::Scroll(on(view)?, far(by)),
         Act::Resize([width, height]) => Action::Resize(Size::new(*width, *height)),
         Act::Back => Action::Back,
         Act::Set { cell, value } => Action::Set(cell.clone(), Given::Json(value.clone())),
@@ -170,7 +175,10 @@ pub fn act(session: &mut Session, origin: Origin<'_>, act: &Act) -> Option<Refus
         | Act::Type {
             view: Some(view), ..
         } => NodeId::from_u64(*view),
-        _ => return Some(refusal),
+        _ => None,
+    };
+    let Some(view) = view else {
+        return Some(refusal);
     };
     let is_gone = session.find(&Target::View(view)).is_empty();
     let scene = session.scene();
@@ -195,9 +203,10 @@ mod tests {
         let text = "click \"Save\"; double_click #a; hover button \"x\"; focus \"a\"; type \"b\"; \
                     type #a \"b\"; press enter; press shift+a; press control+alt+page_down; press \"+\"; \
                     shortcut s; drag \"a\" 10,20; scroll \"a\" 30; resize 390x844; back; set count 5";
-        let view = Target::View(NodeId::from_u64(7));
+        let number = 1 << 32 | 7;
+        let view = Target::View(NodeId::from_u64(number).expect("a view can have it"));
         for action in Action::parse_all(text).expect("these are actions") {
-            let act = act_of(&action, Some(7)).expect("it doesn't only wait");
+            let act = act_of(&action, Some(number)).expect("it doesn't only wait");
             let back = action_of(&act).expect("it can be done");
             // Only the view has a number now.
             let same = match action {
