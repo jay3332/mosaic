@@ -8,6 +8,7 @@ use mosaic_ir::{CompKind, Expr, FuncId, Handler, HandlerEvent, LocalId, Ty};
 use super::Views;
 use super::frame::Writer;
 use super::nodes::{Given, event_name};
+use super::pixel::looks_with;
 use super::reads;
 use super::site::Site;
 use super::text::Text;
@@ -61,7 +62,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             CompKind::Draw(func) => {
                 let own = self.named("paint");
                 let mut body = Text::new(self.views);
-                self.call_look(&mut body, *func, true);
+                if !self.shade(&mut body) {
+                    self.call_look(&mut body, *func, true);
+                }
                 let start = self.start(&mut body, "cx", &["canvas", "size"]);
                 let head =
                     format!("static void {own}(void *cx, mos_canvas *canvas, mos_size size)");
@@ -92,7 +95,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     pub(super) fn look(&mut self, t: &mut Text<'v, 'c, 'p>) {
         let plan = self.plan;
         let (func, name) = match &plan.comp.kind {
-            CompKind::Draw(func) => (*func, "redraw"),
+            CompKind::Draw(func) => (looks_with(plan.comp, *func), "redraw"),
             CompKind::Layout(func) => (*func, "rearrange"),
             _ => return,
         };
